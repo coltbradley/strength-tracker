@@ -196,17 +196,7 @@ public final class PostgRESTAnalysisReads: AnalysisReads, @unchecked Sendable {
 
     public func calendar(from: String, to: String) async -> Cached<PlanCalendar>? {
         await cached("calendar", "mac:calendar:\(from):\(to)") {
-            struct ProgramId: Decodable { var id: String }
-            let programs = try await get([ProgramId].self, "programs", [
-                ("select", "id"), ("confirmed_at", "not.is.null"), ("discarded_at", "is.null"),
-            ])
-            guard !programs.isEmpty else { return PlanCalendar(days: [], doneDayIds: []) }
-            let days = try await get([PlannedDay].self, "v_plan_workouts", [
-                ("select", Self.dayColumns), ("program_id", Self.inList(programs.map(\.id))),
-                ("scheduled_date", "gte.\(from)"), ("scheduled_date", "lte.\(to)"),
-                ("order", "scheduled_date.asc,day_index.asc"),
-            ])
-            guard !days.isEmpty else { return PlanCalendar(days: [], doneDayIds: []) }
+            let days = try await confirmedDays(from: from, to: to)
             struct Ended: Decodable, Sendable { var planned_workout_id: String? }
             let ended = try await getByIds(days.map(\.id)) { ids in
                 try await self.get([Ended].self, "sessions", [

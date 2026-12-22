@@ -152,4 +152,109 @@ struct PostgRESTTrainingWeekReadsTests {
         #expect(PostgRESTAnalysisReads.subject(ofToken: subToken) == "user-1")
         #expect(PostgRESTAnalysisReads.subject(ofToken: "a.b") == nil)
     }
+
+    /// `n` programs with a day each today, the last program's day first. Every
+    /// day was done, and `n` more sessions this week came from other days.
+    final class BusyServer: @unchecked Sendable {
+        let n: Int
+        /// Refuses the batch of this list ("table.column") that names row 60.
+        var refuse: String?
+        private let lock = NSLock()
+        private(set) var asked: [String: [[String]]] = [:]
+        init(_ n: Int) { self.n = n }
+
+        static func ids(_ kind: String, _ n: Int) -> [String] { (0..<n).map { String(format: "\(kind)_%03d", $0) } }
+
+        func answer(_ req: URLRequest) throws -> (Data, Int) {
+            lock.lock(); defer { lock.unlock() }
+            let table = req.url!.lastPathComponent
+            let items = URLComponents(url: req.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            var ids: [String] = [], list = table
+            if let filter = items.first(where: { $0.value?.hasPrefix("in.(") == true }) {
+                ids = filter.value!.dropFirst(4).split(whereSeparator: { "),\"".contains($0) }).map(String.init)
+                list = "\(table).\(filter.name)"
+                asked[list, default: []].append(ids)
+            }
+            if list == refuse, ids.contains(where: { $0.hasSuffix("_060") }) { return (Data(#"{"message":"boom"}"#.utf8), 500) }
+            func number(_ id: String) -> Int { Int(id.suffix(3))! }
+            func session(_ id: String, _ day: String) -> String {
+                #"{"id":"\#(id)","planned_workout_id":"\#(day)","started_at":"2026-12-08T17:00:00+00:00","ended_at":"2026-12-08T18:00:00+00:00","session_rpe":null}"#
+            }
+            func day(_ id: String, _ index: Int, _ date: String) -> String {
+                #"{"id":"\#(id)","program_id":"p","day_index":\#(index),"label":null,"scheduled_date":"\#(date)","skipped_at":null,"exercise_count":1}"#
+            }
+            let rows: [String] = switch list {
+            case "training_picture_today": [pictureJSON()]
+            case "programs": Self.ids("program", n).map { #"{"id":"\#($0)"}"# }
+            case "v_plan_workouts.program_id": ids.reversed().map { day($0.replacingOccurrences(of: "program", with: "day"), n - number($0), "2026-12-08") }
+            case "v_plan_workouts.id": ids.map { day($0, 0, "2026-12-01") }
+            case "sessions": zip(Self.ids("extra", n), Self.ids("other", n)).map(session)
+            case "sessions.planned_workout_id": ids.map { session("of_\($0)", $0) }
+            case "v_session_set_counts.session_id": ids.map { #"{"session_id":"\#($0)","total_sets":9,"working_sets":6}"# }
+            case "prescriptions.planned_workout_id": ids.map { #"{"planned_workout_id":"\#($0)","exercise_id":"lift_\#($0.suffix(3))","position":0}"# }
+            case "exercises.id": ids.map { #"{"id":"\#($0)","name":"\#($0)"}"# }
+            default: []
+            }
+            let body = rows.joined(separator: ",")
+            return (Data((table == "training_picture_today" ? body : "[\(body)]").utf8), 200)
+        }
+
+        func reads() -> PostgRESTAnalysisReads {
+            PostgRESTAnalysisReads(config: PostgRESTConfig(url: URL(string: "https://example.invalid")!, anonKey: "anon-placeholder"),
+                                   accessToken: { subToken }, cache: InMemoryReadCache(), send: { try self.answer($0) })
+        }
+
+        /// The list was asked for whole, once, and never over 50 at a time.
+        func inBatches(_ list: String, _ ids: [String]) -> Bool {
+            let sizes = (asked[list] ?? []).map(\.count).sorted(by: >)
+            let full = [Int](repeating: 50, count: ids.count / 50) + (ids.count % 50 == 0 ? [] : [ids.count % 50])
+            return sizes == full && (asked[list] ?? []).flatMap { $0 }.sorted() == ids.sorted()
+        }
+    }
+
+    @Test("a day's lists are asked for 50 at a time, every row is answered, and days keep their order", arguments: [0, 1, 50, 51, 120])
+    func batches(n: Int) async throws {
+        let server = BusyServer(n)
+        let got = try #require(await server.reads().today())
+        let days = BusyServer.ids("day", n), sessions = BusyServer.ids("extra", n) + days.reversed().map { "of_\($0)" }
+        #expect(got.stale == nil)
+        #expect(got.value.days.map(\.id) == days.reversed())
+        #expect(got.value.sessions.map(\.id) == sessions && got.value.setCounts.map(\.sessionId) == sessions)
+        #expect(got.value.otherDays.map(\.id) == BusyServer.ids("other", n))
+        #expect(got.value.lifts.map(\.plannedWorkoutId) == days.reversed())
+        #expect(got.value.exercises.map(\.id) == BusyServer.ids("lift", n))
+        for (list, ids) in [
+            ("v_plan_workouts.program_id", BusyServer.ids("program", n)), ("sessions.planned_workout_id", days),
+            ("v_plan_workouts.id", BusyServer.ids("other", n)), ("v_session_set_counts.session_id", sessions),
+            ("prescriptions.planned_workout_id", days), ("exercises.id", BusyServer.ids("lift", n)),
+        ] { #expect(server.inBatches(list, ids), "\(list)") }
+    }
+
+    @Test("the calendar asks for programs and days 50 at a time, and days keep their order", arguments: [0, 1, 50, 51, 120])
+    func calendarBatches(n: Int) async throws {
+        let server = BusyServer(n)
+        let got = try #require(await server.reads().calendar(from: "2026-12-01", to: "2026-12-14"))
+        let days = BusyServer.ids("day", n)
+        #expect(got.stale == nil)
+        #expect(got.value.days.map(\.id) == days.reversed() && got.value.doneDayIds == days)
+        #expect(server.inBatches("v_plan_workouts.program_id", BusyServer.ids("program", n)))
+        #expect(server.inBatches("sessions.planned_workout_id", days))
+    }
+
+    @Test("one batch refused is the whole answer refused: the saved one stays, never part of a new one", arguments: [
+        "v_plan_workouts.program_id", "sessions.planned_workout_id", "v_plan_workouts.id",
+        "v_session_set_counts.session_id", "prescriptions.planned_workout_id", "exercises.id",
+    ])
+    func aBatchFails(list: String) async throws {
+        let server = BusyServer(120), r = server.reads()
+        let inCalendar = ["v_plan_workouts.program_id", "sessions.planned_workout_id"].contains(list)
+        server.refuse = list
+        #expect(await r.today() == nil)
+        if inCalendar { #expect(await r.calendar(from: "2026-12-01", to: "2026-12-14") == nil) }
+        server.refuse = nil
+        let whole = try #require(await r.today())
+        server.refuse = list
+        let kept = try #require(await r.today())
+        #expect(kept.stale == .refused("boom") && kept.value == whole.value)
+    }
 }
