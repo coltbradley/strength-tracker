@@ -25,6 +25,9 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   absent, already deleted or another account's gets that one answer. An edit
   or a void still answers `parent_missing`. So a client sends a delete behind
   the insert it depends on; the server no longer holds it back.
+- A last-write-wins mutation answers `current` only when its own VALUE is the
+  stored one, not just its stamp; on a stamp tie the loser is told
+  `superseded` (ST-118).
 
 ## Calendar days
 

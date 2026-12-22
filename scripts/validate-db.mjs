@@ -8265,6 +8265,43 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     assertEq([gone.status, gone.code], ["rejected", "exercise_not_found"], "missing exercise");
   });
 
+  await check("ST-118 item 2: on a stamp tie the losing write is told superseded; the same value again is current", async () => {
+    const at = iso(500);
+    const state = async (name, args) => { const x = await run(SU, name, args); return [x.status, x.data?.state]; };
+    const WON = ["accepted", "current"], LOST = ["accepted", "superseded"];
+    // Notes: the first to land keeps a tie.
+    assertEq(await state("set_set_note", { set_id: RS(8), note: "first", updated_at: at }), WON, "set note: lands");
+    assertEq(await state("set_set_note", { set_id: RS(8), note: "second", updated_at: at }), LOST, "set note: loses the tie");
+    assertEq(await state("set_set_note", { set_id: RS(8), note: "first", updated_at: at }), WON, "set note: the same text resent");
+    assertEq((await db.query(`select note from set_notes where set_id = '${RS(8)}'`)).rows[0].note, "first", "set note: stored");
+    assertEq(await state("set_exercise_note", { exercise_id: "Pullups", note: "first", updated_at: at }), WON, "exercise note: lands");
+    assertEq(await state("set_exercise_note", { exercise_id: "Pullups", note: "second", updated_at: at }), LOST, "exercise note: loses");
+    assertEq(await state("set_exercise_note", { exercise_id: "Pullups", note: "first", updated_at: at }), WON, "exercise note: resent");
+    // Prefs: the greater value wins a tie, whichever lands first.
+    const pref = (rest, extra = {}) => ({ exercise_id: "Pullups", bar_kg: 20, rest_seconds: rest, load_step_kg: 2.5,
+      load_unit: "kg", load_entry: null, load_style: null, updated_at: at, ...extra });
+    assertEq(await state("set_exercise_pref", pref(120)), WON, "pref: lands");
+    assertEq(await state("set_exercise_pref", pref(60)), LOST, "pref: the smaller loses");
+    assertEq(await state("set_exercise_pref", pref(120)), WON, "pref: resent, nulls and all");
+    assertEq(await state("set_exercise_pref", pref(180)), WON, "pref: the greater takes the tie");
+    assertEq((await db.query(`select rest_seconds from exercise_prefs where user_id = '${SU}' and exercise_id = 'Pullups'`)).rows[0].rest_seconds,
+      180, "pref: stored");
+    // Session fields: each field answers for itself.
+    await run(SU, "start_session", { session_id: MS(35), started_at: iso(3600_000) });
+    const patch = async (p) => (await run(SU, "patch_session", { session_id: MS(35), patch: p,
+      field_timestamps: Object.fromEntries(Object.keys(p).map((k) => [k, at])) })).data.fields;
+    const all = (v) => ({ notes: v, session_rpe: v, bodyweight_kg: v });
+    const sent = { notes: "a", session_rpe: 7, bodyweight_kg: 80.5 };
+    assertEq(Object.entries(await patch(sent)).sort(), Object.entries(all("current")).sort(), "session: lands");
+    assertEq(Object.entries(await patch(sent)).sort(), Object.entries(all("current")).sort(), "session: resent");
+    assertEq(await patch({ notes: "b" }), { notes: "superseded" }, "session: another note loses the tie");
+    assertEq(await patch({ bodyweight_kg: null }), { bodyweight_kg: "superseded" }, "session: so does a clear");
+    const end = iso(1000), fin = (ended_at) => run(SU, "finish_session", { session_id: MS(35), patch: { ended_at }, field_timestamps: { ended_at: at } });
+    assertEq((await fin(end)).data.fields, { ended_at: "current" }, "finish: lands");
+    assertEq((await fin(end.replace("Z", "+00:00"))).data.fields, { ended_at: "current" }, "finish: the same instant, written differently");
+    assertEq((await fin(iso(2000))).data.fields, { ended_at: "superseded" }, "finish: another end loses the tie");
+  });
+
   const presc = (id, pos, extra = {}) => ({ id, exercise_id: "Barbell_Squat", position: pos, sets: 3, reps_min: 5, reps_max: 5,
     load_kg: null, load_pct_tm: null, rest_seconds: 120, notes: null, set_type: "working", section: null, tracking: "reps",
     superset_group: null, load_entry: null, entered_load: null, entered_unit: null, role: null, ...extra });

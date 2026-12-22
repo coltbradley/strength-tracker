@@ -8827,3 +8827,10 @@ change: the arguments are the same, and no client reads the fields that did.
   prescriptions, so it takes their days first, in id order. The race test
   reproduced both the 23503 and a deadlock (40P01, which is `retry`) on the
   old functions, and the deadlock again with only the day lock removed.
+- **A last-write-wins tie names its loser (ST-118 item 2).** `state` compared
+  stamps only, so when two devices wrote with the same stamp the losing one
+  was told `current`. The functions now compare the value too, and the loser
+  is told `superseded`. The issue names the set note, exercise note and
+  exercise pref; the session patches (patch, finish, discard) had the same
+  fault and are fixed with them. Who wins is unchanged. The winning text is
+  not returned, because results are ledgered; the sync brings it.
