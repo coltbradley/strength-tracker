@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 import Testing
 @testable import StrengthReads
 
@@ -80,6 +83,67 @@ struct PostgRESTTrainingTrendsReadsTests {
         #expect(points.contains { $0.contains("kind=in.(hold_time,unilateral,hop_test)") && $0.contains("local_date=gte.2026-09-16") })
         #expect(points.contains { $0.contains(#"exercise_id=in.("a")"#) && $0.contains("local_date=gte.2026-06-15") })
         #expect(Set(server.tables) == ["v_primary_lifts", "v_primary_lift_trend", "v_strength_benchmark_points", "exercises"])
+    }
+
+    /// Answers a row for each id asked for, and `lifts` benchmark exercises.
+    final class LiftsServer: @unchecked Sendable {
+        let lifts: Int
+        var failFrom: Int?
+        private let lock = NSLock()
+        private(set) var asked: [String: [[String]]] = [:]
+        init(_ lifts: Int) { self.lifts = lifts }
+
+        static func id(_ n: Int) -> String { String(format: "Lift_%03d", n) }
+        static func point(_ id: String) -> String {
+            #"{"exercise_id":"\#(id)","kind":"unilateral","load_kg":48,"measure":"reps","session_id":"s","local_date":"2026-12-01","best_value":12}"#
+        }
+
+        func answer(_ req: URLRequest) throws -> (Data, Int) {
+            lock.lock(); defer { lock.unlock() }
+            let table = req.url!.lastPathComponent
+            let items = URLComponents(url: req.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            let filter = items.first { ["id", "exercise_id"].contains($0.name) }?.value
+            let ids = filter?.split(whereSeparator: { "(),\"".contains($0) }).map(String.init).filter { $0 != "in." }
+            let first = (items.first { $0.name == "offset" }?.value ?? "0") == "0"
+            if let ids, first { asked[table, default: []].append(ids) }
+            if let ids, let failFrom, ids.contains(Self.id(failFrom)) { return (Data(#"{"message":"boom"}"#.utf8), 500) }
+            let all = (0..<lifts).map(Self.id)
+            guard first else { return (Data("[]".utf8), 200) }
+            let rows: [String] = switch table {
+            case "v_primary_lifts": all.map { #"{"exercise_id":"\#($0)","exercise_name":"\#($0)","slot":null,"pinned":true,"chart":"fixed_load","fixed_kind":"unilateral","fixed_load_kg":48}"# }
+            case "v_strength_benchmark_points": (ids ?? all).map(Self.point)
+            case "exercises": ids!.map { #"{"id":"\#($0)","name":"\#($0)"}"# }
+            default: []
+            }
+            return (Data("[\(rows.joined(separator: ","))]".utf8), 200)
+        }
+
+        func reads() -> PostgRESTAnalysisReads {
+            PostgRESTAnalysisReads(config: PostgRESTConfig(url: URL(string: "https://example.invalid")!, anonKey: "anon-placeholder"),
+                                   accessToken: { "t" }, cache: InMemoryReadCache(), send: { try self.answer($0) })
+        }
+    }
+
+    @Test("lifts are asked for 50 at a time, and every one is answered", arguments: [
+        (0, []), (1, [1]), (50, [50]), (51, [50, 1]), (120, [50, 50, 20]),
+    ] as [(Int, [Int])])
+    func batches(lifts: Int, sizes: [Int]) async throws {
+        let server = LiftsServer(lifts)
+        let got = try #require(await server.reads().strengthPanel(window))
+        let all = (0..<lifts).map(LiftsServer.id)
+        #expect(got.stale == nil)
+        #expect(got.value.fixed.map(\.exerciseId) == all && got.value.names.map(\.id) == all)
+        for table in ["v_strength_benchmark_points", "exercises"] {
+            let asked = (server.asked[table] ?? []).sorted { $0[0] < $1[0] }
+            #expect(asked.map(\.count) == sizes && asked.flatMap { $0 } == all, "\(table)")
+        }
+    }
+
+    @Test("one batch refused is the whole card refused, never part of it")
+    func aBatchFails() async throws {
+        let server = LiftsServer(120)
+        server.failFrom = 60
+        #expect(await server.reads().strengthPanel(window) == nil)
     }
 
     @Test("legs reads its week rows; an unknown descent stays unknown")

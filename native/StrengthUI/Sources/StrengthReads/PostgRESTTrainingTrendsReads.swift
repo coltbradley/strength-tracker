@@ -16,10 +16,12 @@ extension PostgRESTAnalysisReads: TrainingTrendsReads {
             let current = try await get([Current].self, "v_phase_state", [
                 ("select", "phase_id"), ("plan_id", "eq.\(season.id)"),
             ])
-            let ids = Array(Set(current.map(\.phase_id))).sorted()
-            let phases = ids.isEmpty ? [] : try await get([PhaseLead].self, "plan_phases", [
-                ("select", "id,name,block_lead"), ("id", Self.inList(ids)), ("order", "position.asc"),
-            ])
+            // At most one phase a side, so one batch and its order.
+            let phases = try await getByIds(Array(Set(current.map(\.phase_id))).sorted()) { ids in
+                try await self.get([PhaseLead].self, "plan_phases", [
+                    ("select", "id,name,block_lead"), ("id", ids), ("order", "position.asc"),
+                ])
+            }
             return LeadSnapshot(seasonLead: season.lead, hasSeason: true, current: phases)
         }
     }
@@ -59,16 +61,18 @@ extension PostgRESTAnalysisReads: TrainingTrendsReads {
                 ("order", "local_date.asc,session_id.asc,exercise_id.asc,kind.asc,load_kg.asc"),
             ])
             let lifts = try await panel
-            let fixedIds = lifts.filter { $0.chart == "fixed_load" }.map(\.exerciseId)
-            let fixed = fixedIds.isEmpty ? [] : try await pages([BenchmarkPoint].self, "v_strength_benchmark_points", [
-                ("select", "exercise_id,kind,load_kg,measure,session_id,local_date,best_value"),
-                ("exercise_id", Self.inList(fixedIds)), ("local_date", "gte.\(window.since)"),
-                ("order", "local_date.asc,session_id.asc,exercise_id.asc,kind.asc,load_kg.asc"),
-            ])
-            let ids = Array(Set(try await benchmarks.map(\.exerciseId))).sorted()
-            let names = ids.isEmpty ? [] : try await get([ExerciseName].self, "exercises", [
-                ("select", "id,name"), ("id", Self.inList(ids)),
-            ])
+            // In date order within each batch of lifts, which is all a card
+            // needs: every point of a lift comes from one batch.
+            let fixed = try await getByIds(lifts.filter { $0.chart == "fixed_load" }.map(\.exerciseId)) { ids in
+                try await self.pages([BenchmarkPoint].self, "v_strength_benchmark_points", [
+                    ("select", "exercise_id,kind,load_kg,measure,session_id,local_date,best_value"),
+                    ("exercise_id", ids), ("local_date", "gte.\(window.since)"),
+                    ("order", "local_date.asc,session_id.asc,exercise_id.asc,kind.asc,load_kg.asc"),
+                ])
+            }
+            let names = try await getByIds(Array(Set(try await benchmarks.map(\.exerciseId))).sorted()) { ids in
+                try await self.get([ExerciseName].self, "exercises", [("select", "id,name"), ("id", ids)])
+            }
             return try await StrengthPanelData(window: window, lifts: lifts, weeks: weeks, fixed: fixed,
                                                benchmarks: benchmarks, names: names)
         }
