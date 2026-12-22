@@ -38,7 +38,11 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   locks any row, then matches: an insert through its triggers, a file attached
   to a held summary through `attach_activity_file` (20261222200200, ST-56). A
   bare UPDATE of those columns leaves one run live twice, and taking the lock
-  from a trigger on that update would deadlock with an insert.
+  from a ROW trigger on that update would deadlock with an insert. An owner's
+  UPDATE takes the same lock from a STATEMENT trigger, before any row
+  (`activities_writer_lock`, 20261222800000, #254). Service-role SQL that
+  updates several activities (a new function, a backfill) has no `auth.uid()`
+  and has to take it itself.
   `sport` is the one mapped column the owner may correct. A correction is
   `sport is distinct from canonical_sport(sport_raw)`, the only definition and
   never a column: it survives any new label from the source and moves with the

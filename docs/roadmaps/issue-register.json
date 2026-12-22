@@ -16099,12 +16099,14 @@
       "source_evidence": [
         "supabase/migrations/20260907030000_activities.sql:147 trigger selects existing cross-source activity without shared per-owner/time lock.",
         "ST-56 (2026-12-22, fix/activity-and-phase-races): the insert/insert race is already fixed on main by the per-athlete advisory lock in mark_duplicate_activity (supabase/migrations/20261207020100_activities_canonical_fidelity.sql). A second path was not: endurance-sync's attachFile rewrote a held summary's start, duration, FIT file id and fidelity in place, with no lock and no match, so one run could stay live twice. supabase/migrations/20261222200200_attach_activity_file.sql makes that update one transaction: the same lock, the measurements, then the match.",
-        "Follow-up (2026-12-22, fix/keep-corrected-sport): attaching a file reset a sport the athlete had corrected. activities_fill_ingest_fields re-mapped sport on any change of sport_raw without asking whether it was corrected, and Garmin's summary (\"running\") and its FIT (\"running:generic\") never share a label, so every corrected summary lost it. supabase/migrations/20261222400000_keep_corrected_sport.sql keeps it, by the definition promotion already used (sport differs from canonical_sport(sport_raw))."
+        "Follow-up (2026-12-22, fix/keep-corrected-sport): attaching a file reset a sport the athlete had corrected. activities_fill_ingest_fields re-mapped sport on any change of sport_raw without asking whether it was corrected, and Garmin's summary (\"running\") and its FIT (\"running:generic\") never share a label, so every corrected summary lost it. supabase/migrations/20261222400000_keep_corrected_sport.sql keeps it, by the definition promotion already used (sport differs from canonical_sport(sport_raw)).",
+        "Follow-up #254 (2026-12-22, fix/activity-lock-order): an owner's UPDATE of several activities took no advisory lock and could deadlock (40P01) with attach_activity_file, which locks one group's rows. The server log named that pair in all 14 activity deadlocks of 96 runs. supabase/migrations/20261222800000_activity_owner_lock_order.sql takes the lock per statement, before any row."
       ],
       "test_evidence": [
         "node scripts/validate-db.mjs: all checks passed; node scripts/check-selects.mjs: 568 selected columns exist (2026-10-03).",
         "ST-56 (2026-12-22): scripts/plan-confirm-race.test.mjs, four \"ST-56\" cases on a throwaway Postgres (two sources at once in both orders, distinct efforts and another athlete, attach against insert in both orders, a stress run). On main the insert case passes and the attach case fails (two live rows); with the lock removed from mark_duplicate_activity all four fail. scripts/validate-db.mjs \"ST-56\" checks cover grouping, fidelity, the owner's annotations, splits, ownership and grants; supabase/functions/endurance-sync/store.test.ts covers the call.",
-        "Follow-up (2026-12-22): scripts/validate-db.mjs, six \"BE-107\" checks through attach_activity_file, a re-sync and regrouping. Without 20261222400000_keep_corrected_sport.sql five fail; the sixth records the definition's known limit."
+        "Follow-up (2026-12-22): scripts/validate-db.mjs, six \"BE-107\" checks through attach_activity_file, a re-sync and regrouping. Without 20261222400000_keep_corrected_sport.sql five fail; the sixth records the definition's known limit.",
+        "Follow-up #254 (2026-12-22): scripts/plan-confirm-race.test.mjs, \"#254\" case, fails every time without the migration. The ST-56 stress case failed in 13 of 96 suite runs before and 0 of 96 after (four at once, 4 cores, Postgres 16)."
       ],
       "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask. 2026-12-22: production not read.",
       "next_action": "After deploy, read the migration's output: a warning counts recordings (one FIT file id) already held live more than once. They are counted, not merged.",
@@ -16113,6 +16115,7 @@
         "supabase/migrations/20261207020100_activities_canonical_fidelity.sql",
         "supabase/migrations/20261222200200_attach_activity_file.sql",
         "supabase/migrations/20261222400000_keep_corrected_sport.sql",
+        "supabase/migrations/20261222800000_activity_owner_lock_order.sql",
         "supabase/functions/endurance-sync/store.ts",
         "supabase/functions/endurance-sync/store.test.ts",
         "scripts/plan-confirm-race.test.mjs",
@@ -16134,7 +16137,7 @@
       "notes": "Sequential validator passing does not prove concurrent dedup.",
       "phase_gate": 5,
       "area": "backend",
-      "implementation_boundary": "Implemented on fix/activity-and-phase-races (ST-56) and fix/keep-corrected-sport.",
+      "implementation_boundary": "Implemented on fix/activity-and-phase-races (ST-56), fix/keep-corrected-sport and fix/activity-lock-order (#254).",
       "verified_at": "2026-10-03",
       "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
       "implementation_complete": true,
@@ -16155,6 +16158,11 @@
           "date": "2026-12-22",
           "status": "completed_code",
           "reason": "New evidence on the attach path: it also reset a corrected sport. Reproduced, and fixed by 20261222400000."
+        },
+        {
+          "date": "2026-12-22",
+          "status": "completed_code",
+          "reason": "New evidence (#254): an owner's many-row edit deadlocked with an import. Fixed by 20261222800000."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-107"

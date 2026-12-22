@@ -2023,6 +2023,7 @@ Files:
 - Reference: `supabase/migrations/20260907030000_activities.sql`.
 - Create: `supabase/migrations/20261222200200_attach_activity_file.sql`.
 - Create: `supabase/migrations/20261222400000_keep_corrected_sport.sql` (follow-up: a corrected sport survives the attach).
+- Create: `supabase/migrations/20261222800000_activity_owner_lock_order.sql` (follow-up #254: one lock order with the owner's edits).
 - Extend test: `scripts/plan-confirm-race.test.mjs`, `scripts/validate-db.mjs`.
 
 Evidence: supabase/migrations/20260907030000_activities.sql:147 trigger selects existing cross-source activity without shared per-owner/time lock.

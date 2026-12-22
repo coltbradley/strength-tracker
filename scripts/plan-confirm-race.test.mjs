@@ -19,7 +19,8 @@
 // confirmations for one race, interleaved the same way; ST-54 (BE-099), two
 // direct owner writes to one plan's phases; and ST-56 (BE-107), two copies of
 // one activity arriving at once, by insert or by a file attached to a held
-// summary (the cases at the end).
+// summary, and #254, an import beside the owner's edit of many activities (the
+// cases at the end).
 //
 // Needs Postgres server binaries (initdb, pg_ctl) in PATH or
 // /usr/lib/postgresql/*/bin (GitHub's ubuntu runners ship them), or a server
@@ -844,6 +845,32 @@ describe("plan edits vs confirm under real concurrency (Postgres)", () => {
       await two.query("commit");
       assert.deepEqual(await groups(user), { rows: 2, live: ["fit_upload"] }, `${first} first`);
       assert.ok(waited, `${first} first: the other waits`);
+    }
+  });
+
+  test("#254: an owner's edit of many activities waits for an import before it locks any row", async (t) => {
+    if (unavailable(t)) return;
+    // The import holds one row, then needs the other. Which of the two an
+    // unguarded edit would lock first is the planner's choice, so both ways.
+    for (const [held, next] of [[0, 1], [1, 0]]) {
+      const user = await newUser();
+      const at = ["2026-11-04T07:00:00Z", "2026-11-05T07:00:00Z"];
+      const ids = [];
+      for (const a of at) ids.push((await admin.query(actSql, act(user, "garmin", a))).rows[0].id);
+      const attach = (c, n) => c.query(attachSql, attachArgs(user, ids[n], at[n], { file: `254:${n}` }));
+      const sync = await connect(), owner = await connect();
+      await beginAsService(sync);
+      await attach(sync, held);
+      await beginAs(owner, user);
+      const edit = settle(owner.query(`update activities set perceived_rpe = 6, rpe_recorded_at = now() where user_id = $1`, [user]));
+      const waited = await waitingOnLock(owner.pid);
+      const attached = await settle(attach(sync, next));
+      await sync.query(attached.ok ? "commit" : "rollback");
+      const edited = await edit;
+      await owner.query(edited.ok ? "commit" : "rollback");
+      assert.deepEqual([waited, attached.code ?? "ok", edited.code ?? "ok"], [true, "ok", "ok"], `import holds row ${held}: the edit waits, and neither is a deadlock victim`);
+      const rows = (await admin.query(`select perceived_rpe, fidelity from activities where user_id = $1`, [user])).rows;
+      assert.deepEqual(rows, [{ perceived_rpe: 6, fidelity: 30 }, { perceived_rpe: 6, fidelity: 30 }], "both writes landed on both rows");
     }
   });
 
