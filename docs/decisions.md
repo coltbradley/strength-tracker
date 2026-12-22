@@ -8845,3 +8845,7 @@ change: the arguments are the same, and no client reads the fields that did.
      those fields. This is the one to pick if the weights should go now.
   3. Delete the rows. Not advised: a resend would no longer be recognised and
      would run the old edit again, over a newer weight.
+- **`scripts/` asks for Node 22.18 (ST-118 item 5).** `replay-payloads.mjs`
+  imports a TypeScript file from the PWA. Node strips types without a flag
+  only from 22.18, and the package said `>=22`. npm warns on an older Node; it
+  does not refuse. `.nvmrc` stays `22`, which resolves to a newer one.
