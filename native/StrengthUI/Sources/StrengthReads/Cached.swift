@@ -1,9 +1,6 @@
-// A read's answer and how fresh it is. Same definitions as `Cached` and
-// `StaleReason` in the iPhone v0 branch (native/Packages/Sources/StrengthStore/
-// ReadCache.swift on claude/native-iphone-v0-b453d2), which is not on main.
-// They live here, with no dependencies, so both apps can import ONE copy: the
-// proposal in native/README.md is that the iPhone's `StrengthSync` protocol
-// imports these from StrengthReads instead of defining its own.
+// A read's answer and how fresh it is, shared by both apps: the iPhone's
+// StrengthStore re-exports these (its GRDB `ReadCache` is a `ReadCacheStore`),
+// so there is ONE definition of "fresh", "offline" and "couldn't refresh".
 
 import Foundation
 

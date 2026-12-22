@@ -11,12 +11,13 @@ Branch of origin: `feat/strengthcore-swift`.
 
 | Path | Package | Holds | State |
 | --- | --- | --- | --- |
-| `StrengthCore/` | `StrengthCore` | Domain types and the pure rules: load maths, display formatting, correction rules, round and rest maths, RPE scale. Foundation only, no I/O, builds on Linux. | Started (this directory) |
-| `StrengthStore/` | `StrengthStore` | Local SQLite schema (GRDB), mutation log, overlay projection, local views, per-account database files, export and repair. | Not started |
-| `StrengthSync/` | `StrengthSync` | Download engine adapter and the upload worker. | Not started |
+| `StrengthCore/` | `StrengthCore` | Domain types and the pure rules: load maths, display formatting, correction rules, round and rest maths, RPE scale, entries, sections, session order, load style, set receipts. Foundation only, no I/O, builds on Linux. | Built: 15 modules held to `/vectors` (`parity-ledger.md`) |
+| `Packages/Sources/StrengthStore/` | `StrengthStore` | Local SQLite (GRDB): the per-account mutation log (pending, sending, acked, dead, held; never deleted), session writes and receipts, the per-exercise prefs (`ExercisePrefs`, synced as `set_exercise_pref`), the read cache, export. | Built, used by the iPhone app. Not yet: overlay projection and local views (spec §4) |
+| `Packages/Sources/StrengthSync/` | `StrengthSync` | The upload worker on the mutation contract, `classify`/`deadKind`, reads, plan edits, open sessions, coach drafts. | Built, used by the iPhone app. Not yet: the download engine (sync pull) |
+| `Packages/Sources/CoreBridge/` | `CoreBridge` | Re-exports StrengthCore to the app, plus the superset-round feed (`SupersetRounds`) and the session screen's load presentation (`LoadPresentation`: the PWA's `viewFor` and `loadPicture.ts` words). | Built |
 | `StrengthUI/` | `StrengthUI` | The read contract (`StrengthReads`), pure view models (`StrengthPresentation`), the Garmin delivery seam (`GarminDelivery`) and SwiftUI screens (`StrengthUI`). | Started: Mac analysis screens |
 | `Mac/` | | The macOS app target (XcodeGen, SwiftUI, no Catalyst). | Shell: history, trends, season, Garmin placeholder |
-| app targets | | iPhone app, widgets, controls, Live Activity. | iPhone v0 in draft PR #43 |
+| app targets | | iPhone app, widgets, controls, Live Activity. | iPhone v0 (draft PR #43), TestFlight build 11 |
 | `parity-ledger.md` | | Every TypeScript module and test file being moved, and its Swift status. | Stub |
 
 ## StrengthCore
@@ -121,6 +122,117 @@ itself is what should change, that is a behaviour change: regenerate the
 vectors (`npm --prefix pwa run vectors`) with a `docs/decisions.md` entry, as
 `vectors/README.md` requires, and change both implementations in the same
 change.
+
+## The iPhone app (accelerated M4)
+
+The first native client: strength logging on a durable on-device mutation log.
+Why it looks the way it does: `docs/decisions.md` 2026-12-07 and
+`docs/superpowers/specs/2026-12-06-native-local-first-design.md` §§3, 4, 7, 8.
+
+| Path | What |
+| --- | --- |
+| `project.yml` | XcodeGen spec. `StrengthApp.xcodeproj` is generated and gitignored. |
+| `Packages/` | SwiftPM: `StrengthStore` (mutation log, read cache, session writes, receipts), `StrengthSync` (upload worker, `MutationTransport`, PostgREST writes, `StrengthSync` reads), `StrengthCoreShim` (TEMPORARY load rules until `native/StrengthCore` lands). |
+| `App/` | SwiftUI app: sign-in, Today, Session, Fix last, Finish, History, queue, settings. |
+| `Widgets/`, `Shared/` | Rest timer Live Activity. |
+| `UITests/` | XCUITest smoke: log a set offline, fix it, finish. |
+| `scripts/` | `write-secrets.sh`, `build.sh`, `archive.sh`, `make-icon.swift`. |
+
+### Build and test
+
+```bash
+brew install xcodegen
+native/scripts/write-secrets.sh        # public Supabase URL + anon key from the deployed PWA
+cd native/Packages && swift test       # store, worker, ~4,000 shared vectors
+native/scripts/build.sh test           # also the XCUITest smoke on a simulator
+```
+
+### TestFlight
+
+```bash
+BUILD_NUMBER=12 native/scripts/archive.sh upload
+```
+
+The latest build on TestFlight is 11 (2026-12-08). Every upload needs a
+higher `BUILD_NUMBER` than the last one App Store Connect accepted.
+
+Uses Xcode automatic signing with the Apple ID signed in to Xcode (team
+`N95CJYGNM7`). With an App Store Connect API key, set `ASC_KEY_ID`,
+`ASC_ISSUER_ID` and `ASC_KEY_PATH` first. Without `upload` it stops at a signed
+`build/export/StrengthApp.ipa`.
+
+### Rules that are easy to break here
+
+- A set is shown as logged only after its `log_set` row commits to the log.
+  Receipts claim only what is proven; "Saved" needs the server's answer for
+  that exact UUID.
+- A correction is a replacement plus a void of the original in one
+  transaction, the void depending on the replacement. Never reorder them.
+- The log file belongs to one account. The worker sends nothing unless the
+  live identity is that account; unknown identity holds.
+- Sign-out never deletes the log.
+- Every set passes `isAcceptedAuthoredLoad` before it is appended;
+  `load_kg` is always the total, derived only by `buildSetLoad`.
+- The plan editor (`DayEditorView`, `StrengthSync/PlanEdits.swift`) is online
+  only and never PATCHes a prescription: every change is one `apply_mutation`
+  envelope (`apply_plan_edit`, `swap_day_order`, `create_planned_workout`
+  with the kept operation id as its mutation id). `unsupported` or a missing
+  `apply_mutation` is HELD, never sent to the locking RPC directly: the edit
+  goes into the mutation log as `held` under its own mutation id and the
+  worker asks again (below). Adds are one bulk insert with every column (no
+  mutation yet, as in the PWA). It edits ENTRIES in BLOCKS (`StrengthCore.Sections`,
+  held to `vectors/sections.json`), never rows. Its calls are replayed against
+  the real schema from `native/fixtures/plan-edits.json`.
+
+### Writes go through `apply_mutation`
+
+Every queued session and set write is one envelope to `apply_mutation`
+(`MutationContractTransport`, mapping in `StrengthStore/MutationEnvelopes.swift`,
+mirroring `pwa/src/lib/mutationOps.ts` and `mutationTransport.ts`):
+`insert_session` -> `start_session`, `log_set`, `void_set` (with
+`replacement_set_id` for a correction), `set_note` -> `set_set_note`,
+`patch_session` -> `finish_session` / `discard_session` / `patch_session`,
+`insert_session_skip` -> `skip_entries`, and a weigh-in's `log_bodyweight`,
+`edit_bodyweight` and `delete_bodyweight` (an edit or removal of a queued
+weigh-in waits behind it). Check-ins and symptom episodes have no mutation yet
+and stay direct; training maxes (Settings) are set online, as the PWA sets
+them, until `training_maxes` has one. Rules:
+
+- A row's `mutation_id` never changes (other rows' `depends_on` name it); the
+  envelope goes under `wire_id`, rotated by Retry and by the prescription
+  repair, as the PWA rotates its `mutation_id`.
+- `parent_missing`, `mutation_id_reused` and server-fault SQLSTATEs are dead
+  but retryable (`classify` / `deadKind`); `retry` with any other code is
+  never a no.
+- `unsupported` (too old, too new, unknown, switched off) or no
+  `apply_mutation` is HELD, never dead and never a direct write
+  (`docs/rules/offline.md`, "unsupported: the PWA falls back, native holds"):
+  the row stays in the log as `held` with its code and, when sent,
+  `min_version` / `max_version`; the queue sheet shows it with what will fix
+  it (an app update for `version_too_old`, the server otherwise) and the
+  export carries it. It is asked again under the SAME wire id on launch (how
+  an app update arrives), on foreground and on a capped backoff (1 min to
+  1 h). Writes that do not depend on it keep flowing; its dependants wait.
+  Settings still has the per-device switch that sends queued writes direct
+  (plan edits never); the server's kill switch is deleting the
+  `mutation_versions` row (`docs/deploy.md`), which on native means "wait".
+- `native/fixtures/write-mutations.json` is replayed through the dispatcher,
+  including with every public table's write grants revoked (M5).
+
+### Look and feel (build 3)
+
+- Colours, type sizes, spacing and radii come from `pwa/src/styles.css`:
+  `node native/scripts/generate-tokens.mjs` writes
+  `App/Sources/Tokens.generated.swift`, and `--check` fails if it is stale.
+  Screens use `Theme` roles only, never a literal colour.
+- Type is the PWA's self-hosted Chivo and Chivo Mono (variable fonts, SIL OFL),
+  converted from `pwa/public/fonts/*.woff2` to TTF into `App/Resources/Fonts`.
+- The app icon is option C "Stride" (`Icon/c-stride`); `python3
+  Icon/make_icons.py --install=c-stride` renders it into the asset catalogue.
+- `-demo` runs the PWA demo's day offline with a transport that acknowledges
+  writes; `-uitest` never acknowledges; `-login` shows the sign-in screen.
+  `TEST_RUNNER_SCREENSHOT_DIR=<dir> xcodebuild … test` saves the walkthrough
+  screenshots (light and dark) from `UITests/WalkthroughScreenshots.swift`.
 
 ## StrengthUI and the Mac app
 

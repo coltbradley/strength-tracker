@@ -1,0 +1,3 @@
+// Public Supabase URL host and anon key come from Secrets.xcconfig
+// (gitignored; scripts/write-secrets.sh writes it from the deployed PWA).
+#include? "Secrets.xcconfig"
