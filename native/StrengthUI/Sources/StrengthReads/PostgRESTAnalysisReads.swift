@@ -159,14 +159,38 @@ public final class PostgRESTAnalysisReads: AnalysisReads, @unchecked Sendable {
             ])
             guard let plan = plans.first else { return SeasonSnapshot(plan: nil, phases: [], state: []) }
             let phases = try await get([PlanPhase].self, "plan_phases", [
-                ("select", "id,position,name,kind,modality,starts_on,ends_on,focus,sessions_per_week"),
+                ("select", "id,position,name,kind,modality,starts_on,ends_on,focus,sessions_per_week,block_lead,exit_gates"),
                 ("plan_id", "eq.\(plan.id)"), ("order", "position.asc"),
             ])
             let state = try await get([PhaseState].self, "v_phase_state", [
                 ("select", "track,phase_id,phase_name,phase_started_on,current_ends_on,days_in_phase"),
                 ("plan_id", "eq.\(plan.id)"),
             ])
-            return SeasonSnapshot(plan: plan, phases: phases, state: state)
+            let transitions = try await pages([PhaseTransition].self, "phase_transitions", [
+                ("select", "id,kind,from_phase_id,to_phase_id,effective_on,revised_ends_on,reason,proposed_by,created_at,confirmed_at,snapshot"),
+                ("plan_id", "eq.\(plan.id)"), ("dismissed_at", "is.null"),
+                // v_phase_state's own order: the later confirmation wins a day.
+                ("order", "effective_on.desc,confirmed_at.desc,created_at.desc,id.desc"),
+            ])
+            let gates = phases.flatMap { ($0.exitGates?.all ?? []) + ($0.exitGates?.any ?? []) }
+            let names = try await getByIds(Set(gates.compactMap(\.exerciseId)).sorted()) { ids in
+                try await self.get([ExerciseName].self, "exercises", [("select", "id,name"), ("id", ids)])
+            }
+            return SeasonSnapshot(plan: plan, phases: phases, state: state, transitions: transitions, exercises: names)
+        }
+    }
+
+    public func phaseGates() async -> Cached<[PhaseGates]>? {
+        await cached("phase_gates", "mac:phase-gates") {
+            struct Current: Decodable { var phase_id: String }
+            // The live season only: the view reads no other.
+            let current = try await get([Current].self, "v_phase_state", [("select", "phase_id")])
+            var out: [PhaseGates] = []
+            // At most one phase a side.
+            for id in Set(current.map(\.phase_id)).sorted() {
+                out.append(try await get(PhaseGates.self, "rpc/evaluate_phase_gates", [("p_user", try await userId()), ("p_phase_id", id)]))
+            }
+            return out
         }
     }
 

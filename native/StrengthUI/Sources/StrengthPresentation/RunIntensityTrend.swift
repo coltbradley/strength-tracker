@@ -144,13 +144,7 @@ public struct RunIntensityModel: Equatable, Sendable {
         let order = ["critical_speed", "aet_hr", "lthr", "critical_power"]
         let used = all.filter(\.inUse).sorted { (order.firstIndex(of: $0.anchor) ?? 9) < (order.firstIndex(of: $1.anchor) ?? 9) }
         let facts = used.map { a -> Fact in
-            let value = a.value.map { v -> String in
-                switch a.anchor {
-                case "critical_speed": EnduranceText.pace(v) ?? "unknown"
-                case "critical_power": "\(EnduranceText.whole(v)) W"
-                default: "\(EnduranceText.whole(v)) bpm"
-                }
-            } ?? "unknown"
+            let value = RunningZonesModel.value(a.anchor, a.value)
             let stale = !a.stale ? nil : a.staleReason == "running_gap_since"
                 ? "stale: a break of 14 or more days since" : "stale: more than 12 weeks old"
             let source = a.anchor == "critical_power" ? ActivityDetailModel.powerSource(a.powerSource) : nil

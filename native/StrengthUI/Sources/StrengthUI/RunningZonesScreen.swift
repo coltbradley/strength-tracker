@@ -1,0 +1,89 @@
+// Running zones: proposed updates first, then the confirmed thresholds, then
+// the zones they give. Read-only, and every word is RunningZonesModel's.
+// Confirming or declining a proposal is the athlete's, on a screen not built
+// yet.
+
+#if canImport(SwiftUI)
+import StrengthPresentation
+import StrengthReads
+import SwiftUI
+
+public struct RunningZonesScreen: View {
+    let reads: any RunningZonesReads
+    let timeZone: TimeZone
+    let reload: Int
+
+    public init(reads: any RunningZonesReads, timeZone: TimeZone, reload: Int) {
+        self.reads = reads
+        self.timeZone = timeZone
+        self.reload = reload
+    }
+
+    public var body: some View {
+        let reads = reads
+        ReadView(reload: reload, timeZone: timeZone, load: { await reads.runningZones() }) { data in
+            RunningZonesView(model: RunningZonesModel.build(data, timeZone: timeZone))
+        }
+        .navigationTitle("Zones")
+    }
+}
+
+struct RunningZonesView: View {
+    let model: RunningZonesModel
+    private let columns = [GridItem(.adaptive(minimum: 340), spacing: 16, alignment: .top)]
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                if !model.proposals.isEmpty {
+                    CardFrame(title: "Waiting for you") {
+                        NoteText(RunningZonesModel.proposalNote)
+                        ForEach(model.proposals) { proposal in
+                            Divider()
+                            VStack(alignment: .leading, spacing: 4) {
+                                HStack(alignment: .firstTextBaseline) {
+                                    TagText(RunningZonesModel.proposalLabel)
+                                    Text(proposal.name).font(.headline)
+                                }
+                                Text(proposal.proposed).monospacedDigit()
+                                Text(proposal.current).monospacedDigit()
+                                ForEach(proposal.lines, id: \.self) { NoteText($0) }
+                            }
+                        }
+                    }
+                }
+                Text("Your thresholds").font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                LazyVGrid(columns: columns, spacing: 16) {
+                    ForEach(model.thresholds) { t in
+                        CardFrame(title: t.name) {
+                            HStack(alignment: .firstTextBaseline) {
+                                Text(t.value).font(.title3).monospacedDigit().foregroundStyle(t.isSet ? .primary : .secondary)
+                                if t.isStale { TagText("Stale") }
+                            }
+                            if let staleness = t.staleness { Text(staleness).font(.callout).fixedSize(horizontal: false, vertical: true) }
+                            ForEach(t.lines, id: \.self) { NoteText($0) }
+                        }
+                    }
+                }
+                Text("The zones they give").font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                LazyVGrid(columns: columns, spacing: 16) {
+                    ForEach(model.tables) { table in
+                        CardFrame(title: table.title) {
+                            ForEach(table.rows) { row in
+                                HStack {
+                                    Text(row.label)
+                                    Spacer()
+                                    Text(row.range).monospacedDigit()
+                                }
+                                .accessibilityElement(children: .combine)
+                            }
+                            ForEach(table.lines, id: \.self) { NoteText($0) }
+                        }
+                    }
+                }
+            }
+            .padding(16)
+        }
+    }
+}
+#endif

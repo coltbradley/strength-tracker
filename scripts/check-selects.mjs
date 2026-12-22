@@ -239,6 +239,58 @@ for (const [file, source] of sources) {
   }
 }
 
+/**
+ * The Season and Zones screens decode JSON too. Every key those two files name
+ * must be one the server's functions write (`'key'`), or, for a condition's
+ * parameters, one the gate catalogue defines (`"key"`), and the native caller
+ * must send the arguments the function takes.
+ */
+for (const { file, fn, args, bodies, least } of [
+  { file: "PhaseGates.swift", fn: "evaluate_phase_gates", args: ["p_user", "p_phase_id"], least: 25,
+    bodies: ["evaluate_phase_gates", "evaluate_gate", "exit_gate_catalogue"] },
+  { file: "AthleteZones.swift", fn: "zone_set_zones", args: ["p_user"], least: 10,
+    bodies: ["zone_set_zones", "gr_hr_zones", "gr_zones", "gr_verdict"] },
+]) {
+  const { rows: [row] } = await db.query(`
+    select (select proargnames from pg_proc
+             where proname = $1 and pronamespace = 'public'::regnamespace) as args,
+           (select string_agg(prosrc, E'\n') from pg_proc
+             where pronamespace = 'public'::regnamespace and proname = any($2)) as body`, [fn, bodies]);
+  const callers = [...sources].filter(([f, s]) => f.endsWith(".swift") && s.includes(`"rpc/${fn}"`));
+  if (!callers.length || !args.every((a) => row.args?.includes(a) && callers.every(([, s]) => s.includes(`"${a}"`)))) {
+    console.log(`  FAIL  ${fn}(${args.join(", ")}) and its native caller do not agree`);
+    failures += 1;
+  }
+  const keys = new Set(
+    [...readFileSync(join(SWIFT_READS, file), "utf8").matchAll(/enum CodingKeys: String, CodingKey \{([^}]*)\}/g)]
+      .flatMap((m) => [...m[1].matchAll(/case ([^\n]*)/g)])
+      .flatMap((m) => m[1].split(","))
+      .map((c) => c.match(/"([^"]+)"/)?.[1] ?? c.trim()),
+  );
+  if (keys.size < least) {
+    console.log(`  FAIL  ${file}: only ${keys.size} coding keys readable by this check`);
+    failures += 1;
+  }
+  for (const key of keys) {
+    checked += 1;
+    if (!row.body?.includes(`'${key}'`) && !row.body?.includes(`"${key}"`)) {
+      console.log(`  FAIL  ${file}: ${fn} writes no key "${key}"`);
+      failures += 1;
+    }
+  }
+}
+
+// The Zones screen says a threshold goes stale "after 12 weeks, or after 14
+// days without a run" (RunningZones.swift). The view decides; the words must match it.
+{
+  const { rows: [{ def }] } = await db.query(`select pg_get_viewdef('v_zone_sets'::regclass) as def`);
+  checked += 1;
+  if (!/> 84\b/.test(def) || !/longest_gap_days >= 14\b/.test(def)) {
+    console.log(`  FAIL  RunningZones.swift: v_zone_sets no longer goes stale at 84 days or a 14-day gap`);
+    failures += 1;
+  }
+}
+
 console.log(
   failures === 0
     ? `  ok    ${checked} selected columns all exist`
