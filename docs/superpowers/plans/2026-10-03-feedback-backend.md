@@ -1911,6 +1911,7 @@ Files:
 - Reference: `supabase/migrations/20260905060000_training_plans.sql`.
 - Reference: `supabase/migrations/20260924190000_atomic_training_plan_replace.sql`.
 - Create: `supabase/migrations/20261222200000_phase_writes_serialized.sql`.
+- Create: `supabase/migrations/20261222800100_phase_owner_lock_order.sql` (follow-up #257: one lock order for many-phase edits).
 - Extend test: `scripts/plan-confirm-race.test.mjs`.
 
 Evidence: supabase/migrations/20260905060000_training_plans.sql:149 invoker overlap trigger reads phases without locking parent. supabase/migrations/20260924190000_atomic_training_plan_replace.sql:1 whole-plan RPC has lock, direct RLS writes still separate.

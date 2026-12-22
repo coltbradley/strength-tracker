@@ -15656,11 +15656,13 @@
       "source_evidence": [
         "supabase/migrations/20260905060000_training_plans.sql:149 invoker overlap trigger reads phases without locking parent.",
         "supabase/migrations/20260924190000_atomic_training_plan_replace.sql:1 whole-plan RPC has lock, direct RLS writes still separate.",
-        "ST-54 (2026-12-22, fix/activity-and-phase-races): nothing had landed (no commit names ST-54 or BE-099 but the import of this register). Reproduced on real Postgres at af5024b6: two owner inserts, two owner updates, and a training_plans.lead change beside a phase write each both committed, leaving an overlap or two leads in one block. supabase/migrations/20261222200000_phase_writes_serialized.sql adds plan_phases_lock_plan, which locks the plan row FOR NO KEY UPDATE before both rules read the other phases."
+        "ST-54 (2026-12-22, fix/activity-and-phase-races): nothing had landed (no commit names ST-54 or BE-099 but the import of this register). Reproduced on real Postgres at af5024b6: two owner inserts, two owner updates, and a training_plans.lead change beside a phase write each both committed, leaving an overlap or two leads in one block. supabase/migrations/20261222200000_phase_writes_serialized.sql adds plan_phases_lock_plan, which locks the plan row FOR NO KEY UPDATE before both rules read the other phases.",
+        "Follow-up #257 (2026-12-22, fix/activity-lock-order): two owner statements that each change several phases of one plan could deadlock (40P01), because plan_phases_lock_plan locks the plan only after the phase rows. supabase/migrations/20261222800100_phase_owner_lock_order.sql takes the athlete's training_plan lock per statement, before any row."
       ],
       "test_evidence": [
         "node scripts/validate-db.mjs: all checks passed; node scripts/check-selects.mjs: 568 selected columns exist (2026-10-03).",
-        "ST-54 (2026-12-22): scripts/plan-confirm-race.test.mjs, four \"ST-54\" cases on a throwaway Postgres (inserts, updates, lead change against a phase write in both orders, and a mixed stress run with replace_training_plan). RED before the migration: the first three. GREEN after: the second writer waits, then gets 23P01; no deadlock."
+        "ST-54 (2026-12-22): scripts/plan-confirm-race.test.mjs, four \"ST-54\" cases on a throwaway Postgres (inserts, updates, lead change against a phase write in both orders, and a mixed stress run with replace_training_plan). RED before the migration: the first three. GREEN after: the second writer waits, then gets 23P01; no deadlock.",
+        "Follow-up #257 (2026-12-22): scripts/plan-confirm-race.test.mjs, \"#257\" case, fails every time without the migration."
       ],
       "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask. 2026-12-22: production not read.",
       "next_action": "None in code. Overlaps an earlier race may have left in production are not detected or changed.",
@@ -15668,7 +15670,8 @@
         "supabase/migrations/20260905060000_training_plans.sql",
         "supabase/migrations/20260924190000_atomic_training_plan_replace.sql",
         "supabase/migrations/20261222200000_phase_writes_serialized.sql",
-        "scripts/plan-confirm-race.test.mjs"
+        "scripts/plan-confirm-race.test.mjs",
+        "supabase/migrations/20261222800100_phase_owner_lock_order.sql"
       ],
       "acceptance": [
         "Concurrent direct owner phase writes cannot overlap dates; whole replacement semantics unaffected."
@@ -15702,6 +15705,11 @@
           "date": "2026-12-22",
           "status": "completed_code",
           "reason": "ST-54: reproduced on real Postgres and fixed; 20261222200000 serializes writers of one plan's phases on the plan row."
+        },
+        {
+          "date": "2026-12-22",
+          "status": "completed_code",
+          "reason": "New evidence (#257): two many-phase edits deadlocked. Fixed by 20261222800100."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-099"

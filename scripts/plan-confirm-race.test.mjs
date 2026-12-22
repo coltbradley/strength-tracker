@@ -733,6 +733,33 @@ describe("plan edits vs confirm under real concurrency (Postgres)", () => {
     }
   });
 
+  test("#257: an owner's edit of many phases waits for another before it locks any phase", async (t) => {
+    if (unavailable(t)) return;
+    // Both ways round, as in the #254 case: scan order is the planner's.
+    for (const [held, next] of [[0, 1], [1, 0]]) {
+      const user = await newUser();
+      const plan = await newPlan(user);
+      const ids = [];
+      for (const [i, from, to] of [[0, "2027-01-01", "2027-01-20"], [1, "2027-03-01", "2027-03-20"]]) {
+        ids.push((await admin.query(phaseSql, phaseArgs(user, plan, i, from, to))).rows[0].id);
+      }
+      const one = await connect(), many = await connect();
+      const rename = (n) => settle(one.query(`update plan_phases set focus = 'mine' where id = $1`, [ids[n]]));
+      await beginAs(one, user);
+      assert.ok((await rename(held)).ok);
+      await beginAs(many, user);
+      const shift = settle(many.query(`update plan_phases set starts_on = starts_on + 1, ends_on = ends_on + 1 where plan_id = $1`, [plan]));
+      const waited = await waitingOnLock(many.pid);
+      const other = await rename(next);
+      await one.query(other.ok ? "commit" : "rollback");
+      const shifted = await shift;
+      await many.query(shifted.ok ? "commit" : "rollback");
+      assert.deepEqual([waited, other.code ?? "ok", shifted.code ?? "ok"], [true, "ok", "ok"], `phase ${held} held: the other waits, and neither is a deadlock victim`);
+      const rows = (await admin.query(`select focus, starts_on::text as d from plan_phases where plan_id = $1 order by position`, [plan])).rows;
+      assert.deepEqual(rows, [{ focus: "mine", d: "2027-01-02" }, { focus: "mine", d: "2027-03-02" }], "both writes landed on both phases");
+    }
+  });
+
   test("ST-54: no deadlock or overlap among concurrent phase writes, lead changes and plan replacements", async (t) => {
     if (unavailable(t)) return;
     const user = await newUser();

@@ -8796,3 +8796,8 @@ server log named that pair every time.
   owner's RLS policy allows it, so the database settles it before a client does.
 - **Service-role SQL is not covered.** It has no `auth.uid()` to name an
   athlete, so a backfill or a new function has to take the lock itself.
+- **Phases take the same fix (#257, 20261222800100).** Two owner edits of
+  several phases deadlocked with each other. The key is the `training_plan:`
+  lock that replacing or confirming a plan already takes first, so the order is
+  athlete, phases, plan. This corrects the ST-54 entry's claim that locking the
+  plan row was enough.
