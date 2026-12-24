@@ -76,6 +76,11 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   editor, `swap_planned_workout_order`, creating a day, their `mutations.*`
   wrappers; all require `auth.uid()` to be the owner) is its own approval.
   Lock order is program, then day, everywhere (`scripts/plan-confirm-race.test.mjs`).
+  The phone's writes fit under it (ST-118): `log_set` takes its one
+  prescription FOR KEY SHARE and no day; `skip_entries` takes the days in id
+  order FOR KEY SHARE, then the prescriptions. A mutation that links a row to
+  a prescription must lock it like this, not just look: a plain read misses a
+  delete in flight, and the 23503 that follows is a final refusal.
   The confirm activates only what was reviewed (#111). `programs.revision`
   counts the changes made on the user's behalf: every function above that
   changes a program's days, rows or guardrail review (and
@@ -200,7 +205,17 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   the old one is superseded, never deleted — neither table has a delete
   policy. Lands unconfirmed like programs. Phases may not share a day, enforced
   by an AFTER ROW trigger rather than the exclusion constraint it stands in for,
-  because PGlite (the validation path) has no `btree_gist`. `programs.phase_id`
+  because PGlite (the validation path) has no `btree_gist`. That trigger and
+  the one-lead rule read other rows, so `plan_phases_lock_plan` locks the plan
+  row first (20261222200000, ST-54): without it two owner writes at once each
+  miss the other and both pass.
+  An owner's UPDATE of phases takes the `training_plan:` athlete lock before any
+  row (`plan_phases_writer_lock`, 20261222800100, #257), as replacing or
+  confirming a plan does: athlete, phases, plan.
+  A phase lies inside its plan's dates, a plan is
+  not pulled in past its phases, and a superseded plan and its phases never
+  change, for any role (20261222700200, ST-62); a phase already outside keeps
+  every edit that does not touch its dates. `programs.phase_id`
   files a program under a phase, and `upsert_program` with a `phase_id` ADDS
   days to that phase's live program instead of minting one per screenshot (a
   confirmed one takes `confirm_change=true`, like editing a day). Replacing a

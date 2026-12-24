@@ -91,6 +91,9 @@ export interface RxRow {
   tracking: "reps" | "done" | "time";
   /** prescriptions.role; absent on rows read before the column existed */
   role?: "primary" | "accessory" | "prehab" | "optional" | null;
+  /** prescriptions.target_rpe (#143); null = no target, absent on rows read
+   *  without it */
+  target_rpe?: number | null;
 }
 
 /** A logged set as `v_live_sets` returns it, with the note joined on. */

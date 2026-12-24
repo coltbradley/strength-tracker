@@ -126,8 +126,8 @@ workflow level, `contents: read` for every job, `contents: write` only for
    `node --test scripts/check-deploy-contract.test.mjs`, and watch the first
    deploy the same way.
 
-Deno is pinned to one exact version, `DENO_VERSION` (2.9.8) in `ci.yml` and
-`deploy.yml` and `npm install -g deno@2.9.8` in `scripts/cloud/environment-setup.sh`;
+Deno is pinned to one exact version, `DENO_VERSION` (2.9.9) in `ci.yml` and
+`deploy.yml` and `npm install -g deno@2.9.9` in `scripts/cloud/environment-setup.sh`;
 a floating `v2.x` once changed lockfile and check behaviour with no commit of
 ours. Move all three together in their own PR
 (`check-deploy-contract.test.mjs` fails if they disagree) and run the Deno
@@ -644,6 +644,19 @@ supabase secrets set --remote="$PROJECT_REF" --yes ENDURANCE_SYNC_DAILY_REQUESTS
 To see who is near a limit, in the SQL editor (no client can read the table):
 `select * from endurance_sync_usage order by day desc, bytes desc limit 20;`.
 Raising a limit needs no migration and no counter reset.
+
+GPS routes (ST-178): every import now derives the activity's route into
+`activity_routes` (migration `20261209270000`). Push the migration before the
+function. A function deployed first only logs `route: "failed"` per import and
+imports everything else, because a route never fails an import. Once both are
+live, backfill the activities already held, once, from the owner's Mac:
+`scripts/garmin-mac/run.sh routes` (`scripts/garmin-mac/README.md`, step 6).
+Read the failures each page reports: a failed activity does not stop its page,
+so a run resumed from a later cursor skips it. After a resumed run, or once the
+cause of a failure is fixed, run it again from the start; routes already
+current are skipped without reading their files.
+Run it again after a change to the derivation version or to
+`user_config.route_privacy_radius_m`.
 
 What the routes answer besides that (ST-43 to ST-46,
 `docs/superpowers/plans/2026-12-09-endurance-sync-hardening.md`), with no

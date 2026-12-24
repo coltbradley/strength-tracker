@@ -731,6 +731,7 @@ export const LAB = {
   "PLATFORM-CACHE-EPOCH": RACE,
   "PLATFORM-IDB-RECOVERY": "Needs the browser to terminate IndexedDB mid-session.",
   "PLATFORM-POISON-4XX": "Needs a request the server answers 413/415 queued ahead of a normal set.",
+  "PLATFORM-PROXY-4XX": "Needs a gateway that answers a direct write with an empty 404; outbox.gateway404.test.ts does it with the real client.",
   "PLATFORM-FLUSH-COALESCE": "Needs a failing transport while ten writes queue; covered by controlled transport tests.",
   "PLATFORM-SETTINGS-CROSS-TAB": "Needs two same-origin contexts sharing localStorage; an installed iOS PWA and Safari do not share it. Use a desktop browser with two tabs.",
   "PLATFORM-GETSESSION-REJECT": "Needs the auth library's initial getSession to reject (storage lock failure).",
@@ -761,7 +762,11 @@ export const LAB = {
   "BE-050": "Needs a worker killed after claiming a source.",
   "BE-065": "The synchronized-sweep half needs concurrent workers.",
   "BE-066": "The synchronized arm/schedule half needs concurrent callers.",
+  "BE-099": "Needs two owner writes to one plan interleaved; plan-confirm-race.test.mjs does it on a throwaway Postgres.",
+  "BE-107": "Needs two imports of one activity interleaved; plan-confirm-race.test.mjs does it on a throwaway Postgres.",
   "BE-111": "Needs a crash between fact insert and processed stamp.",
+  "BE-113": "Needs a provider activity with contradictory measurements, which cannot be produced on demand; validate-db covers it.",
+  "BE-114": "No client writes the referral times yet; validate-db covers both write paths of the table.",
 };
 
 // --- diagnostics --------------------------------------------------------------

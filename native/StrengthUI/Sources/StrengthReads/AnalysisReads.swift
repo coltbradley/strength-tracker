@@ -8,14 +8,21 @@
 import Foundation
 
 public protocol AnalysisReads: Sendable {
-    /// The most recent `limit` sessions, newest first, with set counts and
-    /// the labels of the planned days they came from.
-    func history(limit: Int) async -> Cached<HistoryPage>?
-    /// Every session-best e1RM performed at or after `since` (ISO 8601), with
-    /// the names of the exercises they belong to.
-    func liftTrends(since: String) async -> Cached<LiftTrendData>?
-    /// The live training plan, its phases and the confirmed phase per track.
+    /// Every session when `limit` is nil, otherwise one page of the most recent
+    /// `limit` (at most 1,000), newest first, with set counts and the labels of
+    /// the planned days they came from.
+    func history(limit: Int?) async -> Cached<HistoryPage>?
+    /// Every session-best e1RM of the last `weeks` weeks, with the names of the
+    /// exercises they belong to. A window, not an instant: an instant in the
+    /// cache key made every read a new entry (audit B-2).
+    func liftTrends(weeks: Int) async -> Cached<LiftTrendData>?
+    /// The live training plan, its phases, the confirmed phase per track and
+    /// the recorded moves between them.
     func season() async -> Cached<SeasonSnapshot>?
+    /// How the server finds the conditions for leaving each current phase.
+    /// Apart from `season()`, because it reads runs as well as lifts: refused,
+    /// it must not take the season with it.
+    func phaseGates() async -> Cached<[PhaseGates]>?
     /// Dated days of live confirmed programs between two local dates
     /// (YYYY-MM-DD, inclusive), and which of them are done.
     func calendar(from: String, to: String) async -> Cached<PlanCalendar>?

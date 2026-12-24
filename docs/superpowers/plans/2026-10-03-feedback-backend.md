@@ -1904,13 +1904,15 @@ Implementation receipt: RED: invalid timezone persisted and legacy value broke A
 
 ### BE-099: Phase overlap trigger races on direct owner writes
 
-Status: `needs_reproduction`. Sources: `A-44`.
+Status: `completed_code`. Sources: `A-44`.
 
 Files:
 
 - Reference: `supabase/migrations/20260905060000_training_plans.sql`.
 - Reference: `supabase/migrations/20260924190000_atomic_training_plan_replace.sql`.
-- Extend test: `scripts/validate-db.mjs`.
+- Create: `supabase/migrations/20261222200000_phase_writes_serialized.sql`.
+- Create: `supabase/migrations/20261222800100_phase_owner_lock_order.sql` (follow-up #257: one lock order for many-phase edits).
+- Extend test: `scripts/plan-confirm-race.test.mjs`.
 
 Evidence: supabase/migrations/20260905060000_training_plans.sql:149 invoker overlap trigger reads phases without locking parent. supabase/migrations/20260924190000_atomic_training_plan_replace.sql:1 whole-plan RPC has lock, direct RLS writes still separate.
 
@@ -1918,12 +1920,14 @@ Acceptance assertions:
 
 - Concurrent direct owner phase writes cannot overlap dates; whole replacement semantics unaffected..
 
-Investigation boundary: Run synchronized owner phase insert/update reproduction; guard direct DML with parent lock/exclusion invariant if race persists.
+Implementation boundary: ST-54, branch `fix/activity-and-phase-races`. Original investigation boundary: Run synchronized owner phase insert/update reproduction; guard direct DML with parent lock/exclusion invariant if race persists.
 
-- [ ] Reconstruct the exact original trigger in a disposable fixture or perform the named read-only live proof. Preserve current revision, inputs and actual output in a dated evidence artifact.
-- [ ] Classify the outcome against the assertions above: reproduced current defect, completed/superseded with evidence, or a specific external proof gap. A missing incident detail is recorded as unknown.
-- [ ] If reproduced, add a permanent regression in `scripts/validate-db.mjs` and an explicit implementation boundary to this task before patching. Run `node scripts/validate-db.mjs` to witness failure. Otherwise no speculative product patch is permitted.
-- [ ] Update the canonical register and source aliases with the outcome and reopening condition; commit only authorized artifacts.
+- [x] Reconstruct the exact original trigger in a disposable fixture or perform the named read-only live proof. Preserve current revision, inputs and actual output in a dated evidence artifact.
+- [x] Classify the outcome against the assertions above: reproduced current defect, completed/superseded with evidence, or a specific external proof gap. A missing incident detail is recorded as unknown.
+- [x] Reproduced on real Postgres (two connections), which PGlite cannot do; the regression is in `scripts/plan-confirm-race.test.mjs`, seen to fail before the fix.
+- [x] Update the canonical register and source aliases with the outcome and reopening condition; commit only authorized artifacts.
+
+Implementation receipt: ST-54 (2026-12-22, fix/activity-and-phase-races): nothing had landed (no commit names ST-54 or BE-099 but the import of this register). Reproduced on real Postgres at af5024b6: two owner inserts, two owner updates, and a training_plans.lead change beside a phase write each both committed, leaving an overlap or two leads in one block. supabase/migrations/20261222200000_phase_writes_serialized.sql adds plan_phases_lock_plan, which locks the plan row FOR NO KEY UPDATE before both rules read the other phases. ST-54 (2026-12-22): scripts/plan-confirm-race.test.mjs, four "ST-54" cases on a throwaway Postgres (inserts, updates, lead change against a phase write in both orders, and a mixed stress run with replace_training_plan). RED before the migration: the first three. GREEN after: the second writer waits, then gets 23P01; no deadlock.
 
 <a id="be-100"></a>
 
@@ -2013,12 +2017,15 @@ Implementation receipt: Fresh npm audit baseline: 4 affected packages (2 high,2 
 
 ### BE-107: Cross-source activity duplicate detection is not serialized
 
-Status: `needs_reproduction`. Sources: `A-45`.
+Status: `completed_code`. Sources: `A-45`.
 
 Files:
 
 - Reference: `supabase/migrations/20260907030000_activities.sql`.
-- Extend test: `scripts/validate-db.mjs`.
+- Create: `supabase/migrations/20261222200200_attach_activity_file.sql`.
+- Create: `supabase/migrations/20261222400000_keep_corrected_sport.sql` (follow-up: a corrected sport survives the attach).
+- Create: `supabase/migrations/20261222800000_activity_owner_lock_order.sql` (follow-up #254: one lock order with the owner's edits).
+- Extend test: `scripts/plan-confirm-race.test.mjs`, `scripts/validate-db.mjs`.
 
 Evidence: supabase/migrations/20260907030000_activities.sql:147 trigger selects existing cross-source activity without shared per-owner/time lock.
 
@@ -2026,12 +2033,14 @@ Acceptance assertions:
 
 - Concurrent equivalent activities leave one live canonical entry, preserve source records and never suppress distinct nearby activities..
 
-Investigation boundary: Reproduce synchronized same-activity provider inserts in disposable Postgres; design deterministic canonical/duplicate allocation before Phase 5.
+Implementation boundary: ST-56, branch `fix/activity-and-phase-races`. Original investigation boundary: Reproduce synchronized same-activity provider inserts in disposable Postgres; design deterministic canonical/duplicate allocation before Phase 5.
 
-- [ ] Reconstruct the exact original trigger in a disposable fixture or perform the named read-only live proof. Preserve current revision, inputs and actual output in a dated evidence artifact.
-- [ ] Classify the outcome against the assertions above: reproduced current defect, completed/superseded with evidence, or a specific external proof gap. A missing incident detail is recorded as unknown.
-- [ ] If reproduced, add a permanent regression in `scripts/validate-db.mjs` and an explicit implementation boundary to this task before patching. Run `node scripts/validate-db.mjs` to witness failure. Otherwise no speculative product patch is permitted.
-- [ ] Update the canonical register and source aliases with the outcome and reopening condition; commit only authorized artifacts.
+- [x] Reconstruct the exact original trigger in a disposable fixture or perform the named read-only live proof. Preserve current revision, inputs and actual output in a dated evidence artifact.
+- [x] Classify the outcome against the assertions above: reproduced current defect, completed/superseded with evidence, or a specific external proof gap. A missing incident detail is recorded as unknown.
+- [x] Insert/insert already fixed on main; the attach path reproduced on real Postgres. The regression is in `scripts/plan-confirm-race.test.mjs`, seen to fail before the fix.
+- [x] Update the canonical register and source aliases with the outcome and reopening condition; commit only authorized artifacts.
+
+Implementation receipt: ST-56 (2026-12-22, fix/activity-and-phase-races): the insert/insert race is already fixed on main by the per-athlete advisory lock in mark_duplicate_activity (supabase/migrations/20261207020100_activities_canonical_fidelity.sql). A second path was not: endurance-sync's attachFile rewrote a held summary's start, duration, FIT file id and fidelity in place, with no lock and no match, so one run could stay live twice. supabase/migrations/20261222200200_attach_activity_file.sql makes that update one transaction: the same lock, the measurements, then the match. ST-56 (2026-12-22): scripts/plan-confirm-race.test.mjs, four "ST-56" cases on a throwaway Postgres (two sources at once in both orders, distinct efforts and another athlete, attach against insert in both orders, a stress run). On main the insert case passes and the attach case fails (two live rows); with the lock removed from mark_duplicate_activity all four fail. scripts/validate-db.mjs "ST-56" checks cover grouping, fidelity, the owner's annotations, splits, ownership and grants; supabase/functions/endurance-sync/store.test.ts covers the call.
 
 <a id="be-108"></a>
 
@@ -2172,11 +2181,12 @@ Decision boundary: Specify multi-device ordinal/conflict semantics and verify co
 
 ### BE-113: Activity measurement cross-field consistency
 
-Status: `needs_reproduction`. Sources: `A-100`.
+Status: `completed_code`. Sources: `A-100`.
 
 Files:
 
 - Reference: `supabase/migrations/20260907030000_activities.sql`.
+- Create: `supabase/migrations/20261222200100_activity_measurement_conflicts.sql`.
 - Extend test: `scripts/validate-db.mjs`.
 
 Evidence: supabase/migrations/20260907030000_activities.sql:27 independent numeric bounds; normalization tests only current helper cases.
@@ -2185,23 +2195,26 @@ Acceptance assertions:
 
 - Impossible declared combinations rejected or clearly marked uncertain without manufacturing a current metric..
 
-Investigation boundary: Probe contradictory distance/time/pace and moving/elapsed pairs in disposable DB; define provider versus derived measurement contract before Phase 5.
+Implementation boundary: ST-57, branch `fix/activity-and-phase-races`. Original investigation boundary: Probe contradictory distance/time/pace and moving/elapsed pairs in disposable DB; define provider versus derived measurement contract before Phase 5.
 
-- [ ] Reconstruct the exact original trigger in a disposable fixture or perform the named read-only live proof. Preserve current revision, inputs and actual output in a dated evidence artifact.
-- [ ] Classify the outcome against the assertions above: reproduced current defect, completed/superseded with evidence, or a specific external proof gap. A missing incident detail is recorded as unknown.
-- [ ] If reproduced, add a permanent regression in `scripts/validate-db.mjs` and an explicit implementation boundary to this task before patching. Run `node scripts/validate-db.mjs` to witness failure. Otherwise no speculative product patch is permitted.
-- [ ] Update the canonical register and source aliases with the outcome and reopening condition; commit only authorized artifacts.
+- [x] Reconstruct the exact original trigger in a disposable fixture or perform the named read-only live proof. Preserve current revision, inputs and actual output in a dated evidence artifact.
+- [x] Classify the outcome against the assertions above: reproduced current defect, completed/superseded with evidence, or a specific external proof gap. A missing incident detail is recorded as unknown.
+- [x] The chain without the migration stored both probed contradictions as given; the regression is in `scripts/validate-db.mjs`.
+- [x] Update the canonical register and source aliases with the outcome and reopening condition; commit only authorized artifacts.
+
+Implementation receipt: ST-57 (2026-12-22, fix/activity-and-phase-races): main stores moving_s above elapsed_s, avg_hr above max_hr, and distance in zero moving time as given. supabase/migrations/20261222200100_activity_measurement_conflicts.sql withholds the contradictory value (NULL) in a BEFORE trigger and keeps what was reported in activities.measurement_conflicts. No CHECK, so no import can fail on it; held rows are moved the same way, losslessly. ST-57 (2026-12-22): scripts/validate-db.mjs, five "ST-57" checks (each contradiction, rows stored as sent, order before the matcher and on attach, an athlete's typed row and the edit guard, the backfill). supabase/functions/endurance-sync/store.test.ts: the values reach Postgres as reported.
 
 <a id="be-114"></a>
 
 ### BE-114: Referral timestamp chronology
 
-Status: `needs_reproduction`. Sources: `A-102`.
+Status: `completed_code`. Sources: `A-102`.
 
 Files:
 
 - Reference: `supabase/migrations/20260907040000_subjective_capture.sql`.
 - Extend test: `scripts/validate-db.mjs`.
+- Create: `supabase/migrations/20261222700000_referral_chronology.sql`.
 
 Evidence: supabase/migrations/20260907040000_subjective_capture.sql:357 referred_at/referral_acknowledged_at columns.
 
@@ -2209,12 +2222,14 @@ Acceptance assertions:
 
 - Impossible acknowledgement chronology refused; legitimate backfilled referral dates allowed..
 
-Investigation boundary: Probe ack-before-referral and referral-before-report under owner role; add chronology guards only after valid delayed-entry cases specified.
+Implementation boundary: ST-58, branch `fix/small-data-bugs`. Original investigation boundary: Probe ack-before-referral and referral-before-report under owner role; add chronology guards only after valid delayed-entry cases specified.
 
-- [ ] Reconstruct the exact original trigger in a disposable fixture or perform the named read-only live proof. Preserve current revision, inputs and actual output in a dated evidence artifact.
-- [ ] Classify the outcome against the assertions above: reproduced current defect, completed/superseded with evidence, or a specific external proof gap. A missing incident detail is recorded as unknown.
-- [ ] If reproduced, add a permanent regression in `scripts/validate-db.mjs` and an explicit implementation boundary to this task before patching. Run `node scripts/validate-db.mjs` to witness failure. Otherwise no speculative product patch is permitted.
-- [ ] Update the canonical register and source aliases with the outcome and reopening condition; commit only authorized artifacts.
+- [x] Reconstruct the exact original trigger in a disposable fixture or perform the named read-only live proof. Preserve current revision, inputs and actual output in a dated evidence artifact.
+- [x] Classify the outcome against the assertions above: reproduced current defect, completed/superseded with evidence, or a specific external proof gap. A missing incident detail is recorded as unknown.
+- [x] If reproduced, add a permanent regression in `scripts/validate-db.mjs` and an explicit implementation boundary to this task before patching. Run `node scripts/validate-db.mjs` to witness failure. Otherwise no speculative product patch is permitted.
+- [x] Update the canonical register and source aliases with the outcome and reopening condition; commit only authorized artifacts.
+
+Implementation receipt: ST-58 (2026-12-22, fix/small-data-bugs): supabase/migrations/20261222700000_referral_chronology.sql adds red_flags_referral_order, which refuses referral_acknowledged_at earlier than referred_at on a write that sets either time. A referral dated before the report (a late entry) and an acknowledgement with no referral date stay legal. Reproduced at 5f8a3065: the owner's own insert of an acknowledgement a day before its referral was accepted. No client writes these columns yet. ST-58 (2026-12-22): scripts/validate-db.mjs, three "ST-58" checks (insert, update of either time, late entries, a row already out of order). RED without the migration: the refusal and the existing-row check. GREEN with it.
 
 <a id="be-115"></a>
 
@@ -2303,7 +2318,7 @@ Implementation receipt: Deno RED route requests without truthful length reached 
 
 ### BE-118: Set-note recency and input bounds need current path check
 
-Status: `needs_reproduction`. Sources: `A-117, A-118`.
+Status: `decision`. Sources: `A-117, A-118`.
 
 Files:
 
@@ -2311,6 +2326,8 @@ Files:
 - Reference: `supabase/migrations/20260826150000_supersets_set_notes.sql`.
 - Reference: `supabase/migrations/20260917020000_note_memory.sql`.
 - Extend test: `scripts/validate-db.mjs`.
+- Create: `supabase/migrations/20261222700100_set_note_length.sql`.
+- Create: `pwa/src/components/session/NoteSheet.test.tsx`.
 
 Evidence: supabase/migrations/20260826150000_supersets_set_notes.sql:33 note table updated_at default without automatic stamp. supabase/migrations/20260917020000_note_memory.sql:20 editing resets extraction eligibility. pwa/src/lib/data.ts:1875 note reads.
 
@@ -2318,12 +2335,14 @@ Acceptance assertions:
 
 - Recent edit appears as recent context and extraction input; oversized note refused visibly without breaking original set save..
 
-Investigation boundary: Trace every note upsert and coach recent-note selector; reproduce edited-old note and oversized note, then add bounded storage and trustworthy mutation timestamp if absent.
+Decision boundary: Owner choice: should the memory pass read a note again after it is edited? It spends coach tokens per edit and can leave the fact from the old text beside the new one. Until chosen, an edited note is read once only. Original investigation boundary: Trace every note upsert and coach recent-note selector; reproduce edited-old note and oversized note, then add bounded storage and trustworthy mutation timestamp if absent.
 
-- [ ] Reconstruct the exact original trigger in a disposable fixture or perform the named read-only live proof. Preserve current revision, inputs and actual output in a dated evidence artifact.
-- [ ] Classify the outcome against the assertions above: reproduced current defect, completed/superseded with evidence, or a specific external proof gap. A missing incident detail is recorded as unknown.
-- [ ] If reproduced, add a permanent regression in `scripts/validate-db.mjs` and an explicit implementation boundary to this task before patching. Run `node scripts/validate-db.mjs` to witness failure. Otherwise no speculative product patch is permitted.
-- [ ] Update the canonical register and source aliases with the outcome and reopening condition; commit only authorized artifacts.
+- [x] Reconstruct the exact original trigger in a disposable fixture or perform the named read-only live proof. Preserve current revision, inputs and actual output in a dated evidence artifact.
+- [x] Classify the outcome against the assertions above: reproduced current defect, completed/superseded with evidence, or a specific external proof gap. A missing incident detail is recorded as unknown.
+- [x] If reproduced, add a permanent regression in `scripts/validate-db.mjs` and an explicit implementation boundary to this task before patching. Run `node scripts/validate-db.mjs` to witness failure. Otherwise no speculative product patch is permitted.
+- [x] Update the canonical register and source aliases with the outcome and reopening condition; commit only authorized artifacts.
+
+Implementation receipt: ST-59 (2026-12-22, fix/small-data-bugs): Checked at 5f8a3065. (1) Recency (A-117) does not reproduce: the outbox stamps updated_at when the note is saved, set_notes_lww keeps the newest, and search_exercises orders by it; an edit to a 40 day old note through apply_mutation became recent. (2) Size (A-118) reproduced: a 200,000 character note was stored through apply_mutation. supabase/migrations/20261222700100_set_note_length.sql refuses new text over 1000 characters (the check-in note's limit) and the note sheet says so before saving. (3) Not changed: a note edited AFTER the coach's memory pass read it keeps memory_extracted_at, so the pass never reads the edit. 20260917020000 left that policy open. ST-59 (2026-12-22): scripts/validate-db.mjs, three "ST-59" checks (limit on both write paths with the set kept, a longer existing note with its replay, stamp and edit, recency of an edited note). RED without the migration: the first two. pwa/src/components/session/NoteSheet.test.tsx covers the sheet.
 
 <a id="be-119"></a>
 
@@ -2468,13 +2487,14 @@ Verification: Full-chain PGlite red/green probe and permanent validate-db assert
 
 ### BE-124: Confirmed strategy history and phase parent-date enforcement
 
-Status: `needs_reproduction`. Sources: `A-201, A-202`.
+Status: `decision`. Sources: `A-201, A-202`.
 
 Files:
 
 - Reference: `supabase/migrations/20260905060000_training_plans.sql`.
 - Reference: `supabase/migrations/20260924190000_atomic_training_plan_replace.sql`.
 - Extend test: `scripts/validate-db.mjs`.
+- Create: `supabase/migrations/20261222700200_plan_dates_and_history.sql`.
 
 Evidence: supabase/migrations/20260905060000_training_plans.sql:176 owner update policies; phase check at 80 only internal date ordering. supabase/migrations/20260924190000_atomic_training_plan_replace.sql:1 MCP revision atomic but direct owner DML remains separate.
 
@@ -2482,12 +2502,14 @@ Acceptance assertions:
 
 - Confirmed strategy changes land as revision, phases fit parent dates on every writer, permitted confirmation/supersession flows work..
 
-Investigation boundary: Probe owner direct confirmed-strategy mutation and phase outside parent interval; add database guards matching revision contract and parent lock.
+Decision boundary: Owner choice: is a confirmed live plan locked, so every change is a new plan, or editable in place, and if so which fields? Original investigation boundary: Probe owner direct confirmed-strategy mutation and phase outside parent interval; add database guards matching revision contract and parent lock.
 
-- [ ] Reconstruct the exact original trigger in a disposable fixture or perform the named read-only live proof. Preserve current revision, inputs and actual output in a dated evidence artifact.
-- [ ] Classify the outcome against the assertions above: reproduced current defect, completed/superseded with evidence, or a specific external proof gap. A missing incident detail is recorded as unknown.
-- [ ] If reproduced, add a permanent regression in `scripts/validate-db.mjs` and an explicit implementation boundary to this task before patching. Run `node scripts/validate-db.mjs` to witness failure. Otherwise no speculative product patch is permitted.
-- [ ] Update the canonical register and source aliases with the outcome and reopening condition; commit only authorized artifacts.
+- [x] Reconstruct the exact original trigger in a disposable fixture or perform the named read-only live proof. Preserve current revision, inputs and actual output in a dated evidence artifact.
+- [x] Classify the outcome against the assertions above: reproduced current defect, completed/superseded with evidence, or a specific external proof gap. A missing incident detail is recorded as unknown.
+- [x] If reproduced, add a permanent regression in `scripts/validate-db.mjs` and an explicit implementation boundary to this task before patching. Run `node scripts/validate-db.mjs` to witness failure. Otherwise no speculative product patch is permitted.
+- [x] Update the canonical register and source aliases with the outcome and reopening condition; commit only authorized artifacts.
+
+Implementation receipt: ST-62 (2026-12-22, fix/small-data-bugs): Reproduced at 5f8a3065 as the owner, through RLS: a phase a year outside its plan, a plan pulled in past its phase, a superseded plan's objective and phase rewritten, a phase added to it, and the plan made live again were all accepted. supabase/migrations/20261222700200_plan_dates_and_history.sql refuses each of them on every writer, under the plan row lock. Not changed: a confirmed plan that is still live can be edited in place by its owner. docs/rules/plans.md says a revision is a new row, but 20260905060000 kept the owner's update policy for a later editor and training_plans.lead is changed that way by design (#199). ST-62 (2026-12-22): scripts/validate-db.mjs, three "ST-62" checks (dates on insert, update and plan change; a phase already outside; a superseded plan as owner and as service role), RED without the migration. scripts/plan-confirm-race.test.mjs "ST-62": five interleavings on a throwaway Postgres. Two older fixtures in validate-db.mjs had a phase after its plan's end; their plans were lengthened, their assertions are unchanged.
 
 <a id="be-125"></a>
 

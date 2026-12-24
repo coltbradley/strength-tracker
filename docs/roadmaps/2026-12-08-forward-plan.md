@@ -25,7 +25,7 @@ anyone thinking about it.
 
 1. Finish any open PR from this plan that can proceed: review comments, CI,
    then merge after local verification. A PR that waits on something else
-   does not hold the lanes: #43 waits on ST-145 to ST-148, #86 on ST-164.
+   does not hold the lanes: #240 (which supersedes #43) waits on ST-145.
 2. Otherwise take the first item in section 3 that is not Done in Linear, whose
    blockers are Done, and that is not labelled `needs-colt`. Lanes A to D run
    in parallel; within a lane, go in order.
@@ -74,9 +74,9 @@ anyone thinking about it.
 | Strength engine     | Roles, benchmarks, seasons, phases, gates, guardrails, listening and adaptation: done and deployed.                                                                              | ST-97, ST-98, ST-100, ST-103 |
 | Training picture    | Spec merged; TP-1 to TP-15 not started.                                                                                                                                          | ST-119                       |
 | Coach               | Deployed, context built on the server, drafts confirmed in the app.                                                                                                              | ST-65                        |
-| Garmin              | Personal API ingest from the Mac mini; workouts, courses and maps to the watch over USB. History backfill not run. No screen shows Garmin data, and no route geometry is stored. | ST-144, ST-176, ST-177       |
-| iPhone              | v0 on TestFlight (build 11). Brought up to main on `feat/native-iphone-update` (supersedes #43), waiting on ST-145. CI tests its packages, not the app target.                    | ST-89                        |
-| Mac                 | Shell merged, runs on fixtures only.                                                                                                                                             | ST-91 (reopened)             |
+| Garmin              | Personal API ingest from the Mac mini; workouts, courses and maps to the watch over USB. History backfill not run. Routes are stored (ST-178) once the backfill runs. Activity list, detail and wellness screens exist in StrengthUI and the Mac shell, on sample data (2026-12-22), and so do the Trends cards (ST-134). | ST-144, ST-179, ST-180       |
+| iPhone              | PR #240 is #43 brought up to `main` (2026-12-22); it waits on ST-145. Swift CI tests its packages but does not compile the app itself.                                                                         | ST-89                        |
+| Mac                 | Read-only on the signed-in account (ST-165, ST-166, 2026-12-22): history, endurance, body, trends, season. Plan editor and Garmin delivery not built.                            | ST-91 (reopened)             |
 | Sync                | Option (B) decided (#84). Server half in PR #86 needs fixes; Swift client not started.                                                                                           | ST-136, ST-164, ST-167       |
 | Access              | Sign-up is open and the iPhone app creates an account for any email. TestFlight is the only distribution; builds expire after 90 days.                                           | ST-173, ST-190               |
 | Backups             | No backup or restore procedure is documented, and no restore has been tested.                                                                                                    | ST-189                       |
@@ -89,7 +89,7 @@ anyone thinking about it.
 | 1   | **ST-145** Run the current TestFlight build on the real account: a planned day, a correction, a superset with a skipped member, a note, Finish. | Merging the iPhone app (ST-149)      |
 | 2   | **ST-173** Turn off "Allow new users to sign up" in the Supabase dashboard; add people by invite from then on.                                  | Closes the open-signup risks         |
 | 3   | **ST-144** Garmin backfill on the Mac mini (`register.sh`, `install.sh`, `run.sh backfill`), then `supabase logout`. Best after ST-142.         | Real data in every endurance view    |
-| 4   | **ST-177** Decide GPS route storage (recommended: a simplified route per activity, owner-only, never sent to the coach).                        | Route geometry and maps              |
+| 4   | Pick the map under the route, and whether a human coach gets access: `docs/superpowers/specs/2026-12-22-topo-map-options.md`, `2026-12-22-human-coach-access-options.md`. | Maps; coach access                   |
 | 5   | **ST-189** Check the Supabase backup schedule and whether point-in-time recovery is on; pick where the independent copy lives.                  | Backup and restore drill             |
 | 6   | **ST-175, ST-176** Review and approve the design frames once drafted.                                                                           | Every native endurance screen        |
 | 7   | **ST-181** Confirm the training-picture placeholder numbers and answer spec §10.                                                                | TP-1 catalogue values                |
@@ -140,8 +140,9 @@ Starts now; it does not wait for lane A to exit.
    list is what "seamless" means. The iPhone's screens move from
    fetch-and-cache to the local store as it lands.
 3. **Mac on real data (M7a):** ST-168 (first signed Mac build, Mac CI) can
-   start now. ST-165 (sign-in and real reads, reusing the iPhone's sign-in
-   from ST-149), then ST-166 (read fixes). The Mac adopts the ST-167 store
+   start now. ST-166 (read fixes) and ST-165 (sign-in and real reads) are
+   built ahead of ST-149, with their own sign-in over the iPhone's design
+   (`docs/decisions.md` 2026-12-22). The Mac adopts the ST-167 store
    when it exists. Full Mac parity stays under ST-91.
 
 ### Lane C: endurance and Garmin on native
@@ -157,7 +158,9 @@ Starts now; it does not wait for lane A to exit.
    (ST-125), TP-13 (ST-132). Separate migration ranges, so they can run in
    parallel.
 5. **Native endurance screens**, after ST-149 and the approved frames: ST-179
-   (activity list and detail with the MapKit route), ST-180 (wellness), then
+   (activity list and detail; the route is a plain line until the owner
+   picks a map, `docs/superpowers/specs/2026-12-22-topo-map-options.md`),
+   ST-180 (wellness), then
    TP-14 (ST-133) native Today and Week, TP-15 (ST-134) native Trends, and the
    rest of ST-101 (zones, phase timeline, receipts).
 6. Later: ST-105 (Mac FIT import over USB), TP-7 to TP-9 (ST-126 to ST-128),

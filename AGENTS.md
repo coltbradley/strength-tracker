@@ -239,8 +239,8 @@ Format: the rule, then (→ rationale file § section; guarding test or check). 
   memory-extraction pass runs after `record()` and before the stream closes, never fails the turn,
   and bills its own `kind = 'extraction'` row (the daily message cap counts only `'turn'`). (§
   Coach: coach_usage; § Coach: memory extraction.)
-- Coach access is two gates: `COACH_ALLOWED_USERS` (unset means 503) and `coach_access` (no row
-  means on; a failed read is 503, never 403). (§ Who gets the in-app coach.)
+- Three coach gates: `COACH_ALLOWED_USERS` (unset: 503), `coach_access` (no row: on), the person's
+  own `coach_consent` (no row: no); a failed read is 503. (§ Who gets the in-app coach.)
 - `coach_memory` reaches the coach through the per-turn context block; a Haiku pass after the turn
   writes it from the lifter's message only. The context block carries this week as names only. (§
   coach_memory; § Context block.)
@@ -360,8 +360,7 @@ cd scripts/garmin-mac && deno check --config ../../supabase/functions/endurance-
 cd pwa && npm ci && npm run build && npm test -- --run
 
 # native packages (macOS, Xcode; retries only the TestingMacros flake)
-native/scripts/swift-test.sh native/StrengthCore
-native/scripts/swift-test.sh native/StrengthUI
+native/scripts/swift-test.sh native/StrengthCore   # StrengthUI, StrengthStore, StrengthSync
 ```
 
 `LOAD_PROPERTY_CASES=20000 node --test scripts/load-integrity.test.mjs` runs a longer load-integrity

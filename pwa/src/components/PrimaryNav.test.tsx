@@ -37,6 +37,11 @@ vi.mock("../hooks/useFabDrag", () => ({
 vi.mock("../lib/coachAccess", () => ({
   getCoachAccess: h.getCoachAccess,
 }));
+vi.mock("../lib/coachConsent", () => ({
+  coachConsentOf: () => "accepted",
+  loadCoachConsent: async () => "accepted",
+  useCoachConsent: () => "accepted",
+}));
 vi.mock("../lib/errors", () => ({
   reportError: vi.fn(),
   setSentryUser: vi.fn(),

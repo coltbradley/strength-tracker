@@ -21,6 +21,8 @@ export interface DemoStore {
   set_notes: Row[];
   /** Empty by default, matching the real `coach_access` default of enabled. */
   coach_access: Row[];
+  /** empty by default: the demo asks before the coach, as the real app does */
+  coach_consent: Row[];
   /** empty by default; Record reads this relation in the real app */
   coach_observations: Row[];
   /** weigh-ins with no session attached; unioned with sessions.bodyweight_kg
@@ -831,6 +833,7 @@ function emptyStore(): DemoStore {
     set_voids: [],
     set_notes: [],
     coach_access: [],
+    coach_consent: [],
     coach_observations: [],
     bodyweight_log: [],
     checkins: [],

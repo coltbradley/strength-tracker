@@ -1,0 +1,96 @@
+import Foundation
+import Testing
+@testable import StrengthReads
+
+@Suite("PostgREST endurance reads")
+struct PostgRESTEnduranceReadsTests {
+    static let run = #"{"id":"a1","sport":"run","name":null,"started_at":"2026-12-01T18:05:00+00:00","elapsed_s":3735,"moving_s":3648,"distance_m":"10300.0","ascent_m":35,"descent_m":null,"avg_hr":null,"max_hr":null,"avg_power_w":null,"power_source":null,"perceived_rpe":null,"rpe_recorded_at":null,"source":"fit_upload","origin":"athlete_file","source_device":null}"#
+
+    @Test("the list reads counted activities, their other copies and the server's weeks; null stays unknown")
+    func list() async throws {
+        let server = StubServer()
+        server.route("v_live_activities", 200, "[\(Self.run)]")
+        server.route("activities", 200, #"[{"id":"a2","duplicate_of":"a1","source":"garmin","origin":"garmin_api"}]"#)
+        server.route("v_weekly_endurance", 200, #"[{"week_start":"2026-11-30","activities":1,"runs":1,"moving_s":3648,"distance_m":10300.0,"ascent_m":35.0,"descent_m":null,"activities_without_distance":0,"activities_without_ascent":0,"activities_without_descent":1}]"#)
+        let got = try #require(await makeReads(server).activities(limit: 50))
+        #expect(got.stale == nil)
+        #expect(got.value.activities.first?.distanceM == 10_300)
+        #expect(got.value.activities.first?.descentM == nil)
+        #expect(got.value.copies.map(\.duplicateOf) == ["a1"])
+        #expect(got.value.weeks.first?.withoutDescent == 1)
+        #expect(server.query("activities")["duplicate_of"] == [#"in.("a1")"#])
+        #expect(server.query("activities")["discarded_at"] == ["is.null"])
+    }
+
+    @Test("no activities: one request and an empty page")
+    func empty() async throws {
+        let server = StubServer()
+        let got = try #require(await makeReads(server).activities(limit: 50))
+        #expect(got.value.activities.isEmpty)
+        #expect(server.tables == ["v_live_activities"])
+    }
+
+    @Test("detail reads every part for that one activity; gear only when the note names it")
+    func detail() async throws {
+        let server = StubServer()
+        server.route("v_live_activities", 200, "[\(Self.run)]")
+        server.route("activity_streams", 200, #"[{"channel":"time","samples":[0,1,2],"power_source":null},{"channel":"heart_rate","samples":[120,null,122],"power_source":null}]"#)
+        server.route("v_activity_annotations", 200, #"[{"carbs_g":60,"carbs_g_per_h":59.2,"sodium_mg":null,"fluid_ml":null,"gi_symptoms":0,"gear_id":"g1","gear_name":"Shoes","hr_source":"wrist","note":null}]"#)
+        server.route("activity_hr_zone_time", 200, #"[{"outcome":"ok","total_s":3735,"uncovered_s":12,"zones":[{"zone":1,"low":0,"high":126,"seconds":3000},{"zone":2,"low":126,"high":140,"seconds":723},{"zone":3,"low":140,"high":null,"seconds":0}],"boundary_estimated":false,"aet_bpm":140,"aet_method":"lab","aet_measured_on":"2026-11-21","lthr_bpm":null,"lthr_measured_on":null}]"#)
+        server.route("v_gear_mileage", 200, #"[{"distance_km":412.3,"activities_without_distance":0}]"#)
+        server.route("activity_routes", 200, #"[{"segments":["_p~iF~ps|U_ulLnnqC"],"km_markers":[[1,38.5,-120.2]],"trim_radius_m":200}]"#)
+        let got = try #require(await makeReads(server).activity(id: "a1"))
+        #expect(got.value.streams.last?.samples == [120, nil, 122])
+        #expect(got.value.gear?.distanceKm == 412.3)
+        #expect(got.value.route?.trimRadiusM == 200)
+        #expect(got.value.domains == nil)
+        #expect(got.value.hrZones?.zones.last == HRZone(zone: 3, low: 140, high: nil, seconds: 0))
+        #expect(got.value.hrZones?.uncoveredS == 12 && got.value.hrZones?.lthrBpm == nil)
+        #expect(server.query("activity_hr_zone_time")["p_activity"] == ["a1"])
+        #expect(server.requests.contains { $0.url!.path == "/rest/v1/rpc/activity_hr_zone_time" })
+        for table in ["activity_laps", "activity_streams", "v_activity_descent", "v_run_domain_time", "v_activity_annotations", "activity_routes"] {
+            #expect(server.query(table)["activity_id"] == ["eq.a1"], "\(table)")
+        }
+        #expect(server.query("v_gear_mileage")["gear_id"] == ["eq.g1"])
+    }
+
+    @Test("an activity that no longer counts is an answer, not a failure")
+    func gone() async throws {
+        let server = StubServer()
+        let got = try #require(await makeReads(server).activity(id: "a1"))
+        #expect(got.stale == nil && got.value.activity == nil)
+        #expect(server.tables == ["v_live_activities"])
+    }
+
+    @Test("a copy saved before zones existed still opens")
+    func savedBeforeZones() throws {
+        let old = #"{"copies":[],"laps":[],"streams":[]}"#
+        #expect(try JSONDecoder().decode(ActivityDetail.self, from: Data(old.utf8)).hrZones == nil)
+    }
+
+    @Test("one refused part serves the whole saved activity, never half of a new one")
+    func partRefused() async throws {
+        let server = StubServer()
+        let reads = makeReads(server)
+        server.route("v_live_activities", 200, "[\(Self.run)]")
+        _ = await reads.activity(id: "a1")
+        server.route("activity_laps", 500, #"{"message":"boom","code":"XX000"}"#)
+        let got = try #require(await reads.activity(id: "a1"))
+        #expect(got.stale == .refused("boom"))
+        #expect(got.value.activity?.id == "a1")
+    }
+
+    @Test("wellness reads signals, nights and weigh-ins from their own dates")
+    func wellness() async throws {
+        let server = StubServer()
+        server.route("v_wellness_signals", 200, #"[{"item":"sleep_h","source":"garmin","origin":"garmin_api","attribution":"Garmin","today":"2026-12-08","recent_mean":"7.20","recent_n":7,"baseline_n":27,"band_low":6.68,"band_high":7.48,"history_days":210,"evaluable":true}]"#)
+        server.route("wellness_daily", 200, #"[{"day":"2026-12-08","source":"garmin","origin":"garmin_api","resting_hr":52,"hrv_overnight_ms":null,"sleep_s":25900}]"#)
+        server.route("v_bodyweight", 200, #"[{"measured_at":"2026-12-07T07:00:00+00:00","weight_kg":78.40,"origin":"manual"}]"#)
+        let got = try #require(await makeReads(server).wellness(since: "2026-11-11", weighedSince: "2026-11-10T00:00:00Z"))
+        #expect(got.value.signals.first?.recentMean == 7.2)
+        #expect(got.value.nights.first?.hrvOvernightMs == nil)
+        #expect(got.value.weighIns.first?.weightKg == 78.4)
+        #expect(server.query("wellness_daily")["day"] == ["gte.2026-11-11"])
+        #expect(server.query("v_bodyweight")["measured_at"] == ["gte.2026-11-10T00:00:00Z"])
+    }
+}

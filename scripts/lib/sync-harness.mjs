@@ -60,7 +60,8 @@ export const SYNCED = {
 
   client_mutations: { stream: "my_mutations", pk: ["user_id", "mutation_id"] },
 
-  activities: { stream: "my_endurance", pk: ["id"], filter: "discarded_at is null and duplicate_of is null" },
+  // ST-167: a hidden duplicate ships, so a note or a race on it can be followed.
+  activities: { stream: "my_endurance", pk: ["id"], filter: "discarded_at is null or duplicate_of is not null" },
   activity_laps: { stream: "my_endurance", pk: ["activity_id", "lap_index"] },
   activity_annotations: { stream: "my_endurance", pk: ["id"] },
   gear: { stream: "my_endurance", pk: ["id"] },
@@ -87,7 +88,8 @@ export const NEVER_SYNC = [
   "coach_usage", "mcp_tokens", "integration_credentials", "integration_tokens", "ingest_devices",
   "push_config", "push_subscriptions", "push_subscription_revocations", "rest_alerts", "rest_alert_deliveries",
   "report_prompts", "coach_access", "feedback", "plan_creation_receipts", "exercise_owners",
-  "valid_time_zones", "activity_streams", "endurance_sync_usage",
+  "valid_time_zones", "activity_streams", "endurance_sync_usage", "activity_routes",
+  "coach_consent",
 ];
 
 /** Adapters so one harness drives PGlite and node-postgres alike. */

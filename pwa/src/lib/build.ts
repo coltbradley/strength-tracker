@@ -13,6 +13,20 @@ export const APP_VERSION = PACKAGE_VERSION;
 export const BUILD_SHA = ENV.VITE_BUILD_SHA ?? null;
 export const BUILD_TIME = ENV.VITE_BUILD_TIME ?? null;
 
+/**
+ * What every request says about this build, appended by supabase-js to the
+ * X-Client-Info header it already sends (so no new CORS header). The database
+ * reads it to count direct table writes by build, and to refuse one from a
+ * build older than a set minimum (20261224020000, ST-118).
+ */
+export function clientInfo(): Record<string, string> {
+  return {
+    app: "pwa",
+    build: `${APP_VERSION}${BUILD_SHA ? `+${BUILD_SHA.slice(0, 7)}` : ""}`,
+    ...(BUILD_TIME ? { built: BUILD_TIME } : {}),
+  };
+}
+
 /** One line naming exactly this build, for a human to paste back at us. */
 export function buildStamp(): string {
   const sha = BUILD_SHA ? `+${BUILD_SHA.slice(0, 7)}` : "";

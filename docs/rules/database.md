@@ -23,6 +23,23 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   invoker cannot read `auth.users` (decisions.md 2026-10-01). A view rewrite
   starts from `pg_get_viewdef` of the replayed chain, never an old migration.
 
+## Explicit grants
+
+- A migration that creates a table, view or callable function in `public`
+  grants it by name, to `authenticated`, `service_role` or both. Never rely on
+  default privileges: Supabase stopped granting new tables and views from
+  2026-10-30, and an object with no grant answers 42501 to the apps, the MCP
+  server and the sync, although every older harness here passes. Dropping and
+  re-creating an object loses its grants too.
+  Grant only what is used (`select` for a view), and only after RLS is enabled
+  or the view is `security_invoker`. A table with no policy is service-role
+  only: `revoke all ... from anon, authenticated`. Say so explicitly, because
+  on a project with the old defaults leaving it out still grants it. The same
+  goes for `anon`, which gets nothing.
+  `scripts/explicit-grants.test.mjs` runs the chain with and without the old
+  defaults and fails on any difference (`docs/decisions.md`, 2026-12-22 "Every
+  client grant is written down").
+
 ## Derived metrics and coach observations
 
 - Derived metrics (e1RM, volume, adherence, rest) live in SQL views only,
@@ -84,3 +101,23 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   anything more than six hours stale. If the cron is removed nothing breaks:
   `pwa/src/lib/prompts.ts` decides WHEN to ask and is pure, so the app still
   asks in-app on foreground; only asking while the app is CLOSED is lost.
+
+## Native sync: the recorded pull
+
+- The Swift pull engine's tests replay `native/fixtures/sync-pull.json`, which is
+  `sync_pull`'s real answers over the whole migration chain (ST-167). A migration
+  that changes what a synced table or the pull returns makes it stale, and
+  `scripts/sync-pull-fixtures.test.mjs` fails until `node
+  scripts/build-sync-pull-fixtures.mjs` records it again. Commit the new file, and
+  run the `native/StrengthSync` tests (they build on Linux). A new STREAM also
+  needs a place in `StreamGroup.all`. Never edit the recording by hand.
+
+## Direct writes are watched until M5
+
+- Every table `authenticated` may write has a statement trigger,
+  `aa_direct_write`, that logs the write to `rollout.direct_writes` by table,
+  verb and build, and can refuse a build older than a set minimum (off today).
+  A migration that grants `authenticated` a write on a new table ends with
+  `select rollout.watch_direct_writes('public.<table>')`; validate-db fails
+  without it. The trigger reads the role that runs the statement, so mutations,
+  MCP and cascades never fire it. (ST-118; decisions 2026-12-24.)

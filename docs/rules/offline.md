@@ -20,6 +20,14 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   queued mutation inserts `on conflict do nothing` or updates last-write-wins
   on a client stamp, and a new queued update mutation must too
   (`docs/decisions.md` 2026-12-08, "Low database findings C-5 to C-7").
+- A queued DELETE of a row that is gone is `accepted` with `deleted: false`
+  (ST-152), never `parent_missing`, which no retry could clear. A row that is
+  absent, already deleted or another account's gets that one answer. An edit
+  or a void still answers `parent_missing`. So a client sends a delete behind
+  the insert it depends on; the server no longer holds it back.
+- A last-write-wins mutation answers `current` only when its own VALUE is the
+  stored one, not just its stamp; on a stamp tie the loser is told
+  `superseded` (ST-118).
 
 ## Calendar days
 
@@ -160,6 +168,18 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
 - The outbox is the only copy of an unsynced set, and WebKit clears IndexedDB
   after about a week idle, so `navigator.storage.persist()` is requested at
   startup. Best-effort and never awaited on the boot path.
+
+## An answer that is not PostgREST's
+
+- A captive portal's or proxy's own page has no CORS headers, so the browser
+  hides it and supabase-js reports a network error: retryable (checked in
+  Chromium, ST-30). A bare 403/404 the app can read comes from something that
+  answers with CORS headers; it is dead with Retry offered, never dropped.
+- postgrest-js rewrites a 404 with an EMPTY body to success (204, no error).
+  PostgREST answers the transport's direct writes with 200 or 201 only, so
+  `directWriteError` in `pwa/src/lib/sync.ts` reads a 204 there as that 404.
+  Without it the write left the queue unsaved. A new direct write whose real
+  success IS a 204 (an update that does not ask for its row) must not use it.
 
 ## The visible queue
 

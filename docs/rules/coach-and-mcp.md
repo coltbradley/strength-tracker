@@ -118,7 +118,8 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
 
 ## Who gets the in-app coach
 
-- Who gets the in-app coach is TWO gates and both must pass.
+- Who gets the in-app coach is THREE gates and all must pass: the door and the
+  switch, which are the operator's, and the person's own yes (next bullet).
   `COACH_ALLOWED_USERS` is the door: an env var, checked before any database
   read, unset returns 503 (the coach is not configured), and it exists so an
   open sign-up cannot mint accounts that spend the deployment owner's
@@ -138,6 +139,21 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   403, since "we could not find out" is not "no". The MCP server is untouched
   by this: a switched-off person still reads and writes their own log from
   Claude Desktop.
+- `coach_consent` (20261224000000, ST-172) is the person's own answer to what
+  the coach sends to Anthropic and who can read it: one row per account,
+  written by them under RLS, no delete policy (taking a yes back is a no). NO
+  ROW IS NOT A YES. `coachConsent` (`supabase/functions/coach/lib/consent.ts`)
+  is the boundary and every path that would send a person's text asks it: a
+  turn without a yes is a 403 with `code: coach_consent_declined` or
+  `coach_consent_unanswered` before any quota is reserved, and
+  `/coach/checkin-memory` reads nothing. A new path that sends a person's text
+  to a model must ask it too. The one exception is an account with a past
+  `kind = 'turn'` row and no answer, which keeps working, because the iPhone
+  build has no such screen yet; it goes when that screen ships. In the PWA a
+  failed read of the answer is neither yes nor no: it opens nothing and says
+  it couldn't check. The notice (`CoachConsentSheet.tsx`) must stay true:
+  sending a new kind of data means new words and a higher
+  `COACH_NOTICE_VERSION`, which asks everyone again.
 
 ## The coach (supabase/functions/coach)
 

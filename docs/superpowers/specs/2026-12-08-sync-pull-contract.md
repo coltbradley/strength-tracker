@@ -9,7 +9,8 @@ status: active
 - **Tracking:** Linear ST-136; audit fixes B-10 to B-14 in ST-164. Decision: `docs/decisions.md`,
   2026-12-08 (native sync engine is (B)).
 - **Server:** `supabase/migrations/20261208010000_sync_changelog.sql`,
-  `supabase/migrations/20261208010100_sync_pull.sql`.
+  `supabase/migrations/20261208010100_sync_pull.sql`; the `activities` filter:
+  `supabase/migrations/20261223000000_sync_hidden_duplicates.sql`.
 - **Proofs:** `scripts/sync-pull.test.mjs` (parity, tombstones, paging, pings, retention, real
   concurrency, and the B-10/B-11/B-12/B-14 cases), validate-db "ST-136", `scripts/view-perf.test.mjs`
   (budgets).
@@ -159,7 +160,9 @@ the ledger row, on the same condition: it arrived before the data rounds began.
 `docs/decisions.md` 2026-12-08, "Low database findings C-5 to C-7 (ST-185)".
 
 **Interrupted rounds.** Persist each page's cursor with that page. After a crash, resume from the
-last persisted cursor (mid-round or not). The paging test kills the device after each page,
+last persisted cursor (mid-round or not). A resumed data round began before this pass read the
+ledger, so its `done` proves nothing for the overlay rule above: run one more full round of that
+group before dropping an overlay (`PullEngine` does). The paging test kills the device after each page,
 writes, resumes, and reaches parity.
 
 ## 4. Streams
@@ -171,14 +174,24 @@ the cursor's schema version covers exactly the streams it was issued for.
 
 | Stream | Tables | Notes |
 | --- | --- | --- |
-| `my_config` | `user_config`, `app_config`*, `mutation_versions`*, `data_origin_policy`*, `data_origin_overrides`, `integration_status` | * global rows |
-| `my_plan` | `training_plans`, `plan_phases`, `phase_transitions`, `season_proposals`, `adaptation_proposals`, `guardrail_overrides`, `weekly_minimums`, `events`, `athlete_constraints`, `disruptions`, `programs`, `planned_workouts`, `prescriptions`, `training_maxes`, `goals` | discarded rows included; coach proposals included (the app shows and confirms them) |
+| `my_config` | `user_config`, `app_config`*, `mutation_versions`*, `data_origin_policy`*, `data_origin_overrides`, `integration_status`, `athlete_training_prefs` | * global rows |
+| `my_plan` | `training_plans`, `plan_phases`, `phase_transitions`, `season_proposals`, `adaptation_proposals`, `adaptation_outcomes`, `guardrail_overrides`, `weekly_minimums`, `events`, `athlete_constraints`, `disruptions`, `programs`, `planned_workouts`, `prescriptions`, `training_maxes`, `goals` | discarded rows included; coach proposals included (the app shows and confirms them) |
 | `my_training` | `sessions`, `sets`, `set_voids`, `set_notes`, `session_skips` | full history |
 | `my_body` | `bodyweight_log`, `checkins`, `symptom_episodes`, `symptom_reports`, `pain_checks`, `red_flags`, `cycle_context`, `cycle_events`, `wellness_daily`, `screening_answers` (only `withdrawn_at is null`) | a withdrawn screening answer set arrives as a tombstone (TP-12), and so does one its owner then deletes (decision 7, 2026-12-09) |
 | `my_prefs` | `exercise_prefs`, `exercise_notes`, `coach_memory`, `coach_observations` (no `evidence`) | |
 | `my_mutations` | `client_mutations` | the server keeps 400 days of ledger and purges older rows, which arrive as tombstones (section 3, "Ledger retention"); the device may drop rows older than 30 days locally |
-| `my_endurance` | `activities` (only `discarded_at is null and duplicate_of is null`, as `v_live_activities`), `activity_laps`, `activity_annotations`, `gear`, `race_plans`, `race_debriefs`, `fuel_presets` (TP-10, retired ones included) | a discard or duplicate mark arrives as a tombstone |
+| `my_endurance` | `activities` (hidden duplicates included; only `discarded_at is null or duplicate_of is not null`), `activity_laps`, `activity_annotations`, `gear`, `race_plans`, `race_debriefs`, `fuel_presets` (TP-10, retired ones included), `zone_sets` (proposals included) | a discard arrives as a tombstone; a duplicate mark, a new canonical row and an un-hide arrive as the row with its new `duplicate_of` ("Hidden duplicates", below) |
 | `library` | `exercises` | seeded/curated/edited rows for everyone; a custom row only for its owner |
+
+**Hidden duplicates (20261223000000).** The pull sends an activity that is a
+copy of another, with the id of the one that counts in `duplicate_of`. A client
+that lists, counts or sums activities must leave out every row whose
+`duplicate_of` is not null, as `v_live_activities` does. It keeps those rows
+because a note (`activity_annotations.activity_id`) or a race
+(`events.activity_id`) may name the copy: follow `duplicate_of` once, never
+twice. A name with no activity row here was discarded, once `my_endurance` has
+finished a round; before that it is not known. Reasoning: `docs/decisions.md`,
+2026-12-22, "The sync sends hidden duplicates".
 
 `events`, `athlete_constraints`, `disruptions` and `phase_transitions` are in `my_plan`, not
 `my_endurance` as spec §6 listed them. Both halves read them, and the strength app must work
@@ -188,7 +201,8 @@ without ever pulling `my_endurance`.
 `integration_credentials`, `integration_tokens`, `ingest_devices`, `push_config`,
 `push_subscriptions`, `push_subscription_revocations`, `rest_alerts`, `rest_alert_deliveries`,
 `report_prompts`, `coach_access`, `feedback`, `plan_creation_receipts`, `exercise_owners`
-(routing only), `valid_time_zones`, `activity_streams` (samples: fetch on demand).
+(routing only), `valid_time_zones`, `activity_streams` (samples: fetch on demand),
+`activity_routes` (GPS geometry, ST-178: fetch on demand), `endurance_sync_usage`.
 
 A new public table fails validate-db until it is registered or listed as never-sync, so this list
 cannot silently go stale.
@@ -203,6 +217,10 @@ with its `at` time. The spec §6 table stands. The views added since then:
 | `v_live_activities`, `v_activity_annotations`, `v_race_debriefs`, `v_cycle_screen` | local port (row filters over synced tables) |
 | `v_phase_state`, `v_phase_transition_proposals`, `v_disruptions`, `v_disruption_proposals`, `v_activity_annotation_proposals`, `v_race_debrief_proposals`, `v_injury_proposals`, `v_adaptation_proposals`, `v_active_adaptations`, `v_active_guardrail_overrides` | local port: proposal and "current" filters over synced rows, held to parity vectors |
 | guardrail evaluation (`v_strength_gate_inputs`, `v_strength_fatigue_flags`, `v_training_gaps`, `v_wellbeing_signals`, `v_weekly_continuity`, `v_weekly_session_load`, `v_endurance_session_load`, `v_strength_session_load`, `v_gear_mileage`, `v_race_lap_splits`, `v_strength_benchmarks`, capacity views) | RPC and cache with "as of": derived metrics stay in SQL |
+
+`v_activity_annotations`, `v_activity_annotation_proposals` and
+`v_race_debriefs` are not plain row filters: each follows `duplicate_of` from a
+hidden copy to the activity that counts ("Hidden duplicates", above).
 
 ## 5. The ping
 

@@ -1,0 +1,97 @@
+// `EnduranceReads` over PostgREST: the same client, token, cache and error
+// rules as the strength reads. `scripts/check-selects.mjs` checks every
+// select list here against the migrated schema.
+
+import Foundation
+
+extension PostgRESTAnalysisReads: EnduranceReads {
+    public func activities(limit: Int) async -> Cached<ActivityPage>? {
+        await cached("activities", "mac:activities:\(limit)") {
+            let rows = try await get([Activity].self, "v_live_activities", [
+                ("select", "id,sport,name,started_at,elapsed_s,moving_s,distance_m,ascent_m,descent_m,avg_hr,max_hr,avg_power_w,power_source,perceived_rpe,rpe_recorded_at,source,origin,source_device"),
+                ("order", "started_at.desc,id.desc"), ("limit", String(limit)),
+            ])
+            guard !rows.isEmpty else { return ActivityPage(activities: [], copies: [], weeks: []) }
+            async let copies = copies(of: rows.map(\.id))
+            // One week per row at most, so this always covers the page.
+            async let weeks = get([EnduranceWeek].self, "v_weekly_endurance", [
+                ("select", "week_start,activities,runs,moving_s,distance_m,ascent_m,descent_m,activities_without_distance,activities_without_ascent,activities_without_descent"),
+                ("order", "week_start.desc"), ("limit", String(limit)),
+            ])
+            return try await ActivityPage(activities: rows, copies: copies, weeks: weeks)
+        }
+    }
+
+    public func activity(id: String) async -> Cached<ActivityDetail>? {
+        await cached("activity", "mac:activity:\(id)") {
+            let found = try await get([Activity].self, "v_live_activities", [
+                ("select", "id,sport,name,started_at,elapsed_s,moving_s,distance_m,ascent_m,descent_m,avg_hr,max_hr,avg_power_w,power_source,perceived_rpe,rpe_recorded_at,source,origin,source_device"),
+                ("id", "eq.\(id)"), ("limit", "1"),
+            ])
+            guard let activity = found.first else { return ActivityDetail(activity: nil) }
+            let of = ("activity_id", "eq.\(id)")
+            async let copies = copies(of: [id])
+            async let laps = get([ActivityLap].self, "activity_laps", [
+                ("select", "lap_index,elapsed_s,moving_s,distance_m,ascent_m,descent_m,avg_hr,avg_speed_mps"),
+                of, ("order", "lap_index.asc"),
+            ])
+            async let streams = get([ActivityStream].self, "activity_streams", [
+                ("select", "channel,samples,power_source"),
+                of, ("channel", "in.(time,heart_rate,speed,altitude,power)"),
+            ])
+            async let descent = get([ActivityDescent].self, "v_activity_descent", [
+                ("select", "computed_ascent_m,computed_descent_m"), of,
+            ])
+            async let domains = get([RunDomainTime].self, "v_run_domain_time", [
+                ("select", "moderate_s,heavy_s,severe_s,not_evaluable_s,lower_basis,upper_basis"), of,
+            ])
+            async let hrZones = get([HRZoneTime].self, "rpc/activity_hr_zone_time", [
+                ("select", "outcome,total_s,uncovered_s,zones,boundary_estimated,aet_bpm,aet_method,aet_measured_on,lthr_bpm,lthr_measured_on"),
+                ("p_activity", id),
+            ])
+            async let notes = get([ActivityNote].self, "v_activity_annotations", [
+                ("select", "carbs_g,carbs_g_per_h,sodium_mg,fluid_ml,gi_symptoms,gear_id,gear_name,hr_source,note"), of,
+            ])
+            async let routes = get([ActivityRoute].self, "activity_routes", [
+                ("select", "segments,km_markers,trim_radius_m"), of,
+            ])
+            let note = try await notes.first
+            var gear: GearMileage?
+            if let gearId = note?.gearId {
+                gear = try await get([GearMileage].self, "v_gear_mileage", [
+                    ("select", "distance_km,activities_without_distance"), ("gear_id", "eq.\(gearId)"),
+                ]).first
+            }
+            return try await ActivityDetail(
+                activity: activity, copies: copies, laps: laps, streams: streams, descent: descent.first,
+                domains: domains.first, hrZones: hrZones.first, note: note, gear: gear, route: routes.first
+            )
+        }
+    }
+
+    public func wellness(since: String, weighedSince: String) async -> Cached<WellnessSnapshot>? {
+        await cached("wellness", "mac:wellness") {
+            async let signals = get([WellnessSignal].self, "v_wellness_signals", [
+                ("select", "item,source,origin,attribution,today,recent_mean,recent_n,baseline_n,band_low,band_high,history_days,evaluable"),
+            ])
+            async let nights = get([WellnessNight].self, "wellness_daily", [
+                ("select", "day,source,origin,resting_hr,hrv_overnight_ms,sleep_s"),
+                ("day", "gte.\(since)"), ("order", "day.asc"),
+            ])
+            async let weighIns = get([WeighIn].self, "v_bodyweight", [
+                ("select", "measured_at,weight_kg,origin"),
+                ("measured_at", "gte.\(weighedSince)"), ("order", "measured_at.asc"),
+            ])
+            return try await WellnessSnapshot(signals: signals, nights: nights, weighIns: weighIns)
+        }
+    }
+
+    /// The copies that do not count, of the activities that do.
+    func copies(of ids: [String]) async throws -> [ActivityCopy] {
+        try await getByIds(ids) { ids in
+            try await self.get([ActivityCopy].self, "activities", [
+                ("select", "id,duplicate_of,source,origin"), ("duplicate_of", ids), ("discarded_at", "is.null"),
+            ])
+        }
+    }
+}

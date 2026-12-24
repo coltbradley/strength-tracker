@@ -674,6 +674,22 @@ Deno.test("syncGarmin: a 403 on download holds no summary, stops the activity st
   assertEquals([a.fidelity, a.raw_file_path !== null], [30, true]);
 });
 
+Deno.test("syncGarmin: a late file that is an upload already held becomes its duplicate, with no laps, streams or route of its own (ST-56)", async () => {
+  const store = connected();
+  const o = { activities: [summary(445, "2026-01-15 07:00:00")], downloads: {} as Record<string, Uint8Array> };
+  await syncGarmin(store, U, deps(o).d);
+  const held = store.activities[0];
+  o.downloads["445"] = await garminZip("445");
+  // The athlete uploaded the watch's own copy of the same recording.
+  const [up] = await ingestUpload(store, U, "watch.zip", o.downloads["445"]);
+  assertEquals(up.status, "inserted", "nothing linked them while only the summary was held");
+  const before = [store.laps.size, store.streams.size, store.routes.size];
+  const r = await syncGarmin(store, U, deps(o).d);
+  assertEquals([r.activities!.duplicates, r.activities!.upgraded], [1, 0], JSON.stringify(r));
+  assertEquals([held.duplicate_of, held.fidelity], [up.activity_id, 30], "one live row, both kept");
+  assertEquals([store.laps.size, store.streams.size, store.routes.size], before, "nothing written for the hidden row");
+});
+
 Deno.test("syncGarmin: a summary held for a 404 is upgraded in place when the file later arrives", async () => {
   const store = connected();
   const o = { activities: [summary(444, "2026-01-15 07:00:00")], downloads: {} as Record<string, Uint8Array> };

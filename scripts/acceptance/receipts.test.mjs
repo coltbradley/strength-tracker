@@ -49,7 +49,7 @@ const regressions = {
   "plan-creation-atomic": "grant update on plan_creation_receipts to authenticated",
   "push-delivery-private": "grant select on rest_alert_deliveries to authenticated",
   "extraction-functions-service-only": "grant execute on function public.release_coach_extraction to anon",
-  "custom-exercise-atomic": "grant execute on function public.add_custom_exercise to authenticated",
+  "custom-exercise-atomic": "create policy exercise_owners_insert on exercise_owners for insert to authenticated with check (user_id = auth.uid())",
   "history-guards": "create policy sets_rewrite on sets for update to authenticated using (true)",
 };
 

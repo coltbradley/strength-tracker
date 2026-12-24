@@ -15,9 +15,12 @@ Branch of origin: `feat/strengthcore-swift`.
 | `Packages/Sources/StrengthStore/` | `StrengthStore` | Local SQLite (GRDB): the per-account mutation log (pending, sending, acked, dead, held; never deleted), session writes and receipts, the per-exercise prefs (`ExercisePrefs`, synced as `set_exercise_pref`), the read cache, export. | Built, used by the iPhone app; builds and tests on Linux. Not yet: overlay projection and local views (spec §4) |
 | `Packages/Sources/StrengthSync/` | `StrengthSync` | The upload worker on the mutation contract, `classify`/`deadKind`, reads, plan edits, open sessions, coach drafts. | Built, used by the iPhone app; builds and tests on Linux. Not yet: the download engine (sync pull, ST-167) |
 | `Packages/Sources/CoreBridge/` | `CoreBridge` | Re-exports StrengthCore to the app, plus the superset-round feed (`SupersetRounds`) and the session screen's load presentation (`LoadPresentation`: the PWA's `viewFor` and `loadPicture.ts` words). | Built |
-| `StrengthUI/` | `StrengthUI` | The read contract (`StrengthReads`), pure view models (`StrengthPresentation`), the Garmin delivery seam (`GarminDelivery`) and SwiftUI screens (`StrengthUI`). | Started: Mac analysis screens |
-| `Mac/` | | The macOS app target (XcodeGen, SwiftUI, no Catalyst). | Shell: history, trends, season, Garmin placeholder |
-| app targets | | iPhone app, widgets, controls, Live Activity. | iPhone v0 built (`project.yml`, `App/`, `Widgets/`); TestFlight build 11, which predates the latest code here |
+| `StrengthStore/` | `StrengthStore` | `SyncedStore`: the account's synced rows and cursors in SQLite (GRDB), one file per account, and the local views screens read. Later: mutation log, overlay projection, export and repair. | Started: the store and its views, not used by an app yet |
+| `StrengthSync/` | `StrengthSync` | `SyncPull`: the pull engine over `sync_pull`. Later: the Realtime ping and the upload worker. | Started: the pull, not used by an app yet |
+| `StrengthUI/` | `StrengthUI` | The read contract (`StrengthReads`), sign-in (`StrengthAuth`), pure view models (`StrengthPresentation`), the Garmin delivery seam (`GarminDelivery`) and SwiftUI screens (`StrengthUI`). | Started: Mac analysis screens |
+| `Mac/` | | The macOS app target (XcodeGen, SwiftUI, no Catalyst). | Read-only on the signed-in account: today, week, history, endurance, zones, body, trends, season; Garmin placeholder |
+| `fixtures/` | | `sync-pull.json`, the real `sync_pull`'s recorded answers, and `local-views.json`, the real views' (both generated, never edited). | |
+| app targets | | iPhone app, widgets, controls, Live Activity. | iPhone v0 built (`project.yml`, `App/`, `Widgets/`); TestFlight build 13 (ST-145), which predates the latest code here |
 | `parity-ledger.md` | | Every TypeScript module and test file being moved, and its Swift status. | Per file; per-test rows not generated |
 
 ## StrengthCore
@@ -163,10 +166,10 @@ rewrites `Package.resolved` without the Apple-only pins: do not commit that.
 ### TestFlight
 
 ```bash
-BUILD_NUMBER=12 native/scripts/archive.sh upload
+BUILD_NUMBER=14 native/scripts/archive.sh upload
 ```
 
-The latest build on TestFlight is 11 (2026-12-08). Every upload needs a
+The latest build on TestFlight is 13 (0.1.0, `bde1fca9`; ST-145). Every upload needs a
 higher `BUILD_NUMBER` than the last one App Store Connect accepted.
 
 Uses Xcode automatic signing with the Apple ID signed in to Xcode (team
@@ -213,8 +216,9 @@ mirroring `pwa/src/lib/mutationOps.ts` and `mutationTransport.ts`):
 `patch_session` -> `finish_session` / `discard_session` / `patch_session`,
 `insert_session_skip` -> `skip_entries`, and a weigh-in's `log_bodyweight`,
 `edit_bodyweight` and `delete_bodyweight` (an edit or removal of a queued
-weigh-in waits behind it). Check-ins and symptom episodes have no mutation yet
-and stay direct; training maxes (Settings) are set online, as the PWA sets
+weigh-in waits behind it). Check-ins, symptom episodes, plan adds and a draft's
+confirm or discard are still sent direct: the server has had mutations for them
+since 2026-12-24 (ST-151), and this app has yet to move over; training maxes (Settings) are set online, as the PWA sets
 them, until `training_maxes` has one. Rules:
 
 - A row's `mutation_id` never changes (other rows' `depends_on` name it); the
@@ -253,6 +257,67 @@ them, until `training_maxes` has one. Rules:
   `TEST_RUNNER_SCREENSHOT_DIR=<dir> xcodebuild … test` saves the walkthrough
   screenshots (light and dark) from `UITests/WalkthroughScreenshots.swift`.
 
+## StrengthStore and StrengthSync
+
+Branch of origin: `feat/native-sync-store` (ST-167, first stage). Plan, and what
+is left: `docs/superpowers/plans/2026-12-22-native-sync-store.md`. The contract
+they implement: `docs/superpowers/specs/2026-12-08-sync-pull-contract.md`.
+
+```
+StrengthStore/Sources/SyncedStore/
+  LocalStore.swift      the account's file, its schema, applying a page
+  StreamGroup.swift     the groups in pull order, a cursor's position, "synced as of"
+  PullPage.swift        one answer, checked before any of it is used
+  Reads.swift           sessions, sets, "synced as of", one row
+  LocalReads.swift      what a screen reads, from one moment; following an answer
+  LocalViews.swift      the server's views, asked of the synced rows
+  ViewRows.swift        their rows
+StrengthSync/Sources/SyncPull/
+  PullEngine.swift      groups, rounds, resets, retries, one more pass per ping
+  PullRequest.swift     the request, and what each kind of answer means
+```
+
+- **The modules are `SyncedStore` and `SyncPull`,** not the package names. The
+  iPhone branch (#240) already has modules called StrengthStore (its mutation
+  log) and StrengthSync (its upload worker), and an app cannot link two modules
+  with one name.
+- **A page and its cursor are one transaction.** Killed anywhere, the device
+  goes on from the last page it really has.
+- **Rows are kept as the server's text,** whole, under the server's table name
+  and key. Unknown columns and tables are kept too. A number keeps its digits.
+- **A missing `r` is not a null `r`.** Null deletes the row; missing makes the
+  page unreadable, and nothing of it is used.
+- **A reset never blanks a screen.** The old rows stay readable, as of their own
+  time, until the re-read is done; then what it did not deliver goes.
+- **One file per account, with the owner written inside.** Only a uuid names a
+  file; a token of another account is not sent; a page holding another account's
+  row is refused whole.
+- **No answer, 401 and a refusal are three failures** (`PullFailure`). None of
+  them ends a session or deletes a row. One group refused does not stop the
+  others.
+- **`PullResult.isWhole`** is what the overlay must wait for (contract section
+  3): the ledger group finished, then every group finished a round that began in
+  this pass.
+- **Migrations are additive,** and `SchemaTests` pins v1 and v2.
+- **A local view is the server's view or it is not here.** `LocalViewsTests`
+  compares every column of every row with what the real view answered the same
+  account, a second before and after its midnight in four cases, and breaks each
+  rule in turn to prove the comparison notices. Derived metrics stay RPCs. Which
+  views, and which are left out: `docs/decisions.md`, 2026-12-22.
+- **The day is the account's,** from the synced zone. One this device does not
+  know throws; no other zone stands in for it.
+- **`LocalStore.read` is one moment, `updates` follows it.** An answer is as
+  fresh and as whole as its groups (`state(of:)`).
+
+```bash
+native/scripts/swift-test.sh native/StrengthStore
+native/scripts/swift-test.sh native/StrengthSync
+node scripts/build-sync-pull-fixtures.mjs            # record again, after a migration changed a synced table
+node --test scripts/sync-pull-fixtures.test.mjs      # is the recording current?
+node scripts/build-local-views-fixtures.mjs          # the views' answers: after a migration changed one of them
+node --test scripts/local-views-fixtures.test.mjs
+```
+
 ## StrengthUI and the Mac app
 
 Branch of origin: `feat/mac-app-shell` (ST-91). Decision:
@@ -264,19 +329,58 @@ StrengthUI/
   Package.swift                     depends on ../StrengthCore
   Sources/StrengthReads/            Foundation only, builds on Linux
     Cached.swift                    Cached, StaleReason, ReadCacheStore
+    AccountCache.swift              the Mac's saved reads on disk, one account at a time
     AnalysisReads.swift             the Mac's read protocol
     Rows.swift                      server rows (sessions, v_session_set_counts,
                                     v_session_best_e1rm, training_plans,
                                     plan_phases, v_phase_state, v_plan_workouts)
     PostgRESTAnalysisReads.swift    PostgREST with the user's token (RLS scopes it)
-    FixtureReads.swift              made-up data for previews and the shell
+    PostgRESTAccountReads.swift     the account's time zone (app_tz)
+    EnduranceReads.swift            the endurance and wellness protocol and rows
+    PostgRESTEnduranceReads.swift   v_live_activities, v_weekly_endurance, laps,
+                                    streams, routes, notes, HR zone time, wellness,
+                                    bodyweight
+    TrainingPicture.swift           `training_picture_today`'s answer
+    TrainingWeekReads.swift         the Today and Week protocol and rows
+    PostgRESTTrainingWeekReads.swift
+                                    that function, then the week's planned days,
+                                    sessions, activities, loads, counts and sums
+    FixtureReads.swift FixtureEnduranceReads.swift FixtureTrainingWeekReads.swift
+                                    made-up data for previews and the shell
+    TrainingTrendsReads.swift PostgRESTTrainingTrendsReads.swift
+    FixtureTrainingTrendsReads.swift
+                                    the Trends page, one read per card
+    PhaseGates.swift PhaseTransitions.swift
+                                    a phase's exit conditions, what the server says of
+                                    them, and the recorded moves (phase_transitions)
+    AthleteZones.swift RunningZonesReads.swift PostgRESTRunningZonesReads.swift
+    FixtureRunningZonesReads.swift
+                                    zone_set_zones, v_zone_sets, v_zone_set_proposals
+  Sources/StrengthAuth/             Foundation only, builds on Linux
+    AuthAPI.swift                   the four Supabase Auth calls, and what each answer means
+    AccountSession.swift            who is signed in, the one refresh, sign-out, the cache's owner
+    SecretStore.swift               the kept session: the Keychain, or a fake in tests
+    SignInRules.swift               the typed code, the resend wait, the build's configuration
   Sources/StrengthPresentation/     pure view models, builds on Linux
     History.swift Season.swift LiftTrends.swift Freshness.swift Dates.swift
+    Endurance.swift Wellness.swift  the activity list, one activity, the wellness tiles
+    AccountDay.swift                today and the windows around it, in the account's zone
+    TrainingDays.swift Today.swift Week.swift
+                                    lifts and runs per day, in the lead's order
+    TrendsPage.swift LoadTrend.swift LegsTrend.swift StrengthPanel.swift
+    RunIntensityTrend.swift FeelTrend.swift
+                                    the Trends cards, and their order from the block's lead
+    SeasonDetail.swift PhaseConditions.swift
+                                    each phase, its conditions in words, moves, proposals
+    RunningZones.swift              thresholds, the zones they give, waiting proposals
   Sources/GarminDelivery/           the USB delivery seam (contract only)
   Sources/StrengthUI/               SwiftUI screens (#if canImport(SwiftUI))
 Mac/
   project.yml                       XcodeGen: macOS 14 app, sandboxed, unsigned by default
   Sources/StrengthMacApp.swift      window, sidebar, settings (load unit)
+  Sources/MacAccount.swift          configuration, session and reads; what each state shows
+  Sources/SignInView.swift          email, then the six-digit code
+  Sources/AccountWindow.swift       waits for the account's zone, turns the day over
   build.sh                          swift test both packages, then xcodebuild
 ```
 
@@ -291,8 +395,38 @@ Rules this code is held to:
   every label; charts plot `DisplayLoad.convertedLoadValue`, the same number.
 - **Day state:** done only with an ended session; zero exercises is a draft,
   never "not done"; days are listed, never turned into a ratio.
+- **Endurance is its own protocol** (`EnduranceReads`), so no strength screen
+  can come to need it. Unknown is worded, never printed as zero; an unrated run
+  is "unrated"; week totals are `v_weekly_endurance`, with what they leave out.
+- **Today and Week follow the server's day and lead** (`TrainingWeekReads`).
+  The account's day is `as_of`, never the device's. The side that does not lead
+  still has its card. Planned runs have no table, so they are unknown, not none.
+- **A route is drawn as a plain line.** No map tiles are fetched: a tile
+  request tells the map's provider where the athlete runs.
+- **Wellness signals stay apart**, each with its count. No composite, and no
+  colour or word says a night was good or bad.
+- **Each Trends card has its own read** (`TrainingTrendsReads`), so a refused
+  running view never empties a strength card. Rated and estimated load are two
+  figures, never one sum; a week with no known value is marked "?", never zero.
+- **A phase's conditions are the server's answer** (`evaluate_phase_gates`), one
+  state each, never a percentage or a count of how many are met. One that
+  can't be checked says so and is never shown as failed. Only current phases
+  are checked; a past move shows what was recorded with it.
+- **A proposal is labelled and changes nothing.** A waiting phase move is not
+  listed as a move, and a waiting threshold sets no zones. Neither screen can
+  confirm or decline one.
 - **Offline is not refused.** No response serves the cache as offline; an
   answered error or an unreadable body serves it as "couldn't refresh".
+- **Saved reads belong to one account** (`AccountCache`, ST-166). One owner
+  marker, and everything is deleted when it changes, routes and wellness
+  included; a read still in flight for the previous account cannot save into
+  the new one's. Cache keys therefore name the read and its window, never an
+  instant and never an owner. Requests bypass `URLSession.shared`, whose URL
+  cache would be a second copy that no account owns.
+- **"Today" is the account's** (`app_tz`), never the Mac's. With no answer and
+  nothing saved, the window says so instead of guessing.
+- **A read is whole or it is the saved one.** History and trends page to the
+  end, ids go 50 to a request, and one failed page fails the read.
 - **Garmin receipts claim only what was proven**, word for word the receipts
   of `scripts/garmin-workouts/deliver.mjs`. `NotBuiltDelivery` never claims a
   copy. `RunWorkout` is checked against that script's examples.
@@ -316,6 +450,41 @@ are generated from `native/Mac/project.yml` (`xcodegen generate`) and
 gitignored. CI builds the same target unsigned on every change under
 `native/**` (`.github/workflows/swift.yml`, step "Mac app", with XcodeGen
 2.49.0 pinned by version and sha256).
+
+### Signing in on the Mac
+
+ST-165. The same invite-only email code as the iPhone and the PWA: an email
+without an account is told to ask for an invite, never given one.
+
+```bash
+cp native/Mac/Config/Secrets.example.xcconfig native/Mac/Config/Secrets.xcconfig
+# set SUPABASE_HOST (no https://) and SUPABASE_ANON_KEY (the publishable key)
+native/Mac/build.sh
+open native/Mac/.build/xcode/Build/Products/Debug/StrengthMac.app
+```
+
+- **No configuration, no guess.** Without the two values the app builds (CI
+  does) and says it has no server. It refuses a secret or service_role key.
+- **Signed out shows the sign-in screen, never sample data.** Sample data needs
+  a debug build: `open …/StrengthMac.app --args -sample-data`.
+- **Only the server ends a session.** A refresh with no answer is offline; a
+  5xx, a 429 or an unknown code is "couldn't refresh". Both keep the session
+  and serve the saved reads. A refused refresh token signs out.
+- **One refresh at a time.** A refresh token works once, so concurrent reads
+  wait for the same one, and it is saved before the next use.
+- **A token goes only to its own account's reads**, so a screen left over from
+  another account gets nothing.
+- **Sign-out** (Settings) deletes the Keychain item and the saved reads, works
+  offline, and says so if the Keychain refuses.
+- **The Keychain item is in the login keychain**, because the data protection
+  keychain refuses an app with no team signature. A locally built app gets a
+  new signature with each build, so macOS may ask to allow access again.
+- **Read-only.** The only POSTs are to the sign-in server.
+
+To unify when the iPhone's sign-in (#240) lands: `NoAccount` and the
+clock-skew rule exist in both, `Config/Secrets.xcconfig` is one file per app
+with the same names (`write-secrets.sh` writes only the iPhone's), and one of
+supabase-swift or `StrengthAuth` should own sign-in for both.
 
 ### Crash and error reporting
 
@@ -382,7 +551,6 @@ Owner steps for a notarized Developer ID build instead:
 2. `BUILD_NUMBER=1 NOTARY_PROFILE=strength-notary native/Mac/archive.sh notarize`,
    then send `.build/export/StrengthMac-1.zip`.
 
-What is not built yet: sign-in on the Mac (it shows fixtures, labelled), the
-user's `app_tz` (the Mac's zone stands in), the plan editor (read-only for
+What is not built yet: confirming or declining a proposal, planned runs, planned loads, the plan editor (read-only for
 now), and Garmin delivery itself (a Swift port of `fit-workout.mjs` plus MTP,
 which will also need the `com.apple.security.device.usb` entitlement).

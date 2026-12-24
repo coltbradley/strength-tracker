@@ -14,7 +14,8 @@ export const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 // through default privileges BEFORE the migrations run, so a migration that
 // revokes a table from authenticated keeps that revoke, as it does on the
 // platform. Off by default: existing callers need only the schema.
-export async function bootChain({ platformTableGrants = false } = {}) {
+// `beforeMigration(db, file)` runs before each one; returning false skips it.
+export async function bootChain({ platformTableGrants = false, beforeMigration = async () => true } = {}) {
   const db = new PGlite();
   await db.exec(`
     create schema auth;
@@ -41,6 +42,9 @@ export async function bootChain({ platformTableGrants = false } = {}) {
   const migDir = join(root, "supabase", "migrations");
   const migrations = (await readdir(migDir)).filter((f) => f.endsWith(".sql")).sort();
   if (migrations.length === 0) throw new Error("no migrations found");
-  for (const m of migrations) await db.exec(await readFile(join(migDir, m), "utf8"));
+  for (const m of migrations) {
+    if (await beforeMigration(db, m) === false) continue;
+    await db.exec(await readFile(join(migDir, m), "utf8"));
+  }
   return { db, migrations };
 }

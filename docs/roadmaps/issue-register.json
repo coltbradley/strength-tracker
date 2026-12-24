@@ -6,9 +6,9 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "completed_code": 225,
-    "decision": 19,
-    "needs_reproduction": 17,
+    "completed_code": 230,
+    "decision": 21,
+    "needs_reproduction": 10,
     "deferred": 7
   },
   "status_contract": {
@@ -2672,28 +2672,31 @@
       "source_ids": [
         "CORE-6"
       ],
-      "status": "needs_reproduction",
+      "status": "completed_code",
       "source_evidence": [
-        "pwa/src/lib/outbox.ts:282 bare 400/403/404/409/422 still classify dead; no response-content/provenance distinction"
+        "pwa/src/lib/outbox.ts:282 bare 400/403/404/409/422 still classify dead; no response-content/provenance distinction",
+        "ST-30 (2026-12-22, fix/small-data-bugs): Checked at 5f8a3065. The reported case does not reproduce: in Chromium a portal's 403, 404 or 200 page, with the preflight intercepted or passed, carries no CORS headers, so supabase-js sees a network error (status 0, no code) and the outbox retries it. A bare 403/404 reaches the outbox only from something that answers with CORS headers; with a body it is parked as dead, visible, with Retry offered, and nothing is lost. One shape did lose data: postgrest-js rewrites a 404 with an EMPTY body to success (204, no error), so a direct write (check-ins, symptoms, prompts, feedback, and the fallback path) left the queue unsaved. pwa/src/lib/sync.ts now hands it back as the 404 it was. classify() and deadKind() are unchanged."
       ],
       "test_evidence": [
-        "No real portal/gateway reproduction; same CORE-6 suite tests deterministic request statuses only"
+        "No real portal/gateway reproduction; same CORE-6 suite tests deterministic request statuses only",
+        "ST-30 (2026-12-22): pwa/src/lib/outbox.gateway404.test.ts runs the real supabase-js and transport over a fake fetch. RED before: the empty 404 on insert and on update emptied the queue. PostgREST 14.1 probed locally: an upsert answers 200 or 201 (new, replayed and merged rows) and an update that asks for its row answers 200, never 204; its own 404 has a JSON body."
       ],
-      "live_limit": "No production Supabase, deployed browser, installed PWA, phone, two-account live-device or human acceptance was exercised. Unit probes use mocks/fake-indexeddb.",
-      "next_action": "Reproduce actual response shape before deciding a transport classification change.",
+      "live_limit": "No production Supabase, deployed browser, installed PWA, phone, two-account live-device or human acceptance was exercised. Unit probes use mocks/fake-indexeddb. 2026-12-22: production not read.",
+      "next_action": "None in code. No real portal or gateway response was captured; only Chromium was exercised, not Safari on a phone.",
       "files": [
         "pwa/src/lib/outbox.ts",
         "pwa/src/lib/sync.ts",
-        "pwa/src/lib/outbox.test.ts"
+        "pwa/src/lib/outbox.test.ts",
+        "pwa/src/lib/outbox.gateway404.test.ts"
       ],
       "acceptance": [
         "Capture portal/proxy response without secrets; transient intermediary response must preserve recoverable pending data."
       ],
       "area": "platform",
-      "implementation_boundary": "Reproduce actual response shape before deciding a transport classification change.",
+      "implementation_boundary": "Implemented on fix/small-data-bugs (ST-30).",
       "verified_at": "2026-10-03",
       "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -2701,6 +2704,11 @@
           "date": "2026-10-03",
           "status": "needs_reproduction",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-12-22",
+          "status": "completed_code",
+          "reason": "ST-30: portal pages are already retried as network errors; the empty 404 that postgrest-js reports as success is fixed in sync.ts."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-platform.md#platform-proxy-4xx",
@@ -15644,19 +15652,26 @@
       "source_ids": [
         "A-44"
       ],
-      "status": "needs_reproduction",
+      "status": "completed_code",
       "source_evidence": [
         "supabase/migrations/20260905060000_training_plans.sql:149 invoker overlap trigger reads phases without locking parent.",
-        "supabase/migrations/20260924190000_atomic_training_plan_replace.sql:1 whole-plan RPC has lock, direct RLS writes still separate."
+        "supabase/migrations/20260924190000_atomic_training_plan_replace.sql:1 whole-plan RPC has lock, direct RLS writes still separate.",
+        "ST-54 (2026-12-22, fix/activity-and-phase-races): nothing had landed (no commit names ST-54 or BE-099 but the import of this register). Reproduced on real Postgres at af5024b6: two owner inserts, two owner updates, and a training_plans.lead change beside a phase write each both committed, leaving an overlap or two leads in one block. supabase/migrations/20261222200000_phase_writes_serialized.sql adds plan_phases_lock_plan, which locks the plan row FOR NO KEY UPDATE before both rules read the other phases.",
+        "Follow-up #257 (2026-12-22, fix/activity-lock-order): two owner statements that each change several phases of one plan could deadlock (40P01), because plan_phases_lock_plan locks the plan only after the phase rows. supabase/migrations/20261222800100_phase_owner_lock_order.sql takes the athlete's training_plan lock per statement, before any row."
       ],
       "test_evidence": [
-        "node scripts/validate-db.mjs: all checks passed; node scripts/check-selects.mjs: 568 selected columns exist (2026-10-03)."
+        "node scripts/validate-db.mjs: all checks passed; node scripts/check-selects.mjs: 568 selected columns exist (2026-10-03).",
+        "ST-54 (2026-12-22): scripts/plan-confirm-race.test.mjs, four \"ST-54\" cases on a throwaway Postgres (inserts, updates, lead change against a phase write in both orders, and a mixed stress run with replace_training_plan). RED before the migration: the first three. GREEN after: the second writer waits, then gets 23P01; no deadlock.",
+        "Follow-up #257 (2026-12-22): scripts/plan-confirm-race.test.mjs, \"#257\" case, fails every time without the migration."
       ],
-      "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
-      "next_action": "Run synchronized owner phase insert/update reproduction; guard direct DML with parent lock/exclusion invariant if race persists.",
+      "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask. 2026-12-22: production not read.",
+      "next_action": "None in code. Overlaps an earlier race may have left in production are not detected or changed.",
       "files": [
         "supabase/migrations/20260905060000_training_plans.sql",
-        "supabase/migrations/20260924190000_atomic_training_plan_replace.sql"
+        "supabase/migrations/20260924190000_atomic_training_plan_replace.sql",
+        "supabase/migrations/20261222200000_phase_writes_serialized.sql",
+        "scripts/plan-confirm-race.test.mjs",
+        "supabase/migrations/20261222800100_phase_owner_lock_order.sql"
       ],
       "acceptance": [
         "Concurrent direct owner phase writes cannot overlap dates; whole replacement semantics unaffected."
@@ -15674,10 +15689,10 @@
       "notes": "MCP full-plan atomic replacement does not prove all direct-RLS phase mutations serialize.",
       "phase_gate": null,
       "area": "backend",
-      "implementation_boundary": "Run synchronized owner phase insert/update reproduction; guard direct DML with parent lock/exclusion invariant if race persists.",
+      "implementation_boundary": "Implemented on fix/activity-and-phase-races (ST-54).",
       "verified_at": "2026-10-03",
       "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -15685,6 +15700,16 @@
           "date": "2026-10-03",
           "status": "needs_reproduction",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-12-22",
+          "status": "completed_code",
+          "reason": "ST-54: reproduced on real Postgres and fixed; 20261222200000 serializes writers of one plan's phases on the plan row."
+        },
+        {
+          "date": "2026-12-22",
+          "status": "completed_code",
+          "reason": "New evidence (#257): two many-phase edits deadlocked. Fixed by 20261222800100."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-099"
@@ -16086,17 +16111,31 @@
       "source_ids": [
         "A-45"
       ],
-      "status": "needs_reproduction",
+      "status": "completed_code",
       "source_evidence": [
-        "supabase/migrations/20260907030000_activities.sql:147 trigger selects existing cross-source activity without shared per-owner/time lock."
+        "supabase/migrations/20260907030000_activities.sql:147 trigger selects existing cross-source activity without shared per-owner/time lock.",
+        "ST-56 (2026-12-22, fix/activity-and-phase-races): the insert/insert race is already fixed on main by the per-athlete advisory lock in mark_duplicate_activity (supabase/migrations/20261207020100_activities_canonical_fidelity.sql). A second path was not: endurance-sync's attachFile rewrote a held summary's start, duration, FIT file id and fidelity in place, with no lock and no match, so one run could stay live twice. supabase/migrations/20261222200200_attach_activity_file.sql makes that update one transaction: the same lock, the measurements, then the match.",
+        "Follow-up (2026-12-22, fix/keep-corrected-sport): attaching a file reset a sport the athlete had corrected. activities_fill_ingest_fields re-mapped sport on any change of sport_raw without asking whether it was corrected, and Garmin's summary (\"running\") and its FIT (\"running:generic\") never share a label, so every corrected summary lost it. supabase/migrations/20261222400000_keep_corrected_sport.sql keeps it, by the definition promotion already used (sport differs from canonical_sport(sport_raw)).",
+        "Follow-up #254 (2026-12-22, fix/activity-lock-order): an owner's UPDATE of several activities took no advisory lock and could deadlock (40P01) with attach_activity_file, which locks one group's rows. The server log named that pair in all 14 activity deadlocks of 96 runs. supabase/migrations/20261222800000_activity_owner_lock_order.sql takes the lock per statement, before any row."
       ],
       "test_evidence": [
-        "node scripts/validate-db.mjs: all checks passed; node scripts/check-selects.mjs: 568 selected columns exist (2026-10-03)."
+        "node scripts/validate-db.mjs: all checks passed; node scripts/check-selects.mjs: 568 selected columns exist (2026-10-03).",
+        "ST-56 (2026-12-22): scripts/plan-confirm-race.test.mjs, four \"ST-56\" cases on a throwaway Postgres (two sources at once in both orders, distinct efforts and another athlete, attach against insert in both orders, a stress run). On main the insert case passes and the attach case fails (two live rows); with the lock removed from mark_duplicate_activity all four fail. scripts/validate-db.mjs \"ST-56\" checks cover grouping, fidelity, the owner's annotations, splits, ownership and grants; supabase/functions/endurance-sync/store.test.ts covers the call.",
+        "Follow-up (2026-12-22): scripts/validate-db.mjs, six \"BE-107\" checks through attach_activity_file, a re-sync and regrouping. Without 20261222400000_keep_corrected_sport.sql five fail; the sixth records the definition's known limit.",
+        "Follow-up #254 (2026-12-22): scripts/plan-confirm-race.test.mjs, \"#254\" case, fails every time without the migration. The ST-56 stress case failed in 13 of 96 suite runs before and 0 of 96 after (four at once, 4 cores, Postgres 16)."
       ],
-      "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
-      "next_action": "Reproduce synchronized same-activity provider inserts in disposable Postgres; design deterministic canonical/duplicate allocation before Phase 5.",
+      "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask. 2026-12-22: production not read.",
+      "next_action": "After deploy, read the migration's output: a warning counts recordings (one FIT file id) already held live more than once. They are counted, not merged.",
       "files": [
-        "supabase/migrations/20260907030000_activities.sql"
+        "supabase/migrations/20260907030000_activities.sql",
+        "supabase/migrations/20261207020100_activities_canonical_fidelity.sql",
+        "supabase/migrations/20261222200200_attach_activity_file.sql",
+        "supabase/migrations/20261222400000_keep_corrected_sport.sql",
+        "supabase/migrations/20261222800000_activity_owner_lock_order.sql",
+        "supabase/functions/endurance-sync/store.ts",
+        "supabase/functions/endurance-sync/store.test.ts",
+        "scripts/plan-confirm-race.test.mjs",
+        "scripts/validate-db.mjs"
       ],
       "acceptance": [
         "Concurrent equivalent activities leave one live canonical entry, preserve source records and never suppress distinct nearby activities."
@@ -16114,10 +16153,10 @@
       "notes": "Sequential validator passing does not prove concurrent dedup.",
       "phase_gate": 5,
       "area": "backend",
-      "implementation_boundary": "Reproduce synchronized same-activity provider inserts in disposable Postgres; design deterministic canonical/duplicate allocation before Phase 5.",
+      "implementation_boundary": "Implemented on fix/activity-and-phase-races (ST-56), fix/keep-corrected-sport and fix/activity-lock-order (#254).",
       "verified_at": "2026-10-03",
       "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -16125,6 +16164,21 @@
           "date": "2026-10-03",
           "status": "needs_reproduction",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-12-22",
+          "status": "completed_code",
+          "reason": "ST-56: concurrent inserts were already serialized (20261207020100), now proven; the unserialized attachFile path is fixed by 20261222200200."
+        },
+        {
+          "date": "2026-12-22",
+          "status": "completed_code",
+          "reason": "New evidence on the attach path: it also reset a corrected sport. Reproduced, and fixed by 20261222400000."
+        },
+        {
+          "date": "2026-12-22",
+          "status": "completed_code",
+          "reason": "New evidence (#254): an owner's many-row edit deadlocked with an import. Fixed by 20261222800000."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-107"
@@ -16441,18 +16495,23 @@
       "source_ids": [
         "A-100"
       ],
-      "status": "needs_reproduction",
+      "status": "completed_code",
       "source_evidence": [
-        "supabase/migrations/20260907030000_activities.sql:27 independent numeric bounds; normalization tests only current helper cases."
+        "supabase/migrations/20260907030000_activities.sql:27 independent numeric bounds; normalization tests only current helper cases.",
+        "ST-57 (2026-12-22, fix/activity-and-phase-races): main stores moving_s above elapsed_s, avg_hr above max_hr, and distance in zero moving time as given. supabase/migrations/20261222200100_activity_measurement_conflicts.sql withholds the contradictory value (NULL) in a BEFORE trigger and keeps what was reported in activities.measurement_conflicts. No CHECK, so no import can fail on it; held rows are moved the same way, losslessly."
       ],
       "test_evidence": [
         "node scripts/validate-db.mjs: all checks passed; node scripts/check-selects.mjs: 568 selected columns exist (2026-10-03).",
-        "deno check index.ts and deno test normalize.test.ts in endurance-sync: 9 passed, 0 failed (2026-10-03)."
+        "deno check index.ts and deno test normalize.test.ts in endurance-sync: 9 passed, 0 failed (2026-10-03).",
+        "ST-57 (2026-12-22): scripts/validate-db.mjs, five \"ST-57\" checks (each contradiction, rows stored as sent, order before the matcher and on attach, an athlete's typed row and the edit guard, the backfill). supabase/functions/endurance-sync/store.test.ts: the values reach Postgres as reported."
       ],
-      "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
-      "next_action": "Probe contradictory distance/time/pace and moving/elapsed pairs in disposable DB; define provider versus derived measurement contract before Phase 5.",
+      "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask. 2026-12-22: production not read.",
+      "next_action": "After deploy, read the migration's notice for how many held activities were contradictory. activity_laps has no such rule yet.",
       "files": [
-        "supabase/migrations/20260907030000_activities.sql"
+        "supabase/migrations/20260907030000_activities.sql",
+        "supabase/migrations/20261222200100_activity_measurement_conflicts.sql",
+        "supabase/functions/endurance-sync/store.test.ts",
+        "scripts/validate-db.mjs"
       ],
       "acceptance": [
         "Impossible declared combinations rejected or clearly marked uncertain without manufacturing a current metric."
@@ -16470,10 +16529,10 @@
       "notes": "No current contradiction reproduction completed.",
       "phase_gate": 5,
       "area": "backend",
-      "implementation_boundary": "Probe contradictory distance/time/pace and moving/elapsed pairs in disposable DB; define provider versus derived measurement contract before Phase 5.",
+      "implementation_boundary": "Implemented on fix/activity-and-phase-races (ST-57).",
       "verified_at": "2026-10-03",
       "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -16481,6 +16540,11 @@
           "date": "2026-10-03",
           "status": "needs_reproduction",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-12-22",
+          "status": "completed_code",
+          "reason": "ST-57: impossible combinations are withheld as unknown and recorded in measurement_conflicts by a trigger (20261222200100); no import fails."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-113"
@@ -16491,17 +16555,21 @@
       "source_ids": [
         "A-102"
       ],
-      "status": "needs_reproduction",
+      "status": "completed_code",
       "source_evidence": [
-        "supabase/migrations/20260907040000_subjective_capture.sql:357 referred_at/referral_acknowledged_at columns."
+        "supabase/migrations/20260907040000_subjective_capture.sql:357 referred_at/referral_acknowledged_at columns.",
+        "ST-58 (2026-12-22, fix/small-data-bugs): supabase/migrations/20261222700000_referral_chronology.sql adds red_flags_referral_order, which refuses referral_acknowledged_at earlier than referred_at on a write that sets either time. A referral dated before the report (a late entry) and an acknowledgement with no referral date stay legal. Reproduced at 5f8a3065: the owner's own insert of an acknowledgement a day before its referral was accepted. No client writes these columns yet."
       ],
       "test_evidence": [
-        "node scripts/validate-db.mjs: all checks passed; node scripts/check-selects.mjs: 568 selected columns exist (2026-10-03)."
+        "node scripts/validate-db.mjs: all checks passed; node scripts/check-selects.mjs: 568 selected columns exist (2026-10-03).",
+        "ST-58 (2026-12-22): scripts/validate-db.mjs, three \"ST-58\" checks (insert, update of either time, late entries, a row already out of order). RED without the migration: the refusal and the existing-row check. GREEN with it."
       ],
-      "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
-      "next_action": "Probe ack-before-referral and referral-before-report under owner role; add chronology guards only after valid delayed-entry cases specified.",
+      "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask. 2026-12-22: production not read.",
+      "next_action": "After deploy, read the migration's notice for how many existing rows are out of order. They are counted, not changed.",
       "files": [
-        "supabase/migrations/20260907040000_subjective_capture.sql"
+        "supabase/migrations/20260907040000_subjective_capture.sql",
+        "supabase/migrations/20261222700000_referral_chronology.sql",
+        "scripts/validate-db.mjs"
       ],
       "acceptance": [
         "Impossible acknowledgement chronology refused; legitimate backfilled referral dates allowed."
@@ -16519,10 +16587,10 @@
       "notes": "No focused current chronology reproduction completed.",
       "phase_gate": null,
       "area": "backend",
-      "implementation_boundary": "Probe ack-before-referral and referral-before-report under owner role; add chronology guards only after valid delayed-entry cases specified.",
+      "implementation_boundary": "Implemented on fix/small-data-bugs (ST-58).",
       "verified_at": "2026-10-03",
       "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -16530,6 +16598,11 @@
           "date": "2026-10-03",
           "status": "needs_reproduction",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-12-22",
+          "status": "completed_code",
+          "reason": "ST-58: reproduced and fixed; 20261222700000 refuses an acknowledgement earlier than its referral, on new writes only."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-114"
@@ -16722,21 +16795,29 @@
         "A-117",
         "A-118"
       ],
-      "status": "needs_reproduction",
+      "status": "decision",
       "source_evidence": [
         "supabase/migrations/20260826150000_supersets_set_notes.sql:33 note table updated_at default without automatic stamp.",
         "supabase/migrations/20260917020000_note_memory.sql:20 editing resets extraction eligibility.",
-        "pwa/src/lib/data.ts:1875 note reads."
+        "pwa/src/lib/data.ts:1875 note reads.",
+        "ST-59 (2026-12-22, fix/small-data-bugs): Checked at 5f8a3065. (1) Recency (A-117) does not reproduce: the outbox stamps updated_at when the note is saved, set_notes_lww keeps the newest, and search_exercises orders by it; an edit to a 40 day old note through apply_mutation became recent. (2) Size (A-118) reproduced: a 200,000 character note was stored through apply_mutation. supabase/migrations/20261222700100_set_note_length.sql refuses new text over 1000 characters (the check-in note's limit) and the note sheet says so before saving. (3) Not changed: a note edited AFTER the coach's memory pass read it keeps memory_extracted_at, so the pass never reads the edit. 20260917020000 left that policy open."
       ],
       "test_evidence": [
-        "node scripts/validate-db.mjs: all checks passed; node scripts/check-selects.mjs: 568 selected columns exist (2026-10-03)."
+        "node scripts/validate-db.mjs: all checks passed; node scripts/check-selects.mjs: 568 selected columns exist (2026-10-03).",
+        "ST-59 (2026-12-22): scripts/validate-db.mjs, three \"ST-59\" checks (limit on both write paths with the set kept, a longer existing note with its replay, stamp and edit, recency of an edited note). RED without the migration: the first two. pwa/src/components/session/NoteSheet.test.tsx covers the sheet."
       ],
-      "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
-      "next_action": "Trace every note upsert and coach recent-note selector; reproduce edited-old note and oversized note, then add bounded storage and trustworthy mutation timestamp if absent.",
+      "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask. 2026-12-22: production not read.",
+      "next_action": "Owner choice: should the memory pass read a note again after it is edited? It spends coach tokens per edit and can leave the fact from the old text beside the new one. Until chosen, an edited note is read once only.",
       "files": [
         "pwa/src/lib/data.ts",
         "supabase/migrations/20260826150000_supersets_set_notes.sql",
-        "supabase/migrations/20260917020000_note_memory.sql"
+        "supabase/migrations/20260917020000_note_memory.sql",
+        "supabase/migrations/20261222700100_set_note_length.sql",
+        "pwa/src/components/session/NoteSheet.tsx",
+        "pwa/src/components/session/NoteSheet.test.tsx",
+        "pwa/src/lib/setNotes.ts",
+        "supabase/functions/coach/index.ts",
+        "scripts/validate-db.mjs"
       ],
       "acceptance": [
         "Recent edit appears as recent context and extraction input; oversized note refused visibly without breaking original set save."
@@ -16762,7 +16843,7 @@
       "notes": "Current caller timestamps/limits not fully rechecked; original report is not closed from extraction reset alone.",
       "phase_gate": null,
       "area": "backend",
-      "implementation_boundary": "Trace every note upsert and coach recent-note selector; reproduce edited-old note and oversized note, then add bounded storage and trustworthy mutation timestamp if absent.",
+      "implementation_boundary": "Owner choice: should the memory pass read a note again after it is edited? It spends coach tokens per edit and can leave the fact from the old text beside the new one. Until chosen, an edited note is read once only.",
       "verified_at": "2026-10-03",
       "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
       "implementation_complete": false,
@@ -16773,6 +16854,11 @@
           "date": "2026-10-03",
           "status": "needs_reproduction",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-12-22",
+          "status": "decision",
+          "reason": "ST-59: recency already fixed, the size limit is fixed by 20261222700100; whether an edited note is read again for memory is a choice."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-118"
@@ -17066,19 +17152,24 @@
         "A-201",
         "A-202"
       ],
-      "status": "needs_reproduction",
+      "status": "decision",
       "source_evidence": [
         "supabase/migrations/20260905060000_training_plans.sql:176 owner update policies; phase check at 80 only internal date ordering.",
-        "supabase/migrations/20260924190000_atomic_training_plan_replace.sql:1 MCP revision atomic but direct owner DML remains separate."
+        "supabase/migrations/20260924190000_atomic_training_plan_replace.sql:1 MCP revision atomic but direct owner DML remains separate.",
+        "ST-62 (2026-12-22, fix/small-data-bugs): Reproduced at 5f8a3065 as the owner, through RLS: a phase a year outside its plan, a plan pulled in past its phase, a superseded plan's objective and phase rewritten, a phase added to it, and the plan made live again were all accepted. supabase/migrations/20261222700200_plan_dates_and_history.sql refuses each of them on every writer, under the plan row lock. Not changed: a confirmed plan that is still live can be edited in place by its owner. docs/rules/plans.md says a revision is a new row, but 20260905060000 kept the owner's update policy for a later editor and training_plans.lead is changed that way by design (#199)."
       ],
       "test_evidence": [
-        "node scripts/validate-db.mjs: all checks passed; node scripts/check-selects.mjs: 568 selected columns exist (2026-10-03)."
+        "node scripts/validate-db.mjs: all checks passed; node scripts/check-selects.mjs: 568 selected columns exist (2026-10-03).",
+        "ST-62 (2026-12-22): scripts/validate-db.mjs, three \"ST-62\" checks (dates on insert, update and plan change; a phase already outside; a superseded plan as owner and as service role), RED without the migration. scripts/plan-confirm-race.test.mjs \"ST-62\": five interleavings on a throwaway Postgres. Two older fixtures in validate-db.mjs had a phase after its plan's end; their plans were lengthened, their assertions are unchanged."
       ],
-      "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
-      "next_action": "Probe owner direct confirmed-strategy mutation and phase outside parent interval; add database guards matching revision contract and parent lock.",
+      "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask. 2026-12-22: production not read.",
+      "next_action": "Owner choice: is a confirmed live plan locked, so every change is a new plan, or editable in place, and if so which fields? After deploy, read the migration's notice for phases already outside their plan; they are counted, not changed.",
       "files": [
         "supabase/migrations/20260905060000_training_plans.sql",
-        "supabase/migrations/20260924190000_atomic_training_plan_replace.sql"
+        "supabase/migrations/20260924190000_atomic_training_plan_replace.sql",
+        "supabase/migrations/20261222700200_plan_dates_and_history.sql",
+        "scripts/plan-confirm-race.test.mjs",
+        "scripts/validate-db.mjs"
       ],
       "acceptance": [
         "Confirmed strategy changes land as revision, phases fit parent dates on every writer, permitted confirmation/supersession flows work."
@@ -17104,7 +17195,7 @@
       "notes": "MCP validator/atomic RPC proof does not establish direct PostgREST protection.",
       "phase_gate": null,
       "area": "backend",
-      "implementation_boundary": "Probe owner direct confirmed-strategy mutation and phase outside parent interval; add database guards matching revision contract and parent lock.",
+      "implementation_boundary": "Owner choice: is a confirmed live plan locked, so every change is a new plan, or editable in place, and if so which fields?",
       "verified_at": "2026-10-03",
       "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
       "implementation_complete": false,
@@ -17115,6 +17206,11 @@
           "date": "2026-10-03",
           "status": "needs_reproduction",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-12-22",
+          "status": "decision",
+          "reason": "ST-62: phase dates and superseded history are fixed by 20261222700200; whether a confirmed live plan may be edited in place is a choice."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-124"

@@ -3,6 +3,8 @@
 //   scripts/garmin-mac/run.sh                      hourly pull (launchd)
 //   scripts/garmin-mac/run.sh backfill             all the history Garmin has
 //   scripts/garmin-mac/run.sh backfill --since 2019-01-01
+//   scripts/garmin-mac/run.sh routes               route geometry for every held activity (ST-178)
+//   scripts/garmin-mac/run.sh routes --after <id>  resume from a logged cursor
 //
 // It runs endurance-sync's own runGarmin (ingest.ts) against remoteTarget: the
 // Garmin key and the cached 24-hour bearer come from this Mac's Keychain, and
@@ -27,7 +29,7 @@ import {
   runGarmin,
 } from "../../supabase/functions/endurance-sync/ingest.ts";
 import { EARLIEST_DAY, INGEST_TOKEN_RE } from "../../supabase/functions/endurance-sync/mac.ts";
-import { remoteTarget } from "../../supabase/functions/endurance-sync/remote_target.ts";
+import { type RouteBackfillTarget, remoteTarget } from "../../supabase/functions/endurance-sync/remote_target.ts";
 import { INGEST_TOKEN_SERVICE, keychainSecrets, readItem } from "./keychain.ts";
 import { withLock } from "./lock.ts";
 
@@ -75,10 +77,14 @@ function lockPath(): string {
 }
 
 interface Args {
-  mode: "pull" | "backfill";
+  mode: "pull" | "backfill" | "routes";
   since: string | null;
   maxPasses: number;
+  /** routes: resume after this activity id (a page's logged `next`). */
+  after: string | null;
 }
+
+const ACTIVITY_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /**
  * `--since` is a real day the /mac routes accept: from EARLIEST_DAY through
@@ -86,11 +92,15 @@ interface Args {
  * refused here rather than as a status write the server turns down (BE-079).
  */
 export function parseArgs(argv: string[], now = new Date()): Args {
-  const a: Args = { mode: "pull", since: null, maxPasses: 40 };
+  const a: Args = { mode: "pull", since: null, maxPasses: 40, after: null };
   for (let i = 0; i < argv.length; i++) {
     const x = argv[i];
-    if (x === "pull" || x === "backfill") a.mode = x;
-    else if (x === "--since") {
+    if (x === "pull" || x === "backfill" || x === "routes") a.mode = x;
+    else if (x === "--after") {
+      const v = argv[++i];
+      if (!ACTIVITY_ID_RE.test(v ?? "")) throw new Error("--after takes an activity id (a lowercase uuid, as a routes_page line logs it)");
+      a.after = v;
+    } else if (x === "--since") {
       const v = argv[++i];
       if (!/^\d{4}-\d{2}-\d{2}$/.test(v ?? "")) throw new Error("--since takes YYYY-MM-DD");
       const ms = Date.parse(`${v}T00:00:00Z`);
@@ -199,6 +209,60 @@ export async function backfill(target: GarminTarget, deps: GarminDeps, o: Backfi
   return code;
 }
 
+/** Activities per /mac routes page: each is a Storage read and a decode on the server. */
+export const ROUTE_PAGE = 10;
+
+export interface RouteBackfillOptions {
+  /** Resume after this activity id; null starts from the first. */
+  after: string | null;
+  limit?: number;
+  /** Stop after this many pages (default: until the last). */
+  maxPages?: number;
+}
+
+/**
+ * The route backfill (ST-178): /mac `routes` pages until the last, logging
+ * each page's counts and its cursor, so a run stopped part-way resumes with
+ * `--after <next>` (or from the start: a current route is skipped without a
+ * download). Returns the exit code: 0 when every activity has its route or
+ * honestly has none, 1 when any failed or the run stopped early.
+ */
+export async function routeBackfill(
+  target: RouteBackfillTarget,
+  log: (fields: Record<string, unknown>) => void,
+  o: RouteBackfillOptions,
+): Promise<number> {
+  const totals = { checked: 0, stored: 0, none: 0, unchanged: 0, failed: 0 };
+  let after = o.after;
+  log({ event: "routes_start", after });
+  for (let page = 1; o.maxPages === undefined || page <= o.maxPages; page++) {
+    let r;
+    try {
+      r = await target.backfillRoutes(after, o.limit ?? ROUTE_PAGE);
+    } catch (e) {
+      log({ event: "routes_stopped", after, error: e instanceof Error ? e.message.slice(0, 300) : "unknown", resume: after });
+      return 1;
+    }
+    totals.checked += r.checked;
+    totals.stored += r.stored;
+    totals.none += r.none;
+    totals.unchanged += r.unchanged;
+    totals.failed += r.failed.length;
+    log({ event: "routes_page", page, after, ...r });
+    if (r.next === null) {
+      log({ event: "routes_done", ...totals });
+      return totals.failed === 0 ? 0 : 1;
+    }
+    if (r.next === after) {
+      log({ event: "routes_stopped", after, error: "the page did not move", resume: after });
+      return 1;
+    }
+    after = r.next;
+  }
+  log({ event: "routes_paused", ...totals, resume: after });
+  return 1;
+}
+
 export async function main(argv: string[]): Promise<number> {
   const args = parseArgs(argv);
   const functionUrl = Deno.env.get("STRENGTH_FUNCTION_URL") ?? DEFAULT_FUNCTION_URL;
@@ -209,6 +273,10 @@ export async function main(argv: string[]): Promise<number> {
   }
   const target = remoteTarget({ functionUrl, ingestToken, fetchFn: (i, init) => fetch(i, init), secrets: keychainSecrets });
   const deps = { fetchFn: (i: string, init?: RequestInit) => fetch(i, init), now: () => new Date(), log };
+
+  // Routes call no Garmin and every write is an idempotent upsert on the
+  // server, so they need no lock: they may run beside the hourly pull.
+  if (args.mode === "routes") return await routeBackfill(target, log, { after: args.after });
 
   const outcome = await withLock({ path: lockPath(), mode: args.mode, log }, async (lock) => {
     if (args.mode === "pull") {
