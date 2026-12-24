@@ -7565,6 +7565,8 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     "bodyweight_log:DELETE", "bodyweight_log:INSERT", "bodyweight_log:SELECT", "bodyweight_log:UPDATE",
     "checkins:INSERT", "checkins:SELECT",
     "client_mutations:INSERT", "client_mutations:SELECT",
+    "cycle_context:DELETE", "cycle_context:INSERT", "cycle_context:SELECT", "cycle_context:UPDATE",
+    "cycle_events:DELETE", "cycle_events:INSERT", "cycle_events:SELECT", "cycle_events:UPDATE",
     "exercise_notes:INSERT", "exercise_notes:SELECT", "exercise_notes:UPDATE",
     "exercise_prefs:INSERT", "exercise_prefs:SELECT", "exercise_prefs:UPDATE",
     "exercises:SELECT",
@@ -7574,6 +7576,7 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     "planned_workouts:INSERT", "planned_workouts:SELECT", "planned_workouts:UPDATE",
     "prescriptions:DELETE", "prescriptions:INSERT", "prescriptions:SELECT", "prescriptions:UPDATE",
     "programs:INSERT", "programs:SELECT", "programs:UPDATE",
+    "red_flags:INSERT", "red_flags:SELECT",
     "report_prompts:INSERT", "report_prompts:SELECT", "report_prompts:UPDATE",
     "session_skips:INSERT", "session_skips:SELECT",
     "sessions:INSERT", "sessions:SELECT", "sessions:UPDATE",
@@ -8119,11 +8122,13 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     const r = await db.query(`select name || ':' || mode as x from mutation_versions
       where name not like '%session' and name not like 'probe%' order by 1`);
     assertEq(r.rows.map((x) => x.x), [
-      "add_prescriptions:online", "answer_prompt:queued", "apply_plan_edit:online", "close_symptom_episode:queued", "confirm_program_draft:online",
-      "create_planned_workout:online", "delete_bodyweight:queued", "discard_program_draft:online", "edit_bodyweight:queued",
-      "log_bodyweight:queued", "log_checkin:queued", "log_set:queued", "open_prompt:queued", "open_symptom_episode:queued",
-      "record_pain_check:queued", "set_exercise_note:queued", "set_exercise_pref:queued",
-      "set_set_note:queued", "skip_entries:queued", "swap_day_order:online", "void_set:queued",
+      "add_prescriptions:online", "answer_prompt:queued", "apply_plan_edit:online", "close_symptom_episode:queued",
+      "confirm_injury_proposal:queued", "confirm_program_draft:online", "create_planned_workout:online", "delete_bodyweight:queued",
+      "delete_cycle_event:queued", "discard_program_draft:online", "dismiss_injury_proposal:queued", "edit_bodyweight:queued",
+      "log_bodyweight:queued", "log_checkin:queued", "log_cycle_event:queued", "log_set:queued",
+      "open_prompt:queued", "open_symptom_episode:queued", "record_pain_check:queued", "record_red_flags:queued",
+      "set_cycle_context:queued", "set_exercise_note:queued", "set_exercise_pref:queued", "set_set_note:queued",
+      "skip_entries:queued", "stop_cycle_tracking:queued", "swap_day_order:online", "void_set:queued",
     ], "registry rows");
   });
 
@@ -8566,6 +8571,99 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     assertEq((await db.query(`select count(*)::int as n from report_prompts where user_id = $1`, [PU])).rows[0].n, 0, "an account deletes whole");
   });
 
+  // ST-32 P1: injuries, red flags and cycle tracking.
+  await check("ST-32 weeks in a row are calendar weeks; a missed week starts again; two reports in a week are one", async () => {
+    const HU = "00000000-0000-4000-8000-000000032001";
+    await db.query(`insert into auth.users (id, email) values ($1, 'st32@example.test')`, [HU]);
+    const weeks = async (dates) => {
+      const ep = (await db.query(`insert into symptom_episodes (id, user_id, body_region, opened_on, confirmed_at) values (gen_random_uuid(), $1, 'knee', '2026-09-01', now()) returning id`, [HU])).rows[0].id;
+      for (const [i, d] of dates.entries()) {
+        await db.query(`insert into symptom_reports (id, user_id, episode_id, instrument, recall_end, q1, q2, q3, q4) values (gen_random_uuid(), $1, $2, 'ostrc_o2', $3, 1, 1, 1, $4)`, [HU, ep, d, i % 4]);
+      }
+      return (await asUser(HU, `select consecutive_weeks as n, persistent as p, latest_recall_end::text as d from v_symptom_episode_state where episode_id = '${ep}'`)).rows[0];
+    };
+    assertEq(await weeks(["2026-10-11", "2026-10-19", "2026-10-25"]), { n: 1, p: false, d: "2026-10-25" }, "a week missed, then two reports in one week");
+    assertEq(await weeks(["2026-10-04", "2026-10-06", "2026-10-18"]), { n: 3, p: true, d: "2026-10-18" }, "Sunday, Tuesday, Sunday: three weeks in a row");
+    assertEq(await weeks(["2026-10-06", "2026-10-07", "2026-10-08"]), { n: 1, p: false, d: "2026-10-08" }, "one week, three reports");
+    assertEq(await weeks(["2026-12-27", "2027-01-03", "2027-01-04"]), { n: 3, p: true, d: "2027-01-04" }, "across a new year");
+    assertEq(await weeks([]), { n: 0, p: false, d: null }, "nothing reported");
+  });
+
+  await check("ST-32 the red-flag sheet refers for exactly what the rule refers for, and no flag is ever counted", async () => {
+    const items = (await db.query(`select health_instrument_catalogue() -> 'red_flags' -> 'items' as i`)).rows[0].i;
+    assertEq(items.map((x) => x.item).sort(), ["focal_bone_tenderness", "night_or_rest_pain", "pain_earlier_in_run", "pain_in_daily_activity", "pain_on_single_leg_hop"], "the five");
+    for (const { item, outcome } of items) {
+      const v = (await db.query(`select gr_red_flags(${["focal_bone_tenderness", "night_or_rest_pain", "pain_on_single_leg_hop", "pain_in_daily_activity", "pain_earlier_in_run"].map((k) => k === item).join(", ")}) ->> 'outcome' as o`)).rows[0].o;
+      assertEq(outcome, v, item);
+    }
+    assertEq((await db.query(`select health_instrument_catalogue()::text ~* 'ostrc' as o`)).rows[0].o, false, "no unverified OSTRC wording ships");
+    const readers = (await db.query(`select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      where n.nspname = 'public' and p.prosrc ~ 'cycle_(context|events)|v_cycle_screen' and (p.proname like 'gr\\_%' or p.proname like 'guardrail%')`)).rows;
+    assertEq(readers, [], "no guardrail reads cycle data");
+  });
+
+  await check("ST-32 record_red_flags: one yes is a report, it answers its own ask, and it is the caller's", async () => {
+    const all = { id: RW(150), reported_at: iso(1000), night_or_rest_pain: true, pain_on_single_leg_hop: false, episode_id: RW(112), catalogue_version: 1 };
+    const ask = (await db.query(`select event_prompt_id($1, 'red_flag', event_prompt_subject('red_flag', $2, null, null)) as id`, [SU, RW(112)])).rows[0].id;
+    for (const [what, uid, args, want] of [
+      ["nothing said yes", SU, { ...all, night_or_rest_pain: false }, ["rejected", "invalid_args"]],
+      ["a count", SU, { ...all, night_or_rest_pain: 1 }, ["rejected", "invalid_args"]],
+      ["another account's injury", SO, all, ["retry", "parent_missing"]],
+      ["its ask still queued", SU, { ...all, prompt_id: ask }, ["retry", "parent_missing"]],
+    ]) {
+      const r = await run(uid, "record_red_flags", args);
+      assertEq([r.status, r.code], want, what);
+    }
+    assertEq((await run(SU, "open_prompt", { prompt_id: ask, kind: "red_flag", asked_at: iso(2000), episode_id: RW(112) })).status, "accepted", "asked");
+    assertEq((await run(SU, "record_red_flags", { ...all, prompt_id: ask })).data, { id: RW(150), created: true }, "reported");
+    assertEq((await run(SU, "record_red_flags", { ...all, prompt_id: ask })).data.created, false, "a replay adds nothing");
+    assertEq((await db.query(`select f.night_or_rest_pain, f.focal_bone_tenderness, f.catalogue_version, p.responded_at = f.reported_at as answered
+      from red_flags f join report_prompts p on p.id = f.prompt_id where f.id = $1`, [RW(150)])).rows[0],
+      { night_or_rest_pain: true, focal_bone_tenderness: false, catalogue_version: 1, answered: true }, "stored, and the ask is closed");
+    const taken = await run(SO, "record_red_flags", { ...all, episode_id: null });
+    assertEq([taken.status, taken.code], ["rejected", "red_flag_id_taken"], "another account's id");
+  });
+
+  await check("ST-32 a suggested injury: only its athlete answers, once", async () => {
+    await db.query(`insert into symptom_episodes (id, user_id, body_region, opened_on, proposed_by, confirmed_at) values ($1, $3, 'Hip', '2026-12-01', 'coach', null), ($2, $3, 'Foot', '2026-12-01', 'coach', null)`, [RW(151), RW(152), SU]);
+    const stranger = await run(SO, "confirm_injury_proposal", { id: RW(151) });
+    assertEq([stranger.status, stranger.code], ["retry", "parent_missing"], "another account cannot, or learn that it exists");
+    assertEq((await run(SU, "confirm_injury_proposal", { id: RW(151) })).data, { id: RW(151), confirmed: true }, "yes");
+    assertEq((await run(SU, "confirm_injury_proposal", { id: RW(151) })).status, "accepted", "yes again");
+    const change = await run(SU, "dismiss_injury_proposal", { id: RW(151) });
+    assertEq([change.status, change.code], ["rejected", "proposal_already_decided"], "not taken back");
+    assertEq((await run(SU, "dismiss_injury_proposal", { id: RW(152) })).data, { id: RW(152), confirmed: false }, "no");
+    assertEq((await db.query(`select confirmed_at is not null as c, dismissed_at is not null as d from symptom_episodes where id = any ($1) order by id`, [[RW(151), RW(152)]])).rows,
+      [{ c: true, d: false }, { c: false, d: true }], "stored");
+    const own = await run(SU, "confirm_injury_proposal", { id: RW(112) });
+    assertEq([own.status, own.code], ["retry", "parent_missing"], "the athlete's own injury is not a suggestion");
+  });
+
+  await check("ST-32 cycle tracking: the later edit wins, one event of a kind a day, stopping erases it, and the ledger keeps none", async () => {
+    const ctx = (status, ms, extra = {}) => run(SU, "set_cycle_context", { status, updated_at: iso(ms), ...extra });
+    assertEq((await ctx("natural", 5000, { typical_length_days: 30 })).data, { applied: true }, "opted in");
+    assertEq((await ctx("pregnant", 9000)).data, { applied: false }, "an older edit arriving late");
+    assertEq((await ctx("irregular_known", 1000)).data, { applied: true }, "a newer one");
+    for (const [what, r, want] of [
+      ["an unknown status", await ctx("fine", 0), ["rejected", "23514"]],
+      ["a length that is not a number", await ctx("natural", 0, { typical_length_days: "28" }), ["rejected", "invalid_args"]],
+    ]) assertEq([r.status, r.code], want, what);
+    const ev = (id, d) => run(SU, "log_cycle_event", { id, kind: "period_start", local_date: d });
+    assertEq([(await ev(RW(153), "2026-12-01")).data.created, (await ev(RW(154), "2026-12-01")).data.created, (await ev(RW(155), "2026-12-29")).data.created],
+      [true, false, true], "the same day twice is one event");
+    const count = async (uid) => (await db.query(`select (select count(*) from cycle_events where user_id = $1)::int as e, (select count(*) from cycle_context where user_id = $1)::int as c`, [uid])).rows[0];
+    assertEq((await run(SO, "delete_cycle_event", { id: RW(153) })).status, "accepted", "says nothing about another account's");
+    assertEq(await count(SU), { e: 2, c: 1 }, "and deletes nothing of theirs");
+    assertEq((await run(SO, "stop_cycle_tracking", {})).status, "accepted", "nor does stopping");
+    assertEq(await count(SU), { e: 2, c: 1 }, "still there");
+    await run(SU, "delete_cycle_event", { id: RW(153) });
+    assertEq(await count(SU), { e: 1, c: 1 }, "one event gone");
+    await run(SU, "stop_cycle_tracking", {});
+    assertEq(await count(SU), { e: 0, c: 0 }, "all of it gone");
+    const kept = JSON.stringify((await db.query(`select result from client_mutations where user_id = $1`, [SU])).rows);
+    assert(!/period_start|irregular_known|2026-12-29/.test(kept), "no status, kind or date in the ledger");
+  });
+
   await check("ST-151 add_prescriptions: whole or not at all, only to the caller's open day", async () => {
     const day = async (id) => (await run(SU, "create_planned_workout", { operation_id: id, create_confirmed_program: true,
       workout: { label: "ST-151", scheduled_date: null, notes: null, plan_note: null, is_template: false }, prescriptions: [presc(id.replace("7777", "9999"), 0)] })).status;
@@ -8756,6 +8854,15 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
       const askId = (await db.query(`select event_prompt_id($1, 'red_flag', event_prompt_subject('red_flag', $2, null, null)) as id`, [SU, RW(140)])).rows[0].id;
       await go("ask", "open_prompt", { prompt_id: askId, kind: "red_flag", asked_at: iso(1000), episode_id: RW(140) });
       await go("ask_none", "answer_prompt", { prompt_id: askId, outcome: "answered_none", answered_at: iso(0) });
+      await go("flags", "record_red_flags", { id: RW(145), reported_at: iso(0), night_or_rest_pain: true, episode_id: RW(140) });
+      await db.query(`insert into symptom_episodes (id, user_id, body_region, opened_on, proposed_by, confirmed_at) values ($1, $3, 'Hip', '2026-12-01', 'coach', null), ($2, $3, 'Foot', '2026-12-01', 'coach', null)`,
+        [RW(146), RW(147), SU]);
+      await go("injury_yes", "confirm_injury_proposal", { id: RW(146) });
+      await go("injury_no", "dismiss_injury_proposal", { id: RW(147) });
+      await go("cycle", "set_cycle_context", { status: "natural", updated_at: iso(0) });
+      await go("cycle_event", "log_cycle_event", { id: RW(148), kind: "period_start", local_date: "2026-12-01" });
+      await go("cycle_event_gone", "delete_cycle_event", { id: RW(148) });
+      await go("cycle_stop", "stop_cycle_tracking", {});
       await go("episode_close", "close_symptom_episode", { id: RW(140), closed_on: "2026-12-02" });
       await go("add", "add_prescriptions", { planned_workout_id: RW(43), prescriptions: [presc(RP(140), 0)] });
       await draftProgram(RW(142), SU);
