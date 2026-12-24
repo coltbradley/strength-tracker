@@ -9120,3 +9120,17 @@ that corrects the design where review found it did not fit the merged code.
 - **One wait stays.** The OSTRC sheet does not ship until its item text is
   checked against Clarsen 2020.
 - **Not started.** The build order is in each spec's section 7.
+
+## 2026-12-24: An unconfirmed program plans nothing (#248)
+
+Branch `claude/serene-goldberg-hu1h6x`, 20261224030000. The owner's decision. A
+program Claude wrote and the athlete has not confirmed was left off both apps'
+calendars, but the server still counted its days, so the coach could be told of
+a planned day nobody had agreed to.
+
+- `v_weekly_summary.planned_days` and `planned_days_done`, and the lifts in
+  `training_picture_today`, now read confirmed programs only. A session done on
+  such a day still counts as a session.
+- `v_plan_workouts` still returns draft days: the draft card and MCP need them.
+- Week no longer explains the difference, because there is none. This replaces
+  that line of the 2026-12-22 entry on native Today and Week.
