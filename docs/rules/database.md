@@ -111,3 +111,13 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   scripts/build-sync-pull-fixtures.mjs` records it again. Commit the new file, and
   run the `native/StrengthSync` tests (they build on Linux). A new STREAM also
   needs a place in `StreamGroup.all`. Never edit the recording by hand.
+
+## Direct writes are watched until M5
+
+- Every table `authenticated` may write has a statement trigger,
+  `aa_direct_write`, that logs the write to `rollout.direct_writes` by table,
+  verb and build, and can refuse a build older than a set minimum (off today).
+  A migration that grants `authenticated` a write on a new table ends with
+  `select rollout.watch_direct_writes('public.<table>')`; validate-db fails
+  without it. The trigger reads the role that runs the statement, so mutations,
+  MCP and cascades never fire it. (ST-118; decisions 2026-12-24.)

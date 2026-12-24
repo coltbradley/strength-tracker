@@ -9086,3 +9086,26 @@ app now sends all six through `apply_mutation`. Nothing is revoked.
 - **The readiness test now fails if a published mutation is missing from it.**
 - **Left for later:** the iPhone app moves after #240 merges. The writes still
   direct are listed in the M5 plan; `adaptation_proposals` was missing from it.
+
+## 2026-12-24: Direct writes are counted by build, and an old build can be refused (ST-118 item 4)
+
+Branch `claude/serene-goldberg-hu1h6x`, 20261224020000. The M5 plan would have
+used `pg_stat_user_tables`, which counts every role, and a minimum build on
+INSERT only.
+
+- **One statement trigger per table, filtered by role in its WHEN clause.**
+  Mutations run as `app_mutator` and MCP as `service_role`, so neither fires it.
+- **A log, not a counter.** A counter row would be locked until each writer
+  commits, so two people logging sets could wait on each other or deadlock.
+- **No user id and no content.** The question is which build and which table.
+  Rows are kept 120 days, and no API role can read them.
+- **A count never costs a write.** If the log row fails, the set is still saved.
+- **The minimum ships off,** and covers INSERT, UPDATE and DELETE. It refuses
+  with 42501, because every shipped build parks that with Retry offered.
+- **The build travels in `X-Client-Info`,** which supabase-js already sends. A
+  new header would need every endpoint's CORS list to allow it, and one that
+  did not would take the app offline.
+- **Its own schema, `rollout`.** `mutations` holds only what `app_mutator` owns.
+- **A new table that `authenticated` can write must be watched.** Call
+  `rollout.watch_direct_writes` in its migration; validate-db fails otherwise.
+- **Left for later:** the iPhone app names its build after #240 merges.
