@@ -492,6 +492,8 @@ function vWeeklySummary(s: DemoStore): Row[] {
   for (const d of vPlanWorkouts(s)) {
     // A day with nothing programmed into it is a DRAFT, not a workout owed.
     if (d.scheduled_date == null || (d.exercise_count as number) === 0) continue;
+    // Nor is a day of a program nobody has said yes to (#248).
+    if ((s.programs ?? []).find((p) => p.id === d.program_id)?.confirmed_at == null) continue;
     const r = at(monday(`${String(d.scheduled_date)}T00:00:00Z`));
     r.planned_days = (r.planned_days as number) + 1;
     if (done.has(d.id)) {

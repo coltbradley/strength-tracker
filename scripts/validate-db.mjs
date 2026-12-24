@@ -16257,6 +16257,33 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
   });
 }
 
+// --- #248: a program not yet confirmed plans nothing (20261224030000) --------
+await check("#248: Today and the week count a confirmed program's day, and leave out one still waiting for a yes", async () => {
+  const U = "00000000-0000-4000-8000-000000024800";
+  const id = (n) => `00000000-0000-4000-8000-0000000248${n}`;
+  await db.exec(`
+    insert into auth.users (id, email) values ('${U}', 'issue248@example.test');
+    insert into user_config (user_id, tz) values ('${U}', 'UTC');
+    insert into programs (id, user_id, name, confirmed_at) values ('${id("01")}', '${U}', 'Agreed', now()), ('${id("02")}', '${U}', 'Draft', null);
+    insert into planned_workouts (id, user_id, program_id, day_index, label, scheduled_date) values
+      ('${id("11")}', '${U}', '${id("01")}', 0, 'Agreed day', guardrail_today('${U}')),
+      ('${id("12")}', '${U}', '${id("02")}', 0, 'Draft day', guardrail_today('${U}'));
+    insert into prescriptions (id, user_id, planned_workout_id, exercise_id, position, sets, reps_min, reps_max) values
+      ('${id("21")}', '${U}', '${id("11")}', 'Barbell_Squat', 0, 3, 5, 5), ('${id("22")}', '${U}', '${id("12")}', 'Barbell_Squat', 0, 3, 5, 5);
+  `);
+  const read = async () => {
+    const t = (await asUser(U, `select training_picture_today($1::uuid) as t`, [U])).rows[0].t;
+    const w = (await asUser(U, `select planned_days, planned_days_done from v_weekly_summary`)).rows;
+    return [t.lines.find((l) => l.line === "today").lift.map((d) => d.label), w];
+  };
+  assertEq(await read(), [["Agreed day"], [{ planned_days: 1, planned_days_done: 0 }]], "the draft is in neither");
+  await asUser(U, `update programs set confirmed_at = now() where id = '${id("02")}'`);
+  const [lifts, week] = await read();
+  assertEq([lifts.sort(), week], [["Agreed day", "Draft day"], [{ planned_days: 2, planned_days_done: 0 }]], "a yes puts it in both");
+  await db.exec(`update programs set confirmed_at = null where id = '${id("02")}'; update programs set discarded_at = now() where id = '${id("01")}'`);
+  assertEq(await read(), [[], []], "nothing agreed: nothing planned, and no week row for a draft alone");
+});
+
 // --- #206: coach_state carries a standing "Not yet" (20261209170000) ---------
 // docs/decisions.md 2026-12-09 "coach_state carries a standing Not yet (#206)".
 // #156's rule moved into phase_not_yet_said_on / phase_not_yet_on, which
