@@ -8523,6 +8523,96 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     assertEq(await programOf(RW(131)), { confirmed: false, discarded: true }, "discarded");
   });
 
+  const HEADER = (info) => JSON.stringify({ "x-client-info": info });
+  const PWA_INFO = "supabase-js/2.1.0; runtime=web; app=pwa; build=0.1.0+abc1234; built=2026-12-24T10:00:00Z";
+  // What one request does, with its headers, then the direct writes it left.
+  const directWrites = async (role, info, sql) => {
+    await db.exec(`begin; delete from rollout.direct_writes;`);
+    try {
+      await db.query(`select set_config('request.headers', $1, true), set_config('app.user_id', $2, true)`,
+        [info === null ? "" : HEADER(info), role === "authenticated" ? SU : ""]);
+      await db.exec(`set local role ${role}`);
+      for (const s of [sql].flat()) await db.exec(s);
+      await db.exec(`reset role`);
+      return (await db.query(`select table_name as t, op, app, build, built = '2026-12-24T10:00:00Z' as built
+        from rollout.direct_writes order by id`)).rows;
+    } finally {
+      await db.exec("rollback");
+    }
+  };
+  const weigh = (id) => `insert into bodyweight_log (id, user_id, measured_at, weight_kg) values ('${id}', '${SU}', now(), 80)`;
+
+  await check("ST-118: a direct write is counted with its table, verb and build, and nothing about who or what", async () => {
+    const rows = await directWrites("authenticated", PWA_INFO, [weigh(RW(150)),
+      `update bodyweight_log set weight_kg = 81 where id = '${RW(150)}'`, `delete from bodyweight_log where id = '${RW(150)}'`]);
+    const by = { t: "bodyweight_log", app: "pwa", build: "0.1.0+abc1234", built: true };
+    assertEq(rows.map(({ t, op, app, build, built }) => ({ t, app, build, built, op })),
+      ["INSERT", "UPDATE", "DELETE"].map((op) => ({ ...by, op })), "one row a statement");
+    const cols = await db.query(`select column_name as c from information_schema.columns
+      where table_schema = 'rollout' and table_name = 'direct_writes' order by 1`);
+    assertEq(cols.rows.map((r) => r.c), ["app", "at", "build", "built", "id", "op", "table_name"], "no user id, no content");
+    // A build that does not name itself, and headers a client made up.
+    for (const info of [null, "supabase-js/2.1.0", "x; app=<b>; build=a b; built=soon"]) {
+      const [r] = await directWrites("authenticated", info, weigh(RW(150)));
+      assertEq([r.t, r.app, r.build, r.built], ["bodyweight_log", null, null, null], `counted as unknown: ${info}`);
+    }
+  });
+
+  await check("ST-118: MCP, a mutation and a cascade are not direct writes; an invoker function the app calls is", async () => {
+    assertEq(await directWrites("service_role", PWA_INFO, weigh(RW(150))), [], "service role");
+    const envelope = (name, args) => `select apply_mutation('${JSON.stringify({ mutation_id: nextId(), name, version: 1,
+      client: { platform: "pwa", build: "t" }, issued_at: iso(0), args })}'::jsonb)`;
+    assertEq(await directWrites("authenticated", PWA_INFO, envelope("open_symptom_episode",
+      { id: RW(151), body_region: "Knee", opened_on: "2026-12-01" })), [], "a mutation");
+    assertEq((await run(SU, "create_planned_workout", { operation_id: RW(153), create_confirmed_program: true,
+      workout: { label: "ST-118", scheduled_date: null, notes: null, plan_note: null, is_template: false }, prescriptions: [presc(RP(153), 0)] })).status, "accepted", "a day");
+    const plan = await directWrites("authenticated", PWA_INFO,
+      `select apply_plan_edit_with_delete('${RW(153)}', null, '{}'::jsonb, '{}'::uuid[], null, false, '{}'::uuid[], '${RP(153)}')`);
+    assert(plan.some((r) => r.t === "prescriptions"), `the plan function's own writes count: ${JSON.stringify(plan)}`);
+  });
+
+  await check("ST-118: the minimum build is off; set, it refuses an old build's insert, update and delete, and no one else", async () => {
+    assertEq((await db.query(`select minimum_built from rollout.direct_write_policy`)).rows, [{ minimum_built: null }], "off as shipped");
+    await db.exec(`update rollout.direct_write_policy set minimum_built = '2026-12-24T12:00:00Z'`);
+    try {
+      const refused = async (role, info, sql) => {
+        try { await directWrites(role, info, sql); return null; } catch (e) { return [e.code, /too old to sync/.test(e.message)]; }
+      };
+      for (const sql of [weigh(RW(150)), `update sessions set notes = 'x' where false`, `delete from bodyweight_log where false`]) {
+        assertEq(await refused("authenticated", PWA_INFO, sql), ["42501", true], `an old build: ${sql.slice(0, 20)}`);
+        assertEq(await refused("authenticated", null, sql), ["42501", true], "a build that does not say");
+        assertEq(await refused("authenticated", PWA_INFO.replace("T10", "T12"), sql), null, "a build made since");
+      }
+      assertEq(await refused("service_role", null, weigh(RW(150))), null, "MCP is not a build");
+      assertEq((await run(SU, "open_symptom_episode", { id: RW(152), body_region: "Knee", opened_on: "2026-12-01" })).status, "accepted",
+        "and a mutation always works");
+    } finally {
+      await db.exec(`update rollout.direct_write_policy set minimum_built = null`);
+    }
+  });
+
+  await check("ST-118: every table authenticated can write is watched, a failed count costs no write, and no client reads the counts", async () => {
+    const missing = await db.query(`select c.relname::text as t from pg_class c
+      where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p')
+        and (has_any_column_privilege('authenticated', c.oid, 'insert') or has_any_column_privilege('authenticated', c.oid, 'update')
+          or has_table_privilege('authenticated', c.oid, 'delete'))
+        and not exists (select 1 from pg_trigger t where t.tgrelid = c.oid and t.tgname = 'aa_direct_write') order by 1`);
+    assertEq(missing.rows, [], "add `select rollout.watch_direct_writes('public.<table>')` to the migration that made it");
+    await db.exec(`alter table rollout.direct_writes add constraint st118_broken check (false) not valid`);
+    try {
+      await directWrites("authenticated", PWA_INFO, [weigh(RW(150)),
+        `do $$ begin if not exists (select 1 from bodyweight_log where id = '${RW(150)}') then raise 'lost'; end if; end $$`]);
+    } finally {
+      await db.exec(`alter table rollout.direct_writes drop constraint st118_broken`);
+    }
+    for (const role of ["authenticated", "service_role", "anon", "app_mutator"]) {
+      for (const t of ["direct_writes", "direct_write_policy"])
+        assertEq((await db.query(`select has_table_privilege($1, 'rollout.${t}', 'select, insert, update, delete') as p`, [role])).rows[0].p, false, `${role} on ${t}`);
+    }
+    await db.exec(`insert into rollout.direct_writes (at, table_name, op) values (now() - interval '121 days', 'sets', 'INSERT'), (now() - interval '119 days', 'sets', 'INSERT')`);
+    assertEq(Number((await db.query(`select rollout.purge_direct_writes() as n`)).rows[0].n), 1, "120 days kept");
+  });
+
   await check("M5 readiness: EVERY mutation still works with INSERT/UPDATE/DELETE revoked from authenticated on every public table", async () => {
     // Tables are addressed by oid, never by a name re-built with
     // format('public.%I', relname): the planner may push a privilege qual
@@ -11505,6 +11595,7 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     const t = await db.query(`select tgname, (tgtype & 1) = 0 as per_statement, (tgtype & 2) <> 0 as before
                                 from pg_trigger where tgrelid = 'activity_annotations'::regclass and not tgisinternal
                                  and tgname not like 'zz_sync_%' -- sync capture, AFTER STATEMENT (20261208010000)
+                                 and tgname <> 'aa_direct_write' -- counts, takes no row lock (20261224020000)
                                order by tgname`);
     // open_cap (#116) is a row trigger after the guard; it locks only for a
     // pending (service-role) insert, which takes no athlete lock.
@@ -13284,6 +13375,7 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     const t = await db.query(`select tgname, (tgtype & 1) = 0 as per_statement, (tgtype & 2) <> 0 as before
                                 from pg_trigger where tgrelid = 'race_debriefs'::regclass and not tgisinternal
                                  and tgname not like 'zz_sync_%' -- sync capture, AFTER STATEMENT (20261208010000)
+                                 and tgname <> 'aa_direct_write' -- counts, takes no row lock (20261224020000)
                                order by tgname`);
     // open_cap (#116) is a row trigger after the guard; it locks only for a
     // pending (service-role) insert, which takes no athlete lock.

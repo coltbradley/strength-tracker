@@ -14,6 +14,7 @@ vi.mock("../lib/errors", async (importOriginal) => ({
 vi.mock("../lib/build", () => ({
   buildStamp: () => "0.1.0+1234567",
   BUILD_SHA: "1234567890abcdef1234567890abcdef12345678",
+  clientInfo: () => ({ app: "pwa" }),
   BUILD_TIME: "2026-10-04T07:20:00.000Z",
 }));
 

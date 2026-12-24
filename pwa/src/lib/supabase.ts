@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { clientInfo } from "./build";
 import { createTimeoutFetch } from "./timeoutFetch";
 import { createClockSkewRetryFetch } from "./clockSkew";
 import { assertProductionSupabaseEnv } from "./supabaseEnv";
@@ -39,6 +40,6 @@ export const supabase: SupabaseClient = demoMode
       // lib/clockSkew.ts (ST-114)
       {
         auth: { storageKey: authStorageKeyFor(url) },
-        global: { fetch: createClockSkewRetryFetch(createTimeoutFetch()) },
+        global: { fetch: createClockSkewRetryFetch(createTimeoutFetch()), clientInfo: clientInfo() },
       },
     );
