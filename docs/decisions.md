@@ -9110,6 +9110,17 @@ INSERT only.
   `rollout.watch_direct_writes` in its migration; validate-db fails otherwise.
 - **Left for later:** the iPhone app names its build after #240 merges.
 
+## 2026-12-24: Five product specs approved (ST-31, ST-32, ST-48, ST-52, ST-53)
+
+Prompts, injury and health instruments, the endurance provider lifecycle, block
+review, and the protected running plan. The owner accepted every recommendation
+in the five `docs/superpowers/specs/2026-12-09-*` specs. Each has a section 10
+that corrects the design where review found it did not fit the merged code.
+
+- **One wait stays.** The OSTRC sheet does not ship until its item text is
+  checked against Clarsen 2020.
+- **Not started.** The build order is in each spec's section 7.
+
 ## 2026-12-24: An unconfirmed program plans nothing (#248)
 
 Branch `claude/serene-goldberg-hu1h6x`, 20261224030000. The owner's decision. A
@@ -9123,3 +9134,22 @@ a planned day nobody had agreed to.
 - `v_plan_workouts` still returns draft days: the draft card and MCP need them.
 - Week no longer explains the difference, because there is none. This replaces
   that line of the 2026-12-22 entry on native Today and Week.
+
+## 2026-12-24: An ask is one row, named by what it is about (ST-31 P1)
+
+20261224040000. Spec `2026-12-09-subjective-prompt-flow.md`, sections 3 and 10.
+
+- **Identity.** An ask's id is a hash of the athlete, the kind and the subject, so
+  the server and an offline phone create the same row. A table check refuses an
+  id that is not its subject's. Swift will replay
+  `vectors/server/event_prompt_id.json`.
+- **Answers.** `open_prompt`, `answer_prompt` and `record_pain_check` are queued
+  mutations. An answer waits for its ask (`parent_missing`). The first answer
+  wins, a skip that came first stays true, and a late answer is kept and reads as
+  late. A next-morning zero is stored, because the athlete was asked.
+- **Red-flag asks close after 72 hours**, like the OSTRC. Decision 5 set only the
+  other two.
+- **`report_prompts` now syncs** in `my_body`.
+- **Not built:** the server creating and pushing asks. It asks only athletes with
+  a registered iPhone, and that table is ST-162's. The prompt times and the push
+  switch wait with it, because nothing would read them.
