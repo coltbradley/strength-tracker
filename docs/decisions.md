@@ -9153,3 +9153,20 @@ a planned day nobody had agreed to.
 - **Not built:** the server creating and pushing asks. It asks only athletes with
   a registered iPhone, and that table is ST-162's. The prompt times and the push
   switch wait with it, because nothing would read them.
+
+## 2026-12-24: Injury and health answers have their mutations (ST-32 P1, first part)
+
+20261224050000. Spec `2026-12-09-injury-and-health-instruments.md`, sections 3
+and 10.
+
+- **Persistence counts calendar weeks.** Three weeks in a row used to need
+  reports exactly seven days apart. The coach reads this, so a streak it called
+  one week may now be three.
+- **The sheets' words live in `health_instrument_catalogue()`** with a version,
+  and each answer stores the version it was given to. "Pain earlier in each run"
+  alone says watch it, as `gr_red_flags` does; validate-db holds the two together.
+- **Mutations:** red flags, the yes or no to a suggested injury, and cycle
+  tracking. Stopping cycle tracking deletes every row, and the ledger never held a
+  status, kind or date.
+- **Not built:** the OSTRC sheet (its wording is unverified), what arms a red-flag
+  ask, and what Today says after a referral is acknowledged.
