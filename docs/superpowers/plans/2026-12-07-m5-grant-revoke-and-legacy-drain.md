@@ -28,9 +28,11 @@ starting; it is the list to empty):
 | Path | Tables | Status |
 |---|---|---|
 | Outbox, mutation exists | sessions, sets, set_voids, set_notes, session_skips, bodyweight_log, exercise_prefs | sent as mutations; direct only on fallback |
-| Outbox, no mutation yet | checkins, symptom_episodes (insert, update), feedback, pain_checks, report_prompts, daily_readiness | direct |
+| Outbox, mutation since ST-151 (20261224010000) | checkins, symptom_episodes (insert, close) | sent as mutations; direct only on fallback. iPhone: still direct |
+| Outbox, no mutation yet | feedback, pain_checks, report_prompts, daily_readiness | direct |
 | Online, mutation exists, PWA not switched | `apply_plan_edit_with_delete`, `swap_planned_workout_order`, `create_planned_workout_atomic`, reconciliation `apply_session_patch` (complete, discard), bodyweight edit and delete | direct RPC or table write |
-| Online, no mutation yet | planned_workouts update, prescriptions insert, goals, training_maxes, exercises (custom), coach_observations delete, planned_workouts template delete, symptom_episodes update (injury proposals) | direct |
+| Online, mutation since ST-151 | prescriptions insert (`add_prescriptions`), programs confirm and discard of a draft (`confirm_program_draft`, `discard_program_draft`) | sent as mutations (`onlineMutation.ts`); direct only on fallback. iPhone: still direct |
+| Online, no mutation yet | adaptation_proposals update, coach_consent upsert, planned_workouts update, goals, training_maxes, exercises (custom), coach_observations delete, planned_workouts template delete, symptom_episodes update (injury proposals) | direct |
 
 ## Step 1: finish the catalogue (no grant change)
 
@@ -40,7 +42,8 @@ starting; it is the list to empty):
    idempotent replay, args hash. Subjective capture keeps its rules
    (`docs/rules/endurance-and-wellbeing.md`): every item optional, no
    composite score, coach proposals invisible until confirmed.
-2. Switch the PWA's online calls (`data.ts`) to `apply_mutation` with the same
+2. Switch the PWA's online calls (`data.ts`) to `apply_mutation` through
+   `sendMutation` (`pwa/src/lib/onlineMutation.ts`, ST-151) with the same
    fallback the transport uses (`unsupported` or PGRST202 -> direct), so a
    build can ship ahead of its migrations.
 3. Decide `correct_set` (an atomic void plus replacement with

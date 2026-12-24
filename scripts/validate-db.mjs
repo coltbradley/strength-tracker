@@ -7561,7 +7561,9 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
   // touch beyond this comes from its `authenticated` membership, which M5
   // narrows; a new table here is a reviewed decision, not drift.
   const MUTATOR_TABLE_GRANTS = [
+    "activities:SELECT",
     "bodyweight_log:DELETE", "bodyweight_log:INSERT", "bodyweight_log:SELECT", "bodyweight_log:UPDATE",
+    "checkins:INSERT", "checkins:SELECT",
     "client_mutations:INSERT", "client_mutations:SELECT",
     "exercise_notes:INSERT", "exercise_notes:SELECT", "exercise_notes:UPDATE",
     "exercise_prefs:INSERT", "exercise_prefs:SELECT", "exercise_prefs:UPDATE",
@@ -7576,6 +7578,7 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     "set_notes:INSERT", "set_notes:SELECT", "set_notes:UPDATE",
     "set_voids:INSERT", "set_voids:SELECT",
     "sets:INSERT", "sets:SELECT",
+    "symptom_episodes:INSERT", "symptom_episodes:SELECT", "symptom_episodes:UPDATE",
   ];
 
   await check("app_mutator: NOLOGIN, not superuser, not BYPASSRLS, no CREATEROLE/CREATEDB/REPLICATION", async () => {
@@ -8114,8 +8117,10 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     const r = await db.query(`select name || ':' || mode as x from mutation_versions
       where name not like '%session' and name not like 'probe%' order by 1`);
     assertEq(r.rows.map((x) => x.x), [
-      "apply_plan_edit:online", "create_planned_workout:online", "delete_bodyweight:queued", "edit_bodyweight:queued",
-      "log_bodyweight:queued", "log_set:queued", "set_exercise_note:queued", "set_exercise_pref:queued",
+      "add_prescriptions:online", "apply_plan_edit:online", "close_symptom_episode:queued", "confirm_program_draft:online",
+      "create_planned_workout:online", "delete_bodyweight:queued", "discard_program_draft:online", "edit_bodyweight:queued",
+      "log_bodyweight:queued", "log_checkin:queued", "log_set:queued", "open_symptom_episode:queued",
+      "set_exercise_note:queued", "set_exercise_pref:queued",
       "set_set_note:queued", "skip_entries:queued", "swap_day_order:online", "void_set:queued",
     ], "registry rows");
   });
@@ -8410,6 +8415,114 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     assertEq(owner.status, "accepted", `the owner logs it: ${JSON.stringify(owner)}`);
   });
 
+  // ST-151: check-ins, injuries, plan adds, and the yes or no to a draft.
+  const checkin = (id, extra = {}) => ({ id, user_id: SU, kind: "spontaneous", recorded_at: iso(1000), note: null, energy: null,
+    feeling: null, tags: [], episode_id: null, training_impact: null, session_id: null, activity_id: null, ...extra });
+  const draftProgram = async (id, uid, revision = 0) => db.query(
+    `insert into programs (id, user_id, name, revision) values ($1, $2, 'ST-151 draft', $3)`, [id, uid, revision]);
+  const programOf = async (id) => (await db.query(
+    `select confirmed_at is not null as confirmed, discarded_at is not null as discarded from programs where id = $1`, [id])).rows[0];
+
+  await check("ST-151 open and close an injury: the athlete's own, idempotent, never another account's", async () => {
+    const args = { id: RW(100), user_id: SU, body_region: "Knee", side: "left", opened_on: "2026-12-01" };
+    const r = await run(SU, "open_symptom_episode", args);
+    assertEq([r.status, r.data], ["accepted", { id: RW(100), created: true }], "opened; the result names no body part");
+    const row = (await db.query(`select user_id, proposed_by, confirmed_at is not null as confirmed, closed_on from symptom_episodes where id = $1`, [RW(100)])).rows[0];
+    assertEq(row, { user_id: SU, proposed_by: "athlete", confirmed: true, closed_on: null }, "confirmed by being written");
+    const again = await run(SU, "open_symptom_episode", args);
+    assertEq([again.status, again.data.created], ["accepted", false], "same injury, new mutation id: no second row");
+    const taken = await run(SO, "open_symptom_episode", { ...args, user_id: SO });
+    assertEq([taken.status, taken.code], ["rejected", "episode_id_taken"], "another account's id");
+    const other = await run(SO, "open_symptom_episode", { ...args, id: RW(101) });
+    assertEq([other.status, other.code], ["rejected", "owner_mismatch"], "user_id is checked, never used");
+    const coach = await run(SU, "open_symptom_episode", { ...args, id: RW(102), proposed_by: "coach" });
+    assertEq([coach.status, coach.code], ["rejected", "invalid_args"], "no provenance from the client");
+    const day = await run(SU, "open_symptom_episode", { ...args, id: RW(102), opened_on: "yesterday" });
+    assertEq([day.status, day.code], ["rejected", "invalid_args"], "a named day only");
+
+    const stranger = await run(SO, "close_symptom_episode", { id: RW(100), closed_on: "2026-12-10" });
+    assertEq([stranger.status, stranger.code], ["retry", "parent_missing"], "another account cannot close it, or learn that it exists");
+    const early = await run(SU, "close_symptom_episode", { id: RW(100), closed_on: "2026-11-01" });
+    assertEq([early.status, early.code], ["rejected", "23514"], "closed before it opened");
+    const c = await run(SU, "close_symptom_episode", { id: RW(100), closed_on: "2026-12-10" });
+    assertEq([c.status, c.data], ["accepted", { id: RW(100), closed: true }], "closed");
+    assertEq((await db.query(`select closed_on::text as d from symptom_episodes where id = $1`, [RW(100)])).rows[0].d, "2026-12-10", "stored");
+  });
+
+  await check("ST-151 log_checkin: every answer optional, waits for its injury, and the ledger keeps none of it", async () => {
+    const bare = await run(SU, "log_checkin", { id: RW(110), kind: "spontaneous", recorded_at: iso(2000), energy: 3 });
+    assertEq([bare.status, bare.data], ["accepted", { id: RW(110), created: true }], "one answer is enough");
+    assertEq((await db.query(`select tags, note, feeling from checkins where id = $1`, [RW(110)])).rows[0], { tags: [], note: null, feeling: null },
+      "absent stays absent; tags take their default");
+    const early = await run(SU, "log_checkin", checkin(RW(111), { tags: ["pain"], episode_id: RW(112), note: "st151 private words" }));
+    assertEq([early.status, early.code], ["retry", "parent_missing"], "its injury is still in the queue");
+    assertEq((await run(SU, "open_symptom_episode", { id: RW(112), body_region: "Hip", opened_on: "2026-12-02" })).status, "accepted", "it lands");
+    const full = checkin(RW(111), { tags: ["pain"], episode_id: RW(112), training_impact: "modified", note: "st151 private words", energy: 2 });
+    assertEq((await run(SU, "log_checkin", full)).data, { id: RW(111), created: true }, "then so does the check-in");
+    assertEq((await run(SU, "log_checkin", full)).data.created, false, "same check-in, new mutation id");
+    assertEq((await db.query(`select note, energy, tags, training_impact, memory_extracted_at from checkins where id = $1`, [RW(111)])).rows[0],
+      { note: "st151 private words", energy: 2, tags: ["pain"], training_impact: "modified", memory_extracted_at: null }, "stored as sent");
+    const kept = JSON.stringify((await db.query(`select result from client_mutations where user_id = $1`, [SU])).rows);
+    assert(!/st151 private words|modified/.test(kept), "no words or answers in the ledger");
+    const cases = [
+      ["another account's injury", SO, checkin(RW(113), { user_id: SO, tags: ["pain"], episode_id: RW(112) }), ["retry", "parent_missing"]],
+      ["another account's session", SO, checkin(RW(113), { user_id: SO, session_id: MS(30) }), ["retry", "parent_missing"]],
+      ["another account's id", SO, checkin(RW(111), { user_id: SO }), ["rejected", "checkin_id_taken"]],
+      ["an unknown tag", SU, checkin(RW(113), { tags: ["fine"] }), ["rejected", "23514"]],
+      ["an injury without the pain tag", SU, checkin(RW(113), { episode_id: RW(112) }), ["rejected", "23514"]],
+      ["the coach's read marker", SU, checkin(RW(113), { memory_extracted_at: iso(0) }), ["rejected", "invalid_args"]],
+    ];
+    for (const [what, uid, args, want] of cases) {
+      const r = await run(uid, "log_checkin", args);
+      assertEq([r.status, r.code], want, what);
+    }
+  });
+
+  await check("ST-151 add_prescriptions: whole or not at all, only to the caller's open day", async () => {
+    const day = async (id) => (await run(SU, "create_planned_workout", { operation_id: id, create_confirmed_program: true,
+      workout: { label: "ST-151", scheduled_date: null, notes: null, plan_note: null, is_template: false }, prescriptions: [presc(id.replace("7777", "9999"), 0)] })).status;
+    assertEq(await day(RW(120)), "accepted", "a day");
+    const count = async () => (await db.query(`select count(*)::int as n from prescriptions where planned_workout_id = $1`, [RW(120)])).rows[0].n;
+    const add = (rows, uid = SU) => run(uid, "add_prescriptions", { planned_workout_id: RW(120), prescriptions: rows });
+    const pair = [presc(RP(120), 1, { planned_workout_id: RW(120), superset_group: 1, role: null }),
+      presc(RP(121), 2, { planned_workout_id: RW(120), superset_group: 1, role: null })];
+    const r = await add(pair);
+    assertEq([r.status, r.data], ["accepted", { created: 2, planned_workout_id: RW(120) }], `added: ${JSON.stringify(r)}`);
+    assertEq([(await add(pair)).data?.created, await count()], [0, 3], "same rows, new mutation id: nothing twice");
+    const clash = await add([presc(RP(122), 3), presc(RP(123), 2)]);
+    assertEq([clash.status, clash.code, await count()], ["rejected", "23505", 3], "a taken place refuses the whole add");
+    const elsewhere = await add([presc(RP(122), 3, { planned_workout_id: RW(121) })]);
+    assertEq([elsewhere.status, elsewhere.code], ["rejected", "invalid_args"], "rows for another day");
+    const stranger = await add([presc(RP(122), 3)], SO);
+    assertEq([stranger.status, stranger.code], ["rejected", "42501"], "another account's day");
+    const hidden = await add([presc(RP(122), 3, { exercise_id: "Mut_Private_Lift" })]);
+    assertEq([hidden.status, hidden.code], ["rejected", "42501"], "another account's private exercise");
+    assertEq((await run(SU, "start_session", { session_id: MS(120), planned_workout_id: RW(120), started_at: iso(1000) })).status, "accepted", "the day is started");
+    const direct = await attemptCode(() => asUser(SU, `insert into prescriptions (id, planned_workout_id, exercise_id, position, sets, reps_min, reps_max)
+      values ('${RP(124)}', '${RW(120)}', 'Barbell_Squat', 9, 3, 5, 5)`));
+    const locked = await add([presc(RP(122), 3)]);
+    assert(direct !== null, "a direct add to a started day is refused");
+    assertEq([locked.status, locked.code, await count()], ["rejected", direct, 3], "and so is this one, for the same reason");
+  });
+
+  await check("ST-151 confirm and discard a draft: only as it was read, only while it waits, only by its owner", async () => {
+    await draftProgram(RW(130), SU, 4);
+    const say = (name, args, uid = SU) => run(uid, name, args).then((r) => [r.status, r.code ?? null]);
+    assertEq(await say("confirm_program_draft", { program_id: RW(130), revision: 3 }), ["rejected", "draft_changed"], "the coach changed it since");
+    assertEq(await say("confirm_program_draft", { program_id: RW(130), revision: 4 }, SO), ["rejected", "draft_not_pending"], "not theirs");
+    assertEq(await say("discard_program_draft", { program_id: RW(130) }, SO), ["rejected", "draft_not_pending"], "not theirs to discard");
+    assertEq(await say("confirm_program_draft", { program_id: RW(130) }), ["rejected", "invalid_args"], "a yes says what it read");
+    assertEq(await programOf(RW(130)), { confirmed: false, discarded: false }, "still waiting");
+    assertEq(await say("confirm_program_draft", { program_id: RW(130), revision: 4 }), ["accepted", null], "yes");
+    assertEq(await programOf(RW(130)), { confirmed: true, discarded: false }, "confirmed");
+    assertEq(await say("confirm_program_draft", { program_id: RW(130), revision: 4 }), ["rejected", "draft_not_pending"], "once");
+    assertEq(await say("discard_program_draft", { program_id: RW(130) }), ["rejected", "draft_not_pending"], "a live program is not discarded here");
+    await draftProgram(RW(131), SU);
+    assertEq(await say("discard_program_draft", { program_id: RW(131) }), ["accepted", null], "no");
+    assertEq(await say("confirm_program_draft", { program_id: RW(131), revision: 0 }), ["rejected", "draft_not_pending"], "a discarded draft stays discarded");
+    assertEq(await programOf(RW(131)), { confirmed: false, discarded: true }, "discarded");
+  });
+
   await check("M5 readiness: EVERY mutation still works with INSERT/UPDATE/DELETE revoked from authenticated on every public table", async () => {
     // Tables are addressed by oid, never by a name re-built with
     // format('public.%I', relname): the planner may push a privilege qual
@@ -8459,8 +8572,19 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
       await go("edit", "apply_plan_edit", { planned_workout_id: RW(42), ordered_ids: [RP(43), RP(42)], target_id: RP(42), patch: { reps_max: 8 } });
       await go("delete", "apply_plan_edit", { planned_workout_id: RW(42), ordered_ids: [], delete_id: RP(43) });
       await go("swap", "swap_day_order", { first_id: RW(42), second_id: RW(43) });
+      await go("episode", "open_symptom_episode", { id: RW(140), body_region: "Knee", opened_on: "2026-12-01" });
+      await go("checkin", "log_checkin", checkin(RW(141), { tags: ["pain"], episode_id: RW(140), session_id: MS(40), note: "m5" }));
+      await go("episode_close", "close_symptom_episode", { id: RW(140), closed_on: "2026-12-02" });
+      await go("add", "add_prescriptions", { planned_workout_id: RW(43), prescriptions: [presc(RP(140), 0)] });
+      await draftProgram(RW(142), SU);
+      await go("confirm", "confirm_program_draft", { program_id: RW(142), revision: 0 });
+      await draftProgram(RW(143), SU);
+      await go("discard_draft", "discard_program_draft", { program_id: RW(143) });
       const bad = Object.entries(results).filter(([, r]) => r.status !== "accepted");
       assertEq(bad.map(([k, r]) => `${k}:${r.status}:${r.code}:${r.message ?? ""}`), [], "every mutation accepted");
+      const untried = await db.query(`select name from mutation_versions where name not like 'probe%' and name <> all ($1) order by 1`,
+        [Object.values(results).map((r) => r.name)]);
+      assertEq(untried.rows, [], "no mutation left out of this test");
       // And the visible-exercise clause still holds when app_mutator writes
       // through its own grants, its read of exercises included (ST-137).
       const privId = nextId();

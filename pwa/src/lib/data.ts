@@ -27,6 +27,7 @@ import {
   listPendingPlanCreates,
   type PlanCreateAction,
 } from "./planCreateOperation";
+import { sendMutation } from "./onlineMutation";
 import { outbox } from "./sync";
 import { uuid } from "./uuid";
 import { MAX_BODYWEIGHT_KG, toStoredKg } from "./units";
@@ -1068,6 +1069,21 @@ function prescriptionGroupRows(
   );
 }
 
+/** Every row in one write, so a superset is never half stored. */
+async function insertPrescriptions(
+  plannedWorkoutId: string,
+  rows: PrescriptionInsert[],
+): Promise<void> {
+  const answer = await sendMutation("add_prescriptions", {
+    planned_workout_id: plannedWorkoutId,
+    prescriptions: rows,
+  });
+  if (answer.status === "accepted") return;
+  if (answer.status === "refused") return throwPlanEditError(answer.error);
+  const { error } = await supabase.from("prescriptions").insert(rows);
+  throwPlanEditError(error);
+}
+
 export async function addPrescriptionGroups(
   plannedWorkoutId: string,
   exerciseId: string,
@@ -1080,8 +1096,7 @@ export async function addPrescriptionGroups(
     [{ exerciseId, groups }],
     existing,
   );
-  const { error } = await supabase.from("prescriptions").insert(rows);
-  throwPlanEditError(error);
+  await insertPrescriptions(plannedWorkoutId, rows);
   await invalidatePlanCaches(plannedWorkoutId);
   return rows[0]!.id;
 }
@@ -1097,8 +1112,7 @@ export async function addSupersetGroups(
   existing: ResolvedPrescriptionRow[],
 ): Promise<[string, string]> {
   const rows = prescriptionGroupRows(plannedWorkoutId, additions, existing);
-  const { error } = await supabase.from("prescriptions").insert(rows);
-  throwPlanEditError(error);
+  await insertPrescriptions(plannedWorkoutId, rows);
   await invalidatePlanCaches(plannedWorkoutId);
   const first = additions[0].groups.length;
   return [rows[0]!.id, rows[first]!.id];
