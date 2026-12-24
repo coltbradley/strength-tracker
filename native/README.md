@@ -150,10 +150,9 @@ cd native/Packages && swift test       # store, worker, wire (the vectors run in
 native/scripts/build.sh test           # also the XCUITest smoke on a simulator
 ```
 
-**CI does not build this app.** `.github/workflows/swift.yml` tests the three
-packages and builds the Mac app; nothing there compiles `App/`, `Widgets/` or
-`UITests/`. A change to those is checked only by `native/scripts/build.sh` on
-a Mac, so run it before merging one.
+**CI builds this app** and runs its UI tests on a simulator (the `iphone-app`
+job in `.github/workflows/swift.yml`), with a placeholder server and key. It
+does not sign it, run it on a device, or reach a real account.
 
 `native/Packages` also builds and tests on Linux (Swift 6.2; needs
 `libsqlite3-dev`). Four tests fail there and pass on macOS: the two
