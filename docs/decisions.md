@@ -9033,3 +9033,34 @@ could not, and three local views waited ("Local views", above).
   Compared with Postgres over 1.8 million pairs that divide evenly (the exact
   halves among them) and 8 million random ones, up to the largest amount and
   time the tables accept: no difference.
+
+## 2026-12-24: The coach asks before it sends anything (ST-172)
+
+20261224000000. Invited people were not told that the coach sends their
+training, check-ins and injuries to Anthropic, or that the owner can read the
+conversation. The app now says so on one screen and keeps the answer.
+
+| Option | For | Against |
+| --- | --- | --- |
+| **One row per account, checked by the coach function (chosen)** | A no on one device holds on all of them, and for an old build or a hand-made request | One more read per turn |
+| Keep the answer on the device | No migration | Asked again on every device, and the server would still send for someone who said no |
+| A column on `coach_access` | One row to read | That row is the operator's switch. The person must not be able to write it, and must be able to write this |
+
+- **Saving a check-in counts.** The memory pass sent check-in and workout notes
+  to Anthropic for anyone on the allowlist, even someone who never opened the
+  coach. It now needs the yes too.
+- **No row is not a yes, except for people already using the coach.** The
+  iPhone build has no such screen, so they would have lost the coach. They keep
+  it until they answer, and the web app asks them on the next tap. The iPhone
+  screen is still to build; the exception goes with it.
+- **A failed read is not an answer.** The function answers 503. The app opens
+  nothing and says it couldn't check.
+- **Closing the screen is not an answer,** so it is shown again. A first
+  message that a screen wanted sent waits behind it.
+- **A direct write, not a mutation.** It is a setting for a feature that only
+  works online, so there is nothing to queue. It is a candidate for M5's
+  allowlist.
+- **Two weekday faults in `validate-db`** came up: one check failed from a
+  Thursday and one at a weekend, on `main` too. The deploy runs `validate-db`
+  first, so they would have stopped every release. Fixed in the fixtures, and
+  run with the clock set to each day of a week.

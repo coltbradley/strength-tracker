@@ -635,7 +635,10 @@ path that edits a shared row; RLS refuses it (`exercises_update_own_custom`).
 2. **Coach, only if they get it.** Add the UUID to `COACH_ALLOWED_USERS`. There
    is no append: set the whole list again, then redeploy (the commands are
    under "Allowlist the coach" above). Without it they get "the coach isn't
-   enabled for this account" and spend nothing.
+   enabled for this account" and spend nothing. Before their first message the
+   web app tells them what the coach sends to Anthropic and that you can read
+   it, and asks (`coach_consent`). The iPhone app has no such screen yet, so
+   they answer in the web app first.
 3. **TestFlight, for the iPhone app.** Add them as a tester in App Store
    Connect. An internal tester must be a user on your App Store Connect team
    (that grants a team role) and gets builds without review. An external

@@ -41,6 +41,7 @@ Deno.test({
       const method = request.method;
       if (path.endsWith("/auth/v1/user")) return Response.json({ id: TEST_USER, aud: "authenticated" });
       if (path.endsWith("/rest/v1/coach_access")) return Response.json({ enabled: true, reason: null });
+      if (path.endsWith("/rest/v1/coach_consent")) return Response.json({ accepted: true });
       if (path.endsWith("/rest/v1/rpc/reserve_coach_turn")) return Response.json({ ok: true });
       if (path.endsWith("/rest/v1/mcp_tokens") && method === "POST") {
         minted = JSON.parse(await request.text());

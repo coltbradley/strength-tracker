@@ -59,6 +59,7 @@ import {
   EXTRACT_MAX_TOKENS,
 } from "./memory-extract.ts";
 import { coachAdmission, parseAllowlist } from "./lib/allowlist.ts";
+import { coachConsent, CONSENT_REFUSAL } from "./lib/consent.ts";
 import { lastClientUserTurn, threadForModel } from "./lib/thread.ts";
 import { buildCoachContextWithin, wrapCoachContext } from "./context.ts";
 import { stripLegacyContext } from "./lib/legacyContext.ts";
@@ -793,6 +794,12 @@ async function handleCheckinMemory(req: Request): Promise<Response> {
     const off = await coachSwitchedOff(db, userId);
     if (off) return json({ complete: false, retryable: true, reason: "coach_disabled", error: off, processed: 0, written: 0 }, 403);
 
+    // Nobody asked for this read: the app sends it after every saved check-in.
+    // Without a yes there is nothing to do, so it is complete, not blocked;
+    // blocked would show the person a Retry for something they declined.
+    if (await coachConsent(db, userId) !== "accepted") {
+      return json({ complete: true, retryable: false, reason: "not_accepted", processed: 0, written: 0 }, 200);
+    }
   } catch (e) {
     await captureError(e, {
       stage: "checkin_memory_access_check",
@@ -1074,6 +1081,13 @@ async function handleCoachRequestScoped(req: Request): Promise<Response> {
     // and a switched-off account did not reach the quota check.
     const off = await coachSwitchedOff(db, userId);
     if (off) return json({ error: off }, 403);
+
+    // The person's own answer (ST-172), after the operator's switch and before
+    // the quota: a turn they have not agreed to must not use one up.
+    const consent = await coachConsent(db, userId);
+    if (consent !== "accepted") {
+      return json({ error: CONSENT_REFUSAL[consent], code: `coach_consent_${consent}` }, 403);
+    }
 
     const { data: reserveData, error: reserveError } = await db.rpc(
       "reserve_coach_turn",
