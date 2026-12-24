@@ -6,9 +6,9 @@ status: active
 
 - **Branch:** `docs/phase5-product-specs`
 - **Date:** 2026-12-09
-- **Status: Draft, for owner approval.** The owner gave the go on 2026-12-09
-  to spec this item. Nothing is built from it until the decisions in section 6
-  are answered.
+- **Status: Approved 2026-12-24.** The owner accepted every recommendation in
+  section 6. Section 10 corrects the design where review found it wrong, and wins
+  over the sections it names. Not built yet.
 - **Linear:** ST-52. Register: `BE-096` (six live feedback requests: block
   review, fatigue-cost metadata, exercise roles, progression beyond e1RM,
   objective priorities, primary sets); plan
@@ -186,6 +186,8 @@ Nothing changes.
 
 ## 6. Owner decisions
 
+All answered as recommended, 2026-12-24.
+
 1. **The window.**
    - **Recommend:** a phase run by default; a custom window up to 16 weeks on
      request.
@@ -255,3 +257,30 @@ Migration ranges are TBD, one range per phase, allocated at build time.
 - Recovery-time estimates, fatigue scores, readiness or any composite.
 - Library-wide cost labels.
 - Any PWA screen.
+
+## 10. Corrections (2026-12-24)
+
+From the review of PR #214, checked against the code. None changes a decision in
+section 6.
+
+1. **The window's end** (3.1). An `extend` does not end a block: it stays in the
+   same run. The end is the next confirmed transition on that track that starts
+   a run (`start`, `advance`, `repeat`, `restart`, `drop_back` or `skip`), as
+   `v_phase_state` already reads it.
+2. **Gates** (3.2). `evaluate_phase_gates` measures from the current phase's
+   start, and falls back to the planned start for a finished one. P1 adds an
+   as-of form that takes the reviewed run's own start and end. The existing
+   function is not called for a finished block.
+3. **The next block** (3.4). `propose_phase_change` only picks a phase that
+   already exists. A block with a new lead, primary lifts or gates is a
+   `propose_season` revision; `propose_phase_change` is only for moving to a
+   phase already in the season.
+4. **Days of a live program** (3.4). `update_planned_workout` with
+   `confirm_change` changes the calendar at once, so a review never calls it. Its
+   structure proposals are an `upsert_program` draft.
+5. **Progress beyond e1RM** (3.4). `set_goal` holds only a target e1RM, and it
+   writes at once. v1 names the benchmark in the review's text and files no
+   proposal for it. A benchmark goal needs its own table change and its own
+   decision.
+6. **The no-confirm-tool test** (3.7). `coachSurface.test.ts` does not refuse
+   these names yet. P2 adds `confirm_block_review`, P3 `confirm_cost_label`.

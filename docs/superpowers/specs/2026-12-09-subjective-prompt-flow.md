@@ -6,9 +6,9 @@ status: active
 
 - **Branch:** `docs/phase5-product-specs`
 - **Date:** 2026-12-09
-- **Status: Draft, for owner approval.** The owner gave the go on 2026-12-09
-  to spec this item. Nothing is built from it until the decisions in section 6
-  are answered.
+- **Status: Approved 2026-12-24.** The owner accepted every recommendation in
+  section 6. Section 10 corrects the design where review found it wrong, and wins
+  over the sections it names. Not built yet.
 - **Linear:** ST-31. Register: `HEALTH-PROMPT-PRODUCT` (sources A-94, A-95,
   A-190, G05-F06); plan `docs/superpowers/plans/2026-10-03-feedback-platform.md#health-prompt-product`.
 - **Builds on:**
@@ -205,6 +205,8 @@ unchanged.
 
 ## 6. Owner decisions
 
+All answered as recommended, 2026-12-24.
+
 1. **Which scheduler is canonical.**
    - **Recommend:** the server (`v_event_ask_today` + `arm_due_prompts`).
      OSTRC is asked only while a confirmed episode is open (adaptive §9).
@@ -279,3 +281,28 @@ Migration ranges are TBD, one range per phase, allocated at build time.
 - Rest-timer push (unchanged) and coach-reply push.
 - Integration alerts such as Garmin key expiry (ST-48).
 - Any PWA screen.
+
+## 10. Corrections (2026-12-24)
+
+From the review of PR #214, checked against the code. None changes a decision in
+section 6.
+
+1. **Red-flag asks** (3.4). `v_event_ask_today` knows only `next_morning_pain`
+   and `ostrc_weekly`. P1 adds `red_flag` to it, so all three share one choice and
+   one cap. The extraction pass records a candidate for that view; it never
+   creates the ask.
+2. **The cap, offline** (3.2, 3.4). A phone without signal can show one ask
+   while the server creates another. Both rows are kept, because an answer is a
+   fact. The app never creates an ask from a cached choice made on an earlier day,
+   and an ask that no device has shown is withdrawn when another is answered the
+   same day. So "at most one a day" is a promise about online asking.
+3. **Held pushes** (3.4). The delivery claim drops any non-rest alert six hours
+   after `fire_at`, in two places. For a prompt both use its `expires_at`.
+4. **Creating an open ask** (3.4). `answer_prompt` only closes one. P1 adds a
+   queued `open_prompt` {prompt_id, kind, subject}, which the app uses when the
+   cron has not made the row.
+5. **A closed ask is not pushed** (3.4). Answering or skipping cancels its
+   queued alert in the same transaction.
+6. **When it was answered** (3.4). The dispatcher does not pass the envelope's
+   time to a mutation. `answer_prompt` and every instrument mutation carry
+   `answered_at` in their args, bounded as other client times are.

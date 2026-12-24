@@ -6,9 +6,9 @@ status: active
 
 - **Branch:** `docs/phase5-product-specs`
 - **Date:** 2026-12-09
-- **Status: Draft, for owner approval.** The owner gave the go on 2026-12-09
-  to spec this item. Nothing is built from it until the decisions in section 6
-  are answered.
+- **Status: Approved 2026-12-24.** The owner accepted every recommendation in
+  section 6. Section 10 corrects the design where review found it wrong, and wins
+  over the sections it names. Not built yet.
 - **Linear:** ST-48. Register: `BE-081` (sources G12-O01 to O03, A-78,
   A-139, A-140, A-141); plan `docs/superpowers/plans/2026-10-03-feedback-backend.md#be-081`.
 - **Builds on:**
@@ -190,6 +190,8 @@ superseded by native, if decision 7 is approved.
 
 ## 6. Owner decisions
 
+All answered as recommended, 2026-12-24.
+
 1. **What "connect" means in v1.**
    - **Recommend:** Garmin Personal (operator setup, in-app status) plus file
      import. Build the Starter OAuth flow only after Garmin approves Starter
@@ -259,3 +261,25 @@ Migration ranges are TBD, one range per phase, allocated at build time.
 - Route geometry (ST-177, ST-178).
 - A remote trigger for the Mac pull (decision 2 alternative).
 - Any PWA screen.
+
+## 10. Corrections (2026-12-24)
+
+From the review of PR #214, checked against the code. None changes a decision in
+section 6.
+
+1. **Waiting for the first pull** (3.2). `register.sh` creates no
+   `integration_status` row, so a new connection would read "Not connected". P1
+   makes registration create it.
+2. **Which state wins** (3.2). In order: `disconnected`, `paused`,
+   `needs_action`, `retrying`, `backfilling`, `stale`, `healthy`. A rejected key
+   an hour after a good pull is `needs_action`, not `healthy`.
+3. **`complete_through`** (3.2) is not the last success. An activity that
+   failed while a newer one landed is a gap. It is the earliest of the last
+   success, the pending checkpoint and the start of the oldest activity known to
+   have failed and not since stored. P1 records those failures.
+4. **Floors** (3.5) do not depend on the state. Any day after
+   `complete_through` may be missing runs, also while `healthy`. The mark is quiet
+   when healthy ("as of 09:17") and worded as in 3.5 otherwise.
+5. **Retries** (3.3) cover the Mac too. Its hourly job calls `runGarmin`
+   itself and never passes the sweep, so it asks `/mac` first whether it may pull,
+   and stops on the same rule.

@@ -6,9 +6,9 @@ status: active
 
 - **Branch:** `docs/phase5-product-specs`
 - **Date:** 2026-12-09
-- **Status: Draft, for owner approval.** The owner gave the go on 2026-12-09
-  to spec this item. Nothing is built from it until the decisions in section 6
-  are answered.
+- **Status: Approved 2026-12-24.** The owner accepted every recommendation in
+  section 6. Section 10 corrects the design where review found it wrong, and wins
+  over the sections it names. Not built yet.
 - **Linear:** ST-32. Register: `HEALTH-INJURY-SCOPE` (source A-160); plan
   `docs/superpowers/plans/2026-10-03-feedback-platform.md#health-injury-scope`.
 - **Builds on:**
@@ -169,6 +169,8 @@ Its current optional injury tagging, unchanged. No PWA work.
 
 ## 6. Owner decisions
 
+All answered as recommended, 2026-12-24.
+
 1. **OSTRC version and wording.**
    - **Recommend:** ship `ostrc_o2` only, with item text verified against
      Clarsen 2020 and recorded in the catalogue before the sheet ships (a
@@ -242,3 +244,27 @@ Migration ranges are TBD, one range per phase, allocated at build time.
 - Return-to-run `stage_check` asks (need return-to phases).
 - The illness instrument (`ostrc_h2`) and clinical diagnosis.
 - Any PWA screen.
+
+## 10. Corrections (2026-12-24)
+
+From the review of PR #214, checked against the code. None changes a decision in
+section 6.
+
+1. **Weeks** (3.1). `v_symptom_episode_state` counts only reports exactly seven
+   days apart, so three weeks with an eight-day gap read as one. P1 gives each
+   report the athlete's local ISO week of `recall_end`, one report a week, and
+   persistence is three weeks in a row.
+2. **"Pain earlier in each run"** (3.1) alone does not refer. The merged rule
+   (`gr_red_flags`) answers `warn` for it and `refer` for the other four, and that
+   stays. The sheet's copy for it says what to watch, not "see a clinician", and
+   it does not reach Today's row 1.
+3. **Zero the next morning** (3.1) is stored. A person who was asked and
+   answered 0 reported something. "Nothing hurts" still writes nothing when no
+   check was asked.
+4. **The wording's version** (3.2) is stored with each answer. `symptom_reports`,
+   `pain_checks` and `red_flags` gain `catalogue_version`, null on older rows, and
+   both the screen and the score read it.
+5. **Acknowledging a referral** (3.3). Nothing reads
+   `referral_acknowledged_at` today. After it, row 1 stops asking the athlete to
+   see someone. `guardrail_safety` still holds running while the flag's episode is
+   open: having seen a clinician is not the same as being cleared.

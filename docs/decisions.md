@@ -9109,3 +9109,14 @@ INSERT only.
 - **A new table that `authenticated` can write must be watched.** Call
   `rollout.watch_direct_writes` in its migration; validate-db fails otherwise.
 - **Left for later:** the iPhone app names its build after #240 merges.
+
+## 2026-12-24: Five product specs approved (ST-31, ST-32, ST-48, ST-52, ST-53)
+
+Prompts, injury and health instruments, the endurance provider lifecycle, block
+review, and the protected running plan. The owner accepted every recommendation
+in the five `docs/superpowers/specs/2026-12-09-*` specs. Each has a section 10
+that corrects the design where review found it did not fit the merged code.
+
+- **One wait stays.** The OSTRC sheet does not ship until its item text is
+  checked against Clarsen 2020.
+- **Not started.** The build order is in each spec's section 7.

@@ -6,9 +6,9 @@ status: active
 
 - **Branch:** `docs/phase5-product-specs`
 - **Date:** 2026-12-09
-- **Status: Draft, for owner approval.** The owner gave the go on 2026-12-09
-  to spec this item. Nothing is built from it until the decisions in section 6
-  are answered.
+- **Status: Approved 2026-12-24.** The owner accepted every recommendation in
+  section 6. Section 10 corrects the design where review found it wrong, and wins
+  over the sections it names. Not built yet.
 - **Linear:** ST-53. Register: `BE-097` (three live feedback requests:
   cross-modality weekly load, protected coach plan with an assistant layer,
   running-load context); plan
@@ -196,6 +196,8 @@ Nothing changes.
 
 ## 6. Owner decisions
 
+All answered as recommended, 2026-12-24.
+
 1. **Where imported sessions live.**
    - **Recommend:** `external_plans` plus `planned_efforts` rows carrying
      `external_plan_id`, so Today and Week read one planned-run source. This
@@ -271,3 +273,22 @@ Migration ranges are TBD, one range per phase, allocated at build time.
 - More than one live external plan per modality, or several coaches.
 - A composite readiness score, a load ratio or TSB/Form.
 - Any PWA screen.
+
+## 10. Corrections (2026-12-24)
+
+From the review of PR #214, checked against the code. None changes a decision in
+section 6.
+
+1. **Correcting a draft** (3.1). Sessions are fixed once written, drafts too.
+   A correction on the confirm card writes a new draft revision from the
+   athlete's session, which supersedes the one it corrects. Nothing is edited in
+   place.
+2. **What a revision replaces** (3.1, decision 4). Sessions from the later of
+   its `covers_from` and the day it is confirmed. Re-importing this week on a
+   Thursday leaves Monday to Wednesday as they were.
+3. **Past sessions of a withdrawn plan** (3.2). `v_external_plan_sessions`
+   filters by date, not by plan: sessions before the withdrawal day stay
+   readable, later ones do not.
+4. **The load stack** (3.5). `v_weekly_load_vs_usual` has no modality. The
+   stack reads `v_weekly_session_load`; the usual band still comes from
+   `v_weekly_load_vs_usual`.
