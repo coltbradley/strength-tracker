@@ -92,7 +92,7 @@ export interface RawMutationRpc {
 
 export interface MutationTransportDeps {
   /** The direct-write transport: the fallback, and the path for ops with no
-   *  mutation yet (check-ins, symptoms, prompts, feedback). */
+   *  mutation yet (feedback, prompts, pain checks, daily readiness). */
   legacy: OutboxTransport;
   client: RawMutationRpc;
   enabled: () => boolean;

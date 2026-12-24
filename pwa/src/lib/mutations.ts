@@ -86,6 +86,10 @@ export interface MutationArgs {
   delete_bodyweight: { id: string };
   set_exercise_pref: Record<string, unknown> & { exercise_id: string; updated_at: string };
   set_exercise_note: { exercise_id: string; note: string; updated_at: string };
+  // Check-ins and injuries (20261224010000): the outbox payload as it is.
+  open_symptom_episode: Record<string, unknown> & { id: string; body_region: string; opened_on: string };
+  close_symptom_episode: { id: string; closed_on: string };
+  log_checkin: Record<string, unknown> & { id: string; kind: string; recorded_at: string };
   // Online plan wrappers (20261207070200): the RPCs' parameters, unprefixed.
   apply_plan_edit: {
     planned_workout_id: string;
@@ -105,6 +109,10 @@ export interface MutationArgs {
     workout: unknown;
     prescriptions: unknown;
   };
+  // Online (20261224010000), sent by onlineMutation.ts.
+  add_prescriptions: { planned_workout_id: string; prescriptions: unknown[] };
+  confirm_program_draft: { program_id: string; revision: number };
+  discard_program_draft: { program_id: string };
 }
 
 export type MutationName = keyof MutationArgs;
@@ -127,6 +135,12 @@ export const MUTATION_VERSIONS: { readonly [K in MutationName]: number } = {
   apply_plan_edit: 1,
   swap_day_order: 1,
   create_planned_workout: 1,
+  open_symptom_episode: 1,
+  close_symptom_episode: 1,
+  log_checkin: 1,
+  add_prescriptions: 1,
+  confirm_program_draft: 1,
+  discard_program_draft: 1,
 };
 
 /**

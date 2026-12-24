@@ -25,6 +25,10 @@ const { chain, log, results } = vi.hoisted(() => {
   return { chain, log, results };
 });
 vi.mock("./supabase", () => ({ supabase: chain }));
+// "direct" is the server without the mutation: every test above the ST-151
+// ones below reads the fallback UPDATE.
+const send = vi.hoisted(() => vi.fn());
+vi.mock("./onlineMutation", () => ({ sendMutation: send }));
 // format.ts pulls in the app's auth boot; only the clock is needed here.
 vi.mock("./format", () => ({ todayLocalIso: () => "2026-12-07" }));
 vi.mock("./data", () => ({
@@ -59,6 +63,7 @@ const day = (
 });
 
 beforeEach(() => {
+  send.mockReset().mockResolvedValue({ status: "direct" });
   log.length = 0;
   for (const k of Object.keys(results)) delete results[k];
 });
@@ -144,6 +149,35 @@ describe("confirm and discard", () => {
     await expect(discardCoachDraft("p1")).rejects.toThrow("denied");
     results.programs = [{ data: null, error: { message: "denied", code: "42501" } }];
     await expect(confirmCoachDraft("p1", reviewed)).rejects.toThrow("denied");
+  });
+});
+
+describe("confirm and discard through the mutation (ST-151)", () => {
+  const refused = (code: string | null) =>
+    send.mockResolvedValue({ status: "refused", error: { code, message: `refused ${code}` } });
+
+  it("an accepted answer writes nothing directly", async () => {
+    send.mockResolvedValue({ status: "accepted", data: {} });
+    await confirmCoachDraft("p1", 7);
+    await discardCoachDraft("p2");
+    expect(send.mock.calls).toEqual([
+      ["confirm_program_draft", { program_id: "p1", revision: 7 }],
+      ["discard_program_draft", { program_id: "p2" }],
+    ]);
+    expect(log).toEqual([]);
+  });
+
+  it("a refusal says which it was, and is never retried as a direct write", async () => {
+    refused("draft_changed");
+    await expect(confirmCoachDraft("p1", 7)).rejects.toThrow(/The coach changed this draft/);
+    refused("draft_not_pending");
+    await expect(confirmCoachDraft("p1", 7)).rejects.toBeInstanceOf(DraftNotAsReviewed);
+    await expect(discardCoachDraft("p1")).rejects.toThrow(/no longer waiting/);
+    refused(null);
+    const lost = await confirmCoachDraft("p1", 7).catch((e: unknown) => e);
+    expect(lost).not.toBeInstanceOf(DraftNotAsReviewed);
+    expect(String(lost)).toMatch(/refused null/);
+    expect(log).toEqual([]);
   });
 });
 

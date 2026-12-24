@@ -77,7 +77,7 @@
       "file": "pwa/src/lib/data.ts",
       "kind": "insert",
       "target": "prescriptions",
-      "count": 2
+      "count": 1
     },
     {
       "file": "pwa/src/lib/data.ts",
@@ -177,6 +177,12 @@
     },
     {
       "file": "pwa/src/lib/mutationTransport.ts",
+      "kind": "rpc",
+      "target": "apply_mutation",
+      "count": 1
+    },
+    {
+      "file": "pwa/src/lib/onlineMutation.ts",
       "kind": "rpc",
       "target": "apply_mutation",
       "count": 1

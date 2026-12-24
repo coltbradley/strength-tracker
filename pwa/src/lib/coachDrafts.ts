@@ -8,16 +8,16 @@
 // that, so a parsed screenshot never reached the calendar
 // (`getPlannedWorkouts` reads confirmed programs only).
 //
-// Writes are direct PostgREST under the owner RLS policy `programs_update`,
-// online only, like every other plan write here (data.ts: plan edits and
-// training maxes go "straight to Supabase ... never through the offline
-// outbox") and like the injury-proposal yes/no (injuryProposals.ts): confirming
-// is a decision made looking at the card, and a queued "yes" replayed later,
-// possibly under a different account, would be the wrong person agreeing.
-// Discard is a soft delete (`discarded_at`); there is no delete policy on
-// programs and nothing here needs one.
+// Writes are the online mutations `confirm_program_draft` and
+// `discard_program_draft` (ST-151), with the direct UPDATE under the owner RLS
+// policy as the fallback until M5. Online only, never the offline outbox:
+// confirming is a decision made looking at the card, and a queued "yes"
+// replayed later, possibly under a different account, would be the wrong
+// person agreeing. Discard is a soft delete (`discarded_at`); there is no
+// delete policy on programs and nothing here needs one.
 import { supabase } from "./supabase";
 import { throwIf } from "./data";
+import { sendMutation, type OnlineAnswer } from "./onlineMutation";
 import { todayLocalIso } from "./format";
 
 /** Same threshold and measure as the MCP server's `find_similar_days`
@@ -364,7 +364,19 @@ export async function getCoachDrafts(ownerId: string): Promise<CoachDraft[]> {
   });
 }
 
-/** One UPDATE, of a still-pending draft only: never re-confirm, never confirm
+/** True when the mutation decided the draft, false when the server cannot run
+ *  it and the direct UPDATE below must. Throws on a refusal, which the server
+ *  names from the row it could not update. */
+function decided(answer: OnlineAnswer): boolean {
+  if (answer.status === "accepted") return true;
+  if (answer.status === "direct") return false;
+  if (answer.error.code === "draft_changed") throw new DraftNotAsReviewed(COACH_CHANGED);
+  if (answer.error.code === "draft_not_pending") throw new DraftNotAsReviewed(NOT_WAITING);
+  throwIf(answer.error);
+  return false;
+}
+
+/** The direct path. One UPDATE, of a still-pending draft only: never re-confirm, never confirm
  *  a discarded program back into existence (the same guard as
  *  confirm_program), and given a revision, only at that revision. True when it
  *  changed the row. RLS and the filters answer "not yours / already decided /
@@ -400,6 +412,7 @@ export async function confirmCoachDraft(
   programId: string,
   reviewed: number,
 ): Promise<void> {
+  if (decided(await sendMutation("confirm_program_draft", { program_id: programId, revision: reviewed }))) return;
   if (await decide(programId, "confirmed_at", reviewed)) return;
   // Refused. Reading the row back only chooses the words; the decision was
   // the UPDATE's. Still pending means its revision moved on.
@@ -415,6 +428,7 @@ export async function confirmCoachDraft(
 
 /** The lifter says no: soft delete, recoverable from SQL, never a DELETE. */
 export async function discardCoachDraft(programId: string): Promise<void> {
+  if (decided(await sendMutation("discard_program_draft", { program_id: programId }))) return;
   if (!(await decide(programId, "discarded_at", null))) {
     throw new DraftNotAsReviewed(NOT_WAITING);
   }

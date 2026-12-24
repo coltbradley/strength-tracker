@@ -9064,3 +9064,25 @@ conversation. The app now says so on one screen and keeps the answer.
   Thursday and one at a weekend, on `main` too. The deploy runs `validate-db`
   first, so they would have stopped every release. Fixed in the fixtures, and
   run with the clock set to each day of a week.
+
+## 2026-12-24: Six more writes have a mutation (ST-151)
+
+Branch `claude/serene-goldberg-hu1h6x`, 20261224010000. Check-ins, an injury
+opened or closed, exercises added to a day, and the yes or no to a coach's draft
+still went straight to tables, so the M5 revoke would have broken them. The web
+app now sends all six through `apply_mutation`. Nothing is revoked.
+
+- **The yes to a draft keeps #111's rule.** `confirm_program_draft` compares the
+  revision inside its one UPDATE. A refusal names which it was, `draft_changed`
+  or `draft_not_pending`, so the app no longer reads the row back to find out.
+- **The names say draft.** Neither touches a program already confirmed.
+- **A check-in waits for its injury.** If the injury is still in the queue the
+  answer is `parent_missing`, not a refusal, so a note is not lost to order.
+- **The ledger holds ids only,** never a note, an energy score or a body part.
+  It outlives the rows (ST-118 item 3).
+- **Online writes have one sender,** `onlineMutation.ts`. It falls back to the
+  direct write only when the server says it cannot run the mutation. No answer
+  is an error, not a fallback, because the first try may have landed.
+- **The readiness test now fails if a published mutation is missing from it.**
+- **Left for later:** the iPhone app moves after #240 merges. The writes still
+  direct are listed in the M5 plan; `adaptation_proposals` was missing from it.

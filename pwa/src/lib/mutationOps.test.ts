@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { opToMutation } from "./mutationOps";
+import { buildCheckinOps, closeEpisodeOp } from "./checkins";
 import type { OutboxOp } from "./db";
 
 const T = "2026-12-07T10:00:00.000Z";
@@ -91,6 +92,28 @@ describe("opToMutation", () => {
       .toBe("log_bodyweight");
     expect(opToMutation(op({ kind: "insert", table: "exercise_prefs", payload: { exercise_id: "Squat", updated_at: T } }), { createdAt: T })?.name)
       .toBe("set_exercise_pref");
-    expect(opToMutation(op({ kind: "insert", table: "checkins", payload: { id: REP } }), { createdAt: T })).toBeNull();
+    expect(opToMutation(op({ kind: "insert", table: "feedback", payload: { id: REP } }), { createdAt: T })).toBeNull();
+  });
+
+  it("sends a pain check-in's ops as they were built, and its close (ST-151)", () => {
+    const [episode, checkin] = buildCheckinOps(
+      { note: " sore ", tags: ["pain"], energy: null, pain: { region: "Knee", side: "left", impact: "modified" } },
+      { userId: SID, now: T, today: "2026-12-07", injuries: [], newId: () => REP },
+    );
+    expect(opToMutation(episode!, { createdAt: T })).toEqual({
+      name: "open_symptom_episode",
+      args: { id: REP, user_id: SID, body_region: "Knee", side: "left", opened_on: "2026-12-07" },
+    });
+    // An unanswered item is sent as null, not dropped and not guessed.
+    expect(opToMutation(checkin!, { createdAt: T })).toEqual({
+      name: "log_checkin",
+      args: {
+        id: REP, user_id: SID, kind: "spontaneous", recorded_at: T, note: "sore", energy: null, feeling: null,
+        tags: ["pain"], episode_id: REP, training_impact: "modified", session_id: null, activity_id: null,
+      },
+    });
+    expect(opToMutation(closeEpisodeOp(REP, "2026-12-08"), { createdAt: T }))
+      .toEqual({ name: "close_symptom_episode", args: { id: REP, closed_on: "2026-12-08" } });
+    expect(opToMutation(op({ kind: "update", table: "symptom_episodes", id: REP, patch: { closed_on: "2026-12-08", note: "x" } }), { createdAt: T })).toBeNull();
   });
 });
