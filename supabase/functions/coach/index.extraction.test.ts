@@ -50,6 +50,7 @@ Deno.test({
       if (url.pathname.endsWith("/rest/v1/coach_access")) {
         return Response.json({ enabled: true, reason: null });
       }
+      if (url.pathname.endsWith("/rest/v1/coach_consent")) return Response.json({ accepted: true });
       if (url.pathname.endsWith("/rest/v1/coach_usage") && method === "GET") {
         return Response.json(visiblePage);
       }

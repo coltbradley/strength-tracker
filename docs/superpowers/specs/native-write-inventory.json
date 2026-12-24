@@ -32,6 +32,12 @@
       "count": 1
     },
     {
+      "file": "pwa/src/lib/coachConsent.ts",
+      "kind": "upsert",
+      "target": "coach_consent",
+      "count": 1
+    },
+    {
       "file": "pwa/src/lib/coachDrafts.ts",
       "kind": "update",
       "target": "programs",

@@ -3362,6 +3362,33 @@ await check("BE-100: signed-in and service-role callers still get an answer", as
   assertEq(svc.rows[0].on, false, "the service role reads the real answer");
 });
 
+// --- coach consent, the person's own answer (ST-172, 20261224000000) ---------
+await check("ST-172: a person writes and changes only their own answer, stamped by the server", async () => {
+  await asUser(CA_A, `insert into coach_consent (user_id, accepted, notice_version, answered_at)
+                      values ('${CA_A}', true, 1, '2020-01-01')`);
+  const first = await asUser(CA_A, `select accepted, notice_version, answered_at > now() - interval '1 hour' as fresh from coach_consent`);
+  assertEq(first.rows, [{ accepted: true, notice_version: 1, fresh: true }], "the answer, on the server's clock");
+  await asUser(CA_A, `update coach_consent set accepted = false where user_id = '${CA_A}'`);
+  const now = await asUser(CA_A, `select accepted from coach_consent`);
+  assertEq(now.rows, [{ accepted: false }], "a yes can be taken back");
+  assertEq((await asUser(CA_B, `select * from coach_consent`)).rows.length, 0, "B sees nothing of A's");
+  const other = await asUser(CA_B, `update coach_consent set accepted = true`);
+  assertEq(other.affectedRows ?? 0, 0, "B cannot answer for A");
+});
+
+await check("ST-172: nobody answers for someone else, deletes an answer, or reads one signed out", async () => {
+  const refused = async (run) => {
+    try { await run(); return null; } catch (e) { return e.code; }
+  };
+  assertEq(await refused(() => asUser(CA_B, `insert into coach_consent (user_id, accepted, notice_version) values ('${CA_A}', true, 1)`)),
+    "42501", "an insert for A");
+  assertEq(await refused(() => asUser(CA_A, `update coach_consent set user_id = '${CA_B}'`)), "23514", "moving it");
+  assertEq(await refused(() => asUser(CA_A, `delete from coach_consent`)), "42501", "deleting it");
+  const acl = (await db.query(`select has_table_privilege('anon', 'coach_consent', 'select') as anon,
+                                      has_table_privilege('service_role', 'coach_consent', 'select') as svc`)).rows[0];
+  assertEq(acl, { anon: false, svc: true }, "anon cannot read it; the coach function can");
+});
+
 await check("deleting a user takes their switch with them", async () => {
   await db.exec(`delete from auth.users where id = '${CA_A}'`);
   const n = await db.query(
@@ -13635,7 +13662,9 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
   // (rows written before the visibility fix could exist: a pin and three
   // sessions whose e1RM falls, so the fatigue flag view names it).
   await lifts(C.lifter, [{ ex: "TP8_Squat", kg: 100 }]);
-  for (const [n, kg] of [[15, 95], [10, 92.5], [5, 90]]) {
+  // The last is a week back, so on no weekday is it in the current week, where
+  // the service read counts its leg sets and the athlete's own read cannot.
+  for (const [n, kg] of [[17, 95], [12, 92.5], [7, 90]]) {
     await sets(C.lifter, await session(C.lifter, n), "TP8_Secret", null, kg, [5, 5, 5]);
   }
   await db.query(`insert into goals (user_id, exercise_id, target_e1rm_kg) values ($1, 'TP8_Secret', 150)`, [C.lifter]);
@@ -14535,12 +14564,29 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     const l = await stateOf(P.lifter);
     const stored = await storedFor(P.lifter, []);
     assert(stored.length >= 4, `${stored.length} stored`);
+    // How long this document is depends on the weekday (which of its sets fall
+    // in the current week), so what 4 KB cuts does too: on some days the
+    // newest outcome does not fit either. So compare with the uncapped
+    // document, and find the newest outcome's place at a cap taken from it.
+    const full = await db.transaction(async (tx) => {
+      await tx.exec(`create or replace function public.coach_state_capped(p_doc jsonb, p_cap_bytes int)
+                       returns jsonb language sql as 'select p_doc'`);
+      const doc = (await tx.query(`select coach_state($1) as d`, [P.lifter])).rows[0].d;
+      await tx.rollback();
+      return doc;
+    });
+    eqc(full.outcomes, stored.slice(0, 3), "uncapped: the last three, newest first, each as stored");
+    assert((await size(full)) > 4096, "the document is over the cap, so the real one is cut");
+    const cut = async (cap) => (await one(`select coach_state_capped($1::jsonb, $2) as d`, [JSON.stringify(full), cap])).d;
+    eqc(l, await cut(4096), "coach_state is its document under the 4 KB cap");
     assertEq(l.truncated, ORDER.slice(0, l.truncated.length), `cut in order: ${l.truncated}`);
-    assert(Array.isArray(l.outcomes) && l.outcomes.length >= 1, `the newest outcome fits: ${JSON.stringify(l.truncated)}`);
-    eqc(l.outcomes, stored.slice(0, l.outcomes.length), "the newest, each as stored");
-    assertEq(l.outcomes.length < 3, l.truncated.includes("outcomes.older"), "fewer than three only when cut, and said");
-    assert(l.truncated.includes("outcomes.older") && !l.truncated.includes("outcomes"),
-      `this document is over with three: the older go, the newest stays (${JSON.stringify(l.truncated)})`);
+    const older = ORDER.slice(0, ORDER.indexOf("outcomes.older") + 1);
+    const newestOnly = { ...full, truncated: older, outcomes: full.outcomes.slice(0, 1),
+      evidence: full.evidence.map((e) => ({ id: e.id, tag: e.tag, risk: e.risk })) };
+    const n = await cut(await size(newestOnly));
+    assertEq(n.truncated, older, "with room for one, only the older outcomes go");
+    eqc(n.outcomes, stored.slice(0, 1), "the newest stays, whole");
+    assertEq((await cut((await size(newestOnly)) - 1)).outcomes, "truncated", "one byte less and the list goes, said");
   });
 }
 

@@ -155,6 +155,7 @@ begin
     values (export_fixture.id(tag || 'notyet'), u, 'phase_advance', now(), 'in_app', now(), true, ph);
 
   -- coach
+  insert into coach_consent (user_id, accepted, notice_version) values (u, true, 1);
   insert into coach_memory (user_id, kind, fact, source) values (u, 'context', 'Trains before work', 'coach');
   insert into coach_observations (user_id, topic, observation, evidence)
     values (u, 'lift', 'Squat moving well', '{"e1rm": 120}');

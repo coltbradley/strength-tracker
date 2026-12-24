@@ -112,7 +112,8 @@ One migration, after Steps 1 to 3 have their evidence:
 4. validate-db: turn the M5-readiness test into the permanent state (no
    `begin ... rollback`), and add a check that `authenticated` holds no
    INSERT/UPDATE/DELETE on any public table except an allowlist with a
-   decision entry each.
+   decision entry each. Candidate: `coach_consent` (2026-12-24), a setting for
+   a feature that only works online, never queued.
 5. Rollback is a forward migration that re-grants; write it in the same PR,
    unapplied, and rehearse both on a local `supabase start` stack.
 

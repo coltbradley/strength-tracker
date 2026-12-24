@@ -121,6 +121,9 @@ Deno.test("Coach admits a supported 20 MiB decoded attachment envelope", async (
     if (url.includes("/rest/v1/coach_access")) {
       return Response.json({ enabled: true, reason: null });
     }
+    if (url.includes("/rest/v1/coach_consent")) {
+      return Promise.resolve(Response.json({ accepted: true }));
+    }
     if (url.includes("api.anthropic.com")) modelCalls++;
     return Response.json({});
   };
@@ -197,6 +200,9 @@ Deno.test("BE-051 refuses a prior-history read error before reserving or minting
     if (url.includes("/rest/v1/coach_access?")) {
       return Response.json({ enabled: true, reason: null });
     }
+    if (url.includes("/rest/v1/coach_consent")) {
+      return Promise.resolve(Response.json({ accepted: true }));
+    }
     if (url.includes("/rest/v1/rpc/reserve_coach_turn")) reserveCalls++;
     if (url.includes("/rest/v1/mcp_tokens")) mintCalls++;
     if (url.includes("api.anthropic.com")) providerCalls++;
@@ -235,6 +241,9 @@ Deno.test("BE-051 mint failure releases the pre-generation slot so the same turn
     }
     if (url.includes("/rest/v1/coach_access?")) {
       return Response.json({ enabled: true, reason: null });
+    }
+    if (url.includes("/rest/v1/coach_consent")) {
+      return Promise.resolve(Response.json({ accepted: true }));
     }
     if (url.includes("/rest/v1/rpc/reserve_coach_turn")) {
       const bodyText = typeof init?.body === "string"
@@ -327,6 +336,9 @@ Deno.test("a degraded context block is logged even when the token mint then fail
     if (url.includes("/rest/v1/coach_access?")) {
       return Promise.resolve(Response.json({ enabled: true, reason: null }));
     }
+    if (url.includes("/rest/v1/coach_consent")) {
+      return Promise.resolve(Response.json({ accepted: true }));
+    }
     if (url.includes("/rest/v1/rpc/reserve_coach_turn")) return Promise.resolve(Response.json({ ok: true }));
     // One context section cannot be read; the mint then fails.
     if (url.includes("/rest/v1/v_active_adaptations")) {
@@ -375,6 +387,9 @@ Deno.test("BE-051 holds an ambiguous generation marker and never refunds or call
     }
     if (url.includes("/rest/v1/coach_access?")) {
       return Response.json({ enabled: true, reason: null });
+    }
+    if (url.includes("/rest/v1/coach_consent")) {
+      return Promise.resolve(Response.json({ accepted: true }));
     }
     if (url.includes("/rest/v1/rpc/reserve_coach_turn")) {
       reserveCalls++;
@@ -445,6 +460,9 @@ Deno.test("ST-39: the provider request is a positive allowlist; disabled and unl
     }
     if (url.includes("/rest/v1/coach_access?")) {
       return Response.json({ enabled: true, reason: null });
+    }
+    if (url.includes("/rest/v1/coach_consent")) {
+      return Promise.resolve(Response.json({ accepted: true }));
     }
     if (url.includes("/rest/v1/rpc/reserve_coach_turn")) {
       return Response.json({ ok: true });
