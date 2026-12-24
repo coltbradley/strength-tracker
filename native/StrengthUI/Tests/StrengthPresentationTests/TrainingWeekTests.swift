@@ -255,7 +255,7 @@ struct WeekTests {
         #expect(m.days.filter(\.isToday).isEmpty)
     }
 
-    @Test("missing sums are unknown, and days of an unconfirmed program are named")
+    @Test("missing sums are unknown, and the plan line says only what the server counted")
     func missing() async throws {
         var w = try await fullWeek()
         w.totals = WeekTotals(legs: WeekLegs(runs: 1, runMovingMin: nil, runKm: nil, runsWithoutDistance: 1, ascentM: nil, runsWithoutAscent: 1, descentM: nil, runsWithoutDescent: 1),
@@ -267,7 +267,8 @@ struct WeekTests {
         #expect(t[1].value == "No lower-body hard sets logged this week")
         #expect(t[2].value == "1 run · time unknown · distance unknown · ascent unknown · descent unknown")
         #expect(t[2].detail == "1 walk or hike not in these sums")
-        #expect(t[3].detail?.hasPrefix("2 of the planned in a program you have not confirmed") == true)
+        #expect(t[3].value == "Lifting days planned 6 · done 1")
+        #expect(t[3].detail?.hasPrefix("sessions done:") == true)
         #expect(t[3].detail?.hasSuffix("this week: time zone") == true)
     }
 }
