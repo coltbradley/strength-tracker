@@ -1,4 +1,5 @@
 // Build settings that differ per machine come from Secrets.xcconfig
-// (gitignored, optional): SENTRY_DSN for crash and error reporting (ST-159).
-// Without it the DSN is empty and reporting is a no-op.
+// (gitignored, optional): the server to sign in to (ST-165) and SENTRY_DSN for
+// crash and error reporting (ST-159). Without it the app builds, says it has
+// no server, and reports nothing.
 #include? "Secrets.xcconfig"

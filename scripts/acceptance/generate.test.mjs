@@ -13,7 +13,9 @@ const completed = register.items.filter((i) => i.status === "completed_code");
 test("every completed_code item has at least one acceptance channel", () => {
   checkCoverage(register);
   for (const item of completed) assert.ok(requiredChannels(item.canonical_id).length > 0, item.canonical_id);
-  assert.equal(completed.length, 212);
+  // A floor, not an exact count: items close over time and each needs a channel
+  // (checked above). Fewer than the 212 the kit was built for means items fell out.
+  assert.ok(completed.length >= 212, `completed_code count ${completed.length}`);
 });
 
 test("a newly completed item without a channel fails generation", () => {

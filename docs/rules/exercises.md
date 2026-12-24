@@ -37,13 +37,25 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   column the generated seed cannot populate: 873 rows would sit null forever
   and each re-seed would write it back. Ownership therefore lives in
   `exercise_owners`: SEEDED rows have no entry and are shared by everyone, a
-  'custom' row belongs to one person. An `after insert` trigger claims it for
-  `auth.uid()`; the service-role (MCP) path has no auth.uid() and writes the
-  owner row itself.
+  'custom' row belongs to one person. A custom row is created only through
+  `add_custom_exercise`, which makes the id (the name as a slug, `-`, 16
+  random hex characters), inserts the row and claims it in one transaction,
+  and returns the id (#99, 20261209250000). Ids made before that are name
+  slugs and stay as they are. For an authenticated caller the claim is the
+  `after insert` trigger's, running as the table owner, for the `auth.uid()`
+  that inserted the row. No client may insert into `exercise_owners`: it has
+  no insert policy. `exercises_insert_custom` admits only the server id
+  shape, and `exercises_update_own_custom` refuses any re-key. So a guessed
+  id is 42501 on every direct write, whether another account owns it or
+  nobody does. The service-role (MCP) path has no auth.uid(), so the function
+  writes the owner row itself. Never derive an id from a name in a client,
+  and never assume an id is a slug.
   The service role bypasses RLS, so every MCP read of `exercises` must scope
   by owner in code — `requireExercise` is the gate (`visibleExerciseIds` for a
   list, `visibleExerciseNames` to label rows already read). Another user's
-  custom exercise reports as UNKNOWN, never as forbidden.
+  custom exercise reports as UNKNOWN, never as forbidden, and in the same
+  words as a missing id: `unknownExercise` in `lib/db.ts` is the one reply
+  (`update_exercise` and `delete_exercise` included, #99).
   The other direction is a write: every table that references `exercises`
   requires, in its `authenticated` insert and update policies, that the
   exercise is visible to the writer (`exists (select 1 from exercises e where
@@ -78,3 +90,34 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   block — which makes it untrusted cross-user input rather than a label. The
   constraint names what is dangerous instead of whitelisting what is allowed,
   so it cannot refuse a script nobody here happens to read.
+
+## Who may change a shared row (ST-20)
+
+- A shared row is any row whose `source` is not 'custom'. Every account reads
+  it, so an edit is a cross-user write: it changes the name every other
+  account's coach reads, their load-entry and plate defaults (derived from
+  `equipment` and the name), and where the lift sits on their Strength panel
+  (`exercise_pattern`). Only callers named in the `LIBRARY_EDITORS` secret on
+  `mcp-server` may make it. The secret is user UUIDs separated by commas;
+  unset or empty names nobody, which is the default, and an entry that is not
+  a UUID names no one (`lib/libraryEditors.ts`). Junk can never mean
+  everyone. Owners keep editing their own 'custom' rows as before.
+- The gate is in code because the MCP server is the service role.
+  `update_exercise` checks it after `canSeeExercise` (another account's custom
+  row still reads as unknown, and the list never widens reads) and before any
+  write. The refusal changes nothing and names the per-account remedies:
+  `set_exercise_note`, `add_exercise`, the exercise's settings in the app.
+  The ephemeral refusal still comes first, so a listed account's in-app coach
+  is refused too. `update_exercise` is the only MCP path that writes a shared
+  row: `delete_exercise` refuses every shared row and `add_exercise` only
+  inserts a 'custom' one.
+- RLS already closes the client side. `exercises_update_own_custom` is the
+  only UPDATE policy on `exercises`; its USING clause wants `source = 'custom'`
+  and an owner row for the caller, and its WITH CHECK keeps the row 'custom'.
+  `authenticated` therefore cannot update a shared row at all, and validate-db
+  asserts it for every shared source.
+- An editor's change still re-tags a seeded row 'edited' and stamps
+  `updated_by` with the editor; the audit trail is unchanged and nothing
+  branches on it. Library fixes the operator wants reviewed can still ship as
+  a migration or a seed change (`docs/deploy.md`). Decision: `docs/decisions.md`
+  2026-12-09 "Shared exercise edits need a listed library editor".

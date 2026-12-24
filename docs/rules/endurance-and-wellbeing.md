@@ -33,6 +33,28 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   symmetrical: a missed duplicate double-counts a week and is visible, a wrong
   match hides a real training day and is not. The rule lives in SQL, not in the
   sync, so a third provider cannot forget it.
+  Every write that sets a row's identity (start, duration, FIT file id,
+  fidelity) holds the per-athlete `activities_dedup` advisory lock BEFORE it
+  locks any row, then matches: an insert through its triggers, a file attached
+  to a held summary through `attach_activity_file` (20261222200200, ST-56). A
+  bare UPDATE of those columns leaves one run live twice, and taking the lock
+  from a ROW trigger on that update would deadlock with an insert. An owner's
+  UPDATE takes the same lock from a STATEMENT trigger, before any row
+  (`activities_writer_lock`, 20261222800000, #254). Service-role SQL that
+  updates several activities (a new function, a backfill) has no `auth.uid()`
+  and has to take it itself.
+  `sport` is the one mapped column the owner may correct. A correction is
+  `sport is distinct from canonical_sport(sport_raw)`, the only definition and
+  never a column: it survives any new label from the source and moves with the
+  canonical row (20261222400000). It cannot see an athlete agreeing with the
+  source, and changing `canonical_sport` would make mapped rows look corrected,
+  so such a migration has to re-map them.
+  Measurements that contradict each other (moving time above elapsed, average
+  heart rate above maximum, distance in zero moving time) are WITHHELD as NULL
+  by a trigger, never refused: a bad optional field must not cost the import.
+  What the source said stays in `measurement_conflicts` (20261222200100,
+  ST-57), which is evidence and never read as a metric. Impossible
+  combinations only; an unlikely pace is stored as sent.
   Measurements belong to the sync and annotations to the owner. Postgres has no
   per-column update policy, so a trigger pins it: a user may set
   `perceived_rpe`, `rpe_recorded_at`, `name`, `planned_workout_id` and
@@ -43,6 +65,28 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   `push_config` pattern), and a missing row means that provider is simply not
   connected: both, either or neither is supported and the app works in all four
   cases.
+
+## GPS routes (ST-178)
+
+- `activity_routes` (20261209270000) holds one simplified route per canonical
+  activity, as the owner decided in ST-177: owner-only by RLS, start and end
+  trimmed for privacy, never sent to the coach or any model. It is DERIVED by
+  endurance-sync (`route.ts`) from the raw file, which stays the source of
+  truth; a row records the file's hash, the trim radius and the derivation
+  version, and a change in any of them re-derives on the next route backfill.
+  The service role writes it; no client policy or grant writes it.
+- The trim drops every point within the athlete's radius
+  (`user_config.route_privacy_radius_m`, default 200 m, never under 100 m) of
+  the track's first or last point, wherever in the activity it falls, and
+  breaks the line there. No row is stored when nothing is left: an empty route
+  never exists, and a re-derivation that empties a row deletes it, since the
+  old one shows more than the radius now allows.
+- Never exposed beyond its owner: no view and no SQL function but
+  `export_catalogue()` reads it (validate-db), no Edge Function but
+  endurance-sync names it (`scripts/check-invariants.mjs` check 7), and it is
+  in `sync.never_sync` (activity detail fetches it on demand under RLS). A new
+  reader (a view, a tool, a stream, the coach's context) is a privacy decision
+  that reopens ST-177; it is not a refactor.
 
 ## Annotations, gear, continuity and debriefs
 
@@ -78,7 +122,8 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   `v_activity_annotations` and `v_activity_annotation_proposals`
   (`canonical_activity_id`) read `activities` (id and `duplicate_of` only); the
   race views follow `events.activity_id` the same way, so a race's laps come
-  from the counted copy.
+  from the counted copy. The sync sends hidden copies for this reason, so a
+  native reader of the synced `activities` leaves out rows with `duplicate_of`.
 - Gear mileage is `initial_km` plus counted activities whose live annotation
   names it. `activities_without_distance` makes the total a floor. `retire_due`
   compares with the athlete's own `retire_at_km` only: there is no default
@@ -122,6 +167,12 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   `training_picture_today` (#175, 20261209040000). `scripts/view-perf.test.mjs`
   finds every reader, views from `pg_depend` and functions from their bodies,
   and times it without statistics.
+- A per-athlete value (a guardrail parameter, `app_tz`) is worked out once per
+  athlete, on their first row, and spread with a window over `user_id`; never
+  in a joined subquery or CTE grouped by `user_id`, which the planner, without
+  statistics, re-aggregates once per row (#227, 20261222100000). The window
+  keeps a `user_id` filter reaching the base table; a MATERIALIZED CTE does
+  not.
 
 ## Subjective capture
 
@@ -167,7 +218,9 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   change (18.5), so a week-to-week delta is mostly noise and three consecutive
   weeks in one region is the signal. Red flags are separate BOOLEANS and any
   single one refers, because a score invites a threshold the clinical literature
-  does not provide. The next-morning pain check is its own row with its own
+  does not provide. A referral cannot be acknowledged before it was made
+  (20261222700000, ST-58); one dated before `reported_at` is a late entry and
+  is allowed. The next-morning pain check is its own row with its own
   timestamp; it is a 24-hour delayed signal and cannot be a column on the run.
   An episode the COACH writes (`propose_injury_episode`, ST-108) is a
   PROPOSAL: `proposed_by = 'coach'`, `confirmed_at` null, invisible to
@@ -267,6 +320,11 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   live now and names its basis; a run, a boundary or a sample that cannot be
   placed is `not_evaluable_s`, never moderate. Without a confirmed AeT the
   lower boundary is 0.90 x LTHR, labelled `lthr_default`.
+- `activity_hr_zone_time(activity)` (20261222300000) is seconds per HR zone for
+  one counted activity, from `zone_set_zones`. An interval over 15 s
+  (`v_run_domain_time`'s limit; the stride when that is longer), or without a
+  30-250 bpm reading, is `uncovered_s`, never the previous zone; the zones and it add up to the elapsed time. No service-role
+  grant: it is not a coach or MCP read.
 - The `rr` stream (20261208160000) is beat-to-beat intervals in ms, one per
   heartbeat: NOT index-aligned with `time`; its clock is its own running sum.
   An invalid beat is NULL and keeps its place; beats are never decimated.
@@ -288,8 +346,15 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   MCP server and the coach can do none of them. Opting out withdraws that
   group's sets (stamps `withdrawn_at`); a withdrawn set is gone from every view,
   the Today verdict, the coach's safety field and every device (a sync
-  tombstone), and is never deleted. Whether withdrawal should hard-delete is an
-  open owner question (decisions.md 2026-12-08).
+  tombstone). Withdrawal itself never deletes. The owner decided (decision 7,
+  decisions.md 2026-12-09) that the athlete may then delete a withdrawn set:
+  `screening_answers_delete_withdrawn` (20261209233000) is owner-only and
+  limited to `withdrawn_at is not null`, so a live set is never deleted from a
+  client and nobody else's is reachable. It is the table's one delete policy
+  (check-invariants allowlists exactly that name). A delete is captured like
+  any hard delete and reaches a device that missed the withdrawal as a
+  tombstone; the stream's shape is unchanged, so no `sync.stream_changed`. The
+  personal export includes withdrawn sets; a deleted one is gone from it.
 - A yes refers ("Worth a word with a sports physician: {item}.") as row 2 of
   the Today verdict until the athlete acknowledges it; only the newest set of
   a group can refer. The answers never enter `guardrail_safety`: its `refer`

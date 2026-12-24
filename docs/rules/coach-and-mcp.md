@@ -118,7 +118,8 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
 
 ## Who gets the in-app coach
 
-- Who gets the in-app coach is TWO gates and both must pass.
+- Who gets the in-app coach is THREE gates and all must pass: the door and the
+  switch, which are the operator's, and the person's own yes (next bullet).
   `COACH_ALLOWED_USERS` is the door: an env var, checked before any database
   read, unset returns 503 (the coach is not configured), and it exists so an
   open sign-up cannot mint accounts that spend the deployment owner's
@@ -130,12 +131,29 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   control; it has a select policy for the owner and NO insert/update/delete
   policies, the `push_config` pattern. `coach_enabled(uuid)` is SECURITY
   INVOKER on purpose, so asking about somebody else reads nothing through RLS
-  and returns the default rather than their real answer. The PWA reads it only
+  and returns the default rather than their real answer. Only `authenticated`
+  and `service_role` may execute it; anon kept EXECUTE through PUBLIC until
+  20261209210000 revoked that too (ST-55, BE-100). The PWA reads the switch only
   to hide the chat entrance and treats every uncertain answer as ON, because
   the edge function is the boundary; a read that FAILS there is a 503, never a
   403, since "we could not find out" is not "no". The MCP server is untouched
   by this: a switched-off person still reads and writes their own log from
   Claude Desktop.
+- `coach_consent` (20261224000000, ST-172) is the person's own answer to what
+  the coach sends to Anthropic and who can read it: one row per account,
+  written by them under RLS, no delete policy (taking a yes back is a no). NO
+  ROW IS NOT A YES. `coachConsent` (`supabase/functions/coach/lib/consent.ts`)
+  is the boundary and every path that would send a person's text asks it: a
+  turn without a yes is a 403 with `code: coach_consent_declined` or
+  `coach_consent_unanswered` before any quota is reserved, and
+  `/coach/checkin-memory` reads nothing. A new path that sends a person's text
+  to a model must ask it too. The one exception is an account with a past
+  `kind = 'turn'` row and no answer, which keeps working, because the iPhone
+  build has no such screen yet; it goes when that screen ships. In the PWA a
+  failed read of the answer is neither yes nor no: it opens nothing and says
+  it couldn't check. The notice (`CoachConsentSheet.tsx`) must stay true:
+  sending a new kind of data means new words and a higher
+  `COACH_NOTICE_VERSION`, which asks everyone again.
 
 ## The coach (supabase/functions/coach)
 
@@ -203,6 +221,14 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
 
 ### Coach: disabled tools
 
+- The coach's tools are a POSITIVE allowlist at the connector (ST-39, BE-055;
+  decisions.md 2026-12-09). The request's `mcp_toolset` is off by default
+  (`default_config: { enabled: false }`), turns on each tool in
+  `COACH_ALLOWED_TOOLS` and names each one below off too. A tool the MCP
+  server registers later is off for the coach until someone adds it with a
+  reason; Claude Desktop gets it at once. Before 2026-12-09 this was a
+  deny-list and a new tool was on for the coach unless somebody remembered
+  to turn it off, which is how `forget` was found on.
 - `delete_program`, `delete_exercise` and `update_exercise` are disabled for
   the coach at the connector layer. Claude Desktop keeps them. Also off for the
   coach: `set_training_plan`, `confirm_training_plan` (strategy is a desk
@@ -228,11 +254,15 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   No such tool exists: `zone_sets` accepts a confirmation only from the
   athlete's own session, so `propose_zone_set` stays on and only proposes
   (TP-6; `coachSurface.test.ts` fails if a zone-set confirm tool appears).
-- The list lives in `supabase/functions/coach/lib/disabledTools.ts`.
-  `mcp-server/lib/coachSurface.test.ts` fails when a disabled name is not a
-  registered tool (the connector ignores a misspelled name, leaving the real
-  tool on) and when a destructive tool is neither disabled nor listed in
-  `COACH_REVIEWED_DESTRUCTIVE_TOOLS`, so a new one is never on by default.
+- Both lists live in `supabase/functions/coach/lib/disabledTools.ts` (the
+  name predates the allowlist), each entry with its reason.
+  `mcp-server/lib/coachSurface.test.ts` fails when a registered tool is in
+  neither list or in both, when a listed name is not a registered tool (the
+  connector ignores an unknown name), when an allowed destructive tool is not
+  in `COACH_REVIEWED_DESTRUCTIVE_TOOLS`, and when a tool the allowlist does
+  not name would be offered. So a new tool forces a decision in CI, and until
+  the coach function deploys with it listed the connector default keeps it
+  off (the MCP server and the coach deploy separately).
 
 ### Coach: uploads and rendering
 

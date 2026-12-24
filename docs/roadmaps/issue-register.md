@@ -4,11 +4,11 @@ Branch: `fix/feedback-remediation`. Reconciled 2026-10-03 against product source
 
 Start here before reopening old audits or writing a new bug fix. [Implementation plan](../superpowers/plans/2026-10-03-feedback-remediation.md) owns execution; [JSON](issue-register.json) owns canonical status/evidence/history; [source index](../audits/2026-10-03-issue-source-index.csv) maps all 506 historical/feedback records. Historical finding labels remain dated evidence, not current truth.
 
-214 consequences are completed in code, 0 are current open defects, 17 need reproduction/operating proof, 20 need a choice, and 17 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
+230 consequences are completed in code, 0 are current open defects, 10 need reproduction/operating proof, 21 need a choice, and 7 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
 
 ## Open owner decision: this register's role (ST-186)
 
-As of 2026-12-08 this register holds the 268 consequences reconciled on 2026-10-03 and none of the December work. That work lives in Linear (team ST) and [the 2026-12-08 audit](../audits/2026-12-08-full-audit.md). `AGENTS.md` "Before you start" still sends bug and audit work here first and says the register is updated in the change that closes the Linear issue. On 2026-12-08 (ST-186, #96) the stale file references to `pwa/src/lib/coachContext.ts`, its trends test and `endurance-sync/providers.ts` were re-pointed at the current code, each with a `status_history` entry and no state change, so `node scripts/validate-issue-register.mjs` passes again. On 2026-12-09 a sweep recorded fixes merged since: BE-074 and BE-075 (Garmin A-75 and A-76, PR #163) moved from `deferred` to `completed_code`, and BE-091 (PR #171, #159) gained its restored TRENDS tests but stays `needs_reproduction`. Nothing else here was brought up to date.
+As of 2026-12-08 this register holds the 268 consequences reconciled on 2026-10-03 and none of the December work. That work lives in Linear (team ST) and [the 2026-12-08 audit](../audits/2026-12-08-full-audit.md). `AGENTS.md` "Before you start" still sends bug and audit work here first and says the register is updated in the change that closes the Linear issue. On 2026-12-08 (ST-186, #96) the stale file references to `pwa/src/lib/coachContext.ts`, its trends test and `endurance-sync/providers.ts` were re-pointed at the current code, each with a `status_history` entry and no state change, so `node scripts/validate-issue-register.mjs` passes again. On 2026-12-09 a sweep recorded fixes merged since: BE-074 and BE-075 (Garmin A-75 and A-76, PR #163) moved from `deferred` to `completed_code`, and BE-091 (PR #171, #159) gained its restored TRENDS tests but stays `needs_reproduction`. Also on 2026-12-09, BE-037 (ST-37: the MCP timezone cache is per request, so a changed zone is used by the next request) and BE-043 (ST-38: `submit_feedback` takes a per-owner `operation_id`) moved from `deferred` to `completed_code` in the change that closed them ([spec](../superpowers/plans/2026-12-09-mcp-tz-cache-and-feedback-idempotency.md)). Also on 2026-12-09, BE-076 to BE-079 (ST-43 to ST-46: Garmin stage deadlines and a pooled sweep, checked bookkeeping with a `partial` outcome, known routes and bounded bodies, a refused out-of-range `since` and one server run per athlete) moved from `deferred` to `completed_code` in the change that closed them ([spec](../superpowers/plans/2026-12-09-endurance-sync-hardening.md)). Nothing else here was brought up to date.
 
 **Question for the owner:** should this register stay the evidence record for all bug and audit work and take in the December findings, or freeze at its 268 October consequences with Linear as the record for everything found since?
 
@@ -86,7 +86,7 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [x] | PLATFORM-CACHE-CLAIM | Cache ownership claims serialize before shell mount | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-cache-claim) |
 | [x] | PLATFORM-IDB-RECOVERY | Recover rejected and terminated IndexedDB opens | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-idb-recovery) |
 | [x] | PLATFORM-POISON-4XX | Deterministic request refusal no longer blocks later writes | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-poison-4xx) |
-| [ ] | PLATFORM-PROXY-4XX | Bare proxy/captive-portal 403/404 may be falsely permanent | needs_reproduction | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-proxy-4xx) |
+| [x] | PLATFORM-PROXY-4XX | Bare proxy/captive-portal 403/404 may be falsely permanent | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-proxy-4xx) |
 | [x] | PLATFORM-FLUSH-COALESCE | Every flush call adds another full serial run | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-flush-coalesce) |
 | [x] | PLATFORM-MULTI-FLUSH-RESURRECT | A failing concurrent flusher resurrects an acknowledged row | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-multi-flush-resurrect) |
 | [ ] | PLATFORM-OWNERLESS-RECOVERY | Unknown-owner rows are intentionally held, without automatic reassignment | decision | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-ownerless-recovery) |
@@ -210,7 +210,7 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [x] | BE-019 | Atomic training-plan replacement | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-019) |
 | [ ] | BE-020 | Permanent bearer approval flag is an authority decision | decision | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-020) |
 | [x] | BE-021 | Shared-exercise actor attribution | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-021) |
-| [ ] | BE-022 | Shared exercise edit policy still permits any permanent account | decision | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-022) |
+| [x] | BE-022 | Shared exercise edit policy still permits any permanent account | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-022) |
 | [x] | BE-023 | Whitespace and write-field bounds remain incomplete | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-023) |
 | [x] | BE-024 | Plan read pagination fixed; nested write size unbounded | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-024) |
 | [x] | BE-025 | Activation and repeat annotations remain understated | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-025) |
@@ -225,13 +225,13 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [x] | BE-034 | Local-date bodyweight bounds | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-034) |
 | [x] | BE-035 | Similar-day candidates still cap and rank untrained clones first | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-035) |
 | [x] | BE-036 | Ephemeral coach destructive/shared-row guards | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-036) |
-| [ ] | BE-037 | MCP timezone cache lifetime staleness | deferred | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-037) |
+| [x] | BE-037 | MCP timezone cache lifetime staleness | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-037) |
 | [x] | BE-038 | Volume history silently caps at 1000 rows | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-038) |
 | [x] | BE-039 | Standing-memory growth/read response unbounded | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-039) |
 | [x] | BE-040 | Feedback text size unbounded | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-040) |
 | [x] | BE-041 | MCP feedback provenance hardcoded Claude | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-041) |
 | [x] | BE-042 | Observation resolution links and terminal state unguarded | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-042) |
-| [ ] | BE-043 | Feedback retry lacks client idempotency | deferred | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-043) |
+| [x] | BE-043 | Feedback retry lacks client idempotency | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-043) |
 | [ ] | BE-044 | Coach retention and privacy-mode history | decision | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-044) |
 | [x] | BE-045 | Coach recovered answer patches matching turn | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-045) |
 | [x] | BE-046 | Stop makes partial answer no longer recoverable in UI | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-046) |
@@ -243,7 +243,7 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [x] | BE-052 | Standing-memory failure represented as no facts | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-052) |
 | [x] | BE-053 | Coach retry requires reattachment after reload | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-053) |
 | [x] | BE-054 | Coach status/error accessibility semantics absent | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-054) |
-| [ ] | BE-055 | Coach positive tool allowlist | deferred | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-055) |
+| [x] | BE-055 | Coach positive tool allowlist | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-055) |
 | [x] | BE-056 | Eval transcript user ID interpolated into SQL | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-056) |
 | [x] | BE-057 | Stored coach context replay removed | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-057) |
 | [x] | BE-058 | Stored conversation has no token budget | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-058) |
@@ -263,10 +263,10 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [x] | BE-073 | Provider-specific checkpoint and error handling | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-073) |
 | [x] | BE-074 | Provider pagination still stops after first 200 | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-074) |
 | [x] | BE-075 | Successful malformed provider body becomes empty sync | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-075) |
-| [ ] | BE-076 | Provider reads no deadline and serial | deferred | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-076) |
-| [ ] | BE-077 | Endurance credential bookkeeping still swallows errors | deferred | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-077) |
-| [ ] | BE-078 | Endurance request size/malformed JSON/default routes | deferred | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-078) |
-| [ ] | BE-079 | Endurance backfill window and request frequency unbounded | deferred | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-079) |
+| [x] | BE-076 | Provider reads no deadline and serial | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-076) |
+| [x] | BE-077 | Endurance credential bookkeeping still swallows errors | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-077) |
+| [x] | BE-078 | Endurance request size/malformed JSON/default routes | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-078) |
+| [x] | BE-079 | Endurance backfill window and request frequency unbounded | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-079) |
 | [ ] | BE-080 | Strava credential expiry lacks refresh flow | deferred | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-080) |
 | [ ] | BE-081 | Phase 5 connection, schedule, sync URL and failure visibility | deferred | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-081) |
 | [x] | BE-082 | At-rest endurance encryption is implemented | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-082) |
@@ -274,9 +274,9 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [x] | BE-084 | Served PWA SHA comparison is implemented | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-084) |
 | [x] | BE-085 | OAuth README contradiction corrected | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-085) |
 | [x] | BE-086 | Malformed relay target still outside catch | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-086) |
-| [ ] | BE-087 | Workflow action/CLI and permissions hygiene | deferred | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-087) |
+| [x] | BE-087 | Workflow action/CLI and permissions hygiene | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-087) |
 | [x] | BE-088 | Build version/time metadata still misleading | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-088) |
-| [ ] | BE-089 | CI dependency freeze and eval-suite coverage gaps | deferred | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-089) |
+| [x] | BE-089 | CI dependency freeze and eval-suite coverage gaps | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-089) |
 | [x] | BE-090 | Chat quota/allowlist and missing backend config fail closed | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-090) |
 | [ ] | BE-091 | Bodyweight and energy trend context exists; body-image acceptance partial | needs_reproduction | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-091) |
 | [x] | BE-092 | Planned versus performed diff and prescription rest exist | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-092) |
@@ -285,32 +285,32 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [ ] | BE-096 | Block review, role/fatigue/progression/objective proposals | deferred | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-096) |
 | [ ] | BE-097 | Protected coach plan and cross-modality/endurance dashboard | deferred | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-097) |
 | [x] | BE-098 | Invalid user timezone still reaches SQL | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-098) |
-| [ ] | BE-099 | Phase overlap trigger races on direct owner writes | needs_reproduction | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-099) |
-| [ ] | BE-100 | coach_enabled anonymous execution grant residue | deferred | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-100) |
+| [x] | BE-099 | Phase overlap trigger races on direct owner writes | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-099) |
+| [x] | BE-100 | coach_enabled anonymous execution grant residue | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-100) |
 | [x] | BE-101 | PWA-only release retries pending schema migration | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-101) |
 | [x] | BE-102 | Browser build rejects privileged Supabase key | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-102) |
 | [x] | BE-103 | Prescription history remains locked after every session reference | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-103) |
 | [x] | BE-104 | Late offline sets restore discarded empty sessions | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-104) |
 | [x] | BE-105 | Seed input remains mutable and required by CI | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-105) |
 | [x] | BE-106 | Test dependency vulnerability claim requires fresh advisory check | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-106) |
-| [ ] | BE-107 | Cross-source activity duplicate detection is not serialized | needs_reproduction | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-107) |
+| [x] | BE-107 | Cross-source activity duplicate detection is not serialized | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-107) |
 | [x] | BE-108 | Direct client can forge exercise editor audit stamp | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-108) |
 | [ ] | BE-109 | Push and prompt retention needs product policy | decision | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-109) |
 | [x] | BE-110 | Deployment and login documentation still inconsistent | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-110) |
 | [x] | BE-111 | Extraction fact insert and processed stamp remain separate commits | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-111) |
 | [ ] | BE-112 | Set ordinal uniqueness conflicts with append-only corrections | decision | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-112) |
-| [ ] | BE-113 | Activity measurement cross-field consistency | needs_reproduction | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-113) |
-| [ ] | BE-114 | Referral timestamp chronology | needs_reproduction | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-114) |
+| [x] | BE-113 | Activity measurement cross-field consistency | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-113) |
+| [x] | BE-114 | Referral timestamp chronology | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-114) |
 | [x] | BE-115 | Unused dated day conversion into a template | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-115) |
 | [x] | BE-116 | PWA last-actual scan caps and timestamp boundary | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-116) |
 | [x] | BE-117 | Coach JSON size guard trusts declared Content-Length | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-117) |
-| [ ] | BE-118 | Set-note recency and input bounds need current path check | needs_reproduction | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-118) |
+| [ ] | BE-118 | Set-note recency and input bounds need current path check | decision | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-118) |
 | [x] | BE-119 | Sentry operation context is still dropped | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-119) |
 | [ ] | BE-120 | Bug-report diagnostics disclosure needs acceptance | needs_reproduction | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-120) |
 | [ ] | BE-121 | Simultaneous open sessions lack database exclusion | needs_reproduction | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-121) |
 | [x] | BE-122 | Notification destination and badge count remain incomplete | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-122) |
 | [ ] | BE-123 | Session terminal lifecycle residual direct writes | decision | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-123) |
-| [ ] | BE-124 | Confirmed strategy history and phase parent-date enforcement | needs_reproduction | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-124) |
+| [ ] | BE-124 | Confirmed strategy history and phase parent-date enforcement | decision | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-124) |
 | [x] | BE-125 | Push OFF can conceal server revocation failure | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-125) |
 | [x] | COACH-STREAM-OWNER | Buffered stopped stream can patch a following turn | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#coach-stream-owner) |
 
@@ -320,7 +320,7 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 
 Live acceptance recorded against canonical IDs by the [acceptance kit](../acceptance/README.md). Counts cover `completed_code` items and anything with a recorded result; an item is accepted only when every channel it needs has passed.
 
-Accepted 0, partial 0, failed 0, pending 214.
+Accepted 0, partial 0, failed 0, pending 230.
 
 No results recorded yet.
 

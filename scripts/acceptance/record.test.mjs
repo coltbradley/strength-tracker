@@ -139,7 +139,8 @@ test("CLI writes the register and the derived summary section consistently", () 
   const written = JSON.parse(fs.readFileSync(reg, "utf8"));
   assert.deepEqual(acceptanceProblems(written), []);
   assert.ok(acceptanceSectionCurrent(fs.readFileSync(md, "utf8"), written));
-  assert.match(fs.readFileSync(md, "utf8"), /Accepted 1, partial 0, failed 1, pending 210\./);
+  const pending = written.items.filter((i) => i.status === "completed_code").length - 2;
+  assert.match(fs.readFileSync(md, "utf8"), new RegExp(`Accepted 1, partial 0, failed 1, pending ${pending}\\.`));
   assert.match(run(), /0 new result\(s\), 2 already recorded/);
   // The rest of the register is untouched apart from the two items.
   const before = readRegister();

@@ -424,7 +424,7 @@ and calf are lower. The step values are placeholders (section 10).
 | Evidence ids | Each item in the frozen `evidence` gains a stable `id` | The explanation must cite at least one id that is present. Refused otherwise. |
 | `check_back_on` | `adaptation_proposals` | Default `ends_on + 7`. Set at insert. |
 | `adaptation_outcomes` | New append-only table, written by the service role | A job evaluates on `check_back_on` and writes a frozen outcome. The proposal row stays fixed. |
-| Temperature 0 | Proposal turns | Reduces variance. It does not make the model deterministic, which is why numbers come from code. |
+| ~~Temperature 0~~ | Proposal turns | Dropped (owner decision 2026-12-09, #179): there is no temperature requirement. The model rejects sampling parameters, and a proposal turn is not known before it starts. Determinism comes from the allowed actions and the provenance above; numbers come from code. |
 
 **Outcome sets (fixed per kind; measurements only, never a verdict word):**
 
@@ -444,11 +444,17 @@ changes catalogue defaults through a decision entry.
 
 `goal_lens` is chosen by the season's A goal. It sets what the engine protects
 first and which allowed actions are listed first. It never relaxes a rule.
+A race within 10% of 5 km, 10 km, 21.1 km or 42.2 km takes the 5k, 10k, half
+or marathon lens; a longer race (at or above `ultra.descent`'s 42.2 km and
+past the marathon's band) takes the ultra lens. The 10k and marathon rows were
+added by owner decision (`docs/decisions.md` 2026-12-09, #179).
 
 | Goal | Protect | Key sessions | Intensity default | Strength | Primary measures |
 | --- | --- | --- | --- | --- | --- |
 | **5k** | Quality sessions, CS retests | VO2 intervals at CS + D′; threshold | Pyramidal, moving toward polarized near the race (MODERATE); quality cap 2 | Heavy (≥80% 1RM) 1–2×/week; plyometrics in the last 6 weeks | CS, 5k TT, severe-domain minutes |
+| **10k** | Quality sessions, CS retests | Intervals at CS pace; threshold | Pyramidal; quality cap 2 | Heavy (≥80% 1RM) 1–2×/week | CS, 10k TT, heavy- and severe-domain minutes |
 | **Half** | Threshold work, long run to about 2 h | Tempo at CS pace on the flat | Pyramidal; quality cap 2 | Heavy maintenance | CS, long run, heavy-domain minutes |
+| **Marathon** | Long run to about 3 h under the spike cap; marathon-pace work | Long runs with marathon-pace blocks; threshold | Pyramidal, mostly easy; quality cap 2 | Heavy maintenance | Long run duration, heavy-domain minutes, fuel g/h and gut tolerance, decoupling trend (descriptive) |
 | **Ultra** | Long run and back-to-backs under the spike cap; descent every 10–14 days ending 3 weeks out; gut training from 6 weeks | Long trail runs at RPE, descent sessions, race simulations | Most easy (STRONG); VO2-first (Koop) or ME-first (Evoke) is the athlete's choice per season, both labelled PRACTICE-ONLY | Maintenance 1–2×, heavy, low volume; eccentric quad work | Long run duration, descent dose, fuel g/h and gut tolerance, decoupling trend on fixture runs (descriptive) |
 | **Strength** | Heavy lower-body days; no hard run within 24 h before them | Primary lifts at prescription | Running at maintenance: frequency or volume −1/3 to −2/3, intensity kept | Accumulation → intensification → realization | e1RM gate, rep PRs, RPE drop at a fixed load |
 

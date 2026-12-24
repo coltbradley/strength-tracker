@@ -28,9 +28,11 @@ starting; it is the list to empty):
 | Path | Tables | Status |
 |---|---|---|
 | Outbox, mutation exists | sessions, sets, set_voids, set_notes, session_skips, bodyweight_log, exercise_prefs | sent as mutations; direct only on fallback |
-| Outbox, no mutation yet | checkins, symptom_episodes (insert, update), feedback, pain_checks, report_prompts, daily_readiness | direct |
+| Outbox, mutation since ST-151 (20261224010000) | checkins, symptom_episodes (insert, close) | sent as mutations; direct only on fallback. iPhone: still direct |
+| Outbox, no mutation yet | feedback, pain_checks, report_prompts, daily_readiness | direct |
 | Online, mutation exists, PWA not switched | `apply_plan_edit_with_delete`, `swap_planned_workout_order`, `create_planned_workout_atomic`, reconciliation `apply_session_patch` (complete, discard), bodyweight edit and delete | direct RPC or table write |
-| Online, no mutation yet | planned_workouts update, prescriptions insert, goals, training_maxes, exercises (custom), coach_observations delete, planned_workouts template delete, symptom_episodes update (injury proposals) | direct |
+| Online, mutation since ST-151 | prescriptions insert (`add_prescriptions`), programs confirm and discard of a draft (`confirm_program_draft`, `discard_program_draft`) | sent as mutations (`onlineMutation.ts`); direct only on fallback. iPhone: still direct |
+| Online, no mutation yet | adaptation_proposals update, coach_consent upsert, planned_workouts update, goals, training_maxes, exercises (custom), coach_observations delete, planned_workouts template delete, symptom_episodes update (injury proposals) | direct |
 
 ## Step 1: finish the catalogue (no grant change)
 
@@ -40,7 +42,8 @@ starting; it is the list to empty):
    idempotent replay, args hash. Subjective capture keeps its rules
    (`docs/rules/endurance-and-wellbeing.md`): every item optional, no
    composite score, coach proposals invisible until confirmed.
-2. Switch the PWA's online calls (`data.ts`) to `apply_mutation` with the same
+2. Switch the PWA's online calls (`data.ts`) to `apply_mutation` through
+   `sendMutation` (`pwa/src/lib/onlineMutation.ts`, ST-151) with the same
    fallback the transport uses (`unsupported` or PGRST202 -> direct), so a
    build can ship ahead of its migrations.
 3. Decide `correct_set` (an atomic void plus replacement with
@@ -60,15 +63,26 @@ except the fallbacks inside `sync.ts`.
 The direct path is still live for two reasons: an old build that does not
 know mutations, and a new build whose mutation fell back. Revoking breaks both.
 
-1. Add a server-side count of direct writes per table per day (a statement
-   trigger or `pg_stat_user_tables` deltas, read by service role only; no user
-   content). The PWA already reports each fallback reason and table once per
-   page load (`sync.ts`, `mutationTransport` errors in Sentry).
+1. Done (ST-118, `20261224020000`): `rollout.direct_writes` has one row per
+   statement that `authenticated` ran on a table itself, with the table, the
+   verb and the build that says it sent it. MCP, the sync and the mutations are
+   not in it. An upsert is an INSERT row and an UPDATE row; a write that was
+   refused is not counted. The iPhone app does not name its build yet, so its
+   rows have no `app`. Read it in the SQL editor (no API role can):
+
+   ```sql
+   select (at at time zone 'utc')::date as day, table_name, op,
+          coalesce(app, 'unnamed') as app, build, count(*)
+   from rollout.direct_writes where at > now() - interval '14 days'
+   group by 1, 2, 3, 4, 5 order by 1 desc, 6 desc;
+   ```
+
+   The PWA also reports each fallback reason and table once per page load
+   (`mutationTransport`, `onlineMutation` errors in Sentry).
 2. Ship a build that sets `client.build` on every envelope (done) and read
    `client_mutations.client` to see which builds are live.
-3. Wait until, for 14 consecutive days, direct writes to the training tables
-   come only from service role (MCP, coach extraction markers, sync), and no
-   Sentry fallback event names a training table.
+3. Wait until, for 14 consecutive days, `rollout.direct_writes` has no row for a
+   training or plan table, and no Sentry fallback event names one.
 
 ## Step 3: the legacy drain (old queues on devices)
 
@@ -78,11 +92,23 @@ one a durable id before its first send (`outbox.ts`, flush), so they already
 drain through `apply_mutation` once the phone updates. What is left is a
 device that never updates.
 
-1. Add a server-side minimum client build: `apply_mutation` keeps working, and
-   PostgREST table writes from `authenticated` start returning a named error
-   (a `before insert` trigger that checks a `request.headers` build header,
-   refuses with a message the old OutboxSheet shows as "rejected"). The old
-   build's export button still works, so the lifter can export the queue.
+1. Built, and off (ST-118, `20261224020000`): `rollout.direct_write_policy`
+   holds a minimum build time. When set, a direct INSERT, UPDATE or DELETE from
+   an older build, or from one that does not say when it was built, is refused
+   with a plain "update the app" message. `apply_mutation` is not affected. The
+   refusal is a 42501, which every shipped build parks as "blocked" with Retry
+   offered while the rest of its queue keeps going, so nothing is lost and the
+   queue can still be exported. It is a nudge, not a boundary: the header is the
+   client's own claim. RLS and M5's revoke are the boundary.
+
+   ```sql
+   update rollout.direct_write_policy set minimum_built = '<built_at of the first build allowed>';
+   update rollout.direct_write_policy set minimum_built = null;  -- off again
+   ```
+
+   Do not set it before the iPhone app sends `app`, `build` and `built` in its
+   `X-Client-Info` header: until then every direct write it makes would be
+   refused. Nor before the tables still direct in Step 1 have mutations.
 2. Before that, ship one release whose service worker update prompt says an
    update is needed for sync; the update never applies while a session is
    open (offline rules), so this waits for the lifter.
@@ -112,7 +138,8 @@ One migration, after Steps 1 to 3 have their evidence:
 4. validate-db: turn the M5-readiness test into the permanent state (no
    `begin ... rollback`), and add a check that `authenticated` holds no
    INSERT/UPDATE/DELETE on any public table except an allowlist with a
-   decision entry each.
+   decision entry each. Candidate: `coach_consent` (2026-12-24), a setting for
+   a feature that only works online, never queued.
 5. Rollback is a forward migration that re-grants; write it in the same PR,
    unapplied, and rehearse both on a local `supabase start` stack.
 

@@ -302,7 +302,7 @@ const ledSeason = (accLead?: string, baseLead?: string) => {
   };
 };
 
-Deno.test("#199 validateSeason: one lead per block; unset inherits the season's and never conflicts", () => {
+Deno.test("#199 validateSeason: one lead per block; unset inherits the season's lead", () => {
   assertThrows(
     () => validateSeason(ledSeason("strength", "endurance") as never),
     ToolError,
@@ -314,8 +314,10 @@ Deno.test("#199 validateSeason: one lead per block; unset inherits the season's 
     "a block has one lead: they name two (balanced and strength)",
   );
   validateSeason(ledSeason("endurance", "endurance") as never);
-  validateSeason(ledSeason("strength") as never);
+  // The season (season()) is endurance-led: unset beside its own lead is one lead.
   validateSeason(ledSeason(undefined, "endurance") as never);
+  validateSeason(ledSeason("endurance") as never);
+  validateSeason(ledSeason() as never);
   // Two blocks with one lead each: different leads in different blocks.
   const two = ledSeason("endurance", "endurance");
   two.phases.push(
@@ -327,6 +329,55 @@ Deno.test("#199 validateSeason: one lead per block; unset inherits the season's 
   two.phases[3] = { ...two.phases[3], starts_on: "2027-02-14" } as never;
   two.phases[1] = { ...two.phases[1], ends_on: "2027-02-13" } as never;
   assertThrows(() => validateSeason(two as never), ToolError, '"Accumulation"');
+});
+
+// #199 follow-up (decisions.md 2026-12-09): the check compares EFFECTIVE leads,
+// block_lead ?? the season's lead, as block_lead_conflict(phases, season_lead)
+// does in the database (20261209230000).
+Deno.test("#199 validateSeason: an unset lead is the season's, so it conflicts beside a phase naming another", () => {
+  // Endurance season; Accumulation names strength, Base inherits endurance.
+  assertThrows(
+    () => validateSeason(ledSeason("strength") as never),
+    ToolError,
+    "a block has one lead: they name two (strength and the season's endurance)",
+  );
+  assertThrows(
+    () => validateSeason(ledSeason(undefined, "balanced") as never),
+    ToolError,
+    "they name two (the season's endurance and balanced)",
+  );
+  // The hint names the season's lead.
+  assertThrows(() => validateSeason(ledSeason("strength") as never), ToolError, "unset means the season's lead (endurance)");
+  // A strength-led season makes the same draft one lead.
+  validateSeason({ ...ledSeason("strength"), lead: "strength" } as never);
+  // No season lead: an unset phase has no lead and never conflicts.
+  const { lead: _lead, ...noLead } = ledSeason("strength");
+  validateSeason(noLead as never);
+  validateSeason({ ...ledSeason(undefined, "balanced"), lead: null } as never);
+  // Different blocks may still differ: block 2 inherits endurance beside block 1's strength.
+  const two = { ...ledSeason("strength", "strength") };
+  two.phases.push(
+    { name: "Intensification", kind: "intensification", modality: "strength", starts_on: "2027-03-01", ends_on: "2027-03-28" },
+    { name: "Build", kind: "build", modality: "running", starts_on: "2027-03-01", ends_on: "2027-03-28" },
+  );
+  validateSeason(two as never);
+  // ...until one of block 2's phases names a lead the other (inheriting) does not have.
+  two.phases[3] = { ...two.phases[3], block_lead: "strength" } as never;
+  assertThrows(() => validateSeason(two as never), ToolError, '"Intensification" (strength, 2027-03-01 to 2027-03-28) and "Build"');
+});
+
+Deno.test("#199 propose_season refuses an inherited lead beside a named one before writing", async () => {
+  const t = toolHarness(
+    registerProposeSeason,
+    "propose_season",
+    { exercises: [SQUAT], training_plans: [], season_proposals: [] },
+    TEST_USER,
+    EPHEMERAL,
+  );
+  const res = await t.run(ledSeason("strength"));
+  assertEquals(res.isError, true);
+  assertStringIncludes(res.content[0].text, "they name two (strength and the season's endurance)");
+  assertEquals(t.calls.some((c) => c.insert), false, "nothing written");
 });
 
 Deno.test("#199 propose_season refuses two leads in one block before writing, naming both phases", async () => {

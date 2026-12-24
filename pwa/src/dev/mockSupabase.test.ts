@@ -121,6 +121,19 @@ describe("mock supabase", () => {
       .toMatchObject({ data: false, error: null });
   });
 
+  it("add_custom_exercise makes the id, as the server does (#99)", async () => {
+    const mock = await createMockSupabase();
+    const r = await mock.rpc("add_custom_exercise", {
+      p_owner_id: null, p_name: "Écarté Machine", p_primary_muscles: ["chest"], p_secondary_muscles: [],
+      p_equipment: "machine", p_mechanic: "isolation", p_force: null, p_category: "strength",
+      p_level: "intermediate", p_instructions: [],
+    });
+    expect(r.error).toBeNull();
+    expect(r.data).toMatch(/^Ecarte_Machine-[0-9a-f]{16}$/);
+    const row = mock.__demo.store.exercises.find((e) => e.id === r.data);
+    expect(row).toMatchObject({ name: "Écarté Machine", equipment: "machine", source: "custom" });
+  });
+
   it("rejects unknown RPCs explicitly and keeps offline calls offline", async () => {
     const mock = await createMockSupabase();
     const unsupported = await mock.rpc("not_a_supported_rpc", {});

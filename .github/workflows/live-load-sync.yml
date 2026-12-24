@@ -28,8 +28,12 @@ on:
   # gate a branch on demand (pick the ref in the Actions UI).
   workflow_dispatch:
 
-permissions:
-  contents: read
+# Pins and permissions (BE-087): every action is pinned to a full commit SHA,
+# with its release in the trailing comment; an upgrade changes both together
+# and is verified as docs/deploy.md ("Pinned actions and tools") describes.
+# The token gets nothing at the workflow level and the job asks only to read
+# the checkout (upload-artifact needs no token scope).
+permissions: {}
 
 concurrency:
   # One run per ref; a newer run supersedes a queued or running one (it is
@@ -40,6 +44,8 @@ concurrency:
 jobs:
   live-load-sync:
     name: live load-sync gate (Chromium + PGlite replay)
+    permissions:
+      contents: read
     runs-on: ubuntu-latest
     # About 12 minutes locally; installs and a cold runner add a few more.
     timeout-minutes: 45
@@ -48,8 +54,8 @@ jobs:
       # job-level env, and a relative path keeps upload-artifact simple.
       OUT_DIR: live-e2e-out
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 22
           cache: npm
@@ -66,7 +72,7 @@ jobs:
       # discrepancy screenshots are how a red run is diagnosed.
       - name: upload output
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: live-load-sync-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ env.OUT_DIR }}

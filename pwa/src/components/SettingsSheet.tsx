@@ -13,6 +13,7 @@ import { NumberPad, type PadRequest } from "./NumberPad";
 import { OutboxSheet } from "./OutboxSheet";
 import { Sheet } from "./Sheet";
 import { TrainingMaxSheet } from "./TrainingMaxSheet";
+import { CoachConsentSetting } from "./CoachConsentSetting";
 import { ConnectedApps } from "./ConnectedApps";
 import {
   GROUP_LABEL,
@@ -439,6 +440,7 @@ export function SettingsSheet({ open, onClose }: SettingsSheetProps) {
           the server — not on this device with the rest of these settings.
         </div>
       </section>
+      <CoachConsentSetting />
       <ConnectedApps />
 
       <section className="settings-group">

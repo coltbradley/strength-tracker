@@ -98,6 +98,47 @@ Check a release with `gh run list` and two log lines:
   job otherwise (A-135), so `served_sha` equal to `sha` means Pages is serving
   that exact build.
 
+### Pinned actions and tools (BE-087, BE-089)
+
+Every action in `deploy.yml`, `ci.yml`, `swift.yml` and `live-load-sync.yml` is pinned to a full commit SHA, with
+its release in a trailing comment (`actions/checkout@3d3c42e… # v7.0.1`), and
+the Supabase CLI is pinned by `version: 3.5.0`. An upstream release changes
+nothing here until a commit does. The token is least-privilege: nothing at the
+workflow level, `contents: read` for every job, `contents: write` only for
+`publish PWA` (its gh-pages push). An upgrade is a change of its own:
+
+1. The SHA and the comment change together, in their own PR: Dependabot's
+   monthly `github-actions` update (`.github/dependabot.yml`, seven-day
+   cooldown) does this, or a hand edit.
+2. Check the SHA is that release's commit,
+   `gh api repos/<owner>/<repo>/commits/<tag> --jq .sha`, and read the
+   release notes between the old and new release.
+3. `checkout`, `setup-node` and `setup-deno` run in `ci.yml`, so the PR's own
+   CI exercises them. `supabase/setup-cli` and `peaceiris/actions-gh-pages`
+   run only here: after merging, watch that deploy (`gh run watch`), every
+   `backend check:` step, `db push`, the four function deploys and the
+   `receipt sha=… served_sha=…` line. Merging a change to `deploy.yml` runs
+   the whole deploy, Pages included.
+4. The CLI: read its changelog for `db push` and `functions deploy` first
+   (3.x changed the default target of `db push` and added a confirmation
+   prompt; the flags' comments in `deploy.yml` say why each is there), keep
+   `--remote`, `--yes` and `--include-all`, run
+   `node --test scripts/check-deploy-contract.test.mjs`, and watch the first
+   deploy the same way.
+
+Deno is pinned to one exact version, `DENO_VERSION` (2.9.9) in `ci.yml` and
+`deploy.yml` and `npm install -g deno@2.9.9` in `scripts/cloud/environment-setup.sh`;
+a floating `v2.x` once changed lockfile and check behaviour with no commit of
+ours. Move all three together in their own PR
+(`check-deploy-contract.test.mjs` fails if they disagree) and run the Deno
+commands under the new version first. A bad upgrade is undone by reverting its
+PR. Node (`.nvmrc`), `postgres:16` and the runner image still float within a
+major. CI resolves
+every function's graph against its committed `deno.lock` with `--frozen`
+before running it, uses `npm ci` for every install, and fails any job that
+rewrote or created a lockfile, so a dependency change shows up as a red check
+and a reviewed lock diff, never silently.
+
 ## 2026-10-01 per-exercise prefs sync (`feat/exercise-prefs-sync`)
 
 Not yet released; it ships inside Version D (see "Version D release" below).
@@ -360,6 +401,13 @@ supabase functions deploy mcp-server --no-verify-jwt
 `--no-verify-jwt` is required every deploy: the function does its own bearer
 auth and the gateway must not demand a Supabase JWT.
 
+Secrets it reads, all optional: `SENTRY_DSN`, and `LIBRARY_EDITORS`, the user
+UUIDs that may edit shared exercise-library rows through `update_exercise`
+(ST-20). Unset or empty means nobody, which is the default; set it with
+`supabase secrets set LIBRARY_EDITORS="<uuid>"`, the whole list every time
+([setup.md](setup.md#who-may-edit-the-shared-exercise-library)). Set it before
+the deploy: a running function keeps the old value until it is replaced.
+
 `push-alerts` is deployed the same way (`verify_jwt = false` in
 `supabase/config.toml`, `--no-verify-jwt` in `deploy.yml`). The pg_cron sweep
 sends no Authorization header, so a gateway JWT check rejected it before the
@@ -596,6 +644,45 @@ supabase secrets set --remote="$PROJECT_REF" --yes ENDURANCE_SYNC_DAILY_REQUESTS
 To see who is near a limit, in the SQL editor (no client can read the table):
 `select * from endurance_sync_usage order by day desc, bytes desc limit 20;`.
 Raising a limit needs no migration and no counter reset.
+
+GPS routes (ST-178): every import now derives the activity's route into
+`activity_routes` (migration `20261209270000`). Push the migration before the
+function. A function deployed first only logs `route: "failed"` per import and
+imports everything else, because a route never fails an import. Once both are
+live, backfill the activities already held, once, from the owner's Mac:
+`scripts/garmin-mac/run.sh routes` (`scripts/garmin-mac/README.md`, step 6).
+Read the failures each page reports: a failed activity does not stop its page,
+so a run resumed from a later cursor skips it. After a resumed run, or once the
+cause of a failure is fixed, run it again from the start; routes already
+current are skipped without reading their files.
+Run it again after a change to the derivation version or to
+`user_config.route_privacy_radius_m`.
+
+What the routes answer besides that (ST-43 to ST-46,
+`docs/superpowers/plans/2026-12-09-endurance-sync-hardening.md`), with no
+setting to change:
+
+- Any path but `/sweep`, `/poll`, `/backfill`, `/upload`, `/mac` and
+  `/mac/file` is **404** (a POST to the function root used to run a poll).
+- A `/poll` or `/backfill` body over 4 KiB is **413**; one that is not empty or
+  a JSON object, a field `/poll` does not take, or a `/backfill` field other
+  than `since` is **400**. A `since` outside 400 days back through tomorrow is
+  **400**, not clamped; no `since` is still the 400-day default.
+- One server run per athlete at a time: a `/poll` or `/backfill` while the
+  athlete's last run started under 150 s ago is **429** with `Retry-After` and
+  `result.status = "busy"`, and calls no one; the sweep skips that athlete for
+  the hour.
+- A run whose data landed but a status write failed is `partial`: **503**,
+  retryable, `last_error` begins "Status bookkeeping failed" and
+  `last_success_at` is not stamped. The next run repeats the bookkeeping and
+  imports nothing twice.
+- Each run's Garmin work has a deadline (120 s in all; activities 40 s,
+  wellness 60 s, weight 15 s); a Garmin request it cuts off is a retryable
+  error naming the deadline. The sweep runs four athletes at a time.
+- A key Garmin rejects at the token exchange is marked in
+  `last_result.credential_rejected`, and the hourly sweep stops asking with
+  that same key (it records `sweep_skipped_at` each hour instead). Changing
+  the key resumes the sweep; `/poll`, `/backfill` and the Mac pull always try.
 
 Three Vault rows. Never in a migration, config file or chat:
 

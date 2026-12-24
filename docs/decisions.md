@@ -7984,3 +7984,1128 @@ active"). Migration `20261209190000_coach_state_fuel.sql`. Branch
 - *Cutting the empty form.* See above.
 
 **Not done here:** `planned_runs` is still `unknown`.
+
+## 2026-12-09: Owner decisions, taken as recommended
+
+The owner asked for the orchestrator's recommendation to stand on every open
+decision ("take your recs on all the decisions"). Each line below is now a
+decision; build work it implies is tracked under the issue named.
+
+**Training picture placeholders (ST-181, spec 2026-12-07 section 10).** Every
+placeholder ships as the CONVENTION catalogue row already built, with its
+bounds: progression +2.5% lower / +1.25% upper, -5% after 2 bad exposures; a
+tie at exactly the target RPE holds (TP-7); zone-change thresholds CS 2.5%,
+HR 3 bpm, at least 2 independent runs; coverage cutoff 70%; estimate 28-day
+median from at least 5 rated sessions; usual range 6 prior weeks, at least 3
+qualifying; AeT bands Z2 = AeT - 10% to AeT; gut training starts 45 g/h (median
+of the last 3 reported long runs when they exist), steps +/-10 g/h, steps up
+only when that run's intake was reported; under-fuelling below 30 g/h on 3 of
+the last 5 reported runs of 2 h or more, at most every 6 weeks, and only on a
+current pattern; protein 1.6-1.8 g/kg a day and 0.3-0.4 g/kg a meal, tagged
+MODERATE and fixed. Section 10's questions:
+1. Finish offers an optional session RPE for a lift; `rpe_recorded_at` is kept
+   and a rating more than 24 h after `ended_at` reads as late, never dropped
+   (native Finish).
+2. Long runs offer two optional taps, legs and breathing (native).
+3. No weighted eccentric dose yet: raw descent stands in.
+4. AeT comes from the drift test by default; DFA-alpha1 (#145) waits until
+   chest-strap use is confirmed.
+5. Power defaults to the watch's native source and stays descriptive until
+   repeat consistency on the athlete's own runs is checked.
+6. `exercise_pattern()` stays a heuristic; it becomes a seed-generated column
+   only if it misplaces lifts. Never per viewer.
+7. Withdrawing screening stamps `withdrawn_at` as built, and a withdrawn set
+   may also be deleted by its owner on request: a delete policy limited to
+   withdrawn rows (the second after `bodyweight_log`).
+8. Asked for 120 g/h, the coach notes cost and gut risk once and never refuses.
+9. The Roche/SWAP primary sources stay a research note.
+
+**Other open decisions.**
+- **Target RPE (#143):** `prescriptions` gains a nullable target RPE on the
+  `pwa/src/lib/rpe.ts` scale. Never required; a null stays null; the
+  progression table reads it when present.
+- **Existence oracle (#99):** new custom exercises get a server-made id that
+  cannot be guessed, created and claimed in one function; a direct
+  `exercise_owners` insert may claim only a row the caller just created; every
+  "not yours or not there" answer is the same. Existing ids are unchanged.
+- **Coach settings (#179):** no temperature requirement (the model refuses
+  it; determinism comes from allowed actions and provenance); 10 km and
+  marathon lenses are added; the 4 KB cap and its cut order stay.
+- **One lead per block (#199 follow-up):** the conflict check compares
+  effective leads, `coalesce(block_lead, training_plans.lead)`.
+- **Exit-gate evidence (#109):** `long_run_reached` stays CONVENTION with risk
+  `tissue`; `no_red_flags` moves to risk `health`. The wording stands.
+- **Next-up label (#190):** after a round closes, the label and the open card
+  move to the next round's first member, as the paired round UI does.
+- **Shared exercise edits (ST-20):** option B, a `LIBRARY_EDITORS` secret on
+  `mcp-server` that names nobody by default; `enable_signup = false` is pinned
+  in `supabase/config.toml` beside the dashboard switch (ST-173).
+- **GPS routes (ST-177):** one simplified route per activity, owner-only by
+  RLS, start and end trimmed for privacy, never sent to the coach or any model.
+  ST-178 builds it.
+- **Issue register (ST-186):** the register stays the evidence record for the
+  audit's consequences; it takes no new entries; new findings go to GitHub
+  issues and Linear, and the register changes only when one of its entries
+  closes.
+- **Worker readings accepted as built:** TP-2 and TP-5 judgment calls, the
+  TP-12 screening question wording, #155 and #109 evidence wording.
+
+## 2026-12-09: Shared exercise edits need a listed library editor (ST-20, BE-022)
+
+Implements the owner's choice of option B in "Owner decisions, taken as
+recommended" above, from the options memo
+`docs/superpowers/specs/2026-12-08-st20-shared-exercise-edits-options.md`.
+Register BE-022 (source MCP-1). Branch `feat/library-editors-gate`.
+
+**What changed.**
+- `update_exercise` changes a shared row (any `source` but 'custom') only for
+  a caller named in the `LIBRARY_EDITORS` secret on `mcp-server`: user UUIDs
+  separated by commas. Unset or empty means nobody, which is the default, so
+  at run time this is option D until the owner names someone.
+- The parse fails closed (`lib/libraryEditors.ts`). Each entry is trimmed and
+  compared in lower case, as `COACH_ALLOWED_USERS` is; an entry that is not a
+  well-formed UUID names no one, so `*`, `all` or a typo can never mean
+  everyone. It is read per call from the environment, never cached at module
+  scope.
+- The check runs after `canSeeExercise` and before anything is written.
+  Another account's custom row still reads as unknown, whether the caller is
+  listed or not: the list never widens reads. The refusal says only that a
+  shared row is shared, which every account can already read, and it names
+  the per-account remedies (`set_exercise_note`, `add_exercise`, the
+  exercise's settings in the app) and "ask the operator". It does not name the
+  secret.
+- Unchanged: the ephemeral refusal comes first (a listed account's in-app
+  coach is still refused, and `update_exercise` stays off at the connector);
+  owners edit their own custom rows, `instructions` included; `instructions`
+  stays refused on every shared row, editors included; an editor's change
+  re-tags a seeded row 'edited' (never 'custom') and stamps `updated_by`, and
+  nothing writes `exercise_owners`.
+- Coverage: `update_exercise` is the only MCP path that writes a shared row.
+  `delete_exercise` refuses every shared row for everyone, `add_exercise`
+  inserts only 'custom' through `add_custom_exercise`, every other
+  `exercises` access in the edge functions is a read, and no database
+  function updates `exercises` at run time.
+
+**RLS needed no change.** `exercises_update_own_custom` (20260827180000,
+latest text 20261207051000) is the only UPDATE policy on `exercises`. Its
+USING wants `source = 'custom'` and an owner row for `auth.uid()`; its WITH
+CHECK keeps the row 'custom'. So `authenticated` cannot update a shared row,
+by plain update or by upsert, and cannot re-tag its own row shared. A new
+validate-db check ("ST-20: ...") asserts the single policy and each path for
+all three shared sources. No migration.
+
+**Sign-up.** The decision's other half, `[auth] enable_signup = false` in
+`supabase/config.toml` beside the dashboard switch (ST-173), was already
+pinned by #93 (2026-12-08, above), with its comment citing ST-169 and ST-173.
+Nothing changes here. The Supabase GitHub integration does not push
+`config.toml` auth settings to production: on a merge to `main` it applies
+migrations and deploys the functions the file declares, and ignores API and
+Auth settings unless a `[remotes]` block names the project, which this file
+does not. The pin reaches production only through
+`scripts/push-auth-config.sh`, which refuses to push without it.
+
+**Why not share the coach's parser.** `parseAllowlist` returns `null` for
+unset, which the coach turns into 503, and keeps any string. Here unset must
+mean nobody while every other tool keeps working, and only UUIDs may count.
+The coach's helper is left as it is.
+
+**Rejected:** a `library_editors` table (storage choice 2 in the memo); it
+needs a migration for a list the owner may never fill, and the secret is the
+memo's recommendation. A column on `user_config`, which its subject could
+set. Deriving editors from `updated_by`, which nothing may branch on.
+
+## 2026-12-09: The MCP timezone is cached per request; feedback takes a retry key (ST-37, ST-38)
+
+Register `BE-037` and `BE-043`, deferred since 2026-10-03, done after the
+owner's go. Spec:
+`docs/superpowers/plans/2026-12-09-mcp-tz-cache-and-feedback-idempotency.md`.
+Branch `fix/mcp-tz-cache-feedback-idempotency`.
+
+**Timezone (supersedes the isolate-lifetime cache in "2026-08-27 'today' is
+one date" above).**
+- What changed: `lib/dates.ts` `appTz` caches the zone for one request, in a
+  `WeakMap` keyed by the per-request `Db` handle. Each entry records the owner
+  it was read for, and a lookup for any other owner is a miss.
+- The bound: a committed change to `user_config.tz`, or to the `app_config`
+  default, is used by every request that starts after it. A failed read or an
+  unusable zone is not cached.
+- Why not a module-scope TTL: the old `Map<ownerId, tz>` was keyed correctly
+  but broke the MCP identity rule that nothing derived from a user id is
+  cached at module scope. It also never evicted. Any TTL leaves this server's
+  "today" disagreeing with `app_tz(user_id)` in the views, which is the defect
+  the August decision fixed.
+- The cost: one `app_tz` RPC per request that needs a date, shared by
+  every caller inside it.
+- Found on the way: three `evidence_policy.test.ts` assertions listed every
+  RPC call. They passed only because an earlier test had cached the zone, and
+  one failed when run alone on main. They now assert the catalogue calls.
+
+**Feedback retry key.**
+- What changed: `submit_feedback` takes an optional `operation_id`, backed by
+  `feedback.operation_id` and `unique (user_id, operation_id)` (migration
+  `20261209200000`). It follows `upsert_program` and
+  `repeat_planned_workout`. It is not named `request_id`, because the
+  guard's error text already gives the model a server `request_id`.
+- Insert first. A conflict on that constraint reads the owner's own row. The
+  same report returns its id with `replayed: true`. A different report under
+  the key is refused, never merged.
+- No title matching. `source` is not compared.
+- `feedback` is never synced, so there is no `sync.stream_changed`.
+
+**Rejected:**
+- *A per-isolate TTL for the timezone (60 s, 5 min).* See above.
+- *Returning the first id when a key is reused for different content.* It
+  would silently drop a report the caller meant to file.
+- *A partial unique index (`where operation_id is not null`).* NULLs are
+  already distinct in a full constraint, and a named constraint is what the
+  tool matches on a conflict.
+
+## 2026-12-09: the in-app coach's tools are a reviewed allowlist (ST-39, BE-055)
+
+**Decision:** the coach's `mcp_toolset` is OFF by default
+(`default_config: { enabled: false }`) and turns on only `COACH_ALLOWED_TOOLS`
+in `supabase/functions/coach/lib/disabledTools.ts`, each entry with the reason
+it was reviewed in. The eight reviewed-off tools are still named
+`enabled: false` too. This is the review AGENTS.md asks for before the coach's
+disabled tools change ("not to be changed casually"); the owner approved it
+on 2026-12-09. Spec: `docs/superpowers/plans/2026-12-09-coach-allowlist-and-grant.md`.
+
+**Why:** under the deny-list a tool the MCP server registered was on for the
+in-app coach unless someone remembered to turn it off. ST-140 made that loud
+for destructive tools only (`forget` had been on because nobody decided). A
+non-destructive tool can still widen what injected text in a screenshot can
+reach, so the default should be the safe one.
+
+**The surface did not change.** The allowlist is the 59 tools the coach had
+at `d03bf05`: 67 registered minus the 8 disabled. A one-off comparison read
+origin/main's request and this branch's request with the connector's
+resolution over the real `tools/list`: identical sets, and an unlisted probe
+tool on under the old request and off under the new one.
+`coachSurface.test.ts` pins `allowed = registered - disabled`.
+
+**Every registered tool must be classified.** The test fails on a tool in
+neither list, so a tool built for the coach is not silently missing (a
+quieter failure than a hole, but one nobody would notice with CI unreliable).
+At run time the connector default is the backstop: the MCP server can deploy
+through the Supabase integration before the coach function deploys through
+`deploy.yml`, and in that window a new tool is off for the coach.
+
+**Both layers kept.** `refuseIfEphemeral` still refuses the coach's token in
+code for `confirm_program`, `confirm_training_plan`, `update_exercise`,
+`delete_exercise`, `forget`, `update_memory`, `set_training_plan` with
+`confirm_change`, and `delete_program` on a confirmed program. The test now
+drives every disabled tool but `delete_program` through the real handler as
+the coach (`tools/delete_program.test.ts` covers that one, whose refusal
+follows its lookup).
+
+**Rejected:**
+- *Allowlist without the partition test* (unlisted tools simply off). Safe,
+  but the next tool written for the coach would be missing with a green CI.
+- *Renaming `disabledTools.ts`.* AGENTS.md, the rules, the register and
+  comments in three MCP server files cite the path, and other branches are
+  editing those files. The file says why it keeps the name.
+- *Dropping the explicit `enabled: false` entries.* Redundant under the
+  default, but they keep the eight off if `default_config` is ever lost.
+
+## 2026-12-09: coach_enabled is not executable by anon (ST-55, BE-100)
+
+**Decision:** `20261209210000_coach_enabled_not_anon.sql` revokes EXECUTE on
+`coach_enabled(uuid)` from PUBLIC and anon and grants it to `authenticated`
+and `service_role` explicitly.
+
+**Why:** 20260907020000 revoked anon's explicit grant only; anon inherited
+EXECUTE through PUBLIC (`=X/postgres`), the purge_expired_mcp_tokens trap.
+Low consequence: the function is SECURITY INVOKER, `coach_access`'s only
+policy is `to authenticated`, so an anonymous call answered the default `true`
+for any id. No anonymous caller exists, so the endpoint should not.
+
+**Who still calls it:** nothing in the PWA, the native apps or an Edge
+Function (they read `coach_access` directly). psql and any signed-in reader
+can, and `scripts/view-perf.mjs` times it as `authenticated`. The explicit
+grant matters: without PUBLIC, a role that had EXECUTE only through PUBLIC
+(service_role in the PGlite harness) would lose it.
+
+**Production was not checked** from this branch, which has no production
+credentials. The plan carries the read-only `has_function_privilege` query to
+run before and after the deploy.
+
+## 2026-12-09: Owner decision follow-ups: effective lead, gate risk, 10k/marathon lenses, screening delete
+
+Branch `feat/owner-decision-followups`. Builds four lines of "Owner decisions,
+taken as recommended" (above). One migration each, 20261209230000 to
+20261209233000; every replaced body is `pg_get_functiondef` of the replayed
+chain.
+
+- **One lead per block compares effective leads (#199 follow-up,
+  20261209230000).** A phase's lead is `coalesce(block_lead,
+  training_plans.lead)` (a draft: `season_proposals.lead`).
+  - `block_lead_conflict(phases, season_lead)` replaces the one-argument form,
+    which is dropped so no caller can reach the old reading by forgetting an
+    argument. Its refusal names an inherited lead as "the season's".
+  - The draft guard, `confirm_season_proposal` and the `plan_phases` trigger
+    pass the season's lead. A new `training_plans_one_lead_per_block` trigger
+    judges a change of the season's lead, for pairs where a phase inherits it.
+  - Still 23P01; still new writes only. The migration counts conflicts under
+    the new rule (and how many conflict only through an inherited lead) and
+    warns, counts only. `CONFLICTING_PHASES_SQL` / `CONFLICTING_DRAFTS_SQL` in
+    validate-db list them on effective leads, with `inherited`.
+  - MCP `propose_season` checks the same rule first (`assertOneLeadPerBlock`
+    takes the season's lead).
+- **`no_red_flags` is risk `health` (#109, 20261209231000).** The gate reads
+  `guardrail_safety`'s refer: the bone-stress flag (tissue) or the data's REDs
+  item (`reds.screen`, health). It carries the worse. `long_run_reached` stays
+  CONVENTION / tissue; nothing else in the catalogue moves (validate-db
+  compares it with 20261209090000's). The MCP copy changes with it; the parity
+  check holds. Frozen phase-change snapshots keep the label they were written
+  with.
+- **10k and marathon lenses (#179, 20261209232000).** `coach_goal_lens` gains
+  them in spec 5.5's shape; the other four are unchanged. `coach_state` picks
+  a lens for a race within 10% of 5, 10, 21.0975 or 42.2 km, then ultra at or
+  above `ultra.descent`'s 42.2 km.
+  - The marathon is checked before the ultra, because a marathon is often
+    entered as 42.2 km, `ultra.descent`'s own line. So a race from 42.2 to
+    46.42 km, which took the ultra lens, now takes the marathon lens; 50 km
+    and longer still take ultra. A trail race in that band reads as a
+    marathon; whether terrain or ascent should move it to ultra is open.
+  - 10k stands on `quality_cap` (as 5k and half); the marathon on
+    `quality_cap` and `spike_cap` (its long run grows to about 3 h under the
+    cap). Neither claims an `ultra.*` rule; their own `min_race_km` decides
+    where they apply. The lens contents are the repository's reading of spec
+    5.5, whose table gains the two rows.
+  - #179's temperature item: there is no temperature requirement (spec 5.4's
+    row is struck). The 4 KB cap and its cut order stay. #179's item 4 (the
+    per-turn cost: a bounded read of fatigue flags and benchmarks, measured on
+    hosted Postgres) is not built here, so #179 stays open for it.
+- **A withdrawn screening set may be deleted by its owner (decision 7,
+  20261209233000).** `screening_answers_delete_withdrawn`: FOR DELETE TO
+  authenticated USING the owner's row AND `withdrawn_at is not null`. A live
+  set is never deleted from a client (withdraw first, which already took it
+  off every read), another athlete's is unreachable, anon has no path, and
+  withdrawal stays one-way.
+  - The second delete policy on a health-record table after `bodyweight_log`.
+    `check-invariants` allowlists exactly that policy name; validate-db holds
+    its role and clause.
+  - Devices: a delete is captured like any hard delete and arrives as a
+    tombstone, also on a device that missed the withdrawal. The stream's
+    shape is unchanged, so there is no `sync.stream_changed`.
+  - The personal export keeps withdrawn sets; a deleted one is gone.
+  - `screening_catalogue()`'s withdraw copy ("the server keeps the withdrawn
+    answers ... until your account is deleted") stays true while no client
+    offers the delete. The client that adds it changes that copy in the same
+    change.
+
+## 2026-12-09: GPS route geometry (ST-178)
+
+Linear ST-178 builds the owner's ST-177 decision ("GPS routes (ST-177)" in
+"Owner decisions, taken as recommended" above). Plan:
+`docs/superpowers/plans/2026-12-09-route-geometry.md`. Branch
+`feat/route-geometry`. Migration `20261209270000`.
+
+- **One table, owner-only.** `activity_routes`, one row per canonical activity
+  whose raw file has GPS that survives the trim, keyed by `activity_id`, with
+  the composite `(activity_id, user_id)` FK the other activity child tables
+  use. RLS: the owner's SELECT only. No client insert, update or delete
+  policy or grant: endurance-sync derives the row from the file, as the
+  service role. anon has no grant at all.
+- **What a row holds.** Encoded polylines (precision 5), one per drawn stretch;
+  the point count (at most 500); the bounding box; kilometre markers from the
+  true start, only on drawn stretches; the trim radius used, the source file's
+  hash and the derivation version, so a better algorithm, a new radius or a
+  replaced file re-derives. No row means not derived yet, no GPS, or nothing
+  left after the trim: an empty route is never stored.
+- **The trim hides circles, not only the ends.** Every point within the radius
+  of the track's first or last point is dropped wherever it falls, and the
+  line breaks there. A loop past the front door mid-run hides that pass too,
+  which a cut of the first and last stretch would not. Fragments under 50 m
+  between hidden stretches are dropped. Simplification runs after the trim,
+  so no stored point is inside a circle (a chord may cross one).
+- **The radius.** No setting existed. `user_config.route_privacy_radius_m`:
+  default 200 m, 100 to 2,000 m, owner-editable through the existing update
+  policy. The 100 m floor is also `activity_routes.trim_radius_m`'s check, so
+  an untrimmed track cannot be stored.
+- **Never synced.** `sync.never_sync`, not a stream. The native spec keeps
+  samples "on demand, not synced", and a route is a location trace: activity
+  detail (ST-179) fetches it by `activity_id` under RLS and caches what it
+  showed, rather than every device holding every route. A map needs the
+  network for its tiles anyway. `user_config` gains a column with a default,
+  so `my_config` re-pulls (`sync.stream_changed('my_config', true, ...)`).
+- **In the personal export** (row 53 of `export_catalogue()`): it is the
+  athlete's own data, read with their own token.
+- **Never exposed.** No view and no SQL function but `export_catalogue()` reads
+  the table (validate-db). No Edge Function but endurance-sync names it
+  (`check-invariants` check 7), so no MCP tool or coach context block can.
+  `AGENTS.md` is at its word budget, so the rule lives in
+  `docs/rules/endurance-and-wellbeing.md` and those two checks.
+- **Ingest.** A route is derived after a canonical row's laps and streams land
+  (inserted, repaired, upgraded), from the same file. A failure is reported
+  and returned as `route: "failed"`; the import never fails for it. A
+  lower-fidelity duplicate gets no second route.
+- **Backfill.** A `/mac` op `routes` pages the owner's activities by id and
+  derives on the server from the stored files, skipping current routes without
+  a download. `scripts/garmin-mac/run.sh routes [--after <id>]` loops it.
+  Idempotent and resumable, no migration reads a file, and no service-role
+  key leaves Supabase. Other athletes' older uploads have no driver yet: their
+  new imports get routes at ingest.
+- **Formats.** FIT (records' positions), GPX (`trkpt`, with or without
+  `<time>`) and TCX (`Trackpoint/Position`). A GPX without times is still
+  refused as an activity; only its route is readable.
+- **Not done here.** Any screen (ST-179 draws it). Per-activity jitter of the
+  radius against triangulating the circle's centre from many runs' entry
+  points: the rows are owner-only, so it waits for a decision to share routes.
+
+## 2026-12-09: Custom exercise ids are server-made; one answer for not-yours and not-there (#99)
+
+Follows ST-137 (2026-12-08) and the owner's decision above ("Existence oracle
+(#99)"). Branch `fix/exercise-existence-oracle`, migration `20261209250000`.
+
+**The hole.** Custom ids were name slugs (`Secret_Lift`), so anyone could
+guess one. ST-137 closed the tables that reference an exercise. Three direct
+writes by another account still told a private slug from a missing one:
+`insert into exercise_owners` (23505 against 23503), `insert into exercises`
+(23505 against success), and an unfiltered `update exercises set id = ...` on
+the caller's own row (23505 against 23503; a filtered update was already
+refused by `exercises_read` checked on the new row). The MCP `update_exercise`
+and `delete_exercise` tools also worded "not there" differently from "not
+yours" (the #99 comment).
+
+**What changed.**
+- `add_custom_exercise` makes the id: the name folded to ASCII, collapsed to
+  `[0-9A-Za-z_]`, cut to 48 characters (`Exercise` when nothing is left), then
+  `-` and 16 hex characters of `md5(gen_random_uuid())` (64 bits). It creates
+  and claims the row in one transaction and returns the id. The old signature,
+  which took a client `p_id`, is dropped rather than overloaded. The function
+  stays SECURITY INVOKER and is now callable by `authenticated` as well as
+  `service_role`. For an authenticated caller the owner is `auth.uid()`
+  (`p_owner_id` must be null or the caller), and the function checks that the
+  claim landed. The service role names `p_owner_id` and writes the ownership
+  row itself, as BE-008 had it.
+- The PWA (`addCustomExercise`) and MCP `add_exercise` call it and use the id
+  it returns. `add_exercise` no longer takes an `id`.
+- `exercises_insert_custom` admits only that id shape. RLS checks a policy
+  before the primary key, so a guessed slug is 42501 whether or not it exists.
+- `claim_custom_exercise` is SECURITY DEFINER, and EXECUTE is revoked from
+  every role. `exercise_owners_insert` is dropped, so `exercise_owners` keeps
+  only its select policy.
+- `exercises_update_own_custom` checks the new row with its USING clause, so
+  re-keying a row onto any other id is 42501.
+- MCP: `update_exercise` and `delete_exercise` throw `unknownExercise(id)`,
+  which `requireExercise` now shares, for both "missing" and "another
+  account's". Every single-id "not yours or not there" reply in the server is
+  one string.
+- Existing rows: untouched (no DML). Old slug ids keep working everywhere.
+
+**Why a definer trigger, and no insert policy.** "A direct `exercise_owners`
+insert may claim only a row the caller just created" cannot be written as an
+invoker policy. The policy runs as the caller, and `exercises_read` hides an
+unclaimed custom row from the caller. Any check on `exercises` is false for
+exactly the row it has to allow. Inside an AFTER INSERT trigger, NEW is by
+construction the row the caller just created. Running the claim as the table
+owner lets every client insert into `exercise_owners` be refused. A refusal
+is the same 42501 for a stranger's id, a missing id and a fresh one. This is
+the strictest reading of the decision. The definer function is not callable
+by any client. EXECUTE is revoked, and a trigger function cannot be called
+directly anyway. A trigger needs no EXECUTE to fire.
+`sync.cap_exercise_owners` already follows this pattern. The DB-13 allowlist
+stays empty.
+
+**Why the shape is checked rather than the id being forced.** A policy
+cannot tell `add_custom_exercise`'s insert from a direct one: both run as the
+caller. A BEFORE trigger that silently replaced a client's id would hand an
+old app build a row under an id it does not know. The sets it then logged
+against its own slug would die in the outbox. Refusing the old shape fails
+loudly, and nothing half-creates. A client that hand-crafts a correctly shaped
+id gains nothing. It cannot hit another account's id without already holding
+it, and the row it makes is still claimed for it. Holding an exact server id
+is like holding any random key: whoever has it can learn the row exists, and
+nobody can guess it.
+
+**Accepted residual.** Before this change MCP `add_exercise` took an explicit
+id, so a private row whose hand-picked id happens to end in `-` and 16 hex
+digits can exist. Someone who guesses all of such an id still learns it is
+taken. No client ever produced that shape, and closing it would need a marker
+only `add_custom_exercise` can set, so it is documented rather than closed.
+
+**Rejected:**
+- *Accept and document the residual oracle* (an option in #99). The owner
+  chose the fix.
+- *A format check on the `exercise_owners` policy, with an invoker trigger.*
+  A shaped id that exists would still say 23505 against a missing one's
+  23503, and the policy would still not mean "just created".
+- *Widening `exercises_read` to show unclaimed rows written by the current
+  transaction (`xmin`).* That puts a cost on the hottest policy in the schema
+  and is fragile inside subtransactions.
+- *A SECURITY DEFINER `add_custom_exercise`.* It would be callable by
+  clients and widen DB-13.
+
+**Rollout.** On the deploy that ships this, an old PWA build's direct insert
+is refused with 42501 until its service-worker update, and the old MCP build
+gets "function not found" until `deploy.yml` ships the new one. Neither
+leaves a row behind. The native app has no create path yet. When it gets
+one, it must call `rpc/add_custom_exercise` with `p_owner_id: null` and use
+the returned id (PR body, #99).
+
+## 2026-12-09: Prescriptions carry an optional target RPE (#143)
+
+Builds the owner's Target RPE decision above. Migration
+`20261209240000_prescription_target_rpe.sql`. Branch
+`feat/prescription-target-rpe`. Closes the "Target RPE has no home" reading in
+the TP-7 entry (2026-12-08).
+
+**What landed.**
+- **`prescriptions.target_rpe numeric(3,1)`**, nullable, no default, with the
+  CHECK `sets.rpe` has (5 to 10 in half points, `pwa/src/lib/rpe.ts`): the
+  same type and scale as the ratings it is compared with. Every existing row
+  keeps NULL.
+- **Written only through the plan functions**, each re-created from
+  `pg_get_functiondef` of the replayed chain with `target_rpe` added where
+  the other columns are named: `write_program_atomic`,
+  `replace_planned_workout_prescriptions`, `repeat_planned_workout_atomic`,
+  `create_planned_workout_atomic` and `apply_plan_edit` (a patchable field,
+  for the native editor). No new PostgREST path. The plan-lock trigger covers
+  the column with no change, so a trained day's targets are fixed with the
+  rest of it.
+- **The progression table reads it per exposure.**
+  `guardrail_lift_exposures` gives each exposure
+  `coalesce(prescriptions.target_rpe, scope target_rpe)`. With a stored
+  target, `progression.add` (every rated set below target), the tie hold and
+  the RPE back-off are reachable from real data, each exposure judged against
+  its own prescription's target. With none, the exposure carries what it did
+  before. The pure functions already read `target_rpe` per exposure, so they,
+  their vectors and `guardrail_allowed_actions` are unchanged.
+- **MCP.** `upsert_program`, `update_planned_workout` and
+  `repeat_planned_workout` take and write an optional `target_rpe` (zod: 5 to
+  10, multiple of 0.5); every row names the key. `get_program` returns it
+  (`v_resolved_prescriptions` gains it after `role`), and `upsert_program`'s
+  review table shows it.
+- **PWA.** Frozen, so its editor neither shows nor sets it. The one change:
+  the copy paths (duplicate, save as template, apply template) read and write
+  `target_rpe` through `prescriptionCopy.ts`, because otherwise a copied day
+  would silently drop the coach's target. Its direct bulk inserts write no
+  target, and a missing key there lands as NULL, the column's default, so
+  they are correct as they are.
+- **Sync.** `my_plan`, `repull = false`: a nullable column with no default
+  reads as absent, so incremental pulls already carry it.
+
+**Readings chosen (each the conservative one):**
+- **A stored target outranks a scope target.** The scope key stays, so a
+  prescription with no target behaves exactly as before, but a caller can
+  neither widen nor narrow a target the plan stores. The MCP check still
+  passes no scope target.
+- **The model writes only a target the coach wrote as an RPE.** A
+  reps-in-reserve cue ("2 RIR") or a range ("@7-8") stays in `notes` as the
+  coach wrote it, never converted: one number is the contract, and a range
+  read as either end would either add or hold wrongly.
+- **Repeat copies the target forward** with the prescription, as it copies
+  reps; it is part of what the coach prescribed, not something history
+  refreshes.
+- **Not limited to working or reps prescriptions.** The table reads only
+  working, reps-tracked ones; a target on another row is harmless and costs a
+  CHECK nobody needs.
+
+**Not done here:**
+- No native work. Native must add `target_rpe` to its prescription model and
+  the `my_plan` decoder, carry it in its copy path (`copyPrescriptionRow`
+  parity), send it in plan edits through `apply_plan_edit` and
+  `create_planned_workout`, and show and edit it in the plan editor and the
+  session screen (as "@8"), never requiring it.
+- The coach's context block is unchanged: it carries this week as names only.
+
+**Rejected:**
+- *Dropping the scope input.* It would change the answer for a prescription
+  with no target that a caller had been comparing, which the decision said
+  must stay as it is.
+- *A plain `numeric` column, to refuse 7.04 rather than store 7.0.* The
+  column takes `sets.rpe`'s type so the two compare like for like; the MCP
+  schema refuses anything off the half-point scale before it reaches the
+  database.
+
+## 2026-12-22 The native activity and wellness screens: what is drawn, and what is left out
+
+ST-179 and ST-180, from frames G1 to G4b, M4 and M5, in `native/StrengthUI` and
+the Mac shell. The PWA stays frozen, so nothing is added there.
+
+- **Routes are drawn as a plain line, with no map underneath.** Map tiles are
+  fetched per place, so any provider, Apple included, would learn where the
+  athlete runs. ST-177 made the route owner-only. The forward plan had said
+  MapKit; the choice is now the owner's
+  (`docs/superpowers/specs/2026-12-22-topo-map-options.md`).
+- **`v_weekly_endurance` gains three counts** (`activities_without_distance`,
+  `_ascent`, `_descent`; migration `20261222150000`). Its sums skip unknown
+  values, so the week header has to say how many it skipped, and only the
+  server sees the whole week. A treadmill run is not an unknown climb.
+- **The screens are read-only.** Rating a run, editing its notes and importing
+  a file are writes, and native writes go through the iPhone app's mutation
+  outbox (PR #240), not a second path.
+- **Not drawn yet from the frames:** the five heart-rate zones (the screen
+  shows the moderate, heavy and severe minutes the server computes), the
+  planned effort a run fulfilled with its delivery receipts, power from two
+  sources side by side (the store keeps one), and the backfill progress line.
+- **Descent is shown twice, never merged:** the source's figure, and the one
+  smoothed from the altitude stream beside it.
+- `scripts/check-selects.mjs` now checks the native reads' columns too.
+
+## 2026-12-22: Today inside its budget without statistics (#227)
+
+Branch `fix/today-params-once`. `training_picture_today` ran 1.02 to 1.10 times
+over its 3000 ms budget through RLS without planner statistics, and failed main
+CI. The function and its budget are unchanged; four views under it are rewritten
+from `pg_get_viewdef` of the replayed chain (20261222100000).
+
+- **The cost was a per-athlete value worked out once per row**, not the size of
+  the fatigue flags. `v_strength_session_load` and `v_endurance_session_load`
+  (the `load.estimate` parameters) and `v_legs_weekly` (the time zone) joined a
+  subquery grouped by `user_id`, which the planner nests and re-aggregates once
+  per activity when it expects one row. They now work it out on the athlete's
+  first row and spread it with a window over `user_id`.
+- **`v_adherence` looks a training max up only for a prescription that needs
+  one** (`load_kg` null, `load_pct_tm` set), and works the set's local day out
+  once per set rather than once per training-max row. This saves time with
+  statistics too.
+- **Not a MATERIALIZED CTE**, which also ends the nested re-aggregation: it
+  stops the caller's `user_id` filter, so the service role would group every
+  athlete's rows on each read.
+- `view-perf.test.mjs` compares every row of the four views, and every perf
+  user's Today JSON with and without statistics, with the old definitions put
+  back in place.
+
+## 2026-12-22: Activity and phase writes that raced (ST-54, ST-56, ST-57)
+
+- **Writers of one plan's phases queue on the plan row (ST-54,
+  20261222200000).** Reverses 20260905060000's "there is no second writer to
+  race": the owner's RLS policies are one. A lock trigger, not the exclusion
+  constraint, because PGlite has no `btree_gist` and one lock also covers the
+  one-lead rule and a change of the season's lead.
+- **A file attached to a held summary is matched like an insert (ST-56,
+  20261222200200).** Concurrent inserts were already serialized;
+  `attachFile` was not matched at all. It is now one SQL function, because the
+  import lock has to come before the row lock.
+  - When both copies were live, the winner keeps its own annotations and takes
+    the other's only where it has none.
+  - Pairs already live twice in production are counted in a warning, not
+    merged: wrongly hiding a training day is worse than a visible double count.
+  - A summary the file shows to be a duplicate gets no laps, streams or route,
+    and the import says `duplicate`, as for an inserted one.
+- **Contradictory measurements are withheld, not refused (ST-57,
+  20261222200100).** A trigger sets them to NULL and records the reported
+  values in `activities.measurement_conflicts`. No CHECK, so an import cannot
+  fail on one.
+  - Average above maximum heart rate withholds both, because nothing says which
+    is wrong. When elapsed time is 0, moving time is kept and elapsed is named.
+  - Held rows are moved the same way by the migration, losslessly.
+  - `activity_laps` is not covered; its raw file can be parsed again.
+
+## 2026-12-22: Time in heart-rate zone for one activity (ST-101)
+
+Branch `feat/time-in-zone`. `activity_hr_zone_time(activity)` (20261222300000)
+and a "Time in zone" section on the native activity screen. Supersedes "not
+drawn yet: the five heart-rate zones" in the native screens entry above.
+
+- **A function, not a view, and nothing stored.** It reads one activity's
+  arrays; a list of these would unnest years of samples. It is SECURITY
+  INVOKER over `v_live_activities` and takes its zones from `zone_set_zones`,
+  so there is one definition of the zones.
+- **The athlete's session only.** `service_role` has no execute grant, so the
+  MCP server and the coach cannot call it. Exposing it needs a decision about
+  model eligibility first.
+- **The anchors in force now**, and the basis line says so. A run from before a
+  new test reads differently after it; past anchors are not reconstructed.
+- **A sample holds until the next one, over at most 15 s**, the rule
+  `v_run_domain_time` already uses; a longer interval is a pause or a dropout
+  and is uncovered whole. A stream whose own stride is over 15 s uses the
+  stride: `greatest(15, stride)`. The first version used the stride alone,
+  which left most of a watch's "smart" recording (uneven spacing of a few
+  seconds) uncovered.
+- **"Time by intensity" can still differ**, for other reasons: its upper
+  boundary may be power or speed; it leaves out the time after the last sample
+  and every gap over 15 s instead of counting them as uncovered; it keeps the
+  15 s limit for a coarser stream; and it reads runs of the last 56 days only.
+- **The zones and the uncovered time add up to the elapsed time**, pauses
+  included.
+- **No heart rate, no confirmed anchor and a blocked pair of anchors** are
+  outcomes with no zones, each its own sentence, never zeros.
+- **Every sport is read.** The anchors are running ones, and the basis line
+  says so for anything that is not a run.
+- **No percentage, target or judgement.** One neutral fill; a bar's length is
+  against the longest zone.
+- **Domain minutes stay where they were**, in "Time by intensity" from
+  `v_run_domain_time`. Its upper boundary can be power or speed, so those
+  minutes are not a regrouping of the heart-rate zones.
+
+## 2026-12-22: A corrected sport outlives the source's label (BE-107)
+
+Branch `fix/keep-corrected-sport`, 20261222400000. Attaching a file reset a
+sport the athlete had corrected, every time: Garmin's summary says `running`
+and its own FIT says `running:generic`.
+
+- **A correction stays `sport` differing from `canonical_sport(sport_raw)`.**
+  Promotion and regrouping already used that; the trigger that re-maps `sport`
+  did not. No "corrected" column, so there is no second rule to disagree.
+- **It cannot see agreement.** An athlete who picks what the source already
+  said, or whose correction a later label matches, looks uncorrected, and the
+  next label is followed. Corrections already overwritten left no trace, so no
+  held row is changed.
+- **A correction does not stop an attached file finding its other copy.** The
+  matcher compares sports, so regrouping asks again with the source's own.
+  Inserts still do not: a copy that arrives after a correction, with no shared
+  FIT file id, stays live beside it, as before.
+- **When a hidden copy takes over, the live row's annotations win** (sport,
+  RPE, name, planned day). The hidden one's are what was said before it was
+  hidden.
+
+## 2026-12-22: The Mac signs in on its own small client, and reads one account at a time (ST-165, ST-166)
+
+- **Raw HTTP, not supabase-swift.** The iPhone's sign-in (draft PR #240) uses
+  supabase-swift inside a package that also links GRDB, and is not on main.
+  The Mac needs four calls (code, verify, refresh, logout). `StrengthAuth`
+  makes them over the same `HTTPSend` as the reads, so refresh, sign-out and
+  account changes are tested on Linux with a fake server and Keychain. The
+  design, the words and the configuration names are the iPhone's. One client
+  should own sign-in for both once #240 lands.
+- **Only a short list of codes ends a session.** An unknown refusal keeps it:
+  a wrong sign-out deletes the saved reads, a wrong stay shows a banner. A 5xx
+  shows as "couldn't refresh", where the iPhone counts it as no answer; the
+  session survives in both.
+- **The saved reads have one owner marker** (`AccountCache`), as the PWA's do,
+  not a file per account as the iPhone's do: on a shared Mac the previous
+  person's routes and heart rate should be gone, not set aside.
+- **The Mac asks `app_tz()` for its zone** and shows nothing dated until it has
+  an answer, fresh or saved. This ends the 2026-12-07 stand-in. The PWA and the
+  iPhone keep the device's clock, because a phone travels with the lifter.
+- **History is read whole.** One key, and all of it is there offline. A cursor
+  per page would have made a new cache key with every new session.
+
+## 2026-12-22: Native Today and Week, read-only (ST-133, TP-14)
+
+Today and Week show lifting and running together in `StrengthUI`, wired into the
+Mac app. No migration: every read existed. Frames T1 to T8, W1 to W3 and M1 to M3
+of `2026-12-08-native-focus-and-garmin-frames.md`, less the list below.
+
+- **One server answer decides the glance.** The verdict, the lines, the account's
+  day and its time zone come from `training_picture_today`. The device's clock is
+  used only to say that a saved answer is for a day that is over, and to read again
+  when the account's day changes.
+- **The `today` line of that answer is not used.** It lists days of programs the
+  athlete has not confirmed. The screens read confirmed programs' days, as the PWA
+  does. `v_weekly_summary.planned_days` counts the same days, so Week says how many
+  of its planned days belong to a program not confirmed.
+- **An unconfirmed season leads nothing.** The answer carries the season without
+  saying whether it is confirmed, so `training_plans.confirmed_at` is read beside
+  it. A draft season, no season and a season with no lead are each named, and all
+  three are laid out as balanced.
+- **Planned runs are unknown, and said to be.** No table holds them. A recorded run
+  is therefore never tagged "Added".
+- **Load is the server's.** Rated and estimated load are printed apart, with what is
+  unrated or withheld counted. Per-session load is the session-load views'.
+- **Refreshing is all or nothing.** If one part is refused, the whole saved day is
+  shown as not refreshed, never a mix of two moments.
+- `check-selects.mjs` now checks each key the app decodes from
+  `training_picture_today` against the function's body.
+
+Left out, because it writes: starting a lift or run, choosing the lead (T4a),
+confirming or declining a transition (X1 to X4, M6), adding a session, the one-tap
+effort rating, copying to the watch.
+
+Left out, because nothing can answer it yet or it needs its own change: planned runs
+with their steps and delivery receipts; planned loads and sets by reps (the staging
+rules in `docs/rules/loads.md` have no Swift port, so only exercise names show); the
+line on hours between two sessions; minutes per intensity domain per week; fuel and
+gut per run; ramp warnings and streaks; the season strip and trend cards on the Mac
+dashboard; links from a line to its history. A past week is laid out by the current
+lead, not the lead it had. The iPhone app is not wired up (PR #240 is its own).
+
+## 2026-12-22: Small data rules moved into the database (ST-58, ST-59, ST-62, ST-30)
+
+Each judges new writes only. Rows that already break a rule are counted in the
+migration's output (counts only; deploy logs are public) and never changed.
+Triggers, not `CHECK ... NOT VALID`, because a check is judged again on every
+later update of an old row and would block unrelated edits and stamps.
+
+- **A referral is not acknowledged before it was made (ST-58,
+  20261222700000).** A referral dated before `reported_at` is a late entry and
+  stays legal, as does an acknowledgement with no referral date.
+- **A set note is at most 1000 characters (ST-59, 20261222700100)**, the limit
+  the check-in note has. The note sheet says it is too long and keeps the text
+  rather than cutting it. An older build's longer queued note is refused
+  visibly; its set is a separate write and lands.
+  - **Open, Colt's choice:** a note edited after the coach's memory pass read it
+    is not read again. Reading it again spends tokens per edit and can leave
+    the old fact beside the new one.
+- **Phases stay inside their plan's dates, and a superseded plan is history
+  (ST-62, 20261222700200).** Only the MCP tool kept either rule; the owner's
+  RLS policies are a second writer. The rule holds for every role.
+  - **Open, Colt's choice:** a confirmed plan that is still live can be edited
+    in place by its owner. "A revision is a new row" says no; the policy kept
+    for a later editor, and the season's lead (#199), say yes.
+- **An empty 404 is not a save (ST-30).** postgrest-js reports a 404 with an
+  empty body as success, which took a direct write out of the outbox unsaved.
+  The transport gives it back as a 404: parked, visible, Retry offered.
+  `classify()` and `deadKind()` are unchanged. A captive portal's own page
+  never gets that far: without CORS headers it is a network error, which the
+  outbox already retries.
+
+## 2026-12-22: Native Trends: which view each card reads, and what is left out (ST-134)
+
+Branch `feat/native-trends`. The Trends frames (R1 to R3, and the cards of M1
+to M3) in `StrengthUI` and one Mac pane. No migration: every figure drawn
+already had a view.
+
+| Card | Reads |
+| --- | --- |
+| Load | `v_weekly_load_vs_usual`, `v_weekly_session_load`, `v_load_trend` |
+| Strength | `v_primary_lifts`, `v_primary_lift_trend`, `v_strength_benchmark_points` |
+| Legs | `v_legs_weekly` |
+| Running intensity | `v_run_domain_time`, `v_run_best_efforts`, `v_zone_sets` |
+| How you feel | `v_wellbeing_signals`, `v_wellness_signals` |
+| Order | `training_plans.lead`, `v_phase_state`, `plan_phases.block_lead` |
+
+- **The lead orders the cards and hides none.** Strength lead: Load, Strength,
+  Legs, Intensity, Feel. Any other lead, or none: Load, Legs, Intensity,
+  Strength, Feel. Current phases with different leads read as balanced, and
+  the page says so.
+- **Each card is its own read and cache entry,** so strength never waits on a
+  running view. The saved answer keeps the window it covers.
+- **The load bar's running part is not split by intensity,** as spec 3.4
+  suggests. No view splits a session's load by domain, and domain minutes go
+  back 56 days, not 26 weeks. The minutes are drawn per run instead, and are
+  not added up.
+- **The load lines are drawn but never printed as numbers:** they mix rated and
+  estimated sessions, and the page keeps those apart in every figure. A 14-day
+  gap is read from the server's own 7-day session counts.
+- **The existing lift trends screen stays,** and the Strength card links to it.
+  Weight and the wellness charts are linked on Body, not repeated.
+- **Not drawn:** the next allowed longest run (the view has only each week's
+  cap), power bests, feel tags, open injury episodes, gut symptoms, and the
+  sessions behind a week (counts only). The season strip and session cards of
+  M1 to M3 belong to ST-133 and the Season pane.
+
+## 2026-12-22: The native store and pull engine, first stage (ST-167)
+
+Branch `feat/native-sync-store`. `native/StrengthStore` and `native/StrengthSync`,
+as packages only: no app uses them yet. Plan:
+`docs/superpowers/plans/2026-12-22-native-sync-store.md`.
+
+- **Rows are stored as JSON, not as a SQLite table per server table.** One table
+  of (table, key, row), with expression indexes for the reads that need them. A
+  column or table this build does not know is then kept without a migration, and
+  a later build reads it without a re-pull. The cost is `json_extract` in local
+  reads. Measured on Linux, release build: 30,000 sets in 1.5 s at 1,000 a page,
+  50 ms a page; one session's sets in under 1 ms. A phone has not been measured.
+- **A reset sweeps at the end instead of deleting first.** The contract allows
+  both. Deleting first would blank history on every schema bump, for as long as
+  the re-read takes, or until there is signal.
+- **A resumed round is followed by another.** The contract drops an overlay only
+  when the ledger row was here before the data rounds BEGAN. A round resumed
+  after a restart began before this pass's ledger round and can end without a
+  late commit, so the engine runs one more round before it calls a pass whole.
+- **GRDB is pinned to 7.12.1 exactly,** the version the iPhone branch resolves.
+- **Modules `SyncedStore` and `SyncPull`,** because #240 has modules named
+  StrengthStore and StrengthSync. Merging or renaming them is for after #240.
+- **The Swift tests replay the real server.** `native/fixtures/sync-pull.json` is
+  recorded from the migrations in PGlite, and a node test fails when it is
+  stale. A migration that changes a synced table now also re-records it.
+
+## 2026-12-22: Native season detail and running zones: what is read, and what is left out (ST-101)
+
+Branch `feat/native-season-zones`. The Season pane gains each phase's
+conditions and the recorded moves; a new Zones pane shows the running
+thresholds. Read-only, and no migration: every answer already had a read. The
+approved frames cover only the season strip and time in zone, so both screens
+are the plain version in the style of the current panes.
+
+| Part | Reads |
+| --- | --- |
+| Phases, leads, conditions | `plan_phases` (`block_lead`, `exit_gates`), `v_phase_state` |
+| State of each condition | `evaluate_phase_gates`, once per current phase |
+| Moves and waiting proposals | `phase_transitions`, dismissed ones left out |
+| Thresholds, zones, proposals | `v_zone_sets`, `zone_set_zones`, `v_zone_set_proposals` |
+
+- **Conditions are checked only for the phase the athlete is in.** The function
+  would answer for any phase, but for one not started the answer says nothing
+  useful. A past phase shows only the check frozen in the move's snapshot,
+  with its date.
+- **Conditions are a separate read from the season,** so a refused check never
+  hides the season.
+- **When a threshold goes stale is said as the rule** (12 weeks, or 14 days
+  without a run), not as a date worked out in Swift. `check-selects` fails if
+  the view's two numbers change.
+- **`check-selects` also holds the JSON answers:** every key Swift decodes from
+  the two functions must be one the SQL writes.
+- **Not shown:** controls to confirm or decline; season goals; a waiting
+  `season_proposals` draft; superseded seasons' moves; `v_anchor_candidates`
+  (values not yet proposed); a retest schedule.
+
+## 2026-12-22: An owner's edit queues behind an import before it locks a row (#254)
+
+Branch `fix/activity-lock-order`, 20261222800000. An owner's `UPDATE` of
+several activities and `attach_activity_file` could deadlock (40P01). The
+server log named that pair every time.
+
+- **The statement takes the athlete's `activities_dedup` lock first,** from a
+  `BEFORE UPDATE ... FOR EACH STATEMENT` trigger, as `activity_annotations` and
+  `race_debriefs` already do. The cost is that an edit waits for an import of
+  that athlete's in flight.
+- **Not id order in the import.** A plain `UPDATE` locks rows in the order it
+  scans them, so ordering our side alone cannot make the two agree.
+- **No retry.** The order is enough.
+- **No app writes this way today.** Nothing in the PWA, the MCP server, the
+  sync or the native apps edits several activities in one statement. The
+  owner's RLS policy allows it, so the database settles it before a client does.
+- **Service-role SQL is not covered.** It has no `auth.uid()` to name an
+  athlete, so a backfill or a new function has to take the lock itself.
+- **Phases take the same fix (#257, 20261222800100).** Two owner edits of
+  several phases deadlocked with each other. The key is the `training_plan:`
+  lock that replacing or confirming a plan already takes first, so the order is
+  athlete, phases, plan. This corrects the ST-54 entry's claim that locking the
+  plan row was enough.
+
+## 2026-12-22: Local views: which are ported, and what holds them (ST-167)
+
+Branch `feat/native-local-views`, `native/StrengthStore` only; no app uses it yet.
+The lists come from the native spec section 6 and the pull contract section 4.
+
+| View | Local? |
+| --- | --- |
+| `v_live_sets`, `v_session_set_counts`, `v_bodyweight`, `v_plan_workouts`, `v_resolved_prescriptions` | yes |
+| `v_live_activities`, `v_cycle_screen` | yes |
+| `v_phase_state`, `v_disruptions`, `v_active_adaptations`, `v_active_guardrail_overrides` | yes |
+| `v_phase_transition_proposals`, `v_disruption_proposals`, `v_injury_proposals`, `v_adaptation_proposals`, `v_race_debrief_proposals` | yes |
+| `v_activity_annotations`, `v_activity_annotation_proposals`, `v_race_debriefs` | no: they follow a hidden duplicate to the activity that counts, and the pull never sends that row. A local answer would lose the note without saying so |
+| `v_zone_sets`, `v_zone_set_proposals`, `v_screening_answers`, `v_checkins_local` | no: neither document classifies them |
+| load, guardrails, capacity, weekly sums, e1RM, gear mileage | no: derived metrics stay in SQL |
+
+- **Parity is recorded on a set clock.** PGlite takes the time from `Date.now`,
+  so the recorder sets it and asks each view one second before and after an
+  account's midnight, in three zones and after a clock change. Two recordings
+  are equal byte for byte, so the staleness check blanks nothing.
+- **Every rule is broken in a test.** `LocalViewsTests` replaces one clause at a
+  time and fails if no recorded moment shows the difference.
+- **The views are queries, not SQLite views.** Most need the account's day, and a
+  view in the file would need a migration for every change.
+- **A week leaves out programs nobody confirmed.** `v_plan_workouts` holds them;
+  the read adds the filter the screens apply today, and drops it on request.
+- **An unknown time zone throws.** The server falls back when a zone is not
+  valid. A device that does not know a zone the server accepted would then show
+  another day, so it answers nothing that needs one.
+- **Rounding is done in integers.** 50% of 100.1 kg is 50.05, which SQL rounds to
+  50.1; a Double can fall on the other side.
+- **One index, `prescriptions_by_day`.** 1,000 planned days, 8,000 prescriptions,
+  30,000 sets, on Linux: a week's days 45 ms before and 2 ms after, a month's
+  190 ms and 3 ms, one day's prescriptions 10 ms and 4 ms. No other read was over
+  30 ms, so none has an index. A phone has not been measured.
+
+## 2026-12-22: Gaps in the write contract (ST-152, ST-118 items 1, 2, 3, 5, 6)
+
+Branch `fix/mutation-contract`. ST-118 item 4 (M5 telemetry and the minimum
+client build) is not part of it. No mutation version moved and no client has to
+change: the arguments are the same, and no client reads the fields that did.
+
+- **validate-db grants nothing after the migrations (ST-118 item 6).** It gave
+  every table to `authenticated` and `service_role` at the end, which undid
+  each revoke a migration makes. It now sets Supabase's default privileges
+  before the chain, as `bootChain` and the race harness do. Twelve checks had
+  described the old harness, and none was a fault in a migration:
+  - `anon` holds the default table grant on every table no migration revoked,
+    so it reads zero rows through RLS where the checks expected 42501. They
+    now assert zero rows, with rows there to see.
+  - `authenticated` cannot touch `endurance_sync_usage` at all (42501); the
+    checks expected an empty read.
+  - `service_role` keeps the default EXECUTE on five trigger functions whose
+    migrations revoked only `public`, `anon` and `authenticated`. Nothing can
+    call a trigger function directly, so nothing is changed.
+- **Open, to check in production: Supabase's defaults changed.** Its changelog
+  (discussion 45329) says that from 2026-10-30 a new table in `public` is
+  granted to nobody on existing projects too. Every migration from
+  `20261206000000` on is later than that, and most of the tables and views they
+  make carry no GRANT of their own. If the change reached this project, those
+  are refused with 42501 for the apps, the MCP server and the sync. The
+  repository cannot tell; every harness here models the older default. This
+  read-only query answers it (no rows is the good answer):
+  `select relname from pg_class where relnamespace = 'public'::regnamespace and
+  relkind in ('r', 'v') and not has_table_privilege('service_role', oid,
+  'select')`.
+- **Deleting a weigh-in that is gone is `accepted` (ST-152, audit C-4).**
+  `delete_bodyweight` answered `retry/parent_missing`, which clients park as
+  blocked, and Retry got it again. It now answers `{id, deleted}`, where
+  `deleted` says whether this call removed a row. A weigh-in that never
+  existed, one already deleted and one belonging to another account all answer
+  `deleted: false`, so nothing says that an id exists. Edits and voids keep
+  `parent_missing`: they need a row, and accepting one that did nothing would
+  report a lost write as saved. The cost: a delete no longer waits for a
+  weigh-in still in a queue, so a client must send it behind its insert. The
+  native log does (`dependsOn`); the PWA deletes online.
+- **A plan delete cannot cost a logged set (ST-118 item 1).** `log_set` and
+  `skip_entries` looked for the prescription with a plain read. A delete in
+  flight was invisible to it, the foreign key then failed, and 23503 is final:
+  the set was dead on the phone. Both now look FOR KEY SHARE. If the delete is
+  first, the set lands without its link (`prescription_dropped`); if the set
+  is first, the delete is refused (23001). `skip_entries` can name many
+  prescriptions, so it takes their days first, in id order. The race test
+  reproduced both the 23503 and a deadlock (40P01, which is `retry`) on the
+  old functions, and the deadlock again with only the day lock removed.
+- **A last-write-wins tie names its loser (ST-118 item 2).** `state` compared
+  stamps only, so when two devices wrote with the same stamp the losing one
+  was told `current`. The functions now compare the value too, and the loser
+  is told `superseded`. The issue names the set note, exercise note and
+  exercise pref; the session patches (patch, finish, discard) had the same
+  fault and are fixed with them. Who wins is unchanged. The winning text is
+  not returned, because results are ledgered; the sync brings it.
+- **The mutation ledger keeps no new bodyweight (ST-118 item 3).**
+  `edit_bodyweight` returned the weight, and results are kept 400 days, past
+  the deletion of the weigh-in itself. It now returns `{id, updated: true}`.
+  **Open, for the owner:** rows written before this still hold a weight. The
+  migration prints how many and changes none. The options:
+  1. Leave them. `client-mutations-purge` removes each at 400 days. No risk.
+  2. Remove `weight_kg` and `measured_at` from those results in a migration.
+     The rows stay, so a resend still replays as `accepted`. No client reads
+     those fields. This is the one to pick if the weights should go now.
+  3. Delete the rows. Not advised: a resend would no longer be recognised and
+     would run the old edit again, over a newer weight.
+- **`scripts/` asks for Node 22.18 (ST-118 item 5).** `replay-payloads.mjs`
+  imports a TypeScript file from the PWA. Node strips types without a flag
+  only from 22.18, and the package said `>=22`. npm warns on an older Node; it
+  does not refuse. `.nvmrc` stays `22`, which resolves to a newer one.
+
+## 2026-12-22: Every client grant is written down
+
+Branch `fix/explicit-grants`, 20261222950000. Supabase stopped granting new
+`public` tables and views to its API roles (discussion 45329, existing projects
+from 2026-10-30). Every migration from 20261206000000 on was first committed
+after that date, and most relied on the default. Whether the change reached
+production is still to be checked; this is right either way.
+
+- **The migration names what the chain leaves `authenticated` and
+  `service_role` with under the old defaults.** Where they hold it already, no
+  ACL changes. Nothing a migration revoked comes back.
+- **Only select, insert, update and delete,** which is all Supabase stopped
+  granting. `TRUNCATE` is not subject to RLS, so no migration hands it out.
+- **`authenticated` is left off five tables** that have RLS and no policy:
+  `ingest_devices`, `integration_credentials`, `integration_tokens`,
+  `mcp_tokens`, `push_config`. It could never see a row in them. A default
+  grant it already holds is not revoked here.
+- **`anon` gets nothing.** The old default gives it every table no migration
+  revoked, and RLS alone stops it. No client needs one before sign-in. Taking
+  the rest away is a separate decision: the PWA reads zero rows, not an error,
+  when a failed refresh sends the anon key.
+- **It refuses to run** if a table in `public` has no RLS or a view is not
+  `security_invoker`. There is no exception today.
+- **What was at risk,** found by running every view and function as each role
+  with the change landing part way and without this migration. Fine: logging
+  sets, sessions, bodyweight, plans, history, e1RM and volume. Refused:
+  `coach_state`, `training_picture_today` and every guardrail check (the coach,
+  the MCP server, native Today); the coach's proposals and injury cards; the
+  trend digest and training load; season, races, gear, zones, annotations and
+  wellness; the personal export; Garmin's tokens, laps and wellness writes.
+
+## 2026-12-22: The sync sends hidden duplicates (ST-167)
+
+Branch `feat/sync-duplicate-links`, 20261223000000. A note, a proposed note or a
+race can name a copy of a run that a better copy later hid. The server's views
+follow `duplicate_of` from there; the pull left hidden copies out, so a device
+could not, and three local views waited ("Local views", above).
+
+| Option | For | Against |
+| --- | --- | --- |
+| **Send the hidden copy as the row it is (chosen)** | One filter in the registry. Marking, regrouping, un-hiding and a new canonical row already write a change entry, because each is an UPDATE of that row. The local view is then the server's, join for join | A few hundred bytes more per copy. A reader of `activities` must leave copies out |
+| Send only an id and what it counts as | Smallest payload; a build that does not know it ignores it | The registry can only drop named columns or whole rows. It needs a second table with its own trigger, RLS, grants, export entry and backfill, or a new idea in `sync.register`: a second place that can disagree with `duplicate_of` |
+| Put the canonical id on the note and the race | The device needs no link | A stored copy of a derived fact on two tables, rewritten on every regroup, against guards that fix a note once written. `events` is in `my_plan`, so an endurance import would write the strength half's stream |
+
+- **What still arrives as a tombstone:** an activity that is discarded and links
+  to nothing. A copy discarded while hidden is sent, since the server follows
+  its link too.
+- **Every device re-pulls `my_endurance` once.** The entries of copies hidden
+  before this are behind each device's watermark. The test runs the filter
+  without the re-pull and shows the copy never arrives. No released app pulls
+  yet, so the cost today is nothing.
+- **No boundary moves.** They are the athlete's own rows under the same RLS, and
+  `activity_laps` already sent their laps. Nothing new is granted.
+- **`v_live_activities` is local with the server's own test,** `duplicate_of is
+  null`. A build from before this would list a run twice; none was released.
+- **Ported:** `v_activity_annotations`, `v_activity_annotation_proposals`,
+  `v_race_debriefs`. An amount nobody gave stays null, and so does a rate
+  without a duration.
+- **Fuel per hour rounds as SQL does, in integers.** SQL divides by `s / 3600.0`,
+  a decimal it has already rounded, so an exact half can come out lower: 60 g in
+  6,400 s is 33.75, and the view says 33.7. With `m = 7s mod 9`, that decimal was
+  rounded up when `m > 4`, by `(9 - m) / 9` of its last digit. The quotient
+  shows it when it carries more digits than the divisor (`amount <= s / 3600`)
+  or when the shift is over half a digit (`2880000 * amount * (9 - m) > s^2`);
+  otherwise the half is restored and rounds up (420 g in 96,000 s is 15.8).
+  Compared with Postgres over 1.8 million pairs that divide evenly (the exact
+  halves among them) and 8 million random ones, up to the largest amount and
+  time the tables accept: no difference.
+
+## 2026-12-24: The coach asks before it sends anything (ST-172)
+
+20261224000000. Invited people were not told that the coach sends their
+training, check-ins and injuries to Anthropic, or that the owner can read the
+conversation. The app now says so on one screen and keeps the answer.
+
+| Option | For | Against |
+| --- | --- | --- |
+| **One row per account, checked by the coach function (chosen)** | A no on one device holds on all of them, and for an old build or a hand-made request | One more read per turn |
+| Keep the answer on the device | No migration | Asked again on every device, and the server would still send for someone who said no |
+| A column on `coach_access` | One row to read | That row is the operator's switch. The person must not be able to write it, and must be able to write this |
+
+- **Saving a check-in counts.** The memory pass sent check-in and workout notes
+  to Anthropic for anyone on the allowlist, even someone who never opened the
+  coach. It now needs the yes too.
+- **No row is not a yes, except for people already using the coach.** The
+  iPhone build has no such screen, so they would have lost the coach. They keep
+  it until they answer, and the web app asks them on the next tap. The iPhone
+  screen is still to build; the exception goes with it.
+- **A failed read is not an answer.** The function answers 503. The app opens
+  nothing and says it couldn't check.
+- **Closing the screen is not an answer,** so it is shown again. A first
+  message that a screen wanted sent waits behind it.
+- **A direct write, not a mutation.** It is a setting for a feature that only
+  works online, so there is nothing to queue. It is a candidate for M5's
+  allowlist.
+- **Two weekday faults in `validate-db`** came up: one check failed from a
+  Thursday and one at a weekend, on `main` too. The deploy runs `validate-db`
+  first, so they would have stopped every release. Fixed in the fixtures, and
+  run with the clock set to each day of a week.
+
+## 2026-12-24: Six more writes have a mutation (ST-151)
+
+Branch `claude/serene-goldberg-hu1h6x`, 20261224010000. Check-ins, an injury
+opened or closed, exercises added to a day, and the yes or no to a coach's draft
+still went straight to tables, so the M5 revoke would have broken them. The web
+app now sends all six through `apply_mutation`. Nothing is revoked.
+
+- **The yes to a draft keeps #111's rule.** `confirm_program_draft` compares the
+  revision inside its one UPDATE. A refusal names which it was, `draft_changed`
+  or `draft_not_pending`, so the app no longer reads the row back to find out.
+- **The names say draft.** Neither touches a program already confirmed.
+- **A check-in waits for its injury.** If the injury is still in the queue the
+  answer is `parent_missing`, not a refusal, so a note is not lost to order.
+- **The ledger holds ids only,** never a note, an energy score or a body part.
+  It outlives the rows (ST-118 item 3).
+- **Online writes have one sender,** `onlineMutation.ts`. It falls back to the
+  direct write only when the server says it cannot run the mutation. No answer
+  is an error, not a fallback, because the first try may have landed.
+- **The readiness test now fails if a published mutation is missing from it.**
+- **Left for later:** the iPhone app moves after #240 merges. The writes still
+  direct are listed in the M5 plan; `adaptation_proposals` was missing from it.
+
+## 2026-12-24: Direct writes are counted by build, and an old build can be refused (ST-118 item 4)
+
+Branch `claude/serene-goldberg-hu1h6x`, 20261224020000. The M5 plan would have
+used `pg_stat_user_tables`, which counts every role, and a minimum build on
+INSERT only.
+
+- **One statement trigger per table, filtered by role in its WHEN clause.**
+  Mutations run as `app_mutator` and MCP as `service_role`, so neither fires it.
+- **A log, not a counter.** A counter row would be locked until each writer
+  commits, so two people logging sets could wait on each other or deadlock.
+- **No user id and no content.** The question is which build and which table.
+  Rows are kept 120 days, and no API role can read them.
+- **A count never costs a write.** If the log row fails, the set is still saved.
+- **The minimum ships off,** and covers INSERT, UPDATE and DELETE. It refuses
+  with 42501, because every shipped build parks that with Retry offered.
+- **The build travels in `X-Client-Info`,** which supabase-js already sends. A
+  new header would need every endpoint's CORS list to allow it, and one that
+  did not would take the app offline.
+- **Its own schema, `rollout`.** `mutations` holds only what `app_mutator` owns.
+- **A new table that `authenticated` can write must be watched.** Call
+  `rollout.watch_direct_writes` in its migration; validate-db fails otherwise.
+- **Left for later:** the iPhone app names its build after #240 merges.

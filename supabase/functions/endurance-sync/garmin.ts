@@ -31,6 +31,47 @@ export class GarminError extends Error {
   }
 }
 
+/**
+ * A bound on a stretch of Garmin work (a run, or one stage of it), on top of
+ * each request's own 30 s timeout (BE-076). When its signal aborts, the
+ * request in flight is cut off and no new one starts.
+ */
+export interface Deadline {
+  readonly signal: AbortSignal;
+  /** How a cut-off request names it: "the activity stage's 40 s deadline". */
+  readonly label: string;
+}
+
+/**
+ * Garmin did not answer before a deadline passed. Garmin hanging, so
+ * retryable: the stage it was in stops as for any retryable failure.
+ */
+export class GarminDeadlineError extends GarminError {
+  constructor(what: string, readonly label: string) {
+    super(`Garmin did not answer the ${what} request within ${label}.`, null, true);
+  }
+}
+
+/** A deadline `ms` from now; `release` clears its timer. `ms <= 0` has already passed. */
+export function startDeadline(label: string, ms: number): Deadline & { release(): void } {
+  const ctl = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  if (!(ms > 0)) ctl.abort();
+  else if (ms <= 2_147_483_647) timer = setTimeout(() => ctl.abort(), ms);
+  return { signal: ctl.signal, label, release: () => clearTimeout(timer) };
+}
+
+/** The request's own timeout, and the deadline's signal when there is one. */
+function requestSignal(deadline: Deadline | null | undefined): AbortSignal {
+  const own = AbortSignal.timeout(TIMEOUT_MS);
+  return deadline ? AbortSignal.any([own, deadline.signal]) : own;
+}
+
+/** The deadline error for `what` once `deadline` has passed, else null. */
+function cutOff(what: string, deadline: Deadline | null | undefined): GarminDeadlineError | null {
+  return deadline?.signal.aborted ? new GarminDeadlineError(what, deadline.label) : null;
+}
+
 export interface CachedToken {
   token: string;
   /** epoch seconds */
@@ -61,15 +102,36 @@ export function jwtExp(token: string): number | null {
   }
 }
 
+/**
+ * Garmin refused the key itself at the token exchange (401/403): a person has
+ * to fix the key, and asking again with the same one gets the same answer.
+ * Not a refused bearer on a data call, which a fresh mint can cure.
+ */
+export class GarminKeyRejected extends GarminError {
+  constructor(message: string, status: number) {
+    super(message, status, false);
+  }
+}
+
+/**
+ * A short one-way tag of a key Garmin rejected, kept in the owner-readable
+ * status so the scheduled sweep can tell that same key from a new one. 64 bits
+ * of a SHA-256 domain-separated from keyFingerprint (the token cache's), so it
+ * says "same key or not" and correlates with nothing else.
+ */
+export async function rejectedKeyTag(key: string, base = BASE_URL): Promise<string> {
+  return (await sha256Hex(`credential-rejected\0${base}\0${key}`)).slice(0, 16);
+}
+
 function statusError(what: string, status: number): GarminError {
   if (status === 401 || status === 403) {
-    return new GarminError(
-      what === "token"
-        ? `Garmin rejected the Personal API key (HTTP ${status}). Check the key in Vault: it is 133 characters, and a hidden password prompt can truncate it to 128.`
-        : `Garmin refused the bearer token for ${what} (HTTP ${status}).`,
-      status,
-      false,
-    );
+    if (what === "token") {
+      return new GarminKeyRejected(
+        `Garmin rejected the Personal API key (HTTP ${status}). Check the key in Vault: it is 133 characters, and a hidden password prompt can truncate it to 128.`,
+        status,
+      );
+    }
+    return new GarminError(`Garmin refused the bearer token for ${what} (HTTP ${status}).`, status, false);
   }
   if (status === 404) return new GarminError(`Garmin has no ${what} (HTTP 404).`, status, false);
   const retryable = status === 429 || status >= 500;
@@ -81,31 +143,34 @@ function statusError(what: string, status: number): GarminError {
  * is Garmin's transient failure, not ours: retryable, and never the raw error,
  * which can quote the request.
  */
-async function readBody<T>(read: () => Promise<T>, what: string): Promise<T> {
+async function readBody<T>(read: () => Promise<T>, what: string, deadline?: Deadline | null): Promise<T> {
   try {
     return await read();
   } catch {
-    throw new GarminError(`Garmin ${what} response was cut off.`, null, true);
+    throw cutOff(what, deadline) ?? new GarminError(`Garmin ${what} response was cut off.`, null, true);
   }
 }
 
-/** Exchange the key for a bearer token. */
-export async function mintToken(key: string, fetchFn: Fetch, base = BASE_URL): Promise<CachedToken> {
+/** Exchange the key for a bearer token, within `deadline` too when one is given. */
+export async function mintToken(key: string, fetchFn: Fetch, base = BASE_URL, deadline?: Deadline | null): Promise<CachedToken> {
+  const what = "API key exchange";
+  const late = cutOff(what, deadline);
+  if (late) throw late;
   let res: Response;
   try {
     res = await fetchFn(`${base}${TOKEN_PATH}`, {
       method: "POST",
       headers: { Accept: "*/*", Authorization: `ApiKey ${key}` },
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: requestSignal(deadline),
     });
   } catch {
-    throw new GarminError("Could not reach Garmin to exchange the API key.", null, true);
+    throw cutOff(what, deadline) ?? new GarminError("Could not reach Garmin to exchange the API key.", null, true);
   }
   if (!res.ok) {
     await res.body?.cancel();
     throw statusError("token", res.status);
   }
-  const token = (await readBody(() => res.text(), "token")).trim();
+  const token = (await readBody(() => res.text(), "token", deadline)).trim();
   const exp = jwtExp(token);
   if (!exp) throw new GarminError("Garmin's token endpoint did not return a JWT with an exp claim.", res.status, false);
   return { token, expiresAt: exp, keyFingerprint: await keyFingerprint(key, base) };
@@ -118,28 +183,43 @@ export function tokenUsable(cached: CachedToken | null, fingerprint: string, now
 }
 
 export class GarminClient {
+  /** The current stage's deadline (BE-076); null leaves each request its own timeout alone. */
+  private deadline: Deadline | null = null;
+
   constructor(
     private token: string,
     private readonly fetchFn: Fetch,
     private readonly base = BASE_URL,
-    /** Called once on a 401 with the old token; returns a fresh one. */
-    private readonly renew: (() => Promise<string>) | null = null,
+    /** Called once on a 401 with the old token; returns a fresh one, within the deadline it is given. */
+    private readonly renew: ((deadline: Deadline | null) => Promise<string>) | null = null,
   ) {}
+
+  /** Bound every request from now on by `d` as well as its own timeout; null lifts it. */
+  setDeadline(d: Deadline | null): void {
+    this.deadline = d;
+  }
+
+  private read<T>(read: () => Promise<T>, what: string): Promise<T> {
+    return readBody(read, what, this.deadline);
+  }
 
   private async get(path: string, what: string, accept = "application/json"): Promise<Response> {
     for (let attempt = 0; attempt < 2; attempt++) {
+      // A deadline that has passed starts nothing.
+      const late = cutOff(what, this.deadline);
+      if (late) throw late;
       let res: Response;
       try {
         res = await this.fetchFn(`${this.base}${path}`, {
           headers: { Accept: accept, Authorization: `Bearer ${this.token}` },
-          signal: AbortSignal.timeout(TIMEOUT_MS),
+          signal: requestSignal(this.deadline),
         });
       } catch {
-        throw new GarminError(`Could not reach Garmin for ${what}.`, null, true);
+        throw cutOff(what, this.deadline) ?? new GarminError(`Could not reach Garmin for ${what}.`, null, true);
       }
       if (res.status === 401 && attempt === 0 && this.renew) {
         await res.body?.cancel();
-        this.token = await this.renew();
+        this.token = await this.renew(this.deadline);
         continue;
       }
       if (!res.ok) {
@@ -153,7 +233,7 @@ export class GarminClient {
 
   async json(path: string, what: string): Promise<unknown> {
     const res = await this.get(path, what);
-    const text = await readBody(() => res.text(), what);
+    const text = await this.read(() => res.text(), what);
     if (text.trim() === "") return null;
     try {
       return JSON.parse(text);
@@ -180,7 +260,7 @@ export class GarminClient {
       await res.body?.cancel();
       return [];
     }
-    const text = await readBody(() => res.text(), what);
+    const text = await this.read(() => res.text(), what);
     const malformed = (shape: string) =>
       new GarminError(
         `Garmin ${what} (${startDate} to ${endDate}, from row ${start}) answered HTTP ${res.status} with ${shape}, not a list of activities.`,
@@ -208,7 +288,7 @@ export class GarminClient {
       `activity ${id} file`,
       "application/zip, application/x-zip-compressed, application/octet-stream",
     );
-    return new Uint8Array(await readBody(() => res.arrayBuffer(), `activity ${id} file`));
+    return new Uint8Array(await this.read(() => res.arrayBuffer(), `activity ${id} file`));
   }
 
   hrvRange(start: string, end: string): Promise<unknown> {

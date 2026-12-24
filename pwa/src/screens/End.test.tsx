@@ -162,6 +162,24 @@ function holdFinishFlush() {
   return { reached, release: () => release() };
 }
 
+/**
+ * Holds the server's set count, so End stays on "End session" until `answer`.
+ *
+ * With no local sets, End shows "End session" only until a server zero swaps
+ * in the empty-session buttons. A test that finds the first button while the
+ * count is free to resolve can click it just after the swap: the node is
+ * detached, end() never runs, and the button it then waits to see gone is
+ * gone already.
+ */
+function holdServerCount() {
+  let answer!: (count: number) => void;
+  const count = new Promise<number>((resolve) => {
+    answer = resolve;
+  });
+  vi.mocked(countServerSessionSets).mockImplementation(() => count);
+  return { answer };
+}
+
 function renderEndRoute() {
   return render(
     <MemoryRouter initialEntries={["/end"]}>
@@ -430,13 +448,16 @@ describe("End: session_skips at Finish", () => {
     await cacheSet(cacheKeys.sessionExtras(active.id), []);
     await cacheSet(cacheKeys.sessionSets(active.id), []);
 
+    const serverCount = holdServerCount();
     render(
       <MemoryRouter>
         <End />
       </MemoryRouter>,
     );
 
-    fireEvent.click(await screen.findByRole("button", { name: "End session" }));
+    const endButton = await screen.findByRole("button", { name: "End session" });
+    fireEvent.click(endButton);
+    await act(async () => serverCount.answer(0));
 
     await viWaitFor(() =>
       expect(screen.queryByRole("button", { name: "End session" })).toBeNull(),
@@ -539,6 +560,7 @@ describe("End: session_skips at Finish", () => {
 
   it("does not run post-Finish cache cleanup after the account changes during flush", async () => {
     const flush = holdFinishFlush();
+    const serverCount = holdServerCount();
     await cacheSet("lastBodyweightKg", 77);
     await cacheSet(cacheKeys.doneWorkouts("program-a"), []);
     await cacheSet(cacheKeys.sessionSets(active.id), []);
@@ -547,6 +569,7 @@ describe("End: session_skips at Finish", () => {
     const endButton = await screen.findByRole("button", { name: "End session" });
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     fireEvent.click(endButton);
+    await act(async () => serverCount.answer(0));
     await flush.reached;
     await cacheSet(cacheKeys.activeSession, { ...active, id: "session-b" });
     changeOwner("owner-b");
@@ -566,12 +589,14 @@ describe("End: session_skips at Finish", () => {
 
   it("does not delete a replacement active session during same-owner Finish cleanup", async () => {
     const flush = holdFinishFlush();
+    const serverCount = holdServerCount();
     await cacheSet(cacheKeys.doneWorkouts("program-a"), []);
 
     renderEndRoute();
     const endButton = await screen.findByRole("button", { name: "End session" });
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     fireEvent.click(endButton);
+    await act(async () => serverCount.answer(0));
     await flush.reached;
     const replacement = { ...active, id: "session-b" };
     await cacheSet(cacheKeys.activeSession, replacement);

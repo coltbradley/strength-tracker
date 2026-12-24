@@ -105,9 +105,9 @@ function harness(tz = "UTC", ownerId: string = USER, rows: Record<string, unknow
       return new FakeQuery(rec, rows, failFrom);
     },
     // The lookback is counted back from the LIFTER's today, so the tool asks
-    // the database for their timezone first. appTz caches per ownerId at
-    // module scope, which is why a test wanting a different zone passes a
-    // different owner rather than expecting a second answer for the same one.
+    // the database for their timezone first. appTz caches it per request (per
+    // Db handle, BE-037), and each harness builds its own handle, so every
+    // test gets the zone it passes.
     rpc(_fn: string, _args: unknown) {
       return Promise.resolve({ data: tz, error: null });
     },

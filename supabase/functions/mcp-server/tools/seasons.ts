@@ -212,7 +212,8 @@ export const seasonPhaseSchema = z.object({
   ),
   block_lead: z.enum(LEADS).optional().describe(
     "Whose key sessions are protected in this block; defaults to the season's lead. " +
-      "Phases that share days are one block and must not name different leads.",
+      "Phases that share days are one block and must have one lead: an unset block_lead " +
+      "counts as the season's lead, so it may not sit beside a phase naming another.",
   ),
 });
 export type SeasonPhaseInput = z.infer<typeof seasonPhaseSchema>;
@@ -265,6 +266,8 @@ function compact<T extends Record<string, unknown>>(o: T): Record<string, unknow
 export function validateSeason(args: {
   starts_on?: string;
   ends_on?: string;
+  /** The season's lead: a phase with no block_lead takes it (#199). */
+  lead?: string | null;
   phases: SeasonPhaseInput[];
   events?: SeasonEventInput[];
   goals?: SeasonGoalInput[];
@@ -344,6 +347,7 @@ export function validateSeason(args: {
       ends_on: p.ends_on,
       block_lead: p.block_lead,
     })),
+    args.lead,
   );
 
   const first = phases.map((p) => p.starts_on).sort()[0];

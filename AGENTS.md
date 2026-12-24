@@ -157,8 +157,8 @@ Format: the rule, then (→ rationale file § section; guarding test or check). 
   progress is only `v_goal_progress`; the exercise must be visible to the caller. (§ Goals.)
 - `training_plans` / `plan_phases` are strategy above programs: one live plan per user, revisions
   supersede, nothing deleted; replacing a confirmed plan needs `confirm_change=true`. Phases that
-  share a day are one block, with at most one non-null `block_lead`. (§ Training plans; § One lead
-  per block; validate-db.)
+  share a day are one block, with one effective lead, `coalesce(block_lead, training_plans.lead)`.
+  (§ Training plans; § One lead per block; validate-db.)
 
 ### Database (→ `docs/rules/database.md`)
 
@@ -224,11 +224,11 @@ Format: the rule, then (→ rationale file § section; guarding test or check). 
 - The MCP server runs as the service role with no `auth.uid()`: the token IS the identity, every
   tool filters and stamps `db.ownerId`, and the `Db` handle is built per request, never cached at
   module scope. OAuth tokens must carry `client_id`. (§ MCP identity.)
-- The in-app coach uses the existing MCP server as its tool surface. `delete_program`,
-  `delete_exercise`, `update_exercise`, `set_training_plan`, `confirm_training_plan`,
-  `confirm_program`, `forget` and `update_memory` are OFF for it at the connector
-  (`supabase/functions/coach/lib/disabledTools.ts`, where a new destructive tool is disabled or
-  reviewed), and destructive/shared-row tools also refuse ephemeral tokens in code. (§ Coach:
+- The in-app coach uses the existing MCP server as its tool surface through a reviewed allowlist
+  at the connector (`supabase/functions/coach/lib/disabledTools.ts`): a new tool stays off for it
+  until listed there with a reason. `delete_program`, `delete_exercise`, `update_exercise`,
+  `set_training_plan`, `confirm_training_plan`, `confirm_program`, `forget` and `update_memory`
+  stay OFF, and destructive/shared-row tools also refuse ephemeral tokens in code. (§ Coach:
   disabled tools.)
 - The coach mints a short-lived token per turn and revokes it in `finally`. Quota is reserved before
   any tokens are spent; `record()` errors are read and reported; a turn is recorded against its
@@ -239,8 +239,8 @@ Format: the rule, then (→ rationale file § section; guarding test or check). 
   memory-extraction pass runs after `record()` and before the stream closes, never fails the turn,
   and bills its own `kind = 'extraction'` row (the daily message cap counts only `'turn'`). (§
   Coach: coach_usage; § Coach: memory extraction.)
-- Coach access is two gates: `COACH_ALLOWED_USERS` (unset means 503) and `coach_access` (no row
-  means on; a failed read is 503, never 403). (§ Who gets the in-app coach.)
+- Three coach gates: `COACH_ALLOWED_USERS` (unset: 503), `coach_access` (no row: on), the person's
+  own `coach_consent` (no row: no); a failed read is 503. (§ Who gets the in-app coach.)
 - `coach_memory` reaches the coach through the per-turn context block; a Haiku pass after the turn
   writes it from the lifter's message only. The context block carries this week as names only. (§
   coach_memory; § Context block.)
@@ -260,7 +260,8 @@ Format: the rule, then (→ rationale file § section; guarding test or check). 
   data is opt-in, never inferred, never gates a rule. (§ Subjective capture.)
 - REDs screening answers are opt-in yes/no items, never scored, written only from the athlete's
   session, read only through `v_screening_answers` and, for the coach, `coach_safety`; withdrawal
-  stamps `withdrawn_at`, never deletes. (§ REDs screening; validate-db, check.)
+  stamps `withdrawn_at`; only its owner may delete a withdrawn set. (§ REDs screening; validate-db,
+  check.)
 - Activity annotations, gear, race debriefs and running anchors (`zone_sets`) are the athlete's own
   tables, never columns on `activities`; a coach or engine row is a proposal hidden from fact views
   until the athlete confirms it (no tool can), and a revision supersedes. `v_weekly_continuity` is
@@ -279,7 +280,7 @@ Format: the rule, then (→ rationale file § section; guarding test or check). 
   credentials.
 
 Not to be changed casually (security or data-loss decisions, reasons in `docs/rules/process.md`):
-RLS policies (above all removed DELETE policies), the coach's disabled tools, CI and deploy workflow
+RLS policies (above all removed DELETE policies), the coach's tool allowlist, CI and deploy workflow
 ordering and flags (read their inline comments first).
 
 ## Working rules
@@ -340,9 +341,9 @@ node scripts/build-exercise-seed.mjs
 npm --prefix scripts ci
 node scripts/validate-db.mjs
 node scripts/check-selects.mjs
-node --test scripts/view-perf.test.mjs scripts/advisor-lints.test.mjs
+npm --prefix scripts/coach-eval ci && node --test scripts/coach-eval/stack.test.mjs scripts/coach-eval/fetch-turns.test.mjs
 node --test scripts/sync-pull.test.mjs   # on its own: beside view-perf it skews the timed budgets
-node --test scripts/release-ledger.test.mjs scripts/strength-mcp-relay.test.mjs scripts/strength-tunnel-config.test.mjs scripts/strength-tunnel-supervisor.test.mjs scripts/check-pwa-env.test.mjs scripts/check-deploy-contract.test.mjs scripts/work-inventory.test.mjs scripts/load-integrity.test.mjs scripts/rehearse-queue-repair.test.mjs scripts/vectors-trigger.test.mjs scripts/guardrail-vectors.test.mjs scripts/check-invariants.test.mjs scripts/garmin-workouts/fit-workout.test.mjs scripts/garmin-workouts/deliver.test.mjs scripts/garmin-workouts/fit-course.test.mjs scripts/garmin-workouts/maps.test.mjs
+node --test $(find scripts pwa/e2e -name '*.test.mjs' -not -path '*/node_modules/*' | grep -Ev '^scripts/(build-exercise-seed|sync-pull|plan-confirm-race|push-auth-config)\.test\.mjs$|^scripts/(coach-eval|export|backup)/')   # ci.yml's sweep step; includes view-perf
 node --test scripts/plan-confirm-race.test.mjs   # throwaway Postgres (initdb, pg_ctl); skips locally without them
 node scripts/check-release-ledger.mjs
 node --test scripts/export/personal-export.test.mjs scripts/backup/backup.test.mjs
@@ -359,8 +360,7 @@ cd scripts/garmin-mac && deno check --config ../../supabase/functions/endurance-
 cd pwa && npm ci && npm run build && npm test -- --run
 
 # native packages (macOS, Xcode; retries only the TestingMacros flake)
-native/scripts/swift-test.sh native/StrengthCore
-native/scripts/swift-test.sh native/StrengthUI
+native/scripts/swift-test.sh native/StrengthCore   # StrengthUI, StrengthStore, StrengthSync
 ```
 
 `LOAD_PROPERTY_CASES=20000 node --test scripts/load-integrity.test.mjs` runs a longer load-integrity

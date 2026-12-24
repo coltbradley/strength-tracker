@@ -119,7 +119,7 @@ export function summarize(rows: ContinuityRow[]) {
   };
 }
 
-/** app_tz(owner) straight from the database, bypassing the isolate cache. */
+/** app_tz(owner) straight from the database, bypassing lib/dates.ts's per-request cache. */
 async function freshAppTz(db: Db): Promise<string> {
   const { data, error } = await db.client.rpc("app_tz", { p_user_id: db.ownerId });
   if (error) throw dbError("resolve app_tz for user", error);
@@ -161,8 +161,9 @@ export function registerGetWeeklyContinuity(server: McpServer, db: Db, ctx: Requ
         if (args.from && args.to && args.from > args.to) throw new ToolError("from must be on or before to.");
         // One zone for the whole read, fresh from the database: the default
         // range's "this week" and the week each withheld run lands in must
-        // both be the view's own (lib/dates.ts caches app_tz until a cold
-        // start, so a moved athlete would otherwise lose a week of range).
+        // both be the view's own. Both reads bypass lib/dates.ts, which keeps
+        // the first answer for the whole request (BE-037): the second read
+        // below exists to catch a change made during this one.
         const tz = await freshAppTz(db);
         const today = isoDateInTz(new Date(), tz);
         const lastWeek = mondayOf(args.to ?? today);

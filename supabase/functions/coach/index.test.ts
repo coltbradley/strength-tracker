@@ -121,6 +121,9 @@ Deno.test("Coach admits a supported 20 MiB decoded attachment envelope", async (
     if (url.includes("/rest/v1/coach_access")) {
       return Response.json({ enabled: true, reason: null });
     }
+    if (url.includes("/rest/v1/coach_consent")) {
+      return Promise.resolve(Response.json({ accepted: true }));
+    }
     if (url.includes("api.anthropic.com")) modelCalls++;
     return Response.json({});
   };
@@ -197,6 +200,9 @@ Deno.test("BE-051 refuses a prior-history read error before reserving or minting
     if (url.includes("/rest/v1/coach_access?")) {
       return Response.json({ enabled: true, reason: null });
     }
+    if (url.includes("/rest/v1/coach_consent")) {
+      return Promise.resolve(Response.json({ accepted: true }));
+    }
     if (url.includes("/rest/v1/rpc/reserve_coach_turn")) reserveCalls++;
     if (url.includes("/rest/v1/mcp_tokens")) mintCalls++;
     if (url.includes("api.anthropic.com")) providerCalls++;
@@ -235,6 +241,9 @@ Deno.test("BE-051 mint failure releases the pre-generation slot so the same turn
     }
     if (url.includes("/rest/v1/coach_access?")) {
       return Response.json({ enabled: true, reason: null });
+    }
+    if (url.includes("/rest/v1/coach_consent")) {
+      return Promise.resolve(Response.json({ accepted: true }));
     }
     if (url.includes("/rest/v1/rpc/reserve_coach_turn")) {
       const bodyText = typeof init?.body === "string"
@@ -327,6 +336,9 @@ Deno.test("a degraded context block is logged even when the token mint then fail
     if (url.includes("/rest/v1/coach_access?")) {
       return Promise.resolve(Response.json({ enabled: true, reason: null }));
     }
+    if (url.includes("/rest/v1/coach_consent")) {
+      return Promise.resolve(Response.json({ accepted: true }));
+    }
     if (url.includes("/rest/v1/rpc/reserve_coach_turn")) return Promise.resolve(Response.json({ ok: true }));
     // One context section cannot be read; the mint then fails.
     if (url.includes("/rest/v1/v_active_adaptations")) {
@@ -376,6 +388,9 @@ Deno.test("BE-051 holds an ambiguous generation marker and never refunds or call
     if (url.includes("/rest/v1/coach_access?")) {
       return Response.json({ enabled: true, reason: null });
     }
+    if (url.includes("/rest/v1/coach_consent")) {
+      return Promise.resolve(Response.json({ accepted: true }));
+    }
     if (url.includes("/rest/v1/rpc/reserve_coach_turn")) {
       reserveCalls++;
       if (reservationState !== "missing") {
@@ -421,12 +436,18 @@ Deno.test("BE-051 holds an ambiguous generation marker and never refunds or call
   }
 });
 
-// ST-140 (audit D-2): the tools the coach cannot call are named in the request
-// the provider actually receives, not only in a constant. forget and
-// update_memory are among them, and remember is not (it only adds a line).
-Deno.test("ST-140: the provider request turns every disabled tool off at the connector", async () => {
+// ST-140 (audit D-2) and ST-39 (BE-055): the coach's tool surface is named in
+// the request the provider actually receives, not only in a constant. The
+// toolset is OFF by default and turns on only the reviewed allowlist, so a tool
+// the server registers later is not offered until someone lists it. forget and
+// update_memory are named off, and remember is on (it only adds a line).
+Deno.test("ST-39: the provider request is a positive allowlist; disabled and unlisted tools are off", async () => {
   configureCoachEnv();
-  const { COACH_DISABLED_TOOLS } = await import("./lib/disabledTools.ts");
+  const { COACH_ALLOWED_TOOLS, COACH_DISABLED_TOOLS, connectorEnables } = await import(
+    "./lib/disabledTools.ts"
+  );
+  const allowed = Object.keys(COACH_ALLOWED_TOOLS);
+  const disabled = Object.keys(COACH_DISABLED_TOOLS);
   // deno-lint-ignore no-explicit-any
   let providerBody: any = null;
   const originalFetch = globalThis.fetch;
@@ -439,6 +460,9 @@ Deno.test("ST-140: the provider request turns every disabled tool off at the con
     }
     if (url.includes("/rest/v1/coach_access?")) {
       return Response.json({ enabled: true, reason: null });
+    }
+    if (url.includes("/rest/v1/coach_consent")) {
+      return Promise.resolve(Response.json({ accepted: true }));
     }
     if (url.includes("/rest/v1/rpc/reserve_coach_turn")) {
       return Response.json({ ok: true });
@@ -475,15 +499,35 @@ Deno.test("ST-140: the provider request turns every disabled tool off at the con
     );
     assertEquals(toolset.mcp_server_name, "strength-log");
     assertEquals(
-      Object.keys(toolset.configs).sort(),
-      [...COACH_DISABLED_TOOLS].sort(),
+      toolset.mcp_server_name,
+      providerBody.mcp_servers[0].name,
+      "the toolset names the server the request connects to",
     );
-    for (const name of COACH_DISABLED_TOOLS) {
+    // The default is what makes it an allowlist: anything not named is off.
+    assertEquals(toolset.default_config, { enabled: false });
+    assertEquals(
+      Object.keys(toolset.configs).sort(),
+      [...allowed, ...disabled].sort(),
+      "the configs name exactly the reviewed tools",
+    );
+    for (const name of allowed) {
+      assertEquals(toolset.configs[name], { enabled: true }, name);
+    }
+    for (const name of disabled) {
       assertEquals(toolset.configs[name], { enabled: false }, name);
     }
     assertEquals(toolset.configs.forget, { enabled: false });
     assertEquals(toolset.configs.update_memory, { enabled: false });
-    assertEquals(toolset.configs.remember, undefined);
+    assertEquals(toolset.configs.remember, { enabled: true });
+    // Read the request the way the connector does: an unlisted tool (one
+    // registered on the server after this list was reviewed) is not offered.
+    assertEquals(connectorEnables(toolset, "zz_unreviewed_new_tool"), false);
+    for (const name of disabled) {
+      assertEquals(connectorEnables(toolset, name), false, name);
+    }
+    for (const name of allowed) {
+      assertEquals(connectorEnables(toolset, name), true, name);
+    }
   } finally {
     globalThis.fetch = originalFetch;
   }

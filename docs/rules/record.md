@@ -139,6 +139,12 @@ null` is false: without it, saving an unrated set unrated writes a void and a
   `pwa/src/lib/rpe.ts`, derived from the column's bounds rather than retyped;
   the UI floor (6.5) sits deliberately above the column floor (5), because the
   column decides what is LEGAL and the chip row decides what is worth a tap.
+- `prescriptions.target_rpe` (#143) is the coach's target on the same scale
+  and type. It is optional the same way: NULL is "no target set", never easy,
+  never inferred from `notes`. Only the plan functions write it and the plan
+  lock fixes it once the day is trained. The progression table compares each
+  exposure's rated sets with its own prescription's target (the hardest rated
+  set, a max, never a mean over the nulls).
 
 ## Bodyweight
 
@@ -168,3 +174,7 @@ null` is false: without it, saving an unrated set unrated writes a void and a
   `set_notes` is one logged set; `exercise_notes` is a standing cue for a
   MOVEMENT, keyed (user_id, exercise_id) because `exercises` is a shared
   seeded library that never grows a per-user column.
+- A set note is at most 1000 characters (`SET_NOTE_MAX_CHARS`, 20261222700100,
+  ST-59). The rule judges only new text that is really stored, so a longer note
+  from before is kept, its replay stays a no-op and the coach can still stamp
+  it as read.

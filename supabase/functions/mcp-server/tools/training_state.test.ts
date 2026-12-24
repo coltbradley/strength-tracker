@@ -144,6 +144,34 @@ Deno.test("#205 get_training_state: fuel passes as coach_fuel said it, and the r
   assertStringIncludes(t.meta.description, "the gut-training target when one is active (fuel, as get_fuelling returns it)");
 });
 
+Deno.test("#179 get_training_state: the 10k and marathon lenses pass as coach_goal_lens says them", async () => {
+  // Shapes as coach_goal_lens (20261209232000) returns them beside the goal.
+  const ten = {
+    goal: { kind: "race", on: "2027-03-01", km: 10, from: "events" },
+    lens: "10k",
+    protect: ["quality_sessions", "cs_retests"],
+    key_sessions: ["intervals_at_cs", "threshold"],
+    intensity: "pyramidal",
+    strength: "heavy >=80% 1RM 1-2x/wk",
+    measures: ["cs", "10k_tt", "heavy_min", "severe_min"],
+    rules: ["quality_cap"],
+  };
+  const marathon = {
+    goal: { kind: "race", on: "2027-04-20", km: 42.2, from: "season" },
+    lens: "marathon",
+    protect: ["long_run_to_3h", "marathon_pace_work"],
+    key_sessions: ["long_run_with_mp_blocks", "threshold"],
+    intensity: "pyramidal, mostly easy",
+    strength: "heavy maintenance",
+    measures: ["long_run_min", "heavy_min", "fuel_g_per_h_gut", "decoupling"],
+    rules: ["quality_cap", "spike_cap"],
+  };
+  for (const lens of [ten, marathon]) {
+    const body = payload(await harness(doc({ goal_lens: lens })).run({}));
+    assertEquals(body.data.goal_lens, lens, `${lens.lens}: names no exercise, untouched`);
+  }
+});
+
 Deno.test("TP-8 get_training_state: an unknown version or a failed read is an error, never a guessed document", async () => {
   for (const [state, fail] of [[doc({ state_version: 2 }), false], [null, false], [doc(), true]] as const) {
     const res = await harness(state, fail).run({});

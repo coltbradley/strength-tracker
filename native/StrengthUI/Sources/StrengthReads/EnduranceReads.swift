@@ -1,0 +1,589 @@
+// The endurance and wellness reads (ST-179, ST-180): the activity list, one
+// activity in full, and the wellness signals. Same shape as `AnalysisReads`:
+// one method per screen-sized read, each answering `Cached<T>?`.
+//
+// A separate protocol on purpose: endurance is never a dependency of the
+// strength half (AGENTS.md, Endurance and wellbeing).
+
+import Foundation
+
+public protocol EnduranceReads: Sendable {
+    /// The most recent `limit` counted activities, newest first, the other
+    /// copies of them, and the server's totals for the weeks they fall in.
+    func activities(limit: Int) async -> Cached<ActivityPage>?
+    /// One activity with its laps, charted channels, route and notes.
+    func activity(id: String) async -> Cached<ActivityDetail>?
+    /// The wellness signals, their nights from `since` (YYYY-MM-DD) and the
+    /// weigh-ins from `weighedSince` (ISO 8601).
+    func wellness(since: String, weighedSince: String) async -> Cached<WellnessSnapshot>?
+}
+
+// MARK: Activities
+
+/// One row of `v_live_activities`. nil is "unknown", never zero: a file with
+/// gain only has no descent, and an unrated effort is not an easy one.
+public struct Activity: Codable, Hashable, Sendable, Identifiable {
+    public var id: String
+    public var sport: String
+    public var name: String?
+    public var startedAt: String
+    public var elapsedS: Double?
+    public var movingS: Double?
+    public var distanceM: Double?
+    public var ascentM: Double?
+    public var descentM: Double?
+    public var avgHr: Double?
+    public var maxHr: Double?
+    public var avgPowerW: Double?
+    /// native (the watch's own algorithm) or developer (Stryd's field).
+    public var powerSource: String?
+    public var perceivedRpe: Int?
+    public var rpeRecordedAt: String?
+    public var source: String
+    public var origin: String?
+    public var sourceDevice: String?
+
+    public init(
+        id: String, sport: String, name: String? = nil, startedAt: String,
+        elapsedS: Double? = nil, movingS: Double? = nil, distanceM: Double? = nil,
+        ascentM: Double? = nil, descentM: Double? = nil, avgHr: Double? = nil, maxHr: Double? = nil,
+        avgPowerW: Double? = nil, powerSource: String? = nil, perceivedRpe: Int? = nil,
+        rpeRecordedAt: String? = nil, source: String = "garmin", origin: String? = nil, sourceDevice: String? = nil
+    ) {
+        self.id = id
+        self.sport = sport
+        self.name = name
+        self.startedAt = startedAt
+        self.elapsedS = elapsedS
+        self.movingS = movingS
+        self.distanceM = distanceM
+        self.ascentM = ascentM
+        self.descentM = descentM
+        self.avgHr = avgHr
+        self.maxHr = maxHr
+        self.avgPowerW = avgPowerW
+        self.powerSource = powerSource
+        self.perceivedRpe = perceivedRpe
+        self.rpeRecordedAt = rpeRecordedAt
+        self.source = source
+        self.origin = origin
+        self.sourceDevice = sourceDevice
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, sport, name, source, origin
+        case startedAt = "started_at", elapsedS = "elapsed_s", movingS = "moving_s", distanceM = "distance_m"
+        case ascentM = "ascent_m", descentM = "descent_m", avgHr = "avg_hr", maxHr = "max_hr"
+        case avgPowerW = "avg_power_w", powerSource = "power_source", perceivedRpe = "perceived_rpe"
+        case rpeRecordedAt = "rpe_recorded_at", sourceDevice = "source_device"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        sport = try c.decode(String.self, forKey: .sport)
+        name = try c.decodeIfPresent(String.self, forKey: .name)
+        startedAt = try c.decode(String.self, forKey: .startedAt)
+        elapsedS = try c.lossyDouble(.elapsedS)
+        movingS = try c.lossyDouble(.movingS)
+        distanceM = try c.lossyDouble(.distanceM)
+        ascentM = try c.lossyDouble(.ascentM)
+        descentM = try c.lossyDouble(.descentM)
+        avgHr = try c.lossyDouble(.avgHr)
+        maxHr = try c.lossyDouble(.maxHr)
+        avgPowerW = try c.lossyDouble(.avgPowerW)
+        powerSource = try c.decodeIfPresent(String.self, forKey: .powerSource)
+        perceivedRpe = try c.decodeIfPresent(Int.self, forKey: .perceivedRpe)
+        rpeRecordedAt = try c.decodeIfPresent(String.self, forKey: .rpeRecordedAt)
+        source = try c.decode(String.self, forKey: .source)
+        origin = try c.decodeIfPresent(String.self, forKey: .origin)
+        sourceDevice = try c.decodeIfPresent(String.self, forKey: .sourceDevice)
+    }
+}
+
+/// A lower-fidelity copy of a counted activity (`duplicate_of` names it).
+public struct ActivityCopy: Codable, Hashable, Sendable, Identifiable {
+    public var id: String
+    public var duplicateOf: String
+    public var source: String
+    public var origin: String?
+
+    public init(id: String, duplicateOf: String, source: String, origin: String?) {
+        self.id = id
+        self.duplicateOf = duplicateOf
+        self.source = source
+        self.origin = origin
+    }
+
+    enum CodingKeys: String, CodingKey { case id, source, origin, duplicateOf = "duplicate_of" }
+}
+
+/// One `v_weekly_endurance` row: a week's on-foot totals as the server sums
+/// them, with how many activities each sum could not include.
+public struct EnduranceWeek: Codable, Hashable, Sendable {
+    public var weekStart: String
+    public var activities: Int
+    public var runs: Int
+    public var movingS: Double?
+    public var distanceM: Double?
+    public var ascentM: Double?
+    public var descentM: Double?
+    public var withoutDistance: Int
+    public var withoutAscent: Int
+    public var withoutDescent: Int
+
+    public init(
+        weekStart: String, activities: Int, runs: Int, movingS: Double?, distanceM: Double?,
+        ascentM: Double?, descentM: Double?, withoutDistance: Int = 0, withoutAscent: Int = 0, withoutDescent: Int = 0
+    ) {
+        self.weekStart = weekStart
+        self.activities = activities
+        self.runs = runs
+        self.movingS = movingS
+        self.distanceM = distanceM
+        self.ascentM = ascentM
+        self.descentM = descentM
+        self.withoutDistance = withoutDistance
+        self.withoutAscent = withoutAscent
+        self.withoutDescent = withoutDescent
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case activities, runs
+        case weekStart = "week_start", movingS = "moving_s", distanceM = "distance_m"
+        case ascentM = "ascent_m", descentM = "descent_m"
+        case withoutDistance = "activities_without_distance"
+        case withoutAscent = "activities_without_ascent"
+        case withoutDescent = "activities_without_descent"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        weekStart = try c.decode(String.self, forKey: .weekStart)
+        activities = try c.decode(Int.self, forKey: .activities)
+        runs = try c.decode(Int.self, forKey: .runs)
+        movingS = try c.lossyDouble(.movingS)
+        distanceM = try c.lossyDouble(.distanceM)
+        ascentM = try c.lossyDouble(.ascentM)
+        descentM = try c.lossyDouble(.descentM)
+        withoutDistance = try c.decode(Int.self, forKey: .withoutDistance)
+        withoutAscent = try c.decode(Int.self, forKey: .withoutAscent)
+        withoutDescent = try c.decode(Int.self, forKey: .withoutDescent)
+    }
+}
+
+public struct ActivityPage: Codable, Sendable, Equatable {
+    public var activities: [Activity]
+    public var copies: [ActivityCopy]
+    public var weeks: [EnduranceWeek]
+    public init(activities: [Activity], copies: [ActivityCopy], weeks: [EnduranceWeek]) {
+        self.activities = activities
+        self.copies = copies
+        self.weeks = weeks
+    }
+}
+
+// MARK: One activity
+
+/// One `activity_laps` row.
+public struct ActivityLap: Codable, Hashable, Sendable {
+    public var lapIndex: Int
+    public var elapsedS: Double?
+    public var movingS: Double?
+    public var distanceM: Double?
+    public var ascentM: Double?
+    public var descentM: Double?
+    public var avgHr: Double?
+    public var avgSpeedMps: Double?
+
+    public init(lapIndex: Int, elapsedS: Double?, movingS: Double?, distanceM: Double?, ascentM: Double?,
+                descentM: Double?, avgHr: Double?, avgSpeedMps: Double?) {
+        self.lapIndex = lapIndex
+        self.elapsedS = elapsedS
+        self.movingS = movingS
+        self.distanceM = distanceM
+        self.ascentM = ascentM
+        self.descentM = descentM
+        self.avgHr = avgHr
+        self.avgSpeedMps = avgSpeedMps
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case lapIndex = "lap_index", elapsedS = "elapsed_s", movingS = "moving_s", distanceM = "distance_m"
+        case ascentM = "ascent_m", descentM = "descent_m", avgHr = "avg_hr", avgSpeedMps = "avg_speed_mps"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        lapIndex = try c.decode(Int.self, forKey: .lapIndex)
+        elapsedS = try c.lossyDouble(.elapsedS)
+        movingS = try c.lossyDouble(.movingS)
+        distanceM = try c.lossyDouble(.distanceM)
+        ascentM = try c.lossyDouble(.ascentM)
+        descentM = try c.lossyDouble(.descentM)
+        avgHr = try c.lossyDouble(.avgHr)
+        avgSpeedMps = try c.lossyDouble(.avgSpeedMps)
+    }
+}
+
+/// One `activity_streams` channel. Samples line up by index with the `time`
+/// channel; a missing sample is nil, never zero.
+public struct ActivityStream: Codable, Hashable, Sendable {
+    public var channel: String
+    public var samples: [Double?]
+    public var powerSource: String?
+
+    public init(channel: String, samples: [Double?], powerSource: String? = nil) {
+        self.channel = channel
+        self.samples = samples
+        self.powerSource = powerSource
+    }
+
+    enum CodingKeys: String, CodingKey { case channel, samples, powerSource = "power_source" }
+}
+
+/// One `v_activity_descent` row: the source's figures beside the ones
+/// computed from the altitude stream.
+public struct ActivityDescent: Codable, Hashable, Sendable {
+    public var computedAscentM: Double?
+    public var computedDescentM: Double?
+
+    public init(computedAscentM: Double?, computedDescentM: Double?) {
+        self.computedAscentM = computedAscentM
+        self.computedDescentM = computedDescentM
+    }
+
+    enum CodingKeys: String, CodingKey { case computedAscentM = "computed_ascent_m", computedDescentM = "computed_descent_m" }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        computedAscentM = try c.lossyDouble(.computedAscentM)
+        computedDescentM = try c.lossyDouble(.computedDescentM)
+    }
+}
+
+/// One `v_run_domain_time` row (runs of the last 56 days only). What could
+/// not be placed in a domain is `notEvaluableS`, never folded into moderate.
+public struct RunDomainTime: Codable, Hashable, Sendable {
+    public var moderateS: Int?
+    public var heavyS: Int?
+    public var severeS: Int?
+    public var notEvaluableS: Int?
+    /// aet_hr, lthr_default or nil (no anchor).
+    public var lowerBasis: String?
+    /// power, speed, hr_proxy or nil (no anchor).
+    public var upperBasis: String?
+
+    public init(moderateS: Int?, heavyS: Int?, severeS: Int?, notEvaluableS: Int?, lowerBasis: String?, upperBasis: String?) {
+        self.moderateS = moderateS
+        self.heavyS = heavyS
+        self.severeS = severeS
+        self.notEvaluableS = notEvaluableS
+        self.lowerBasis = lowerBasis
+        self.upperBasis = upperBasis
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case moderateS = "moderate_s", heavyS = "heavy_s", severeS = "severe_s", notEvaluableS = "not_evaluable_s"
+        case lowerBasis = "lower_basis", upperBasis = "upper_basis"
+    }
+}
+
+/// One heart-rate zone and the seconds spent in it. `low` is inside the zone,
+/// `high` is not; nil is no upper bound.
+public struct HRZone: Codable, Hashable, Sendable {
+    public var zone: Int
+    public var low: Double
+    public var high: Double?
+    public var seconds: Int
+
+    public init(zone: Int, low: Double, high: Double?, seconds: Int) {
+        self.zone = zone
+        self.low = low
+        self.high = high
+        self.seconds = seconds
+    }
+}
+
+/// The `activity_hr_zone_time` row: time in zone from the thresholds in force
+/// now, and what they are. `zones` is empty unless `outcome` is ok.
+public struct HRZoneTime: Codable, Hashable, Sendable {
+    /// ok, no_heart_rate, no_anchor or blocked.
+    public var outcome: String
+    public var totalS: Int
+    /// No usable heart rate, or a gap over 15 s (over the stride, for a coarser recording).
+    public var uncoveredS: Int
+    public var zones: [HRZone]
+    /// The line between zones 2 and 3 is a share of the LTHR, not an AeT.
+    public var boundaryEstimated: Bool?
+    public var aetBpm: Int?
+    public var aetMethod: String?
+    public var aetMeasuredOn: String?
+    public var lthrBpm: Int?
+    public var lthrMeasuredOn: String?
+
+    public init(outcome: String, totalS: Int, uncoveredS: Int, zones: [HRZone] = [], boundaryEstimated: Bool? = nil,
+                aetBpm: Int? = nil, aetMethod: String? = nil, aetMeasuredOn: String? = nil,
+                lthrBpm: Int? = nil, lthrMeasuredOn: String? = nil) {
+        self.outcome = outcome
+        self.totalS = totalS
+        self.uncoveredS = uncoveredS
+        self.zones = zones
+        self.boundaryEstimated = boundaryEstimated
+        self.aetBpm = aetBpm
+        self.aetMethod = aetMethod
+        self.aetMeasuredOn = aetMeasuredOn
+        self.lthrBpm = lthrBpm
+        self.lthrMeasuredOn = lthrMeasuredOn
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case outcome, zones
+        case totalS = "total_s", uncoveredS = "uncovered_s", boundaryEstimated = "boundary_estimated"
+        case aetBpm = "aet_bpm", aetMethod = "aet_method", aetMeasuredOn = "aet_measured_on"
+        case lthrBpm = "lthr_bpm", lthrMeasuredOn = "lthr_measured_on"
+    }
+}
+
+/// The athlete's confirmed note on the activity (`v_activity_annotations`).
+public struct ActivityNote: Codable, Hashable, Sendable {
+    public var carbsG: Double?
+    public var carbsGPerH: Double?
+    public var sodiumMg: Double?
+    public var fluidMl: Double?
+    /// 0 none to 3 severe; nil is "not reported".
+    public var giSymptoms: Int?
+    public var gearId: String?
+    public var gearName: String?
+    public var hrSource: String?
+    public var note: String?
+
+    public init(carbsG: Double? = nil, carbsGPerH: Double? = nil, sodiumMg: Double? = nil, fluidMl: Double? = nil,
+                giSymptoms: Int? = nil, gearId: String? = nil, gearName: String? = nil, hrSource: String? = nil, note: String? = nil) {
+        self.carbsG = carbsG
+        self.carbsGPerH = carbsGPerH
+        self.sodiumMg = sodiumMg
+        self.fluidMl = fluidMl
+        self.giSymptoms = giSymptoms
+        self.gearId = gearId
+        self.gearName = gearName
+        self.hrSource = hrSource
+        self.note = note
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case note
+        case carbsG = "carbs_g", carbsGPerH = "carbs_g_per_h", sodiumMg = "sodium_mg", fluidMl = "fluid_ml"
+        case giSymptoms = "gi_symptoms", gearId = "gear_id", gearName = "gear_name", hrSource = "hr_source"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        carbsG = try c.lossyDouble(.carbsG)
+        carbsGPerH = try c.lossyDouble(.carbsGPerH)
+        sodiumMg = try c.lossyDouble(.sodiumMg)
+        fluidMl = try c.lossyDouble(.fluidMl)
+        giSymptoms = try c.decodeIfPresent(Int.self, forKey: .giSymptoms)
+        gearId = try c.decodeIfPresent(String.self, forKey: .gearId)
+        gearName = try c.decodeIfPresent(String.self, forKey: .gearName)
+        hrSource = try c.decodeIfPresent(String.self, forKey: .hrSource)
+        note = try c.decodeIfPresent(String.self, forKey: .note)
+    }
+}
+
+/// One `v_gear_mileage` row. `withoutDistance` above 0 makes the total a floor.
+public struct GearMileage: Codable, Hashable, Sendable {
+    public var distanceKm: Double?
+    public var withoutDistance: Int
+
+    public init(distanceKm: Double?, withoutDistance: Int) {
+        self.distanceKm = distanceKm
+        self.withoutDistance = withoutDistance
+    }
+
+    enum CodingKeys: String, CodingKey { case distanceKm = "distance_km", withoutDistance = "activities_without_distance" }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        distanceKm = try c.lossyDouble(.distanceKm)
+        withoutDistance = try c.decode(Int.self, forKey: .withoutDistance)
+    }
+}
+
+/// One `activity_routes` row: the simplified line with its start and finish
+/// trimmed. The athlete's own and nobody else's (ST-177).
+public struct ActivityRoute: Codable, Hashable, Sendable {
+    /// Encoded polylines, precision 5; a gap in the GPS starts a new one.
+    public var segments: [String]
+    /// [km, lat, lon] each.
+    public var kmMarkers: [[Double]]
+    public var trimRadiusM: Int
+
+    public init(segments: [String], kmMarkers: [[Double]], trimRadiusM: Int) {
+        self.segments = segments
+        self.kmMarkers = kmMarkers
+        self.trimRadiusM = trimRadiusM
+    }
+
+    enum CodingKeys: String, CodingKey { case segments, kmMarkers = "km_markers", trimRadiusM = "trim_radius_m" }
+}
+
+public struct ActivityDetail: Codable, Sendable, Equatable {
+    /// nil when the activity no longer counts (discarded, or another copy of
+    /// the same effort now does): an answer, not a failure.
+    public var activity: Activity?
+    public var copies: [ActivityCopy]
+    public var laps: [ActivityLap]
+    public var streams: [ActivityStream]
+    public var descent: ActivityDescent?
+    public var domains: RunDomainTime?
+    /// nil in a copy saved before the app read zones.
+    public var hrZones: HRZoneTime?
+    public var note: ActivityNote?
+    public var gear: GearMileage?
+    public var route: ActivityRoute?
+
+    public init(activity: Activity?, copies: [ActivityCopy] = [], laps: [ActivityLap] = [], streams: [ActivityStream] = [],
+                descent: ActivityDescent? = nil, domains: RunDomainTime? = nil, hrZones: HRZoneTime? = nil, note: ActivityNote? = nil,
+                gear: GearMileage? = nil, route: ActivityRoute? = nil) {
+        self.activity = activity
+        self.copies = copies
+        self.laps = laps
+        self.streams = streams
+        self.descent = descent
+        self.domains = domains
+        self.hrZones = hrZones
+        self.note = note
+        self.gear = gear
+        self.route = route
+    }
+}
+
+// MARK: Wellness
+
+/// One `v_wellness_signals` row: a signal's 7-day mean and the athlete's own
+/// 28-day band, each with its count. No composite exists, on purpose.
+public struct WellnessSignal: Codable, Hashable, Sendable {
+    /// resting_hr_bpm, hrv_overnight_ms or sleep_h.
+    public var item: String
+    public var source: String
+    public var origin: String
+    public var attribution: String?
+    public var today: String
+    public var recentMean: Double?
+    public var recentN: Int
+    public var baselineN: Int
+    public var bandLow: Double?
+    public var bandHigh: Double?
+    public var historyDays: Int
+    public var evaluable: Bool
+
+    public init(item: String, source: String = "garmin", origin: String, attribution: String?, today: String, recentMean: Double?,
+                recentN: Int, baselineN: Int, bandLow: Double?, bandHigh: Double?, historyDays: Int, evaluable: Bool) {
+        self.item = item
+        self.source = source
+        self.origin = origin
+        self.attribution = attribution
+        self.today = today
+        self.recentMean = recentMean
+        self.recentN = recentN
+        self.baselineN = baselineN
+        self.bandLow = bandLow
+        self.bandHigh = bandHigh
+        self.historyDays = historyDays
+        self.evaluable = evaluable
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case item, source, origin, attribution, today, evaluable
+        case recentMean = "recent_mean", recentN = "recent_n", baselineN = "baseline_n"
+        case bandLow = "band_low", bandHigh = "band_high", historyDays = "history_days"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        item = try c.decode(String.self, forKey: .item)
+        source = try c.decode(String.self, forKey: .source)
+        origin = try c.decode(String.self, forKey: .origin)
+        attribution = try c.decodeIfPresent(String.self, forKey: .attribution)
+        today = try c.decode(String.self, forKey: .today)
+        recentMean = try c.lossyDouble(.recentMean)
+        recentN = try c.decode(Int.self, forKey: .recentN)
+        baselineN = try c.decode(Int.self, forKey: .baselineN)
+        bandLow = try c.lossyDouble(.bandLow)
+        bandHigh = try c.lossyDouble(.bandHigh)
+        historyDays = try c.decode(Int.self, forKey: .historyDays)
+        evaluable = try c.decodeIfPresent(Bool.self, forKey: .evaluable) ?? false
+    }
+}
+
+/// One `wellness_daily` row. Each value is nil when the watch has none.
+public struct WellnessNight: Codable, Hashable, Sendable {
+    public var day: String
+    public var source: String
+    public var origin: String
+    public var restingHr: Double?
+    public var hrvOvernightMs: Double?
+    public var sleepS: Double?
+
+    public init(day: String, source: String = "garmin", origin: String, restingHr: Double?, hrvOvernightMs: Double?, sleepS: Double?) {
+        self.day = day
+        self.source = source
+        self.origin = origin
+        self.restingHr = restingHr
+        self.hrvOvernightMs = hrvOvernightMs
+        self.sleepS = sleepS
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case day, source, origin
+        case restingHr = "resting_hr", hrvOvernightMs = "hrv_overnight_ms", sleepS = "sleep_s"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        day = try c.decode(String.self, forKey: .day)
+        source = try c.decode(String.self, forKey: .source)
+        origin = try c.decode(String.self, forKey: .origin)
+        restingHr = try c.lossyDouble(.restingHr)
+        hrvOvernightMs = try c.lossyDouble(.hrvOvernightMs)
+        sleepS = try c.lossyDouble(.sleepS)
+    }
+}
+
+/// One `v_bodyweight` row. `origin` 'manual' was typed; anything else came
+/// from a scale.
+public struct WeighIn: Codable, Hashable, Sendable {
+    public var measuredAt: String
+    public var weightKg: Double
+    public var origin: String
+
+    public init(measuredAt: String, weightKg: Double, origin: String) {
+        self.measuredAt = measuredAt
+        self.weightKg = weightKg
+        self.origin = origin
+    }
+
+    enum CodingKeys: String, CodingKey { case origin, measuredAt = "measured_at", weightKg = "weight_kg" }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        measuredAt = try c.decode(String.self, forKey: .measuredAt)
+        origin = try c.decode(String.self, forKey: .origin)
+        guard let kg = try c.lossyDouble(.weightKg) else {
+            throw DecodingError.valueNotFound(Double.self, .init(codingPath: [CodingKeys.weightKg], debugDescription: "weight_kg"))
+        }
+        weightKg = kg
+    }
+}
+
+public struct WellnessSnapshot: Codable, Sendable, Equatable {
+    public var signals: [WellnessSignal]
+    public var nights: [WellnessNight]
+    public var weighIns: [WeighIn]
+    public init(signals: [WellnessSignal], nights: [WellnessNight], weighIns: [WeighIn]) {
+        self.signals = signals
+        self.nights = nights
+        self.weighIns = weighIns
+    }
+}

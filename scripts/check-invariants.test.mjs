@@ -8,6 +8,7 @@ import {
   changedAppliedMigrations,
   edgeWritesToPwaTables,
   planFrontMatterProblems,
+  routeTableReads,
   runAll,
   screeningAnswerReads,
   sqlStatements,
@@ -97,6 +98,26 @@ test("policies: allowed shapes pass", () => {
   assert.deepEqual(appendOnlyPolicyViolations([{ name: "m.sql", sql }]), []);
 });
 
+test("policies: screening_answers allows exactly its withdrawn-only delete policy (decision 7)", () => {
+  const allowed = `create policy screening_answers_delete_withdrawn on screening_answers
+    for delete to authenticated using (user_id = (select auth.uid()) and withdrawn_at is not null);`;
+  assert.deepEqual(appendOnlyPolicyViolations([{ name: "m.sql", sql: allowed }]), []);
+  for (const sql of [
+    "create policy screening_answers_delete on screening_answers for delete to authenticated using (user_id = auth.uid());",
+    "create policy screening_answers_all on public.screening_answers using (true);",
+  ]) {
+    const bad = appendOnlyPolicyViolations([{ name: "m.sql", sql }]);
+    assert.equal(bad.length, 1, sql);
+    assert.match(bad[0], /^screening_answers\./);
+  }
+  // Renaming the allowlisted policy is a new name, which is not allowed.
+  const renamed = appendOnlyPolicyViolations([
+    { name: "1.sql", sql: allowed },
+    { name: "2.sql", sql: "alter policy screening_answers_delete_withdrawn on screening_answers rename to sa_delete;" },
+  ]);
+  assert.deepEqual(renamed, ["screening_answers.sa_delete (for delete, 1.sql)"]);
+});
+
 test("policies: a later drop clears it, a rename keeps it", () => {
   const created = { name: "1.sql", sql: "create policy programs_delete on programs for delete using (true);" };
   assert.deepEqual(
@@ -163,6 +184,24 @@ test("screening: the coach's context read, and the words in a comment, pass", ()
   assert.deepEqual(screeningAnswerReads([
     { path: "supabase/functions/coach/context.ts", text: `const r = await db.rpc("coach_safety", { p_user: userId });` },
     { path: "supabase/functions/mcp-server/tools/w.ts", text: "// never reads screening_answers\n/* nor coach_safety */" },
+  ]), []);
+});
+
+test("routes: an MCP tool or the coach naming activity_routes fires; endurance-sync and comments pass (ST-178)", () => {
+  const bad = routeTableReads([
+    { path: "supabase/functions/mcp-server/tools/endurance.ts", text: `await db.client.from("activity_routes").select("segments")` },
+    { path: "supabase/functions/coach/context.ts", text: "const sql = `select * from public.activity_routes`;" },
+    { path: "supabase/functions/push-alerts/index.ts", text: `\n\nrpc("x", { t: "activity_routes" })` },
+  ]);
+  assert.deepEqual(bad, [
+    "supabase/functions/mcp-server/tools/endurance.ts:1 activity_routes",
+    "supabase/functions/coach/context.ts:1 activity_routes",
+    "supabase/functions/push-alerts/index.ts:3 activity_routes",
+  ]);
+  assert.deepEqual(routeTableReads([
+    { path: "supabase/functions/endurance-sync/store.ts", text: `await db.from("activity_routes").upsert(row)` },
+    { path: "supabase/functions/mcp-server/tools/w.ts", text: "// activity_routes is never read here\n/* activity_routes */" },
+    { path: "supabase/functions/mcp-server/tools/v.ts", text: `from("activity_routes_x")` },
   ]), []);
 });
 

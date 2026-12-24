@@ -467,28 +467,34 @@ Deno.test("handler: upload as a raw body and as multipart", async () => {
   assertEquals(junk.status, 422);
 });
 
-Deno.test("handler: backfill is clamped to 400 days", async () => {
-  const store = connected();
-  const o = { activities: [] };
-  const g = mockGarmin(o);
-  const res = await handle(
-    new Request("http://x/endurance-sync/backfill", { method: "POST", body: JSON.stringify({ since: "2000-01-01" }) }),
-    { ...handlerDeps(store), garmin: { fetchFn: g.fetchFn, now: () => NOW } },
-  );
-  assertEquals(res.status, 200);
-  const list = g.calls.find((c) => c.url.startsWith("/activitylist-service"))!;
-  const start = new URL("http://x" + list.url).searchParams.get("startDate")!;
-  // One clock (NOW) for the handler and the pull: 400 days before 2026-01-16.
-  assertEquals(start, "2024-12-12", "clamped to exactly 400 days");
+Deno.test("handler: backfill reaches 400 days; an older since is refused, not clamped (BE-079)", async () => {
+  const backfill = async (body: string) => {
+    const store = connected();
+    const g = mockGarmin({ activities: [] });
+    const res = await handle(
+      new Request("http://x/endurance-sync/backfill", { method: "POST", body }),
+      { ...handlerDeps(store), garmin: { fetchFn: g.fetchFn, now: () => NOW } },
+    );
+    const list = g.calls.find((c) => c.url.startsWith("/activitylist-service"));
+    return { res, store, g, start: list ? new URL("http://x" + list.url).searchParams.get("startDate") : null };
+  };
+  // Older than 400 days: 400 before any Garmin call, with the window it may use.
+  const old = await backfill(JSON.stringify({ since: "2000-01-01" }));
+  assertEquals(old.res.status, 400);
+  const body = await old.res.json();
+  assertEquals(body.window, { earliest: "2024-12-12", latest: "2026-01-17" });
+  assert(/2024-12-12/.test(body.error), body.error);
+  assertEquals(old.g.calls.length, 0, "no Garmin call, no token minted");
+  assertEquals(old.store.statusWrites.length, 0, "no run recorded");
+  // The earliest day is accepted and clamped to the instant 400 days back,
+  // as runGarmin's floor is: one clock (NOW) for the handler and the pull.
+  const edge = await backfill(JSON.stringify({ since: "2024-12-12" }));
+  assertEquals([edge.res.status, edge.start], [200, "2024-12-12"]);
+  // No since is the whole reach, as docs/setup.md documents (curl -d '{}').
+  assertEquals((await backfill("{}")).start, "2024-12-12");
+  assertEquals((await backfill("")).start, "2024-12-12", "an empty body too");
   // A recent `since` is used as given.
-  const fresh = connected();
-  const g2 = mockGarmin({ activities: [] });
-  await handle(
-    new Request("http://x/endurance-sync/backfill", { method: "POST", body: JSON.stringify({ since: "2025-12-01" }) }),
-    { ...handlerDeps(fresh), garmin: { fetchFn: g2.fetchFn, now: () => NOW } },
-  );
-  const l2 = g2.calls.find((c) => c.url.startsWith("/activitylist-service"))!;
-  assertEquals(new URL("http://x" + l2.url).searchParams.get("startDate"), "2025-12-01", "a since inside 400 days is used as given");
+  assertEquals((await backfill(JSON.stringify({ since: "2025-12-01" }))).start, "2025-12-01");
 });
 
 // ------------------------------------------------ review fixes (PR #51)
@@ -666,6 +672,22 @@ Deno.test("syncGarmin: a 403 on download holds no summary, stops the activity st
   assertEquals(two.activities!.inserted, 1);
   const a = store.activities.find((x) => x.external_id === "333")!;
   assertEquals([a.fidelity, a.raw_file_path !== null], [30, true]);
+});
+
+Deno.test("syncGarmin: a late file that is an upload already held becomes its duplicate, with no laps, streams or route of its own (ST-56)", async () => {
+  const store = connected();
+  const o = { activities: [summary(445, "2026-01-15 07:00:00")], downloads: {} as Record<string, Uint8Array> };
+  await syncGarmin(store, U, deps(o).d);
+  const held = store.activities[0];
+  o.downloads["445"] = await garminZip("445");
+  // The athlete uploaded the watch's own copy of the same recording.
+  const [up] = await ingestUpload(store, U, "watch.zip", o.downloads["445"]);
+  assertEquals(up.status, "inserted", "nothing linked them while only the summary was held");
+  const before = [store.laps.size, store.streams.size, store.routes.size];
+  const r = await syncGarmin(store, U, deps(o).d);
+  assertEquals([r.activities!.duplicates, r.activities!.upgraded], [1, 0], JSON.stringify(r));
+  assertEquals([held.duplicate_of, held.fidelity], [up.activity_id, 30], "one live row, both kept");
+  assertEquals([store.laps.size, store.streams.size, store.routes.size], before, "nothing written for the hidden row");
 });
 
 Deno.test("syncGarmin: a summary held for a 404 is upgraded in place when the file later arrives", async () => {

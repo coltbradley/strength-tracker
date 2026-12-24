@@ -70,15 +70,35 @@ export function isoDateInTz(instant: Date, tz: string): string {
   return `${get("year").padStart(4, "0")}-${get("month")}-${get("day")}`;
 }
 
-// Cached per USER for the life of the isolate. A timezone is config changed by
-// hand, not per-request data, and edge isolates are short-lived -- so a change
-// takes effect on the next cold start rather than instantly. Documented in
-// docs/setup.md.
+// Cached for ONE REQUEST (BE-037, ST-37). The bound: a committed change to a
+// user's user_config.tz, or to the app_config default, is used by every MCP
+// request that starts after the commit. Only a request already running keeps
+// the zone it read first, so one tool call never mixes two zones.
 //
-// Keyed by user id, never a single slot: two people share an isolate, and a
-// shared cache would have served one person's calendar to the other. That is
-// the same class of bug as caching the Db handle (see lib/db.ts).
-const tzCache = new Map<string, string>();
+// The key is the request's Db handle, which lib/handler.ts builds per POST
+// (dbFor) and never caches. A WeakMap is side storage on that handle: it holds
+// nothing once the request's handle is unreachable, so there is nothing to
+// evict and nothing derived from a user id outlives the request
+// (docs/rules/coach-and-mcp.md, MCP identity). Each entry also records the
+// owner it was read for, and a lookup for any other owner is a miss: even a
+// handle reused against the rules cannot answer with someone else's calendar.
+//
+// This was a module-scope Map<ownerId, tz> for the life of the isolate, so a
+// moved lifter's "today" disagreed with the views' app_tz(user_id) until a
+// cold start. Per request costs one app_tz RPC per request that needs a date,
+// shared by every caller inside it. Spec:
+// docs/superpowers/plans/2026-12-09-mcp-tz-cache-and-feedback-idempotency.md.
+const tzByRequest = new WeakMap<Db, { ownerId: string; tz: Promise<string> }>();
+
+async function readAppTz(db: Db): Promise<string> {
+  const { data, error } = await db.client.rpc("app_tz", {
+    p_user_id: db.ownerId,
+  });
+  if (error) throw dbError("resolve app_tz for user", error);
+  const tz = (data as string | null) ?? "UTC";
+  isoDateInTz(new Date(), tz); // throws on a zone the runtime cannot use
+  return tz;
+}
 
 /**
  * One user's home timezone, resolving exactly as the SQL `app_tz(user_id)`
@@ -87,20 +107,21 @@ const tzCache = new Map<string, string>();
  * both decide what "today" means.
  *
  * A read *error* is not a missing row: it throws, because silently guessing a
- * timezone is how the dates drifted in the first place.
+ * timezone is how the dates drifted in the first place. A failed read or an
+ * unusable zone is never cached, so a later call in the same request reads
+ * again.
  */
-export async function appTz(db: Db): Promise<string> {
-  const cached = tzCache.get(db.ownerId);
-  if (cached !== undefined) return cached;
+export function appTz(db: Db): Promise<string> {
+  const cached = tzByRequest.get(db);
+  if (cached !== undefined && cached.ownerId === db.ownerId) return cached.tz;
 
-  const { data, error } = await db.client.rpc("app_tz", {
-    p_user_id: db.ownerId,
+  const entry = { ownerId: db.ownerId, tz: readAppTz(db) };
+  tzByRequest.set(db, entry);
+  entry.tz.catch(() => {
+    // Drop only this attempt: a newer entry for the handle stays.
+    if (tzByRequest.get(db) === entry) tzByRequest.delete(db);
   });
-  if (error) throw dbError("resolve app_tz for user", error);
-  const tz = (data as string | null) ?? "UTC";
-  isoDateInTz(new Date(), tz); // validate before caching
-  tzCache.set(db.ownerId, tz);
-  return tz;
+  return entry.tz;
 }
 
 /** Today's date in this user's home timezone, as YYYY-MM-DD. */

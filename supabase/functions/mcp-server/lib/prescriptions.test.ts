@@ -69,6 +69,7 @@ Deno.test("absent optional fields become null, not undefined", () => {
       "superset_group",
       "section",
       "role",
+      "target_rpe",
     ]
   ) {
     assertEquals(row[k], null, `${k} should be null`);
@@ -447,4 +448,28 @@ Deno.test("role: the schema closes the vocabulary", () => {
   }
   assertEquals(prescriptionSchema.safeParse({ ...base, role: "main" }).success, false);
   assertEquals("role" in prescriptionSchema.parse(base), false, "absent stays absent");
+});
+
+// --- #143: the coach's target RPE ---------------------------------------------
+
+Deno.test("#143 target_rpe: the schema takes sets.rpe's scale, 5 to 10 in half points, and nothing else", () => {
+  for (const v of [5, 5.5, 6, 7.5, 8, 9.5, 10]) {
+    assertEquals(prescriptionSchema.parse({ ...base, target_rpe: v }).target_rpe, v, `${v} is on the scale`);
+  }
+  for (const v of [4.5, 10.5, 7.3, 7.25, 0, -8, 11]) {
+    assertEquals(prescriptionSchema.safeParse({ ...base, target_rpe: v }).success, false, `${v} is refused`);
+  }
+  assertEquals(prescriptionSchema.safeParse({ ...base, target_rpe: "8" }).success, false, "a number, never text");
+  assertEquals("target_rpe" in prescriptionSchema.parse(base), false, "absent stays absent: never required");
+});
+
+Deno.test("#143 target_rpe: on EVERY row of a bulk insert, null when the coach wrote none", () => {
+  const rows = prescriptionRows(OWNER, DAY, [
+    { ...base, target_rpe: 8 },
+    base,
+    { ...base, target_rpe: 7.5 },
+  ]);
+  assertEquals(rows.map((r) => r.target_rpe), [8, null, 7.5], "a null stays null, never a default");
+  const keys = rows.map((r) => Object.keys(r).sort().join(","));
+  assertEquals(new Set(keys).size, 1, "identical key sets on every row");
 });

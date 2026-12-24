@@ -237,7 +237,7 @@ describe("mutation transport", () => {
     await off.t.insert("sets", set, ctx);
     expect(off.rpc).not.toHaveBeenCalled();
     const unmapped = setup({ data: null, error: null });
-    await unmapped.t.insert("checkins", { id: MID } as never, ctx);
+    await unmapped.t.insert("feedback", { id: MID } as never, ctx);
     expect(unmapped.rpc).not.toHaveBeenCalled();
     const noId = setup({ data: null, error: null });
     await noId.t.insert("sets", set, { createdAt: T });

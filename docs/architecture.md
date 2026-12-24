@@ -242,7 +242,9 @@ Write:
   is disabled for the in-app coach: the library is shared, so renaming a
   seeded row is a write that lands in every other user's model context, and a
   parsed screenshot is exactly the untrusted input that would ask for it.
-  `add_exercise` stays on; Claude Desktop keeps both
+  `add_exercise` stays on; Claude Desktop keeps both. A shared row changes
+  only for an account named in the `LIBRARY_EDITORS` secret, which names
+  nobody by default (ST-20); everyone still edits their own custom rows
 - `delete_exercise(id)`: custom + unreferenced only (FKs enforce it).
   Destructive, so it is disabled for the in-app coach like delete_program
 - `record_observation(topic, observation, recommendation?, evidence?,

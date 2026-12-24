@@ -50,10 +50,9 @@ This row is the fallback. Each person's `user_config.tz` overrides it;
 `app_tz(user_id)` falls back to this default and then UTC. SQL views use the
 owner of each row, and MCP `lib/dates.ts` resolves the caller's timezone when
 it supplies dates such as `training_maxes.effective_date`.
-Set the user's timezone before recording a training max. The current MCP
-implementation caches timezone values by owner for the life of an isolate;
-a changed timezone takes effect on cold start or function redeployment.
-The cache-lifetime consequence remains tracked as `BE-037` in the issue register.
+Set the user's timezone before recording a training max. The MCP server
+reads the timezone once per request (`BE-037`), so a changed timezone is used
+by the next MCP call, with no cold start or redeploy needed.
 
 ## 2. Your user
 
@@ -600,6 +599,29 @@ Both, not either. Closing sign-up stops the account existing. The allowlist
 stops an account that does exist — one you created for the PWA, or one made
 before you closed the door — from reaching the API key.
 
+### Who may edit the shared exercise library
+
+Every account reads the shared library (every exercise not sourced
+`custom`), so renaming or re-equipping a row there changes it for everyone: the
+name their coach reads, their load-entry and plate defaults, and their Strength
+panel. MCP `update_exercise` changes a shared row only for an account named in
+the `LIBRARY_EDITORS` secret on `mcp-server` (ST-20). Unset, which is the
+default, means nobody may; everyone still edits their own custom exercises.
+To name yourself, optionally:
+
+```bash
+supabase secrets set LIBRARY_EDITORS="<uuid>"        # or "<uuid>,<uuid>"
+supabase functions deploy mcp-server --no-verify-jwt
+```
+
+There is no append: set the whole list each time, and `supabase secrets unset
+LIBRARY_EDITORS` takes everyone off. Only well-formed UUIDs count; anything else
+in the list (`*`, `all`, a typo) names no one. An account that is not listed
+gets a refusal that changes nothing and points at `set_exercise_note`,
+`add_exercise` and the exercise's settings in the app. The in-app coach can
+never edit the library, listed or not. The PWA and the native apps have no
+path that edits a shared row; RLS refuses it (`exercises_update_own_custom`).
+
 ### Add a person
 
 1. **Invite them.** Dashboard → Authentication → Users → Add user → Send
@@ -613,7 +635,10 @@ before you closed the door — from reaching the API key.
 2. **Coach, only if they get it.** Add the UUID to `COACH_ALLOWED_USERS`. There
    is no append: set the whole list again, then redeploy (the commands are
    under "Allowlist the coach" above). Without it they get "the coach isn't
-   enabled for this account" and spend nothing.
+   enabled for this account" and spend nothing. Before their first message the
+   web app tells them what the coach sends to Anthropic and that you can read
+   it, and asks (`coach_consent`). The iPhone app has no such screen yet, so
+   they answer in the web app first.
 3. **TestFlight, for the iPhone app.** Add them as a tester in App Store
    Connect. An internal tester must be a user on your App Store Connect team
    (that grants a team role) and gets builds without review. An external
@@ -623,8 +648,9 @@ before you closed the door — from reaching the API key.
    ST-149 follow-up lands, the iPhone app still asks the server to create an
    account. With the switch above off, an unknown email gets a raw "Signups
    not allowed" error instead of an account, and an invited person signs in
-   normally once they have accepted. The Mac app runs on fixtures with no
-   sign-in yet (ST-165), so there is nothing to do for it.
+   normally once they have accepted. The Mac app (ST-165) never asks for an
+   account to be created; its build steps are in `native/README.md`, "Signing
+   in on the Mac".
 4. **Time zone, only if it differs from `app_config.tz`.** Insert their
    `user_config` row (the SQL is in step 4 of "Adding another user" above)
    before their first training max: `app_tz(user_id)` buckets their days, and
@@ -677,6 +703,7 @@ dashboard's analytics are the thing that is down.
 | Edge function secret              | `ANTHROPIC_API_KEY`                           | the coach's key; the coach 503s without it                                                                                                                         |
 | Edge fn secret (required in prod) | `COACH_ALLOWED_USERS`                         | uuids that may use the coach; unset returns 503. Production MUST set this secret. Setting it has no append: it is the whole list every time. Do not log the value. |
 | Edge fn secret (optional)         | `COACH_LOG_CONTENT`                           | `off` stops storing prompts/answers in `coach_usage`                                                                                                               |
+| Edge fn secret (optional)         | `LIBRARY_EDITORS`                             | `mcp-server`: uuids that may edit shared exercise-library rows; unset or empty means nobody. The whole list every time; non-UUID entries name no one.               |
 | Edge fn secret (optional)         | `SENTRY_DSN`                                  | error tracking for both functions; no-op if unset                                                                                                                  |
 | Edge runtime (auto)               | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`   | injected by platform                                                                                                                                               |
 | PWA build                         | `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` | public client creds                                                                                                                                                |

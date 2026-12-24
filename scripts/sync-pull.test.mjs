@@ -124,6 +124,11 @@ describe("sync.pull on PGlite", () => {
     assert.equal(get(sa, "exercises", "Barbell_Squat").name, "Barbell Back Squat", "global edit reached A");
     assert.equal(get(synced[B].state, "exercises", "Barbell_Squat").name, "Barbell Back Squat", "and B");
     assert.ok(get(sa, "phase_transitions", ids(A).transition).dismissed_at, "a dismissed proposal arrives dismissed");
+    // Decision 7: the withdrawn sensitive set was then deleted by its owner.
+    assert.ok(!has(sa, "screening_answers", ids(A).screeningSensitive), "a withdrawn, then deleted, screening set is gone");
+    assert.ok(has(sa, "screening_answers", ids(A).screening), "the live general set stays");
+    const left = await a.query(`select count(*)::int as n from screening_answers where id = $1`, [ids(A).screeningSensitive]);
+    assert.equal(left[0].n, 0, "the owner's delete removed the row");
   });
 
   test("a pull with nothing new returns nothing and keeps the watermark", async () => {
@@ -366,7 +371,7 @@ describe("sync.pull on PGlite", () => {
 
   test("the parity test FAILS when a filter is deliberately broken", async () => {
     // 1. stream predicate broken: discarded activities would ship
-    const fixed = `t.discarded_at is null and t.duplicate_of is null`;
+    const fixed = `t.discarded_at is null or t.duplicate_of is not null`;
     await db.exec(`update sync.tables set fetch_sql = replace(fetch_sql, '(${fixed})', '(true)') where tbl = 'activities';
                    update activities set name = 'touch' where user_id = '${A}'`);
     let got = await pullAll(a, A);
@@ -382,6 +387,64 @@ describe("sync.pull on PGlite", () => {
     got = await pullAll(a, A);
     assert.ok([...got.state.values()].some((r) => r.user_id === B), "leak of B's set detected");
     await db.exec(`alter policy sets_select on sets using (user_id = (select auth.uid()))`);
+  });
+
+  // ST-167. A device that has the copy as a live row, or was told it is gone,
+  // must learn of every later move of its link.
+  test("a hidden duplicate arrives with its link, and each change of the link reaches a device that had it", async () => {
+    const run = (n) => `000d0090-0000-4000-8000-00000000000${n}`;
+    const row = (n) => get(dev.state, "activities", run(n));
+    let dev = await pullAll(a, A);
+    const step = async (sql) => {
+      await db.exec(sql);
+      dev = await pullAll(a, A, { state: dev.state, cursor: dev.cursor });
+      assert.equal(dev.resets, 0, "an incremental round");
+      assert.deepEqual(diff(await rlsReference(a, A), dev.state), [], sql);
+    };
+    // Three runs, weeks apart, so that only this test links them.
+    await step(`insert into activities (id, user_id, source, external_id, sport, started_at, elapsed_s) values
+      ('${run(1)}', '${A}', 'manual', 'dup-1', 'run', '2026-01-01T10:00:00Z', 3600),
+      ('${run(2)}', '${A}', 'manual', 'dup-2', 'run', '2026-02-01T10:00:00Z', 3600),
+      ('${run(3)}', '${A}', 'manual', 'dup-3', 'run', '2026-03-01T10:00:00Z', 3600)`);
+    assert.deepEqual([1, 2, 3].map((n) => row(n).duplicate_of), [null, null, null]);
+    await step(`update activities set duplicate_of = '${run(2)}' where id = '${run(1)}'`);
+    assert.equal(row(1).duplicate_of, run(2), "hidden: the link, not a tombstone");
+    await step(`update activities set duplicate_of = '${run(3)}' where id in ('${run(1)}', '${run(2)}')`);
+    assert.deepEqual([row(1).duplicate_of, row(2).duplicate_of], [run(3), run(3)], "a new canonical row: the whole group");
+    await step(`update activities set discarded_at = now() where id = '${run(1)}'`);
+    assert.equal(row(1).duplicate_of, run(3), "discarded while hidden: the server still follows it");
+    await step(`update activities set duplicate_of = null where id = '${run(1)}'`);
+    assert.ok(!has(dev.state, "activities", run(1)), "discarded and linked to nothing: gone");
+    await step(`update activities set duplicate_of = null where id = '${run(2)}'`);
+    assert.equal(row(2).duplicate_of, null, "un-hidden");
+    await step(`update activities set duplicate_of = '${run(3)}' where id = '${run(2)}'`);
+    await step(`delete from activities where id = '${run(3)}'`);
+    assert.equal(row(2).duplicate_of, null, "its canonical row hard-deleted: un-hidden");
+    assert.deepEqual([...(await pullAll(a, B)).state.keys()].filter((k) => k.includes("000d0090-")), [], "and none of it reaches another account");
+  });
+
+  test("a device that synced before hidden duplicates were sent re-pulls the stream and gets them", async () => {
+    const [hidden, counts] = ["000d0091-0000-4000-8000-000000000001", "000d0091-0000-4000-8000-000000000002"];
+    // The stream as it was, and a copy hidden then.
+    await db.exec(`select sync.register('activities', 'my_endurance', 'owner', '{id}', '{}', 't.discarded_at is null and t.duplicate_of is null');
+      insert into activities (id, user_id, source, external_id, sport, started_at, elapsed_s, duplicate_of) values
+        ('${counts}', '${A}', 'manual', 'dup-5', 'run', '2026-04-01T10:00:00Z', 3600, null),
+        ('${hidden}', '${A}', 'manual', 'dup-4', 'run', '2026-05-01T10:00:00Z', 3600, '${counts}')`);
+    const old = await pullAll(a, A, { streams: ["my_endurance"] });
+    const plan = await pullAll(a, A, { streams: ["my_plan"] });
+    assert.ok(has(old.state, "activities", counts) && !has(old.state, "activities", hidden));
+
+    const migration = await readFile(join(root, "supabase", "migrations", "20261223000000_sync_hidden_duplicates.sql"), "utf8");
+    const [filter, repull] = migration.split("-- Re-pull:");
+    await db.exec(filter);
+    const missed = await pullAll(a, A, { state: new Map(old.state), cursor: old.cursor, streams: ["my_endurance"] });
+    assert.ok(!has(missed.state, "activities", hidden), "the filter alone leaves the device without it");
+    await db.exec("-- " + repull);
+    const got = await pullAll(a, A, { state: old.state, cursor: old.cursor, streams: ["my_endurance"] });
+    assert.deepEqual([got.resets, got.resetReasons], [1, ["schema"]]);
+    assert.equal(get(got.state, "activities", hidden).duplicate_of, counts);
+    assert.equal((await pullAll(a, A, { state: plan.state, cursor: plan.cursor, streams: ["my_plan"] })).resets, 0, "no other stream re-pulls");
+    await db.exec(`delete from activities where id in ('${hidden}', '${counts}')`);
   });
 
   test("Broadcast pings: one per recipient per transaction, no data", async () => {

@@ -1,5 +1,6 @@
 // Which mutation an outbox op becomes (ST-88 M2 step 5; server: the
-// mutations in supabase/migrations/20261207010100 and 20261207070100).
+// mutations in supabase/migrations/20261207010100, 20261207070100 and
+// 20261224010000).
 //
 // Pure, and type-only imports, so scripts/replay-payloads.mjs can import this
 // file directly (Node strips the types) and replay a live run's captured
@@ -34,7 +35,10 @@ export interface OpMutation {
     | "set_set_note"
     | "skip_entries"
     | "log_bodyweight"
-    | "set_exercise_pref";
+    | "set_exercise_pref"
+    | "open_symptom_episode"
+    | "close_symptom_episode"
+    | "log_checkin";
   args: Record<string, unknown>;
 }
 
@@ -48,6 +52,13 @@ function defined(o: Record<string, unknown>): Record<string, unknown> {
 
 export function opToMutation(op: OutboxOp, ctx: OpMutationContext): OpMutation | null {
   if (op.kind === "update") {
+    if (op.table === "symptom_episodes") {
+      // The queue only ever closes one. Anything else is left to the direct path.
+      const patch = defined(op.patch as unknown as Record<string, unknown>);
+      return Object.keys(patch).length === 1 && typeof patch.closed_on === "string"
+        ? { name: "close_symptom_episode", args: { id: op.id, closed_on: patch.closed_on } }
+        : null;
+    }
     if (op.table !== "sessions") return null;
     // The patch and its stamps are built from the SAME keys. A key whose
     // value is undefined (IndexedDB's structured clone keeps one) is not
@@ -106,6 +117,10 @@ export function opToMutation(op: OutboxOp, ctx: OpMutationContext): OpMutation |
       return { name: "log_bodyweight", args: defined({ ...p }) };
     case "exercise_prefs":
       return { name: "set_exercise_pref", args: defined({ ...p }) };
+    case "symptom_episodes":
+      return { name: "open_symptom_episode", args: defined({ ...p }) };
+    case "checkins":
+      return { name: "log_checkin", args: defined({ ...p }) };
     default:
       return null;
   }

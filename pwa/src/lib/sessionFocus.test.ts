@@ -8,6 +8,7 @@ import {
   pinnedOverviewEntryKey,
   memberFinished,
   memberPlacement,
+  nextRoundMember,
   railState,
   roundPartners,
   roundPlacement,
@@ -456,5 +457,39 @@ describe("#100: a timed or done member is a round member like a reps member", ()
         roundPlacement({ progress: mine }, null),
       );
     }
+  });
+});
+
+describe("nextRoundMember — #190", () => {
+  const m = (progress: number, target = 3, skipped = false) => ({ progress, target, skipped });
+
+  it("names the member still owing the round, and the first member once the round closes", () => {
+    // two members: A1 done this round, A2 owes it; then level again
+    expect(nextRoundMember([m(1), m(0)])).toBe(1);
+    expect(nextRoundMember([m(1), m(1)])).toBe(0);
+    // a circuit of three, station by station
+    expect(nextRoundMember([m(0), m(0), m(0)])).toBe(0);
+    expect(nextRoundMember([m(1), m(0), m(0)])).toBe(1);
+    expect(nextRoundMember([m(1), m(1), m(0)])).toBe(2);
+    expect(nextRoundMember([m(1), m(1), m(1)])).toBe(0);
+  });
+
+  it("agrees with the paired round's NOW member", () => {
+    for (let a = 0; a <= 3; a++)
+      for (let b = 0; b <= 3; b++) {
+        const view = supersetRoundView(m(a, 4), m(b, 4));
+        expect(nextRoundMember([m(a, 4), m(b, 4)])).toBe(view?.nowIndex ?? null);
+      }
+  });
+
+  it("passes over finished and skipped members, and is null once all are", () => {
+    expect(nextRoundMember([m(2, 2), m(1), m(1)])).toBe(1);
+    expect(nextRoundMember([m(1), m(0, 3, true), m(1)])).toBe(0);
+    expect(nextRoundMember([m(2, 2), m(0, 2, true)])).toBeNull();
+    expect(nextRoundMember([])).toBeNull();
+  });
+
+  it("an unequal tail goes to the member that is left", () => {
+    expect(nextRoundMember([m(2, 2), m(1, 3)])).toBe(1);
   });
 });

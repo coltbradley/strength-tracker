@@ -123,6 +123,20 @@ harness prompt with no `effort` control. See
 `run.mjs --smoke` is the one to run after any change to the stack, the fixture
 or the checks. It exercises every moving part and costs nothing.
 
+The pure tests need none of the setup above, only the generated seed
+(`node scripts/build-exercise-seed.mjs` at the repo root), and CI's database
+job runs them on every pull request and push to main:
+
+```bash
+node --test stack.test.mjs fetch-turns.test.mjs
+```
+
+`stack.test.mjs` builds the stack's PGlite in process, applies every fixture
+state, runs every grading query in `checks.mjs` and checks every case uses
+only check keys `runChecks` reads, so a migration that breaks the eval fails
+there rather than in a paid run. `fetch-turns.test.mjs` runs the transcript
+exporter against a stub CLI.
+
 Configs are in `run.mjs`: `sonnet-low` (what production runs today),
 `sonnet-medium`, `opus-low`, `opus-medium`, `fable-low`. Cases can be selected
 by id (`v01`, `s03-midsession`) or by group (`valentine`, `synth`).

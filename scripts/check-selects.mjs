@@ -15,6 +15,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
+import { swiftConstants, swiftPairs } from "./lib/swift-selects.mjs";
 
 const ROOT = new URL("..", import.meta.url).pathname;
 
@@ -116,6 +117,11 @@ function pairs(source, local = new Map(), global = new Map()) {
   return out;
 }
 
+const SWIFT_READS = join(ROOT, "native/StrengthUI/Sources/StrengthReads");
+const SWIFT_FILES = readdirSync(SWIFT_READS)
+  .filter((f) => f.startsWith("PostgREST") && f.endsWith(".swift"))
+  .map((f) => join("native/StrengthUI/Sources/StrengthReads", f));
+
 function columnsOf(list) {
   return list
     .split(",")
@@ -138,23 +144,36 @@ for (const r of rows.rows) {
   if (!known.has(r.table_name)) known.set(r.table_name, new Set());
   known.get(r.table_name).add(r.column_name);
 }
+const results = await db.query(`
+  select 'rpc/' || p.proname as name, a.name as column_name
+  from pg_proc p cross join lateral unnest(p.proargnames, p.proargmodes) as a(name, mode)
+  where p.pronamespace = 'public'::regnamespace and a.mode = 't'
+`);
+for (const r of results.rows) {
+  if (!known.has(r.name)) known.set(r.name, new Set());
+  known.get(r.name).add(r.column_name);
+}
 
 let failures = 0;
 let checked = 0;
 const sources = new Map(
-  FILES.map((file) => [file, readFileSync(join(ROOT, file), "utf8")]),
+  [...FILES, ...SWIFT_FILES].map((file) => [file, readFileSync(join(ROOT, file), "utf8")]),
 );
 const allConstants = new Map();
 for (const source of sources.values()) {
   for (const [k, v] of constantsOf(source)) allConstants.set(k, v);
 }
-for (const file of FILES) {
-  const source = sources.get(file);
-  for (const { relation, columns } of pairs(
-    source,
-    constantsOf(source),
-    allConstants,
-  )) {
+const nativeConstants = swiftConstants(SWIFT_FILES.map((f) => sources.get(f)));
+for (const [file, source] of sources) {
+  const swift = file.endsWith(".swift");
+  const { found, selects } = swift
+    ? swiftPairs(source, nativeConstants)
+    : { found: pairs(source, constantsOf(source), allConstants), selects: 0 };
+  if (swift && (found.length !== selects || found.some((p) => !p.columns))) {
+    console.log(`  FAIL  ${file}: ${selects} selects, ${found.filter((p) => p.columns).length} readable by this check`);
+    failures += 1;
+  }
+  for (const { relation, columns } of found) {
     const cols = known.get(relation);
     if (!cols) {
       console.log(`  FAIL  ${file}: unknown relation "${relation}"`);
@@ -168,6 +187,95 @@ for (const file of FILES) {
         failures += 1;
       }
     }
+  }
+}
+
+/**
+ * The native Today and Week screens decode the JSON `training_picture_today`
+ * builds, and no select string names its keys. So: the function must take the
+ * argument the client sends, and every key TrainingPicture.swift decodes must be
+ * one the function (or the verdict function it calls) writes as a literal.
+ */
+{
+  const file = "native/StrengthUI/Sources/StrengthReads/TrainingPicture.swift";
+  const { rows: [fn] } = await db.query(`
+    select (select proargnames from pg_proc
+             where proname = 'training_picture_today' and pronamespace = 'public'::regnamespace) as args,
+           string_agg(prosrc, E'\\n') as body
+      from pg_proc
+     where pronamespace = 'public'::regnamespace
+       and proname in ('training_picture_today', 'training_picture_verdict')`);
+  const callers = [...sources].filter(([f, s]) => f.endsWith(".swift") && s.includes("rpc/training_picture_today"));
+  if (!callers.length || !callers.every(([, s]) => s.includes('"p_user"')) || !fn.args?.includes("p_user")) {
+    console.log(`  FAIL  training_picture_today(p_user) and its native caller do not agree`);
+    failures += 1;
+  }
+  const cases = [...readFileSync(join(ROOT, file), "utf8").matchAll(/enum CodingKeys: String, CodingKey \{([^}]*)\}/g)]
+    .flatMap((m) => [...m[1].matchAll(/case ([^\n]*)/g)])
+    .flatMap((m) => m[1].split(","));
+  const keys = new Set(cases.map((c) => c.match(/"([^"]+)"/)?.[1] ?? c.trim()));
+  if (keys.size < 40) {
+    console.log(`  FAIL  ${file}: only ${keys.size} coding keys readable by this check`);
+    failures += 1;
+  }
+  for (const key of keys) {
+    checked += 1;
+    if (!fn.body?.includes(`'${key}'`)) {
+      console.log(`  FAIL  ${file}: training_picture_today writes no key "${key}"`);
+      failures += 1;
+    }
+  }
+}
+
+/**
+ * The Season and Zones screens decode JSON too. Every key those two files name
+ * must be one the server's functions write (`'key'`), or, for a condition's
+ * parameters, one the gate catalogue defines (`"key"`), and the native caller
+ * must send the arguments the function takes.
+ */
+for (const { file, fn, args, bodies, least } of [
+  { file: "PhaseGates.swift", fn: "evaluate_phase_gates", args: ["p_user", "p_phase_id"], least: 25,
+    bodies: ["evaluate_phase_gates", "evaluate_gate", "exit_gate_catalogue"] },
+  { file: "AthleteZones.swift", fn: "zone_set_zones", args: ["p_user"], least: 10,
+    bodies: ["zone_set_zones", "gr_hr_zones", "gr_zones", "gr_verdict"] },
+]) {
+  const { rows: [row] } = await db.query(`
+    select (select proargnames from pg_proc
+             where proname = $1 and pronamespace = 'public'::regnamespace) as args,
+           (select string_agg(prosrc, E'\n') from pg_proc
+             where pronamespace = 'public'::regnamespace and proname = any($2)) as body`, [fn, bodies]);
+  const callers = [...sources].filter(([f, s]) => f.endsWith(".swift") && s.includes(`"rpc/${fn}"`));
+  if (!callers.length || !args.every((a) => row.args?.includes(a) && callers.every(([, s]) => s.includes(`"${a}"`)))) {
+    console.log(`  FAIL  ${fn}(${args.join(", ")}) and its native caller do not agree`);
+    failures += 1;
+  }
+  const keys = new Set(
+    [...readFileSync(join(SWIFT_READS, file), "utf8").matchAll(/enum CodingKeys: String, CodingKey \{([^}]*)\}/g)]
+      .flatMap((m) => [...m[1].matchAll(/case ([^\n]*)/g)])
+      .flatMap((m) => m[1].split(","))
+      .map((c) => c.match(/"([^"]+)"/)?.[1] ?? c.trim()),
+  );
+  if (keys.size < least) {
+    console.log(`  FAIL  ${file}: only ${keys.size} coding keys readable by this check`);
+    failures += 1;
+  }
+  for (const key of keys) {
+    checked += 1;
+    if (!row.body?.includes(`'${key}'`) && !row.body?.includes(`"${key}"`)) {
+      console.log(`  FAIL  ${file}: ${fn} writes no key "${key}"`);
+      failures += 1;
+    }
+  }
+}
+
+// The Zones screen says a threshold goes stale "after 12 weeks, or after 14
+// days without a run" (RunningZones.swift). The view decides; the words must match it.
+{
+  const { rows: [{ def }] } = await db.query(`select pg_get_viewdef('v_zone_sets'::regclass) as def`);
+  checked += 1;
+  if (!/> 84\b/.test(def) || !/longest_gap_days >= 14\b/.test(def)) {
+    console.log(`  FAIL  RunningZones.swift: v_zone_sets no longer goes stale at 84 days or a 14-day gap`);
+    failures += 1;
   }
 }
 

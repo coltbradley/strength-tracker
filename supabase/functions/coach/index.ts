@@ -30,11 +30,13 @@
 //     going, and with sign-up open a stranger must not be able to become an
 //     authenticated user with a quota of their own (COACH_ALLOWED_USERS).
 //
-//  5. The tool surface is the full MCP surface minus eight tools, and those
-//     tools are named at the connector rather than in the prompt
-//     (`lib/disabledTools.ts`). It is otherwise the same boundary Claude Desktop
-//     already has, and that boundary forbids what matters most: no tool
-//     writes `sets` or `sessions`, and a program Claude writes lands
+//  5. The tool surface is a reviewed allowlist of the MCP surface, named at
+//     the connector rather than in the prompt (`lib/disabledTools.ts`): off by
+//     default, each allowed tool on with its reason, so a tool added to the
+//     server later stays off for the coach until someone reviews it in. Today
+//     that is every tool but eight. It is otherwise the same boundary Claude
+//     Desktop already has, and that boundary forbids what matters most: no
+//     tool writes `sets` or `sessions`, and a program Claude writes lands
 //     unconfirmed. Narrowing it further would make the coach worse at the job
 //     without closing a hole — the structural guarantees do that.
 //
@@ -57,10 +59,11 @@ import {
   EXTRACT_MAX_TOKENS,
 } from "./memory-extract.ts";
 import { coachAdmission, parseAllowlist } from "./lib/allowlist.ts";
+import { coachConsent, CONSENT_REFUSAL } from "./lib/consent.ts";
 import { lastClientUserTurn, threadForModel } from "./lib/thread.ts";
 import { buildCoachContextWithin, wrapCoachContext } from "./context.ts";
 import { stripLegacyContext } from "./lib/legacyContext.ts";
-import { coachToolConfigs } from "./lib/disabledTools.ts";
+import { coachToolset } from "./lib/disabledTools.ts";
 import { failedTurnAccounting } from "./usage.ts";
 import {
   readBoundedJson,
@@ -791,6 +794,12 @@ async function handleCheckinMemory(req: Request): Promise<Response> {
     const off = await coachSwitchedOff(db, userId);
     if (off) return json({ complete: false, retryable: true, reason: "coach_disabled", error: off, processed: 0, written: 0 }, 403);
 
+    // Nobody asked for this read: the app sends it after every saved check-in.
+    // Without a yes there is nothing to do, so it is complete, not blocked;
+    // blocked would show the person a Retry for something they declined.
+    if (await coachConsent(db, userId) !== "accepted") {
+      return json({ complete: true, retryable: false, reason: "not_accepted", processed: 0, written: 0 }, 200);
+    }
   } catch (e) {
     await captureError(e, {
       stage: "checkin_memory_access_check",
@@ -1073,6 +1082,13 @@ async function handleCoachRequestScoped(req: Request): Promise<Response> {
     const off = await coachSwitchedOff(db, userId);
     if (off) return json({ error: off }, 403);
 
+    // The person's own answer (ST-172), after the operator's switch and before
+    // the quota: a turn they have not agreed to must not use one up.
+    const consent = await coachConsent(db, userId);
+    if (consent !== "accepted") {
+      return json({ error: CONSENT_REFUSAL[consent], code: `coach_consent_${consent}` }, 403);
+    }
+
     const { data: reserveData, error: reserveError } = await db.rpc(
       "reserve_coach_turn",
       {
@@ -1309,18 +1325,16 @@ async function handleCoachRequestScoped(req: Request): Promise<Response> {
             },
           ],
           tools: [
-            {
-              type: "mcp_toolset",
-              mcp_server_name: "strength-log",
-              // The full surface EXCEPT the tools in lib/disabledTools.ts,
-              // where each one's reason lives. Claude Desktop keeps them;
-              // turning them off at the connector converts "the prompt says
-              // ask first" into something an injected instruction cannot
-              // reach. upsert_program stays: drafting a plan is the job. It
-              // lands unconfirmed, which is a real gate but a softer one — it
-              // rests on the model's judgment, not on structure.
-              configs: coachToolConfigs(),
-            },
+            // Off by default; on only for the reviewed allowlist in
+            // lib/disabledTools.ts, where each tool's reason lives, and the
+            // tools kept off are named off too. Claude Desktop keeps the full
+            // surface; naming the coach's at the connector converts "the
+            // prompt says ask first" into something an injected instruction
+            // cannot reach, and a tool added to the server later is off here
+            // until reviewed. upsert_program is on: drafting a plan is the
+            // job. It lands unconfirmed, which is a real gate but a softer one
+            // — it rests on the model's judgment, not on structure.
+            coachToolset("strength-log"),
           ],
           // deno-lint-ignore no-explicit-any
           messages: messages as any,
