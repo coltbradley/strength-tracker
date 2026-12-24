@@ -9134,3 +9134,22 @@ a planned day nobody had agreed to.
 - `v_plan_workouts` still returns draft days: the draft card and MCP need them.
 - Week no longer explains the difference, because there is none. This replaces
   that line of the 2026-12-22 entry on native Today and Week.
+
+## 2026-12-24: An ask is one row, named by what it is about (ST-31 P1)
+
+20261224040000. Spec `2026-12-09-subjective-prompt-flow.md`, sections 3 and 10.
+
+- **Identity.** An ask's id is a hash of the athlete, the kind and the subject, so
+  the server and an offline phone create the same row. A table check refuses an
+  id that is not its subject's. Swift will replay
+  `vectors/server/event_prompt_id.json`.
+- **Answers.** `open_prompt`, `answer_prompt` and `record_pain_check` are queued
+  mutations. An answer waits for its ask (`parent_missing`). The first answer
+  wins, a skip that came first stays true, and a late answer is kept and reads as
+  late. A next-morning zero is stored, because the athlete was asked.
+- **Red-flag asks close after 72 hours**, like the OSTRC. Decision 5 set only the
+  other two.
+- **`report_prompts` now syncs** in `my_body`.
+- **Not built:** the server creating and pushing asks. It asks only athletes with
+  a registered iPhone, and that table is ST-162's. The prompt times and the push
+  switch wait with it, because nothing would read them.

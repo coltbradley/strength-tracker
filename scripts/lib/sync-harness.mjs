@@ -47,6 +47,7 @@ export const SYNCED = {
   symptom_reports: { stream: "my_body", pk: ["id"] },
   pain_checks: { stream: "my_body", pk: ["id"] },
   red_flags: { stream: "my_body", pk: ["id"] },
+  report_prompts: { stream: "my_body", pk: ["id"] },
   cycle_context: { stream: "my_body", pk: ["user_id"] },
   cycle_events: { stream: "my_body", pk: ["id"] },
   wellness_daily: { stream: "my_body", pk: ["user_id", "day", "source"] },
@@ -87,7 +88,7 @@ export const keyExpr = (t, alias = "t") => {
 export const NEVER_SYNC = [
   "coach_usage", "mcp_tokens", "integration_credentials", "integration_tokens", "ingest_devices",
   "push_config", "push_subscriptions", "push_subscription_revocations", "rest_alerts", "rest_alert_deliveries",
-  "report_prompts", "coach_access", "feedback", "plan_creation_receipts", "exercise_owners",
+  "coach_access", "feedback", "plan_creation_receipts", "exercise_owners",
   "valid_time_zones", "activity_streams", "endurance_sync_usage", "activity_routes",
   "coach_consent",
 ];
@@ -285,6 +286,8 @@ export function fixtureSql() {
       insert into symptom_reports (id, user_id, episode_id, instrument, recall_end, q1, q2, q3, q4) values ('${x.report}','${u}','${x.episode}','ostrc_o2', current_date, 1,1,1,1);
       insert into pain_checks (id, user_id, episode_id, phase, nrs_0_10) values ('${x.pain}','${u}','${x.episode}','post',3);
       insert into red_flags (id, user_id, episode_id, night_or_rest_pain) values ('${x.flag}','${u}','${x.episode}', true);
+      insert into report_prompts (id, user_id, kind, scheduled_for, channel, skipped, local_date, expires_at, created_by, pain_check_id)
+        values (event_prompt_id('${u}','next_morning_pain','${x.pain}'), '${u}','next_morning_pain', now(), 'in_app', true, current_date, now() + interval '1 hour', 'app', '${x.pain}');
       insert into cycle_context (user_id, status) values ('${u}','natural');
       insert into cycle_events (id, user_id, kind, local_date) values ('${x.cyc}','${u}','period_start', current_date - 3);
       insert into wellness_daily (user_id, day, source, origin, resting_hr) values ('${u}', current_date - 1, 'garmin', 'garmin_api', 48), ('${u}', current_date - 2, 'garmin', 'garmin_api', 50);

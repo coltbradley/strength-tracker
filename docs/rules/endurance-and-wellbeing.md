@@ -267,6 +267,10 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   per side (`v_strength_session_load`, `v_endurance_session_load`); only the
   weekly rollup and the gaps view read both, and strength views never read an
   endurance one (EB-19).
+- **An event ask is one row** (ST-31, 20261224040000): its id is a hash of who and
+  what it is about, so it is never asked twice and either side may create it. The
+  first answer wins; a late answer is kept and reads as late, never refused.
+  `v_prompt_counts` is six counts and is never divided.
 
 ## Legs and feel views (TP-4)
 

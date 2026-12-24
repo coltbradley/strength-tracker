@@ -7569,10 +7569,12 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     "exercise_prefs:INSERT", "exercise_prefs:SELECT", "exercise_prefs:UPDATE",
     "exercises:SELECT",
     "mutation_versions:SELECT",
+    "pain_checks:INSERT", "pain_checks:SELECT",
     "plan_creation_receipts:INSERT", "plan_creation_receipts:SELECT",
     "planned_workouts:INSERT", "planned_workouts:SELECT", "planned_workouts:UPDATE",
     "prescriptions:DELETE", "prescriptions:INSERT", "prescriptions:SELECT", "prescriptions:UPDATE",
     "programs:INSERT", "programs:SELECT", "programs:UPDATE",
+    "report_prompts:INSERT", "report_prompts:SELECT", "report_prompts:UPDATE",
     "session_skips:INSERT", "session_skips:SELECT",
     "sessions:INSERT", "sessions:SELECT", "sessions:UPDATE",
     "set_notes:INSERT", "set_notes:SELECT", "set_notes:UPDATE",
@@ -8117,10 +8119,10 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     const r = await db.query(`select name || ':' || mode as x from mutation_versions
       where name not like '%session' and name not like 'probe%' order by 1`);
     assertEq(r.rows.map((x) => x.x), [
-      "add_prescriptions:online", "apply_plan_edit:online", "close_symptom_episode:queued", "confirm_program_draft:online",
+      "add_prescriptions:online", "answer_prompt:queued", "apply_plan_edit:online", "close_symptom_episode:queued", "confirm_program_draft:online",
       "create_planned_workout:online", "delete_bodyweight:queued", "discard_program_draft:online", "edit_bodyweight:queued",
-      "log_bodyweight:queued", "log_checkin:queued", "log_set:queued", "open_symptom_episode:queued",
-      "set_exercise_note:queued", "set_exercise_pref:queued",
+      "log_bodyweight:queued", "log_checkin:queued", "log_set:queued", "open_prompt:queued", "open_symptom_episode:queued",
+      "record_pain_check:queued", "set_exercise_note:queued", "set_exercise_pref:queued",
       "set_set_note:queued", "skip_entries:queued", "swap_day_order:online", "void_set:queued",
     ], "registry rows");
   });
@@ -8478,6 +8480,92 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     }
   });
 
+  // ST-31 P1: one row per ask, and the answer that closes it.
+  await check("ST-31 an ask's id is its subject: vectors/server/event_prompt_id.json", async () => {
+    const { cases } = JSON.parse(await readFile(join(root, "vectors/server/event_prompt_id.json"), "utf8"));
+    for (const c of cases) {
+      const r = (await db.query(`select s, event_prompt_id($1, $2, s) as id from event_prompt_subject($2, $3, $4, $5::date) s`,
+        [c.user_id, c.kind, c.episode_id, c.pain_check_id, c.local_date])).rows[0];
+      assertEq([r.s, r.id], [c.subject, c.id], `${c.kind} ${c.local_date}`);
+    }
+  });
+
+  await check("ST-31 a next-morning ask: chosen once, opened, answered, and never repeated", async () => {
+    const PU = "00000000-0000-4000-8000-000000031001";
+    await db.query(`insert into auth.users (id, email) values ($1, 'st31@example.test')`, [PU]);
+    // A zone where it is morning now, so the ask has not reached noon.
+    const tz = (await db.query(`select name from (values ('Pacific/Honolulu'), ('America/Los_Angeles'), ('America/Sao_Paulo'), ('UTC'),
+      ('Asia/Dubai'), ('Asia/Tokyo'), ('Pacific/Auckland'), ('Asia/Dhaka')) z(name)
+      where extract(hour from now() at time zone name) between 1 and 10 limit 1`)).rows[0].name;
+    await db.query(`insert into user_config (user_id, tz) values ($1, $2)`, [PU, tz]);
+    const stamp = async (sql) => (await db.query(`select (${sql}) as t`)).rows[0].t.toISOString();
+    const yesterday = await stamp(`((now() at time zone '${tz}')::date - 1 + time '18:00') at time zone '${tz}'`);
+    const now = await stamp("now()");
+    const past = await stamp(`((now() at time zone '${tz}')::date + time '13:00') at time zone '${tz}'`);
+    assertEq((await run(PU, "open_symptom_episode", { id: RW(130), body_region: "Shin", opened_on: "2026-12-01" })).status, "accepted", "an injury");
+    const post = await run(PU, "record_pain_check", { id: RW(131), phase: "post", nrs_0_10: 4, captured_at: yesterday, episode_id: RW(130) });
+    assertEq([post.status, post.data], ["accepted", { id: RW(131), created: true }], "a pain check; its result has no score");
+    const ask = async () => (await asUser(PU, `select kind, prompt_id, expires_at > now() as live from v_event_ask_today`)).rows;
+    const [a] = await ask();
+    assertEq([a.kind, a.live], ["next_morning_pain", true], "asked this morning");
+
+    const answer = { id: RW(132), phase: "next_morning", nrs_0_10: 0, captured_at: now, episode_id: RW(130), prompt_id: a.prompt_id };
+    const early = await run(PU, "record_pain_check", answer);
+    assertEq([early.status, early.code], ["retry", "parent_missing"], "the ask is still in the queue");
+    const open = { prompt_id: a.prompt_id, kind: "next_morning_pain", asked_at: now, pain_check_id: RW(131) };
+    for (const [what, uid, args, want] of [
+      ["a made-up id", PU, { ...open, prompt_id: RW(133) }, ["rejected", "invalid_args"]],
+      ["another account's id", SO, open, ["rejected", "invalid_args"]],
+      ["no subject", PU, { prompt_id: a.prompt_id, kind: "next_morning_pain", asked_at: now }, ["rejected", "invalid_args"]],
+      ["an offered kind", PU, { ...open, kind: "fuel" }, ["rejected", "invalid_args"]],
+    ]) {
+      const r = await run(uid, "open_prompt", args);
+      assertEq([r.status, r.code], want, what);
+    }
+    assertEq((await run(PU, "open_prompt", open)).data, { created: true, prompt_id: a.prompt_id }, "opened");
+    assertEq((await run(PU, "open_prompt", open)).data.created, false, "opened by both: one row");
+    assertEq(await ask(), [], "the day's one ask is used");
+    const counts = async () => (await asUser(PU, `select asked, answered, answered_late, skipped, expired, open from v_prompt_counts`)).rows;
+    const n = (o) => [{ asked: 1, answered: 0, answered_late: 0, skipped: 0, expired: 0, open: 0, ...o }];
+    assertEq(await counts(), n({ open: 1 }), "open");
+
+    const skip = { prompt_id: a.prompt_id, outcome: "skipped", answered_at: now };
+    assertEq((await run(PU, "answer_prompt", skip)).status, "accepted", "not today");
+    assertEq(await counts(), n({ skipped: 1 }), "skipped");
+    const none = await run(PU, "answer_prompt", { ...skip, outcome: "answered_none" });
+    assertEq([none.status, none.code], ["rejected", "invalid_args"], "only a red-flag ask has 'none of these'");
+    const stranger = await run(SO, "answer_prompt", skip);
+    assertEq([stranger.status, stranger.code], ["retry", "parent_missing"], "another account cannot answer it, or learn that it exists");
+    const wrong = await run(PU, "record_pain_check", { ...answer, phase: "post" });
+    assertEq([wrong.status, wrong.code], ["rejected", "invalid_args"], "only a next-morning check answers it");
+
+    assertEq((await run(PU, "record_pain_check", answer)).data, { id: RW(132), created: true }, "answered after all; zero is an answer");
+    const row = async () => (await db.query(`select responded_at, skipped, created_by, channel from report_prompts where id = $1`, [a.prompt_id])).rows[0];
+    const first = await row();
+    assertEq([first.responded_at.toISOString(), first.skipped, first.created_by, first.channel], [now, true, "app", "in_app"], "stamped with its own time; the skip happened");
+    assertEq(await counts(), n({ answered: 1 }), "answered");
+    assertEq((await run(PU, "record_pain_check", answer)).data.created, false, "a replay adds nothing");
+    await run(PU, "record_pain_check", { ...answer, id: RW(134), captured_at: past });
+    await run(PU, "answer_prompt", skip);
+    assertEq(await row(), first, "the first answer wins, and a skip after it is nothing");
+    assertEq(await ask(), [], "not asked again");
+
+    // The same ask, answered after noon.
+    await db.query(`update report_prompts set responded_at = $2 where id = $1`, [a.prompt_id, past]);
+    assertEq(await counts(), n({ answered_late: 1 }), "late, and kept");
+    await db.query(`update report_prompts set responded_at = null, skipped = false, scheduled_for = scheduled_for - interval '2 days', expires_at = expires_at - interval '2 days' where id = $1`, [a.prompt_id]);
+    assertEq(await counts(), n({ expired: 1 }), "nobody answered");
+    // Two days on, the pain check's own ask still exists, so it is not the weekly one's turn to repeat it.
+    const [weekly] = await ask();
+    assertEq(weekly.kind, "ostrc_weekly", "another day, another ask");
+    assertEq((await run(PU, "open_prompt", { prompt_id: weekly.prompt_id, kind: "ostrc_weekly", asked_at: now, episode_id: RW(130) })).status, "accepted", "opened by its episode and week");
+    assertEq((await asUser(SO, `select count(*)::int as n from v_prompt_counts where user_id = '${PU}'`)).rows[0].n, 0, "nobody else reads them");
+    const kept = JSON.stringify((await db.query(`select result from client_mutations where user_id = $1`, [PU])).rows);
+    assert(!/nrs|Shin/.test(kept), "no score or body part in the ledger");
+    await db.query(`delete from auth.users where id = $1`, [PU]);
+    assertEq((await db.query(`select count(*)::int as n from report_prompts where user_id = $1`, [PU])).rows[0].n, 0, "an account deletes whole");
+  });
+
   await check("ST-151 add_prescriptions: whole or not at all, only to the caller's open day", async () => {
     const day = async (id) => (await run(SU, "create_planned_workout", { operation_id: id, create_confirmed_program: true,
       workout: { label: "ST-151", scheduled_date: null, notes: null, plan_note: null, is_template: false }, prescriptions: [presc(id.replace("7777", "9999"), 0)] })).status;
@@ -8664,6 +8752,10 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
       await go("swap", "swap_day_order", { first_id: RW(42), second_id: RW(43) });
       await go("episode", "open_symptom_episode", { id: RW(140), body_region: "Knee", opened_on: "2026-12-01" });
       await go("checkin", "log_checkin", checkin(RW(141), { tags: ["pain"], episode_id: RW(140), session_id: MS(40), note: "m5" }));
+      await go("pain", "record_pain_check", { id: RW(144), phase: "post", nrs_0_10: 3, captured_at: iso(1000), episode_id: RW(140) });
+      const askId = (await db.query(`select event_prompt_id($1, 'red_flag', event_prompt_subject('red_flag', $2, null, null)) as id`, [SU, RW(140)])).rows[0].id;
+      await go("ask", "open_prompt", { prompt_id: askId, kind: "red_flag", asked_at: iso(1000), episode_id: RW(140) });
+      await go("ask_none", "answer_prompt", { prompt_id: askId, outcome: "answered_none", answered_at: iso(0) });
       await go("episode_close", "close_symptom_episode", { id: RW(140), closed_on: "2026-12-02" });
       await go("add", "add_prescriptions", { planned_workout_id: RW(43), prescriptions: [presc(RP(140), 0)] });
       await draftProgram(RW(142), SU);
@@ -14867,8 +14959,8 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     assertEq((await one(`select relrowsecurity as r from pg_class where oid = 'public.fuel_presets'::regclass`)).r, true, "RLS on");
     const reg = await one(`select stream, scope, pk_cols, row_filter from sync.tables where tbl = 'fuel_presets'`);
     assertEq([reg.stream, reg.scope, reg.pk_cols], ["my_endurance", "owner", ["id"]], "registered beside gear");
-    assertEq((await one(`select count(*)::int as n from sync.never_sync where tbl = 'report_prompts'`)).n, 1,
-      "report_prompts stays never-synced");
+    assertEq((await one(`select count(*)::int as n from sync.never_sync where tbl = 'report_prompts'`)).n, 0,
+      "report_prompts syncs in my_body since ST-31");
   });
 
   let gel;
@@ -15195,8 +15287,8 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
       "TP-10's rule holds: only a fuel prompt names a run");
     assertEq(await codeOf(() => insert("kind", "'fuel'")), "23514", "a fuel prompt still names its run");
     await insert("kind, activity_id", `'fuel', '${act}'`);
-    assertEq((await one(`select count(*)::int as n from sync.never_sync where tbl = 'report_prompts'`)).n, 1,
-      "report_prompts stays never-synced: no stream changes");
+    assertEq((await one(`select count(*)::int as n from sync.never_sync where tbl = 'report_prompts'`)).n, 0,
+      "report_prompts syncs in my_body since ST-31");
     const fn = await one(`select p.prosecdef, has_function_privilege('authenticated', p.oid, 'execute') as authed,
                                  has_function_privilege('anon', p.oid, 'execute') as anon
                             from pg_proc p where p.oid = 'public.guard_phase_advance_prompt()'::regprocedure`);
