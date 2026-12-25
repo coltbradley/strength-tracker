@@ -9209,3 +9209,41 @@ not a substitute.
 connection stops before today. The cap never cuts it. A disconnected source still
 marks them, as the spec asks; an athlete who never connected one gets `'none'`
 and no mark. `state_version` stays 1.
+
+## 2026-12-25: Block review evidence (ST-52 P1)
+
+20261225030000, `block_review_evidence`. Spec
+`2026-12-09-block-review-and-proposals.md`, 3.1, 3.2 and its corrections.
+
+- **The lifts are the block's, not today's.** `v_primary_lifts` is the last 8
+  weeks, so a finished block lists its phase's primary lifts, then lifts trained
+  as primary in the window, then the most trained.
+- **e1RM start and end** are medians of the first and last sessions' bests, up to
+  three each and never the same session twice; one session gives a start only.
+- **Whole weeks only for hard sets**: the weekly view cannot be cut at a day, so
+  a partial week is named in `missing`, not guessed.
+- **Fatigue flags are the current ones.** The view judges each lift's latest
+  session, so a flag later sessions replaced is counted in `missing`.
+- **A model read for every caller**: a withheld run is counted, never measured,
+  and withholds the gates of a phase that includes running.
+- **A run ends** the day before the next run on any of its tracks, or when its
+  plan is replaced.
+- **No server vector yet.** Nothing native reads this until P4; P2 adds the
+  frozen document and its fixture together.
+
+## 2026-12-25: Block reviews are filed, not confirmed (ST-52 P2)
+
+20261225040000, `review_block`, `get_block_review`. Spec 3.3, 3.4, 3.7.
+
+- **The coach reads before it writes.** The spec had no way to see the evidence
+  first. `get_block_review` with a window returns it with its citable ids and a
+  hash, and filing requires that hash, so the text cannot describe other numbers.
+- **The database builds and freezes the evidence** in one function. The service
+  role holds insert and select on the table, and no update or delete.
+- **Unread is what the cap counts**: two unread and undismissed. A read review is
+  kept and stops counting.
+- **A named proposal must be the athlete's and still waiting** when filed. The
+  review stores its kind and id; its live state stays in its own table.
+- **Reading and dismissing are named mutations.** A client session has no direct
+  write to the table.
+- **Synced whole, evidence included**, so a review opens offline.

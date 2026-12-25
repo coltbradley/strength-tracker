@@ -7325,6 +7325,206 @@ await check("ST-48 coach_state: sources and possibly_incomplete, never another a
   assertEq(cut.sources, gap.sources, "never cut");
 });
 
+// --- ST-52 block review evidence (20261225030000) ---------------------------------
+// One finished run with an extend inside it, a run after it, and rows on both
+// sides of each edge. Spec 2026-12-09-block-review-and-proposals.md 3.1, 3.2, 8, 10.
+console.log("\nST-52 block review:");
+await db.exec("reset role; select set_config('app.user_id', '', false);");
+{
+  const [B, O] = [await freshId(), await freshId()];
+  await db.exec(`insert into auth.users (id, email) values ('${B}', 'st52@example.test'), ('${O}', 'st52o@example.test');
+    insert into user_config (user_id, tz) values ('${B}', 'America/Los_Angeles'), ('${O}', 'UTC');
+    insert into exercises (id, name, primary_muscles, category, source) values
+      ('ST52_Squat', 'ST52 Squat', array['quadriceps'], 'strength', 'curated'), ('ST52_Row', 'ST52 Row', array['lats'], 'strength', 'curated'),
+      ('ST52_Secret', 'ST52 Secret Lift', array['chest'], 'strength', 'custom');
+    insert into exercise_owners (exercise_id, user_id) values ('ST52_Secret', '${O}');`);
+  const one = async (sql, params) => (await db.query(sql, params)).rows[0];
+  const code = async (fn) => {
+    try {
+      await fn();
+      return null;
+    } catch (e) {
+      return e.code ?? e.message;
+    }
+  };
+  const today = (await one(`select guardrail_today($1::uuid)::text as d`, [B])).d;
+  const day = (n) => new Date(Date.parse(`${today}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+  const plan = (await one(`insert into training_plans (user_id, objective, starts_on, ends_on, confirmed_at) values ($1, 'x', $2, $3, now()) returning id`,
+    [B, day(-42), day(60)])).id;
+  const phase = async (name, pos, from, to, gates) => (await one(
+    `insert into plan_phases (user_id, plan_id, position, name, starts_on, ends_on, kind, modality, primary_exercise_ids, exit_gates)
+     values ($1, $2, $3, $4, $5, $6, $7, 'strength', array['ST52_Squat'], $8) returning id`,
+    [B, plan, pos, name, from, to, pos === 0 ? "accumulation" : "intensification", gates])).id;
+  const A1 = await phase("One", 0, day(-42), day(-22), { all: [{ gate: "time_in_phase", min_weeks: 3 }, { gate: "rpe_drop_at_load", exercise_id: "ST52_Squat", load_kg: 100, reps: 5 }] });
+  const A2 = await phase("Two", 1, day(-21), day(30), {});
+  const move = (from, to, kind, on, ends = null) => asUser(B,
+    `insert into phase_transitions (user_id, plan_id, from_phase_id, to_phase_id, kind, effective_on, revised_ends_on, proposed_by, confirmed_at)
+     values ($1, $2, $3, $4, $5, $6, $7, 'athlete', now())`, [B, plan, from, to, kind, on, ends]);
+  await move(null, A1, "start", day(-42));
+  await move(A1, A1, "extend", day(-22), day(-15));
+  await move(A1, A2, "advance", day(-14));
+
+  const session = async (on, time, rpe) => (await one(
+    `insert into sessions (id, user_id, started_at, ended_at, session_rpe)
+     values (gen_random_uuid(), $1, ($2::date + $3::time) at time zone 'America/Los_Angeles', ($2::date + $3::time) at time zone 'America/Los_Angeles' + interval '40 minutes', $4) returning id`,
+    [B, on, time, rpe])).id;
+  let ix = 0;
+  const set = (sess, ex, kg, reps, rpe = null) => db.query(
+    `insert into sets (id, user_id, session_id, exercise_id, set_index, set_type, load_kg, reps, rpe, performed_at)
+     values (gen_random_uuid(), $1, $2, $3, $4, 'working', $5, $6, $7, (select started_at from sessions where id = $2))`,
+    [B, sess, ex, ix++, kg, reps, rpe]);
+  // The first minute and the last minute of the run, in the athlete's zone.
+  const s1 = await session(day(-42), "00:01", 7);
+  await set(s1, "ST52_Squat", 100, 5, 8);
+  const s2 = await session(day(-30), "12:00", null);
+  await set(s2, "ST52_Squat", 100, 6);
+  await set(s2, "ST52_Row", 60, 8);
+  await set(s2, "ST52_Secret", 40, 8);
+  const s3 = await session(day(-15), "23:15", null);
+  await set(s3, "ST52_Squat", 100, 8);
+  // One minute either side.
+  await set(await session(day(-43), "23:00", null), "ST52_Squat", 200, 5);
+  await set(await session(day(-14), "00:01", null), "ST52_Squat", 200, 5);
+  const run = (id, source, on, km, descent) => db.query(
+    `insert into activities (user_id, source, external_id, sport, started_at, elapsed_s, distance_m, descent_m)
+     values ($1, $2, $3, 'run', ($4::date + time '12:00') at time zone 'America/Los_Angeles', 1800, $5, $6)`, [B, source, id, on, km * 1000, descent]);
+  await run("a", "fit_upload", day(-40), 5, null);
+  await run("b", "garmin", day(-35), 21, 300);
+  const review = async (uid, args) => (await asUser(uid, `select block_review_evidence(${args}) as e`)).rows[0].e;
+
+  const e = await review(B, `'${B}', '${A1}'`);
+  const missing = (what) => e.missing.filter((m) => m.what === what);
+  await check("ST-52 the window is the run's own: an extend stays in it, the next phase ends it, both edges in", async () => {
+    assertEq([e.window.from, e.window.to, e.window.days, e.window.tz, e.window.in_progress], [day(-42), day(-15), 28, "America/Los_Angeles", false], "exact");
+    const squat = e.strength.lifts[0];
+    assertEq([squat.exercise_id, squat.phase_primary, squat.exposures], ["ST52_Squat", true, 3], "the sets a minute outside are not in it");
+    const cur = await review(B, `'${B}', '${A2}'`);
+    assertEq([cur.window.from, cur.window.to, cur.window.in_progress], [day(-14), today, true], "the current run ends today");
+    assertEq((await review(B, `'${B}', '${A1}', '${day(-42)}'`)).window, e.window, "named by its start");
+  });
+  await check("ST-52 the numbers match the log, with their counts", async () => {
+    const squat = e.strength.lifts[0];
+    const best = async (sess) => Number((await one(`select best_e1rm_kg from v_session_best_e1rm where session_id = $1 and exercise_id = 'ST52_Squat'`, [sess])).best_e1rm_kg);
+    assertEq([Number(squat.e1rm_start.median_kg), squat.e1rm_start.n], [Math.round((await best(s1)) * 10) / 10, 1], "start");
+    assertEq([Number(squat.e1rm_end.median_kg), squat.e1rm_end.n], [Math.round((await best(s3)) * 10) / 10, 1], "end");
+    const b = squat.benchmarks[0];
+    assertEq([b.load_kg, b.sessions, b.baseline.value, b.latest.value, b.best.value], [100, 3, 5, 8, 8], "the same load, baseline to latest");
+    assertEq(e.rpe, { sets: 6 - 1, sessions: 3, sets_rated: 1, sessions_rated: 1 }, "rated of all");
+    assertEq(e.plan.weeks.reduce((n, w) => n + w.sessions, 0), 3, "sessions by week add up");
+    assertEq(Object.keys(e.plan.weeks[0]).sort(), ["planned", "planned_done", "sessions", "week_start"], "counts, no ratio");
+    assertEq(e.gates, { gates: 2, by_status: { pass: 1, not_evaluable: 1 } }, "judged from the run's start to its end");
+  });
+  await check("ST-52 missing names the unrated sets, the withheld run and the lift with one exposure", async () => {
+    assertEq(missing("unrated_sets")[0].n, 4, "never read as easy");
+    assertEq(missing("unrated_sessions")[0].n, 2, "sessions too");
+    assertEq(missing("lift_under_two_exposures").map((m) => m.exercise_id), ["ST52_Row"], "one exposure");
+    assertEq(missing("runs_withheld_by_origin")[0].n, 1, "counted");
+    assertEq([e.running.runs, e.running.withheld_runs, Number(e.running.km), Number(e.running.longest_km), e.running.descent_m, e.running.runs_without_descent],
+      [2, 1, 5, 5, null, 1], "and never measured; unknown descent is not flat");
+    assertEq(missing("weeks_with_unknown_descent")[0].weeks, 1, "named");
+    assertEq(missing("gates_not_evaluable")[0].n, 1, "named");
+    assert(missing("weeks_without_a_check_in")[0].weeks >= 4, "every week without one");
+    assertEq(missing("runs_may_be_missing"), [], "no source is connected");
+    await db.query(`insert into integration_status (user_id, provider, last_success_at) values ($1, 'garmin', now() - interval '30 days')`, [B]);
+    assertEq((await review(B, `'${B}', '${A1}'`)).missing.filter((m) => m.what === "runs_may_be_missing").length, 1, "a source that stopped inside it");
+  });
+  await check("ST-52 another account's private lift is never named, to the athlete or the service role", async () => {
+    const svc = (await asService(`select block_review_evidence($1, $2) as e`, [B, A1])).rows[0].e;
+    for (const d of [e, svc]) assert(!JSON.stringify(d).includes("ST52_Secret") && !JSON.stringify(d).includes("Secret Lift"), "not named");
+    const seen = async (id, u) => (await one(`select exercise_visible_to($1, $2) as v`, [id, u])).v;
+    assertEq([await seen("ST52_Secret", B), await seen("ST52_Secret", O), await seen("ST52_Row", B), await seen("nope", B)], [false, true, true, false], "the rule");
+  });
+  await check("ST-52 only the athlete's own, only whole windows, and nothing is written", async () => {
+    assertEq(await code(() => review(O, `'${B}', '${A1}'`)), "42501", "another athlete asking");
+    assertEq(await code(() => review(O, `'${O}', '${A1}'`)), "P0002", "another athlete's phase");
+    await db.exec("set role anon");
+    const anon = await code(() => db.query(`select block_review_evidence($1, $2)`, [B, A1]));
+    await db.exec("reset role");
+    assertEq(anon, "42501", "anon");
+    for (const [args, want] of [
+      [`'${B}', null, '${day(-112)}', '${today}'`, "22023"], [`'${B}', null, '${day(-5)}', '${day(1)}'`, "22023"],
+      [`'${B}', null, '${day(-5)}', '${day(-6)}'`, "22023"], [`'${B}'`, "22023"], [`'${B}', '${A1}', null, '${today}'`, "22023"],
+      [`'${B}', '${A1}', '${day(-41)}'`, "P0002"],
+    ]) assertEq(await code(() => review(B, args)), want, args);
+    const custom = await review(B, `'${B}', null, '${day(-111)}', '${today}'`);
+    assertEq([custom.window.days, custom.window.phase, custom.gates], [112, "custom", "not_a_phase"], "16 weeks is the most");
+    await db.query(`update training_plans set superseded_at = now() where id = $1`, [plan]);
+    const over = await review(B, `'${B}', '${A2}'`);
+    assertEq([over.window.to, over.window.in_progress], [today, false], "a replaced plan ends its last run");
+    const vol = (await db.query(`select provolatile from pg_proc where proname in ('block_review_evidence', 'phase_gates_as_of')`)).rows;
+    assertEq(vol.map((v) => v.provolatile), ["s", "s"], "stable: Postgres refuses a write inside");
+  });
+
+  // P2: the frozen review (20261225040000).
+  const draft = async () => (await asService(`select block_review_draft($1, $2) as d`, [B, A1])).rows[0].d;
+  const file = async (d, o = {}) => (await asService(
+    `select file_block_review($1, $2, $3, null, $4, $5, $6, $7, null, null, null, null) as r`,
+    [o.user ?? B, A1, day(-42), o.sha ?? d.evidence_sha256, o.text ?? "Squat reps at 100 kg went from 5 to 8.",
+     o.cites ?? ["strength.ST52_Squat", "missing.unrated_sets"], JSON.stringify(o.refs ?? [])])).rows[0].r;
+  const mutate = async (uid, name, args) => (await asUser(uid, `select public.apply_mutation($1::jsonb) as r`,
+    [JSON.stringify({ mutation_id: await freshId(), name, version: 1, args })])).rows[0].r;
+  const reviews = async () => (await one(`select count(*)::int as n from block_reviews where user_id = $1`, [B])).n;
+  const plans = async () => (await one(`select jsonb_build_array(
+      (select jsonb_agg(to_jsonb(t) order by t.id) from phase_transitions t where t.user_id = $1),
+      (select jsonb_agg(to_jsonb(t) order by t.id) from plan_phases t where t.user_id = $1),
+      (select count(*) from programs t where t.user_id = $1), (select count(*) from prescriptions t where t.user_id = $1),
+      (select count(*) from goals t where t.user_id = $1)) as j`, [B])).j;
+  let first;
+  await check("ST-52 filing freezes the evidence the coach read, changes nothing else, and a retry is the same review", async () => {
+    const d = await draft();
+    const before = await plans();
+    first = await file(d);
+    assertEq(first.already_filed, false, "filed");
+    const row = await one(`select evidence, missing, window_from::text as f, window_to::text as t, read_at from block_reviews where id = $1`, [first.review_id]);
+    assertEq([row.evidence, row.missing, row.f, row.t, row.read_at], [d.evidence, d.evidence.missing, day(-42), day(-15), null], "frozen as read");
+    assertEq(await plans(), before, "no plan, phase, program, prescription or goal moved");
+    // The log moves on: a late set does not reach the frozen copy, and the retry still finds it.
+    await set(s2, "ST52_Row", 60, 9);
+    assertEq(await file(d), { review_id: first.review_id, already_filed: true }, "a retry");
+    assertEq((await one(`select evidence from block_reviews where id = $1`, [first.review_id])).evidence, d.evidence, "still frozen");
+    assertEq(await code(() => file(d, { text: "Other words." })), "55000", "stale evidence is refused");
+  });
+  await check("ST-52 a review cites what it holds, and names only this athlete's waiting proposals", async () => {
+    const d = await draft();
+    for (const cites of [[], ["strength.ST52_Bench"], ["missing.nothing"], ["plan", null]]) {
+      assertEq(await code(() => file(d, { cites, text: "x" })), "22023", JSON.stringify(cites));
+    }
+    for (const refs of [{}, [{ kind: "goal", id: first.review_id }], [{ kind: "season", id: "x" }], [{ kind: "season", id: first.review_id, note: "y" }],
+      [{ kind: "season" }], Array.from({ length: 11 }, () => ({ kind: "season", id: first.review_id }))]) {
+      assertEq(await code(() => file(d, { refs, text: "x" })), "22023", JSON.stringify(refs).slice(0, 80));
+    }
+    const drafted = async (uid, confirmed) => (await one(`insert into programs (id, user_id, name, confirmed_at)
+      values (gen_random_uuid(), $1, 'Next', $2) returning id`, [uid, confirmed])).id;
+    const mine = await drafted(B, null);
+    assertEq(await code(async () => file(d, { text: "x", refs: [{ kind: "program", id: await drafted(O, null) }] })), "22023", "another athlete's");
+    assertEq(await code(async () => file(d, { text: "x", refs: [{ kind: "program", id: await drafted(B, new Date()) }] })), "22023", "already confirmed");
+    assertEq(await reviews(), 1, "nothing was written by a refusal");
+    await file(d, { text: "The next block is drafted.", refs: [{ kind: "program", id: mine }] });
+    assertEq(await code(() => file(d, { text: "A third." })), "54000", "two unread at most");
+  });
+  await check("ST-52 the athlete reads or dismisses a review; nobody edits, inserts or deletes one", async () => {
+    assertEq((await mutate(O, "read_block_review", { id: first.review_id })).status, "retry", "another athlete finds no such review");
+    assertEq((await asUser(O, `select count(*)::int as n from block_reviews`)).rows[0].n, 0, "isolation");
+    assertEq((await mutate(B, "read_block_review", { id: first.review_id })).status, "accepted", "read");
+    const at = (await one(`select read_at from block_reviews where id = $1`, [first.review_id])).read_at;
+    assertEq((await mutate(B, "read_block_review", { id: first.review_id })).status, "accepted", "again");
+    assertEq((await one(`select read_at from block_reviews where id = $1`, [first.review_id])).read_at, at, "the first time stays");
+    assertEq((await mutate(B, "dismiss_block_review", { id: first.review_id })).status, "accepted", "dismissed");
+    await file(await draft(), { text: "Room for another." });
+    for (const sql of [`update block_reviews set read_at = now()`, `delete from block_reviews`,
+      `insert into block_reviews (user_id, window_from, window_to, evidence, missing, explanation, cited_evidence_ids)
+       values ('${B}', current_date, current_date, '{}', '[]', 'x', '{plan}')`]) {
+      assertEq(await code(() => asUser(B, sql)), "42501", sql.slice(0, 30));
+      if (!sql.startsWith("insert")) assertEq(await code(() => asService(sql)), "42501", `service ${sql.slice(0, 30)}`);
+    }
+    assertEq(await code(() => db.query(`update block_reviews set explanation = 'edited' where id = $1`, [first.review_id])), "23514", "fixed as written");
+    for (const f of ["file_block_review(uuid,uuid,date,date,text,text,text[],jsonb,text,integer,text,text)", "block_review_draft(uuid,uuid,date,date)"]) {
+      const p = await one(`select has_function_privilege('authenticated', $1, 'execute') as u, has_function_privilege('anon', $1, 'execute') as a`, [f]);
+      assertEq(p, { u: false, a: false }, f);
+    }
+  });
+}
+
 // --- ST-103 added scope: prescription role (20261207040000) ---------------
 console.log("\nST-103 prescription role:");
 {
@@ -7663,7 +7863,7 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
   // narrows; a new table here is a reviewed decision, not drift.
   const MUTATOR_TABLE_GRANTS = [
     "activities:SELECT",
-    "bodyweight_log:DELETE", "bodyweight_log:INSERT", "bodyweight_log:SELECT", "bodyweight_log:UPDATE",
+    "block_reviews:SELECT", "block_reviews:UPDATE", "bodyweight_log:DELETE", "bodyweight_log:INSERT", "bodyweight_log:SELECT", "bodyweight_log:UPDATE",
     "checkins:INSERT", "checkins:SELECT",
     "client_mutations:INSERT", "client_mutations:SELECT",
     "cycle_context:DELETE", "cycle_context:INSERT", "cycle_context:SELECT", "cycle_context:UPDATE",
@@ -8225,9 +8425,9 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     assertEq(r.rows.map((x) => x.x), [
       "add_prescriptions:online", "answer_prompt:queued", "apply_plan_edit:online", "close_symptom_episode:queued",
       "confirm_injury_proposal:queued", "confirm_program_draft:online", "create_planned_workout:online", "delete_bodyweight:queued",
-      "delete_cycle_event:queued", "discard_program_draft:online", "dismiss_injury_proposal:queued", "edit_bodyweight:queued",
+      "delete_cycle_event:queued", "discard_program_draft:online", "dismiss_block_review:queued", "dismiss_injury_proposal:queued", "edit_bodyweight:queued",
       "log_bodyweight:queued", "log_checkin:queued", "log_cycle_event:queued", "log_set:queued",
-      "open_prompt:queued", "open_symptom_episode:queued", "record_pain_check:queued", "record_red_flags:queued",
+      "open_prompt:queued", "open_symptom_episode:queued", "read_block_review:queued", "record_pain_check:queued", "record_red_flags:queued",
       "set_cycle_context:queued", "set_exercise_note:queued", "set_exercise_pref:queued", "set_set_note:queued",
       "skip_entries:queued", "stop_cycle_tracking:queued", "swap_day_order:online", "void_set:queued",
     ], "registry rows");
@@ -8958,6 +9158,11 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
       await go("flags", "record_red_flags", { id: RW(145), reported_at: iso(0), night_or_rest_pain: true, episode_id: RW(140) });
       await db.query(`insert into symptom_episodes (id, user_id, body_region, opened_on, proposed_by, confirmed_at) values ($1, $3, 'Hip', '2026-12-01', 'coach', null), ($2, $3, 'Foot', '2026-12-01', 'coach', null)`,
         [RW(146), RW(147), SU]);
+      await db.query(`insert into block_reviews (id, user_id, window_from, window_to, evidence, missing, explanation, cited_evidence_ids)
+        values ($1, $2, '2026-01-01', '2026-01-28', '{"evidence_version": 1, "window": {"from": "2026-01-01", "to": "2026-01-28"}, "plan": {}, "missing": []}',
+                '[]', 'Trained every week.', '{plan}')`, [RW(148), SU]);
+      await go("review_read", "read_block_review", { id: RW(148) });
+      await go("review_dismissed", "dismiss_block_review", { id: RW(148) });
       await go("injury_yes", "confirm_injury_proposal", { id: RW(146) });
       await go("injury_no", "dismiss_injury_proposal", { id: RW(147) });
       await go("cycle", "set_cycle_context", { status: "natural", updated_at: iso(0) });
@@ -9453,14 +9658,14 @@ console.log("\nST-183 open proposal cap:");
     assertEq(await refusal(() => disruption(DA, 11)), null, "a confirmed proposal frees its place");
   });
 
-  await check("ST-183/TP-6/#116: the cap function is not callable by clients and is attached to exactly the eight tables", async () => {
+  await check("ST-183/TP-6/#116: the cap function is not callable by clients and is attached to exactly the nine tables", async () => {
     const priv = (await db.query(`select has_function_privilege('anon', 'public.cap_open_proposals()', 'execute') as a,
                                          has_function_privilege('authenticated', 'public.cap_open_proposals()', 'execute') as u`)).rows[0];
     assertEq(priv, { a: false, u: false }, "no client execute");
     const on = await db.query(`select c.relname from pg_trigger t join pg_class c on c.oid = t.tgrelid
                                 join pg_proc p on p.oid = t.tgfoid
                                where p.proname = 'cap_open_proposals' and not t.tgisinternal order by c.relname`);
-    assertEq(on.rows.map((x) => x.relname), ["activity_annotations", "adaptation_proposals", "disruptions",
+    assertEq(on.rows.map((x) => x.relname), ["activity_annotations", "adaptation_proposals", "block_reviews", "disruptions",
       "phase_transitions", "race_debriefs", "season_proposals", "symptom_episodes", "zone_sets"], "attached");
   });
 

@@ -235,6 +235,19 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   evaluation of the phase it leaves, cites the ids it rests on and stores how
   it was made (#189; `coach-and-mcp.md` § Coach: proposal provenance).
 
+## Block review evidence
+
+`block_review_evidence` reads one run of a phase, or a window of at most 112
+days, to the exact local day. It computes on read, applies nothing, names every
+gap in `missing`, and gives no ratio. An unrated set is never easy; a withheld run
+is counted, never measured. An `extend` stays in its run.
+
+`block_reviews` freezes that document with the coach's explanation. Only
+`file_block_review` writes one: it builds the evidence itself and refuses if it is
+not what the coach read. A review applies nothing and is never confirmed; it names
+proposals already waiting. The athlete reads or dismisses it, at most two wait
+unread, and nothing edits or deletes one. (Decisions 2026-12-25; validate-db ST-52.)
+
 ## One lead per block
 
 - Phases of one plan that share a day are one BLOCK (a block runs one

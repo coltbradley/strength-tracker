@@ -479,6 +479,9 @@ const EXPECTED_ANNOTATIONS: Record<
   get_training_state: { readOnly: true, destructive: false },
   // TP-11: the fuel and protein rules as the coach reads them, a read.
   get_fuelling: { readOnly: true, destructive: false },
+  // ST-52: a block's evidence, a read, and a frozen review that applies nothing.
+  get_block_review: { readOnly: true, destructive: false },
+  review_block: { readOnly: false, destructive: false },
   add_exercise: { readOnly: false, destructive: false },
   set_goal: { readOnly: false, destructive: true },
   set_training_plan: { readOnly: false, destructive: true },

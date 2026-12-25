@@ -165,6 +165,8 @@ export const BUDGETS = {
   // loaded Mac (2026-12-09), inside the scaled budget. #205 added coach_fuel
   // (the last long runs and guardrail_allowed_actions for kind fuel).
   ...both("coach_state", 5000, "the whole state document: v_strength_fatigue_flags (v_adherence in full), v_legs_weekly, v_strength_benchmarks, v_wellbeing_signals, v_training_gaps, the load rollups and lines, the Strength panel, coach_safety, phase gates, guardrail_allowed_actions for strength and running, coach_fuel (v_fuel_history and the fuel kind) and the last three adaptation_outcomes, every one read in full for the athlete"),
+  // ST-52. On request, once per review.
+  ...both("block_review_evidence", 5000, "one athlete's 16-week window: v_strength_fatigue_flags (v_adherence in full), v_weekly_fractional_sets, v_strength_benchmark_points, v_run_domain_time and v_integration_health"),
   // #205: the same document with an A race inside ultra.fuelling's window,
   // so coach_fuel takes its active path (the race, its plan and both
   // long-run reads) inside it.
@@ -1303,6 +1305,12 @@ export async function listProbes(db, userId = MAIN_USERS[0].id) {
     { name: "protein_target (service)", object: "protein_target", role: "service_role",
       sql: `select length(public.protein_target(${U}, true)::text)` },
   );
+  // ST-52: read when a review is asked for, never per turn. The longest custom
+  // window; a phase run adds its gates (evaluate_gate, timed in coach_state).
+  probes.push(...["rls", "service"].map((as) => ({
+    name: `block_review_evidence (${as})`, object: "block_review_evidence", role: as === "rls" ? "authenticated" : "service_role",
+    sql: `select length(public.block_review_evidence(${U}, null, public.guardrail_today(${U}) - 111, public.guardrail_today(${U}))::text)`,
+  })));
   return probes;
 }
 
