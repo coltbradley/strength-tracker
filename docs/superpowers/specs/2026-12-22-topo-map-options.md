@@ -5,8 +5,8 @@ status: active
 # Topographic map under the route: options for the owner
 
 - **Branch:** `claude/inspiring-fermat-t2vvdg`
-- **Status:** Proposal. The screens draw the route as a plain line until this
-  is decided (`docs/decisions.md`, 2026-12-22).
+- **Status:** Approved 2026-12-25: the offline region pack, Bay Area first
+  (`docs/decisions.md`). The screens draw a plain line until it is built.
 - **Question (owner, 2026-12-22):** are there open topo maps we can use?
 - **Differs from:** the forward plan, which said "MapKit route" (Lane C, 5).
   Any live map tells its provider roughly where the athlete runs, and ST-177
