@@ -74,7 +74,8 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   in. A day after it may be missing runs, also while healthy: show a floor, never
   a zero. Scheduled pulls, the Mac's included, obey one rule (`scheduledSkip`): not
   again with a key Garmin rejected, not before its Retry-After. A pull a person
-  asks for always tries. `/disconnect` is one transaction and is never budgeted.
+  asks for always tries. The coach reads the same through `coach_state.sources`, and
+  may not say "no runs" where a field is `possibly_incomplete`. `/disconnect` is one transaction and is never budgeted.
 
 ## GPS routes (ST-178)
 

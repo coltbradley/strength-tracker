@@ -7300,6 +7300,31 @@ await db.exec("reset role;");
   });
 }
 
+// --- ST-48 coach_state.sources ---------------------------------------------------
+await check("ST-48 coach_state: sources and possibly_incomplete, never another athlete's, never cut", async () => {
+  const [S, O] = [await freshId(), await freshId()];
+  for (const [u, e] of [[S, "st48s"], [O, "st48o"]]) await db.query(`insert into auth.users(id,email) values ($1,$2)`, [u, `${e}@example.test`]);
+  const state = async (u) => (await asUser(u, `select coach_state($1::uuid) as s`, [u])).rows[0].s;
+  const marks = (s) => [s.run.possibly_incomplete, s.run_domains_7d.possibly_incomplete, s.gaps.running.possibly_incomplete];
+  const none = await state(S);
+  assertEq([none.sources, ...marks(none)], ["none", undefined, undefined, undefined], "no connection marks nothing");
+  await db.query(`insert into integration_status (user_id, provider) values ($1, 'garmin')`, [S]);
+  await db.query(`insert into activities (user_id, source, external_id, sport, started_at, elapsed_s) values ($1, 'fit_upload', 's', 'run', now() - interval '3 days', 600)`, [S]);
+  const pending = await state(S);
+  assertEq(pending.sources, [{ state: "first_pull_pending", provider: "garmin", last_success_on: null, complete_through: null }], "nothing pulled yet");
+  assertEq(marks(pending), [true, true, true], "so an empty week is not read as no runs");
+  assertEq(pending.state_version, 1, "additive");
+  await db.query(`update integration_status set last_success_at = now() where user_id = $1`, [S]);
+  const well = await state(S);
+  assertEq([well.sources[0].state, well.sources[0].complete_through, ...marks(well)], ["healthy", well.as_of, undefined, undefined, undefined], "complete to today");
+  await db.query(`update integration_status set activity_gaps = jsonb_build_object('9', now() - interval '2 days') where user_id = $1`, [S]);
+  const gap = await state(S);
+  assertEq([gap.sources[0].state, ...marks(gap)], ["healthy", true, true, true], "a missing run counts while healthy");
+  assertEq((await state(O)).sources, "none", "another athlete's connection is not theirs");
+  const cut = (await db.query(`select coach_state_capped($1::jsonb, 1) as d`, [JSON.stringify(gap)])).rows[0].d;
+  assertEq(cut.sources, gap.sources, "never cut");
+});
+
 // --- ST-103 added scope: prescription role (20261207040000) ---------------
 console.log("\nST-103 prescription role:");
 {
@@ -14189,7 +14214,7 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
 
   // #206 adds not_yet (additive: state_version stays 1).
   const FIELDS = ["state_version", "as_of", "tz", "season", "goal_lens", "safety", "load_week", "load_trend", "run",
-    "run_domains_7d", "anchors", "legs", "strength", "flags", "gates", "not_yet", "feel_14d", "fuel", "gaps", "adaptations",
+    "sources", "run_domains_7d", "anchors", "legs", "strength", "flags", "gates", "not_yet", "feel_14d", "fuel", "gaps", "adaptations",
     "outcomes", "allowed_today", "evidence", "unknown", "truncated"];
   // #188: the outcomes go right after the citation text, the older ones
   // first. A step that has nothing to cut is skipped: with no outcome

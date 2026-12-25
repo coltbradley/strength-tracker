@@ -1042,3 +1042,13 @@ Deno.test("context: two different hidden exercises in a row stay two entries in 
     `Fri 2026-12-11 | UPCOMING | Upper A | Bench Press, ${HIDDEN_EXERCISE}, ${HIDDEN_EXERCISE}, Bench Press | id w-fri`,
   );
 });
+
+Deno.test("ST-48 context: the coach reads how far each source goes before the run fields, and how to take it", async () => {
+  const sources = [{ state: "stale", provider: "garmin", last_success_on: "2026-12-05", complete_through: "2026-12-05" }];
+  const { db } = fakeDb(world(), { states: { [ME]: stateFor("MINE", { sources }) } });
+  const { text, failures } = await buildCoachContext({ db, userId: ME, unit: "kg", weekStartsOn: 1, now: NOW });
+  assertEquals(failures, []);
+  const block = text.slice(text.indexOf("TRAINING STATE"));
+  assertStringIncludes(block, `\nsources: ${JSON.stringify(sources)}\nrun: `);
+  assertStringIncludes(block, "call its totals a floor and never say they did not run");
+});
