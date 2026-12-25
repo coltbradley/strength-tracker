@@ -9314,3 +9314,14 @@ Where the build differs from the spec:
 `evaluate_gate` counted a draft's sets as owed, so a phase could be held back by
 work nobody had agreed to; `v_primary_lifts` let a draft choose the Strength
 panel. All three now read confirmed programs. Sets done always count as sets.
+
+## 2026-12-25: What was planned and not logged is listed (ST-80)
+
+20261225100000. `v_prescriptions_not_logged`, read by `get_recent_sessions` and
+`get_session_diff` as `not_logged`.
+
+- **It says only that no set was logged.** Out of time, forgotten and done without
+  logging look the same, so no reader may call it missed, or count it as a rate.
+- **It does not settle PL-OPEN-ACTUALS**, which is about how sets in an open
+  session count.
+- No screen shows it. The coach uses it to plan the next session.

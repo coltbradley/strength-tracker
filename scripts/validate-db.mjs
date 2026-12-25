@@ -7825,6 +7825,50 @@ console.log("\n#273 an unconfirmed program plans no sets:");
   });
 }
 
+// --- ST-80 planned, not logged (20261225100000) ---------------------------
+console.log("\nST-80 planned, not logged:");
+{
+  const U = "00000000-0000-4000-8000-000000080001";
+  const V = "00000000-0000-4000-8000-000000080002";
+  await db.exec(`insert into auth.users (id, email) values ('${U}', 'u80@example.test'), ('${V}', 'v80@example.test');
+    insert into exercises (id, name, category, source) select 'X80_' || n, 'X80 ' || n, 'strength', 'curated'
+      from unnest(array['Main', 'Swap', 'Other', 'Loose', 'Skipped', 'Forgot', 'Later']) n;`);
+  const id = async (sql, p) => (await db.query(sql + " returning id", p)).rows[0].id;
+  const prog = await id(`insert into programs (user_id, name, confirmed_at) values ($1, 'P80', now())`, [U]);
+  const day = await id(`insert into planned_workouts (user_id, program_id, day_index, label, scheduled_date) values ($1, $2, 0, 'Day', current_date - 2)`, [U, prog]);
+  const rx = {};
+  for (const [i, [name, type]] of [["Main", "working"], ["Swap", "working"], ["Loose", "working"], ["Skipped", "working"],
+    ["Forgot", "warmup"], ["Forgot", "working"], ["Later", "working"]].entries()) {
+    rx[name] = await id(`insert into prescriptions (user_id, planned_workout_id, exercise_id, position, sets, reps_min, reps_max, load_kg, set_type)
+      values ($1, $2, $3, $4, 3, 5, 5, 50, $5::set_type)`, [U, day, `X80_${name}`, i, type]);
+  }
+  const session = (days, ended) => id(`insert into sessions (id, user_id, planned_workout_id, started_at, ended_at)
+    values (gen_random_uuid(), $1, $2, now() - $3 * interval '1 day', case when $4::boolean then now() - $3 * interval '1 day' + interval '1 hour' end)`, [U, day, days, ended]);
+  let n = 0;
+  const log = (s, exercise, rxId) => id(`insert into sets (id, user_id, session_id, exercise_id, prescription_id, set_index, load_kg, reps, performed_at)
+    values (gen_random_uuid(), $1, $2, $3, $4, $5, 50, 5, now() - interval '1 day')`, [U, s, `X80_${exercise}`, rxId, n++]);
+  const list = async (as = U) => (await asUser(as, `select session_id, exercise_id, planned_sets from v_prescriptions_not_logged order by position`)).rows
+    .map((x) => [x.session_id, x.exercise_id.slice(4), x.planned_sets]);
+
+  await check("ST-80 a finished day lists what has no set and no skip: swaps, loose sets, skips and warmups are not on it", async () => {
+    const s1 = await session(2, false);
+    const main = await log(s1, "Main", rx.Main);
+    await log(s1, "Other", rx.Swap);
+    await log(s1, "Loose", null);
+    await db.query(`insert into session_skips (id, user_id, session_id, prescription_id, exercise_id, scope) values (gen_random_uuid(), $1, $2, $3, 'X80_Skipped', 'exercise')`,
+      [U, s1, rx.Skipped]);
+    assertEq(await list(), [], "nothing is said while the day is open");
+    await db.query(`update sessions set ended_at = now() - interval '47 hours' where id = $1`, [s1]);
+    assertEq(await list(), [[s1, "Forgot", 3], [s1, "Later", 3]], "the two with no trace");
+    await db.query(`insert into set_voids (set_id, user_id) values ($1, $2)`, [main, U]);
+    assertEq((await list()).map((x) => x[1]), ["Main", "Forgot", "Later"], "a voided set is no set");
+    const s2 = await session(1, true);
+    await log(s2, "Later", rx.Later);
+    assertEq(await list(), [[s2, "Main", 3], [s2, "Forgot", 3]], "a second visit: said once, on the last, less what it did");
+    assertEq(await list(V), [], "isolation");
+  });
+}
+
 // --- ST-103 added scope: prescription role (20261207040000) ---------------
 console.log("\nST-103 prescription role:");
 {
