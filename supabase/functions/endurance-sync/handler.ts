@@ -11,6 +11,10 @@
 //   POST /backfill  the same from a given date ({"since": "2026-01-01"}), at
 //                   most 400 days back; no `since` is those 400 days.
 //   POST /upload    the signed-in user's own FIT, GPX, TCX or ZIP of them.
+//   POST /connection  {"enabled": true|false}: the signed-in user pauses or
+//                   resumes their own connection.
+//   POST /disconnect  the signed-in user ends it: no pull, bearer or device
+//                   survives. Their activities stay.
 //   POST /mac, /mac/file
 //                   the owner's Mac pull (mac.ts): an ingest device token,
 //                   not a JWT, and only for a connection whose pull_mode is mac.
@@ -18,6 +22,7 @@
 // Any other path is 404, whatever the method; a known one with another method
 // is 405 (BE-078). GET /health is answered in index.ts.
 //
+// /connection and /disconnect are never budgeted: stopping must always work.
 // /poll, /backfill and /upload are charged against the athlete's daily budget
 // (budget.ts, ST-141) before a body is read, parsed or stored; over it is 429
 // with a Retry-After. /sweep and /mac are not athletes' requests and never
@@ -81,11 +86,11 @@ export function secretsEqual(a: string, b: string): boolean {
   return diff === 0;
 }
 
-export type Route = "sweep" | "poll" | "backfill" | "upload" | "mac" | "mac/file";
+export type Route = "sweep" | "poll" | "backfill" | "upload" | "connection" | "disconnect" | "mac" | "mac/file";
 
 /** The route a path names, or null: these are the only ones (BE-078). */
 export function routeOf(path: string): Route | null {
-  const m = /\/(sweep|poll|backfill|upload|mac\/file|mac)\/?$/.exec(path);
+  const m = /\/(sweep|poll|backfill|upload|connection|disconnect|mac\/file|mac)\/?$/.exec(path);
   return m ? (m[1] as Route) : null;
 }
 
@@ -319,6 +324,26 @@ export async function handle(req: Request, deps: HandlerDeps): Promise<Response>
 
   const userId = await deps.resolveUser(req);
   if (!userId) return json({ error: "Sign in first" }, 401);
+
+  if (mode === "connection" || mode === "disconnect") {
+    const body = await readOptions(req);
+    if (body instanceof Response) return body;
+    const none = () => json({ error: "Garmin is not connected for this account." }, 409);
+    if (mode === "disconnect") {
+      if (Object.keys(body).length > 0) return json({ error: `/disconnect takes no fields (got ${fieldList(Object.keys(body))}).` }, 400);
+      const done = await deps.store.disconnectGarmin(userId);
+      log({ mode, user_id: userId, ms: Date.now() - started, done });
+      return done ? json({ mode, disconnected: true, note: "Activities stay. The API key stays in Vault until the operator removes it." }) : none();
+    }
+    if (typeof body.enabled !== "boolean" || Object.keys(body).length !== 1) {
+      return json({ error: '/connection takes exactly {"enabled": true} or {"enabled": false}.' }, 400);
+    }
+    const set = await deps.store.setGarminEnabled(userId, body.enabled);
+    log({ mode, user_id: userId, ms: Date.now() - started, enabled: body.enabled, set });
+    if (set === "not_connected") return none();
+    if (set === "disconnected") return json({ error: "Garmin was disconnected. Connect it again to pull." }, 409);
+    return json({ mode, enabled: body.enabled });
+  }
 
   // The athlete's daily budget (ST-141): one request charged before any body
   // is read, parsed or stored. A store that cannot answer closes the route

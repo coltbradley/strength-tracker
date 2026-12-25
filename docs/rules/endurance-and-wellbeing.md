@@ -65,6 +65,16 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   `push_config` pattern), and a missing row means that provider is simply not
   connected: both, either or neither is supported and the app works in all four
   cases.
+- **One lifecycle per connection (ST-48).** `v_integration_health.state` is
+  derived, never stored, and the first that holds wins: disconnected, paused,
+  needs_action, retrying, first_pull_pending, backfilling, stale, healthy.
+  Triggers copy what the owner may know (enabled, pull mode, device expiry) into
+  `integration_status`; nothing else reads the credentials row for a client.
+  `complete_through` is the last moment up to which every activity is known to be
+  in. A day after it may be missing runs, also while healthy: show a floor, never
+  a zero. Scheduled pulls, the Mac's included, obey one rule (`scheduledSkip`): not
+  again with a key Garmin rejected, not before its Retry-After. A pull a person
+  asks for always tries. `/disconnect` is one transaction and is never budgeted.
 
 ## GPS routes (ST-178)
 

@@ -9170,3 +9170,24 @@ and 10.
   status, kind or date.
 - **Not built:** the OSTRC sheet (its wording is unverified), what arms a red-flag
   ask, and what Today says after a referral is acknowledged.
+
+## 2026-12-25: One lifecycle for the Garmin connection (ST-48 P1, first part)
+
+20261225010000. Spec `2026-12-09-endurance-provider-lifecycle.md`, sections 3
+and 10.
+
+- **The state is derived** in `v_integration_health`, with an `action` that names
+  what a person must do. Connecting alone creates the status row, by trigger, so
+  whichever setup step connects, the app sees "waiting for the first pull".
+- **Only a rejected key stops the schedule**, not every failure marked
+  non-retryable: one unreadable file is such a failure, and stopping there would
+  stop every later run. The spec said "not retryable".
+- **A failed run that is held in no form is remembered** (`activity_gaps`) until it
+  is stored, comes in as a file, or is gone from Garmin. `complete_through` stops
+  there.
+- **The Mac obeys the same rule** by asking `/mac` for the marks before it pulls;
+  `run.sh --force` is its "Try again". An older Mac checkout pulls as before.
+- **A server pull already running when the athlete disconnects may finish**, up to
+  its 150-second lease, and can leave one unused encrypted bearer. A Mac pull is
+  refused at its next request.
+- **Not here:** `coach_state.sources`, the screens, alerts, Garmin Starter.

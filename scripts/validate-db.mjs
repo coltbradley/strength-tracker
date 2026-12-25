@@ -6766,6 +6766,8 @@ await db.exec("reset role;");
     // TP-10 (ST-129): the fuel history (which runs are asked about fuel, and
     // what was said) is endurance. No strength view reads it (validate-db TP-10).
     allowed.add("v_fuel_history");
+    // ST-48: a connection's health says which days may be missing runs. Endurance.
+    allowed.add("v_integration_health");
     const strange = deps.rows.filter((x) => !allowed.has(x.view)).map((x) => `${x.view} -> ${x.uses}`);
     assertEq(strange, [], "only endurance views read endurance tables");
   });
@@ -7221,6 +7223,80 @@ await db.exec("reset role;");
     const badBy = await attemptCode(() => db.query(`update integration_status set pulled_by = 'client' where user_id = $1`, [GA]));
     assertEq(badBy, "23514", "pulled_by vocabulary closed");
     await asService(`delete from ingest_devices where user_id = $1`, [GA]);
+  });
+
+  await check("ST-48 every lifecycle state is reachable, the first that holds wins, and none is stored", async () => {
+    const L = await freshId();
+    await db.query(`insert into auth.users(id,email) values ($1,'st48@example.test')`, [L]);
+    const health = async () => (await asUser(L, `select state, action, enabled from v_integration_health`)).rows[0];
+    const st = (set) => db.query(`update integration_status set ${set} where user_id = $1`, [L]);
+    assertEq(await health(), undefined, "nothing connected: no row");
+    await asService(`insert into integration_credentials (user_id, provider, secret_enc, key_expires_at) values ($1, 'garmin', '\\x00', now() + interval '200 days')`, [L]);
+    assertEq(await health(), { state: "first_pull_pending", action: null, enabled: true }, "connecting alone makes it visible");
+    await st(`last_attempt_at = now()`);
+    assertEq((await health()).state, "first_pull_pending", "a first pull in flight is not stale");
+    await st(`last_success_at = now() - interval '1 hour'`);
+    assertEq((await health()).state, "healthy", "healthy");
+    await st(`last_success_at = now() - interval '2 days'`);
+    assertEq((await health()).state, "stale", "stale");
+    await st(`activities_pending_from = now() - interval '60 days'`);
+    assertEq((await health()).state, "backfilling", "backfilling before stale");
+    await st(`last_error = 'x', last_error_at = now(), last_error_retryable = true`);
+    assertEq(await health(), { state: "retrying", action: null, enabled: true }, "retrying before backfilling");
+    await st(`last_error_retryable = false`);
+    assertEq(await health(), { state: "needs_action", action: "read_error", enabled: true }, "a person has to act");
+    await st(`last_success_at = now() - interval '1 hour', last_result = '{"credential_rejected":{}}'`);
+    assertEq((await health()).action, "check_key", "a rejected key an hour after a good pull");
+    await asService(`update integration_credentials set pull_mode = 'mac' where user_id = $1`, [L]);
+    assertEq((await health()).action, "register_mac", "pulled by a Mac that has no live device");
+    await asService(`insert into ingest_devices (user_id, label, token_sha256) values ($1, 'Mac', $2)`, [L, "d".repeat(64)]);
+    assertEq((await health()).action, "check_key", "registering is seen at once");
+    await asService(`update ingest_devices set expires_at = now() - interval '1 second' where user_id = $1`, [L]);
+    assertEq((await health()).action, "register_mac", "an expired device");
+    await asService(`update integration_credentials set key_expires_at = now() - interval '1 day' where user_id = $1`, [L]);
+    assertEq((await health()).action, "renew_key", "an expired key first");
+    await asService(`update integration_credentials set enabled = false where user_id = $1`, [L]);
+    assertEq(await health(), { state: "paused", action: null, enabled: false }, "paused asks nothing");
+  });
+
+  await check("ST-48 disconnect: bearer and devices gone, activities kept, resumed only by connecting again, service role only", async () => {
+    const [L, O] = [await freshId(), await freshId()];
+    for (const [u, tag] of [[L, "e"], [O, "f"]]) {
+      await db.query(`insert into auth.users(id,email) values ($1, $2)`, [u, `st48-${tag}@example.test`]);
+      await asService(`insert into integration_credentials (user_id, provider, secret_enc, pull_mode) values ($1, 'garmin', '\\x00', 'mac')`, [u]);
+      await asService(`insert into integration_tokens (user_id, provider, token_enc, expires_at, key_fingerprint) values ($1, 'garmin', '\\x00', now(), $2)`, [u, tag.repeat(64)]);
+      await asService(`insert into ingest_devices (user_id, label, token_sha256) values ($1, 'Mac', $2)`, [u, tag.repeat(64)]);
+    }
+    await db.query(`insert into activities (user_id, source, external_id, sport, started_at, elapsed_s) values ($1, 'garmin', '1', 'run', now(), 600)`, [L]);
+    assertEq(await attemptCode(() => asUser(L, `select disconnect_integration('${L}', 'garmin')`)), "42501", "not callable by the athlete's own token");
+    assertEq((await asService(`select disconnect_integration($1, 'garmin') as d`, [L])).rows[0].d, true, "done");
+    const left = async (u) => (await db.query(`select (select count(*) from integration_tokens where user_id = $1)::int as tokens,
+      (select count(*) from ingest_devices where user_id = $1 and revoked_at is null)::int as devices,
+      (select count(*) from activities where user_id = $1)::int as runs`, [u])).rows[0];
+    assertEq(await left(L), { tokens: 0, devices: 0, runs: 1 }, "theirs");
+    assertEq(await left(O), { tokens: 1, devices: 1, runs: 0 }, "nobody else's");
+    const state = async () => (await asUser(L, `select state from v_integration_health`)).rows[0].state;
+    assertEq(await state(), "disconnected", "said so");
+    assertEq(await attemptCode(() => asService(`update integration_credentials set disconnected_at = now(), enabled = true where user_id = $1`, [O])), "23514", "never both");
+    await asService(`update integration_credentials set enabled = true where user_id = $1`, [L]);
+    assertEq((await db.query(`select disconnected_at from integration_credentials where user_id = $1`, [L])).rows[0].disconnected_at, null, "connecting again clears it");
+    assertEq((await asService(`select disconnect_integration($1, 'garmin') as d`, [await freshId()])).rows[0].d, false, "nothing to disconnect");
+  });
+
+  await check("ST-48 complete_through: the earliest of the last success, what is pending and a run that failed", async () => {
+    const L = await freshId();
+    await db.query(`insert into auth.users(id,email) values ($1,'st48c@example.test')`, [L]);
+    const through = async () => (await asUser(L, `select to_char(complete_through at time zone 'UTC', 'MM-DD HH24:MI') as t from v_integration_health`)).rows[0].t;
+    const st = (set) => db.query(`update integration_status set ${set} where user_id = $1`, [L]);
+    await db.query(`insert into integration_status (user_id, provider, activity_gaps) values ($1, 'garmin', '{"9":"2026-11-03T07:00:00Z"}')`, [L]);
+    assertEq(await through(), null, "never pulled: nothing is known complete");
+    await st(`last_success_at = '2026-11-10T09:17:00Z'`);
+    assertEq(await through(), "11-03 07:00", "a failed run before the last success");
+    await st(`activities_pending_from = '2026-11-01T00:00:00Z'`);
+    assertEq(await through(), "11-01 00:00", "an older range pending");
+    await st(`activities_pending_from = null`);
+    await db.query(`insert into activities (user_id, source, external_id, sport, started_at, elapsed_s) values ($1, 'fit_upload', 'f', 'run', '2026-11-03T07:01:00Z', 600)`, [L]);
+    assertEq(await through(), "11-10 09:17", "the same run came in as a file");
   });
 }
 

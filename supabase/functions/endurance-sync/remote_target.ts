@@ -15,6 +15,7 @@ import type {
   Progress,
   RepairResult,
   RouteBackfillPage,
+  ScheduleHold,
   StatusPatch,
   WellnessRow,
 } from "./ingest.ts";
@@ -98,10 +99,10 @@ export function remoteTarget(opts: {
   return {
     async connection(): Promise<GarminConnection | null> {
       const c = (await op("connection")).connection as
-        | { enabled: boolean; key_expires_at: string | null; pull_mode: "server" | "mac" }
+        | { enabled: boolean; key_expires_at: string | null; pull_mode: "server" | "mac"; hold?: ScheduleHold }
         | null;
       if (!c) return null;
-      return { vaultSecret: MAC_KEY_SOURCE, enabled: c.enabled, keyExpiresAt: c.key_expires_at, pullMode: c.pull_mode };
+      return { vaultSecret: MAC_KEY_SOURCE, enabled: c.enabled, keyExpiresAt: c.key_expires_at, pullMode: c.pull_mode, hold: c.hold };
     },
     async readSecret(name) {
       return name === MAC_KEY_SOURCE ? await opts.secrets.garminKey() : null;

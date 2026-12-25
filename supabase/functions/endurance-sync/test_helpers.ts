@@ -5,7 +5,7 @@
 import { Encoder, Profile } from "@garmin/fitsdk";
 import type { BudgetLimits, BudgetStore, BudgetUsage, SyncBudget } from "./budget.ts";
 import type { CachedToken, WeightSample } from "./garmin.ts";
-import { credentialRejectionOf, type GarminConnection, type RouteRow, type StatusPatch, type Store, type WellnessRow } from "./ingest.ts";
+import { credentialRejectionOf, type ScheduleHold, type GarminConnection, type RouteRow, type StatusPatch, type Store, type WellnessRow } from "./ingest.ts";
 import { heldFlags } from "./store.ts";
 import type { LapRow, NormalizedActivity, Source, StreamRow } from "./normalize.ts";
 import { haversine } from "./parse.ts";
@@ -244,6 +244,7 @@ export class FakeStore implements Store {
       wellness_backfill_from: s.wellness_backfill_from ?? null,
       activities_pending_from: s.activities_pending_from ?? null,
       weight_pending_from: s.weight_pending_from ?? null,
+      activity_gaps: s.activity_gaps ?? {},
     });
   }
   putRawFile(path: string, bytes: Uint8Array) {
@@ -302,8 +303,27 @@ export class FakeStore implements Store {
     this.status.set(userId, { ...(this.status.get(userId) ?? {}), ...patch });
     return Promise.resolve();
   }
-  credentialRejection(userId: string) {
-    return Promise.resolve(credentialRejectionOf(this.status.get(userId)?.last_result ?? null));
+  scheduleHold(userId: string): Promise<ScheduleHold> {
+    const s = this.status.get(userId);
+    return Promise.resolve({ rejected: credentialRejectionOf(s?.last_result ?? null), retry_after: s?.retry_after ?? null });
+  }
+  /** Users who disconnected (integration_credentials.disconnected_at; the SQL is validate-db's ST-48). */
+  disconnected = new Set<string>();
+  setGarminEnabled(userId: string, enabled: boolean) {
+    const c = this.connections.get(userId);
+    if (!c) return Promise.resolve("not_connected" as const);
+    if (this.disconnected.has(userId)) return Promise.resolve("disconnected" as const);
+    c.enabled = enabled;
+    return Promise.resolve("ok" as const);
+  }
+  disconnectGarmin(userId: string) {
+    const c = this.connections.get(userId);
+    if (!c) return Promise.resolve(false);
+    c.enabled = false;
+    this.disconnected.add(userId);
+    this.tokens.delete(userId);
+    for (const d of this.devices.values()) if (d.userId === userId) d.revoked = true;
+    return Promise.resolve(true);
   }
   /** store.ts's conditional update: the slot is free when the last attempt is null or older than `staleBefore`. */
   claimRun(userId: string, _p: "garmin", at: string, staleBefore: string) {
@@ -450,6 +470,8 @@ export interface MockGarminOptions {
   tokenExp?: number;
   /** Fail these path prefixes with this status. */
   failPaths?: Record<string, number>;
+  /** Sent as Retry-After with every failPaths answer. */
+  retryAfter?: string;
   /** The first N data calls answer 401 (an expired bearer). */
   unauthorizedFirst?: number;
   hrv?: unknown;
@@ -478,7 +500,9 @@ export function mockGarmin(o: MockGarminOptions = {}): MockGarmin {
       return reply("expired", 401);
     }
     for (const [prefix, status] of Object.entries(o.failPaths ?? {})) {
-      if (url.pathname.startsWith(prefix)) return reply("fail", status);
+      if (url.pathname.startsWith(prefix)) {
+        return Promise.resolve(new Response("fail", { status, headers: o.retryAfter ? { "retry-after": o.retryAfter } : {} }));
+      }
     }
     if (url.pathname === "/activitylist-service/activities/search/activities") {
       const start = Number(url.searchParams.get("start"));

@@ -5,7 +5,7 @@
 // Through handle() and runGarmin over the in-memory store and a mocked Garmin.
 // No network, no Supabase, no real key: a "hung" Garmin is a fetch that never
 // answers until its request is aborted.
-import { keyFingerprint, rejectedKeyTag } from "./garmin.ts";
+import { keyFingerprint, rejectedKeyTag, retryAfterSeconds } from "./garmin.ts";
 import { backfillWindow, handle, type HandlerDeps, OPTIONS_MAX_BYTES, parseSince, routeOf } from "./handler.ts";
 import { type GarminRunResult, type GarminTarget, RUN_LEASE_MS, runGarmin, storeTarget, syncGarmin } from "./ingest.ts";
 import { backfill, BACKFILL_LIMITS, parseArgs } from "../../../scripts/garmin-mac/pull.ts";
@@ -17,6 +17,8 @@ import {
   FAKE_KEY,
   FakeStore,
   FIXTURE,
+  gpsFit,
+  loop,
   makeZip,
   mockGarmin,
   type MockGarminOptions,
@@ -602,7 +604,7 @@ Deno.test("sweep: a changed key runs at once; a transient key-exchange failure i
   assertEquals(g503.calls.length, 2, "asked again");
 });
 
-Deno.test("sweep: the Mac pull path (runGarmin) keeps trying a rejected key", async () => {
+Deno.test("sweep: runGarmin itself, which a pull a person asks for reaches, keeps trying a rejected key", async () => {
   const store = connected(new FakeStore(), U, SECRET, "r".repeat(133));
   const g = mockGarmin({ activities: [] });
   for (let i = 0; i < 2; i++) {
@@ -611,4 +613,86 @@ Deno.test("sweep: the Mac pull path (runGarmin) keeps trying a rejected key", as
   }
   assertEquals(g.calls.filter((c) => c.url.endsWith("/personal-api-key/token")).length, 2, "never skipped");
   assert(store.status.get(U)!.last_result, "and the owner can see why");
+});
+
+// ------------------------------------------------ the lifecycle (ST-48 P1)
+
+Deno.test("ST-48 Retry-After: seconds or a date, bounded, and nothing invented", () => {
+  const at = Date.parse("2026-01-16T12:00:00Z");
+  assertEquals(retryAfterSeconds("120", at), 120);
+  assertEquals(retryAfterSeconds("Fri, 16 Jan 2026 12:05:00 GMT", at), 300);
+  assertEquals(retryAfterSeconds("999999999", at), 86_400, "a day at most");
+  for (const v of [null, "", "0", "-5", "soon", "Fri, 16 Jan 2026 11:00:00 GMT"]) assertEquals(retryAfterSeconds(v, at), null, String(v));
+});
+
+Deno.test("ST-48 sweep: a 429's Retry-After is waited out, then the pull runs and clears it; /poll does not wait", async () => {
+  const store = connected();
+  const limited = mockGarmin({ failPaths: { "/activitylist-service": 429 }, retryAfter: "7200" });
+  const well = mockGarmin({ activities: [] });
+  let g = limited;
+  const s = server(store, (i, init) => g.fetchFn(i, init), { budget: testBudget({ now: () => NOW }) });
+  const run = async () => (await (await handle(sweep(), s.deps)).json()).results[U];
+  assertEquals((await run()).status, "failed");
+  assertEquals(store.status.get(U)!.retry_after, "2026-01-16T14:00:00.000Z");
+  const calls = limited.calls.length;
+  s.later(3_600_000);
+  const held = await run();
+  assertEquals([held.status, held.skipped.reason, held.skipped.until], ["skipped", "retry_after", "2026-01-16T14:00:00.000Z"]);
+  assertEquals(limited.calls.length, calls, "Garmin was not called");
+  g = well;
+  assertEquals((await handle(post("/poll"), s.deps)).status, 200, "a pull a person asks for tries");
+  assertEquals(store.status.get(U)!.retry_after, null, "and a clean run clears it");
+  s.later(3_600_000);
+  assertEquals((await run()).status, "ok");
+});
+
+Deno.test("ST-48 gaps: a failed activity held in no form is remembered past newer ones, until it is stored or gone from Garmin", async () => {
+  const store = connected();
+  const zip = await garminZip("1");
+  const o: MockGarminOptions = {
+    // No duration: its summary cannot stand in, and it has no file.
+    activities: [{ ...summary(501, "2026-01-14 07:00:00"), duration: undefined }, summary(502, "2026-01-15 07:00:00")],
+    downloads: { "502": zip },
+  };
+  const go = (since?: Date) => syncGarmin(store, U, { fetchFn: mockGarmin(o).fetchFn, now: () => NOW }, { since });
+  assertEquals((await go()).status, "failed");
+  assertEquals(store.status.get(U)!.activity_gaps, { "501": "2026-01-14T07:00:00.000Z" });
+  assertEquals(store.status.get(U)!.activities_pending_from ?? null, null, "nothing is pending: only the gap says it");
+
+  // Its file turns up.
+  o.downloads!["501"] = await makeZip([{ name: "501_ACTIVITY.fit", bytes: gpsFit(loop(100, 30)), deflate: true }]);
+  await go(new Date("2026-01-10T00:00:00Z"));
+  assertEquals(store.status.get(U)!.activity_gaps, {}, "stored: no gap");
+
+  // Or it is deleted at Garmin: a listing that covers it says so.
+  await store.writeStatus(U, "garmin", { activity_gaps: { "777": "2026-01-13T07:00:00.000Z", "778": "2025-11-01T07:00:00.000Z" } });
+  await go(new Date("2026-01-10T00:00:00Z"));
+  assertEquals(store.status.get(U)!.activity_gaps, { "778": "2025-11-01T07:00:00.000Z" }, "one outside the listing stays");
+});
+
+Deno.test("ST-48 /connection and /disconnect: signed in, exact bodies, never budgeted, and a disconnect ends every pull", async () => {
+  const store = connected();
+  store.tokens.set(U, { token: "t", expiresAt: 1, keyFingerprint: "f" });
+  const g = mockGarmin(await fullDay());
+  const s = server(store, g.fetchFn, { budget: untouchableBudget() });
+  const send = async (path: string, body?: unknown, deps = s.deps) => {
+    const r = await handle(post(path, body === undefined ? {} : { body: JSON.stringify(body) }), deps);
+    return [r.status, await r.json()] as [number, Record<string, unknown>];
+  };
+  for (const path of ["/connection", "/disconnect"]) {
+    assertEquals((await send(path, undefined, { ...s.deps, resolveUser: () => Promise.resolve(null) }))[0], 401, path);
+    assertEquals((await send(path, {}, { ...s.deps, resolveUser: () => Promise.resolve("nobody") }))[0], path === "/connection" ? 400 : 409, path);
+  }
+  for (const bad of [undefined, {}, { enabled: "yes" }, { enabled: true, user_id: "other" }]) {
+    assertEquals((await send("/connection", bad))[0], 400, JSON.stringify(bad));
+  }
+  assertEquals((await send("/connection", { enabled: false }))[0], 200);
+  assertEquals((await (await handle(sweep(), s.deps)).json()).users, 0, "paused: not swept");
+  assertEquals((await send("/connection", { enabled: true }))[0], 200);
+  assertEquals((await send("/disconnect", { user_id: "other" }))[0], 400, "no body names another athlete");
+  assertEquals((await send("/disconnect"))[0], 200);
+  assertEquals(store.tokens.has(U), false, "the bearer is gone");
+  assertEquals((await (await handle(sweep(), s.deps)).json()).users, 0, "not swept");
+  assertEquals((await send("/connection", { enabled: true }))[0], 409, "not resumed, connected again");
+  assertEquals(g.calls.length, 0, "Garmin was never called");
 });
