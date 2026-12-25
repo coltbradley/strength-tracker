@@ -170,16 +170,6 @@ final class WalkthroughScreenshots: XCTestCase {
         XCTAssertTrue(app.staticTexts["137.5 kg"].waitForExistence(timeout: 5))
         app.navigationBars.buttons.firstMatch.tap()
 
-        // A finished session: what was skipped and why, and a set's note.
-        // The newest row is the workout just finished; the demo's past one is under it.
-        let past = app.buttons.matching(identifier: "history-row").element(boundBy: 1)
-        for _ in 0..<4 where !(past.exists && past.isHittable) { app.swipeUp() }
-        tapWhenReady(past)
-        XCTAssertTrue(app.staticTexts["Left knee felt fine, stopped a rep early."].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Face Pull · Cable station busy"].exists)
-        shot(app, "16-past-session", mode)
-        app.navigationBars.buttons.firstMatch.tap()
-
         // Runs and body signals, from made-up reads (ST-179).
         tapWhenReady(app.buttons["Endurance"])
         let run = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Long trail run'")).firstMatch
@@ -194,6 +184,16 @@ final class WalkthroughScreenshots: XCTestCase {
         tapWhenReady(app.buttons["Body"])
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'Resting'")).firstMatch.waitForExistence(timeout: 5))
         shot(app, "20-body", mode)
+        tapWhenReady(app.buttons["Strength"])
+
+        // A finished session: what was skipped and why, and a set's note.
+        // The newest row is the workout just finished; the demo's past one is under it.
+        let past = app.buttons.matching(identifier: "history-row").element(boundBy: 1)
+        for _ in 0..<4 where !(past.exists && past.isHittable) { app.swipeUp() }
+        tapWhenReady(past)
+        XCTAssertTrue(app.staticTexts["Left knee felt fine, stopped a rep early."].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Face Pull · Cable station busy"].exists)
+        shot(app, "16-past-session", mode)
         app.terminate()
     }
 }
