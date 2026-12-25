@@ -304,6 +304,8 @@ public struct ActivityDetailModel: Equatable, Sendable {
     public var intensityBasis: String
     public var notes: [Fact]
     public var route: RouteDrawing?
+    /// Where on the route the athlete was, by time. Empty when it cannot be told.
+    var track: [RouteTrackPoint] = []
     /// Under the line when there is one, in its place when there is not.
     public var routeCaption: String
 
@@ -312,7 +314,7 @@ public struct ActivityDetailModel: Equatable, Sendable {
         guard let a = d.activity else { return nil }
         let charts = ActivityCharts.build(d.streams, indoor: Sport.isIndoor(a.sport))
         let route = d.route.flatMap(RouteDrawing.init)
-        return ActivityDetailModel(
+        var model = ActivityDetailModel(
             title: ActivityListModel.title(a), subtitle: subtitle(a, timeZone),
             origin: "From \(Origin.line(a, d.copies))", rating: rating(a, timeZone),
             facts: facts(a, d), charts: charts.charts, chartEnd: charts.end, laps: d.laps.map(lap),
@@ -320,6 +322,8 @@ public struct ActivityDetailModel: Equatable, Sendable {
             intensity: intensity(d.domains), intensityBasis: basis(a, d.domains), notes: notes(d),
             route: route, routeCaption: routeCaption(a, route, d.route)
         )
+        if let route { model.track = RouteTrack.build(route, d.streams, distanceM: a.distanceM) }
+        return model
     }
 
     static func subtitle(_ a: Activity, _ tz: TimeZone) -> String {
@@ -566,6 +570,47 @@ extension ActivityDetailModel {
 
 // MARK: Route
 
+struct RouteTrackPoint: Equatable, Sendable {
+    var t: Double
+    var at: RouteDrawing.Point
+}
+
+/// Ties the charts' time axis to the drawn line. The stored route has no times
+/// (ST-177), so distance run by time `t` (the speed channel, scaled to the
+/// activity's distance) is looked up along the line, held to the kilometre
+/// markers on both sides. No answer beats a wrong one: a stretch with no marker,
+/// across a gap in the GPS or inside the trimmed ends has no point.
+enum RouteTrack {
+    static func build(_ route: RouteDrawing, _ streams: [ActivityStream], distanceM: Double?) -> [RouteTrackPoint] {
+        guard let time = streams.first(where: { $0.channel == "time" })?.samples,
+              let speed = streams.first(where: { $0.channel == "speed" })?.samples,
+              let distanceM, distanceM > 0, let end = time.compactMap({ $0 }).max(), end > 0 else { return [] }
+        var run: [(t: Double, m: Double)] = [], m = 0.0
+        for (t, v) in zip(time, speed) {
+            guard let t else { continue }
+            if let last = run.last, let v, v.isFinite, v > 0, t > last.t { m += v * (t - last.t) }
+            run.append((t, m))
+        }
+        // Speed that does not add up to the distance cannot place anyone on it.
+        guard m > 0, (0.8...1.25).contains(distanceM / m) else { return [] }
+        let step = end / Double(ActivityCharts.maxPoints)
+        var out: [RouteTrackPoint] = []
+        for r in run where out.last.map({ r.t - $0.t >= step }) ?? true {
+            if let at = route.point(atMetres: r.m * distanceM / m) { out.append(RouteTrackPoint(t: r.t, at: at)) }
+        }
+        return out
+    }
+}
+
+extension ActivityDetailModel {
+    /// Where on the route the athlete was at `t`, or nil when it is not known.
+    public func routePoint(at t: Double) -> RouteDrawing.Point? {
+        let near = chartEnd / Double(ActivityCharts.maxPoints) * 2
+        guard let p = track.min(by: { abs($0.t - t) < abs($1.t - t) }), abs(p.t - t) <= near else { return nil }
+        return p.at
+    }
+}
+
 /// The route as lines in a unit square, north up, in true proportion. Drawn
 /// without a map underneath: fetching map tiles would tell a third party where
 /// the athlete runs (ST-177).
@@ -582,6 +627,17 @@ public struct RouteDrawing: Equatable, Sendable {
 
     public var lines: [[Point]]
     public var markers: [Marker]
+    /// Metres in one unit of the square.
+    var metresPerUnit: Double
+    /// Every kilometre marker found on the line, in order: metres run, which
+    /// line, and metres along it.
+    var anchors: [Anchor]
+
+    struct Anchor: Equatable, Sendable {
+        var metres: Double
+        var line: Int
+        var along: Double
+    }
 
     init?(_ route: ActivityRoute) {
         let decoded = route.segments.map(Self.decode).filter { $0.count > 1 }
@@ -608,6 +664,78 @@ public struct RouteDrawing: Equatable, Sendable {
             guard m.count == 3, let km = Int(exactly: m[0].rounded()), km % every == 0 else { return nil }
             return Marker(km: km, at: place(m[1], m[2]))
         }
+        metresPerUnit = size * 6_371_008.8 * .pi / 180
+        anchors = []
+        for m in route.kmMarkers where m.count == 3 {
+            if let a = anchor(metres: m[0] * 1000, at: place(m[1], m[2])) { anchors.append(a) }
+        }
+    }
+
+    /// A route can pass one place twice (out and back, laps), so of the passes
+    /// close to the marker the one nearest the distance expected since the last
+    /// marker is meant.
+    private func anchor(metres: Double, at p: Point) -> Anchor? {
+        let last = anchors.last
+        var best: (Anchor, off: Double)?
+        for (l, line) in lines.enumerated() where l >= last?.line ?? 0 {
+            // Across a gap the distance along the line says nothing: the first pass.
+            var expected = l == 0 ? metres : 0, slack = Double.infinity
+            if let last, l == last.line {
+                expected = last.along + metres - last.metres
+                slack = (metres - last.metres) * 0.35
+            }
+            var along = 0.0
+            for (a, b) in zip(line, line.dropFirst()) {
+                let dx = b.x - a.x, dy = b.y - a.y, length = hypot(dx, dy)
+                defer { along += length * metresPerUnit }
+                guard length > 0 else { continue }
+                let f = min(1, max(0, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (length * length)))
+                // The simplified line stays within a few metres of the run.
+                guard hypot(a.x + dx * f - p.x, a.y + dy * f - p.y) * metresPerUnit <= 25 else { continue }
+                let here = along + length * f * metresPerUnit
+                if let last, l == last.line, here <= last.along { continue }
+                let off = abs(here - expected)
+                // Nobody is further along the line than the distance they ran.
+                guard off <= slack, here <= metres * 1.05 else { continue }
+                if best == nil || (best!.0.line == l && off < best!.off) {
+                    best = (Anchor(metres: metres, line: l, along: here), off)
+                }
+            }
+        }
+        return best?.0
+    }
+
+    /// Where the line is after `metres` run, or nil when it cannot be told.
+    func point(atMetres metres: Double) -> Point? {
+        let after = anchors.first { $0.metres >= metres }, before = anchors.last { $0.metres <= metres }
+        let line: Int, along: Double
+        switch (before, after) {
+        case let (b?, a?):
+            guard a.line == b.line else { return nil }
+            line = a.line
+            along = a.metres > b.metres ? b.along + (a.along - b.along) * (metres - b.metres) / (a.metres - b.metres) : b.along
+        // Before the first marker and past the last, at most a kilometre from it.
+        case let (b?, nil):
+            guard metres - b.metres <= 1_050 else { return nil }
+            line = b.line
+            along = b.along + metres - b.metres
+        case let (nil, a?):
+            guard a.metres - metres <= 1_050 else { return nil }
+            line = a.line
+            along = a.along - (a.metres - metres)
+        case (nil, nil): return nil
+        }
+        guard along >= 0 else { return nil }
+        var left = along / metresPerUnit
+        for (a, b) in zip(lines[line], lines[line].dropFirst()) {
+            let length = hypot(b.x - a.x, b.y - a.y)
+            if left <= length {
+                let f = length > 0 ? left / length : 0
+                return Point(x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f)
+            }
+            left -= length
+        }
+        return nil
     }
 
     /// Google's encoded polyline, precision 5 (`encodePolyline` in
