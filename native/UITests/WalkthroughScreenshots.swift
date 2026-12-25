@@ -81,6 +81,10 @@ final class WalkthroughScreenshots: XCTestCase {
         input.typeText("How should I go today?")
         tapWhenReady(app.buttons["coach-send"])
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'bar speed drops'")).firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["112.5 kg"].waitForExistence(timeout: 5), "a table is drawn as cells, not as pipes")
+        XCTAssertTrue(app.staticTexts["3*5"].exists, "a set scheme is not read as italics")
+        XCTAssertTrue(app.descendants(matching: .any).containing(NSPredicate(format: "label CONTAINS '(example.com)'")).firstMatch.exists,
+                      "a link shows the host it opens")
         shot(app, "02e-coach", mode)
         tapWhenReady(app.buttons["Close"])
 

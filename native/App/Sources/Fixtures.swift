@@ -281,6 +281,21 @@ struct FixtureCoach: CoachSource {
             onEvent(.text(word + " "))
             try? await Task.sleep(for: .milliseconds(25))
         }
+        // One of each block, so the walkthrough shows how they are drawn.
+        onEvent(.text("""
+
+
+        ## Today
+        | Lift | Sets | Load |
+        | --- | --- | --- |
+        | **Squat** | 3 × 5 | 112.5 kg |
+        | Press | 3*5 | 50 kg |
+
+        1. Warm up to *one* easy single
+        2. Rest the full time
+
+        - More on bracing: [this guide](https://example.com/bracing)
+        """))
         onEvent(.done)
     }
     func recover(turnId: String) async -> String? { nil }

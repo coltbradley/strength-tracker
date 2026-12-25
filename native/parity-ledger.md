@@ -59,6 +59,7 @@ native/Packages`); none of it is vectored yet.
 | `pwa/src/lib/outbox.ts` (`classify`, `deadKind`) | `StrengthSync/Classify.swift` | ported, tested; adds `hold` for `unsupported` |
 | `pwa/src/lib/mutationOps.ts` | `StrengthStore/MutationEnvelopes.swift` | ported, tested against `native/fixtures/write-mutations.json` |
 | `pwa/src/lib/mutationTransport.ts` | `StrengthSync/MutationContractTransport.swift` | ported, tested; deliberately differs: `unsupported` is held, never a direct write (`docs/rules/offline.md`) |
+| `pwa/src/lib/markdown.ts`, `components/Markdown.tsx` | `StrengthSync/CoachMarkdown.swift`, `App/Sources/CoachReply.swift` | ported, tested; native also reads tables, http(s) links (host shown) and every heading level |
 | `pwa/src/lib/coachDrafts.ts` | `StrengthSync/CoachDrafts.swift` | ported, tested: the confirm compares `programs.revision` in its own UPDATE (#111). |
 | `pwa/src/lib/data.ts` (`syncOpenSessions`, plan edits) | `StrengthSync/OpenSessions.swift`, `SupabaseOpenSessions.swift`, `PlanEdits.swift` | ported, tested; `unsupported` never goes direct |
 | `pwa/src/screens/Login.tsx` (`noAccount`) | `StrengthSync/NoAccount.swift` | ported, tested |
