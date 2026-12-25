@@ -9307,3 +9307,10 @@ Where the build differs from the spec:
 - **Today's line** carries the coach's run for today, `none` on a day the plan
   leaves free, and `unknown` when there is no plan. The words on the card wait for
   their frame (spec 3.5, P4).
+
+## 2026-12-25: An unconfirmed program plans no sets either (#273)
+
+20261225090000. The rest of #248's decision. `v_strength_gate_inputs` and
+`evaluate_gate` counted a draft's sets as owed, so a phase could be held back by
+work nobody had agreed to; `v_primary_lifts` let a draft choose the Strength
+panel. All three now read confirmed programs. Sets done always count as sets.
