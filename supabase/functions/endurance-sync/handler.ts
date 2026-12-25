@@ -11,6 +11,8 @@
 //   POST /backfill  the same from a given date ({"since": "2026-01-01"}), at
 //                   most 400 days back; no `since` is those 400 days.
 //   POST /upload    the signed-in user's own FIT, GPX, TCX or ZIP of them.
+//   POST /plan-files  a running coach's FIT workouts, or a ZIP of them, read
+//                   and answered, never stored (plan_file.ts, ST-53).
 //   POST /connection  {"enabled": true|false}: the signed-in user pauses or
 //                   resumes their own connection.
 //   POST /disconnect  the signed-in user ends it: no pull, bearer or device
@@ -23,7 +25,7 @@
 // is 405 (BE-078). GET /health is answered in index.ts.
 //
 // /connection and /disconnect are never budgeted: stopping must always work.
-// /poll, /backfill and /upload are charged against the athlete's daily budget
+// /poll, /backfill, /upload and /plan-files are charged against the athlete's daily budget
 // (budget.ts, ST-141) before a body is read, parsed or stored; over it is 429
 // with a Retry-After. /sweep and /mac are not athletes' requests and never
 // touch it. A /poll or /backfill body is then read to 4 KiB and validated
@@ -43,9 +45,13 @@ import {
   type Store,
   syncGarmin,
   UPLOAD_MAX_BYTES,
+  UPLOAD_MAX_FILES,
+  uploadedFiles,
 } from "./ingest.ts";
 import { ZipError } from "./zip.ts";
 import { json, readBounded } from "./http.ts";
+import { isFit } from "./parse.ts";
+import { readPlanFiles } from "./plan_file.ts";
 import { handleMac } from "./mac.ts";
 
 export { json };
@@ -86,11 +92,11 @@ export function secretsEqual(a: string, b: string): boolean {
   return diff === 0;
 }
 
-export type Route = "sweep" | "poll" | "backfill" | "upload" | "connection" | "disconnect" | "mac" | "mac/file";
+export type Route = "sweep" | "poll" | "backfill" | "upload" | "plan-files" | "connection" | "disconnect" | "mac" | "mac/file";
 
 /** The route a path names, or null: these are the only ones (BE-078). */
 export function routeOf(path: string): Route | null {
-  const m = /\/(sweep|poll|backfill|upload|connection|disconnect|mac\/file|mac)\/?$/.exec(path);
+  const m = /\/(sweep|poll|backfill|upload|plan-files|connection|disconnect|mac\/file|mac)\/?$/.exec(path);
   return m ? (m[1] as Route) : null;
 }
 
@@ -363,6 +369,28 @@ export async function handle(req: Request, deps: HandlerDeps): Promise<Response>
     gate = opened;
   } catch (e) {
     return await budgetDown(e);
+  }
+
+  if (mode === "plan-files") {
+    const got = await readUpload(req, gate, budgetDown);
+    if (got instanceof Response) return got.status === 429 ? refusedByBudget(got) : got;
+    if (got.bytes.length === 0) return json({ error: "Empty upload." }, 400);
+    try {
+      const all = await uploadedFiles(got.name, got.bytes);
+      const fit = all.filter((f) => isFit(f.bytes));
+      if (fit.length === 0) return json({ error: "No FIT workout file found." }, 422);
+      if (fit.length > UPLOAD_MAX_FILES) return json({ error: `More than ${UPLOAD_MAX_FILES} workout files; split the archive.` }, 422);
+      const results = readPlanFiles(fit);
+      // Counts only: titles and notes are the coach's words.
+      const read = results.filter((r) => r.status === "read").length;
+      log({ mode, user_id: userId, ms: Date.now() - started, files: results.length, read });
+      const sha = new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(got.bytes)));
+      const source_ref = [...sha].map((b) => b.toString(16).padStart(2, "0")).join("");
+      return json({ mode, source_ref, results, skipped: all.length - fit.length }, read > 0 ? 200 : 422);
+    } catch (e) {
+      if (e instanceof ZipError) return json({ error: `Could not read the ZIP: ${e.message}` }, 422);
+      throw e;
+    }
   }
 
   if (mode === "upload") {

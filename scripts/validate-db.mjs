@@ -7681,6 +7681,28 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     assertEq(await live(), [[day(-2), "Easy", 1], [day(-1), "Rest and strides", 1], [day(2), "Hills", 3], [day(2), "Shake-out", 3]],
       "from today on it is the new one; what was planned before stays");
   });
+  await check("ST-53 the athlete imports workout files: their draft, their days, still theirs to confirm", async () => {
+    const G = "00000000-0000-4000-8000-000000053003";
+    await db.exec(`reset role; insert into auth.users (id, email) values ('${G}', 'g53@example.test');`);
+    // One session as /plan-files returns it, with the day the athlete gave it.
+    const file = run(2, "5 x 1 km", { description: "Step 2: Relaxed shoulders", steps: [{ kind: "work", repeats: 5, distance_m: 1000, target: "4:10-4:20/km" }, { kind: "recovery", repeats: 5, duration_s: 120 }] });
+    const args = { id: await freshId(), source_label: "Coach Kim", covers_from: day(1), covers_to: day(7), sessions: [file],
+      source_ref: "ab".repeat(32), unreadable: [{ item: "Tempo: the target of step 3", on: day(4) }] };
+    assertEq((await mutate(G, "import_external_plan", { ...args, source_kind: "coach_text" }))[1], "invalid_args", "the kind is not theirs to say");
+    assertEq((await mutate(G, "import_external_plan", { ...args, sessions: [run(20, "Outside")] }))[1], "external_plan_refused", "a day it does not cover");
+    assertEq((await mutate(G, "import_external_plan", { ...args, source_ref: "x" }))[1], "external_plan_refused", "not a hash");
+    assertEq(await mutate(G, "import_external_plan", args), { id: args.id, created: true, revision: 1, sessions: 1 }, "imported");
+    assertEq(await mutate(G, "import_external_plan", args), { id: args.id, created: false }, "a retry");
+    assertEq((await db.query(`select proposed_by, source_kind, source_ref from external_plans where id = $1`, [args.id])).rows[0],
+      { proposed_by: "athlete", source_kind: "fit_workouts", source_ref: "ab".repeat(32) }, "whose, and from what");
+    assertEq(await live(G), [], "a draft is no plan");
+    const second = { ...args, id: await freshId() };
+    assertEq((await mutate(G, "import_external_plan", second))[1], "external_plan_refused", "one draft waits at a time");
+    assertEq((await mutate(G, "import_external_plan", { ...second, supersedes: one }))[1], "external_plan_refused", "another athlete's plan is not theirs to replace");
+    assertEq((await mutate(G, "import_external_plan", { ...second, supersedes: args.id })).revision, 2, "unless it names the one it replaces");
+    await mutate(G, "confirm_external_plan", { id: second.id });
+    assertEq(await live(G), [[day(2), "5 x 1 km", 2]], "confirmed");
+  });
   await check("ST-53 lifting is drafted around a key run, which never moves", async () => {
     const days = (n) => JSON.stringify([{ scheduled_date: day(n), prescriptions: [{ exercise_id: "EXT_Squat", sets: 12, set_type: "working" }] }]);
     const says = async (n, uid = E) => (await asService(`select guardrail_check_program($1, $2::jsonb) as r`, [uid, days(n)])).rows[0].r.verdicts.map((x) => [x.rule, x.outcome]);
@@ -8775,7 +8797,7 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     assertEq(r.rows.map((x) => x.x), [
       "add_prescriptions:online", "answer_prompt:queued", "apply_plan_edit:online", "close_symptom_episode:queued",
       "confirm_cost_label:queued", "confirm_external_plan:online", "confirm_injury_proposal:queued", "confirm_program_draft:online", "correct_external_plan:online", "create_planned_workout:online", "delete_bodyweight:queued",
-      "delete_cycle_event:queued", "discard_program_draft:online", "dismiss_block_review:queued", "dismiss_cost_label:queued", "dismiss_external_plan:online", "dismiss_injury_proposal:queued", "edit_bodyweight:queued",
+      "delete_cycle_event:queued", "discard_program_draft:online", "dismiss_block_review:queued", "dismiss_cost_label:queued", "dismiss_external_plan:online", "dismiss_injury_proposal:queued", "edit_bodyweight:queued", "import_external_plan:online",
       "log_bodyweight:queued", "log_checkin:queued", "log_cycle_event:queued", "log_set:queued", "match_effort:queued",
       "open_prompt:queued", "open_symptom_episode:queued", "read_block_review:queued", "record_pain_check:queued", "record_red_flags:queued",
       "remove_cost_label:queued", "set_cost_label:queued", "set_cycle_context:queued", "set_exercise_note:queued", "set_exercise_pref:queued", "set_set_note:queued",
@@ -9528,6 +9550,8 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
       await go("ext_gone", "withdraw_external_plan", { id: RW(164) });
       await extDraft(RW(165));
       await go("ext_no", "dismiss_external_plan", { id: RW(165) });
+      await go("ext_import", "import_external_plan", { id: RW(167), source_label: "Coach", covers_from: "2026-12-01", covers_to: "2027-11-30",
+        sessions: [{ planned_on: "2026-12-01", title: "Easy run" }] });
       await go("review_read", "read_block_review", { id: RW(148) });
       await go("review_dismissed", "dismiss_block_review", { id: RW(148) });
       await go("injury_yes", "confirm_injury_proposal", { id: RW(146) });

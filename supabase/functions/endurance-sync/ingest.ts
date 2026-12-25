@@ -472,7 +472,7 @@ export async function ingestParsed(
 // ------------------------------------------------------------------ uploads
 
 export const UPLOAD_MAX_BYTES = 25 * 1024 * 1024;
-const UPLOAD_MAX_FILES = 200;
+export const UPLOAD_MAX_FILES = 200;
 /** What one upload may inflate to in total, and how many entries, across nesting. */
 const UPLOAD_MAX_INFLATED = 128 * 1024 * 1024;
 const UPLOAD_MAX_ENTRIES = 1000;
@@ -489,13 +489,8 @@ export const UPLOAD_MAX_ENTRY_BYTES = 16 * 1024 * 1024;
  * is opened, which is how Garmin's account export packs its originals. The
  * content hash is the external id, so uploading the same file twice is a no-op.
  */
-export async function ingestUpload(
-  store: Store,
-  userId: string,
-  fileName: string,
-  bytes: Uint8Array,
-  capture?: GarminDeps["capture"],
-): Promise<IngestResult[]> {
+/** The files an upload holds: itself, or what its ZIP holds, one archive deep. */
+export async function uploadedFiles(fileName: string, bytes: Uint8Array): Promise<{ name: string; bytes: Uint8Array }[]> {
   const files: { name: string; bytes: Uint8Array }[] = [];
   if (isZip(bytes)) {
     // One budget for the whole upload, outer and nested archives together, so
@@ -513,6 +508,17 @@ export async function ingestUpload(
   } else {
     files.push({ name: fileName, bytes });
   }
+  return files;
+}
+
+export async function ingestUpload(
+  store: Store,
+  userId: string,
+  fileName: string,
+  bytes: Uint8Array,
+  capture?: GarminDeps["capture"],
+): Promise<IngestResult[]> {
+  const files = await uploadedFiles(fileName, bytes);
   const candidates = files.filter((f) => detectFormat(f.name, f.bytes) !== null);
   if (candidates.length === 0) {
     return [{ name: fileName, status: "rejected", error: "No FIT, GPX or TCX file found." }];

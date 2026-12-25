@@ -206,6 +206,10 @@ about, never refused, edited or moved.
   a ratio, and a session with no run is never called missed.
 - `source_labels` (key, long, easy, recovery, race) come from the source's own
   words. None said means none stored.
+- A coach's FIT workouts come in through `endurance-sync` `/plan-files`, which
+  reads and stores nothing. The file has no day, so the athlete gives one and
+  their session writes the draft (`import_external_plan`). What a file says that
+  a session cannot hold is listed as unreadable, never guessed.
 - `external_plan_warnings` is computed on read. `guardrail_check_program` treats a
   key, long or race session as a key run, so the lifting is what moves.
 - Its text is another person's: one line, length-capped, shown as text.
