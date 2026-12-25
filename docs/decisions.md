@@ -9191,3 +9191,21 @@ and 10.
   its 150-second lease, and can leave one unused encrypted bearer. A Mac pull is
   refused at its next request.
 - **Not here:** `coach_state.sources`, the screens, alerts, Garmin Starter.
+
+## 2026-12-25: Rest alerts assume a paid plan's 400-second worker
+
+The organization moved to Supabase Pro. An edge worker there may live 400 s, not
+150 s, so `PUSH_WALL_CLOCK_SECONDS` now defaults to 400: with the app closed, a
+three-minute rest was refused an alert and now gets one. This reverses the
+default in "Rest alert while the app is closed". A Free project, or this one
+after a downgrade, must set 150. The five-minute alert sweep is a late backstop,
+not a substitute.
+
+## 2026-12-25: The coach is told how far the running data goes (ST-48 P1)
+
+20261225020000. `coach_state` gains `sources` (state, last success and
+`complete_through` per connection, as local days) and marks `run`,
+`run_domains_7d` and a dated `gaps.running` with `possibly_incomplete` when a
+connection stops before today. The cap never cuts it. A disconnected source still
+marks them, as the spec asks; an athlete who never connected one gets `'none'`
+and no mark. `state_version` stays 1.

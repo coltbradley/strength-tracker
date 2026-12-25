@@ -798,10 +798,11 @@ phone's subscription is bound to the public half, and a new pair means every
 device has to turn the row off and on again in Settings.
 
 Two optional secrets. `PUSH_WALL_CLOCK_SECONDS` is the platform's wall-clock
-limit for one edge worker — 150 on the Free plan, which is the default when
-unset, 400 on paid plans. The function refuses (422) any alert it could not
-hold until the deadline, so a paid project left at the default refuses every
-rest over about two minutes for no reason: set it to 400 there. The limit is
+limit for one edge worker: 400 on paid plans, which is the default when unset,
+150 on the Free plan. The function refuses (422) any alert it could not hold
+until the deadline. **A Free project must set it to 150**, also after a
+downgrade: otherwise it accepts rests over about two minutes whose worker is
+killed before the alert goes out. The limit is
 per WORKER and workers are reused, so the usable window is shorter still on a
 worker that has just slept through a rest; `rest_alert_refused` log lines carry
 `left_s` and `worker_age_s` so you can see that happening. `PUSH_VAPID_SUBJECT`
@@ -1082,9 +1083,12 @@ three layers, each for a different failure:
 These need the dashboard or the owner's hardware. Fill in each line and delete
 the TODO.
 
-- [ ] **Supabase backup schedule and retention.** TODO: plan ____, daily
-  backups kept ____ days (Dashboard > Database > Backups).
-- [ ] **Point-in-time recovery.** TODO: on / off. If off, a platform restore
+- [ ] **Supabase backup schedule and retention.** The organization is on Pro
+  (2026-12-25), whose daily backups reach back 7 days. TODO: see one listed
+  under Dashboard > Database > Backups. They hold no Storage objects, so the
+  raw activity files are only in the independent copy.
+- [ ] **Point-in-time recovery.** A paid add-on, about $100 a month for 7
+  days, outside the spend cap. TODO: on / off. If off, a platform restore
   loses up to a day of writes. Phones still hold queued writes that have not
   synced; the independent copy is a day old at worst.
 - [ ] **Where the independent copy lives** (`BACKUP_DEST`). TODO: ____. It
