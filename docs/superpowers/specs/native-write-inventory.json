@@ -644,6 +644,18 @@
       "count": 1
     },
     {
+      "file": "supabase/functions/mcp-server/tools/external_plans.ts",
+      "kind": "rpc",
+      "target": "external_plan_warnings",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/mcp-server/tools/external_plans.ts",
+      "kind": "rpc",
+      "target": "write_external_plan",
+      "count": 1
+    },
+    {
       "file": "supabase/functions/mcp-server/tools/feedback.ts",
       "kind": "insert",
       "target": "feedback",

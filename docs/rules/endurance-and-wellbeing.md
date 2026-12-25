@@ -185,6 +185,29 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   keeps a `user_id` filter reaching the base table; a MATERIALIZED CTE does
   not.
 
+## A running coach's plan (ST-53)
+
+`external_plans` holds a human running coach's plan, one row per imported
+revision, and `planned_efforts` its sessions. The plan is the coach's: warned
+about, never refused, edited or moved.
+
+- Both are fixed once written, by trigger. The server may write a draft; only the
+  athlete's own session confirms, dismisses or withdraws. No tool may do those.
+- One draft waits at a time. A correction is a new draft that supersedes it, and
+  the coach never supersedes one the athlete wrote.
+- Read `v_external_plan_sessions`, never `planned_efforts`: a row there may be a
+  draft's, a replaced revision's or a withdrawn plan's. A new revision speaks from
+  the later of its first day and the day it was confirmed when an earlier one
+  covered those days. Withdrawing hides every session from that day on and keeps
+  the past.
+- `source_labels` (key, long, easy, recovery, race) come from the source's own
+  words. None said means none stored.
+- `external_plan_warnings` is computed on read. `guardrail_check_program` treats a
+  key, long or race session as a key run, so the lifting is what moves.
+- Its text is another person's: one line, length-capped, shown as text.
+
+(Decisions 2026-12-25; validate-db ST-53.)
+
 ## Subjective capture
 
 - Subjective capture (20260907040000) is THREE CADENCES IN THREE TABLES, and

@@ -158,6 +158,9 @@ begin
   insert into block_reviews (user_id, window_from, window_to, evidence, missing, explanation, cited_evidence_ids)
     values (u, d - 28, d - 1, jsonb_build_object('evidence_version', 1, 'window', jsonb_build_object('from', d - 28, 'to', d - 1),
             'plan', '{}'::jsonb, 'missing', '[]'::jsonb), '[]', 'Trained every week', '{plan}');
+  insert into external_plans (id, user_id, source_kind, source_label, covers_from, covers_to, proposed_by)
+    values (export_fixture.id(tag || 'extplan'), u, 'coach_text', 'Coach', d, d + 6, 'coach');
+  insert into planned_efforts (user_id, external_plan_id, planned_on, position, title) values (u, export_fixture.id(tag || 'extplan'), d + 1, 0, 'Easy');
   insert into exercise_cost_labels (user_id, exercise_id, local_cost, note, proposed_by) values (u, ex, 'high', 'Sore for days', 'coach');
   insert into coach_consent (user_id, accepted, notice_version) values (u, true, 1);
   insert into coach_memory (user_id, kind, fact, source) values (u, 'context', 'Trains before work', 'coach');

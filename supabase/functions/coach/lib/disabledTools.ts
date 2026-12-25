@@ -93,6 +93,8 @@ export const COACH_ALLOWED_TOOLS = {
   propose_deload: "Proposal: a deload, never automatic.",
   propose_adjustment: "Proposal: a change inside the current phase.",
   propose_zone_set: "Proposal: a running anchor from a test the athlete described.",
+  get_external_plan: "Read: the running plan the athlete's own coach wrote.",
+  propose_external_plan: "Proposal: a draft copy of that plan; only the athlete confirms it.",
   propose_cost_label: "Proposal: what an exercise costs the athlete, in the words they used.",
   review_block: "Files a frozen review the athlete reads; it applies nothing and names proposals already waiting.",
 

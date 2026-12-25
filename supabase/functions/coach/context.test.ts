@@ -238,6 +238,7 @@ function stateFor(tag: string, extra: Record<string, unknown> = {}): Record<stri
       running: { actions: [{ id: "long_run", max_km: 12, max_min: 80, default: true, bounded_by: ["spike_cap"] }], held: [] },
     },
     evidence: [{ id: "progression.add", tag: "CONVENTION", source: "s", population: "p", risk: "fitness" }],
+    running_plan: "none",
     unknown: ["planned_runs"],
     truncated: [],
     ...extra,
@@ -1049,6 +1050,6 @@ Deno.test("ST-48 context: the coach reads how far each source goes before the ru
   const { text, failures } = await buildCoachContext({ db, userId: ME, unit: "kg", weekStartsOn: 1, now: NOW });
   assertEquals(failures, []);
   const block = text.slice(text.indexOf("TRAINING STATE"));
-  assertStringIncludes(block, `\nsources: ${JSON.stringify(sources)}\nrun: `);
+  assertStringIncludes(block, `\nsources: ${JSON.stringify(sources)}\nrunning_plan: `);
   assertStringIncludes(block, "call its totals a floor and never say they did not run");
 });

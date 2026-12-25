@@ -34,7 +34,7 @@ Deno.test("ST-52 propose_cost_label: the same label waiting is one label; a diff
 Deno.test("ST-52 propose_cost_label: refuses an empty label and an exercise the caller cannot see", async () => {
   const empty = toolHarness(registerProposeCostLabel, "propose_cost_label", { exercises: [RDL] });
   assertEquals((await empty.run({ exercise_id: "RDL", note: "x" })).isError, true);
-  const hidden = toolHarness(registerProposeCostLabel, "propose_cost_label", { exercises: [{ ...RDL, source: "custom" }], exercise_owners: [] });
+  const hidden = toolHarness(registerProposeCostLabel, "propose_cost_label", { exercises: [{ ...RDL, source: "custom", exercise_owners: [] }] });
   assertEquals((await hidden.run(ASK)).isError, true);
   assertEquals([...empty.calls, ...hidden.calls].filter((c) => c.insert), []);
 });

@@ -482,6 +482,8 @@ const EXPECTED_ANNOTATIONS: Record<
   // ST-52: a block's evidence, a read, and a frozen review that applies nothing.
   get_block_review: { readOnly: true, destructive: false },
   review_block: { readOnly: false, destructive: false },
+  get_external_plan: { readOnly: true, destructive: false },
+  propose_external_plan: { readOnly: false, destructive: false },
   propose_cost_label: { readOnly: false, destructive: false },
   add_exercise: { readOnly: false, destructive: false },
   set_goal: { readOnly: false, destructive: true },
