@@ -16,17 +16,18 @@ export const THEMES = {
     water: "#a9cbdf", waterText: "#2f6283", shadow: "#6b5f4b", lit: "#ffffff", shade: 0.42,
     contour: "#a98253", contourText: "#7a5a33", building: "#dcd6cc",
     road: "#ffffff", major: "#fbe3a8", highway: "#f1bf6d", casing: "#b9b0a1", path: "#8a3b1e", track: "#8b6b45", rail: "#9a948a",
-    text: "#2b2a27", dim: "#5b574f", halo: "#fbfaf5", line: "#8f8a80",
+    text: "#2b2a27", dim: "#5b574f", halo: "#fbfaf5", line: "#8f8a80", route: "#5b2bb0", routeEdge: "#ffffff",
   },
   dark: {
     land: "#1d201d", wood: "#222c20", grass: "#232a20", park: "#222d21", urban: "#232423", sand: "#2d2a20", rock: "#292827",
     water: "#17303f", waterText: "#8fbdd6", shadow: "#000000", lit: "#5a604f", shade: 0.5,
     contour: "#6b5637", contourText: "#b4966a", building: "#2c2d2c",
     road: "#454745", major: "#5f583f", highway: "#7d6636", casing: "#141614", path: "#e08a5f", track: "#a98a5f", rail: "#5b5b58",
-    text: "#ecebe6", dim: "#b3b0a8", halo: "#151715", line: "#6d6b66",
+    text: "#ecebe6", dim: "#b3b0a8", halo: "#151715", line: "#6d6b66", route: "#f2c14e", routeEdge: "#0d0f0d",
   },
 };
 
+const NOTHING = { type: "geojson", data: { type: "FeatureCollection", features: [] } };
 const at = (...stops) => ["interpolate", ["exponential", 1.5], ["zoom"], ...stops];
 /** English where the map has it: the bundled fonts hold Latin letters only. */
 const NAME = ["coalesce", ["get", "name:en"], ["get", "name"]];
@@ -56,6 +57,8 @@ export function style({ theme, base, glyphs }) {
       streets: { ...file("streets"), attribution: "© OpenStreetMap contributors, Protomaps" },
       terrain: { type: "raster-dem", url: `pmtiles://${base}/terrain.pmtiles`, encoding: "terrarium", tileSize: 512, attribution: "© Mapterhorn" },
       contours: file("contours"),
+      // The caller fills these with the run; they are never fetched.
+      route: NOTHING, km: NOTHING, here: NOTHING,
     },
     layers: [
       { id: "background", type: "background", paint: { "background-color": c.water } },
@@ -93,6 +96,10 @@ export function style({ theme, base, glyphs }) {
       streets("water-name", "symbol", "water", { filter: ["==", ["geometry-type"], "Point"], ...text("Italic", 12, c.waterText, { "text-max-width": 7 }) }),
       streets("place", "symbol", "places", { filter: ["match", ["get", "kind"], ["locality", "neighbourhood"], true, false],
         ...text("Medium", at(8, 11, 13, 15), c.text, { "text-max-width": 8, "symbol-sort-key": ["coalesce", ["get", "sort_rank"], ["get", "min_zoom"], 0] }) }),
+      ...[["route-edge", c.routeEdge, 7], ["route", c.route, 4]].map(([id, color, width]) => (
+        { id, type: "line", source: "route", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": color, "line-width": width } })),
+      { id: "km", type: "symbol", source: "km", ...text("Medium", 13, c.text, { "text-field": ["to-string", ["get", "km"]], "text-allow-overlap": true, "text-offset": [0, -0.9] }) },
+      { id: "here", type: "circle", source: "here", paint: { "circle-radius": 8, "circle-color": c.route, "circle-stroke-color": c.routeEdge, "circle-stroke-width": 3 } },
     ],
   };
 }
