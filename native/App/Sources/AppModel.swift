@@ -213,7 +213,7 @@ final class AppModel {
         }
     }
 
-    static var dataDirectory: URL {
+    nonisolated static var dataDirectory: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         return base.appendingPathComponent("Strength", isDirectory: true)
     }
