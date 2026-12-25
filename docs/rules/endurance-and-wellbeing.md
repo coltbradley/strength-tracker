@@ -65,6 +65,17 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   `push_config` pattern), and a missing row means that provider is simply not
   connected: both, either or neither is supported and the app works in all four
   cases.
+- **One lifecycle per connection (ST-48).** `v_integration_health.state` is
+  derived, never stored, and the first that holds wins: disconnected, paused,
+  needs_action, retrying, first_pull_pending, backfilling, stale, healthy.
+  Triggers copy what the owner may know (enabled, pull mode, device expiry) into
+  `integration_status`; nothing else reads the credentials row for a client.
+  `complete_through` is the last moment up to which every activity is known to be
+  in. A day after it may be missing runs, also while healthy: show a floor, never
+  a zero. Scheduled pulls, the Mac's included, obey one rule (`scheduledSkip`): not
+  again with a key Garmin rejected, not before its Retry-After. A pull a person
+  asks for always tries. The coach reads the same through `coach_state.sources`, and
+  may not say "no runs" where a field is `possibly_incomplete`. `/disconnect` is one transaction and is never budgeted.
 
 ## GPS routes (ST-178)
 
@@ -174,6 +185,37 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   keeps a `user_id` filter reaching the base table; a MATERIALIZED CTE does
   not.
 
+## A running coach's plan (ST-53)
+
+`external_plans` holds a human running coach's plan, one row per imported
+revision, and `planned_efforts` its sessions. The plan is the coach's: warned
+about, never refused, edited or moved.
+
+- Both are fixed once written, by trigger. The server may write a draft; only the
+  athlete's own session confirms, dismisses or withdraws. No tool may do those.
+- One draft waits at a time. A correction is a new draft that supersedes it, and
+  the coach never supersedes one the athlete wrote.
+- Read `v_external_plan_sessions`, never `planned_efforts`: a row there may be a
+  draft's, a replaced revision's or a withdrawn plan's. A new revision speaks from
+  the later of its first day and the day it was confirmed when an earlier one
+  covered those days. Withdrawing hides every session from that day on and keeps
+  the past.
+- `v_planned_run_matches` pairs a day's sessions with its runs, in order;
+  `effort_matches` stores only the athlete's word, append-only, which wins (null:
+  none of my runs). `v_weekly_planned_runs` is planned and done as two counts, never
+  a ratio, and a session with no run is never called missed.
+- `source_labels` (key, long, easy, recovery, race) come from the source's own
+  words. None said means none stored.
+- A coach's FIT workouts come in through `endurance-sync` `/plan-files`, which
+  reads and stores nothing. The file has no day, so the athlete gives one and
+  their session writes the draft (`import_external_plan`). What a file says that
+  a session cannot hold is listed as unreadable, never guessed.
+- `external_plan_warnings` is computed on read. `guardrail_check_program` treats a
+  key, long or race session as a key run, so the lifting is what moves.
+- Its text is another person's: one line, length-capped, shown as text.
+
+(Decisions 2026-12-25; validate-db ST-53.)
+
 ## Subjective capture
 
 - Subjective capture (20260907040000) is THREE CADENCES IN THREE TABLES, and
@@ -267,6 +309,10 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   per side (`v_strength_session_load`, `v_endurance_session_load`); only the
   weekly rollup and the gaps view read both, and strength views never read an
   endurance one (EB-19).
+- **An event ask is one row** (ST-31, 20261224040000): its id is a hash of who and
+  what it is about, so it is never asked twice and either side may create it. The
+  first answer wins; a late answer is kept and reads as late, never refused.
+  `v_prompt_counts` is six counts and is never divided.
 
 ## Legs and feel views (TP-4)
 

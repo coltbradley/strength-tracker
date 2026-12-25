@@ -127,6 +127,8 @@ public struct ActivityScreen: View {
 
 struct ActivityDetailView: View {
     let model: ActivityDetailModel
+    /// The moment under the finger on the charts, shared with the route.
+    @State private var at: Double?
 
     var body: some View {
         ScrollView {
@@ -139,12 +141,12 @@ struct ActivityDetailView: View {
                 }
                 VStack(alignment: .leading, spacing: 6) {
                     if let route = model.route {
-                        RouteView(route: route).frame(maxWidth: .infinity).frame(height: 260)
+                        RouteView(route: route, here: at.flatMap(model.routePoint)).frame(maxWidth: .infinity).frame(height: 260)
                     }
                     Text(model.routeCaption).font(.callout).foregroundStyle(.secondary)
                 }
                 FactGrid(facts: model.facts)
-                if !model.charts.isEmpty { ActivityChartsView(model: model) }
+                if !model.charts.isEmpty { ActivityChartsView(model: model, at: $at) }
                 if !model.laps.isEmpty { LapTable(laps: model.laps) }
                 ZoneTimeView(model: model.zoneTime)
                 VStack(alignment: .leading, spacing: 8) {
@@ -219,6 +221,8 @@ struct FactView: View {
 
 struct RouteView: View {
     let route: RouteDrawing
+    /// Where the athlete was at the moment picked on the charts.
+    var here: RouteDrawing.Point?
 
     var body: some View {
         GeometryReader { geo in
@@ -239,6 +243,12 @@ struct RouteView: View {
                         .background(.background, in: RoundedRectangle(cornerRadius: 3))
                         .position(x: left + m.at.x * side, y: 16 + m.at.y * side)
                 }
+                if let here {
+                    Circle().fill(.tint)
+                        .frame(width: 14, height: 14)
+                        .overlay(Circle().stroke(.background, lineWidth: 2))
+                        .position(x: left + here.x * side, y: 16 + here.y * side)
+                }
             }
         }
         .accessibilityElement()
@@ -249,7 +259,7 @@ struct RouteView: View {
 /// Heart rate, pace, elevation and power on one time axis with one scrubber.
 struct ActivityChartsView: View {
     let model: ActivityDetailModel
-    @State private var at: Double?
+    @Binding var at: Double?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {

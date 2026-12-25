@@ -77,9 +77,6 @@ public struct WeekModel: Equatable, Sendable {
         var detail: [String] = []
         if let p = w.totals?.plan, p.plannedDays > 0 {
             value = "Lifting days planned \(p.plannedDays) · done \(p.plannedDaysDone)"
-            // The server counts days of programs awaiting a yes; the list does not show them.
-            let listed = w.days.filter { ($0.exerciseCount ?? 0) > 0 }.count
-            if p.plannedDays > listed { detail.append("\(p.plannedDays - listed) of the planned in a program you have not confirmed") }
         }
         if let c = w.counts {
             detail.append("sessions done: \(c.lifts) \(c.lifts == 1 ? "lift" : "lifts"), \(c.runs) \(c.runs == 1 ? "run" : "runs")")

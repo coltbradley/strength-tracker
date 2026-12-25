@@ -21,7 +21,8 @@
 // the wall clock (minus a 10 s margin) is REFUSED with a 422 rather than
 // accepted and silently never sent. The client treats a 422 as "no alert is
 // coming" and says nothing, because the tone still plays if the app is open.
-// PUSH_WALL_CLOCK_SECONDS is the plan's limit; unset, it assumes Free.
+// PUSH_WALL_CLOCK_SECONDS is the plan's limit; unset, it assumes a paid plan,
+// which this project is on (docs/decisions.md 2026-12-25). Free must set 150.
 //
 // SECURITY. The caller proves who they are with their Supabase session
 // (resolveUser is the coach's). The gateway's verify_jwt is OFF for this
@@ -61,13 +62,13 @@ declare const EdgeRuntime:
 const WORKER_BORN = Date.now();
 
 /**
- * The platform's wall-clock limit for one worker, in seconds. 150 on the Free
- * plan, 400 on paid plans; set PUSH_WALL_CLOCK_SECONDS=400 there or every rest
- * over about two minutes is refused for no reason.
+ * The platform's wall-clock limit for one worker, in seconds: 400 on paid
+ * plans, the default here. A Free project must set PUSH_WALL_CLOCK_SECONDS=150,
+ * or it accepts long rests its worker is killed before sending.
  */
 const WALL_CLOCK_SECONDS = (() => {
   const raw = Number(Deno.env.get("PUSH_WALL_CLOCK_SECONDS") ?? "");
-  return Number.isFinite(raw) && raw > 0 ? raw : 150;
+  return Number.isFinite(raw) && raw > 0 ? raw : 400;
 })();
 /** Left before the kill, once encryption and the push service round trip have
  *  had their turn. */

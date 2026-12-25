@@ -165,6 +165,8 @@ export const BUDGETS = {
   // loaded Mac (2026-12-09), inside the scaled budget. #205 added coach_fuel
   // (the last long runs and guardrail_allowed_actions for kind fuel).
   ...both("coach_state", 5000, "the whole state document: v_strength_fatigue_flags (v_adherence in full), v_legs_weekly, v_strength_benchmarks, v_wellbeing_signals, v_training_gaps, the load rollups and lines, the Strength panel, coach_safety, phase gates, guardrail_allowed_actions for strength and running, coach_fuel (v_fuel_history and the fuel kind) and the last three adaptation_outcomes, every one read in full for the athlete"),
+  // ST-52. On request, once per review.
+  ...both("block_review_evidence", 5000, "one athlete's 16-week window: v_strength_fatigue_flags (v_adherence in full), v_weekly_fractional_sets, v_strength_benchmark_points, v_run_domain_time and v_integration_health"),
   // #205: the same document with an A race inside ultra.fuelling's window,
   // so coach_fuel takes its active path (the race, its plan and both
   // long-run reads) inside it.
@@ -580,7 +582,7 @@ ${scale >= 1 ? tp12Sql(U) : ""}
 export const DECEMBER_TABLES = [
   "activity_laps", "activity_streams", "wellness_daily", "events", "disruptions", "adaptation_proposals",
   "activity_annotations", "gear", "race_debriefs", "weekly_minimums", "phase_transitions", "guardrail_overrides",
-  "season_proposals", "adaptation_outcomes",
+  "season_proposals", "adaptation_outcomes", "external_plans", "planned_efforts", "effort_matches",
 ];
 
 /** Public views that read a December table, directly or through another view. */
@@ -1005,6 +1007,25 @@ function decemberSql({ id, tz, scale }) {
     from generate_series(0, ${main ? 4 : 1}) k;
   update season_proposals set dismissed_at = now()
    where id in (select perf_seed.u('${K}sp' || k) from generate_series(2, 4) k);
+
+  -- ST-53: a running coach's plan for most of a year, five runs a week, revised
+  -- several times since, and the athlete's word on some. Every zone's today has a run.
+  ${Array.from({ length: main ? 6 : 1 }, (_, i) => `
+  insert into external_plans (id, user_id, source_kind, source_label, covers_from, covers_to, proposed_by)
+  values (perf_seed.u('${K}ep${i}'), ${U}, 'coach_text', 'Coach Kim', current_date - 330 + ${i}, current_date + 35, 'coach');
+  insert into planned_efforts (user_id, external_plan_id, planned_on, position, title, distance_km, source_labels)
+  select ${U}, perf_seed.u('${K}ep${i}'), d::date, 0, 'Run', 8 + extract(isodow from d)::int,
+         case extract(isodow from d)::int when 2 then array['key'] when 7 then array['long'] else array['easy'] end
+    from generate_series(current_date - 330 + ${i}, current_date + 35, interval '1 day') d
+   where extract(isodow from d)::int in (2, 3, 5, 6, 7) or abs(d::date - current_date) <= 1;
+  update external_plans set confirmed_at = now(), effective_from = covers_from where id = perf_seed.u('${K}ep${i}');`).join("")}
+  insert into effort_matches (user_id, planned_effort_id, activity_id, decided_at)
+  select ${U}, e.id, case when e.planned_on::text like '%1' then null else a.id end, now() - interval '1 day'
+    from planned_efforts e
+    left join lateral (select x.id from v_live_activities x where x.user_id = e.user_id and is_run_sport(x.sport)
+                        and (x.started_at at time zone '${tz}')::date = e.planned_on order by x.started_at limit 1) a on true
+   where e.user_id = ${U} and e.external_plan_id = perf_seed.u('${K}ep${main ? 5 : 0}') and extract(day from e.planned_on)::int % 10 = 1
+     and e.planned_on < current_date;
   `;
 }
 
@@ -1303,6 +1324,12 @@ export async function listProbes(db, userId = MAIN_USERS[0].id) {
     { name: "protein_target (service)", object: "protein_target", role: "service_role",
       sql: `select length(public.protein_target(${U}, true)::text)` },
   );
+  // ST-52: read when a review is asked for, never per turn. The longest custom
+  // window; a phase run adds its gates (evaluate_gate, timed in coach_state).
+  probes.push(...["rls", "service"].map((as) => ({
+    name: `block_review_evidence (${as})`, object: "block_review_evidence", role: as === "rls" ? "authenticated" : "service_role",
+    sql: `select length(public.block_review_evidence(${U}, null, public.guardrail_today(${U}) - 111, public.guardrail_today(${U}))::text)`,
+  })));
   return probes;
 }
 

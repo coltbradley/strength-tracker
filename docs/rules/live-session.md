@@ -12,6 +12,8 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
     Sending means only "the queue is flushing and this set's writes are in
     it"; never write "already saved". The header chip shows a neutral mark,
     never ✓, until `outbox.isStatusKnown()`, and `Held` needs pending > 0.
+    A failed proof read (a locked phone aborts it) is asked again on return,
+    on reconnect and every 15 s, and reported once per streak (ST-113).
   - A correction is an independent draft in the SET's own exercise's load
     convention; it never reads or writes the staged next-set draft. LAST SET,
     Fix last and the Note target are derived from the live `sets` (newest by

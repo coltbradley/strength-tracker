@@ -100,8 +100,9 @@ public struct PictureGoal: Codable, Sendable, Equatable {
 }
 
 /// The lines, which the server sends as a list of objects told apart by
-/// `line`. The `today` line is not kept: it lists days of programs the athlete
-/// has not confirmed, so the screens read the confirmed calendar instead.
+/// `line`. The `today` line is not kept: the screens list today's days from the
+/// calendar, which has more about each one. Both leave out programs the athlete
+/// has not confirmed (#248).
 public struct PictureLines: Codable, Sendable, Equatable {
     public var load: LoadLine
     public var legs: LegsLine

@@ -39,6 +39,7 @@ const baseFixtures = (): Record<string, unknown[]> => ({
   v_live_sets: [],
   v_adherence: [],
   session_skips: [],
+  v_prescriptions_not_logged: [],
 });
 
 Deno.test(
@@ -68,6 +69,7 @@ Deno.test("a session with no plan returns every set as unplanned", async () => {
     ],
     v_adherence: [],
     session_skips: [],
+    v_prescriptions_not_logged: [],
   });
   const body = payload(await t.run({ session_id: SESSION_ID }));
   assertEquals(body.data.had_plan, false);
@@ -281,4 +283,14 @@ Deno.test(
 
 Deno.test("is read-only", () => {
   assertEquals(h().meta.readOnly, true);
+});
+
+Deno.test("ST-80 not_logged marks only the prescriptions the view names, owner-scoped", async () => {
+  const f = baseFixtures();
+  f.v_prescriptions_not_logged = [{ prescription_id: RX_SQUAT }];
+  const t = h(f);
+  const body = payload(await t.run({ session_id: SESSION_ID }));
+  assertEquals(body.data.prescriptions.map((p: any) => [p.prescription_id, p.not_logged]), [[RX_SQUAT, true], [RX_WARMUP, false]]);
+  const call = t.calls.find((c) => c.table === "v_prescriptions_not_logged")!;
+  assertEquals(call.filters.includes(`eq:user_id=${TEST_USER}`), true);
 });
