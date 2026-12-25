@@ -9354,3 +9354,20 @@ panel. All three now read confirmed programs. Sets done always count as sets.
   plain line, as now.
 - **The running coach's plan screens (P1 to P4) are approved** as drawn in
   `docs/design-log/2026-12-08-native-frames/coach-plan.html` (ST-53).
+
+## 2026-12-25 Map packs are GitHub releases, and their style names no server
+
+- **Hosting: a release of this public repo**, not Supabase Storage. The data is
+  open, a release costs nothing, needs no production credential, and never sits
+  beside anyone's training data. GitHub learns that a region was downloaded, not
+  where anyone ran: the app fetches whole files, never pieces.
+- **A pack is never changed once published.** The app names the release and each
+  file's SHA-256; a new map is a new release (`.github/workflows/map-pack.yml`,
+  by hand only).
+- **Contours come from zoom 12** (about 15 m a pixel). Zoom 11 was built first and
+  its lines were visibly angular up close; the finer ones add 25 MB.
+- **Names are English where OpenStreetMap has them**, because the bundled fonts
+  hold Latin letters only.
+- **The style takes every address from its caller** and a test fails on any
+  other: one remote font or tile address would tell its server where the athlete
+  runs.
