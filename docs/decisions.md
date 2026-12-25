@@ -9341,3 +9341,16 @@ panel. All three now read confirmed programs. Sets done always count as sets.
 - **A target is put into words**, because the file holds a raw number: pace per
   km, bpm, percent or a zone. One it cannot say is listed as unreadable.
 - **The share-sheet screen waits** on the import card's frame (spec 3.5, P1).
+
+## 2026-12-25 Owner approved: an offline topo map, Bay Area first, and the coach plan screens
+
+- **The map under a route is a downloaded region pack**, not Apple Maps and not
+  a live tile server: any live map tells its provider roughly where the athlete
+  runs, and ST-177 made routes owner-only. OpenStreetMap streets, trails and
+  peaks from Protomaps; elevation from Mapterhorn; drawn by MapLibre Native.
+  iPhone first, because its Mac library is new and thinly maintained. Options
+  and evidence: `docs/superpowers/specs/2026-12-22-topo-map-options.md`.
+- **First region: the San Francisco Bay Area.** No pack for a place means the
+  plain line, as now.
+- **The running coach's plan screens (P1 to P4) are approved** as drawn in
+  `docs/design-log/2026-12-08-native-frames/coach-plan.html` (ST-53).
