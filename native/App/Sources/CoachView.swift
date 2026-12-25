@@ -22,8 +22,9 @@ struct CoachMessage: Codable, Equatable, Identifiable {
     var interrupted = false
 }
 
-/// The coach thread. Model output is rendered as plain text (no automatic
-/// links), the native equivalent of never using dangerouslySetInnerHTML.
+/// The coach thread. Answers are drawn by `CoachReply` from a parsed structure,
+/// the native equivalent of never using dangerouslySetInnerHTML; what the
+/// lifter typed stays plain text.
 struct CoachView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -199,10 +200,7 @@ struct CoachView: View {
         } else {
             VStack(alignment: .leading, spacing: Tokens.s3) {
                 Text("Coach").eyebrow(Theme.accent, size: 12, weight: .bold)
-                Text(verbatim: m.turn.text.isEmpty ? "…" : m.turn.text)
-                    .font(Typeface.sans(16)).foregroundStyle(Theme.text)
-                    .textSelection(.enabled)
-                    .accessibilityIdentifier("coach-answer")
+                CoachReply(source: m.turn.text.isEmpty ? "…" : m.turn.text)
                 if m.interrupted, let turnId = m.turnId {
                     Button("The answer was cut off · check again") { Task { await recover(m.id, turnId) } }
                         .buttonStyle(LinkButtonStyle())
