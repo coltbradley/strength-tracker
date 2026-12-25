@@ -375,8 +375,6 @@ struct PlanAddExerciseSheet: View {
     let dayId: String
     let insert: (_ make: ([ResolvedPrescription]) throws -> [PrescriptionInsert]) async -> Void
 
-    @State private var query = ""
-    @State private var results: [ExerciseInfo] = []
     @State private var picked: ExerciseInfo?
     @State private var held: (ExerciseInfo, [SetGroup])?
     @State private var sets = 3
@@ -422,21 +420,12 @@ struct PlanAddExerciseSheet: View {
                             .accessibilityIdentifier("add-save")
                     }
                 } else {
-                    Section {
-                        TextField("Search exercises", text: $query).accessibilityIdentifier("add-search")
-                        ForEach(results) { ex in
-                            Button(ex.name) { pick(ex) }.accessibilityIdentifier("add-pick-\(ex.id)")
-                        }
-                    }
+                    if let account = model.account { ExercisePicker(account: account, fieldId: "add-search", pick: pick) }
                 }
             }
             .navigationTitle("Add exercise")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
-            .task(id: query) {
-                guard let reads = model.account?.reads, query.count >= 2 else { results = []; return }
-                results = await reads.searchExercises(query)
-            }
         }
     }
 
@@ -475,7 +464,6 @@ struct PlanAddExerciseSheet: View {
             if let g = group, !openGroups.contains(g) {
                 held = (picked, gs)
                 self.picked = nil
-                query = ""
                 return
             }
             await insert { rows in

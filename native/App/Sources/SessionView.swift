@@ -19,6 +19,8 @@ struct SessionView: View {
     @State private var skipping: Entry?
     /// The exercise whose own settings are open (ExercisePrefsSheet).
     @State private var configuring: Entry?
+    @State private var demo: ExerciseDemoSheet.Target?
+    @State private var reporting = false
 
     enum Mode { case focus, list }
 
@@ -50,6 +52,13 @@ struct SessionView: View {
             .sheet(isPresented: $adding) { AddExerciseSheet(model: model) }
             .sheet(item: $noting) { s in NoteSheet(model: model, target: s) }
             .sheet(item: $skipping) { e in SkipSheet(model: model, entry: e) }
+            .sheet(item: $demo) { ExerciseDemoSheet(account: model.account, target: $0) }
+            .sheet(isPresented: $reporting) {
+                NavigationStack {
+                    ReportProblemView(screen: "Workout")
+                        .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { reporting = false } } }
+                }
+            }
             .sheet(item: $configuring) { e in ExercisePrefsSheet(model: model, entry: e) }
         }
         .task {
@@ -75,6 +84,7 @@ struct SessionView: View {
                 if let e = focus {
                     Button("\(e.name) settings") { configuring = e }
                 }
+                Button("Report a problem") { reporting = true }
                 Picker("Unit for this workout", selection: Binding(get: { model.unit }, set: { model.setUnit($0) })) {
                     Text("kg").tag(LoadUnit.kg)
                     Text("lb").tag(LoadUnit.lb)
@@ -129,9 +139,18 @@ struct SessionView: View {
                     if let label = model.supersetLabel(e) {
                         Text("\(label) · superset").eyebrow(Theme.accent, weight: .bold)
                     }
-                    Text(e.name).font(Typeface.sans(32, .heavy, relativeTo: .largeTitle))
-                        .tracking(32 * Tokens.trackTight).foregroundStyle(Theme.text)
-                        .accessibilityIdentifier("focus-title")
+                    HStack(alignment: .top) {
+                        Text(e.name).font(Typeface.sans(32, .heavy, relativeTo: .largeTitle))
+                            .tracking(32 * Tokens.trackTight).foregroundStyle(Theme.text)
+                            .accessibilityIdentifier("focus-title")
+                        Spacer(minLength: 0)
+                        Button { demo = .init(id: e.exerciseId, name: e.name) } label: {
+                            Image(systemName: "info.circle").font(.title2).foregroundStyle(Theme.textDim)
+                                .frame(minWidth: Theme.minTarget, minHeight: Theme.minTarget)
+                        }
+                        .accessibilityLabel("How to do \(e.name)")
+                        .accessibilityIdentifier("show-demo")
+                    }
                     if model.nextKind(e) == .warmup {
                         // Warmups are their own count, never part of "Set n of N".
                         Text("Warmup \(min(model.count(e, .warmup) + 1, e.warmupSets)) of \(e.warmupSets)").eyebrow(size: 14)
@@ -898,27 +917,14 @@ struct EndView: View {
 struct AddExerciseSheet: View {
     @Bindable var model: SessionModel
     @Environment(\.dismiss) private var dismiss
-    @State private var query = ""
-    @State private var results: [ExerciseInfo] = []
 
     var body: some View {
         NavigationStack {
-            List(results) { x in
-                Button {
-                    model.addExtra(x)
+            Form {
+                ExercisePicker(account: model.account) {
+                    model.addExtra($0)
                     dismiss()
-                } label: {
-                    VStack(alignment: .leading) {
-                        Text(x.name).font(Typeface.sans(17, .bold)).foregroundStyle(Theme.text)
-                        if let eq = x.equipment { Text(eq).font(Typeface.mono(13)).foregroundStyle(Theme.textDim) }
-                    }
-                    .frame(minHeight: 44)
                 }
-            }
-            .searchable(text: $query, prompt: "Search exercises")
-            .task(id: query) {
-                try? await Task.sleep(for: .milliseconds(250))
-                results = await model.account.reads.searchExercises(query)
             }
             .navigationTitle("Add exercise")
             .navigationBarTitleDisplayMode(.inline)

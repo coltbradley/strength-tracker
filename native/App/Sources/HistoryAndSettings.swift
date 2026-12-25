@@ -220,6 +220,7 @@ struct QueueView: View {
         case .logBodyweight: "Weigh-in"
         case .editBodyweight: "Weigh-in correction"
         case .deleteBodyweight: "Weigh-in removed"
+        case .sendFeedback: "Problem report"
         }
     }
 
