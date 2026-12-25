@@ -9230,3 +9230,20 @@ and no mark. `state_version` stays 1.
   plan is replaced.
 - **No server vector yet.** Nothing native reads this until P4; P2 adds the
   frozen document and its fixture together.
+
+## 2026-12-25: Block reviews are filed, not confirmed (ST-52 P2)
+
+20261225040000, `review_block`, `get_block_review`. Spec 3.3, 3.4, 3.7.
+
+- **The coach reads before it writes.** The spec had no way to see the evidence
+  first. `get_block_review` with a window returns it with its citable ids and a
+  hash, and filing requires that hash, so the text cannot describe other numbers.
+- **The database builds and freezes the evidence** in one function. The service
+  role holds insert and select on the table, and no update or delete.
+- **Unread is what the cap counts**: two unread and undismissed. A read review is
+  kept and stops counting.
+- **A named proposal must be the athlete's and still waiting** when filed. The
+  review stores its kind and id; its live state stays in its own table.
+- **Reading and dismissing are named mutations.** A client session has no direct
+  write to the table.
+- **Synced whole, evidence included**, so a review opens offline.

@@ -174,6 +174,15 @@ Deno.test("TP-6: no MCP tool confirms a zone set; the coach may only propose one
   assertEquals(ALLOWED.has("propose_zone_set"), true, "proposing stays on for the coach");
 });
 
+Deno.test("ST-52: no MCP tool confirms, reads for, or dismisses a block review on the athlete's behalf", async () => {
+  // block_reviews' trigger accepts a stamp only from the athlete's own
+  // session, and a review is read, never confirmed: confirm_block_review must
+  // not exist.
+  const names = (await listTools()).map((t) => t.name).filter((n) => /block/.test(n)).sort();
+  assertEquals(names, ["get_block_review", "review_block"]);
+  assertEquals(names.every((n) => ALLOWED.has(n)), true, "both are reviewed on for the coach");
+});
+
 Deno.test("TP-12: no MCP tool reads or writes REDs screening answers; the coach reads them only in its context block", async () => {
   // Spec 6.4 (D4): the in-app coach reads the full answers in its per-turn
   // safety field (coach_safety, coach/context.ts), and the opt-in sheet names

@@ -68,6 +68,7 @@ export const COACH_ALLOWED_TOOLS = {
   get_zone_sets: "Read: running anchors and pending proposals.",
   get_training_state: "Read: coach_state, the document the per-turn block renders.",
   get_fuelling: "Read: fuelling and protein, every figure a model read.",
+  get_block_review: "Read: one block's evidence, a model read, and the reviews already filed.",
   list_feedback: "Read: the lifter's own filed feedback.",
 
   // Additive writes. Each adds or closes the lifter's own row; none deletes or
@@ -92,6 +93,7 @@ export const COACH_ALLOWED_TOOLS = {
   propose_deload: "Proposal: a deload, never automatic.",
   propose_adjustment: "Proposal: a change inside the current phase.",
   propose_zone_set: "Proposal: a running anchor from a test the athlete described.",
+  review_block: "Files a frozen review the athlete reads; it applies nothing and names proposals already waiting.",
 
   // Destructive, reviewed to stay on: COACH_REVIEWED_DESTRUCTIVE_TOOLS.
   update_planned_workout:

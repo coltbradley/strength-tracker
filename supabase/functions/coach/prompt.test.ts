@@ -204,6 +204,16 @@ Deno.test("#205: the coach gives the gut-training target or its hold, never its 
   assertStringIncludes(section, 'never read\n"not_reported" as zero.');
 });
 
+// ST-52: a review is asked for, written from its evidence, and applies nothing.
+Deno.test("ST-52: the coach reviews a block on request, names what is missing, and claims no change", () => {
+  const section = PROMPT.slice(PROMPT.indexOf("<block_review>"), PROMPT.indexOf("</block_review>"));
+  assertStringIncludes(section, "only when they ask");
+  assertStringIncludes(section, "write from that evidence\nalone");
+  assertStringIncludes(section, "an unrated set is not an easy one");
+  assertStringIncludes(section, "never a percentage or a\nscore");
+  assertStringIncludes(section, "The review changes nothing");
+});
+
 // The hash of the prompt under fixed inputs, per version. An edit to the
 // prompt changes the hash: bump PROMPT_VERSION and add its line here. Old
 // lines stay, so a version is never reused for different text.
@@ -213,6 +223,8 @@ const PROMPT_HASHES: Record<string, string> = {
   "2026-12-09.2": "1b28c662722ab448074e952ed4295133c99b35d9310872a1172f44cceda6065d",
   // #205: the fuel reading rule.
   "2026-12-09.3": "3229dc8c023b91aad7a64fc035afc5dbeb72d594c11b8f6f5fb29810757de547",
+  // ST-52: reviewing a block.
+  "2026-12-25.1": "dae0ff8586e4ae394136641aaf6cd11df897742c57d151e4c58d41e067fed371",
 };
 
 Deno.test("TP-8: PROMPT_VERSION is bumped with every change to the prompt's text", async () => {
