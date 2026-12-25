@@ -9413,3 +9413,37 @@ written once.
   the time it runs, it answers as signed out.
 - **Not yet:** Record opening on the lead's segment, the run line on Today, and
   the frames' own type and colours; the screens use the system's for now.
+## 2026-12-25 Map packs are GitHub releases, and their style names no server
+
+- **Hosting: a release of this public repo**, not Supabase Storage. The data is
+  open, a release costs nothing, needs no production credential, and never sits
+  beside anyone's training data. GitHub learns that a region was downloaded, not
+  where anyone ran: the app fetches whole files, never pieces.
+- **A pack is never changed once published.** The app names the release and each
+  file's SHA-256; a new map is a new release (`.github/workflows/map-pack.yml`,
+  by hand only).
+- **Contours come from zoom 12** (about 15 m a pixel). Zoom 11 was built first and
+  its lines were visibly angular up close; the finer ones add 25 MB.
+- **Names are English where OpenStreetMap has them**, because the bundled fonts
+  hold Latin letters only.
+- **The style takes every address from its caller** and a test fails on any
+  other: one remote font or tile address would tell its server where the athlete
+  runs.
+
+## 2026-12-25 The run on the offline map, on iPhone (ST-179)
+
+- **MapLibre Native 7.1.0, in the iPhone app only.** The shared screens take a map
+  through one environment value, so the Mac app and the packages do not depend
+  on it and keep the plain line.
+- **The map shows only when the whole run is inside a region on the phone.**
+  Otherwise the plain line, and a button to download the region where there is
+  one. Nothing is fetched without that tap, and only over Wi-Fi.
+- **Every file is checked against the SHA-256 shipped with the app** before it is
+  kept. Regions stay out of the phone's backup and survive sign-out: they are
+  public data and say nothing about the athlete.
+- **On the run's page the map stays still**, so the page scrolls under a finger;
+  a tap opens it full screen to move around.
+- **The style and fonts are generated files in `native/App/Map`**; a test fails
+  when they differ from `scripts/map-pack/style.mjs`.
+- **The demo's made-up run moved from open ocean to public paths on Mount
+  Tamalpais**, so the walkthrough draws a real piece of map.

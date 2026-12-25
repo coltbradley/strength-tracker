@@ -1,5 +1,6 @@
 // Made-up activities and nights for the Mac shell, previews and tests. The
-// route is an invented loop in open ocean. No real person's data.
+// route is an invented run joined up from public paths on Mount Tamalpais
+// (OpenStreetMap), so the map has something to draw. No real person's data.
 
 import Foundation
 
@@ -26,14 +27,23 @@ extension FixtureReads: EnduranceReads {
             note: ActivityNote(carbsG: 180, carbsGPerH: 71.2, sodiumMg: 900, fluidMl: 1_500, giSymptoms: 1,
                                gearId: "g-1", gearName: "Trail shoes", hrSource: "chest_strap", note: "Felt strong on the last climb."),
             gear: GearMileage(distanceKm: 412, withoutDistance: 0),
-            route: ActivityRoute(segments: ["_ibE~reK_pR_pR_pR~oR~oR~oR~oR_pR"],
-                                 kmMarkers: [[5, 1.0312, -65.9688], [10, 1.0312, -66.0]], trimRadiusM: 200)
+            route: ActivityRoute(segments: [demoRun], kmMarkers: demoKm, trimRadiusM: 200)
         ))
     }
 
     public func wellness(since: String, weighedSince: String) async -> Cached<WellnessSnapshot>? {
         wrap(WellnessSnapshot(signals: Self.signals, nights: Self.nights.filter { $0.day >= since }, weighIns: Self.weighIns))
     }
+
+    static let demoRun = "k|jfFv~dkV`DbBp@uCcBcB|Ip@q@cBbB?p@cBp@p@p@gEbB?q@fE?bBbBp@cBxFp@p@bByFp@?q@uCp@cBfEuCp@yFbB?uC|Ip@p@q@p@p@p@?xFyFdPbBxFcBtC?xFuCbB?nKp@p@q@p@bB?p@gEp@??tCuCtCp@p@gEfE?bByFbBcBfEcBp@?bBuCp@cBtCq@q@q@tC?bBfEjHq@bBbB?p@xFjHbBfExFyF?gEuCbBbBp@cBbBbBbBq@?bB|IxFq@?q@fEcBp@?fEq@?q@fEcBp@q@nKuCfEtCp@?tCtCq@bBuCfEtC?tCbBbBq@bBp@jHuCbBp@bBtC?q@xFbBq@bBbBq@p@oKbBuCgEkHuC?gEgEcBcBrN?|Ip@p@kHp@kHkHyFp@q@gEcB?q@cB?cBjHkH?yFq@??uCuCtCq@cBq@p@q@yF}IgEbBuCq@yFcB?q@bBgEcBkHbByFfEyF?gEgEoKgEq@oKgEgEcB?uCfEuCcBq@p@q@q@p@cBoKgE?yFcBcBuCq@q@tCgEp@}Iq@?cBfE??cBq@?p@kHxF?bBcBp@gEnK}Iq@gEq@?fEkH?yFbBgE?uCfEgEfE?fEgEfEp@q@p@p@tCfEyFfEcBtCfEp@xFhSfEp@tCgEjHnKtCyF`M?bBbB?q@jHfE?tCcBp@tCbB?q@fEp@??|IfEcBbBbBp@kHbBcBfEp@bB`MxFcBxFp@bBcB`M?fEbBp@yFxFgEp@??fEtCp@bBkHbB?tCgEfEcBq@cBbBkH?uCgEkH?gEcBq@p@cBuCcB?cBuCcBq@uCp@uCbBq@kAyF"
+    static let demoKm: [[Double]] = [
+        [1, 37.90475, -122.581], [2, 37.90225, -122.57968], [3, 37.90325, -122.58731], [4, 37.90404, -122.59329], [5, 37.9081,
+        -122.5995], [6, 37.90675, -122.60325], [7, 37.90522, -122.60847], [8, 37.90325, -122.61329], [9, 37.90362, -122.61875],
+        [10, 37.908, -122.61947], [11, 37.91275, -122.6169], [12, 37.91476, -122.61175], [13, 37.92013, -122.61125], [14,
+        37.9262, -122.60725], [15, 37.93164, -122.60425], [16, 37.92995, -122.5997], [17, 37.92633, -122.592], [18, 37.92075,
+        -122.59086], [19, 37.91665, -122.596], [20, 37.91426, -122.601], [21, 37.91075, -122.60319], [22, 37.90425, -122.6035],
+        [23, 37.89921, -122.6], [24, 37.90132, -122.59268]
+    ]
 
     static let efforts = [
         Activity(id: "a-tread", sport: "treadmill_run", startedAt: "2026-12-07T06:40:00+00:00", elapsedS: 2_400, movingS: 2_400,

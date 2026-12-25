@@ -176,6 +176,13 @@ struct ActivityDetailTests {
         #expect(all.first!.y > all.last!.y)
         #expect(d.markers.first?.at == all[1])
         #expect(RouteDrawing(ActivityRoute(segments: ["~"], kmMarkers: [], trimRadiusM: 200)) == nil)
+        // And back again: the drawing knows where on the earth it is.
+        for (p, at) in zip(points, all) {
+            #expect(abs(d.place(at).lat - p.lat) < 1e-9 && abs(d.place(at).lon - p.lon) < 1e-9)
+        }
+        let (southWest, northEast) = d.corners
+        #expect(abs(southWest.lat - 38.5) < 1e-9 && abs(southWest.lon + 126.453) < 1e-9)
+        #expect(abs(northEast.lat - 43.252) < 1e-9 && abs(northEast.lon + 120.2) < 1e-9)
     }
 
     /// Google's encoding, for made-up lines.

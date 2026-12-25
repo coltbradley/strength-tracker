@@ -129,6 +129,7 @@ struct ActivityDetailView: View {
     let model: ActivityDetailModel
     /// The moment under the finger on the charts, shared with the route.
     @State private var at: Double?
+    @Environment(\.routeMap) private var routeMap
 
     var body: some View {
         ScrollView {
@@ -141,7 +142,12 @@ struct ActivityDetailView: View {
                 }
                 VStack(alignment: .leading, spacing: 6) {
                     if let route = model.route {
-                        RouteView(route: route, here: at.flatMap(model.routePoint)).frame(maxWidth: .infinity).frame(height: 260)
+                        let here = at.flatMap(model.routePoint)
+                        if let routeMap {
+                            routeMap(route, here)
+                        } else {
+                            RouteView(route: route, here: here).frame(maxWidth: .infinity).frame(height: 260)
+                        }
                     }
                     Text(model.routeCaption).font(.callout).foregroundStyle(.secondary)
                 }
@@ -222,12 +228,32 @@ struct FactView: View {
     }
 }
 
-struct RouteView: View {
+/// Draws a run's route and the moment picked on the charts, sized by itself.
+/// An app with its own map sets it; without one the plain line is drawn.
+public typealias RouteMapMaker = @MainActor @Sendable (RouteDrawing, RouteDrawing.Point?) -> AnyView
+
+private struct RouteMapKey: EnvironmentKey {
+    static let defaultValue: RouteMapMaker? = nil
+}
+
+extension EnvironmentValues {
+    public var routeMap: RouteMapMaker? {
+        get { self[RouteMapKey.self] }
+        set { self[RouteMapKey.self] = newValue }
+    }
+}
+
+public struct RouteView: View {
     let route: RouteDrawing
     /// Where the athlete was at the moment picked on the charts.
     var here: RouteDrawing.Point?
 
-    var body: some View {
+    public init(route: RouteDrawing, here: RouteDrawing.Point? = nil) {
+        self.route = route
+        self.here = here
+    }
+
+    public var body: some View {
         GeometryReader { geo in
             let side = min(geo.size.width, geo.size.height) - 32
             let left = (geo.size.width - side) / 2

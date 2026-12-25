@@ -26,8 +26,8 @@ const BIG = { maxBuffer: 64 * 1024 * 1024, encoding: "buffer" };
 
 const STREETS_ZOOM = 15;
 const TERRAIN_ZOOM = 12;
-/** About 30 m a pixel here: enough for 20 m contours, a quarter of the work of zoom 12. */
-const CONTOUR_ZOOM = 11;
+/** About 15 m a pixel here. At zoom 11 the lines are visibly angular up close. */
+export const CONTOUR_ZOOM = 12;
 export const CONTOUR_STEP_M = 20;
 export const INDEX_STEP_M = 100;
 const NODATA = -32768;
@@ -151,6 +151,9 @@ export async function build({ id, region, streets, terrain, credits, out }) {
     };
     await writeFile(at("manifest.json"), JSON.stringify(manifest, null, 2) + "\n");
     return manifest;
+  } catch (e) {
+    await rm(out, { recursive: true, force: true }); // never leave half a pack
+    throw e;
   } finally {
     await rm(work, { recursive: true, force: true });
   }

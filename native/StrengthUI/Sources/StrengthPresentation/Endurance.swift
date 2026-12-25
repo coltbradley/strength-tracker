@@ -611,9 +611,9 @@ extension ActivityDetailModel {
     }
 }
 
-/// The route as lines in a unit square, north up, in true proportion. Drawn
-/// without a map underneath: fetching map tiles would tell a third party where
-/// the athlete runs (ST-177).
+/// The route as lines in a unit square, north up, in true proportion. Any map
+/// under it comes from a region already on the device: fetching map tiles would
+/// tell a third party where the athlete runs (ST-177).
 public struct RouteDrawing: Equatable, Sendable {
     public struct Point: Equatable, Sendable {
         public var x: Double
@@ -632,6 +632,30 @@ public struct RouteDrawing: Equatable, Sendable {
     /// Every kilometre marker found on the line, in order: metres run, which
     /// line, and metres along it.
     var anchors: [Anchor]
+    /// Where the square sits on the earth, for a map drawn under the line.
+    private let square: Square
+
+    private struct Square: Equatable, Sendable {
+        var west, north, refLon, shrink, size, padX, padY: Double
+    }
+
+    /// Degrees. Read only on this device (ST-177).
+    public struct Place: Equatable, Sendable {
+        public var lat: Double
+        public var lon: Double
+    }
+
+    /// The place on the earth of a point of this drawing.
+    public func place(_ p: Point) -> Place {
+        let lon = (p.x * square.size - square.padX + square.west) / square.shrink + square.refLon
+        return Place(lat: square.north - (p.y * square.size - square.padY), lon: lon > 180 ? lon - 360 : lon < -180 ? lon + 360 : lon)
+    }
+
+    /// The corners of the smallest box holding the whole line.
+    public var corners: (southWest: Place, northEast: Place) {
+        let all = lines.flatMap { $0 }
+        return (place(Point(x: all.map(\.x).min()!, y: all.map(\.y).max()!)), place(Point(x: all.map(\.x).max()!, y: all.map(\.y).min()!)))
+    }
 
     struct Anchor: Equatable, Sendable {
         var metres: Double
@@ -658,6 +682,8 @@ public struct RouteDrawing: Equatable, Sendable {
         func place(_ lat: Double, _ lon: Double) -> Point {
             Point(x: (rel(lon) * shrink - west + (size - width) / 2) / size, y: (north - lat + (size - height) / 2) / size)
         }
+        square = Square(west: west, north: north, refLon: ref, shrink: shrink, size: size,
+                        padX: (size - width) / 2, padY: (size - height) / 2)
         lines = decoded.map { $0.map { place($0.lat, $0.lon) } }
         let every = route.kmMarkers.count > 12 ? (route.kmMarkers.count > 60 ? 20 : 5) : 1
         markers = route.kmMarkers.compactMap { m in

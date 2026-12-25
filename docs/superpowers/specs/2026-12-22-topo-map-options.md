@@ -50,7 +50,20 @@ Order of work:
   Its test builds a whole pack from a made-up hill. Contours every 20 m, the
   hundreds marked; an elevation tile the source lacks is reported and left
   without contours, never treated as sea level.
-- **Not yet:** a real Bay Area pack, its map style, and the iPhone map layer.
+- **The real Bay Area region, built 2026-12-25:** 344 MB (streets 231, contours
+  63, elevation 50), no elevation tile missing, about four minutes to build.
+  Mount Tamalpais and Mount Diablo show named trails, peaks with heights and
+  streams.
+- **The look:** `scripts/map-pack/style.mjs`, light and dark. Drawn in Chromium
+  at phone size over the real region, it asked for nothing outside its own
+  files.
+- **Publishing:** the `map-pack` workflow, run by hand, builds a region and
+  makes a release `map-<region>-<date>`.
+- **iPhone:** `RunMap.swift` draws the run on the map when the whole run lies in
+  a region on the phone, else the plain line with an offer to download it.
+- **Not yet:** seen on a real iPhone (hill shading, scrolling, a full download
+  with the app closed, and no network traffic while a map is open). The Mac
+  still draws the plain line.
 
 ## Checked again, 2026-12-25
 

@@ -38,6 +38,9 @@ final class WalkthroughScreenshots: XCTestCase {
 
         let app = XCUIApplication()
         app.launchArguments = ["-demo"]
+        // A real piece of map, small enough to keep here. The simulator reads this Mac's disk.
+        app.launchEnvironment["DEMO_MAP"] = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("MapPack", isDirectory: true).path
         app.launch()
         XCTAssertTrue(app.buttons["start-pw-fixture-1"].waitForExistence(timeout: 10))
         shot(app, "02-today", mode)
@@ -176,8 +179,15 @@ final class WalkthroughScreenshots: XCTestCase {
         XCTAssertTrue(run.waitForExistence(timeout: 5))
         shot(app, "17-runs", mode)
         run.tap()
-        XCTAssertTrue(app.descendants(matching: .any)["Route line, north at the top"].waitForExistence(timeout: 5))
+        let map = app.buttons["run-map"]
+        XCTAssertTrue(map.waitForExistence(timeout: 5))
+        Thread.sleep(forTimeInterval: 4) // the map draws after it appears
         shot(app, "18-run", mode)
+        tapWhenReady(map)
+        XCTAssertTrue(app.buttons["Remove map"].waitForExistence(timeout: 8))
+        Thread.sleep(forTimeInterval: 4)
+        shot(app, "18-run-map", mode)
+        app.buttons["Done"].tap()
         app.swipeUp()
         shot(app, "19-run-charts", mode)
         app.navigationBars.buttons.firstMatch.tap()

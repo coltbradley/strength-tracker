@@ -5,11 +5,12 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { style, THEMES } from "./style.mjs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { build, checkBbox, metres, tileRange } from "./build.mjs";
+import { build, checkBbox, CONTOUR_ZOOM, metres, tileRange } from "./build.mjs";
 
 const PMTILES = process.env.PMTILES ?? "pmtiles";
 const has = (cmd, args) => spawnSync(cmd, args).status === 0;
@@ -28,19 +29,28 @@ test("tile numbers and elevation decoding match the published schemes", () => {
   assert.equal(metres(132, 151, 128), 1175.5);
 });
 
+test("a style reads only the addresses it was given", () => {
+  for (const theme of Object.keys(THEMES)) {
+    const s = style({ theme, base: "file:///pack", glyphs: "file:///fonts" });
+    assert.deepEqual(JSON.stringify(s).match(/[a-z]+:\/\/[^"]*/g).filter((u) => !/^(pmtiles|file):\/\/.*(\/pack\/|\/fonts\/)/.test(u)), []);
+    for (const l of s.layers) if (l.source) assert.ok(s.sources[l.source], l.id);
+    assert.equal(new Set(s.layers.map((l) => l.id)).size, s.layers.length);
+  }
+});
+
 test("a pack holds unbroken contours, credits and matching hashes", { skip }, async () => {
   const dir = mkdtempSync(join(tmpdir(), "map-pack-test-"));
   try {
     const sh = (cmd, ...args) => execFileSync(cmd, args, { maxBuffer: 1 << 26, stdio: ["ignore", "pipe", "pipe"] });
-    // A 510 m cone centred on the corner where four zoom 11 tiles meet.
-    const Z = 11, S = 256, X = 330, Y = 790, n = 2 ** Z;
+    // A 510 m cone centred on the corner where four tiles meet.
+    const Z = CONTOUR_ZOOM, S = 256, X = 660, Y = 1580, n = 2 ** Z;
     const lon = (x) => (x / n) * 360 - 180;
     const lat = (y) => (Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / n))) * 180) / Math.PI;
     const { DatabaseSync } = await import("node:sqlite");
     const db = new DatabaseSync(join(dir, "t.mbtiles"));
     db.exec("create table metadata (name text, value text); create table tiles (zoom_level int, tile_column int, tile_row int, tile_data blob); create unique index i on tiles (zoom_level, tile_column, tile_row)");
     const meta = db.prepare("insert into metadata values (?, ?)");
-    for (const [k, v] of Object.entries({ name: "t", format: "webp", minzoom: "11", maxzoom: "11",
+    for (const [k, v] of Object.entries({ name: "t", format: "webp", minzoom: String(Z), maxzoom: String(Z),
       bounds: [lon(X), lat(Y + 2), lon(X + 2), lat(Y)].join(",") })) meta.run(k, v);
     const put = db.prepare("insert into tiles values (?, ?, ?, ?)");
     for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
@@ -64,7 +74,7 @@ test("a pack holds unbroken contours, credits and matching hashes", { skip }, as
     writeFileSync(join(dir, "credits.json"), '[{"source":"made up"}]');
 
     const out = join(dir, "pack");
-    const args = { id: "test", region: { name: "Test", bbox: [cx - 0.12, cy - 0.1, cx + 0.12, cy + 0.1] },
+    const args = { id: "test", region: { name: "Test", bbox: [cx - 0.06, cy - 0.05, cx + 0.06, cy + 0.05] },
       streets: join(dir, "s.pmtiles"), terrain: join(dir, "t.pmtiles"), credits: join(dir, "credits.json"), out };
     const m = await build(args);
 
@@ -88,6 +98,10 @@ test("a pack holds unbroken contours, credits and matching hashes", { skip }, as
     }
 
     await assert.rejects(build(args), /EEXIST/);
+    const broken = join(dir, "broken");
+    await assert.rejects(build({ ...args, out: broken, credits: join(dir, "none.json") }), /ENOENT/);
+    assert.equal(existsSync(broken), false, "a failed build leaves no folder");
+    assert.ok(existsSync(join(out, "manifest.json")), "the finished pack is untouched");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

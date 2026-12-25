@@ -1,0 +1,56 @@
+name: map-pack
+
+# Builds one offline map region and publishes it as a GitHub release, by hand
+# only (docs/decisions.md, 2026-12-25 "Map packs are GitHub releases"). It
+# touches neither the database nor the web app, and holds no secret but the
+# run's own token. A published pack is never replaced: an existing tag fails.
+
+on:
+  workflow_dispatch:
+    inputs:
+      region:
+        description: "Region id from scripts/map-pack/regions.json"
+        required: true
+        default: bay-area
+      streets:
+        description: "Protomaps daily build, YYYYMMDD (kept for about a week)"
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: map-pack-${{ inputs.region }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      REGION: ${{ inputs.region }}
+      STREETS: ${{ inputs.streets }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22
+      - name: Check the inputs
+        run: |
+          [[ "$REGION" =~ ^[a-z0-9-]+$ && "$STREETS" =~ ^[0-9]{8}$ ]] || { echo "::error::region or date is malformed"; exit 1; }
+          if gh release view "map-$REGION-$STREETS" >/dev/null 2>&1; then echo "::error::already published"; exit 1; fi
+      - name: Install the map tools
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq gdal-bin
+          go install github.com/protomaps/go-pmtiles@v1.31.2
+          echo "PMTILES=$(go env GOPATH)/bin/go-pmtiles" >> "$GITHUB_ENV"
+      - run: node --test scripts/map-pack/build.test.mjs
+      - run: node scripts/map-pack/build.mjs --region "$REGION" --streets "$STREETS" --out "$RUNNER_TEMP/pack"
+      - name: Publish
+        run: |
+          cd "$RUNNER_TEMP/pack" && cat manifest.json
+          gh release create "map-$REGION-$STREETS" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false \
+            --title "Offline map: $REGION, $STREETS" \
+            --notes "Map data for the app. Streets, trails and peaks © OpenStreetMap contributors (ODbL), via Protomaps. Elevation: Mapterhorn; its sources are in terrain-credits.json." \
+            streets.pmtiles terrain.pmtiles contours.pmtiles terrain-credits.json manifest.json

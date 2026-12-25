@@ -28,6 +28,11 @@ packages:
   Sentry:
     url: https://github.com/getsentry/sentry-cocoa
     exactVersion: 9.35.0
+  # The offline topo map under a run (ST-179). Pinned exactly; a binary
+  # framework, iPhone only.
+  MapLibre:
+    url: https://github.com/maplibre/maplibre-gl-native-distribution
+    exactVersion: 7.1.0
 # Privacy manifests (ST-170): App/Resources/PrivacyInfo.xcprivacy and
 # Widgets/PrivacyInfo.xcprivacy are picked up from those source folders into each
 # target's own Copy Bundle Resources phase (XcodeGen maps .xcprivacy to resources).
@@ -38,6 +43,10 @@ targets:
     sources:
       - App/Sources
       - App/Resources
+      # Map style, fonts and region list, copied as one folder.
+      - path: App/Map
+        type: folder
+        buildPhase: resources
       - Shared
       # The Sentry binding, shared with the Mac app (ST-159).
       - CrashReporting
@@ -59,6 +68,8 @@ targets:
         product: StrengthUI
       - package: Sentry
         product: Sentry
+      - package: MapLibre
+        product: MapLibre
       - target: RestActivity
     entitlements:
       path: App/StrengthApp.entitlements
