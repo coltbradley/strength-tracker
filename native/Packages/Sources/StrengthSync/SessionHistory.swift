@@ -60,8 +60,14 @@ public struct SessionHistory: Equatable, Sendable {
             held.sessionRpe = held.sessionRpe ?? p.sessionRpe
             byId[p.sessionId] = held
         }
-        return byId.values.map { ($0, ISOTime.date($0.startedAt) ?? .distantPast) }
-            .sorted { $0.1 != $1.1 ? $0.1 > $1.1 : $0.0.id > $1.0.id }.map(\.0)
+        let dated: [(row: SessionSummary, start: Date)] = byId.values.map { row in
+            (row: row, start: ISOTime.date(row.startedAt) ?? Date.distantPast)
+        }
+        let newestFirst = dated.sorted { a, b in
+            if a.start != b.start { return a.start > b.start }
+            return a.row.id > b.row.id
+        }
+        return newestFirst.map { $0.row }
     }
 }
 
