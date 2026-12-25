@@ -30,6 +30,10 @@ struct TodayView: View {
                 WeekStrip(dates: week, today: model.localDate, plan: plan?.value,
                           finishedHere: finishedOnThisPhone)
                 if let stale = plan?.stale, let at = plan?.fetchedAt { StaleNote(stale: stale, asOf: at) }
+                if let warning = model.expiry?.warning(unsent: model.counts.pending + model.counts.dead + model.counts.held) {
+                    Text(warning).font(Typeface.sans(15, .bold)).foregroundStyle(Theme.danger)
+                        .accessibilityIdentifier("build-expiry")
+                }
                 InjuryProposalCard()
                 if let notice = model.notice { noticeLine(notice) }
                 if let orphan = model.orphan { orphanCard(orphan) }
