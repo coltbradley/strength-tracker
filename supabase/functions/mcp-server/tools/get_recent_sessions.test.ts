@@ -24,6 +24,7 @@ const baseFixtures = (): Record<string, unknown[]> => ({
     { session_id: SESSION_ID, total_sets: 5, working_sets: 3 },
   ],
   session_skips: [],
+  v_prescriptions_not_logged: [],
 });
 
 Deno.test(
@@ -175,4 +176,25 @@ Deno.test("ST-137: include_sets names only exercises this caller can see, never 
   const exCall = t.calls.find((c) => c.table === "exercises")!;
   assertStringIncludes(exCall.columns, "exercise_owners(user_id)");
   assertStringIncludes(exCall.columns, "source");
+});
+
+Deno.test("ST-80 not_logged: one line per lift with its planned sets, owner-scoped, unseen names withheld", async () => {
+  const f = baseFixtures();
+  f.v_prescriptions_not_logged = [
+    { session_id: SESSION_ID, exercise_id: "Curl", planned_sets: 1 },
+    { session_id: SESSION_ID, exercise_id: "Curl", planned_sets: 2 },
+    { session_id: SESSION_ID, exercise_id: "Theirs", planned_sets: 3 },
+  ];
+  f.exercises = [
+    { id: "Curl", name: "Barbell Curl", source: "curated", exercise_owners: [] },
+    { id: "Theirs", name: "Private lift", source: "custom", exercise_owners: [{ user_id: "someone-else" }] },
+  ];
+  const t = h(f);
+  const body = payload(await t.run({}));
+  assertEquals(body.sessions[0].not_logged, [
+    { exercise_id: "Curl", exercise_name: "Barbell Curl", planned_sets: 3 },
+    { exercise_id: "Theirs", exercise_name: null, planned_sets: 3 },
+  ]);
+  const call = t.calls.find((c) => c.table === "v_prescriptions_not_logged")!;
+  assertEquals(call.filters.includes(`eq:user_id=${TEST_USER}`), true);
 });
