@@ -9283,4 +9283,16 @@ Where the build differs from the spec:
   from that day on, so an older revision never comes back.
 - **The four mutations are online.** Each takes effect from "today", which an
   answer applied a week later would get wrong.
-- Matching runs to sessions, the coach's tools and the state document follow.
+- Matching runs to sessions follows.
+
+## 2026-12-25: The coach reads a running coach's plan (ST-53 P2)
+
+20261225070000, `get_external_plan`, `propose_external_plan`.
+
+- **`coach_state.running_plan`** holds names and dates from this week's Monday to a
+  week ahead, not the calendar week: on a Sunday the week alone would hide Monday.
+  Additive; `state_version` stays 1. It is cut whole just before the season.
+- **`planned_runs` leaves `unknown` only when a plan is live.** Without one the
+  coach still does not know what the athlete means to run.
+- **The coach may replace its own waiting draft**, by naming it. Never one the
+  athlete corrected.

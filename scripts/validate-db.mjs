@@ -7687,6 +7687,21 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     assertEq(await says(6), [], "clear of it");
     assertEq(await says(2, F), [], "no plan, no rule");
   });
+  await check("ST-53 coach_state: the plan in force as names and dates, and 'none' without one", async () => {
+    const state = async (uid) => (await asService(`select coach_state($1) as s`, [uid])).rows[0].s;
+    const s = await state(E);
+    assertEq([s.running_plan.source, s.running_plan.revision, s.running_plan.imported_on], ["Coach Kim", 3, today], "whose, which");
+    const shown = s.running_plan.sessions.filter((x) => x.on >= today);
+    assertEq(shown, [{ on: day(2), title: "Hills", labels: ["key"] }, { on: day(2), title: "Shake-out" }], "names and dates");
+    assert(!s.unknown.includes("planned_runs"), "known");
+    const other = await state(F);
+    assertEq([other.running_plan, other.unknown.includes("planned_runs")], ["none", true], "no plan is said, not guessed");
+    const cut = (await db.query(`select coach_state_capped($1::jsonb, 900) as s`, [JSON.stringify(s)])).rows[0].s;
+    assertEq(cut.running_plan, "truncated", "cut whole");
+    const none = (await db.query(`select coach_state_capped($1::jsonb, 900) as s`, [JSON.stringify(other)])).rows[0].s;
+    assertEq(none.running_plan, "none", "none is never cut");
+    assertEq((await asUser(E, `select revision, state from v_external_plans order by revision`)).rows.map((x) => x.state), ["replaced", "replaced", "live"], "where each stands");
+  });
   await check("ST-53 the rules warn about the plan and never refuse it", async () => {
     const big = await draft(0, 20, [run(4, "Long run", { source_labels: ["long"], distance_km: 20 }), run(5, "Longer", { distance_km: 20.5 }), run(9, "Half", { source_labels: ["race"], distance_km: 60 })]);
     const w = (await asUser(E, `select external_plan_warnings($1) as r`, [big])).rows[0].r;
@@ -14619,7 +14634,7 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
 
   // #206 adds not_yet (additive: state_version stays 1).
   const FIELDS = ["state_version", "as_of", "tz", "season", "goal_lens", "safety", "load_week", "load_trend", "run",
-    "sources", "run_domains_7d", "anchors", "legs", "strength", "flags", "gates", "not_yet", "feel_14d", "fuel", "gaps", "adaptations",
+    "sources", "running_plan", "run_domains_7d", "anchors", "legs", "strength", "flags", "gates", "not_yet", "feel_14d", "fuel", "gaps", "adaptations",
     "outcomes", "allowed_today", "evidence", "unknown", "truncated"];
   // #188: the outcomes go right after the citation text, the older ones
   // first. A step that has nothing to cut is skipped: with no outcome
