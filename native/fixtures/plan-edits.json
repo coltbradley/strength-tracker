@@ -1,0 +1,496 @@
+{
+  "format" : 1,
+  "steps" : [
+    {
+      "body" : {
+        "args" : {
+          "create_confirmed_program" : false,
+          "operation_id" : "00000000-0000-4000-8000-000000000401",
+          "prescriptions" : [
+
+          ],
+          "program_id" : "00000000-0000-4000-8000-0000000000d1",
+          "workout" : {
+            "is_template" : false,
+            "label" : "Push",
+            "scheduled_date" : "2026-12-10"
+          }
+        },
+        "client" : {
+          "build" : "fixture",
+          "platform" : "ios"
+        },
+        "issued_at" : "2026-12-06T12:00:00.000Z",
+        "mutation_id" : "00000000-0000-4000-8000-000000000401",
+        "name" : "create_planned_workout",
+        "version" : 1
+      },
+      "kind" : "mutation"
+    },
+    {
+      "body" : [
+        {
+          "entered_load" : 60,
+          "entered_unit" : "kg",
+          "exercise_id" : "Barbell_Squat",
+          "id" : "00000000-0000-4000-8000-000000000501",
+          "load_entry" : "total",
+          "load_kg" : 60,
+          "load_pct_tm" : null,
+          "notes" : null,
+          "planned_workout_id" : "00000000-0000-4000-8000-000000000401",
+          "position" : 0,
+          "reps_max" : 8,
+          "reps_min" : 8,
+          "rest_seconds" : 120,
+          "role" : null,
+          "section" : null,
+          "set_type" : "warmup",
+          "sets" : 1,
+          "superset_group" : null,
+          "tracking" : "reps"
+        },
+        {
+          "entered_load" : 225,
+          "entered_unit" : "lb",
+          "exercise_id" : "Barbell_Squat",
+          "id" : "00000000-0000-4000-8000-000000000502",
+          "load_entry" : "total",
+          "load_kg" : 102.06,
+          "load_pct_tm" : null,
+          "notes" : null,
+          "planned_workout_id" : "00000000-0000-4000-8000-000000000401",
+          "position" : 1,
+          "reps_max" : 5,
+          "reps_min" : 5,
+          "rest_seconds" : 120,
+          "role" : null,
+          "section" : null,
+          "set_type" : "working",
+          "sets" : 3,
+          "superset_group" : null,
+          "tracking" : "reps"
+        }
+      ],
+      "kind" : "insert"
+    },
+    {
+      "body" : [
+        {
+          "entered_load" : 30,
+          "entered_unit" : "kg",
+          "exercise_id" : "Dumbbell_Row",
+          "id" : "00000000-0000-4000-8000-000000000503",
+          "load_entry" : "per_side",
+          "load_kg" : 60,
+          "load_pct_tm" : null,
+          "notes" : null,
+          "planned_workout_id" : "00000000-0000-4000-8000-000000000401",
+          "position" : 2,
+          "reps_max" : 12,
+          "reps_min" : 10,
+          "rest_seconds" : 120,
+          "role" : null,
+          "section" : null,
+          "set_type" : "working",
+          "sets" : 3,
+          "superset_group" : 1,
+          "tracking" : "reps"
+        },
+        {
+          "entered_load" : null,
+          "entered_unit" : null,
+          "exercise_id" : "Pullups",
+          "id" : "00000000-0000-4000-8000-000000000504",
+          "load_entry" : null,
+          "load_kg" : null,
+          "load_pct_tm" : null,
+          "notes" : null,
+          "planned_workout_id" : "00000000-0000-4000-8000-000000000401",
+          "position" : 3,
+          "reps_max" : 8,
+          "reps_min" : 6,
+          "rest_seconds" : 120,
+          "role" : null,
+          "section" : null,
+          "set_type" : "working",
+          "sets" : 3,
+          "superset_group" : 1,
+          "tracking" : "reps"
+        }
+      ],
+      "kind" : "insert"
+    },
+    {
+      "body" : [
+        {
+          "entered_load" : null,
+          "entered_unit" : null,
+          "exercise_id" : "Face_Pull",
+          "id" : "00000000-0000-4000-8000-000000000505",
+          "load_entry" : null,
+          "load_kg" : null,
+          "load_pct_tm" : null,
+          "notes" : null,
+          "planned_workout_id" : "00000000-0000-4000-8000-000000000401",
+          "position" : 4,
+          "reps_max" : 20,
+          "reps_min" : 15,
+          "rest_seconds" : 120,
+          "role" : null,
+          "section" : null,
+          "set_type" : "working",
+          "sets" : 2,
+          "superset_group" : null,
+          "tracking" : "reps"
+        }
+      ],
+      "kind" : "insert"
+    },
+    {
+      "body" : [
+        {
+          "entered_load" : null,
+          "entered_unit" : null,
+          "exercise_id" : "Plank",
+          "id" : "00000000-0000-4000-8000-000000000506",
+          "load_entry" : null,
+          "load_kg" : null,
+          "load_pct_tm" : null,
+          "notes" : null,
+          "planned_workout_id" : "00000000-0000-4000-8000-000000000401",
+          "position" : 5,
+          "reps_max" : 45,
+          "reps_min" : 30,
+          "rest_seconds" : 120,
+          "role" : null,
+          "section" : "Abs",
+          "set_type" : "working",
+          "sets" : 2,
+          "superset_group" : null,
+          "tracking" : "time"
+        }
+      ],
+      "kind" : "insert"
+    },
+    {
+      "body" : {
+        "args" : {
+          "apply_section" : true,
+          "ordered_ids" : [
+            "00000000-0000-4000-8000-000000000501",
+            "00000000-0000-4000-8000-000000000502",
+            "00000000-0000-4000-8000-000000000503",
+            "00000000-0000-4000-8000-000000000504",
+            "00000000-0000-4000-8000-000000000505",
+            "00000000-0000-4000-8000-000000000506"
+          ],
+          "patch" : {
+            "entered_load" : 225,
+            "entered_unit" : "lb",
+            "load_entry" : "total",
+            "load_kg" : 102.06,
+            "load_pct_tm" : null,
+            "reps_max" : 5,
+            "reps_min" : 5,
+            "rest_seconds" : 180,
+            "sets" : 4,
+            "superset_group" : null
+          },
+          "planned_workout_id" : "00000000-0000-4000-8000-000000000401",
+          "section" : "Activations",
+          "section_ids" : [
+            "00000000-0000-4000-8000-000000000502",
+            "00000000-0000-4000-8000-000000000501"
+          ],
+          "target_id" : "00000000-0000-4000-8000-000000000502"
+        },
+        "client" : {
+          "build" : "fixture",
+          "platform" : "ios"
+        },
+        "issued_at" : "2026-12-06T12:00:00.000Z",
+        "mutation_id" : "00000000-0000-4000-8000-000000000702",
+        "name" : "apply_plan_edit",
+        "version" : 1
+      },
+      "kind" : "mutation"
+    },
+    {
+      "body" : {
+        "args" : {
+          "ordered_ids" : [
+            "00000000-0000-4000-8000-000000000501",
+            "00000000-0000-4000-8000-000000000502",
+            "00000000-0000-4000-8000-000000000505",
+            "00000000-0000-4000-8000-000000000503",
+            "00000000-0000-4000-8000-000000000504",
+            "00000000-0000-4000-8000-000000000506"
+          ],
+          "planned_workout_id" : "00000000-0000-4000-8000-000000000401"
+        },
+        "client" : {
+          "build" : "fixture",
+          "platform" : "ios"
+        },
+        "issued_at" : "2026-12-06T12:00:00.000Z",
+        "mutation_id" : "00000000-0000-4000-8000-000000000703",
+        "name" : "apply_plan_edit",
+        "version" : 1
+      },
+      "kind" : "mutation"
+    },
+    {
+      "body" : {
+        "args" : {
+          "apply_section" : true,
+          "ordered_ids" : [
+            "00000000-0000-4000-8000-000000000501",
+            "00000000-0000-4000-8000-000000000502",
+            "00000000-0000-4000-8000-000000000505",
+            "00000000-0000-4000-8000-000000000503",
+            "00000000-0000-4000-8000-000000000504",
+            "00000000-0000-4000-8000-000000000506"
+          ],
+          "planned_workout_id" : "00000000-0000-4000-8000-000000000401",
+          "section" : "Cooldown",
+          "section_ids" : [
+            "00000000-0000-4000-8000-000000000506"
+          ]
+        },
+        "client" : {
+          "build" : "fixture",
+          "platform" : "ios"
+        },
+        "issued_at" : "2026-12-06T12:00:00.000Z",
+        "mutation_id" : "00000000-0000-4000-8000-000000000704",
+        "name" : "apply_plan_edit",
+        "version" : 1
+      },
+      "kind" : "mutation"
+    },
+    {
+      "body" : {
+        "args" : {
+          "delete_id" : "00000000-0000-4000-8000-000000000505",
+          "ordered_ids" : [
+
+          ],
+          "planned_workout_id" : "00000000-0000-4000-8000-000000000401"
+        },
+        "client" : {
+          "build" : "fixture",
+          "platform" : "ios"
+        },
+        "issued_at" : "2026-12-06T12:00:00.000Z",
+        "mutation_id" : "00000000-0000-4000-8000-000000000705",
+        "name" : "apply_plan_edit",
+        "version" : 1
+      },
+      "kind" : "mutation"
+    },
+    {
+      "body" : {
+        "args" : {
+          "create_confirmed_program" : false,
+          "operation_id" : "00000000-0000-4000-8000-000000000402",
+          "prescriptions" : [
+            {
+              "entered_load" : 60,
+              "entered_unit" : "kg",
+              "exercise_id" : "Barbell_Squat",
+              "id" : "00000000-0000-4000-8000-000000000601",
+              "load_entry" : "total",
+              "load_kg" : 60,
+              "load_pct_tm" : null,
+              "notes" : null,
+              "planned_workout_id" : "00000000-0000-4000-8000-000000000402",
+              "position" : 0,
+              "reps_max" : 8,
+              "reps_min" : 8,
+              "rest_seconds" : 120,
+              "role" : null,
+              "section" : "Activations",
+              "set_type" : "warmup",
+              "sets" : 1,
+              "superset_group" : null,
+              "tracking" : "reps"
+            },
+            {
+              "entered_load" : 225,
+              "entered_unit" : "lb",
+              "exercise_id" : "Barbell_Squat",
+              "id" : "00000000-0000-4000-8000-000000000602",
+              "load_entry" : "total",
+              "load_kg" : 102.06,
+              "load_pct_tm" : null,
+              "notes" : null,
+              "planned_workout_id" : "00000000-0000-4000-8000-000000000402",
+              "position" : 1,
+              "reps_max" : 5,
+              "reps_min" : 5,
+              "rest_seconds" : 120,
+              "role" : null,
+              "section" : "Activations",
+              "set_type" : "working",
+              "sets" : 4,
+              "superset_group" : null,
+              "tracking" : "reps"
+            },
+            {
+              "entered_load" : 30,
+              "entered_unit" : "kg",
+              "exercise_id" : "Dumbbell_Row",
+              "id" : "00000000-0000-4000-8000-000000000603",
+              "load_entry" : "per_side",
+              "load_kg" : 60,
+              "load_pct_tm" : null,
+              "notes" : null,
+              "planned_workout_id" : "00000000-0000-4000-8000-000000000402",
+              "position" : 2,
+              "reps_max" : 12,
+              "reps_min" : 10,
+              "rest_seconds" : 120,
+              "role" : null,
+              "section" : null,
+              "set_type" : "working",
+              "sets" : 3,
+              "superset_group" : 1,
+              "tracking" : "reps"
+            },
+            {
+              "entered_load" : null,
+              "entered_unit" : null,
+              "exercise_id" : "Pullups",
+              "id" : "00000000-0000-4000-8000-000000000604",
+              "load_entry" : null,
+              "load_kg" : null,
+              "load_pct_tm" : null,
+              "notes" : null,
+              "planned_workout_id" : "00000000-0000-4000-8000-000000000402",
+              "position" : 3,
+              "reps_max" : 8,
+              "reps_min" : 6,
+              "rest_seconds" : 120,
+              "role" : null,
+              "section" : null,
+              "set_type" : "working",
+              "sets" : 3,
+              "superset_group" : 1,
+              "tracking" : "reps"
+            },
+            {
+              "entered_load" : null,
+              "entered_unit" : null,
+              "exercise_id" : "Plank",
+              "id" : "00000000-0000-4000-8000-000000000605",
+              "load_entry" : null,
+              "load_kg" : null,
+              "load_pct_tm" : null,
+              "notes" : null,
+              "planned_workout_id" : "00000000-0000-4000-8000-000000000402",
+              "position" : 4,
+              "reps_max" : 45,
+              "reps_min" : 30,
+              "rest_seconds" : 120,
+              "role" : null,
+              "section" : "Cooldown",
+              "set_type" : "working",
+              "sets" : 2,
+              "superset_group" : null,
+              "tracking" : "time"
+            }
+          ],
+          "program_id" : "00000000-0000-4000-8000-0000000000d1",
+          "workout" : {
+            "is_template" : true,
+            "label" : "Push template",
+            "scheduled_date" : null
+          }
+        },
+        "client" : {
+          "build" : "fixture",
+          "platform" : "ios"
+        },
+        "issued_at" : "2026-12-06T12:00:00.000Z",
+        "mutation_id" : "00000000-0000-4000-8000-000000000402",
+        "name" : "create_planned_workout",
+        "version" : 1
+      },
+      "kind" : "mutation"
+    },
+    {
+      "body" : {
+        "args" : {
+          "create_confirmed_program" : false,
+          "operation_id" : "00000000-0000-4000-8000-000000000403",
+          "prescriptions" : [
+
+          ],
+          "program_id" : "00000000-0000-4000-8000-0000000000d1",
+          "workout" : {
+            "is_template" : false,
+            "label" : "Pull",
+            "scheduled_date" : "2026-12-12"
+          }
+        },
+        "client" : {
+          "build" : "fixture",
+          "platform" : "ios"
+        },
+        "issued_at" : "2026-12-06T12:00:00.000Z",
+        "mutation_id" : "00000000-0000-4000-8000-000000000403",
+        "name" : "create_planned_workout",
+        "version" : 1
+      },
+      "kind" : "mutation"
+    },
+    {
+      "body" : {
+        "args" : {
+          "first_id" : "00000000-0000-4000-8000-000000000401",
+          "second_id" : "00000000-0000-4000-8000-000000000403"
+        },
+        "client" : {
+          "build" : "fixture",
+          "platform" : "ios"
+        },
+        "issued_at" : "2026-12-06T12:00:00.000Z",
+        "mutation_id" : "00000000-0000-4000-8000-000000000708",
+        "name" : "swap_day_order",
+        "version" : 1
+      },
+      "kind" : "mutation"
+    },
+    {
+      "body" : [
+        {
+          "id" : "00000000-0000-4000-8000-000000000501",
+          "section" : "Activations",
+          "sets" : 1
+        },
+        {
+          "id" : "00000000-0000-4000-8000-000000000502",
+          "section" : "Activations",
+          "sets" : 4
+        },
+        {
+          "id" : "00000000-0000-4000-8000-000000000503",
+          "section" : null,
+          "sets" : 3
+        },
+        {
+          "id" : "00000000-0000-4000-8000-000000000504",
+          "section" : null,
+          "sets" : 3
+        },
+        {
+          "id" : "00000000-0000-4000-8000-000000000506",
+          "section" : "Cooldown",
+          "sets" : 2
+        }
+      ],
+      "kind" : "expect"
+    }
+  ]
+}

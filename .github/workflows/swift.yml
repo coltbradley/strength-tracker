@@ -155,3 +155,45 @@ jobs:
           xcodebuild -project StrengthMac.xcodeproj -scheme StrengthMac -configuration Debug \
             -destination 'platform=macOS' -derivedDataPath "$RUNNER_TEMP/mac" \
             CODE_SIGNING_ALLOWED=NO build
+
+  # The iPhone app itself (native/project.yml): built for the simulator and
+  # driven by its XCUITests. The job above compiles only the packages, so until
+  # this one existed a broken App/ or Widgets/ was found on someone's Mac.
+  # A job of its own: it runs beside the packages and cannot hide their result.
+  # The app is built with a placeholder server and key. The UI tests run in the
+  # app's offline demo modes and must never reach a real project.
+  iphone-app:
+    name: iPhone app build + UI tests (simulator)
+    permissions:
+      contents: read
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+      XCODEGEN_VERSION: "2.49.0"
+      XCODEGEN_SHA256: ae5598b33a19ad1e23e775d6648f97375c3529c970905f489358a21055b65e53
+      SUPABASE_URL: https://placeholder.supabase.co
+      SUPABASE_ANON_KEY: placeholder-anon-key
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Generate the project
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" \
+            "https://github.com/yonaskolb/XcodeGen/releases/download/${XCODEGEN_VERSION}/xcodegen.zip"
+          echo "${XCODEGEN_SHA256}  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          native/scripts/write-secrets.sh
+          cd native
+          "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
+      - name: Build
+        run: |
+          cd native
+          xcodebuild -project StrengthApp.xcodeproj -scheme StrengthApp \
+            -destination 'platform=iOS Simulator,name=iPhone 17' -derivedDataPath "$RUNNER_TEMP/ios" \
+            CODE_SIGNING_ALLOWED=NO build-for-testing
+      - name: UI tests
+        run: |
+          cd native
+          xcodebuild -project StrengthApp.xcodeproj -scheme StrengthApp \
+            -destination 'platform=iOS Simulator,name=iPhone 17' -derivedDataPath "$RUNNER_TEMP/ios" \
+            CODE_SIGNING_ALLOWED=NO test-without-building
