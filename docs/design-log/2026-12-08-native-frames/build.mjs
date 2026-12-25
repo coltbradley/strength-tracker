@@ -17,6 +17,7 @@ import { TODAY_FRAMES } from "./src/today.mjs";
 import { WEEK_FRAMES } from "./src/weektrends.mjs";
 import { NAV_FRAMES, TRANSITION_FRAMES } from "./src/navtransition.mjs";
 import { GARMIN_FRAMES } from "./src/garmin.mjs";
+import { PLAN_FRAMES } from "./src/coachplan.mjs";
 import { MAC_FRAMES, ENTRY_FRAMES } from "./src/mac.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -78,6 +79,7 @@ const BOARDS = [
   { file: "navigation-transition.html", title: "Navigation per focus, and the transition moment", tag: "ST-175 · frames 3, 4", intro: "One tab set for every lead, so motor memory never breaks; the lead only sets defaults (table). The focus changes only when the athlete confirms a phase with a new lead, or changes the season.", pre: NAV_TABLE, sections: [["Navigation", NAV_FRAMES, phoneFrame], ["The transition moment", TRANSITION_FRAMES, phoneFrame]] },
   { file: "entry-points.html", title: "Entry points into activity detail and Garmin views", tag: "ST-175 · frame 5", intro: "Desk-size documentation frame in the app's tokens, light and dark.", sections: [["Entry points", ENTRY_FRAMES, diaFrame]] },
   { file: "garmin.html", title: "Garmin: activity list, detail, wellness, partial states", tag: "ST-176", intro: "iPhone compact. Every Garmin-origin value carries attribution. Never drawn: Training Status, Body Battery, load ratio, any composite or readiness score, band or colour zones on load, predicted finish times.", sections: [["Activity list and detail", GARMIN_FRAMES.filter((f) => /^G[12]/.test(f.id)), phoneFrame], ["Empty and partial states", GARMIN_FRAMES.filter((f) => f.id.startsWith("G3")), phoneFrame], ["Wellness", GARMIN_FRAMES.filter((f) => f.id.startsWith("G4")), phoneFrame]] },
+  { file: "coach-plan.html", title: "A running coach's plan", tag: "ST-53 · draft for owner approval", spec: "docs/superpowers/specs/2026-12-09-protected-plan-and-cross-modality-dashboard.md", intro: "iPhone 393 × 852, light and dark. The plan belongs to the coach: the athlete checks it, confirms it, replaces it or withdraws it, and nothing here edits it. Planned and done are never a ratio, and a day is never missed.", sections: [["Import", PLAN_FRAMES.filter((f) => f.id.startsWith("P1")), phoneFrame], ["Week and Today", PLAN_FRAMES.filter((f) => !f.id.startsWith("P1")), phoneFrame]] },
   { file: "mac.html", title: "Mac at desk scale", tag: "ST-175 frame 6 · ST-176 desk layout", intro: "1440 × 900, light and dark. Same reads as iPhone; the dashboard puts the lead's card first.", sections: [["Mac", MAC_FRAMES, macFrame]] },
 ];
 
@@ -88,7 +90,7 @@ function page(b) {
 <style>${tokens}
 ${frameCss}</style></head>
 <body class="board">
-<header><h1>${esc(b.title)}<small>${esc(b.tag)}</small></h1><p>${esc(b.intro)} Spec: <code>docs/superpowers/specs/2026-12-08-native-focus-and-garmin-frames.md</code>. Illustrative data only.</p></header>
+<header><h1>${esc(b.title)}<small>${esc(b.tag)}</small></h1><p>${esc(b.intro)} Spec: <code>${b.spec || "docs/superpowers/specs/2026-12-08-native-focus-and-garmin-frames.md"}</code>. Illustrative data only.</p></header>
 ${b.pre || ""}
 ${b.sections.map(([h, frames, fn]) => `<h2>${esc(h)}</h2><div class="rowf">${frames.map(fn).join("\n")}</div>`).join("\n")}
 </body></html>`;
