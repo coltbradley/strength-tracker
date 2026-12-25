@@ -103,7 +103,7 @@ struct RecordView: View {
     }
 
     static let liftsShown = 6
-    var unit: LoadUnit { LoadUnit(rawValue: model.settings.unit) ?? .kg }
+    var unit: LoadUnit { model.settings.unit }
 
     var body: some View {
         // Read here so a change to this phone's log redraws the overlay.
@@ -317,7 +317,7 @@ struct LiftView: View {
     @State private var read = false
     @State private var confirmUnpin = false
 
-    var unit: LoadUnit { LoadUnit(rawValue: model.settings.unit) ?? .kg }
+    var unit: LoadUnit { model.settings.unit }
 
     var body: some View {
         ScrollView {

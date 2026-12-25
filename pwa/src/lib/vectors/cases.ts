@@ -85,6 +85,7 @@ export function vectorCases(): VectorCase[] {
   entriesCases(add);
   sessionOrderCases(add);
   setReceiptCases(add);
+  settingsCases(add);
   return out;
 }
 
@@ -1263,5 +1264,61 @@ function setReceiptCases(add: Add) {
     T("correctionWaiting", receipt, { [repl]: orig }, repl);
     T("correctionWaiting", receipt, { [repl]: orig }, orig);
     T("correctionWaiting", receipt, {}, repl);
+  }
+}
+
+// ---- settings ----------------------------------------------------------------
+
+/** The keys both apps keep per device. Not here: the synced exercise prefs
+ *  (`exercisePrefs`, `exercisePrefsSync`) and the PWA's own screen furniture
+ *  (`bugButtonPos`, `firstRunDismissed`). */
+function settingsCases(add: Add) {
+  const M = "settings";
+  const T = (key: string, ...stored: unknown[]) => add(M, "read", "test", key, ...stored);
+  const LISTS = ["plates", "bars"];
+  const LOADS = ["bar", "loadStepCoarse", "loadStepFine", "fallbackLoad"];
+  const WHOLE = ["fallbackReps", "defaultRest", "weekStartsOn"];
+  const FLAGS = ["autoStartRest", "restSound"];
+  const CHOICES = ["unit", "appearance"];
+  const ALL = [...LISTS, ...LOADS, ...WHOLE, ...FLAGS, ...CHOICES];
+
+  const wrong = [null, true, false, 0, 1, "", "kg", "true", [], [1], {}, { kg: null, lb: null }, { kg: "20" }];
+  for (const key of ALL) {
+    T(key);
+    for (const raw of wrong) T(key, raw);
+  }
+  for (const u of ["kg", "lb", "KG", "stone"]) T("unit", u);
+  for (const a of ["light", "dark", "system", "Dark", "auto"]) T("appearance", a);
+
+  const lists: unknown[] = [
+    [], [20], [10, 20, 15], [20, 20, 20.0000001], [20, 20.00001], [-5, 0, 1e-7, 1e-6, 5], [100, 100.01, 500, 500.01],
+    ["20", 10], [null, 2.5], [45 * KG_PER_LB, 20.41], "25", null, { 0: 25 },
+  ];
+  for (const key of LISTS) {
+    for (const kg of lists) {
+      T(key, { kg });
+      T(key, { kg, lb: [35 * KG_PER_LB] });
+      T(key, { kg: [25, 5], lb: kg });
+    }
+  }
+  const loads: unknown[] = [0, 1e-7, 1e-6, 0.05, 2.5, 20, 45 * KG_PER_LB, 99.99, 100, 100.01, 500, 500.1, 999, 999.5, -1, "20", null];
+  for (const key of LOADS) {
+    for (const kg of loads) {
+      T(key, { kg });
+      T(key, { kg, lb: 10 * KG_PER_LB });
+      T(key, { lb: kg });
+    }
+  }
+  for (const key of WHOLE)
+    for (const n of [-1, 0, 0.4, 0.6, 1, 1.5, 2.5, 3, 5.5, 6, 6.2, 7, 45, 99.5, 100, 100.4, 119.5, 3599.5, 3600, 3600.1, "90"])
+      T(key, n);
+
+  const g = gen(20261225);
+  for (let i = 0; i < 300; i++) {
+    const list = () => Array.from({ length: g.int(0, 8) }, () =>
+      g.rand() < 0.5 ? g.pick(KG_PLATES_SMALL) : g.rand() < 0.7 ? lbToKg(g.pick(LB_PLATES_SMALL)) : dp(g.rand() * 600 - 20, g.int(0, 4)));
+    add(M, "read", "property", g.pick(LISTS), { kg: list(), lb: list() });
+    const load = () => (g.rand() < 0.1 ? null : dp(g.rand() * 1100 - 20, g.int(0, 4)));
+    add(M, "read", "property", g.pick(LOADS), { kg: load(), lb: load() });
   }
 }

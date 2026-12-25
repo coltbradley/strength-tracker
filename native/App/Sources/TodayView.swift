@@ -14,7 +14,7 @@ struct TodayView: View {
     /// The orphan card's Discard is two taps: the first arms it.
     @State private var orphanArmed: String?
 
-    var week: [String] { Self.weekDates(model.localDate) }
+    var week: [String] { Self.weekDates(model.localDate, startsOn: model.settings[SettingKeys.weekStartsOn]) }
 
     var body: some View {
         ScrollView {
@@ -181,7 +181,7 @@ struct TodayView: View {
     }
 
     func firstUp(_ first: ResolvedPrescription, all: [ResolvedPrescription]) -> some View {
-        let unit = LoadUnit(rawValue: model.settings.unit) ?? .kg
+        let unit = model.settings.unit
         let ramp = all.filter { $0.exerciseId == first.exerciseId }.sorted { $0.position < $1.position }
         let next = all.sorted { $0.position < $1.position }.first { $0.exerciseId != first.exerciseId }
         return VStack(alignment: .leading, spacing: Tokens.s3) {
@@ -239,11 +239,11 @@ struct TodayView: View {
         return f
     }()
 
-    /// Monday to Sunday around `date`.
-    static func weekDates(_ date: String) -> [String] {
+    /// The seven days around `date`, from the lifter's week start (0 = Sunday).
+    static func weekDates(_ date: String, startsOn: Int) -> [String] {
         guard let d = iso.date(from: date) else { return [date] }
         var cal = Calendar(identifier: .gregorian)
-        cal.firstWeekday = 2
+        cal.firstWeekday = startsOn + 1
         let start = cal.dateInterval(of: .weekOfYear, for: d)?.start ?? d
         return (0..<7).map { iso.string(from: cal.date(byAdding: .day, value: $0, to: start)!) }
     }

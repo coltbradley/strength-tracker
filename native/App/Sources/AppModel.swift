@@ -108,7 +108,16 @@ final class AppModel {
     /// Bumped whenever the log changes, so views re-read their local state.
     var logRevision = 0
     var localDate = AppModel.today()
-    var settings = DeviceSettings.load()
+    /// This phone's settings (SettingsView.swift). Every change is saved here.
+    var settings = DeviceSettings.load() {
+        didSet {
+            guard settings != oldValue else { return }
+            #if DEBUG
+            if Self.isFixture || Self.isSignInScreen { return }
+            #endif
+            settings.save()
+        }
+    }
 
     let client: SupabaseClient?
     /// Crash and error reporting (ST-159): Sentry when the build carries a DSN
@@ -127,6 +136,15 @@ final class AppModel {
     static var isDemo: Bool { ProcessInfo.processInfo.arguments.contains("-demo") }
     /// Either fixture mode: an offline account with the demo plan, no server, no sign-in.
     static var isFixture: Bool { isUITest || isDemo }
+    /// Screenshot mode for the sign-in screen: no client, nothing sent.
+    static var isSignInScreen: Bool { ProcessInfo.processInfo.arguments.contains("-login") }
+    /// The fixtures' settings: defaults, following the simulator's light or
+    /// dark so the walkthrough can photograph both. Never saved.
+    private static var fixtureSettings: DeviceSettings {
+        var s = DeviceSettings()
+        s.set(SettingKeys.appearance, .system)
+        return s
+    }
     #endif
 
     init() {
@@ -139,8 +157,8 @@ final class AppModel {
         let host = (info["SupabaseHost"] as? String) ?? ""
         let key = (info["SupabaseAnonKey"] as? String) ?? ""
         #if DEBUG
-        if ProcessInfo.processInfo.arguments.contains("-login") {
-            // Screenshot mode for the sign-in screen: no client, nothing sent.
+        if AppModel.isFixture || AppModel.isSignInScreen { settings = AppModel.fixtureSettings }
+        if AppModel.isSignInScreen {
             client = nil
             config = nil
             phase = .signedOut
@@ -173,6 +191,20 @@ final class AppModel {
             Task { @MainActor in self?.flush() }
         }
         pathMonitor.start(queue: DispatchQueue(label: "net"))
+    }
+
+    /// Change the display unit. An exercise's own bar that came from the other
+    /// unit's list moves to the nearest bar here, saved to the account like any
+    /// other change to it (settings.ts `repairBarsForUnit`).
+    func setUnit(_ unit: LoadUnit) throws {
+        settings.setUnit(unit)
+        guard let account else { return }
+        var changed = false
+        for (id, pref) in account.prefs.state().prefs {
+            guard let bar = settings.remappedExerciseBar(pref.barKg, to: unit) else { continue }
+            if try account.prefs.update(id, { $0.barKg = bar }) { changed = true }
+        }
+        if changed { account.flushSoon() }
     }
 
     static func today() -> String {
@@ -495,82 +527,6 @@ protocol ProposalSource: Sendable {
 }
 
 extension InjuryProposalService: ProposalSource {}
-
-/// Device-local settings (AGENTS: settings never sync; only the per-exercise
-/// ExercisePref does, through the account's log).
-struct DeviceSettings: Codable, Equatable {
-    var unit: String = "kg"
-    var defaultRestSeconds: Int = 120
-    /// This gym, per display unit, in kg (the PWA's `plates`, `bar`, `bars`
-    /// and `loadStepCoarse`). nil = the defaults, so older saved settings
-    /// still decode. Presentation only: none of it reaches `load_kg`.
-    var platesKg: [String: [Double]]?
-    var barKg: [String: Double]?
-    var barsKg: [String: [Double]]?
-    var stepKg: [String: Double]?
-    /// The per-device kill switch for the mutation contract (the PWA's
-    /// `strength-log.mutations = off`). nil = on (the default); stored only
-    /// when someone turns it off, so older saved settings still decode.
-    var mutationsOff: Bool?
-
-    var mutationsOn: Bool { mutationsOff != true }
-
-    /// This phone's gym for one display unit.
-    func gym(_ unit: LoadUnit) -> GymInventory {
-        let d = GymInventory.defaults(unit)
-        return GymInventory(platesKg: platesKg?[unit.rawValue] ?? d.platesKg, barKg: barKg?[unit.rawValue] ?? d.barKg,
-                            stepKg: stepKg?[unit.rawValue] ?? d.stepKg)
-    }
-
-    /// The bars on hand for one unit, the selected one included. Never empty:
-    /// the plate calculator needs a bar to exist (settings.ts `bars`).
-    func bars(_ unit: LoadUnit) -> [Double] {
-        let defaults: [Double] = unit == .kg ? [20, 15, 10] : [45, 35, 15].map { $0 * kgPerLb }
-        var list = barsKg?[unit.rawValue] ?? defaults
-        let selected = gym(unit).barKg
-        if !list.contains(where: { abs($0 - selected) < 1e-6 }) { list.append(selected) }
-        return list.sorted(by: >)
-    }
-
-    mutating func setGym(_ unit: LoadUnit, _ change: (inout GymInventory) -> Void) {
-        var g = gym(unit)
-        change(&g)
-        g.platesKg = Self.inventory(g.platesKg, max: ExercisePrefs.maxPlateKg)
-        platesKg = (platesKg ?? [:]).merging([unit.rawValue: g.platesKg]) { $1 }
-        if g.barKg.isFinite, g.barKg >= 0, g.barKg <= ExercisePrefs.maxBarKg {
-            barKg = (barKg ?? [:]).merging([unit.rawValue: g.barKg]) { $1 }
-        }
-        if g.stepKg.isFinite, g.stepKg >= 1e-6, g.stepKg <= ExercisePrefs.maxPlateKg {
-            stepKg = (stepKg ?? [:]).merging([unit.rawValue: g.stepKg]) { $1 }
-        }
-    }
-
-    mutating func setBars(_ unit: LoadUnit, _ list: [Double]) {
-        let clean = Self.inventory(list, max: ExercisePrefs.maxBarKg)
-        guard !clean.isEmpty else { return }
-        barsKg = (barsKg ?? [:]).merging([unit.rawValue: clean]) { $1 }
-    }
-
-    /// kg values, deduped, heaviest first; an empty list is a real answer
-    /// ("a bar and nothing else"), as the PWA's `loadList` keeps it.
-    static func inventory(_ raw: [Double], max: Double) -> [Double] {
-        var out: [Double] = []
-        for v in raw where v.isFinite && v >= 1e-6 && v <= max && !out.contains(where: { abs($0 - v) < 1e-6 }) {
-            out.append(v)
-        }
-        return out.sorted(by: >)
-    }
-
-    static func load() -> DeviceSettings {
-        guard let data = UserDefaults.standard.data(forKey: "device_settings_v1"),
-              let s = try? JSONDecoder().decode(DeviceSettings.self, from: data) else { return DeviceSettings() }
-        return s
-    }
-
-    func save() {
-        if let data = try? JSONEncoder().encode(self) { UserDefaults.standard.set(data, forKey: "device_settings_v1") }
-    }
-}
 
 /// The plan editor's writes: each one atomic and online (never queued).
 protocol PlanSource: Sendable {
