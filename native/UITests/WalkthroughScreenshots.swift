@@ -187,9 +187,12 @@ final class WalkthroughScreenshots: XCTestCase {
         tapWhenReady(app.buttons["Strength"])
 
         // A finished session: what was skipped and why, and a set's note.
-        // The newest row is the workout just finished; the demo's past one is under it.
-        let past = app.buttons.matching(identifier: "history-row").element(boundBy: 1)
-        for _ in 0..<4 where !(past.exists && past.isHittable) { app.swipeUp() }
+        // Once sent, the workout just finished is the server's to list, and the
+        // demo's server never does; until then it is a row above this one.
+        let rows = app.buttons.matching(identifier: "history-row")
+        for _ in 0..<4 where !(rows.count > 0 && rows.element(boundBy: rows.count - 1).isHittable) { app.swipeUp() }
+        XCTAssertGreaterThan(rows.count, 0, "no past session listed")
+        let past = rows.element(boundBy: rows.count - 1)
         tapWhenReady(past)
         XCTAssertTrue(app.staticTexts["Left knee felt fine, stopped a rep early."].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Face Pull · Cable station busy"].exists)
