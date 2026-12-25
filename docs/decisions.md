@@ -9400,3 +9400,16 @@ panel. All three now read confirmed programs. Sets done always count as sets.
   plain line, as now.
 - **The running coach's plan screens (P1 to P4) are approved** as drawn in
   `docs/design-log/2026-12-08-native-frames/coach-plan.html` (ST-53).
+
+## 2026-12-25: Runs and body signals in the iPhone app (ST-179)
+
+Record has three segments, Strength, Endurance and Body (frames N1, N2). The
+last two are the Mac app's own screens and reads, so a rule about a run is
+written once.
+
+- **Saved routes, heart rate and sleep are deleted at sign-out**, unlike the
+  phone's workout log, which must outlive it. They are only a copy.
+- **A read uses one account's token only.** If someone else is signed in by
+  the time it runs, it answers as signed out.
+- **Not yet:** Record opening on the lead's segment, the run line on Today, and
+  the frames' own type and colours; the screens use the system's for now.

@@ -50,6 +50,13 @@ targets:
         product: StrengthSync
       - package: StrengthUI
         product: ErrorReports
+      # Record's Endurance and Body segments (ST-179).
+      - package: StrengthUI
+        product: StrengthReads
+      - package: StrengthUI
+        product: StrengthPresentation
+      - package: StrengthUI
+        product: StrengthUI
       - package: Sentry
         product: Sentry
       - target: RestActivity

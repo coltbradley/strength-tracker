@@ -178,6 +178,22 @@ final class WalkthroughScreenshots: XCTestCase {
         XCTAssertTrue(app.staticTexts["Left knee felt fine, stopped a rep early."].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Face Pull · Cable station busy"].exists)
         shot(app, "16-past-session", mode)
+        app.navigationBars.buttons.firstMatch.tap()
+
+        // Runs and body signals, from made-up reads (ST-179).
+        tapWhenReady(app.buttons["Endurance"])
+        let run = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Long trail run'")).firstMatch
+        XCTAssertTrue(run.waitForExistence(timeout: 5))
+        shot(app, "17-runs", mode)
+        run.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["Route line, north at the top"].waitForExistence(timeout: 5))
+        shot(app, "18-run", mode)
+        app.swipeUp()
+        shot(app, "19-run-charts", mode)
+        app.navigationBars.buttons.firstMatch.tap()
+        tapWhenReady(app.buttons["Body"])
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'Resting'")).firstMatch.waitForExistence(timeout: 5))
+        shot(app, "20-body", mode)
         app.terminate()
     }
 }

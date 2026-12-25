@@ -1,0 +1,143 @@
+// The Record tab's three segments (frames N1 and N2, ST-179): Strength is this
+// app's own screen; Endurance and Body are the Mac app's, over the same reads.
+//
+// Those reads keep what they fetched (routes, heart rate, sleep) in one folder
+// that belongs to one account: another account's sign-in empties it, and so
+// does signing out. Nothing here is needed to log a set.
+
+import CoreBridge
+import ErrorReports
+import StrengthPresentation
+import StrengthReads
+import StrengthSync
+import StrengthUI
+import Supabase
+import SwiftUI
+
+enum RunReads {
+    typealias Source = any EnduranceReads & AccountReads
+
+    static let cache = AccountCache(directory: AppModel.dataDirectory.appendingPathComponent("run-reads", isDirectory: true))
+
+    /// The reads for `owner`, or nil when this phone has nowhere private to keep them.
+    static func open(owner: String, config: SupabaseConfig, auth: AuthClient, reporter: ErrorReporter) -> Source? {
+        do {
+            return PostgRESTAnalysisReads(
+                config: PostgRESTConfig(url: config.url, anonKey: config.anonKey),
+                accessToken: { try await token(for: owner, auth) },
+                cache: try cache.open(owner: owner), reporter: reporter)
+        } catch {
+            return nil
+        }
+    }
+
+    /// Only `owner`'s token: a read must never run as whoever signed in next.
+    static func token(for owner: String, _ auth: AuthClient) async throws -> String {
+        let session: Session
+        do {
+            session = try await auth.session
+        } catch is URLError {
+            throw TokenUnavailable.noAnswer
+        } catch AuthError.sessionMissing {
+            throw TokenUnavailable.signedOut
+        } catch {
+            throw TokenUnavailable.refused("The sign-in could not be renewed.")
+        }
+        guard session.user.id.uuidString.lowercased() == owner else { throw TokenUnavailable.signedOut }
+        return session.accessToken
+    }
+}
+
+struct RecordTab: View {
+    enum Segment: String, CaseIterable { case strength, endurance, body }
+
+    @State private var segment: Segment = .strength
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Picker("Record", selection: $segment) {
+                ForEach(Segment.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .frame(minHeight: Theme.minTarget)
+            .padding(.horizontal, Theme.gutter)
+            .padding(.top, Tokens.s4)
+            switch segment {
+            case .strength: RecordView()
+            case .endurance: RunReadsView { reads, zone, reload in
+                EnduranceScreen(reads: reads, timeZone: zone, reload: reload)
+            }
+            case .body: RunReadsView { reads, zone, reload in
+                bodySignals(reads, zone, reload)
+            }
+            }
+        }
+        .background(Theme.paper)
+    }
+
+    @Environment(AppModel.self) private var model
+
+    private func bodySignals(_ reads: RunReads.Source, _ zone: TimeZone, _ reload: Int) -> some View {
+        let now = Date()
+        let day = AccountDay(now, zone)
+        // Twenty-eight days ending today; a day early on the instant, so no
+        // zone's first day is cut.
+        return WellnessScreen(reads: reads, timeZone: zone, unit: LoadUnit(rawValue: model.settings.unit) ?? .kg,
+                              today: day.today, since: day.adding(-27),
+                              weighedSince: now.addingTimeInterval(-29 * 86_400).ISO8601Format(), reload: reload)
+    }
+}
+
+/// Opens the account's reads and asks for its time zone before showing a day.
+/// The phone's own zone is never used in its place (docs/rules/offline.md).
+struct RunReadsView<Content: View>: View {
+    @ViewBuilder let content: (RunReads.Source, TimeZone, Int) -> Content
+
+    @Environment(AppModel.self) private var model
+    @State private var reads: RunReads.Source?
+    @State private var zone: TimeZone?
+    @State private var asked = false
+    @State private var reload = 0
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if let reads, let zone {
+                    content(reads, zone, reload)
+                } else if asked {
+                    ContentUnavailableView {
+                        Label("Nothing to show yet", systemImage: "icloud.slash")
+                    } description: {
+                        Text("This needs a connection the first time. Your workouts do not.")
+                    } actions: {
+                        Button("Try again") { reload += 1 }
+                    }
+                } else {
+                    ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background(Theme.paper)
+            .navigationBarTitleDisplayMode(.inline)
+            .refreshable { reload += 1 }
+        }
+        // Another day, or the app coming back on one: read again.
+        .onChange(of: model.localDate) { reload += 1 }
+        .task(id: reload) {
+            if reads == nil { reads = source() }
+            guard zone == nil else { return }
+            let answer = AccountDay.zone(await reads?.accountTimeZone())
+            guard !Task.isCancelled else { return }
+            zone = answer
+            asked = true
+        }
+    }
+
+    private func source() -> RunReads.Source? {
+        #if DEBUG
+        if AppModel.isFixture { return FixtureReads() }
+        #endif
+        guard let owner = model.account?.ownerId, let config = model.config, let client = model.client else { return nil }
+        return RunReads.open(owner: owner, config: config, auth: client.auth, reporter: model.reporter)
+    }
+}

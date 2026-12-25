@@ -147,7 +147,10 @@ struct ActivityDetailView: View {
                 }
                 FactGrid(facts: model.facts)
                 if !model.charts.isEmpty { ActivityChartsView(model: model, at: $at) }
-                if !model.laps.isEmpty { LapTable(laps: model.laps) }
+                if !model.laps.isEmpty {
+                    // Seven columns: a phone scrolls them, never squeezes them.
+                    ScrollView(.horizontal, showsIndicators: false) { LapTable(laps: model.laps) }
+                }
                 ZoneTimeView(model: model.zoneTime)
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Time by intensity").font(.headline)
