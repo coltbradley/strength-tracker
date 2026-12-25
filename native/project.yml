@@ -68,6 +68,8 @@ targets:
         CFBundleDisplayName: Strength
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        # The day archive.sh built it (ST-190); empty in every other build.
+        BuildDate: $(BUILD_DATE)
         UILaunchScreen:
           UIColorName: Paper
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
