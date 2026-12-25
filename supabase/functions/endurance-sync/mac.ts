@@ -26,6 +26,7 @@ import {
   backfillRoutes,
   type GarminDeps,
   ingestParsed,
+  MAX_GAPS,
   repairPendingDetails,
   type StatusPatch,
   type Store,
@@ -102,6 +103,7 @@ export function validateStatusPatch(raw: unknown): StatusPatch {
       case "last_error_at":
       case "key_expires_at":
       case "activities_pending_from":
+      case "retry_after":
         out[k] = nullable(v, (x) => instant(x, k));
         break;
       case "wellness_through":
@@ -119,6 +121,11 @@ export function validateStatusPatch(raw: unknown): StatusPatch {
         if (v !== null && typeof v !== "boolean") throw new Invalid("last_error_retryable must be a boolean");
         out.last_error_retryable = v;
         break;
+      case "activity_gaps": {
+        if (!isObj(v) || Object.keys(v).length > MAX_GAPS) throw new Invalid(`activity_gaps must be an object of at most ${MAX_GAPS}`);
+        out.activity_gaps = Object.fromEntries(Object.entries(v).map(([id, start]) => [garminId(id), instant(start, `activity_gaps ${id.slice(0, 20)}`)]));
+        break;
+      }
       case "last_result":
         if (v !== null && !isObj(v)) throw new Invalid("last_result must be an object");
         if (JSON.stringify(v).length > 8192) throw new Invalid("last_result is too large");
@@ -232,7 +239,13 @@ export async function handleMac(req: Request, path: string, store: Store, deps: 
       if (op === "connection") {
         return json({
           connection: conn
-            ? { enabled: conn.enabled, key_expires_at: conn.keyExpiresAt, pull_mode: conn.pullMode ?? "server" }
+            ? {
+              enabled: conn.enabled,
+              key_expires_at: conn.keyExpiresAt,
+              pull_mode: conn.pullMode ?? "server",
+              // The Mac's hourly job never passes the sweep, so it asks here (ST-48).
+              hold: await store.scheduleHold(userId, "garmin"),
+            }
             : null,
         });
       }

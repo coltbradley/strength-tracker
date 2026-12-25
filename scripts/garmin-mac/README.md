@@ -133,7 +133,9 @@ LaunchAgent runs only in a logged-in session.
 The app's `v_integration_health` shows the Mac's last run, with
 `pulled_by = 'mac'`. `stale` means no successful pull for a day: check
 `~/Library/Logs/strength-tracker/garmin-pull.log` (a run of `skipped` lines
-means a live run holds the lock, see above) and
+means a live run holds the lock, see above; a `pull` line with status `skipped`
+means Garmin rejected this key or asked us to wait, and `run.sh --force` tries
+anyway) and
 `launchctl print gui/$(id -u)/productions.graphite.strength.garmin-pull`.
 `register.sh --status` shows the device, `pull_mode` and the last error,
 read-only.
