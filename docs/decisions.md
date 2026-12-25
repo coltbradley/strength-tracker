@@ -9325,3 +9325,19 @@ panel. All three now read confirmed programs. Sets done always count as sets.
 - **It does not settle PL-OPEN-ACTUALS**, which is about how sets in an open
   session count.
 - No screen shows it. The coach uses it to plan the next session.
+
+## 2026-12-25: A running coach's workout files become a draft (ST-53 P4, server half)
+
+`endurance-sync` `/plan-files`; 20261225110000, `import_external_plan`.
+
+- **Reading and saving are two steps.** A FIT workout file holds steps and a
+  name, not a calendar day. The server reads it and stores nothing; the athlete
+  gives each session its day and their own session writes the draft. A date in
+  the file's name is offered as a suggestion only.
+- **Totals only when they add up.** Distance or time is given when every step
+  has one. An open step means no total, not an estimate from pace.
+- **Repeats are carried on each step they repeat.** Repeats inside repeats
+  become totals, and the result says so.
+- **A target is put into words**, because the file holds a raw number: pace per
+  km, bpm, percent or a zone. One it cannot say is listed as unreadable.
+- **The share-sheet screen waits** on the import card's frame (spec 3.5, P1).
