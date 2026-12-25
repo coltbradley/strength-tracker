@@ -100,11 +100,20 @@ struct DemoReads: StrengthSync {
         return Cached(value: all.filter { ids.contains($0.id) }, fetchedAt: Date(), stale: nil)
     }
 
-    func searchExercises(_ query: String) async -> [ExerciseInfo] {
-        [ExerciseInfo(id: "ex-curl", name: "Dumbbell Curl", equipment: "dumbbell"),
-         ExerciseInfo(id: "ex-dip", name: "Dips", equipment: "body only"),
-         ExerciseInfo(id: "ex-plank", name: "Plank", equipment: "body only")]
-            .filter { $0.name.localizedCaseInsensitiveContains(query) }
+    func exerciseLibrary() async -> Cached<[ExerciseInfo]>? {
+        Cached(value: [ExerciseInfo(id: "ex-dip", name: "Dips", equipment: "body only"),
+                       ExerciseInfo(id: "ex-curl", name: "Dumbbell Curl", equipment: "dumbbell"),
+                       ExerciseInfo(id: "ex-plank", name: "Plank", equipment: "body only")],
+               fetchedAt: Date(), stale: nil)
+    }
+
+    func exerciseDemo(id: String) async -> Cached<ExerciseDemo>? {
+        let steps = id == "ex-squat" ? ["Set the bar on your upper back.", "Sit down between your heels.", "Stand up."] : []
+        return Cached(value: ExerciseDemo(images: [], instructions: steps), fetchedAt: Date(), stale: nil)
+    }
+
+    func addExercise(_ new: NewExercise, ownerId: String) async throws -> ExerciseInfo {
+        ExerciseInfo(id: "ex-custom-0123456789abcdef", name: new.trimmedName, equipment: new.equipment)
     }
 
     func sessionSets(sessionId: String) async -> Cached<[SetRow]>? {

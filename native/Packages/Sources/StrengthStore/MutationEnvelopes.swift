@@ -4,7 +4,7 @@
 // The mapping is deliberately literal, as the PWA's is: the payload the log
 // already holds IS the args, field for field. Nothing is defaulted or dropped
 // here; a key the server does not know is refused there (`invalid_args`).
-// nil means "this write has no mutation yet" (check-ins, symptom episodes)
+// nil means "this write has no mutation yet" (check-ins, symptom episodes, problem reports)
 // and the transport writes it directly, as it always has.
 
 import Foundation
@@ -63,7 +63,7 @@ public enum MutationEnvelopes {
             var skip = a
             let session = skip.removeValue(forKey: "session_id")
             return ("skip_entries", ["session_id": session as Any, "skips": [skip]])
-        case .insertCheckin, .insertEpisode, .closeEpisode:
+        case .insertCheckin, .insertEpisode, .closeEpisode, .sendFeedback:
             return nil
         case .applyPlanEdit, .swapDayOrder, .createPlannedWorkout:
             // Held plan edits keep the args they were first sent with.
