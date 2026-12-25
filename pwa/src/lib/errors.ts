@@ -90,6 +90,7 @@ export async function initSentry(): Promise<void> {
         // describe what she tapped. maskAllText/blockAllMedia are the SDK
         // defaults and stay on — a replay should show the shape of the
         // interaction, not read back someone's training log.
+        // ReportBugSheet tells the sender about this and the breadcrumbs.
         Sentry.replayIntegration(),
       ],
       // One in ten. Full tracing was chosen when this was two people and no

@@ -6,9 +6,9 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "completed_code": 230,
+    "completed_code": 231,
     "decision": 21,
-    "needs_reproduction": 10,
+    "needs_reproduction": 9,
     "deferred": 7
   },
   "status_contract": {
@@ -16925,14 +16925,17 @@
       "source_ids": [
         "A-153"
       ],
-      "status": "needs_reproduction",
+      "status": "completed_code",
       "source_evidence": [
         "pwa/src/components/ReportBugSheet.tsx:134 says nothing written/logged included.",
-        "pwa/src/lib/errors.ts:231 diagnostic Signed in as and recentErrors can include operation message."
+        "pwa/src/lib/errors.ts:231 diagnostic Signed in as and recentErrors can include operation message.",
+        "2026-12-25: the visible rows are the same array stored in feedback.context. The Sentry copy also carried breadcrumbs and a linked session replay (@sentry/replay handleGlobalEvent sets feedback.replay_id), which the sheet did not say."
       ],
-      "test_evidence": [],
+      "test_evidence": [
+        "2026-12-25: ReportBugSheet.test.tsx 'BE-120' failed before the copy change and passes after; 'sends exactly the visible bounded diagnostics' pins the stored payload."
+      ],
       "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
-      "next_action": "Audit exact diagnostic envelope with representative sensitive failure, update visible consent to match data actually sent.",
+      "next_action": "Read one real report on a phone against what Sentry received.",
       "files": [
         "pwa/src/components/ReportBugSheet.tsx",
         "pwa/src/lib/errors.ts"
@@ -16954,9 +16957,9 @@
       "phase_gate": null,
       "area": "backend",
       "implementation_boundary": "Audit exact diagnostic envelope with representative sensitive failure, update visible consent to match data actually sent.",
-      "verified_at": "2026-10-03",
+      "verified_at": "2026-12-25",
       "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -16964,6 +16967,11 @@
           "date": "2026-10-03",
           "status": "needs_reproduction",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-12-25",
+          "status": "completed_code",
+          "reason": "The sheet names Sentry and what only its copy carries: recent taps, pages, requests, error messages and a masked recording. What is sent is unchanged."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-120"
