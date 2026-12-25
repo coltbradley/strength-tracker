@@ -76,7 +76,7 @@ StrengthCore yet; where the iPhone app carries its own version, the note says so
 | `restCue` | With `sessionFocus`. |
 | `finishedProof` | LAST SET receipts: the spec asks for these as session-state vectors. |
 | `prefill`, `templateLoads` | |
-| `calendar`, `record` | |
+| `calendar`, `record` | `record`'s list order, search, log overlay and goal steps are in `StrengthSync/Records.swift` (ST-155), tested there. Not vectored. |
 | `setLine`, `prescriptionCopy`, `fuzzy`, `discardOutcome`, `skips`, `trainingScene`, `checkinWeek`, `review`, `planChanges`, `coachChanges` | |
 | set-index allocation | Inline in `Session.tsx`; extract to a pure function, then vector it (vectors/README.md). |
 

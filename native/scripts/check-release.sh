@@ -13,7 +13,7 @@ text=$(strings -a "$bin")
 grep -q CoachView <<<"$text" || { echo "cannot read type names in $bin, so nothing was checked" >&2; exit 1; }
 found=0
 for marker in demo@example.com DemoReads DemoAckTransport OfflineTransport \
-  FixtureCoach FixtureDrafts FixtureProposals FixturePlans; do
+  FixtureCoach FixtureDrafts FixtureProposals FixturePlans FixtureRecords; do
   if grep -q "$marker" <<<"$text"; then echo "demo harness in the Release app: $marker" >&2; found=1; fi
 done
 [[ $found == 0 ]] || exit 1
