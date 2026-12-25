@@ -74,6 +74,9 @@ export const SYNCED = {
   race_debriefs: { stream: "my_endurance", pk: ["id"] },
   // TP-6: running anchors and their proposals (the app shows and confirms them).
   zone_sets: { stream: "my_endurance", pk: ["id"] },
+  // ST-53: a running coach's plan, every revision, and its sessions.
+  external_plans: { stream: "my_endurance", pk: ["id"] },
+  planned_efforts: { stream: "my_endurance", pk: ["id"] },
   // TP-10: the athlete's fuel presets, retired ones included (the app hides them).
   fuel_presets: { stream: "my_endurance", pk: ["id"] },
 
@@ -216,7 +219,7 @@ export const ids = (u) => ({
   day: id("40", u), template: id("41", u), dayDiscarded: id("42", u),
   rx: id("50", u), rxFree: id("51", u), rxTemplate: id("52", u),
   tm: id("60", u), goal: id("61", u), plan: id("62", u), phase: id("63", u), phase2: id("64", u),
-  transition: id("65", u), review: id("6a0", u), costLabel: id("6a1", u), season: id("66", u), adaptation: id("67", u), override: id("68", u), minimums: id("69", u),
+  transition: id("65", u), review: id("6a0", u), costLabel: id("6a1", u), externalPlan: id("6a2", u), plannedEffort: id("6a3", u), season: id("66", u), adaptation: id("67", u), override: id("68", u), minimums: id("69", u),
   bw: id("70", u), bw2: id("71", u), checkin: id("72", u), episode: id("73", u),
   report: id("74", u), pain: id("75", u), flag: id("76", u), cyc: id("77", u),
   act: id("80", u), actDiscarded: id("81", u), annotation: id("82", u), gear: id("83", u),
@@ -315,6 +318,9 @@ export function fixtureSql() {
         ('${x.screening}','${u}','general', false, true);
       insert into screening_answers (id, user_id, item_group, menstrual_change) values
         ('${x.screeningSensitive}','${u}','sensitive', false);
+      insert into external_plans (id, user_id, source_kind, source_label, covers_from, covers_to, proposed_by)
+        values ('${x.externalPlan}','${u}','coach_text','Coach', current_date, current_date + 6, 'coach');
+      insert into planned_efforts (id, user_id, external_plan_id, planned_on, position, title) values ('${x.plannedEffort}','${u}','${x.externalPlan}', current_date + 1, 0, 'Easy');
       insert into zone_sets (id, user_id, anchor, method, value, measured_on, inputs) values
         ('${x.zoneSet}','${u}','lthr','tt_30min', 171, current_date - 10, '{"tt_minutes": 30, "avg_hr_last_20": 171}');
       insert into zone_sets (id, user_id, anchor, method, value, measured_on, inputs, proposed_by, confirmed_at) values

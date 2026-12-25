@@ -9263,3 +9263,24 @@ and no mark. `state_version` stays 1.
   may name the table.
 - **Four named mutations** (set, confirm, dismiss, remove). Clients hold no direct
   write.
+
+## 2026-12-25: A running coach's plan is protected in the database (ST-53 P0, P1)
+
+20261225060000. Spec `2026-12-09-protected-plan-and-cross-modality-dashboard.md`.
+Where the build differs from the spec:
+
+- **Warnings are computed on read** (`external_plan_warnings`), not stored on the
+  revision. The longest recent run changes them daily, and a stored one would be
+  stale on the card that shows it.
+- **`planned_efforts` holds only external sessions for now**: `external_plan_id`
+  is not null until the engine drafts runs. Steps are a checked JSON column, not a
+  `planned_effort_steps` table, because a session is never edited in part.
+- **A key run on a lifting day is a warning**, not the refusal a race gets.
+  Neither has a time of day, and lifting hours after a key run is ordinary.
+- **`guardrail_allowed_actions` is unchanged.** It never offers a planned run as a
+  thing to move; the constraint lives in `guardrail_check_program`.
+- **Withdrawing acts on the newest confirmed revision** and hides every session
+  from that day on, so an older revision never comes back.
+- **The four mutations are online.** Each takes effect from "today", which an
+  answer applied a week later would get wrong.
+- Matching runs to sessions, the coach's tools and the state document follow.

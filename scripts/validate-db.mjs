@@ -7604,6 +7604,110 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
   });
 }
 
+// --- ST-53 a running coach's plan (20261225060000) --------------------------------
+console.log("\nST-53 external plans:");
+await db.exec("reset role; select set_config('app.user_id', '', false);");
+{
+  const [E, F] = [await freshId(), await freshId()];
+  await db.exec(`insert into auth.users (id, email) values ('${E}', 'ext@example.test'), ('${F}', 'exto@example.test');
+    insert into exercises (id, name, primary_muscles, category, source) values ('EXT_Squat', 'Ext Squat', array['quadriceps'], 'strength', 'curated');
+    insert into activities (user_id, source, external_id, sport, started_at, elapsed_s, distance_m)
+      values ('${E}', 'manual', 'ext-1', 'run', now() - interval '3 days', 3000, 10000);`);
+  const code = async (fn) => {
+    try {
+      await fn();
+      return null;
+    } catch (e) {
+      return e.code ?? e.message;
+    }
+  };
+  const today = (await db.query(`select (now() at time zone app_tz($1))::date::text as d`, [E])).rows[0].d;
+  const day = (n) => new Date(Date.parse(today) + n * 86400000).toISOString().slice(0, 10);
+  const mutate = async (uid, name, args) => {
+    const r = (await asUser(uid, `select public.apply_mutation($1::jsonb) as r`, [JSON.stringify({ mutation_id: await freshId(), name, version: 1,
+      client: { platform: "test", build: "0" }, issued_at: new Date().toISOString(), args })])).rows[0].r;
+    return r.status === "accepted" ? r.data : [r.status, r.code, r.message];
+  };
+  const run = (n, title, more = {}) => ({ planned_on: day(n), title, ...more });
+  const draft = async (from, to, sessions, more = {}, uid = E) => {
+    const id = await freshId();
+    await asService(`select write_external_plan($1, $2, 'coach', $3, $4, null, null, null, null)`, [id, uid,
+      JSON.stringify({ source_kind: "coach_screenshot", source_label: "Coach Kim", covers_from: day(from), covers_to: day(to), ...more }), JSON.stringify(sessions)]);
+    return id;
+  };
+  const live = async (as = E) => (await asUser(as, `select planned_on::text as d, title, revision from v_external_plan_sessions order by planned_on, position`)).rows
+    .map((x) => [x.d, x.title, x.revision]);
+  let one;
+  await check("ST-53 an import is a draft: nothing is planned until the athlete confirms it", async () => {
+    one = await draft(-2, 9, [run(-2, "Easy"), run(-1, "Rest and strides"), run(1, "Tempo", { source_labels: ["key"], distance_km: 9, steps: [{ kind: "work", repeats: 3, duration_s: 600 }] }), run(8, "Long run", { source_labels: ["long"], distance_km: 18 })],
+      { unreadable: [{ on: day(3), item: "Thursday was cut off" }] });
+    assertEq(await live(), [], "a draft is no plan");
+    assertEq((await mutate(F, "confirm_external_plan", { id: one }))[0], "retry", "another athlete finds none");
+    assertEq(await code(() => asService(`update external_plans set confirmed_at = now() where id = $1`, [one])), "42501", "nor can the server confirm");
+    assertEq(await code(() => draft(0, 5, [run(1, "x")])), "23514", "one draft waits at a time");
+    assertEq(await mutate(E, "confirm_external_plan", { id: one }), { id: one, state: "confirmed" }, "the athlete does");
+    assertEq(await mutate(E, "confirm_external_plan", { id: one }), { id: one, state: "confirmed" }, "twice");
+    assertEq((await live()).map((x) => x[1]), ["Easy", "Rest and strides", "Tempo", "Long run"], "a first plan speaks for all its days");
+    assertEq(await live(F), [], "isolation");
+  });
+  await check("ST-53 a plan and its sessions are fixed: no one edits, adds to or deletes them", async () => {
+    for (const sql of [`update external_plans set source_label = 'x'`, `update external_plans set withdrawn_at = now()`, `delete from external_plans`,
+      `update planned_efforts set title = 'x'`, `delete from planned_efforts`]) {
+      assertEq([await code(() => asUser(E, sql)), await code(() => asService(sql))], ["42501", "42501"], sql);
+    }
+    await db.exec("reset role;");
+    assertEq(await code(() => db.query(`update planned_efforts set title = 'x' where external_plan_id = $1`, [one])), "23514", "not even the owner of the database");
+    assertEq(await code(() => asService(`insert into planned_efforts (user_id, external_plan_id, planned_on, position, title) values ($1, $2, $3, 5, 'Extra')`, [E, one, day(2)])),
+      "23514", "no session joins later");
+    assertEq(await code(() => asUser(E, `select write_external_plan(gen_random_uuid(), '${E}', 'athlete', '{}', '[]', null, null, null, null)`)), "42501", "no direct write");
+  });
+  await check("ST-53 a correction is a new draft in the athlete's name, and replaces the one it corrects", async () => {
+    const two = await draft(-1, 12, [run(-1, "Changed past"), run(2, "Tempo", { source_labels: ["key"] })]);
+    const three = await freshId();
+    const fix = { id: three, supersedes: two, source_label: "Coach Kim", covers_from: day(-1), covers_to: day(12),
+      sessions: [run(-1, "Changed past"), run(2, "Hills", { source_labels: ["key"], distance_km: 8 }), run(2, "Shake-out")] };
+    assertEq((await mutate(E, "correct_external_plan", { ...fix, id: await freshId(), sessions: [run(40, "Outside")] }))[1], "external_plan_refused", "a day it does not cover");
+    assertEq((await mutate(E, "correct_external_plan", { ...fix, id: await freshId(), sessions: [run(2, "Two\nlines")] }))[1], "external_plan_refused", "one line");
+    assertEq((await mutate(E, "correct_external_plan", { ...fix, id: await freshId(), sessions: [run(2, "x", { moved: true })] }))[1], "external_plan_refused", "unknown field");
+    assertEq(await mutate(E, "correct_external_plan", fix), { id: three, created: true, revision: 3, sessions: 3 }, "corrected");
+    assertEq(await mutate(E, "correct_external_plan", fix), { id: three, created: false }, "a retry");
+    assertEq((await mutate(E, "confirm_external_plan", { id: two }))[1], "external_plan_refused", "the replaced draft is spent");
+    assertEq(await code(() => draft(0, 5, [run(1, "x")], { supersedes: three })), "23514", "the coach never replaces the athlete's draft");
+    assertEq((await db.query(`select proposed_by, source_kind from external_plans where id = $1`, [three])).rows[0],
+      { proposed_by: "athlete", source_kind: "coach_screenshot" }, "whose words, from which source");
+    await mutate(E, "confirm_external_plan", { id: three });
+    assertEq(await live(), [[day(-2), "Easy", 1], [day(-1), "Rest and strides", 1], [day(2), "Hills", 3], [day(2), "Shake-out", 3]],
+      "from today on it is the new one; what was planned before stays");
+  });
+  await check("ST-53 lifting is drafted around a key run, which never moves", async () => {
+    const days = (n) => JSON.stringify([{ scheduled_date: day(n), prescriptions: [{ exercise_id: "EXT_Squat", sets: 12, set_type: "working" }] }]);
+    const says = async (n, uid = E) => (await asService(`select guardrail_check_program($1, $2::jsonb) as r`, [uid, days(n)])).rows[0].r.verdicts.map((x) => [x.rule, x.outcome]);
+    assertEq(await says(1), [["concurrent.interference", "warn"]], "the day before");
+    assertEq(await says(2), [["concurrent.separation", "warn"]], "the same day: hours apart, not refused");
+    assertEq(await says(6), [], "clear of it");
+    assertEq(await says(2, F), [], "no plan, no rule");
+  });
+  await check("ST-53 the rules warn about the plan and never refuse it", async () => {
+    const big = await draft(0, 20, [run(4, "Long run", { source_labels: ["long"], distance_km: 20 }), run(5, "Longer", { distance_km: 20.5 }), run(9, "Half", { source_labels: ["race"], distance_km: 60 })]);
+    const w = (await asUser(E, `select external_plan_warnings($1) as r`, [big])).rows[0].r;
+    assertEq(w.map((x) => [x.rule, x.outcome, x.planned_on, x.title]), [["spike_cap", "warn", day(4), "Long run"]], "over the cap; the next is judged after it; a race is exempt");
+    assert(/coach's plan/.test(w[0].reason), w[0].reason);
+    assertEq(await code(() => asUser(F, `select external_plan_warnings($1)`, [big])), "P0002", "not another's");
+    assertEq(await mutate(E, "dismiss_external_plan", { id: big }), { id: big, state: "dismissed" }, "not this");
+    assertEq((await mutate(E, "confirm_external_plan", { id: big }))[1], "external_plan_refused", "decided once");
+    assertEq((await mutate(E, "withdraw_external_plan", { id: big }))[1], "external_plan_refused", "never live");
+  });
+  await check("ST-53 withdrawing hides what is ahead, in every revision, and keeps the past", async () => {
+    const next = await draft(5, 12, [run(6, "Next week")]);
+    await mutate(E, "confirm_external_plan", { id: next });
+    assertEq((await live()).length, 5, "the week before it stays until its first day");
+    assertEq((await mutate(E, "withdraw_external_plan", { id: one }))[1], "external_plan_refused", "only the newest");
+    assertEq(await mutate(E, "withdraw_external_plan", { id: next }), { id: next, state: "withdrawn" }, "withdrawn");
+    assertEq((await live()).map((x) => x[1]), ["Easy", "Rest and strides"], "only the past");
+    assertEq((await db.query(`select count(*)::int as n from planned_efforts where user_id = $1`, [E])).rows[0].n, 13, "every row kept");
+  });
+}
+
 // --- ST-103 added scope: prescription role (20261207040000) ---------------
 console.log("\nST-103 prescription role:");
 {
@@ -7950,9 +8054,11 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     "exercise_cost_labels:INSERT", "exercise_cost_labels:SELECT", "exercise_cost_labels:UPDATE", "exercise_notes:INSERT", "exercise_notes:SELECT", "exercise_notes:UPDATE",
     "exercise_prefs:INSERT", "exercise_prefs:SELECT", "exercise_prefs:UPDATE",
     "exercises:SELECT",
+    "external_plans:INSERT", "external_plans:SELECT", "external_plans:UPDATE",
     "mutation_versions:SELECT",
     "pain_checks:INSERT", "pain_checks:SELECT",
     "plan_creation_receipts:INSERT", "plan_creation_receipts:SELECT",
+    "planned_efforts:INSERT", "planned_efforts:SELECT",
     "planned_workouts:INSERT", "planned_workouts:SELECT", "planned_workouts:UPDATE",
     "prescriptions:DELETE", "prescriptions:INSERT", "prescriptions:SELECT", "prescriptions:UPDATE",
     "programs:INSERT", "programs:SELECT", "programs:UPDATE",
@@ -8503,12 +8609,12 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
       where name not like '%session' and name not like 'probe%' order by 1`);
     assertEq(r.rows.map((x) => x.x), [
       "add_prescriptions:online", "answer_prompt:queued", "apply_plan_edit:online", "close_symptom_episode:queued",
-      "confirm_cost_label:queued", "confirm_injury_proposal:queued", "confirm_program_draft:online", "create_planned_workout:online", "delete_bodyweight:queued",
-      "delete_cycle_event:queued", "discard_program_draft:online", "dismiss_block_review:queued", "dismiss_cost_label:queued", "dismiss_injury_proposal:queued", "edit_bodyweight:queued",
+      "confirm_cost_label:queued", "confirm_external_plan:online", "confirm_injury_proposal:queued", "confirm_program_draft:online", "correct_external_plan:online", "create_planned_workout:online", "delete_bodyweight:queued",
+      "delete_cycle_event:queued", "discard_program_draft:online", "dismiss_block_review:queued", "dismiss_cost_label:queued", "dismiss_external_plan:online", "dismiss_injury_proposal:queued", "edit_bodyweight:queued",
       "log_bodyweight:queued", "log_checkin:queued", "log_cycle_event:queued", "log_set:queued",
       "open_prompt:queued", "open_symptom_episode:queued", "read_block_review:queued", "record_pain_check:queued", "record_red_flags:queued",
       "remove_cost_label:queued", "set_cost_label:queued", "set_cycle_context:queued", "set_exercise_note:queued", "set_exercise_pref:queued", "set_set_note:queued",
-      "skip_entries:queued", "stop_cycle_tracking:queued", "swap_day_order:online", "void_set:queued",
+      "skip_entries:queued", "stop_cycle_tracking:queued", "swap_day_order:online", "void_set:queued", "withdraw_external_plan:online",
     ], "registry rows");
   });
 
@@ -9246,6 +9352,15 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
       await go("cost_no", "dismiss_cost_label", { id: RW(161) });
       await go("cost_own", "set_cost_label", { id: RW(162), exercise_id: "Barbell_Squat", systemic: "low" });
       await go("cost_gone", "remove_cost_label", { id: RW(162) });
+      const extDraft = (id) => db.query(`select write_external_plan($1, $2, 'coach', '{"source_kind": "coach_text", "source_label": "Coach", "covers_from": "2026-12-01", "covers_to": "2027-11-30"}',
+        '[{"planned_on": "2026-12-01", "title": "Easy"}]', null, null, null, null)`, [id, SU]);
+      await extDraft(RW(163));
+      await go("ext_fix", "correct_external_plan", { id: RW(164), supersedes: RW(163), source_label: "Coach", covers_from: "2026-12-01",
+        covers_to: "2027-11-30", sessions: [{ planned_on: "2026-12-01", title: "Easy run" }] });
+      await go("ext_yes", "confirm_external_plan", { id: RW(164) });
+      await go("ext_gone", "withdraw_external_plan", { id: RW(164) });
+      await extDraft(RW(165));
+      await go("ext_no", "dismiss_external_plan", { id: RW(165) });
       await go("review_read", "read_block_review", { id: RW(148) });
       await go("review_dismissed", "dismiss_block_review", { id: RW(148) });
       await go("injury_yes", "confirm_injury_proposal", { id: RW(146) });
