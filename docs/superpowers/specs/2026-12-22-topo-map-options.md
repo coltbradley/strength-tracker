@@ -44,11 +44,13 @@ Order of work:
 3. **The map layer** behind the existing `RouteDrawing` line. No pack for a
    place means the plain line, as now.
 
-## Decisions needed
+## Built so far
 
-1. Offline pack (recommended), Apple Maps behind a switch, or stay with the
-   line?
-2. Which region first?
+- **Pack builder:** `scripts/map-pack/build.mjs`, regions in `regions.json`.
+  Its test builds a whole pack from a made-up hill. Contours every 20 m, the
+  hundreds marked; an elevation tile the source lacks is reported and left
+  without contours, never treated as sea level.
+- **Not yet:** a real Bay Area pack, its map style, and the iPhone map layer.
 
 ## Checked again, 2026-12-25
 
