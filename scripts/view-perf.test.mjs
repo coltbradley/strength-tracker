@@ -773,9 +773,20 @@ test("#175: without statistics, every function that reads v_activity_model_eligi
   );
 });
 
+const withoutPlannedRun = (today) => ({
+  ...today,
+  unknown: today.unknown.filter((x) => x !== "planned_runs"),
+  lines: today.lines.map((l) => (l.line === "today" ? { ...l, run: null, run_state: null, missing: null } : l)),
+});
+
 test("20261209040000: training_picture_today returns the same JSON as before the rewrite, with and without statistics", async () => {
   const same = (r, label) => {
-    assert.deepEqual(r.new, r.old, `${label}: the Today JSON`);
+    // ST-53 (20261225080000) fills the Today line's run from the running coach's
+    // plan each seeded athlete has, every day; the old body never knew one.
+    // Those fields are checked here, and everything else must be the same.
+    const line = r.new.lines.find((l) => l.line === "today");
+    assert.deepEqual([line.run.length, line.run_state, line.missing, r.new.unknown], [1, "planned", null, ["deliveries"]], `${label}: today's planned run`);
+    assert.deepEqual(withoutPlannedRun(r.new), withoutPlannedRun(r.old), `${label}: the Today JSON`);
     assert.deepEqual(r.statements_new, r.statements_old, `${label}: the two rewritten statements`);
   };
   // Without statistics: every user, old against new.

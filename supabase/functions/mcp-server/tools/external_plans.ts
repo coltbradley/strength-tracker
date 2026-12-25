@@ -53,7 +53,8 @@ export function registerGetExternalPlan(server: McpServer, db: Db, ctx: RequestC
       description:
         "The running plan the athlete's own (human) coach wrote: the sessions in force from `from` to `to` (default a " +
         "week back to four weeks ahead), any draft still waiting for the athlete, and what the guardrails say about " +
-        "each. Read it before planning strength near a key or long run. " + PROTECTED,
+        "each. Each session carries the run that answered it (matched_by day is a same-day guess, athlete is their word; " +
+        "null is no run found, never 'missed'). Read it before planning strength near a key or long run. " + PROTECTED,
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
       inputSchema: {
         from: z.string().optional().describe("YYYY-MM-DD."),
@@ -70,11 +71,16 @@ export function registerGetExternalPlan(server: McpServer, db: Db, ctx: RequestC
         const waiting = plans.find((p) => p.state === "waiting") ?? null;
         const live = plans.find((p) => p.state === "live") ?? null;
         const sessions = must(
-          await db.client.from("v_external_plan_sessions").select(`${SESSION}, revision`)
+          await db.client.from("v_external_plan_sessions").select(`planned_effort_id, ${SESSION}, revision`)
             .eq("user_id", db.ownerId).eq("modality", "running").gte("planned_on", from).lte("planned_on", to)
             .order("planned_on", { ascending: true }).order("position", { ascending: true }),
           "planned sessions",
-        );
+        ) as unknown as { planned_effort_id: string }[];
+        const answered = new Map((sessions.length === 0 ? [] : must(
+          await db.client.from("v_planned_run_matches").select("planned_effort_id, activity_id, matched_by")
+            .eq("user_id", db.ownerId).in("planned_effort_id", sessions.map((s) => s.planned_effort_id)),
+          "run matches",
+        ) as unknown as { planned_effort_id: string }[]).map(({ planned_effort_id, ...run }) => [planned_effort_id, run]));
         const draft = waiting && {
           ...waiting,
           sessions: must(
@@ -86,7 +92,7 @@ export function registerGetExternalPlan(server: McpServer, db: Db, ctx: RequestC
           warnings: await warningsFor(db, waiting.external_plan_id),
         };
         return jsonResult({
-          data: { plan: live && { ...live, warnings: await warningsFor(db, live.external_plan_id) }, from, to, sessions, waiting_draft: draft },
+          data: { plan: live && { ...live, warnings: await warningsFor(db, live.external_plan_id) }, from, to, sessions: sessions.map((s) => ({ ...s, run: answered.get(s.planned_effort_id) ?? null })), waiting_draft: draft },
           metadata: {
             note: PROTECTED + (draft ? " The waiting draft is NOT their plan until they confirm it in the app." : ""),
           },

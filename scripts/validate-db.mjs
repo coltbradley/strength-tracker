@@ -6754,7 +6754,9 @@ await db.exec("reset role;");
       // never listed them.
       "v_weekly_session_load", "v_training_gaps",
       // TP-2: the cross-side load rollups (training-picture spec section 8).
-      "v_daily_session_load", "v_load_trend", "v_weekly_load_vs_usual"]);
+      "v_daily_session_load", "v_load_trend", "v_weekly_load_vs_usual",
+      // ST-53: which run answered a running coach's session. Endurance reads.
+      "v_planned_run_matches", "v_weekly_planned_runs"]);
     // TP-4 (ST-123): v_legs_weekly is a cross-side rollup (runs and lower-body
     // sets per week) and v_wellness_signals an endurance view over
     // wellness_daily. No strength view reads either (validate-db TP-4).
@@ -7702,6 +7704,48 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     assertEq(none.running_plan, "none", "none is never cut");
     assertEq((await asUser(E, `select revision, state from v_external_plans order by revision`)).rows.map((x) => x.state), ["replaced", "replaced", "live"], "where each stands");
   });
+  await check("ST-53 a run answers a planned session by day and order, and the athlete's word wins", async () => {
+    const at = (n, h) => `(((now() at time zone app_tz('${E}'))::date + ${n}) + time '${h}') at time zone app_tz('${E}')`;
+    await db.exec(`insert into activities (user_id, source, external_id, sport, started_at, elapsed_s, distance_m) values
+      ('${E}', 'manual', 'ext-a', 'run', ${at(-2, "07:00")}, 1800, 6000), ('${E}', 'manual', 'ext-b', 'run', ${at(-2, "18:00")}, 1200, 3000),
+      ('${E}', 'manual', 'ext-ride', 'ride', ${at(-1, "09:00")}, 3600, 30000);`);
+    const act = async (x) => (await db.query(`select id from activities where user_id = $1 and external_id = $2`, [E, x])).rows[0].id;
+    const effort = async (title) => (await asUser(E, `select planned_effort_id as id from v_external_plan_sessions where title = '${title}'`)).rows[0].id;
+    const matches = async (as = E) => (await asUser(as, `select e.title, a.external_id as x, m.matched_by from v_planned_run_matches m
+      join v_external_plan_sessions e using (planned_effort_id) join activities a on a.id = m.activity_id order by e.planned_on, e.position`)).rows.map((x) => [x.title, x.x, x.matched_by]);
+    const weeks = async () => (await asUser(E, `select sum(planned)::int as planned, sum(done)::int as done, sum(added)::int as added from v_weekly_planned_runs`)).rows[0];
+    assertEq(await matches(), [["Easy", "ext-a", "day"]], "the first run of the day; a ride is no run");
+    assertEq((await weeks()).done, 1, "one done of those planned, as two counts");
+    const say = (title, x, ms = 0) => (async () => mutate(E, "match_effort", { id: await freshId(), planned_effort_id: await effort(title), activity_id: x && await act(x),
+      decided_at: new Date(Date.now() + ms).toISOString() }))();
+    await say("Easy", "ext-b", -3000);
+    assertEq(await matches(), [["Easy", "ext-b", "athlete"]], "their word");
+    await say("Rest and strides", "ext-b", -2000);
+    assertEq(await matches(), [["Rest and strides", "ext-b", "athlete"]], "a run answers one session: the later word");
+    await say("Easy", null, -1000);
+    await say("Rest and strides", null, -1000);
+    assertEq(await matches(), [], "none of them is an answer too, and is not guessed over");
+    await say("Easy", "ext-a", -5000);
+    assertEq(await matches(), [], "an older answer arriving late changes nothing");
+    assertEq(await matches(F), [], "isolation");
+    assertEq((await mutate(F, "match_effort", { id: await freshId(), planned_effort_id: await effort("Easy"), activity_id: null, decided_at: new Date().toISOString() }))[0], "retry", "not another's session");
+    const cols = (await db.query(`select column_name from information_schema.columns where table_name = 'v_weekly_planned_runs' order by ordinal_position`)).rows.map((x) => x.column_name);
+    assertEq(cols, ["user_id", "week_start", "planned", "done", "added"], "counts only, never a ratio");
+  });
+  await check("ST-53 Today shows the coach's run as written, none on a day off, and unknown without a plan", async () => {
+    const line = async (uid) => {
+      const p = (await asUser(uid, `select training_picture_today($1) as p`, [uid])).rows[0].p;
+      return [p.lines.find((l) => l.line === "today"), p.unknown];
+    };
+    const [off, known] = await line(E);
+    assertEq([off.run, off.run_state, off.missing, known], [[], "none", "Nothing planned", ["deliveries"]], "a day off is said");
+    const now = await draft(0, 12, [run(0, "Easy six", { distance_km: 6, source_labels: ["easy"] }), run(2, "Hills", { source_labels: ["key"], distance_km: 8 }), run(2, "Shake-out")]);
+    await mutate(E, "confirm_external_plan", { id: now });
+    const [on] = await line(E);
+    assertEq([on.run.map((x) => [x.title, x.distance_km, x.labels, x.source, x.done]), on.run_state, on.missing], [[["Easy six", 6, ["easy"], "Coach Kim", false]], "planned", null], "as written");
+    const [none, unknown] = await line(F);
+    assertEq([none.run, none.run_state, unknown], [null, "unknown", ["planned_runs", "deliveries"]], "never none");
+  });
   await check("ST-53 the rules warn about the plan and never refuse it", async () => {
     const big = await draft(0, 20, [run(4, "Long run", { source_labels: ["long"], distance_km: 20 }), run(5, "Longer", { distance_km: 20.5 }), run(9, "Half", { source_labels: ["race"], distance_km: 60 })]);
     const w = (await asUser(E, `select external_plan_warnings($1) as r`, [big])).rows[0].r;
@@ -7715,11 +7759,11 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
   await check("ST-53 withdrawing hides what is ahead, in every revision, and keeps the past", async () => {
     const next = await draft(5, 12, [run(6, "Next week")]);
     await mutate(E, "confirm_external_plan", { id: next });
-    assertEq((await live()).length, 5, "the week before it stays until its first day");
+    assertEq((await live()).length, 6, "the week before it stays until its first day");
     assertEq((await mutate(E, "withdraw_external_plan", { id: one }))[1], "external_plan_refused", "only the newest");
     assertEq(await mutate(E, "withdraw_external_plan", { id: next }), { id: next, state: "withdrawn" }, "withdrawn");
     assertEq((await live()).map((x) => x[1]), ["Easy", "Rest and strides"], "only the past");
-    assertEq((await db.query(`select count(*)::int as n from planned_efforts where user_id = $1`, [E])).rows[0].n, 13, "every row kept");
+    assertEq((await db.query(`select count(*)::int as n from planned_efforts where user_id = $1`, [E])).rows[0].n, 16, "every row kept");
   });
 }
 
@@ -7982,6 +8026,9 @@ const st77BaseReads = `
        -- row, and a race's linked activity its counted copy (debrief, laps).
        'v_activity_annotations', 'v_activity_annotation_proposals',
        'v_race_debriefs', 'v_race_lap_splits',
+       -- ST-53: a match naming a copy means the run that stands for it; only
+       -- id/duplicate_of from the base table, as above.
+       'v_planned_run_matches',
        -- TP-10: the same id/duplicate_of resolution, for a fuel answer, a
        -- skipped fuel prompt or a race link made against a copy: each belongs
        -- to the counted run. Every measurement comes from v_live_activities.
@@ -8066,6 +8113,7 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     "client_mutations:INSERT", "client_mutations:SELECT",
     "cycle_context:DELETE", "cycle_context:INSERT", "cycle_context:SELECT", "cycle_context:UPDATE",
     "cycle_events:DELETE", "cycle_events:INSERT", "cycle_events:SELECT", "cycle_events:UPDATE",
+    "effort_matches:INSERT", "effort_matches:SELECT",
     "exercise_cost_labels:INSERT", "exercise_cost_labels:SELECT", "exercise_cost_labels:UPDATE", "exercise_notes:INSERT", "exercise_notes:SELECT", "exercise_notes:UPDATE",
     "exercise_prefs:INSERT", "exercise_prefs:SELECT", "exercise_prefs:UPDATE",
     "exercises:SELECT",
@@ -8626,7 +8674,7 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
       "add_prescriptions:online", "answer_prompt:queued", "apply_plan_edit:online", "close_symptom_episode:queued",
       "confirm_cost_label:queued", "confirm_external_plan:online", "confirm_injury_proposal:queued", "confirm_program_draft:online", "correct_external_plan:online", "create_planned_workout:online", "delete_bodyweight:queued",
       "delete_cycle_event:queued", "discard_program_draft:online", "dismiss_block_review:queued", "dismiss_cost_label:queued", "dismiss_external_plan:online", "dismiss_injury_proposal:queued", "edit_bodyweight:queued",
-      "log_bodyweight:queued", "log_checkin:queued", "log_cycle_event:queued", "log_set:queued",
+      "log_bodyweight:queued", "log_checkin:queued", "log_cycle_event:queued", "log_set:queued", "match_effort:queued",
       "open_prompt:queued", "open_symptom_episode:queued", "read_block_review:queued", "record_pain_check:queued", "record_red_flags:queued",
       "remove_cost_label:queued", "set_cost_label:queued", "set_cycle_context:queued", "set_exercise_note:queued", "set_exercise_pref:queued", "set_set_note:queued",
       "skip_entries:queued", "stop_cycle_tracking:queued", "swap_day_order:online", "void_set:queued", "withdraw_external_plan:online",
@@ -9372,6 +9420,8 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
       await extDraft(RW(163));
       await go("ext_fix", "correct_external_plan", { id: RW(164), supersedes: RW(163), source_label: "Coach", covers_from: "2026-12-01",
         covers_to: "2027-11-30", sessions: [{ planned_on: "2026-12-01", title: "Easy run" }] });
+      const effort = (await db.query(`select id from planned_efforts where external_plan_id = $1`, [RW(164)])).rows[0].id;
+      await go("ext_match", "match_effort", { id: RW(166), planned_effort_id: effort, activity_id: null, decided_at: iso(0) });
       await go("ext_yes", "confirm_external_plan", { id: RW(164) });
       await go("ext_gone", "withdraw_external_plan", { id: RW(164) });
       await extDraft(RW(165));
