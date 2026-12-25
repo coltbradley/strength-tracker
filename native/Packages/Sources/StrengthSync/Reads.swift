@@ -351,7 +351,7 @@ public final class SupabaseReads: StrengthSync, @unchecked Sendable {
         await cached("recent_sessions", "recent-sessions") {
             try decode([SessionSummary].self, try await get("sessions", [
                 ("select", "id,planned_workout_id,started_at,ended_at,session_rpe"), ("discarded_at", "is.null"),
-                ("order", "started_at.desc"), ("limit", "60"),
+                ("order", "started_at.desc,id.desc"), ("limit", "\(SessionHistory.pageSize)"),
             ]))
         }
     }

@@ -108,7 +108,9 @@ struct DemoReads: StrengthSync {
     }
 
     func sessionSets(sessionId: String) async -> Cached<[SetRow]>? {
-        sessionId.hasPrefix("past-") ? Cached(value: [], fetchedAt: Date(), stale: nil) : nil
+        guard sessionId.hasPrefix("past-") else { return nil }
+        let last = await lastActuals(exerciseIds: ["ex-squat", "ex-row"], excludingSession: nil)?.value ?? [:]
+        return Cached(value: (last["ex-squat"]?.run ?? []) + (last["ex-row"]?.run ?? []), fetchedAt: Date(), stale: nil)
     }
 
     func recentSessions() async -> Cached<[SessionSummary]>? {
@@ -261,6 +263,63 @@ final class FixturePlans: PlanSource, @unchecked Sendable {
         saved.removeAll { $0.id == id }
         rows[id] = nil
     }
+}
+
+/// Demo records: a pinned squat, a row with no goal, and one old session.
+final class FixtureRecords: RecordSource, @unchecked Sendable {
+    private let lock = NSLock()
+    private var pinned = [GoalProgress(goalId: "goal-1", exerciseId: "ex-squat", exerciseName: "Barbell Squat", targetE1rmKg: 135,
+                                       recentBestE1rmKg: 128.3, alltimeBestE1rmKg: 131, pctOfTarget: 95)]
+
+    private func fresh<T>(_ v: T) -> Cached<T> { Cached(value: v, fetchedAt: Date(), stale: nil) }
+    private func at(_ offset: Int) -> String { DemoReads.iso(offset) + "T17:50:00.000Z" }
+
+    func sessions(before last: SessionSummary) async -> Cached<[SessionSummary]>? { fresh([]) }
+
+    func skips(sessionId: String) async -> Cached<[SessionSkipInsert]>? {
+        fresh([SessionSkipInsert(id: "skip-1", sessionId: sessionId, prescriptionId: nil, exerciseId: "ex-facepull",
+                                 scope: .exercise, reason: "Cable station busy")])
+    }
+
+    func setNotes(sessionId: String, setIds: [String]) async -> Cached<[SetNote]>? {
+        fresh([SetNote(setId: "past-ex-squat-2", note: "Left knee felt fine, stopped a rep early.")])
+    }
+
+    func recordIndex() async -> Cached<RecordIndex>? {
+        let rows = [("ex-squat", 128.3), ("ex-row", 73.9)]
+        return fresh(RecordIndex(entries: rows.map { id, kg in
+            RecordIndexEntry(exerciseId: id, sessions: [.init(id: "past-1", sets: 3, at: at(-6))], setIds: [],
+                             e1rms: [SessionE1rm(exerciseId: id, sessionId: "past-1", performedAt: at(-6), bestE1rmKg: kg)])
+        }, truncated: false))
+    }
+
+    func lift(exerciseId: String) async -> Cached<LiftRecords>? {
+        func e1(_ s: String, _ day: Int, _ kg: Double) -> SessionE1rm {
+            SessionE1rm(exerciseId: exerciseId, sessionId: s, performedAt: at(day), bestE1rmKg: kg)
+        }
+        func reps(_ kg: Double, _ n: Double, _ day: Int) -> RepRecord {
+            RepRecord(kind: "rep_capacity", loadKg: kg, measure: "reps", sessionId: "past-1", performedAt: at(day), bestValue: n)
+        }
+        if exerciseId != "ex-squat" {
+            return fresh(LiftRecords(bestE1rm: e1("past-1", -6, 73.9), recentE1rms: [e1("past-1", -6, 73.9)], reps: [reps(54.43, 12, -6)]))
+        }
+        return fresh(LiftRecords(bestE1rm: e1("past-0", -80, 131),
+                                 recentE1rms: [e1("past-1", -6, 128.3), e1("past-2", -13, 126)],
+                                 reps: [reps(120, 3, -80), reps(110, 5, -6), reps(102.06, 8, -13)]))
+    }
+
+    func goals() async -> Cached<[GoalProgress]>? { fresh(lock.withLock { pinned }) }
+    func setGoal(exerciseId: String, targetKg: Double) async throws {
+        lock.withLock {
+            var g = pinned.first { $0.exerciseId == exerciseId } ?? GoalProgress(goalId: "goal-\(exerciseId)", exerciseId: exerciseId, targetE1rmKg: targetKg)
+            g.targetE1rmKg = targetKg
+            g.pctOfTarget = Records.optimisticPct(recentBestKg: g.recentBestE1rmKg, targetKg: targetKg)
+            pinned.removeAll { $0.exerciseId == exerciseId }
+            pinned.append(g)
+        }
+    }
+    func restoreGoal(_ goal: GoalProgress) async throws { lock.withLock { pinned.append(goal) } }
+    func removeGoal(exerciseId: String) async throws { lock.withLock { pinned.removeAll { $0.exerciseId == exerciseId } } }
 }
 
 /// The demo coach: one canned answer, streamed.

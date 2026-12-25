@@ -4,102 +4,34 @@ import StrengthSync
 import SwiftUI
 import UniformTypeIdentifiers
 
-struct HistoryView: View {
-    @Environment(AppModel.self) private var model
-    @State private var sessions: Cached<[SessionSummary]>?
-    @State private var labels: [String: String] = [:]
-
-    @State private var open: SessionSummary?
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Tokens.s6) {
-                    Text("Record").font(Typeface.sans(34, .heavy, relativeTo: .largeTitle))
-                        .tracking(34 * Tokens.trackTight).foregroundStyle(Theme.text).padding(.top, Tokens.s9)
-                    if let stale = sessions?.stale, let at = sessions?.fetchedAt { StaleNote(stale: stale, asOf: at) }
-                    Text("Recent sessions").eyebrow(weight: .bold).padding(.top, Tokens.s6)
-                    if merged.isEmpty {
-                        Text("No sessions yet.").font(Typeface.sans(16)).foregroundStyle(Theme.textDim)
-                    }
-                    ForEach(merged) { s in
-                        Button { open = s } label: {
-                            HStack {
-                                VStack(alignment: .leading, spacing: Tokens.s2) {
-                                    Text(s.plannedWorkoutId.flatMap { labels[$0] } ?? "Workout")
-                                        .font(Typeface.sans(18, .bold)).foregroundStyle(Theme.text)
-                                    Text(Self.when(s)).font(Typeface.mono(14)).textCase(.uppercase).foregroundStyle(Theme.textDim)
-                                }
-                                Spacer()
-                                if let rpe = s.sessionRpe {
-                                    Text("RPE \(jsNumberText(rpe))").font(Typeface.mono(14, .bold)).foregroundStyle(Theme.text)
-                                }
-                                Image(systemName: "chevron.right").foregroundStyle(Theme.textDim)
-                            }
-                            .frame(minHeight: Theme.minTarget)
-                            .cardStyle(radius: Tokens.radiusCard)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("history-row")
-                    }
-                }
-                .padding(.horizontal, Theme.gutter)
-                .padding(.bottom, Tokens.s9)
-            }
-            .background(Theme.paper)
-            .toolbar(.hidden, for: .navigationBar)
-            .navigationDestination(item: $open) { s in SessionDetailView(summary: s) }
-            .refreshable { await load() }
-            .task { await load() }
-        }
-    }
-
-    /// Server sessions plus any this phone started that have not reached it yet.
-    var merged: [SessionSummary] {
-        var byId: [String: SessionSummary] = [:]
-        for s in sessions?.value ?? [] { byId[s.id] = s }
-        if let log = model.account?.log, let all = try? log.all() {
-            for m in all where m.name == .insertSession {
-                if let s = try? m.decodeArgs(SessionInsert.self), byId[s.id] == nil {
-                    let ended = all.first { $0.name == .patchSession && $0.sessionId == s.id }
-                        .flatMap { try? $0.decodeArgs(SessionPatch.self) }?.endedAt
-                    byId[s.id] = SessionSummary(id: s.id, plannedWorkoutId: s.plannedWorkoutId, startedAt: s.startedAt,
-                                                endedAt: ended, sessionRpe: nil)
-                }
-            }
-        }
-        return byId.values.sorted { (ISOTime.date($0.startedAt) ?? .distantPast) > (ISOTime.date($1.startedAt) ?? .distantPast) }
-    }
-
-    static func when(_ s: SessionSummary) -> String {
-        guard let d = ISOTime.date(s.startedAt) else { return s.startedAt }
-        let f = DateFormatter()
-        f.dateFormat = "EEE d MMM · HH:mm"
-        let day = f.string(from: d)
-        return s.endedAt == nil ? "\(day) · open" : day
-    }
-
-    func load() async {
-        guard let reads = model.account?.reads else { return }
-        sessions = await reads.recentSessions()
-        let ids = Array(Set(merged.compactMap(\.plannedWorkoutId)))
-        if let pw = await reads.plannedWorkouts(ids: ids) {
-            for w in pw.value { labels[w.id] = w.label ?? "Day \(w.dayIndex ?? 0)" }
-        }
-    }
-}
-
 struct SessionDetailView: View {
     @Environment(AppModel.self) private var model
     let summary: SessionSummary
+    var title: String?
     @State private var sets: [LoggedSet] = []
+    @State private var notes: [String: String] = [:]
+    @State private var skips: [SessionSkipInsert] = []
+    @State private var stale: Cached<[SetRow]>?
+    /// Reads that gave neither an answer nor a saved copy.
+    @State private var missing: [String] = []
+    @State private var read = false
     @State private var names: [String: String] = [:]
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Tokens.s6) {
-                Text(HistoryView.when(summary)).eyebrow(weight: .bold)
-                if sets.isEmpty {
+                if let title { Text(title).font(Typeface.sans(28, .heavy, relativeTo: .title)).foregroundStyle(Theme.text) }
+                Text(RecordView.when(summary)).eyebrow(weight: .bold)
+                if let rpe = summary.sessionRpe {
+                    Text("Session RPE \(jsNumberText(rpe))").font(Typeface.mono(15, .bold)).foregroundStyle(Theme.text)
+                }
+                if let stale, let why = stale.stale { StaleNote(stale: why, asOf: stale.fetchedAt) }
+                if !missing.isEmpty {
+                    Text("Couldn’t load this session’s \(missing.formatted(.list(type: .and))).")
+                        .font(Typeface.sans(14)).foregroundStyle(Theme.textDim)
+                    Button("Try again") { Task { await load() } }.buttonStyle(LinkButtonStyle())
+                }
+                if read, sets.isEmpty, !missing.contains("sets") {
                     Text("No sets in this session.").font(Typeface.sans(16)).foregroundStyle(Theme.textDim)
                 }
                 ForEach(grouped, id: \.0) { exerciseId, rows in
@@ -116,11 +48,29 @@ struct SessionDetailView: View {
                                     .accessibilityLabel(s.receipt.label)
                             }
                             .frame(minHeight: Theme.minTarget)
+                            if let note = notes[s.id], !note.isEmpty {
+                                Text(note).font(Typeface.sans(14)).foregroundStyle(Theme.textDim)
+                                    .padding(.leading, 22 + Tokens.s6).padding(.bottom, Tokens.s4)
+                            }
                         }
                     }
                     .cardStyle(radius: Tokens.radiusCard)
                 }
+                if !skips.isEmpty {
+                    VStack(alignment: .leading, spacing: Tokens.s4) {
+                        Text("Skipped").eyebrow(weight: .bold)
+                        ForEach(skips, id: \.id) { k in
+                            Text((names[k.exerciseId] ?? "Exercise") + (k.scope == .warmups ? " · warmups" : "")
+                                 + (k.reason.map { " · \($0)" } ?? ""))
+                                .font(Typeface.sans(16)).foregroundStyle(Theme.text)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .cardStyle(radius: Tokens.radiusCard)
+                    .accessibilityIdentifier("session-skips")
+                }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(Theme.gutter)
         }
         .background(Theme.paper)
@@ -140,12 +90,28 @@ struct SessionDetailView: View {
 
     func load() async {
         guard let account = model.account else { return }
-        let server = await account.reads.sessionSets(sessionId: summary.id)?.value ?? []
-        sets = (try? SessionWrites.liveSets(account.log, sessionId: summary.id, serverSets: server,
+        let server = await account.reads.sessionSets(sessionId: summary.id)
+        sets = (try? SessionWrites.liveSets(account.log, sessionId: summary.id, serverSets: server?.value ?? [],
                                             identityMatches: account.worker.identityMatches())) ?? []
-        if let ex = await account.reads.exercises(ids: Array(Set(sets.map(\.row.exerciseId)))) {
+        let savedNotes = await account.records.setNotes(sessionId: summary.id, setIds: sets.map(\.id))
+        let savedSkips = await account.records.skips(sessionId: summary.id)
+        stale = server?.stale == nil ? nil : server
+        missing = [server == nil ? "sets" : nil, savedNotes == nil ? "notes" : nil, savedSkips == nil ? "skipped exercises" : nil]
+            .compactMap { $0 }
+
+        // This phone's own copies last: what it wrote is newer than what it read.
+        notes = Dictionary((savedNotes?.value ?? []).map { ($0.setId, $0.note) }, uniquingKeysWith: { a, _ in a })
+        notes.merge((try? SessionWrites.localNotes(account.log, sessionId: summary.id)) ?? [:]) { _, mine in mine }
+        let mine = ((try? account.log.forSession(summary.id)) ?? []).filter { $0.name == .insertSessionSkip }
+            .compactMap { try? $0.decodeArgs(SessionSkipInsert.self) }
+        let known = savedSkips?.value ?? []
+        skips = known + mine.filter { m in !known.contains { $0.id == m.id } }
+
+        let ids = Set(sets.map(\.row.exerciseId) + skips.map(\.exerciseId)).sorted()
+        if let ex = await account.reads.exercises(ids: ids) {
             for e in ex.value { names[e.id] = e.name }
         }
+        read = true
     }
 }
 
