@@ -1,20 +1,19 @@
 #!/usr/bin/env bash
 # Writes native/Config/Secrets.xcconfig (gitignored) with the PUBLIC Supabase
-# URL and anon key the deployed PWA already ships in its bundle. Never the
-# service-role key. Override with SUPABASE_URL / SUPABASE_ANON_KEY.
+# URL and anon key. Never the service-role key. They come from SUPABASE_URL and
+# SUPABASE_ANON_KEY when both are set, otherwise from the GitHub repository
+# variables the web deploy also reads (VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY),
+# which needs a signed-in `gh`. Never from the deployed web app (ST-174).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 url="${SUPABASE_URL:-}"; key="${SUPABASE_ANON_KEY:-}"
-if [[ -z "$url" || -z "$key" ]]; then
-  git fetch -q origin gh-pages --depth=1
-  for f in $(git ls-tree -r --full-tree --name-only FETCH_HEAD | grep -E '^assets/.*\.js$'); do
-    body=$(git show "FETCH_HEAD:$f")
-    [[ -z "$url" ]] && url=$(grep -oE 'https://[a-z0-9]{20}\.supabase\.co' <<<"$body" | head -1 || true)
-    [[ -z "$key" ]] && key=$(grep -oE 'eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}|sb_publishable_[A-Za-z0-9_-]+' <<<"$body" | head -1 || true)
-  done
+if [[ -z "$url" && -z "$key" ]]; then
+  url=$(gh variable get VITE_SUPABASE_URL || true)
+  key=$(gh variable get VITE_SUPABASE_ANON_KEY || true)
 fi
-[[ -n "$url" && -n "$key" ]] || { echo "could not find the public Supabase URL/anon key" >&2; exit 1; }
+[[ -n "$url" && -n "$key" ]] || { echo "no Supabase URL/anon key: set both SUPABASE_URL and SUPABASE_ANON_KEY, or sign in with gh auth login" >&2; exit 1; }
 # Refuse anything but the anon role: the service-role key must never ship in an app.
+if [[ "$key" == sb_secret_* ]]; then echo "refusing a secret key" >&2; exit 1; fi
 if [[ "$key" == eyJ* ]]; then
   role=$(python3 -c 'import sys,base64,json; p=sys.argv[1].split(".")[1]; p+="="*(-len(p)%4); print(json.loads(base64.urlsafe_b64decode(p)).get("role",""))' "$key")
   [[ "$role" == "anon" ]] || { echo "refusing a key whose role is '$role', not anon" >&2; exit 1; }

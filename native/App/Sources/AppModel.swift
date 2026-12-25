@@ -117,16 +117,25 @@ final class AppModel {
     private let pathMonitor = NWPathMonitor()
     private var authTask: Task<Void, Never>?
 
+    // The fixture modes exist in Debug builds only (ST-174, audit A-13): a
+    // Release build has neither the launch arguments nor the fixtures.
+    #if DEBUG
     static var isUITest: Bool { ProcessInfo.processInfo.arguments.contains("-uitest") }
     static var isDemo: Bool { ProcessInfo.processInfo.arguments.contains("-demo") }
     /// Either fixture mode: an offline account with the demo plan, no server, no sign-in.
     static var isFixture: Bool { isUITest || isDemo }
+    #endif
 
     init() {
         let info = Bundle.main.infoDictionary ?? [:]
+        #if DEBUG
         reporter = AppModel.isFixture ? NoErrorReporter() : CrashReporting.start(dsn: info["SentryDSN"] as? String)
+        #else
+        reporter = CrashReporting.start(dsn: info["SentryDSN"] as? String)
+        #endif
         let host = (info["SupabaseHost"] as? String) ?? ""
         let key = (info["SupabaseAnonKey"] as? String) ?? ""
+        #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-login") {
             // Screenshot mode for the sign-in screen: no client, nothing sent.
             client = nil
@@ -141,6 +150,7 @@ final class AppModel {
             openUITestAccount()
             return
         }
+        #endif
         guard !host.isEmpty, !host.contains("$("), !key.isEmpty, let url = URL(string: "https://\(host)") else {
             client = nil
             config = nil
@@ -441,6 +451,7 @@ final class AppModel {
         activeSession = s
     }
 
+    #if DEBUG
     // MARK: UI test harness
 
     /// `-uitest` / `-demo`: an offline account with the demo plan, so a set can
@@ -460,6 +471,7 @@ final class AppModel {
             phase = .misconfigured(error.localizedDescription)
         }
     }
+    #endif
 }
 
 /// Coach drafts: read and decided online (never queued).

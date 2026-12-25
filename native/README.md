@@ -139,13 +139,13 @@ Why it looks the way it does: `docs/decisions.md` 2026-12-07 and
 | `App/` | SwiftUI app: sign-in, Today, Session, Fix last, Finish, History, queue, settings. |
 | `Widgets/`, `Shared/` | Rest timer Live Activity. |
 | `UITests/` | XCUITest smoke: log a set offline, fix it, finish. |
-| `scripts/` | `write-secrets.sh`, `build.sh`, `archive.sh`, `make-icon.swift`. |
+| `scripts/` | `write-secrets.sh`, `build.sh`, `archive.sh`, `check-release.sh`, `make-icon.swift`. |
 
 ### Build and test
 
 ```bash
 brew install xcodegen
-native/scripts/write-secrets.sh        # public Supabase URL + anon key from the deployed PWA
+native/scripts/write-secrets.sh        # public Supabase URL + anon key, from the environment or the repo variables (gh)
 cd native/Packages && swift test       # store, worker, wire (the vectors run in StrengthCore)
 native/scripts/build.sh test           # also the XCUITest smoke on a simulator
 ```
