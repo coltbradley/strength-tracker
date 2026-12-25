@@ -19,6 +19,7 @@ rm -rf build/StrengthApp.xcarchive build/export
 xcodebuild -project StrengthApp.xcodeproj -scheme StrengthApp -configuration Release \
   -destination 'generic/platform=iOS' -archivePath build/StrengthApp.xcarchive \
   -allowProvisioningUpdates "${AUTH[@]}" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" archive
+./scripts/check-release.sh build/StrengthApp.xcarchive/Products/Applications/StrengthApp.app
 DEST=export
 [[ "${1:-}" == "upload" ]] && DEST=upload
 cat > build/ExportOptions.plist <<PLIST

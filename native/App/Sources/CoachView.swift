@@ -14,29 +14,6 @@ protocol CoachSource: Sendable {
 
 extension CoachClient: CoachSource {}
 
-struct FixtureCoach: CoachSource {
-    func ask(_ turns: [CoachTurn], unit: String, weekStartsOn: Int, turnId: String,
-             onEvent: @escaping @Sendable (CoachEvent) -> Void, onInterrupted: @escaping @Sendable () -> Void) async {
-        onEvent(.thinking)
-        try? await Task.sleep(for: .milliseconds(300))
-        onEvent(.tool("get_recent_sessions"))
-        try? await Task.sleep(for: .milliseconds(300))
-        onEvent(.toolResult(name: "get_recent_sessions", isError: false))
-        if let files = turns.last?.attachments, !files.isEmpty {
-            for word in "I can see \(files.count == 1 ? "the screenshot" : "\(files.count) files"). ".split(separator: " ") {
-                onEvent(.text(word + " "))
-            }
-        }
-        for word in "Squat moved well last week: 110 × 5, 5, 4. Keep 112.5 for the top sets today and stop at a hard 3 if bar speed drops.".split(separator: " ") {
-            onEvent(.text(word + " "))
-            try? await Task.sleep(for: .milliseconds(25))
-        }
-        onEvent(.done)
-    }
-    func recover(turnId: String) async -> String? { nil }
-    func enabled(userId: String) async -> (enabled: Bool, reason: String?) { (true, nil) }
-}
-
 struct CoachMessage: Codable, Equatable, Identifiable {
     var id = UUID()
     var turn: CoachTurn
