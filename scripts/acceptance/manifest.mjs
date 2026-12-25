@@ -651,6 +651,7 @@ export const OPERATOR = {
   "PLATFORM-CONSENT-DISCLOSURE": "Connect a client through /oauth/consent and read the copy before Allow.",
   "PLATFORM-SENTRY-CONTEXT": "Trigger a reported error on the test account; read the Sentry event and confirm operation context without private text.",
   "BE-119": "Same Sentry readback as PLATFORM-SENTRY-CONTEXT.",
+  "BE-120": "Send one test report from the phone, then compare what Sentry received with what the sheet said it would.",
   "DOCS-CURRENT-CONTRACT-DRIFT": DOCS,
   "BE-085": DOCS,
   "BE-110": DOCS,
