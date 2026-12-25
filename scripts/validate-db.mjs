@@ -7525,6 +7525,85 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
   });
 }
 
+// --- ST-52 exercise cost labels (20261225050000) -----------------------------------
+console.log("\nST-52 cost labels:");
+await db.exec("reset role; select set_config('app.user_id', '', false);");
+{
+  const [C, O] = [await freshId(), await freshId()];
+  await db.exec(`insert into auth.users (id, email) values ('${C}', 'cost@example.test'), ('${O}', 'costo@example.test');
+    insert into exercises (id, name, primary_muscles, category, source) values
+      ${Array.from({ length: 11 }, (_, i) => `('COST_${i}', 'Cost ${i}', array['quadriceps'], 'strength', 'curated')`).join(", ")},
+      ('COST_Secret', 'Cost Secret', array['chest'], 'strength', 'custom');
+    insert into exercise_owners (exercise_id, user_id) values ('COST_Secret', '${O}');`);
+  const code = async (fn) => {
+    try {
+      await fn();
+      return null;
+    } catch (e) {
+      return e.code ?? e.message;
+    }
+  };
+  const mutate = async (uid, name, args) => {
+    const r = (await asUser(uid, `select public.apply_mutation($1::jsonb) as r`, [JSON.stringify({ mutation_id: await freshId(), name, version: 1,
+      client: { platform: "test", build: "0" }, issued_at: new Date().toISOString(), args })])).rows[0].r;
+    return r.status === "accepted" ? r.data : [r.status, r.code];
+  };
+  const propose = async (ex, uid = C, extra = "'coach', null") => (await asService(
+    `insert into exercise_cost_labels (user_id, exercise_id, local_cost, note, proposed_by, confirmed_at)
+     values ($1, $2, 'high', 'Sore for three days', ${extra}) returning id`, [uid, ex])).rows[0].id;
+  const live = async (as = C) => (await asUser(as, `select exercise_id, local_cost, systemic_cost, eccentric_cost, proposed_by
+    from v_exercise_cost_labels order by exercise_id`)).rows;
+  await check("ST-52 a coach's cost label shows nowhere until the athlete confirms it, and each answer is given once", async () => {
+    const p = await propose("COST_0");
+    assertEq(await live(), [], "waiting: no read shows it");
+    assertEq(await code(() => propose("COST_0")), "23505", "one waiting per exercise");
+    assertEq((await mutate(O, "confirm_cost_label", { id: p }))[0], "retry", "another athlete finds none");
+    assertEq(await mutate(C, "confirm_cost_label", { id: p }), { id: p, state: "confirmed" }, "yes");
+    assertEq(await mutate(C, "confirm_cost_label", { id: p }), { id: p, state: "confirmed" }, "twice");
+    assertEq(await mutate(C, "dismiss_cost_label", { id: p }), ["rejected", "proposal_already_decided"], "not both");
+    assertEq(await live(), [{ exercise_id: "COST_0", local_cost: "high", systemic_cost: null, eccentric_cost: null, proposed_by: "coach" }], "in force; unsaid stays unsaid");
+    assertEq(await live(O), [], "isolation");
+  });
+  await check("ST-52 the athlete's own label replaces the live one, keeps history, and can be removed", async () => {
+    const id = await freshId();
+    assertEq(await mutate(C, "set_cost_label", { id, exercise_id: "COST_0", eccentric: "moderate", note: " " }), { id, created: true }, "own");
+    assertEq(await mutate(C, "set_cost_label", { id, exercise_id: "COST_0", eccentric: "moderate" }), { id, created: false }, "a retry");
+    assertEq((await live()).map((x) => [x.local_cost, x.eccentric_cost, x.proposed_by]), [[null, "moderate", "athlete"]], "one in force");
+    assertEq(await mutate(C, "remove_cost_label", { id }), { id, state: "removed" }, "removed");
+    assertEq(await live(), [], "none in force");
+    assertEq((await db.query(`select count(*)::int as n from exercise_cost_labels where user_id = $1`, [C])).rows[0].n, 2, "both kept");
+    assertEq(await mutate(C, "set_cost_label", { id: await freshId(), exercise_id: "COST_1", local: "severe" }), ["rejected", "invalid_args"], "closed words");
+    assertEq(await mutate(C, "set_cost_label", { id: await freshId(), exercise_id: "COST_1" }), ["rejected", "invalid_args"], "says nothing");
+  });
+  await check("ST-52 a label names only an exercise its athlete can see, and only the athlete confirms", async () => {
+    assertEq(await mutate(C, "set_cost_label", { id: await freshId(), exercise_id: "COST_Secret", local: "low" }), ["rejected", "exercise_not_found"], "private to another");
+    assertEq(await code(() => propose("COST_Secret")), "23503", "nor by the coach");
+    assertEq(await code(() => propose("COST_2", C, "'coach', now()")), "42501", "the service role confirms nothing");
+    assertEq(await code(() => propose("COST_2", C, "'athlete', now()")), "42501", "nor speaks for the athlete");
+    for (const sql of [`update exercise_cost_labels set local_cost = 'low'`, `delete from exercise_cost_labels`]) {
+      assertEq([await code(() => asUser(C, sql)), await code(() => asService(sql))], ["42501", "42501"], sql);
+    }
+    const p = await propose("COST_2");
+    assertEq(await code(() => db.query(`update exercise_cost_labels set local_cost = 'low' where id = $1`, [p])), "23514", "fixed as written");
+    for (let i = 3; i < 11; i++) await propose(`COST_${i}`);
+    await propose("COST_1");
+    assertEq(await code(() => propose("COST_0")), "54000", "ten waiting at most");
+  });
+  await check("ST-52 no view or function turns a cost label into a number", async () => {
+    // Anything new that names the table or the view is reviewed here: a label is words.
+    const r = await db.query(`
+      select 'view ' || c.relname as x, pg_get_viewdef(c.oid) as src from pg_class c join pg_namespace n on n.oid = c.relnamespace
+       where n.nspname = 'public' and c.relkind in ('v', 'm')
+      union all
+      select 'function ' || p.proname, p.prosrc from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname in ('public', 'mutations')`);
+    const named = r.rows.filter((x) => /exercise_cost_labels|(local|systemic|eccentric)_cost/.test(x.src));
+    assertEq(named.map((x) => x.x).sort(), ["function cap_open_proposals", "function decide_cost_label", "function export_catalogue",
+      "function guard_exercise_cost_label", "function set_cost_label_v1", "view v_exercise_cost_labels"], "readers");
+    const numbers = named.filter((x) => /'(low|moderate|high)'(::text)?\s*(then|,)\s*-?\d|(local|systemic|eccentric)_cost\s*[-+*/]/i.test(x.src));
+    assertEq(numbers.map((x) => x.x), [], "mapped to a number");
+  });
+}
+
 // --- ST-103 added scope: prescription role (20261207040000) ---------------
 console.log("\nST-103 prescription role:");
 {
@@ -7868,7 +7947,7 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     "client_mutations:INSERT", "client_mutations:SELECT",
     "cycle_context:DELETE", "cycle_context:INSERT", "cycle_context:SELECT", "cycle_context:UPDATE",
     "cycle_events:DELETE", "cycle_events:INSERT", "cycle_events:SELECT", "cycle_events:UPDATE",
-    "exercise_notes:INSERT", "exercise_notes:SELECT", "exercise_notes:UPDATE",
+    "exercise_cost_labels:INSERT", "exercise_cost_labels:SELECT", "exercise_cost_labels:UPDATE", "exercise_notes:INSERT", "exercise_notes:SELECT", "exercise_notes:UPDATE",
     "exercise_prefs:INSERT", "exercise_prefs:SELECT", "exercise_prefs:UPDATE",
     "exercises:SELECT",
     "mutation_versions:SELECT",
@@ -8424,11 +8503,11 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
       where name not like '%session' and name not like 'probe%' order by 1`);
     assertEq(r.rows.map((x) => x.x), [
       "add_prescriptions:online", "answer_prompt:queued", "apply_plan_edit:online", "close_symptom_episode:queued",
-      "confirm_injury_proposal:queued", "confirm_program_draft:online", "create_planned_workout:online", "delete_bodyweight:queued",
-      "delete_cycle_event:queued", "discard_program_draft:online", "dismiss_block_review:queued", "dismiss_injury_proposal:queued", "edit_bodyweight:queued",
+      "confirm_cost_label:queued", "confirm_injury_proposal:queued", "confirm_program_draft:online", "create_planned_workout:online", "delete_bodyweight:queued",
+      "delete_cycle_event:queued", "discard_program_draft:online", "dismiss_block_review:queued", "dismiss_cost_label:queued", "dismiss_injury_proposal:queued", "edit_bodyweight:queued",
       "log_bodyweight:queued", "log_checkin:queued", "log_cycle_event:queued", "log_set:queued",
       "open_prompt:queued", "open_symptom_episode:queued", "read_block_review:queued", "record_pain_check:queued", "record_red_flags:queued",
-      "set_cycle_context:queued", "set_exercise_note:queued", "set_exercise_pref:queued", "set_set_note:queued",
+      "remove_cost_label:queued", "set_cost_label:queued", "set_cycle_context:queued", "set_exercise_note:queued", "set_exercise_pref:queued", "set_set_note:queued",
       "skip_entries:queued", "stop_cycle_tracking:queued", "swap_day_order:online", "void_set:queued",
     ], "registry rows");
   });
@@ -9161,6 +9240,12 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
       await db.query(`insert into block_reviews (id, user_id, window_from, window_to, evidence, missing, explanation, cited_evidence_ids)
         values ($1, $2, '2026-01-01', '2026-01-28', '{"evidence_version": 1, "window": {"from": "2026-01-01", "to": "2026-01-28"}, "plan": {}, "missing": []}',
                 '[]', 'Trained every week.', '{plan}')`, [RW(148), SU]);
+      await db.query(`insert into exercise_cost_labels (id, user_id, exercise_id, local_cost, proposed_by)
+        values ($1, $3, 'Barbell_Squat', 'high', 'coach'), ($2, $3, 'Barbell_Deadlift', 'high', 'coach')`, [RW(160), RW(161), SU]);
+      await go("cost_yes", "confirm_cost_label", { id: RW(160) });
+      await go("cost_no", "dismiss_cost_label", { id: RW(161) });
+      await go("cost_own", "set_cost_label", { id: RW(162), exercise_id: "Barbell_Squat", systemic: "low" });
+      await go("cost_gone", "remove_cost_label", { id: RW(162) });
       await go("review_read", "read_block_review", { id: RW(148) });
       await go("review_dismissed", "dismiss_block_review", { id: RW(148) });
       await go("injury_yes", "confirm_injury_proposal", { id: RW(146) });
@@ -9658,14 +9743,14 @@ console.log("\nST-183 open proposal cap:");
     assertEq(await refusal(() => disruption(DA, 11)), null, "a confirmed proposal frees its place");
   });
 
-  await check("ST-183/TP-6/#116: the cap function is not callable by clients and is attached to exactly the nine tables", async () => {
+  await check("ST-183/TP-6/#116: the cap function is not callable by clients and is attached to exactly the ten tables", async () => {
     const priv = (await db.query(`select has_function_privilege('anon', 'public.cap_open_proposals()', 'execute') as a,
                                          has_function_privilege('authenticated', 'public.cap_open_proposals()', 'execute') as u`)).rows[0];
     assertEq(priv, { a: false, u: false }, "no client execute");
     const on = await db.query(`select c.relname from pg_trigger t join pg_class c on c.oid = t.tgrelid
                                 join pg_proc p on p.oid = t.tgfoid
                                where p.proname = 'cap_open_proposals' and not t.tgisinternal order by c.relname`);
-    assertEq(on.rows.map((x) => x.relname), ["activity_annotations", "adaptation_proposals", "block_reviews", "disruptions",
+    assertEq(on.rows.map((x) => x.relname), ["activity_annotations", "adaptation_proposals", "block_reviews", "disruptions", "exercise_cost_labels",
       "phase_transitions", "race_debriefs", "season_proposals", "symptom_episodes", "zone_sets"], "attached");
   });
 

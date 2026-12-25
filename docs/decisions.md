@@ -9247,3 +9247,19 @@ and no mark. `state_version` stays 1.
 - **Reading and dismissing are named mutations.** A client session has no direct
   write to the table.
 - **Synced whole, evidence included**, so a review opens offline.
+
+## 2026-12-25: Exercise cost labels are words (ST-52 P3)
+
+20261225050000, `propose_cost_label`. Spec 3.5.
+
+- **Any of the three may be unsaid** (null, never read as low). The spec named all
+  three; requiring them would make the coach invent the ones the athlete never
+  mentioned.
+- **One waiting label per exercise**, ten in all. A different one is refused until
+  the athlete answers the first.
+- **Read where the coach already looks**: `get_exercise_notes`, and beside
+  `suggest_trim`'s answer, whose drop order does not read them.
+- **"Never a number" is a test**: validate-db lists every view and function that
+  may name the table.
+- **Four named mutations** (set, confirm, dismiss, remove). Clients hold no direct
+  write.

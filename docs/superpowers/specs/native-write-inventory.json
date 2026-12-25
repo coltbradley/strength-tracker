@@ -620,6 +620,12 @@
       "count": 1
     },
     {
+      "file": "supabase/functions/mcp-server/tools/cost_labels.ts",
+      "kind": "insert",
+      "target": "exercise_cost_labels",
+      "count": 1
+    },
+    {
       "file": "supabase/functions/mcp-server/tools/delete_program.ts",
       "kind": "update",
       "target": "programs",
