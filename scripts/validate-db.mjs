@@ -7767,6 +7767,64 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
   });
 }
 
+// --- #273 an unconfirmed program plans no sets (20261225090000) -----------
+console.log("\n#273 an unconfirmed program plans no sets:");
+{
+  const U = "00000000-0000-4000-8000-000000273001";
+  await db.exec(`insert into auth.users (id, email) values ('${U}', 'u273@example.test');
+    insert into exercises (id, name, category, primary_muscles, secondary_muscles, source) values
+      ('X273_Squat', 'X273 Barbell Squat', 'strength', '{quadriceps}', '{}', 'curated'),
+      ('X273_Bench', 'X273 Bench Press', 'strength', '{chest}', '{}', 'curated');`);
+  const one = async (sql, p = []) => (await db.query(sql, p)).rows[0];
+  const plan = (await one(`insert into training_plans (user_id, objective, starts_on, ends_on, confirmed_at)
+    values ($1, 'Block', current_date - 30, current_date + 30, now()) returning id`, [U])).id;
+  const phase = (await one(`insert into plan_phases (user_id, plan_id, position, name, starts_on, ends_on)
+    values ($1, $2, 0, 'Accumulation', current_date - 30, current_date + 30) returning id`, [U, plan])).id;
+  const program = async (name, confirmed, exercise, sets) => {
+    const p = (await one(`insert into programs (user_id, name, phase_id, confirmed_at) values ($1, $2, $3, case when $4::boolean then now() end) returning id`,
+      [U, name, phase, confirmed])).id;
+    const d = (await one(`insert into planned_workouts (user_id, program_id, day_index, label, scheduled_date)
+      values ($1, $2, 0, 'Day', current_date - 3) returning id`, [U, p])).id;
+    const rx = (await one(`insert into prescriptions (user_id, planned_workout_id, exercise_id, position, sets, reps_min, reps_max, load_kg, role)
+      values ($1, $2, $3, 0, $4, 5, 5, 100, 'primary') returning id`, [U, d, exercise, sets])).id;
+    return { p, d, rx };
+  };
+  const agreed = await program("Agreed", true, "X273_Squat", 2);
+  const draft = await program("Draft", false, "X273_Bench", 5);
+  const lift = async (day, sets) => {
+    const s = (await one(`insert into sessions (id, user_id, planned_workout_id, started_at, ended_at)
+      values (gen_random_uuid(), $1, $2, now() - interval '3 days', now() - interval '3 days' + interval '1 hour') returning id`, [U, day])).id;
+    for (const [i, [ex, rx]] of sets.entries()) {
+      await db.query(`insert into sets (id, user_id, session_id, exercise_id, prescription_id, set_index, load_kg, reps, performed_at)
+        values (gen_random_uuid(), $1, $2, $3, $4, $5, 100, 5, now() - interval '3 days')`, [U, s, ex, rx, i]);
+    }
+  };
+  await lift(agreed.d, [["X273_Squat", agreed.rx], ["X273_Squat", agreed.rx], ["X273_Bench", null]]);
+  const counts = async (ex) => {
+    const x = await one(`select planned_working_sets::int as planned, working_sets_done_vs_plan::int as vs, working_sets_done::int as done
+      from v_strength_gate_inputs where user_id = $1 and exercise_id = $2`, [U, ex]);
+    return [x.planned, x.vs, x.done];
+  };
+  const gate = async () => {
+    const g = (await one(`select evaluate_gate($1, '{"gate":"working_sets_done"}'::jsonb, 'strength', current_date - 30, current_date, $2) as g`, [U, phase])).g;
+    return [g.status, g.done, g.of];
+  };
+  const panel = async () => (await db.query(`select exercise_id from v_primary_lifts where user_id = $1 and source = 'role' order by 1`, [U])).rows.map((x) => x.exercise_id);
+
+  await check("#273 a draft's sets hold no phase back, and a draft names no main lift", async () => {
+    assertEq(await counts("X273_Squat"), [2, 2, 2], "the agreed day");
+    assertEq(await counts("X273_Bench"), [0, 0, 1], "the draft plans nothing; the set done still counts");
+    assertEq(await gate(), ["pass", 2 + 1, 2], "the phase's plan is the agreed two");
+    assertEq(await panel(), ["X273_Squat"], "the panel is chosen by the agreed program");
+  });
+  await check("#273 the same day counts once the program is confirmed", async () => {
+    await db.query(`update programs set confirmed_at = now() where id = $1`, [draft.p]);
+    assertEq(await counts("X273_Bench"), [5, 0, 1], "now planned");
+    assertEq(await gate(), ["not_met", 3, 7], "and owed");
+    assertEq(await panel(), ["X273_Bench", "X273_Squat"], "and a main lift");
+  });
+}
+
 // --- ST-103 added scope: prescription role (20261207040000) ---------------
 console.log("\nST-103 prescription role:");
 {
