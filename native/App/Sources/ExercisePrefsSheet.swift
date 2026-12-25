@@ -128,7 +128,7 @@ struct ExercisePrefsSheet: View {
         Section {
             Toggle("Own rest for this exercise", isOn: Binding(
                 get: { pref.restSeconds != nil },
-                set: { model.setRest(entry, $0 ? (pref.restSeconds ?? model.defaultRest) : nil) }))
+                set: { model.setRest(entry, $0 ? max(15, model.settings[SettingKeys.defaultRest]) : nil) }))
             if let r = pref.restSeconds {
                 Stepper("Rest \(r / 60):\(String(format: "%02d", r % 60))",
                         value: Binding(get: { r }, set: { model.setRest(entry, $0) }), in: 15...600, step: 15)

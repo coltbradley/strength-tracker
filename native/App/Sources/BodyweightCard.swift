@@ -24,7 +24,7 @@ struct BodyweightCard: View {
         case correct(String)
     }
 
-    var unit: LoadUnit { LoadUnit(rawValue: model.settings.unit) ?? .kg }
+    var unit: LoadUnit { model.settings.unit }
     var latest: BodyweightPoint? { points.first }
 
     func shown(_ kg: Double) -> String { "\(formatLoad(kg, unit)) \(unit.rawValue)" }

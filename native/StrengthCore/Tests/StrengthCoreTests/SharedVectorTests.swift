@@ -13,7 +13,7 @@ import Testing
 /// The modules the TypeScript registry covers (pwa/src/lib/vectors/registry.ts).
 let vectorModules = [
     "corrections", "displayLoad", "e1rm", "entries", "format", "loadEntry", "loadStyle",
-    "plates", "rpe", "sections", "sessionFocus", "sessionOrder", "setLoad", "setReceipt", "units",
+    "plates", "rpe", "sections", "sessionFocus", "sessionOrder", "setLoad", "setReceipt", "settings", "units",
 ]
 
 @Suite("Shared vectors")

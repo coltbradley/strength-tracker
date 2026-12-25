@@ -22,6 +22,7 @@ import * as entries from "../entries";
 import * as sessionOrder from "../sessionOrder";
 import * as loadStyle from "../loadStyle";
 import * as setReceipt from "../setReceipt";
+import { settingDef, type SettingKey } from "../settings";
 import type { ExerciseEntry } from "../entries";
 import type { SetReceiptInput } from "../setReceipt";
 import type { ResolvedPrescriptionRow, SetInsert } from "../types";
@@ -169,6 +170,15 @@ export const REGISTRY: Record<string, Record<string, Fn>> = {
       setReceipt.projectSetReceipt({ ...input, serverSetIds: new Set(input.serverSetIds), serverVoidIds: new Set(input.serverVoidIds) }),
     setQueueHeld: setReceipt.setQueueHeld,
     correctionWaiting: setReceipt.correctionWaiting,
+  },
+  settings: {
+    // getSetting without its storage: what the app uses for a stored value
+    // (undefined = nothing stored). The registry entry is pure; the store
+    // around it (envelope, cross-tab merge, owners) is not vectored.
+    read: (key: SettingKey, stored?: unknown) => {
+      const d = settingDef(key);
+      return (stored === undefined ? null : d.parse(stored)) ?? d.defaults();
+    },
   },
 };
 
