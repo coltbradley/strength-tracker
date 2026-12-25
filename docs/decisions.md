@@ -9283,7 +9283,6 @@ Where the build differs from the spec:
   from that day on, so an older revision never comes back.
 - **The four mutations are online.** Each takes effect from "today", which an
   answer applied a week later would get wrong.
-- Matching runs to sessions follows.
 
 ## 2026-12-25: The coach reads a running coach's plan (ST-53 P2)
 
@@ -9296,3 +9295,15 @@ Where the build differs from the spec:
   coach still does not know what the athlete means to run.
 - **The coach may replace its own waiting draft**, by naming it. Never one the
   athlete corrected.
+
+## 2026-12-25: Which run answered which planned session (ST-53)
+
+20261225080000, `match_effort`.
+
+- **The match is computed, by day and order**, not stored. Distance would match
+  better on a two-run day and worse whenever a run was cut short, which is when it
+  matters. The athlete's word fixes the rest.
+- **One run answers one session.** Given to two, the later word holds.
+- **Today's line** carries the coach's run for today, `none` on a day the plan
+  leaves free, and `unknown` when there is no plan. The words on the card wait for
+  their frame (spec 3.5, P4).

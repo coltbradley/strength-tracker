@@ -200,6 +200,10 @@ about, never refused, edited or moved.
   the later of its first day and the day it was confirmed when an earlier one
   covered those days. Withdrawing hides every session from that day on and keeps
   the past.
+- `v_planned_run_matches` pairs a day's sessions with its runs, in order;
+  `effort_matches` stores only the athlete's word, append-only, which wins (null:
+  none of my runs). `v_weekly_planned_runs` is planned and done as two counts, never
+  a ratio, and a session with no run is never called missed.
 - `source_labels` (key, long, easy, recovery, race) come from the source's own
   words. None said means none stored.
 - `external_plan_warnings` is computed on read. `guardrail_check_program` treats a

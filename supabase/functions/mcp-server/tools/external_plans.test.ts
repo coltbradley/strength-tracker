@@ -72,3 +72,13 @@ Deno.test("ST-53 get_external_plan: reads the caller's plan through the views, a
   const wide = toolHarness(registerGetExternalPlan, "get_external_plan", {}, TEST_USER, undefined, { rpc });
   assertEquals((await wide.run({ from: "2026-01-01", to: "2026-12-01" })).isError, true);
 });
+
+Deno.test("ST-53 get_external_plan: each session carries the run that answered it, or null", async () => {
+  const t = toolHarness(registerGetExternalPlan, "get_external_plan", {
+    v_external_plans: [],
+    v_external_plan_sessions: [{ planned_effort_id: "p1", title: "Easy" }, { planned_effort_id: "p2", title: "Long" }],
+    v_planned_run_matches: [{ planned_effort_id: "p1", activity_id: "a1", matched_by: "day" }],
+  }, TEST_USER, undefined, { rpc });
+  const out = payload(await t.run({}));
+  assertEquals(out.data.sessions.map((s: { run: unknown }) => s.run), [{ activity_id: "a1", matched_by: "day" }, null]);
+});
