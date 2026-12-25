@@ -94,6 +94,7 @@ import { registerCalculateZones, registerGetGuardrails } from "../tools/guardrai
 import { registerGetZoneSets, registerProposeZoneSet } from "../tools/zone_sets.ts";
 import { registerGetTrainingState } from "../tools/training_state.ts";
 import { registerGetBlockReview, registerReviewBlock } from "../tools/block_reviews.ts";
+import { registerProposeCostLabel } from "../tools/cost_labels.ts";
 import { registerGetFuelling } from "../tools/fuelling.ts";
 import { registerUpdatePlannedWorkout } from "../tools/update_planned_workout.ts";
 import { registerUpsertProgram } from "../tools/upsert_program.ts";
@@ -217,6 +218,8 @@ function buildServer(ctx: RequestContext, userId: string): McpServer {
   // confirm tool: only the athlete's session reads or dismisses one.
   registerGetBlockReview(server, db, ctx);
   registerReviewBlock(server, db, ctx);
+  // An unconfirmed exercise_cost_labels row; only the athlete's session confirms.
+  registerProposeCostLabel(server, db, ctx);
   return server;
 }
 

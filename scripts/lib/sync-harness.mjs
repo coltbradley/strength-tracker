@@ -59,6 +59,8 @@ export const SYNCED = {
   exercise_prefs: { stream: "my_prefs", pk: ["user_id", "exercise_id"] },
   exercise_notes: { stream: "my_prefs", pk: ["user_id", "exercise_id"] },
   coach_memory: { stream: "my_prefs", pk: ["id"] },
+  // ST-52: what an exercise costs the athlete, in words.
+  exercise_cost_labels: { stream: "my_prefs", pk: ["id"] },
   coach_observations: { stream: "my_prefs", pk: ["id"], exclude: ["evidence"] },
 
   client_mutations: { stream: "my_mutations", pk: ["user_id", "mutation_id"] },
@@ -214,7 +216,7 @@ export const ids = (u) => ({
   day: id("40", u), template: id("41", u), dayDiscarded: id("42", u),
   rx: id("50", u), rxFree: id("51", u), rxTemplate: id("52", u),
   tm: id("60", u), goal: id("61", u), plan: id("62", u), phase: id("63", u), phase2: id("64", u),
-  transition: id("65", u), review: id("6a0", u), season: id("66", u), adaptation: id("67", u), override: id("68", u), minimums: id("69", u),
+  transition: id("65", u), review: id("6a0", u), costLabel: id("6a1", u), season: id("66", u), adaptation: id("67", u), override: id("68", u), minimums: id("69", u),
   bw: id("70", u), bw2: id("71", u), checkin: id("72", u), episode: id("73", u),
   report: id("74", u), pain: id("75", u), flag: id("76", u), cyc: id("77", u),
   act: id("80", u), actDiscarded: id("81", u), annotation: id("82", u), gear: id("83", u),
@@ -252,6 +254,7 @@ export function fixtureSql() {
         values ('${x.transition}','${u}','${x.plan}','${x.phase}','${x.phase2}','advance', current_date, 'ready', '{"source":"coach_proposal"}', 'coach', null);
       insert into block_reviews (id, user_id, window_from, window_to, evidence, missing, explanation, cited_evidence_ids)
         values ('${x.review}','${u}', '2026-01-01', '2026-01-28', '{"evidence_version": 1, "window": {"from": "2026-01-01", "to": "2026-01-28"}, "plan": {}, "missing": []}', '[]', 'Trained every week.', '{plan}');
+      insert into exercise_cost_labels (id, user_id, exercise_id, local_cost, proposed_by) values ('${x.costLabel}','${u}','Barbell_Squat','high','coach');
       insert into season_proposals (id, user_id, objective, starts_on, ends_on, phases, live_plan_id) values ('${x.season}','${u}','Next season','2026-01-01','2026-03-01','${phases}','${x.plan}');
       insert into adaptation_proposals (id, user_id, kind, modality, starts_on, ends_on, change, explanation, evidence, proposed_by, guardrail, confirmed_at)
         values ('${x.adaptation}','${u}','deload','strength', current_date, current_date + 6, '{"volume_pct": -40, "intensity": "held"}', 'Squat e1RM down twice.', '${evidence}', 'coach', '{"status":"not_evaluated"}', null);

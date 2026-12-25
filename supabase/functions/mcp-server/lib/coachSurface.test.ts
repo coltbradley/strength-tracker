@@ -180,6 +180,8 @@ Deno.test("ST-52: no MCP tool confirms, reads for, or dismisses a block review o
   // not exist.
   const names = (await listTools()).map((t) => t.name).filter((n) => /block/.test(n)).sort();
   assertEquals(names, ["get_block_review", "review_block"]);
+  const cost = (await listTools()).map((t) => t.name).filter((n) => /cost/.test(n));
+  assertEquals(cost, ["propose_cost_label"], "a cost label is confirmed only in the app");
   assertEquals(names.every((n) => ALLOWED.has(n)), true, "both are reviewed on for the coach");
 });
 

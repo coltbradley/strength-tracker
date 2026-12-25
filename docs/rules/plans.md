@@ -248,6 +248,12 @@ not what the coach read. A review applies nothing and is never confirmed; it nam
 proposals already waiting. The athlete reads or dismisses it, at most two wait
 unread, and nothing edits or deletes one. (Decisions 2026-12-25; validate-db ST-52.)
 
+`exercise_cost_labels` says what an exercise costs one athlete: local, systemic and
+eccentric, each low, moderate or high, null meaning not said. It is words for a
+conversation. No SQL, tool or screen turns one into a load, a recovery time, a
+score or an order. A coach row is a proposal no read shows until the athlete
+confirms it; a new label replaces the live one and nothing is deleted.
+
 ## One lead per block
 
 - Phases of one plan that share a day are one BLOCK (a block runs one
