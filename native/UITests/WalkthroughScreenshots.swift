@@ -28,16 +28,17 @@ final class WalkthroughScreenshots: XCTestCase {
 
     func walk(_ mode: XCUIDevice.Appearance) throws {
         XCUIDevice.shared.appearance = mode
+        let theme = mode == .dark ? "-dark" : "-light"
 
         let login = XCUIApplication()
-        login.launchArguments = ["-login"]
+        login.launchArguments = ["-login", theme]
         login.launch()
         XCTAssertTrue(login.textFields["login-email"].waitForExistence(timeout: 8))
         shot(login, "01-sign-in", mode)
         login.terminate()
 
         let app = XCUIApplication()
-        app.launchArguments = ["-demo"]
+        app.launchArguments = ["-demo", theme]
         // A real piece of map, small enough to keep here. The simulator reads this Mac's disk.
         app.launchEnvironment["DEMO_MAP"] = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .appendingPathComponent("MapPack", isDirectory: true).path

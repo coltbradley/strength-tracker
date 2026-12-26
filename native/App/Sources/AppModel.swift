@@ -127,6 +127,10 @@ final class AppModel {
     static var isDemo: Bool { ProcessInfo.processInfo.arguments.contains("-demo") }
     /// Either fixture mode: an offline account with the demo plan, no server, no sign-in.
     static var isFixture: Bool { isUITest || isDemo }
+    static var fixtureScheme: ColorScheme? {
+        let arguments = ProcessInfo.processInfo.arguments
+        return arguments.contains("-dark") ? .dark : arguments.contains("-light") ? .light : nil
+    }
     #endif
 
     init() {

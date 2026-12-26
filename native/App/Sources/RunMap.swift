@@ -131,7 +131,7 @@ struct MapCredits: View {
             .font(.system(size: 11))
             .foregroundStyle(Theme.text)
             .padding(.horizontal, 6).padding(.vertical, 3)
-            .background(Theme.raised.opacity(0.85))
+            .background(Theme.raised.opacity(0.85), ignoresSafeAreaEdges: [])
     }
 }
 
@@ -199,6 +199,8 @@ final class MapBox: UIView, MLNMapViewDelegate {
     private let runBox: MLNCoordinateBounds
     private var dark: Bool
     private var framed = false
+    /// Where the athlete had moved to when the style was changed under them.
+    private var held: (centre: CLLocationCoordinate2D, zoom: Double)?
     private var point: RouteDrawing.Place?
 
     init(style: String, dark: Bool, moves: Bool, corners: (southWest: RouteDrawing.Place, northEast: RouteDrawing.Place)) {
@@ -223,7 +225,11 @@ final class MapBox: UIView, MLNMapViewDelegate {
     override func layoutSubviews() {
         super.layoutSubviews()
         map.frame = bounds
-        guard !framed, bounds.width > 80, bounds.height > 80 else { return }
+        if !framed { frameRun() }
+    }
+
+    private func frameRun() {
+        guard bounds.width > 80, bounds.height > 80 else { return }
         framed = true
         map.setVisibleCoordinateBounds(runBox, edgePadding: UIEdgeInsets(top: 32, left: 32, bottom: 40, right: 32),
                                        animated: false, completionHandler: nil)
@@ -232,6 +238,7 @@ final class MapBox: UIView, MLNMapViewDelegate {
     func wear(dark now: Bool, _ style: () -> String) {
         guard now != dark else { return }
         dark = now
+        held = (map.centerCoordinate, map.zoomLevel)
         map.styleJSON = style()
     }
 
@@ -242,6 +249,14 @@ final class MapBox: UIView, MLNMapViewDelegate {
     }
 
     func mapView(_ mapView: MLNMapView, didFinishLoading style: MLNStyle) {
+        // A style that has loaded puts the map back to its own first view, the
+        // whole world, so the run is framed again (or the athlete's place kept).
+        if let held {
+            map.setCenter(held.centre, zoomLevel: held.zoom, animated: false)
+            self.held = nil
+        } else {
+            frameRun()
+        }
         draw(style)
     }
 
