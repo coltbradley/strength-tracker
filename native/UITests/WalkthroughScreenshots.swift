@@ -180,7 +180,7 @@ final class WalkthroughScreenshots: XCTestCase {
         shot(app, "17-runs", mode)
         run.tap()
         let map = app.buttons["run-map"]
-        XCTAssertTrue(map.waitForExistence(timeout: 5))
+        XCTAssertTrue(map.waitForExistence(timeout: 5), "no map on the run: \(app.debugDescription)")
         Thread.sleep(forTimeInterval: 4) // the map draws after it appears
         shot(app, "18-run", mode)
         tapWhenReady(map)

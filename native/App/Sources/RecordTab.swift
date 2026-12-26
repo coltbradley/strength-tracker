@@ -66,8 +66,9 @@ struct RecordTab: View {
             case .strength: RecordView()
             case .endurance: RunReadsView { reads, zone, reload in
                 EnduranceScreen(reads: reads, timeZone: zone, reload: reload)
-                    .environment(\.routeMap) { route, here in AnyView(RunMap(route: route, here: here)) }
             }
+            // Outside the navigation stack: a pushed run does not see what is set inside it.
+            .environment(\.routeMap) { route, here in AnyView(RunMap(route: route, here: here)) }
             case .body: RunReadsView { reads, zone, reload in
                 bodySignals(reads, zone, reload)
             }
