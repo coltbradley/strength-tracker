@@ -27,7 +27,7 @@ extension FixtureReads: EnduranceReads {
             note: ActivityNote(carbsG: 180, carbsGPerH: 71.2, sodiumMg: 900, fluidMl: 1_500, giSymptoms: 1,
                                gearId: "g-1", gearName: "Trail shoes", hrSource: "chest_strap", note: "Felt strong on the last climb."),
             gear: GearMileage(distanceKm: 412, withoutDistance: 0),
-            route: ActivityRoute(segments: [demoRun], kmMarkers: demoKm, trimRadiusM: 200)
+            route: ActivityRoute(segments: [Self.demoRun], kmMarkers: Self.demoKm, trimRadiusM: 200)
         ))
     }
 
