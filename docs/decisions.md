@@ -9155,3 +9155,295 @@ INSERT only.
 - **A new table that `authenticated` can write must be watched.** Call
   `rollout.watch_direct_writes` in its migration; validate-db fails otherwise.
 - **Left for later:** the iPhone app names its build after #240 merges.
+
+## 2026-12-24: Five product specs approved (ST-31, ST-32, ST-48, ST-52, ST-53)
+
+Prompts, injury and health instruments, the endurance provider lifecycle, block
+review, and the protected running plan. The owner accepted every recommendation
+in the five `docs/superpowers/specs/2026-12-09-*` specs. Each has a section 10
+that corrects the design where review found it did not fit the merged code.
+
+- **One wait stays.** The OSTRC sheet does not ship until its item text is
+  checked against Clarsen 2020.
+- **Not started.** The build order is in each spec's section 7.
+
+## 2026-12-24: An unconfirmed program plans nothing (#248)
+
+Branch `claude/serene-goldberg-hu1h6x`, 20261224030000. The owner's decision. A
+program Claude wrote and the athlete has not confirmed was left off both apps'
+calendars, but the server still counted its days, so the coach could be told of
+a planned day nobody had agreed to.
+
+- `v_weekly_summary.planned_days` and `planned_days_done`, and the lifts in
+  `training_picture_today`, now read confirmed programs only. A session done on
+  such a day still counts as a session.
+- `v_plan_workouts` still returns draft days: the draft card and MCP need them.
+- Week no longer explains the difference, because there is none. This replaces
+  that line of the 2026-12-22 entry on native Today and Week.
+
+## 2026-12-24: An ask is one row, named by what it is about (ST-31 P1)
+
+20261224040000. Spec `2026-12-09-subjective-prompt-flow.md`, sections 3 and 10.
+
+- **Identity.** An ask's id is a hash of the athlete, the kind and the subject, so
+  the server and an offline phone create the same row. A table check refuses an
+  id that is not its subject's. Swift will replay
+  `vectors/server/event_prompt_id.json`.
+- **Answers.** `open_prompt`, `answer_prompt` and `record_pain_check` are queued
+  mutations. An answer waits for its ask (`parent_missing`). The first answer
+  wins, a skip that came first stays true, and a late answer is kept and reads as
+  late. A next-morning zero is stored, because the athlete was asked.
+- **Red-flag asks close after 72 hours**, like the OSTRC. Decision 5 set only the
+  other two.
+- **`report_prompts` now syncs** in `my_body`.
+- **Not built:** the server creating and pushing asks. It asks only athletes with
+  a registered iPhone, and that table is ST-162's. The prompt times and the push
+  switch wait with it, because nothing would read them.
+
+## 2026-12-24: Injury and health answers have their mutations (ST-32 P1, first part)
+
+20261224050000. Spec `2026-12-09-injury-and-health-instruments.md`, sections 3
+and 10.
+
+- **Persistence counts calendar weeks.** Three weeks in a row used to need
+  reports exactly seven days apart. The coach reads this, so a streak it called
+  one week may now be three.
+- **The sheets' words live in `health_instrument_catalogue()`** with a version,
+  and each answer stores the version it was given to. "Pain earlier in each run"
+  alone says watch it, as `gr_red_flags` does; validate-db holds the two together.
+- **Mutations:** red flags, the yes or no to a suggested injury, and cycle
+  tracking. Stopping cycle tracking deletes every row, and the ledger never held a
+  status, kind or date.
+- **Not built:** the OSTRC sheet (its wording is unverified), what arms a red-flag
+  ask, and what Today says after a referral is acknowledged.
+
+## 2026-12-25: One lifecycle for the Garmin connection (ST-48 P1, first part)
+
+20261225010000. Spec `2026-12-09-endurance-provider-lifecycle.md`, sections 3
+and 10.
+
+- **The state is derived** in `v_integration_health`, with an `action` that names
+  what a person must do. Connecting alone creates the status row, by trigger, so
+  whichever setup step connects, the app sees "waiting for the first pull".
+- **Only a rejected key stops the schedule**, not every failure marked
+  non-retryable: one unreadable file is such a failure, and stopping there would
+  stop every later run. The spec said "not retryable".
+- **A failed run that is held in no form is remembered** (`activity_gaps`) until it
+  is stored, comes in as a file, or is gone from Garmin. `complete_through` stops
+  there.
+- **The Mac obeys the same rule** by asking `/mac` for the marks before it pulls;
+  `run.sh --force` is its "Try again". An older Mac checkout pulls as before.
+- **A server pull already running when the athlete disconnects may finish**, up to
+  its 150-second lease, and can leave one unused encrypted bearer. A Mac pull is
+  refused at its next request.
+- **Not here:** `coach_state.sources`, the screens, alerts, Garmin Starter.
+
+## 2026-12-25: Rest alerts assume a paid plan's 400-second worker
+
+The organization moved to Supabase Pro. An edge worker there may live 400 s, not
+150 s, so `PUSH_WALL_CLOCK_SECONDS` now defaults to 400: with the app closed, a
+three-minute rest was refused an alert and now gets one. This reverses the
+default in "Rest alert while the app is closed". A Free project, or this one
+after a downgrade, must set 150. The five-minute alert sweep is a late backstop,
+not a substitute.
+
+## 2026-12-25: The coach is told how far the running data goes (ST-48 P1)
+
+20261225020000. `coach_state` gains `sources` (state, last success and
+`complete_through` per connection, as local days) and marks `run`,
+`run_domains_7d` and a dated `gaps.running` with `possibly_incomplete` when a
+connection stops before today. The cap never cuts it. A disconnected source still
+marks them, as the spec asks; an athlete who never connected one gets `'none'`
+and no mark. `state_version` stays 1.
+
+## 2026-12-25: Block review evidence (ST-52 P1)
+
+20261225030000, `block_review_evidence`. Spec
+`2026-12-09-block-review-and-proposals.md`, 3.1, 3.2 and its corrections.
+
+- **The lifts are the block's, not today's.** `v_primary_lifts` is the last 8
+  weeks, so a finished block lists its phase's primary lifts, then lifts trained
+  as primary in the window, then the most trained.
+- **e1RM start and end** are medians of the first and last sessions' bests, up to
+  three each and never the same session twice; one session gives a start only.
+- **Whole weeks only for hard sets**: the weekly view cannot be cut at a day, so
+  a partial week is named in `missing`, not guessed.
+- **Fatigue flags are the current ones.** The view judges each lift's latest
+  session, so a flag later sessions replaced is counted in `missing`.
+- **A model read for every caller**: a withheld run is counted, never measured,
+  and withholds the gates of a phase that includes running.
+- **A run ends** the day before the next run on any of its tracks, or when its
+  plan is replaced.
+- **No server vector yet.** Nothing native reads this until P4; P2 adds the
+  frozen document and its fixture together.
+
+## 2026-12-25: Block reviews are filed, not confirmed (ST-52 P2)
+
+20261225040000, `review_block`, `get_block_review`. Spec 3.3, 3.4, 3.7.
+
+- **The coach reads before it writes.** The spec had no way to see the evidence
+  first. `get_block_review` with a window returns it with its citable ids and a
+  hash, and filing requires that hash, so the text cannot describe other numbers.
+- **The database builds and freezes the evidence** in one function. The service
+  role holds insert and select on the table, and no update or delete.
+- **Unread is what the cap counts**: two unread and undismissed. A read review is
+  kept and stops counting.
+- **A named proposal must be the athlete's and still waiting** when filed. The
+  review stores its kind and id; its live state stays in its own table.
+- **Reading and dismissing are named mutations.** A client session has no direct
+  write to the table.
+- **Synced whole, evidence included**, so a review opens offline.
+
+## 2026-12-25: Exercise cost labels are words (ST-52 P3)
+
+20261225050000, `propose_cost_label`. Spec 3.5.
+
+- **Any of the three may be unsaid** (null, never read as low). The spec named all
+  three; requiring them would make the coach invent the ones the athlete never
+  mentioned.
+- **One waiting label per exercise**, ten in all. A different one is refused until
+  the athlete answers the first.
+- **Read where the coach already looks**: `get_exercise_notes`, and beside
+  `suggest_trim`'s answer, whose drop order does not read them.
+- **"Never a number" is a test**: validate-db lists every view and function that
+  may name the table.
+- **Four named mutations** (set, confirm, dismiss, remove). Clients hold no direct
+  write.
+
+## 2026-12-25: A running coach's plan is protected in the database (ST-53 P0, P1)
+
+20261225060000. Spec `2026-12-09-protected-plan-and-cross-modality-dashboard.md`.
+Where the build differs from the spec:
+
+- **Warnings are computed on read** (`external_plan_warnings`), not stored on the
+  revision. The longest recent run changes them daily, and a stored one would be
+  stale on the card that shows it.
+- **`planned_efforts` holds only external sessions for now**: `external_plan_id`
+  is not null until the engine drafts runs. Steps are a checked JSON column, not a
+  `planned_effort_steps` table, because a session is never edited in part.
+- **A key run on a lifting day is a warning**, not the refusal a race gets.
+  Neither has a time of day, and lifting hours after a key run is ordinary.
+- **`guardrail_allowed_actions` is unchanged.** It never offers a planned run as a
+  thing to move; the constraint lives in `guardrail_check_program`.
+- **Withdrawing acts on the newest confirmed revision** and hides every session
+  from that day on, so an older revision never comes back.
+- **The four mutations are online.** Each takes effect from "today", which an
+  answer applied a week later would get wrong.
+
+## 2026-12-25: The coach reads a running coach's plan (ST-53 P2)
+
+20261225070000, `get_external_plan`, `propose_external_plan`.
+
+- **`coach_state.running_plan`** holds names and dates from this week's Monday to a
+  week ahead, not the calendar week: on a Sunday the week alone would hide Monday.
+  Additive; `state_version` stays 1. It is cut whole just before the season.
+- **`planned_runs` leaves `unknown` only when a plan is live.** Without one the
+  coach still does not know what the athlete means to run.
+- **The coach may replace its own waiting draft**, by naming it. Never one the
+  athlete corrected.
+
+## 2026-12-25: Which run answered which planned session (ST-53)
+
+20261225080000, `match_effort`.
+
+- **The match is computed, by day and order**, not stored. Distance would match
+  better on a two-run day and worse whenever a run was cut short, which is when it
+  matters. The athlete's word fixes the rest.
+- **One run answers one session.** Given to two, the later word holds.
+- **Today's line** carries the coach's run for today, `none` on a day the plan
+  leaves free, and `unknown` when there is no plan. The words on the card wait for
+  their frame (spec 3.5, P4).
+
+## 2026-12-25: An unconfirmed program plans no sets either (#273)
+
+20261225090000. The rest of #248's decision. `v_strength_gate_inputs` and
+`evaluate_gate` counted a draft's sets as owed, so a phase could be held back by
+work nobody had agreed to; `v_primary_lifts` let a draft choose the Strength
+panel. All three now read confirmed programs. Sets done always count as sets.
+
+## 2026-12-25: What was planned and not logged is listed (ST-80)
+
+20261225100000. `v_prescriptions_not_logged`, read by `get_recent_sessions` and
+`get_session_diff` as `not_logged`.
+
+- **It says only that no set was logged.** Out of time, forgotten and done without
+  logging look the same, so no reader may call it missed, or count it as a rate.
+- **It does not settle PL-OPEN-ACTUALS**, which is about how sets in an open
+  session count.
+- No screen shows it. The coach uses it to plan the next session.
+
+## 2026-12-25: A running coach's workout files become a draft (ST-53 P4, server half)
+
+`endurance-sync` `/plan-files`; 20261225110000, `import_external_plan`.
+
+- **Reading and saving are two steps.** A FIT workout file holds steps and a
+  name, not a calendar day. The server reads it and stores nothing; the athlete
+  gives each session its day and their own session writes the draft. A date in
+  the file's name is offered as a suggestion only.
+- **Totals only when they add up.** Distance or time is given when every step
+  has one. An open step means no total, not an estimate from pace.
+- **Repeats are carried on each step they repeat.** Repeats inside repeats
+  become totals, and the result says so.
+- **A target is put into words**, because the file holds a raw number: pace per
+  km, bpm, percent or a zone. One it cannot say is listed as unreadable.
+- **The share-sheet screen waits** on the import card's frame (spec 3.5, P1).
+
+## 2026-12-25 Owner approved: an offline topo map, Bay Area first, and the coach plan screens
+
+- **The map under a route is a downloaded region pack**, not Apple Maps and not
+  a live tile server: any live map tells its provider roughly where the athlete
+  runs, and ST-177 made routes owner-only. OpenStreetMap streets, trails and
+  peaks from Protomaps; elevation from Mapterhorn; drawn by MapLibre Native.
+  iPhone first, because its Mac library is new and thinly maintained. Options
+  and evidence: `docs/superpowers/specs/2026-12-22-topo-map-options.md`.
+- **First region: the San Francisco Bay Area.** No pack for a place means the
+  plain line, as now.
+- **The running coach's plan screens (P1 to P4) are approved** as drawn in
+  `docs/design-log/2026-12-08-native-frames/coach-plan.html` (ST-53).
+
+## 2026-12-25: Runs and body signals in the iPhone app (ST-179)
+
+Record has three segments, Strength, Endurance and Body (frames N1, N2). The
+last two are the Mac app's own screens and reads, so a rule about a run is
+written once.
+
+- **Saved routes, heart rate and sleep are deleted at sign-out**, unlike the
+  phone's workout log, which must outlive it. They are only a copy.
+- **A read uses one account's token only.** If someone else is signed in by
+  the time it runs, it answers as signed out.
+- **Not yet:** Record opening on the lead's segment, the run line on Today, and
+  the frames' own type and colours; the screens use the system's for now.
+## 2026-12-25 Map packs are GitHub releases, and their style names no server
+
+- **Hosting: a release of this public repo**, not Supabase Storage. The data is
+  open, a release costs nothing, needs no production credential, and never sits
+  beside anyone's training data. GitHub learns that a region was downloaded, not
+  where anyone ran: the app fetches whole files, never pieces.
+- **A pack is never changed once published.** The app names the release and each
+  file's SHA-256; a new map is a new release (`.github/workflows/map-pack.yml`,
+  by hand only).
+- **Contours come from zoom 12** (about 15 m a pixel). Zoom 11 was built first and
+  its lines were visibly angular up close; the finer ones add 25 MB.
+- **Names are English where OpenStreetMap has them**, because the bundled fonts
+  hold Latin letters only.
+- **The style takes every address from its caller** and a test fails on any
+  other: one remote font or tile address would tell its server where the athlete
+  runs.
+
+## 2026-12-25 The run on the offline map, on iPhone (ST-179)
+
+- **MapLibre Native 7.1.0, in the iPhone app only.** The shared screens take a map
+  through one environment value, so the Mac app and the packages do not depend
+  on it and keep the plain line.
+- **The map shows only when the whole run is inside a region on the phone.**
+  Otherwise the plain line, and a button to download the region where there is
+  one. Nothing is fetched without that tap, and only over Wi-Fi.
+- **Every file is checked against the SHA-256 shipped with the app** before it is
+  kept. Regions stay out of the phone's backup and survive sign-out: they are
+  public data and say nothing about the athlete.
+- **On the run's page the map stays still**, so the page scrolls under a finger;
+  a tap opens it full screen to move around.
+- **The style and fonts are generated files in `native/App/Map`**; a test fails
+  when they differ from `scripts/map-pack/style.mjs`.
+- **The demo's made-up run moved from open ocean to public paths on Mount
+  Tamalpais**, so the walkthrough draws a real piece of map.

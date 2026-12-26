@@ -8,7 +8,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { BudgetStore } from "./budget.ts";
 import type { CachedToken, WeightSample } from "./garmin.ts";
-import { credentialRejectionOf, type RouteRow, type StatusPatch, type Store, type WellnessRow } from "./ingest.ts";
+import { credentialRejectionOf, type ScheduleHold, type RouteRow, type StatusPatch, type Store, type WellnessRow } from "./ingest.ts";
 import { FIDELITY, type LapRow, measurementsOnly, type NormalizedActivity, type Source, type StreamRow } from "./normalize.ts";
 
 export const BUCKET = "activity-files";
@@ -249,15 +249,35 @@ export function supabaseStore(db: SupabaseClient): Store {
       return { claimed: false, lastAttemptAt: (held?.last_attempt_at as string | null | undefined) ?? null };
     },
 
-    async credentialRejection(userId, provider) {
-      const { data, error } = await db.from("integration_status").select("last_result")
+    async scheduleHold(userId, provider) {
+      const { data, error } = await db.from("integration_status").select("last_result, retry_after")
         .eq("user_id", userId).eq("provider", provider).maybeSingle();
-      if (error) fail("credential rejection", error);
-      return credentialRejectionOf(data?.last_result ?? null);
+      if (error) fail("schedule hold", error);
+      return {
+        rejected: credentialRejectionOf(data?.last_result ?? null),
+        retry_after: (data?.retry_after as string | null | undefined) ?? null,
+      } satisfies ScheduleHold;
+    },
+
+    async setGarminEnabled(userId, enabled) {
+      const { data, error } = await db.from("integration_credentials").update({ enabled })
+        .eq("user_id", userId).eq("provider", "garmin").is("disconnected_at", null).select("user_id");
+      if (error) fail("set enabled", error);
+      if ((data ?? []).length > 0) return "ok";
+      const { data: row, error: readErr } = await db.from("integration_credentials").select("disconnected_at")
+        .eq("user_id", userId).eq("provider", "garmin").maybeSingle();
+      if (readErr) fail("set enabled (row)", readErr);
+      return row ? "disconnected" : "not_connected";
+    },
+
+    async disconnectGarmin(userId) {
+      const { data, error } = await db.rpc("disconnect_integration", { p_user_id: userId, p_provider: "garmin" });
+      if (error) fail("disconnect", error);
+      return data === true;
     },
 
     async readProgress(userId, provider) {
-      const { data, error } = await db.from("integration_status").select("wellness_through, weight_through, wellness_backfill_next, wellness_backfill_from, activities_pending_from, weight_pending_from")
+      const { data, error } = await db.from("integration_status").select("wellness_through, weight_through, wellness_backfill_next, wellness_backfill_from, activities_pending_from, weight_pending_from, activity_gaps")
         .eq("user_id", userId).eq("provider", provider).maybeSingle();
       if (error) fail("progress", error);
       return {
@@ -267,6 +287,7 @@ export function supabaseStore(db: SupabaseClient): Store {
         wellness_backfill_from: (data?.wellness_backfill_from as string | null | undefined) ?? null,
         activities_pending_from: (data?.activities_pending_from as string | null | undefined) ?? null,
         weight_pending_from: (data?.weight_pending_from as string | null | undefined) ?? null,
+        activity_gaps: (data?.activity_gaps as Record<string, string> | null | undefined) ?? {},
       };
     },
 

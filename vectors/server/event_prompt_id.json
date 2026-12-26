@@ -1,0 +1,104 @@
+{
+  "about": "The id of an event-driven ask (ST-31): SHA-256 over user_id|kind|subject, first 16 bytes as a lower-case uuid. A null subject means there is no such ask.",
+  "cases": [
+    {
+      "user_id": "11111111-2222-4333-8444-555555555555",
+      "kind": "next_morning_pain",
+      "episode_id": null,
+      "pain_check_id": "0c0c0c0c-0000-4000-8000-00000000000b",
+      "local_date": "2026-12-24",
+      "subject": "0c0c0c0c-0000-4000-8000-00000000000b",
+      "id": "30234eb9-0ed5-19e3-0f0c-892dffa2148e"
+    },
+    {
+      "user_id": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+      "kind": "next_morning_pain",
+      "episode_id": null,
+      "pain_check_id": "0c0c0c0c-0000-4000-8000-00000000000b",
+      "local_date": "2026-12-24",
+      "subject": "0c0c0c0c-0000-4000-8000-00000000000b",
+      "id": "0a5362a2-5e1c-e0be-8087-da0cb58d0180"
+    },
+    {
+      "user_id": "11111111-2222-4333-8444-555555555555",
+      "kind": "ostrc_weekly",
+      "episode_id": "0e0e0e0e-0000-4000-8000-00000000000a",
+      "pain_check_id": null,
+      "local_date": "2026-12-21",
+      "subject": "0e0e0e0e-0000-4000-8000-00000000000a/2026-12-21",
+      "id": "e9772e29-f58d-b5b3-13f1-2eae3202a76c"
+    },
+    {
+      "user_id": "11111111-2222-4333-8444-555555555555",
+      "kind": "ostrc_weekly",
+      "episode_id": "0e0e0e0e-0000-4000-8000-00000000000a",
+      "pain_check_id": null,
+      "local_date": "2026-12-27",
+      "subject": "0e0e0e0e-0000-4000-8000-00000000000a/2026-12-21",
+      "id": "e9772e29-f58d-b5b3-13f1-2eae3202a76c"
+    },
+    {
+      "user_id": "11111111-2222-4333-8444-555555555555",
+      "kind": "ostrc_weekly",
+      "episode_id": "0e0e0e0e-0000-4000-8000-00000000000a",
+      "pain_check_id": null,
+      "local_date": "2026-12-28",
+      "subject": "0e0e0e0e-0000-4000-8000-00000000000a/2026-12-28",
+      "id": "b1dff782-35ce-2b15-b2e1-fb614d9e2759"
+    },
+    {
+      "user_id": "11111111-2222-4333-8444-555555555555",
+      "kind": "ostrc_weekly",
+      "episode_id": "0e0e0e0e-0000-4000-8000-00000000000a",
+      "pain_check_id": null,
+      "local_date": "2027-01-01",
+      "subject": "0e0e0e0e-0000-4000-8000-00000000000a/2026-12-28",
+      "id": "b1dff782-35ce-2b15-b2e1-fb614d9e2759"
+    },
+    {
+      "user_id": "11111111-2222-4333-8444-555555555555",
+      "kind": "red_flag",
+      "episode_id": "0e0e0e0e-0000-4000-8000-00000000000a",
+      "pain_check_id": null,
+      "local_date": "2026-12-24",
+      "subject": "episode:0e0e0e0e-0000-4000-8000-00000000000a",
+      "id": "ebf6d252-402c-b837-4e7d-77dc92b03481"
+    },
+    {
+      "user_id": "11111111-2222-4333-8444-555555555555",
+      "kind": "red_flag",
+      "episode_id": null,
+      "pain_check_id": "0c0c0c0c-0000-4000-8000-00000000000b",
+      "local_date": "2026-12-24",
+      "subject": "pain_check:0c0c0c0c-0000-4000-8000-00000000000b",
+      "id": "c46b4c7a-4b1f-8269-9670-ba65311e7135"
+    },
+    {
+      "user_id": "11111111-2222-4333-8444-555555555555",
+      "kind": "red_flag",
+      "episode_id": "0e0e0e0e-0000-4000-8000-00000000000a",
+      "pain_check_id": "0c0c0c0c-0000-4000-8000-00000000000b",
+      "local_date": "2026-12-24",
+      "subject": null,
+      "id": null
+    },
+    {
+      "user_id": "11111111-2222-4333-8444-555555555555",
+      "kind": "next_morning_pain",
+      "episode_id": "0e0e0e0e-0000-4000-8000-00000000000a",
+      "pain_check_id": null,
+      "local_date": "2026-12-24",
+      "subject": null,
+      "id": null
+    },
+    {
+      "user_id": "11111111-2222-4333-8444-555555555555",
+      "kind": "fuel",
+      "episode_id": null,
+      "pain_check_id": "0c0c0c0c-0000-4000-8000-00000000000b",
+      "local_date": "2026-12-24",
+      "subject": null,
+      "id": null
+    }
+  ]
+}

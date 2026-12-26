@@ -176,6 +176,76 @@ struct ActivityDetailTests {
         #expect(all.first!.y > all.last!.y)
         #expect(d.markers.first?.at == all[1])
         #expect(RouteDrawing(ActivityRoute(segments: ["~"], kmMarkers: [], trimRadiusM: 200)) == nil)
+        // And back again: the drawing knows where on the earth it is.
+        for (p, at) in zip(points, all) {
+            #expect(abs(d.place(at).lat - p.lat) < 1e-9 && abs(d.place(at).lon - p.lon) < 1e-9)
+        }
+        let (southWest, northEast) = d.corners
+        #expect(abs(southWest.lat - 38.5) < 1e-9 && abs(southWest.lon + 126.453) < 1e-9)
+        #expect(abs(northEast.lat - 43.252) < 1e-9 && abs(northEast.lon + 120.2) < 1e-9)
+    }
+
+    /// Google's encoding, for made-up lines.
+    static func encode(_ points: [(Double, Double)]) -> String {
+        var out = "", last = (0, 0)
+        for p in points {
+            let now = (Int((p.0 * 1e5).rounded()), Int((p.1 * 1e5).rounded()))
+            for d in [now.0 - last.0, now.1 - last.1] {
+                var v = d < 0 ? ~(d << 1) : d << 1
+                while v >= 0x20 {
+                    out.unicodeScalars.append(UnicodeScalar(UInt8((0x20 | (v & 0x1f)) + 63)))
+                    v >>= 5
+                }
+                out.unicodeScalars.append(UnicodeScalar(UInt8(v + 63)))
+            }
+            last = now
+        }
+        return out
+    }
+
+    /// Degrees of latitude in a kilometre.
+    static let km = 1000 / (6_371_008.8 * .pi / 180)
+
+    static func steady(_ seconds: Int, _ speed: Double?) -> [ActivityStream] {
+        let time = stride(from: 0, through: seconds, by: 10).map(Double.init)
+        return [ActivityStream(channel: "time", samples: time.map { $0 }), ActivityStream(channel: "speed", samples: time.map { _ in speed })]
+    }
+
+    @Test("out and back: the way home is not mistaken for the way out")
+    func outAndBack() throws {
+        let k = Self.km
+        // 4 km out, 4 km back, with the first and last 500 m left off.
+        let route = ActivityRoute(segments: [Self.encode([(0.5 * k, 0), (4 * k, 0), (0.5 * k, 0)])],
+                                  kmMarkers: (1...7).map { [Double($0), (4 - abs(4 - Double($0))) * k, 0] }, trimRadiusM: 500)
+        let d = try #require(RouteDrawing(route))
+        #expect(d.anchors.count == 7)
+        // 8 km at 2.5 m/s is 3,200 s.
+        let track = RouteTrack.build(d, Self.steady(3_200, 2.5), distanceM: 8_000)
+        func y(_ t: Double) -> Double? { track.min { abs($0.t - t) < abs($1.t - t) }.map(\.at.y) }
+        // North is up: the turn is the top of the square, 0.5 km the bottom.
+        #expect(abs(try #require(y(1_600)) - 0) < 0.01)
+        #expect(abs(try #require(y(900)) - 0.5) < 0.01)
+        #expect(abs(try #require(y(2_300)) - 0.5) < 0.01)
+        // Nothing inside the trimmed ends.
+        #expect(try #require(track.first).t >= 190)
+        #expect(try #require(track.last).t <= 3_010)
+    }
+
+    @Test("no point where the place cannot be told")
+    func unknownPlace() throws {
+        let k = Self.km
+        let gap = try #require(RouteDrawing(ActivityRoute(
+            segments: [Self.encode([(0, 0), (1.5 * k, 0)]), Self.encode([(3.5 * k, 0), (5 * k, 0)])],
+            kmMarkers: [[1, k, 0], [4, 4 * k, 0]], trimRadiusM: 200)))
+        #expect(gap.point(atMetres: 1_000) != nil && gap.point(atMetres: 4_000) != nil)
+        #expect(gap.point(atMetres: 2_500) == nil)
+        #expect(gap.point(atMetres: 9_000) == nil)
+        // No speed, or a speed that does not add up to the distance.
+        #expect(RouteTrack.build(gap, Self.steady(2_000, nil), distanceM: 5_000).isEmpty)
+        #expect(RouteTrack.build(gap, Self.steady(2_000, 2.5), distanceM: 9_000).isEmpty)
+        // A route with no markers.
+        let bare = try #require(RouteDrawing(ActivityRoute(segments: [Self.encode([(0, 0), (k, 0)])], kmMarkers: [], trimRadiusM: 200)))
+        #expect(bare.point(atMetres: 500) == nil)
     }
 }
 

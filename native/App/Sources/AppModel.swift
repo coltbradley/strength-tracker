@@ -127,6 +127,10 @@ final class AppModel {
     static var isDemo: Bool { ProcessInfo.processInfo.arguments.contains("-demo") }
     /// Either fixture mode: an offline account with the demo plan, no server, no sign-in.
     static var isFixture: Bool { isUITest || isDemo }
+    static var fixtureScheme: ColorScheme? {
+        let arguments = ProcessInfo.processInfo.arguments
+        return arguments.contains("-dark") ? .dark : arguments.contains("-light") ? .light : nil
+    }
     #endif
 
     init() {
@@ -204,6 +208,7 @@ final class AppModel {
                     }
                 case .signedOut:
                     self.close()
+                    self.forgetRuns()
                     self.phase = .signedOut
                 default:
                     break
@@ -212,7 +217,7 @@ final class AppModel {
         }
     }
 
-    static var dataDirectory: URL {
+    nonisolated static var dataDirectory: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         return base.appendingPathComponent("Strength", isDirectory: true)
     }
@@ -348,7 +353,16 @@ final class AppModel {
     func signOut() async {
         try? await client?.auth.signOut(scope: .local)
         close()
+        forgetRuns()
         phase = .signedOut
+    }
+
+    /// The routes, heart rate and sleep saved for offline reading go at sign-out.
+    private func forgetRuns() {
+        do { try RunReads.cache.clear() } catch {
+            // Another account's sign-in empties the folder again before using it.
+            reporter.report(ErrorEvents.failedRead(read: "clear_saved_runs", status: nil, code: nil))
+        }
     }
 
     // MARK: starting a workout

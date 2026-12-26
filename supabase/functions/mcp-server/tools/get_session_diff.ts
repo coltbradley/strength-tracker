@@ -87,7 +87,8 @@ export function registerGetSessionDiff(
         "session: per prescription, whether the exercise was swapped, sets " +
         "taken as working vs warmup, and the load/rep delta; every set " +
         "logged with no prescription (unplanned); and every skip with its " +
-        "reason. Frame the output as what changed, for adapting the NEXT " +
+        "reason. not_logged marks a prescription with no set and no skip once " +
+        "the day is finished: say not logged, never missed. Frame the output as what changed, for adapting the NEXT " +
         "session — never as a completion score. A session with no planned " +
         "day returns every logged set as unplanned and no prescriptions.",
       inputSchema: {
@@ -121,7 +122,7 @@ export function registerGetSessionDiff(
           );
         }
 
-        const [prescriptions, liveSets, adherence, skips] = await Promise.all([
+        const [prescriptions, liveSets, adherence, skips, notLogged] = await Promise.all([
           session.planned_workout_id === null
             ? Promise.resolve([] as PrescriptionRow[])
             : (must(
@@ -163,6 +164,14 @@ export function registerGetSessionDiff(
               .eq("session_id", args.session_id),
             "skips",
           ) as unknown as SkipRow[],
+          must(
+            await db.client
+              .from("v_prescriptions_not_logged")
+              .select("prescription_id")
+              .eq("user_id", db.ownerId)
+              .eq("session_id", args.session_id),
+            "planned, not logged",
+          ) as unknown as { prescription_id: string }[],
         ]);
 
         // Names through the one visibility rule, never an `exercises(name)`
@@ -173,6 +182,7 @@ export function registerGetSessionDiff(
           ...new Set(prescriptions.map((p) => p.exercise_id)),
         ]);
 
+        const notLoggedIds = new Set(notLogged.map((r) => r.prescription_id));
         const setsByPrescription = new Map<string, LiveSetRow[]>();
         const unplannedSets: LiveSetRow[] = [];
         for (const s of liveSets) {
@@ -215,6 +225,7 @@ export function registerGetSessionDiff(
             prescribed_entered_load: p.entered_load,
             prescribed_entered_unit: p.entered_unit,
             performed: actual.length > 0,
+            not_logged: notLoggedIds.has(p.id),
             exercise_swapped: swappedTo
               ? { to_exercise_id: swappedTo.exercise_id }
               : null,

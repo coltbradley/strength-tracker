@@ -28,16 +28,20 @@ final class WalkthroughScreenshots: XCTestCase {
 
     func walk(_ mode: XCUIDevice.Appearance) throws {
         XCUIDevice.shared.appearance = mode
+        let theme = mode == .dark ? "-dark" : "-light"
 
         let login = XCUIApplication()
-        login.launchArguments = ["-login"]
+        login.launchArguments = ["-login", theme]
         login.launch()
         XCTAssertTrue(login.textFields["login-email"].waitForExistence(timeout: 8))
         shot(login, "01-sign-in", mode)
         login.terminate()
 
         let app = XCUIApplication()
-        app.launchArguments = ["-demo"]
+        app.launchArguments = ["-demo", theme]
+        // A real piece of map, small enough to keep here. The simulator reads this Mac's disk.
+        app.launchEnvironment["DEMO_MAP"] = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("MapPack", isDirectory: true).path
         app.launch()
         XCTAssertTrue(app.buttons["start-pw-fixture-1"].waitForExistence(timeout: 10))
         shot(app, "02-today", mode)
@@ -170,10 +174,36 @@ final class WalkthroughScreenshots: XCTestCase {
         XCTAssertTrue(app.staticTexts["137.5 kg"].waitForExistence(timeout: 5))
         app.navigationBars.buttons.firstMatch.tap()
 
+        // Runs and body signals, from made-up reads (ST-179).
+        tapWhenReady(app.buttons["Endurance"])
+        let run = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Long trail run'")).firstMatch
+        XCTAssertTrue(run.waitForExistence(timeout: 5))
+        shot(app, "17-runs", mode)
+        run.tap()
+        let map = app.buttons["run-map"]
+        XCTAssertTrue(map.waitForExistence(timeout: 5), "no map on the run: \(app.debugDescription)")
+        Thread.sleep(forTimeInterval: 4) // the map draws after it appears
+        shot(app, "18-run", mode)
+        tapWhenReady(map)
+        XCTAssertTrue(app.buttons["Remove map"].waitForExistence(timeout: 8))
+        Thread.sleep(forTimeInterval: 4)
+        shot(app, "18-run-map", mode)
+        app.buttons["Done"].tap()
+        app.swipeUp()
+        shot(app, "19-run-charts", mode)
+        app.navigationBars.buttons.firstMatch.tap()
+        tapWhenReady(app.buttons["Body"])
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'Resting'")).firstMatch.waitForExistence(timeout: 5))
+        shot(app, "20-body", mode)
+        tapWhenReady(app.buttons["Strength"])
+
         // A finished session: what was skipped and why, and a set's note.
-        // The newest row is the workout just finished; the demo's past one is under it.
-        let past = app.buttons.matching(identifier: "history-row").element(boundBy: 1)
-        for _ in 0..<4 where !(past.exists && past.isHittable) { app.swipeUp() }
+        // Once sent, the workout just finished is the server's to list, and the
+        // demo's server never does; until then it is a row above this one.
+        let rows = app.buttons.matching(identifier: "history-row")
+        for _ in 0..<4 where !(rows.count > 0 && rows.element(boundBy: rows.count - 1).isHittable) { app.swipeUp() }
+        XCTAssertGreaterThan(rows.count, 0, "no past session listed")
+        let past = rows.element(boundBy: rows.count - 1)
         tapWhenReady(past)
         XCTAssertTrue(app.staticTexts["Left knee felt fine, stopped a rep early."].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Face Pull · Cable station busy"].exists)

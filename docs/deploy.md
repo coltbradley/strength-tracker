@@ -605,7 +605,7 @@ supabase functions deploy endurance-sync --no-verify-jwt
 
 `--no-verify-jwt` for the same reason as push-alerts (`supabase/config.toml`
 says so too): the hourly pg_cron `/sweep` has no Supabase JWT and authenticates
-with `x-sweep-secret`. `/poll`, `/backfill` and `/upload` call
+with `x-sweep-secret`. `/poll`, `/backfill`, `/upload` and `/plan-files` call
 `auth.getUser` themselves, so they still refuse a request with no session.
 
 One function secret, the sweep's shared secret. The function refuses `/sweep`
@@ -616,13 +616,13 @@ is never typed, in SQL text or on a command line (audit D-11). By hand, run the
 snippet under "Prompt delivery (the sweep)" with `endurance_sweep_secret` for
 `sweep_secret` and `ENDURANCE_SWEEP_SECRET` for `SWEEP_SECRET`.
 
-Two optional settings, the athlete's daily budget for `/upload`, `/poll` and
+Two optional settings, the athlete's daily budget for `/upload`, `/plan-files`, `/poll` and
 `/backfill` (ST-141, audit D-5). Each athlete's day is their own `app_tz`, so it
 resets at their midnight:
 
-- `ENDURANCE_SYNC_DAILY_REQUESTS`: requests a day across the three routes
+- `ENDURANCE_SYNC_DAILY_REQUESTS`: requests a day across the four routes
   together. Default 200.
-- `ENDURANCE_SYNC_DAILY_BYTES`: bytes a day that `/upload` may receive (the
+- `ENDURANCE_SYNC_DAILY_BYTES`: bytes a day that `/upload` and `/plan-files` may receive (the
   request body as sent, multipart framing included). Default 268435456
   (256 MiB, ten full-size 25 MiB uploads).
 
@@ -662,7 +662,7 @@ What the routes answer besides that (ST-43 to ST-46,
 `docs/superpowers/plans/2026-12-09-endurance-sync-hardening.md`), with no
 setting to change:
 
-- Any path but `/sweep`, `/poll`, `/backfill`, `/upload`, `/mac` and
+- Any path but `/sweep`, `/poll`, `/backfill`, `/upload`, `/plan-files`, `/mac` and
   `/mac/file` is **404** (a POST to the function root used to run a poll).
 - A `/poll` or `/backfill` body over 4 KiB is **413**; one that is not empty or
   a JSON object, a field `/poll` does not take, or a `/backfill` field other
@@ -798,10 +798,11 @@ phone's subscription is bound to the public half, and a new pair means every
 device has to turn the row off and on again in Settings.
 
 Two optional secrets. `PUSH_WALL_CLOCK_SECONDS` is the platform's wall-clock
-limit for one edge worker — 150 on the Free plan, which is the default when
-unset, 400 on paid plans. The function refuses (422) any alert it could not
-hold until the deadline, so a paid project left at the default refuses every
-rest over about two minutes for no reason: set it to 400 there. The limit is
+limit for one edge worker: 400 on paid plans, which is the default when unset,
+150 on the Free plan. The function refuses (422) any alert it could not hold
+until the deadline. **A Free project must set it to 150**, also after a
+downgrade: otherwise it accepts rests over about two minutes whose worker is
+killed before the alert goes out. The limit is
 per WORKER and workers are reused, so the usable window is shorter still on a
 worker that has just slept through a rest; `rest_alert_refused` log lines carry
 `left_s` and `worker_age_s` so you can see that happening. `PUSH_VAPID_SUBJECT`
@@ -1082,9 +1083,12 @@ three layers, each for a different failure:
 These need the dashboard or the owner's hardware. Fill in each line and delete
 the TODO.
 
-- [ ] **Supabase backup schedule and retention.** TODO: plan ____, daily
-  backups kept ____ days (Dashboard > Database > Backups).
-- [ ] **Point-in-time recovery.** TODO: on / off. If off, a platform restore
+- [ ] **Supabase backup schedule and retention.** The organization is on Pro
+  (2026-12-25), whose daily backups reach back 7 days. TODO: see one listed
+  under Dashboard > Database > Backups. They hold no Storage objects, so the
+  raw activity files are only in the independent copy.
+- [ ] **Point-in-time recovery.** A paid add-on, about $100 a month for 7
+  days, outside the spend cap. TODO: on / off. If off, a platform restore
   loses up to a day of writes. Phones still hold queued writes that have not
   synced; the independent copy is a day old at worst.
 - [ ] **Where the independent copy lives** (`BACKUP_DEST`). TODO: ____. It

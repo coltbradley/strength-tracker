@@ -4,6 +4,8 @@
 # load; run it by hand for a backfill:
 #
 #   scripts/garmin-mac/run.sh                 one pull
+#   scripts/garmin-mac/run.sh --force         one pull, even with a key Garmin
+#                                             rejected or before its Retry-After
 #   scripts/garmin-mac/run.sh backfill        all the history Garmin lists
 #   scripts/garmin-mac/run.sh routes          GPS routes for held activities (ST-178)
 #

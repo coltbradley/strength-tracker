@@ -21,6 +21,8 @@ export const SYNCED = {
   plan_phases: { stream: "my_plan", pk: ["id"] },
   phase_transitions: { stream: "my_plan", pk: ["id"] },
   season_proposals: { stream: "my_plan", pk: ["id"] },
+  // ST-52: the frozen reviews, evidence included: the app shows them offline.
+  block_reviews: { stream: "my_plan", pk: ["id"] },
   adaptation_proposals: { stream: "my_plan", pk: ["id"] },
   // TP-9: the frozen outcome of a confirmed adaptation, with its proposal.
   adaptation_outcomes: { stream: "my_plan", pk: ["id"] },
@@ -47,6 +49,7 @@ export const SYNCED = {
   symptom_reports: { stream: "my_body", pk: ["id"] },
   pain_checks: { stream: "my_body", pk: ["id"] },
   red_flags: { stream: "my_body", pk: ["id"] },
+  report_prompts: { stream: "my_body", pk: ["id"] },
   cycle_context: { stream: "my_body", pk: ["user_id"] },
   cycle_events: { stream: "my_body", pk: ["id"] },
   wellness_daily: { stream: "my_body", pk: ["user_id", "day", "source"] },
@@ -56,6 +59,8 @@ export const SYNCED = {
   exercise_prefs: { stream: "my_prefs", pk: ["user_id", "exercise_id"] },
   exercise_notes: { stream: "my_prefs", pk: ["user_id", "exercise_id"] },
   coach_memory: { stream: "my_prefs", pk: ["id"] },
+  // ST-52: what an exercise costs the athlete, in words.
+  exercise_cost_labels: { stream: "my_prefs", pk: ["id"] },
   coach_observations: { stream: "my_prefs", pk: ["id"], exclude: ["evidence"] },
 
   client_mutations: { stream: "my_mutations", pk: ["user_id", "mutation_id"] },
@@ -69,6 +74,10 @@ export const SYNCED = {
   race_debriefs: { stream: "my_endurance", pk: ["id"] },
   // TP-6: running anchors and their proposals (the app shows and confirms them).
   zone_sets: { stream: "my_endurance", pk: ["id"] },
+  // ST-53: a running coach's plan, every revision, and its sessions.
+  external_plans: { stream: "my_endurance", pk: ["id"] },
+  planned_efforts: { stream: "my_endurance", pk: ["id"] },
+  effort_matches: { stream: "my_endurance", pk: ["id"] },
   // TP-10: the athlete's fuel presets, retired ones included (the app hides them).
   fuel_presets: { stream: "my_endurance", pk: ["id"] },
 
@@ -87,7 +96,7 @@ export const keyExpr = (t, alias = "t") => {
 export const NEVER_SYNC = [
   "coach_usage", "mcp_tokens", "integration_credentials", "integration_tokens", "ingest_devices",
   "push_config", "push_subscriptions", "push_subscription_revocations", "rest_alerts", "rest_alert_deliveries",
-  "report_prompts", "coach_access", "feedback", "plan_creation_receipts", "exercise_owners",
+  "coach_access", "feedback", "plan_creation_receipts", "exercise_owners",
   "valid_time_zones", "activity_streams", "endurance_sync_usage", "activity_routes",
   "coach_consent",
 ];
@@ -211,7 +220,7 @@ export const ids = (u) => ({
   day: id("40", u), template: id("41", u), dayDiscarded: id("42", u),
   rx: id("50", u), rxFree: id("51", u), rxTemplate: id("52", u),
   tm: id("60", u), goal: id("61", u), plan: id("62", u), phase: id("63", u), phase2: id("64", u),
-  transition: id("65", u), season: id("66", u), adaptation: id("67", u), override: id("68", u), minimums: id("69", u),
+  transition: id("65", u), review: id("6a0", u), costLabel: id("6a1", u), externalPlan: id("6a2", u), plannedEffort: id("6a3", u), effortMatch: id("6a4", u), season: id("66", u), adaptation: id("67", u), override: id("68", u), minimums: id("69", u),
   bw: id("70", u), bw2: id("71", u), checkin: id("72", u), episode: id("73", u),
   report: id("74", u), pain: id("75", u), flag: id("76", u), cyc: id("77", u),
   act: id("80", u), actDiscarded: id("81", u), annotation: id("82", u), gear: id("83", u),
@@ -247,6 +256,9 @@ export function fixtureSql() {
         ('${x.phase2}','${u}','${x.plan}',1,'Build', current_date + 11, current_date + 60);
       insert into phase_transitions (id, user_id, plan_id, from_phase_id, to_phase_id, kind, effective_on, reason, snapshot, proposed_by, confirmed_at)
         values ('${x.transition}','${u}','${x.plan}','${x.phase}','${x.phase2}','advance', current_date, 'ready', '{"source":"coach_proposal"}', 'coach', null);
+      insert into block_reviews (id, user_id, window_from, window_to, evidence, missing, explanation, cited_evidence_ids)
+        values ('${x.review}','${u}', '2026-01-01', '2026-01-28', '{"evidence_version": 1, "window": {"from": "2026-01-01", "to": "2026-01-28"}, "plan": {}, "missing": []}', '[]', 'Trained every week.', '{plan}');
+      insert into exercise_cost_labels (id, user_id, exercise_id, local_cost, proposed_by) values ('${x.costLabel}','${u}','Barbell_Squat','high','coach');
       insert into season_proposals (id, user_id, objective, starts_on, ends_on, phases, live_plan_id) values ('${x.season}','${u}','Next season','2026-01-01','2026-03-01','${phases}','${x.plan}');
       insert into adaptation_proposals (id, user_id, kind, modality, starts_on, ends_on, change, explanation, evidence, proposed_by, guardrail, confirmed_at)
         values ('${x.adaptation}','${u}','deload','strength', current_date, current_date + 6, '{"volume_pct": -40, "intensity": "held"}', 'Squat e1RM down twice.', '${evidence}', 'coach', '{"status":"not_evaluated"}', null);
@@ -285,6 +297,8 @@ export function fixtureSql() {
       insert into symptom_reports (id, user_id, episode_id, instrument, recall_end, q1, q2, q3, q4) values ('${x.report}','${u}','${x.episode}','ostrc_o2', current_date, 1,1,1,1);
       insert into pain_checks (id, user_id, episode_id, phase, nrs_0_10) values ('${x.pain}','${u}','${x.episode}','post',3);
       insert into red_flags (id, user_id, episode_id, night_or_rest_pain) values ('${x.flag}','${u}','${x.episode}', true);
+      insert into report_prompts (id, user_id, kind, scheduled_for, channel, skipped, local_date, expires_at, created_by, pain_check_id)
+        values (event_prompt_id('${u}','next_morning_pain','${x.pain}'), '${u}','next_morning_pain', now(), 'in_app', true, current_date, now() + interval '1 hour', 'app', '${x.pain}');
       insert into cycle_context (user_id, status) values ('${u}','natural');
       insert into cycle_events (id, user_id, kind, local_date) values ('${x.cyc}','${u}','period_start', current_date - 3);
       insert into wellness_daily (user_id, day, source, origin, resting_hr) values ('${u}', current_date - 1, 'garmin', 'garmin_api', 48), ('${u}', current_date - 2, 'garmin', 'garmin_api', 50);
@@ -305,6 +319,10 @@ export function fixtureSql() {
         ('${x.screening}','${u}','general', false, true);
       insert into screening_answers (id, user_id, item_group, menstrual_change) values
         ('${x.screeningSensitive}','${u}','sensitive', false);
+      insert into external_plans (id, user_id, source_kind, source_label, covers_from, covers_to, proposed_by)
+        values ('${x.externalPlan}','${u}','coach_text','Coach', current_date, current_date + 6, 'coach');
+      insert into planned_efforts (id, user_id, external_plan_id, planned_on, position, title) values ('${x.plannedEffort}','${u}','${x.externalPlan}', current_date + 1, 0, 'Easy');
+      insert into effort_matches (id, user_id, planned_effort_id, activity_id, decided_at) values ('${x.effortMatch}','${u}','${x.plannedEffort}', null, now());
       insert into zone_sets (id, user_id, anchor, method, value, measured_on, inputs) values
         ('${x.zoneSet}','${u}','lthr','tt_30min', 171, current_date - 10, '{"tt_minutes": 30, "avg_hr_last_20": 171}');
       insert into zone_sets (id, user_id, anchor, method, value, measured_on, inputs, proposed_by, confirmed_at) values

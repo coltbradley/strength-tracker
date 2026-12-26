@@ -73,6 +73,10 @@ export interface StatusPatch {
   activities_pending_from?: string | null;
   /** Start of a weight range asked for and not yet fetched. */
   weight_pending_from?: string | null;
+  /** The provider's Retry-After from this run, as an instant; null when it gave none. */
+  retry_after?: string | null;
+  /** Activities that failed and are held in no form: Garmin id -> start. */
+  activity_gaps?: Record<string, string>;
   /** Which side ran the pull that wrote this: Supabase ("server") or the owner's Mac ("mac"). */
   pulled_by?: PullMode;
 }
@@ -91,6 +95,8 @@ export interface Progress {
   wellness_backfill_from: string | null;
   activities_pending_from: string | null;
   weight_pending_from: string | null;
+  /** Absent from a server that predates it: read as none. */
+  activity_gaps?: Record<string, string>;
 }
 
 export interface HeldActivity {
@@ -156,8 +162,12 @@ export interface Store {
     at: string,
     staleBefore: string,
   ): Promise<{ claimed: true } | { claimed: false; lastAttemptAt: string | null }>;
-  /** The rejected-key marker the last run left in integration_status.last_result, or null. */
-  credentialRejection(userId: string, provider: "garmin"): Promise<CredentialRejection | null>;
+  /** What the last run left behind that a scheduled pull must respect. */
+  scheduleHold(userId: string, provider: "garmin"): Promise<ScheduleHold>;
+  /** Pause or resume. A disconnected connection cannot be resumed, only connected again. */
+  setGarminEnabled(userId: string, enabled: boolean): Promise<"ok" | "not_connected" | "disconnected">;
+  /** Turn the connection off, delete its bearer and revoke its devices, in one transaction. False: none. */
+  disconnectGarmin(userId: string): Promise<boolean>;
   readProgress(userId: string, provider: "garmin"): Promise<Progress>;
   newestStartedAt(userId: string, source: Source): Promise<string | null>;
   /** Canonical rows of this source whose laps and streams never landed, oldest first. */
@@ -229,8 +239,37 @@ export function credentialRejectionOf(lastResult: unknown): CredentialRejection 
   };
 }
 
+/** Why a scheduled pull may have to wait (ST-48): the last refused key, and the provider's Retry-After. */
+export interface ScheduleHold {
+  rejected: CredentialRejection | null;
+  retry_after: string | null;
+}
+
+export type Skip =
+  | { reason: "credential_rejected"; rejected_at: string; note: string }
+  | { reason: "retry_after"; until: string; note: string };
+
+/**
+ * Whether a SCHEDULED pull leaves Garmin alone: the configured key is the one
+ * Garmin last rejected, or Garmin said to come back later. One rule for the
+ * hourly sweep and the Mac's hourly job; a pull a person asks for never comes
+ * here. `key` null (none configured) is not a rejected key: the run says so.
+ */
+export async function scheduledSkip(hold: ScheduleHold, key: () => Promise<string | null>, now: Date, base?: string): Promise<Skip | null> {
+  if (hold.rejected !== null) {
+    const k = await key();
+    if (k !== null && hold.rejected.key_tag === await rejectedKeyTag(k, base)) {
+      return { reason: "credential_rejected", rejected_at: hold.rejected.at, note: REJECTED_KEY_NOTE };
+    }
+  }
+  if (hold.retry_after !== null && Date.parse(hold.retry_after) > now.getTime()) {
+    return { reason: "retry_after", until: hold.retry_after, note: "Garmin asked to be left alone until then; scheduled pulls wait." };
+  }
+  return null;
+}
+
 const REJECTED_KEY_NOTE =
-  "Garmin rejected this key. The hourly sweep skips this connection until the key changes; /poll, /backfill and the Mac pull still try it.";
+  "Garmin rejected this key. The hourly sweep skips this connection until the key changes, and so does the Mac's hourly pull; a pull you ask for still tries it.";
 
 export interface GarminConnection {
   vaultSecret: string | null;
@@ -238,6 +277,8 @@ export interface GarminConnection {
   keyExpiresAt: string | null;
   /** Absent means "server" (a store that predates the Mac pull). */
   pullMode?: PullMode;
+  /** For the Mac's scheduled pull, which cannot read integration_status itself. */
+  hold?: ScheduleHold;
 }
 
 const EXT: Record<ParsedActivity["format"], string> = { fit: "fit", gpx: "gpx", tcx: "tcx" };
@@ -431,7 +472,7 @@ export async function ingestParsed(
 // ------------------------------------------------------------------ uploads
 
 export const UPLOAD_MAX_BYTES = 25 * 1024 * 1024;
-const UPLOAD_MAX_FILES = 200;
+export const UPLOAD_MAX_FILES = 200;
 /** What one upload may inflate to in total, and how many entries, across nesting. */
 const UPLOAD_MAX_INFLATED = 128 * 1024 * 1024;
 const UPLOAD_MAX_ENTRIES = 1000;
@@ -448,13 +489,8 @@ export const UPLOAD_MAX_ENTRY_BYTES = 16 * 1024 * 1024;
  * is opened, which is how Garmin's account export packs its originals. The
  * content hash is the external id, so uploading the same file twice is a no-op.
  */
-export async function ingestUpload(
-  store: Store,
-  userId: string,
-  fileName: string,
-  bytes: Uint8Array,
-  capture?: GarminDeps["capture"],
-): Promise<IngestResult[]> {
+/** The files an upload holds: itself, or what its ZIP holds, one archive deep. */
+export async function uploadedFiles(fileName: string, bytes: Uint8Array): Promise<{ name: string; bytes: Uint8Array }[]> {
   const files: { name: string; bytes: Uint8Array }[] = [];
   if (isZip(bytes)) {
     // One budget for the whole upload, outer and nested archives together, so
@@ -472,6 +508,17 @@ export async function ingestUpload(
   } else {
     files.push({ name: fileName, bytes });
   }
+  return files;
+}
+
+export async function ingestUpload(
+  store: Store,
+  userId: string,
+  fileName: string,
+  bytes: Uint8Array,
+  capture?: GarminDeps["capture"],
+): Promise<IngestResult[]> {
+  const files = await uploadedFiles(fileName, bytes);
   const candidates = files.filter((f) => detectFormat(f.name, f.bytes) !== null);
   if (candidates.length === 0) {
     return [{ name: fileName, status: "rejected", error: "No FIT, GPX or TCX file found." }];
@@ -514,8 +561,7 @@ export interface GarminRunResult {
    * saved, but a status or token-cache write failed (`bookkeeping_errors`);
    * retryable, and never presented as success. `busy` (BE-079): another
    * server run holds this athlete's slot, so this one called no one.
-   * `skipped`: the hourly sweep left a connection whose key Garmin rejected
-   * alone (`skipped`, and `credential_rejected` in its last_result).
+   * `skipped`: a scheduled pull left the connection alone (scheduledSkip).
    */
   status: "not_connected" | "disabled" | "mac_pull" | "ok" | "partial" | "failed" | "busy" | "skipped";
   activities?: {
@@ -571,7 +617,7 @@ export interface GarminRunResult {
   /** `busy`: when the run holding the slot started, and seconds until another may. */
   busy?: { since: string | null; retry_after_s: number };
   /** `skipped`: why, and since when. */
-  skipped?: { reason: "credential_rejected"; rejected_at: string; note: string };
+  skipped?: Skip;
 }
 
 /**
@@ -634,6 +680,8 @@ export interface RunLimits {
   weightBudgetMs?: number;
 }
 
+/** Failed activities remembered at most (integration_status.activity_gaps). */
+export const MAX_GAPS = 100;
 const OVERLAP_MS = 48 * 3_600_000;
 const FIRST_SYNC_DAYS = 30;
 /** Days re-read behind a stage's progress: Garmin fills a night's data in late. */
@@ -1037,10 +1085,10 @@ export function storeTarget(store: Store, userId: string, capture?: GarminDeps["
  * claims, so a user with nothing connected gets no status row.
  *
  * `scheduled` (the hourly sweep) leaves alone a connection whose configured
- * key is the one Garmin last rejected (CredentialRejection): asking again
- * with the same key gets the same refusal, every hour, for good. The skip is
- * recorded in last_result, never silent; a changed key runs again, and so do
- * /poll, /backfill and the Mac pull, which never pass `scheduled`.
+ * key is the one Garmin last rejected (CredentialRejection), or whose
+ * Retry-After has not passed: scheduledSkip. A rejected key's skip is recorded
+ * in last_result, never silent; a changed key runs again, and so do /poll and
+ * /backfill, which never pass `scheduled`.
  */
 export async function syncGarmin(
   store: Store,
@@ -1053,17 +1101,15 @@ export async function syncGarmin(
     return { status: "mac_pull", key_expires_at: conn.keyExpiresAt };
   }
   if (opts.scheduled && conn?.enabled && conn.vaultSecret !== null) {
-    const rejected = await store.credentialRejection(userId, "garmin");
-    // Reading the key is a Vault read, not a Garmin call. No key at all is
-    // not skipped: the run says so without calling Garmin either.
-    const key = rejected ? await store.readVaultSecret(conn.vaultSecret) : null;
-    if (rejected && key !== null && rejected.key_tag === await rejectedKeyTag(key, deps.base)) {
-      const marker: CredentialRejection = { ...rejected, sweep_skipped_at: deps.now().toISOString(), note: REJECTED_KEY_NOTE };
-      const result: GarminRunResult = {
-        status: "skipped",
-        skipped: { reason: "credential_rejected", rejected_at: rejected.at, note: REJECTED_KEY_NOTE },
-        key_expires_at: conn.keyExpiresAt,
-      };
+    const hold = await store.scheduleHold(userId, "garmin");
+    // Reading the key is a Vault read, not a Garmin call.
+    const vaultSecret = conn.vaultSecret;
+    const skipped = await scheduledSkip(hold, () => store.readVaultSecret(vaultSecret), deps.now(), deps.base);
+    if (skipped !== null) {
+      const result: GarminRunResult = { status: "skipped", skipped, key_expires_at: conn.keyExpiresAt };
+      // A wait is already in retry_after, where it was read from.
+      if (skipped.reason === "retry_after" || hold.rejected === null) return result;
+      const marker: CredentialRejection = { ...hold.rejected, sweep_skipped_at: deps.now().toISOString(), note: REJECTED_KEY_NOTE };
       try {
         await store.writeStatus(userId, "garmin", { last_result: { credential_rejected: marker } });
       } catch (e) {
@@ -1181,9 +1227,16 @@ export async function runGarmin(
 
   await bookkeep("attempt", { ...stamp, last_attempt_at: now.toISOString(), key_expires_at: conn.keyExpiresAt });
 
+  /** When Garmin said to come back: the latest of what this run was told. */
+  const retryAt = (es: GarminError[]): string | null => {
+    const s = Math.max(0, ...es.map((e) => e.retryAfterS ?? 0));
+    return s > 0 ? new Date(now.getTime() + s * 1000).toISOString() : null;
+  };
+
   const fail = async (e: GarminError, lastResult?: Record<string, unknown>): Promise<GarminRunResult> => {
     const saved = await bookkeep("run outcome", {
       ...repair, last_error: e.message.slice(0, 500), last_error_at: now.toISOString(), last_error_retryable: e.retryable,
+      retry_after: retryAt([e]),
       ...(lastResult ? { last_result: lastResult } : {}),
     });
     return { status: "failed", errors: [e.message], retryable: e.retryable, key_expires_at: conn.keyExpiresAt, ...bookkeepingInfo(saved) };
@@ -1246,7 +1299,7 @@ export async function runGarmin(
    */
   const record = async (stage: string, e: unknown, prefix = ""): Promise<void> => {
     if (e instanceof GarminError) {
-      errors.push(prefix ? new GarminError(`${prefix}${e.message}`, e.status, e.retryable) : e);
+      errors.push(prefix ? new GarminError(`${prefix}${e.message}`, e.status, e.retryable, e.retryAfterS) : e);
       return;
     }
     const msg = e instanceof Error ? e.message : String(e);
@@ -1297,6 +1350,11 @@ export async function runGarmin(
     await bookkeep("activities_pending_from", { activities_pending_from: since.toISOString() });
   }
   let stoppedAt: string | null = null;
+  // Activities known to have failed and held in no form (spec section 10, 3).
+  // The listing moves past one once something newer lands, so without this the
+  // hole would be invisible.
+  const gapsBefore = progress.activity_gaps ?? {};
+  const gaps: Record<string, string> = { ...gapsBefore };
   /** Downloads left for the next run because the stage's deadline passed between them, not while Garmin was answering. */
   let deadlineDeferred = 0;
   let endActivityStage = () => {};
@@ -1331,6 +1389,13 @@ export async function runGarmin(
     }
     // Oldest first, so a capped run leaves only NEWER work for the next one,
     // which resumes from the newest row held.
+    if (!listing.capped) {
+      // Listed to today and not there: deleted at Garmin, so nothing is missing.
+      const ids = new Set(listed.map((s) => String(s.activityId)));
+      for (const [id, start] of Object.entries(gaps)) {
+        if (Date.parse(start) >= since.getTime() + DAY_MS && !ids.has(id)) delete gaps[id];
+      }
+    }
     listed.sort((a, b) => String(a.startTimeGMT ?? "").localeCompare(String(b.startTimeGMT ?? "")));
     let downloads = 0;
     for (const s of listed) {
@@ -1342,6 +1407,7 @@ export async function runGarmin(
         held = await t.findActivity(id);
         if (held && !held.details_pending) {
           acts.already_held++;
+          delete gaps[id];
           continue;
         }
         // The download cap, or the stage's deadline passing between downloads
@@ -1382,6 +1448,9 @@ export async function runGarmin(
             await record("activities", insertErr, `activity ${id} summary: `);
           }
         }
+        const start = whenUtc(s.startTimeGMT);
+        if (held || summaryHeld) delete gaps[id];
+        else if (start !== null) gaps[id] = start;
         // Garmin has no original file and the summary is held: counted, not
         // an error, so the run (and a Mac backfill pass) is not failed by it.
         // A held summary stays needs_file, so every run that lists it asks
@@ -1409,6 +1478,7 @@ export async function runGarmin(
         await record("activities", e, `activity ${id}: `);
         continue;
       }
+      delete gaps[id];
       if (result.route === "failed") {
         // The activity is in; only its route is missing (ST-178). Not a run
         // error: logged (the server reported it), and the route backfill
@@ -1446,6 +1516,12 @@ export async function runGarmin(
     // The owner's view of what acts.non_fit_file counts: Garmin ids and each
     // original's extension, never a file name or content.
     deps.log?.({ event: "garmin_activity_non_fit_file", user_id: opts.userId, count: nonFit.length, activities: nonFit });
+  }
+  // The oldest are what complete_through needs; the cap only bounds the row.
+  const kept = Object.entries(gaps).sort((a, b) => a[1].localeCompare(b[1])).slice(0, MAX_GAPS);
+  const canon = (es: [string, string][]) => JSON.stringify(es.sort((a, b) => a[0].localeCompare(b[0])));
+  if (canon([...kept]) !== canon(Object.entries(gapsBefore))) {
+    await bookkeep("activity_gaps", { activity_gaps: Object.fromEntries(kept) });
   }
   // Save where unfinished work starts, or clear it once a run got through.
   if (stoppedAt !== null) {
@@ -1651,7 +1727,7 @@ export async function runGarmin(
       last_result: lastResult(),
     }
     : { last_success_at: now.toISOString(), last_error: null, last_error_at: null, last_error_retryable: null, last_result: summary };
-  const saved = await bookkeep("run outcome", { ...repair, ...outcome });
+  const saved = await bookkeep("run outcome", { ...repair, ...outcome, retry_after: retryAt(errors) });
   // A failed outcome write is a bookkeeping error too: an otherwise clean run
   // whose success could not be recorded is partial, not ok.
   const result: GarminRunResult = {

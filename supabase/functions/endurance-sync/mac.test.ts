@@ -6,7 +6,7 @@ import { handle, type HandlerDeps } from "./handler.ts";
 import { type GarminRunResult, runGarmin } from "./ingest.ts";
 // The Mac's backfill loop itself (scripts/garmin-mac/pull.ts), so the pass
 // logic is tested here, where CI runs it with endurance-sync's import map.
-import { backfill, BACKFILL_LIMITS, parseArgs, routeBackfill } from "../../../scripts/garmin-mac/pull.ts";
+import { backfill, BACKFILL_LIMITS, hourlyPull, parseArgs, routeBackfill } from "../../../scripts/garmin-mac/pull.ts";
 import { parseActivityFile } from "./parse.ts";
 import { INGEST_TOKEN_HEADER, validateStatusPatch, validateWeightSamples, validateWellnessRows } from "./mac.ts";
 import { MAC_KEY_SOURCE, type MacSecrets, remoteTarget } from "./remote_target.ts";
@@ -422,4 +422,44 @@ Deno.test("mac: run.sh routes stops with its cursor when the function cannot be 
     refusedArg = true;
   }
   assert(refusedArg, "a cursor that is not an activity id is refused");
+});
+
+Deno.test("ST-48 mac: the hourly pull stops on the sweep's rule, --force does not, and a disconnected device is refused", async () => {
+  const m = await setup();
+  const refused = mockGarmin({ tokenStatus: 401 });
+  const ok = mockGarmin(await garminOpts());
+  let g = refused;
+  let now = NOW;
+  const deps = { fetchFn: (i: string, init?: RequestInit) => g.fetchFn(i, init), now: () => now };
+  assertEquals((await hourlyPull(m.target, deps, false)).status, "failed");
+  const calls = refused.calls.length;
+  const skipped = await hourlyPull(m.target, deps, false);
+  assertEquals([skipped.status, skipped.skipped?.reason], ["skipped", "credential_rejected"]);
+  assertEquals(refused.calls.length, calls, "the rejected key is not sent again");
+  g = ok;
+  assertEquals((await hourlyPull(m.target, deps, true)).status, "ok", "--force asks");
+
+  await m.store.writeStatus(U, "garmin", { retry_after: "2026-01-16T13:00:00.000Z" });
+  assertEquals((await hourlyPull(m.target, deps, false)).skipped?.reason, "retry_after");
+  now = new Date("2026-01-16T13:30:00Z");
+  assertEquals((await hourlyPull(m.target, deps, false)).status, "ok", "the wait is over");
+
+  await m.store.disconnectGarmin(U);
+  await assertRejects(() => hourlyPull(m.target, deps, false), /HTTP 401/, "its token is revoked");
+  assertEquals([parseArgs([]).force, parseArgs(["--force"]).force], [false, true]);
+});
+
+Deno.test("ST-48 mac: activity_gaps and retry_after from a device are typed and bounded", () => {
+  const good = { activity_gaps: { "123": "2026-01-14T07:00:00Z" }, retry_after: null };
+  assertEquals(validateStatusPatch(good), { activity_gaps: { "123": "2026-01-14T07:00:00.000Z" }, retry_after: null, pulled_by: "mac" });
+  const many = Object.fromEntries(Array.from({ length: 101 }, (_, i) => [String(i + 1), "2026-01-14T07:00:00Z"]));
+  for (const bad of [{ activity_gaps: [] }, { activity_gaps: { x: "2026-01-14T07:00:00Z" } }, { activity_gaps: { "1": "soon" } }, { activity_gaps: many }, { retry_after: "later" }]) {
+    let threw = false;
+    try {
+      validateStatusPatch(bad);
+    } catch {
+      threw = true;
+    }
+    assert(threw, JSON.stringify(bad).slice(0, 60));
+  }
 });

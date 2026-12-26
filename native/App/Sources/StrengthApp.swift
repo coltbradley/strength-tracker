@@ -20,6 +20,10 @@ struct StrengthApp: App {
                 .environment(model)
                 .environment(rest)
                 .tint(Theme.accent)
+                #if DEBUG
+                // The walkthrough asks for its theme: CI's simulator ignores the appearance setting.
+                .preferredColorScheme(AppModel.fixtureScheme)
+                #endif
                 .onChange(of: scenePhase) { _, phase in
                     if phase == .active { model.becameActive() }
                 }
@@ -88,7 +92,7 @@ struct MainShell: View {
                 switch tab {
                 case .train: TodayView()
                 case .program: ProgramView()
-                case .record: RecordView()
+                case .record: RecordTab()
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
