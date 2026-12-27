@@ -3,7 +3,7 @@
   "specifiers": {
     "jsr:@std/assert@1": "1.0.19",
     "jsr:@std/internal@^1.0.12": "1.0.14",
-    "npm:@anthropic-ai/sdk@1.20.0": "1.20.0",
+    "npm:@anthropic-ai/sdk@1.23.0": "1.23.0",
     "npm:@sentry/deno@^10.73.0": "10.73.0",
     "npm:@supabase/supabase-js@^2.120.0": "2.120.0"
   },
@@ -19,8 +19,8 @@
     }
   },
   "npm": {
-    "@anthropic-ai/sdk@1.20.0": {
-      "integrity": "sha512-+PVwSJ2XXWG53wqqq0Wqr2s45t3Pk3vqAFvHLuAEJbjyw0kCZwwJcvBZZ8QGRUWv+5D2yn3T9N2rCUBTnoWESA==",
+    "@anthropic-ai/sdk@1.23.0": {
+      "integrity": "sha512-R0eEORr+MLywbXVkUHniDBcCpsan3kLsBrgTS9UUkrCXpO63ZNkN45CfbfRYGZQb47bg2tsBkjYESmUgxJad9A==",
       "dependencies": [
         "@opentelemetry/api",
         "json-schema-to-ts",
@@ -28,8 +28,8 @@
       ],
       "bin": true
     },
-    "@babel/runtime@7.29.7": {
-      "integrity": "sha512-Nq8OhGWiZIZGV6hLHoyAKLLcJihP/xFeBMGJoUrxTX2psI8dCifzLhZISFb+VWS3wFMRDmCGw5R+dOySCqPLhw=="
+    "@babel/runtime@7.29.20": {
+      "integrity": "sha512-Q7uQeXR2XfuvErVZpkPQR71QDIuQ7jNCDgERD8JWLWyREcNj3MGHnt8DMstJPlCnwx5SwNcDsg7ZB/5GqcW+LQ=="
     },
     "@opentelemetry/api@1.9.1": {
       "integrity": "sha512-gLyJlPHPZYdAk1JENA9LeHejZe1Ti77/pTeFm/nMXmQH/HFZlcS/O2XJB+L8fkbrNSqhdtlvjBVjxwUYanNH5Q=="
@@ -135,7 +135,7 @@
   },
   "workspace": {
     "dependencies": [
-      "npm:@anthropic-ai/sdk@1.20.0",
+      "npm:@anthropic-ai/sdk@1.23.0",
       "npm:@sentry/deno@^10.73.0",
       "npm:@supabase/supabase-js@^2.120.0"
     ]
