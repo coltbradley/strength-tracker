@@ -428,6 +428,57 @@ public struct ActivityRoute: Codable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey { case segments, kmMarkers = "km_markers", trimRadiusM = "trim_radius_m" }
 }
 
+/// One `v_ski_legs` row: a run down or a lift up on a ski day. The athlete's
+/// own and nobody else's, like the route it is a part of (ST-177).
+public struct SkiLeg: Codable, Hashable, Sendable {
+    /// 0 is the first.
+    public var legIndex: Int
+    /// run or lift.
+    public var kind: String
+    public var startedAt: String
+    public var endedAt: String?
+    /// Metres down for a run, up for a lift; never negative.
+    public var verticalM: Double?
+    public var distanceM: Double?
+    public var maxSpeedMps: Double?
+    /// Where it starts and ends along the whole stored route, 0 to 1 by
+    /// length; nil when that is not known.
+    public var startFraction: Double?
+    public var endFraction: Double?
+
+    public init(legIndex: Int, kind: String, startedAt: String, endedAt: String?, verticalM: Double?, distanceM: Double?,
+                maxSpeedMps: Double? = nil, startFraction: Double? = nil, endFraction: Double? = nil) {
+        self.legIndex = legIndex
+        self.kind = kind
+        self.startedAt = startedAt
+        self.endedAt = endedAt
+        self.verticalM = verticalM
+        self.distanceM = distanceM
+        self.maxSpeedMps = maxSpeedMps
+        self.startFraction = startFraction
+        self.endFraction = endFraction
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case kind
+        case legIndex = "leg_index", startedAt = "started_at", endedAt = "ended_at", verticalM = "vertical_m"
+        case distanceM = "distance_m", maxSpeedMps = "max_speed_mps", startFraction = "start_fraction", endFraction = "end_fraction"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        legIndex = try c.decode(Int.self, forKey: .legIndex)
+        kind = try c.decode(String.self, forKey: .kind)
+        startedAt = try c.decode(String.self, forKey: .startedAt)
+        endedAt = try c.decodeIfPresent(String.self, forKey: .endedAt)
+        verticalM = try c.lossyDouble(.verticalM)
+        distanceM = try c.lossyDouble(.distanceM)
+        maxSpeedMps = try c.lossyDouble(.maxSpeedMps)
+        startFraction = try c.lossyDouble(.startFraction)
+        endFraction = try c.lossyDouble(.endFraction)
+    }
+}
+
 public struct ActivityDetail: Codable, Sendable, Equatable {
     /// nil when the activity no longer counts (discarded, or another copy of
     /// the same effort now does): an answer, not a failure.
@@ -442,10 +493,13 @@ public struct ActivityDetail: Codable, Sendable, Equatable {
     public var note: ActivityNote?
     public var gear: GearMileage?
     public var route: ActivityRoute?
+    /// A ski day's runs and lifts, in order. nil for every other sport, in a
+    /// copy saved before the app read them, and from a server without them.
+    public var skiLegs: [SkiLeg]?
 
     public init(activity: Activity?, copies: [ActivityCopy] = [], laps: [ActivityLap] = [], streams: [ActivityStream] = [],
                 descent: ActivityDescent? = nil, domains: RunDomainTime? = nil, hrZones: HRZoneTime? = nil, note: ActivityNote? = nil,
-                gear: GearMileage? = nil, route: ActivityRoute? = nil) {
+                gear: GearMileage? = nil, route: ActivityRoute? = nil, skiLegs: [SkiLeg]? = nil) {
         self.activity = activity
         self.copies = copies
         self.laps = laps
@@ -456,6 +510,7 @@ public struct ActivityDetail: Codable, Sendable, Equatable {
         self.note = note
         self.gear = gear
         self.route = route
+        self.skiLegs = skiLegs
     }
 }
 

@@ -90,7 +90,7 @@ public struct TodayModel: Equatable, Sendable {
     static func strip(_ days: TrainingDays) -> [StripDay] {
         zip(days.dates, ["M", "T", "W", "T", "F", "S", "S"]).map { day, letter in
             let shown = days.items(on: day).filter { $0.state != .draft && $0.state != .skipped }
-            let words = shown.map { "\($0.modality.rawValue) \($0.filled ? "done" : $0.state == .open ? "not finished" : $0.state == .notDone ? "planned, no session" : "planned")" }
+            let words = shown.map { "\($0.noun) \($0.filled ? "done" : $0.state == .open ? "not finished" : $0.state == .notDone ? "planned, no session" : "planned")" }
             return StripDay(
                 id: day, letter: letter, number: String(Int(day.suffix(2)) ?? 0), isToday: day == days.today,
                 marks: shown.map { StripDay.Mark(modality: $0.modality, filled: $0.filled) },

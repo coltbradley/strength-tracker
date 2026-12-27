@@ -359,6 +359,8 @@ enum MapChoice {
 /// Pick a look; turn the parts of the map on and off. Half the screen, so the
 /// map changes in sight.
 struct MapLookSheet: View {
+    /// The region has a ski file.
+    let ski: Bool
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var type
@@ -372,7 +374,7 @@ struct MapLookSheet: View {
                     let row = type.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: Tokens.s8)) : AnyLayout(HStackLayout(spacing: Tokens.s8))
                     row { ForEach(MapLook.allCases) { card($0) } }
                     VStack(spacing: 0) {
-                        ForEach(MapPart.allCases) { part in
+                        ForEach(MapPart.offered(ski: ski)) { part in
                             Toggle(part.label, isOn: shown(part))
                                 .frame(minHeight: Theme.minTarget)
                                 .accessibilityIdentifier("map-part-\(part.rawValue)")

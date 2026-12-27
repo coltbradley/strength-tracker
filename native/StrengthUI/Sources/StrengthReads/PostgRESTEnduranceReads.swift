@@ -55,6 +55,7 @@ extension PostgRESTAnalysisReads: EnduranceReads {
             async let routes = get([ActivityRoute].self, "activity_routes", [
                 ("select", "segments,km_markers,trim_radius_m"), of,
             ])
+            async let legs = activity.sport == "ski" ? try await skiLegs(of: id) : nil
             let note = try await notes.first
             var gear: GearMileage?
             if let gearId = note?.gearId {
@@ -64,8 +65,22 @@ extension PostgRESTAnalysisReads: EnduranceReads {
             }
             return try await ActivityDetail(
                 activity: activity, copies: copies, laps: laps, streams: streams, descent: descent.first,
-                domains: domains.first, hrZones: hrZones.first, note: note, gear: gear, route: routes.first
+                domains: domains.first, hrZones: hrZones.first, note: note, gear: gear, route: routes.first, skiLegs: legs
             )
+        }
+    }
+
+    /// A ski day's runs and lifts, or nil when the server does not have the view
+    /// yet: the app can be newer than the server, and the rest of the day is
+    /// still true. Any other failure is one, as for every part of an activity.
+    func skiLegs(of id: String) async throws -> [SkiLeg]? {
+        do {
+            return try await get([SkiLeg].self, "v_ski_legs", [
+                ("select", "leg_index,kind,started_at,ended_at,vertical_m,distance_m,max_speed_mps,start_fraction,end_fraction"),
+                ("activity_id", "eq.\(id)"), ("order", "leg_index.asc"),
+            ])
+        } catch ReadError.refused(_, _, let code, _) where code == "PGRST205" || code == "42P01" {
+            return nil
         }
     }
 

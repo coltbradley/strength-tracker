@@ -11,6 +11,8 @@ import SwiftUI
 struct RunMap: View {
     let route: RouteDrawing
     let here: RouteDrawing.Point?
+    /// The ski run brought out of the list (`RouteLeg.id`).
+    var picked: Int?
 
     @State private var packs = MapPacks.shared
     @State private var open = false
@@ -21,11 +23,11 @@ struct RunMap: View {
         VStack(alignment: .leading, spacing: 8) {
             if let region, let folder = packs.folder(region) {
                 map(folder)
-                    .fullScreenCover(isPresented: $open) { FullMap(route: route, folder: folder, region: region) }
+                    .fullScreenCover(isPresented: $open) { FullMap(route: route, folder: folder, region: region, picked: picked) }
                 // An earlier version is showing: the new one is offered under it.
                 MapOffer(region: region)
             } else {
-                RouteView(route: route, here: here).frame(maxWidth: .infinity).frame(height: 260)
+                RouteView(route: route, here: here, picked: picked).frame(maxWidth: .infinity).frame(height: 260)
                 if let region { MapOffer(region: region) }
             }
         }
@@ -34,10 +36,10 @@ struct RunMap: View {
     /// Still on the page, so the page scrolls; a tap opens it to move around.
     private func map(_ folder: URL) -> some View {
         Button { open = true } label: {
-            TopoMap(route: route, here: here, folder: folder, moves: false)
+            TopoMap(route: route, here: here, folder: folder, moves: false, picked: picked)
                 .allowsHitTesting(false)
                 .frame(maxWidth: .infinity).frame(height: 320)
-                .overlay(alignment: .bottomTrailing) { MapCredits() }
+                .overlay(alignment: .bottomTrailing) { MapCredits(folder: folder) }
                 .overlay(alignment: .topTrailing) {
                     Image(systemName: "arrow.up.left.and.arrow.down.right")
                         .padding(10)
@@ -60,6 +62,7 @@ struct FullMap: View {
     let route: RouteDrawing?
     let folder: URL
     let region: MapRegion
+    let picked: Int?
 
     @Environment(\.dismiss) private var dismiss
     @State private var removing = false
@@ -68,10 +71,11 @@ struct FullMap: View {
     @State private var solid = false
     @State private var tools: MapTools
 
-    init(route: RouteDrawing?, folder: URL, region: MapRegion) {
+    init(route: RouteDrawing?, folder: URL, region: MapRegion, picked: Int? = nil) {
         self.route = route
         self.folder = folder
         self.region = region
+        self.picked = picked
         _tools = State(initialValue: MapTools(region: region))
     }
 
@@ -85,7 +89,7 @@ struct FullMap: View {
                 .overlay(alignment: .bottomTrailing) {
                     VStack(alignment: .trailing, spacing: 0) {
                         MapControls(tools: tools, grades: route?.grades, locates: !solid)
-                        MapCredits()
+                        MapCredits(folder: folder)
                     }
                 }
                 .navigationTitle("Map")
@@ -102,7 +106,7 @@ struct FullMap: View {
                     }
                     ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } }
                 }
-                .sheet(isPresented: $choosing) { MapLookSheet() }
+                .sheet(isPresented: $choosing) { MapLookSheet(ski: SkiGround.file(in: folder) != nil) }
                 .confirmationDialog("Remove the \(region.name) map from this phone?", isPresented: $removing, titleVisibility: .visible) {
                     Button("Remove map", role: .destructive) {
                         dismiss()
@@ -118,7 +122,7 @@ struct FullMap: View {
         if solid, let route {
             RunTerrain(route: route, folder: folder, graded: tools.graded)
         } else {
-            TopoMap(route: route, here: nil, folder: folder, moves: true, graded: tools.graded, tools: tools)
+            TopoMap(route: route, here: nil, folder: folder, moves: true, graded: tools.graded, picked: picked, tools: tools)
                 .accessibilityIdentifier("full-map")
         }
     }
@@ -164,8 +168,11 @@ struct MapOffer: View {
 
 /// Always in sight: OpenStreetMap's licence asks for it.
 struct MapCredits: View {
+    /// The map's own files: the lifts come from one more source.
+    let folder: URL
+
     var body: some View {
-        Text("© OpenStreetMap contributors · Protomaps · Mapterhorn")
+        Text("© OpenStreetMap contributors · Protomaps · Mapterhorn" + (SkiGround.file(in: folder) == nil ? "" : " · Overture Maps Foundation"))
             .font(.system(size: 11))
             .foregroundStyle(Theme.text)
             .padding(.horizontal, 6).padding(.vertical, 3)
@@ -181,6 +188,8 @@ struct TopoMap: UIViewRepresentable {
     let moves: Bool
     /// The run painted by how steep it was.
     var graded = false
+    /// The ski run brought out of the list.
+    var picked: Int?
     /// The full map's; none on the run's page.
     var tools: MapTools?
 
@@ -192,7 +201,7 @@ struct TopoMap: UIViewRepresentable {
     private var file: String { look.file(phone: scheme == .dark) }
 
     func makeUIView(context: Context) -> MapBox {
-        MapBox(style: style, file: file, dark: dark, off: MapPart.read(off), moves: moves, route: route, folder: folder, graded: graded, tools: tools)
+        MapBox(style: style, file: file, dark: dark, off: MapPart.read(off), moves: moves, route: route, folder: folder, graded: graded, picked: picked, tools: tools)
     }
 
     static func dismantleUIView(_ view: MapBox, coordinator: ()) { view.close() }
@@ -201,6 +210,7 @@ struct TopoMap: UIViewRepresentable {
         view.wear(file: file, dark: dark, route: route, folder: folder) { style }
         view.show(off: MapPart.read(off))
         view.paint(graded: graded)
+        view.bring(out: picked)
         if let route { view.mark(here.map(route.place)) }
     }
 
@@ -214,13 +224,15 @@ struct TopoMap: UIViewRepresentable {
             }
             // The bands lie over the plain line, which shows where none is known.
             let bands = (route.grades?.lines ?? []).map { feature("LineString", $0.line.map(pair), ["band": $0.band.rawValue]) }
-            sources["route"] = collection([feature("MultiLineString", route.lines.map { $0.map(pair) })] + bands)
+            sources["route"] = collection([feature("MultiLineString", route.lines.map { $0.map(pair) })] + bands + SkiGround.runs(route))
             sources["km"] = collection(route.markers.map { feature("Point", pair($0.at), ["km": $0.km]) })
         }
         json["sources"] = sources
         if let layers = json["layers"] as? [[String: Any]] {
             json["layers"] = GradeLayer.added(to: layers, dark: dark, shown: graded)
         }
+        if let file = SkiGround.file(in: folder) { json = SkiStyle.withRegion(json, address: file.absoluteString) }
+        if let route, !route.legs.isEmpty { json = SkiStyle.withDay(json) }
         guard let data = try? JSONSerialization.data(withJSONObject: json) else { return Self.blank }
         return String(decoding: data, as: UTF8.self)
     }
@@ -266,9 +278,10 @@ final class MapBox: UIView, MLNMapViewDelegate {
     private var framed = false
     private var point: RouteDrawing.Place?
     private var graded: Bool
+    private var picked: Int?
     private let tools: MapTools?
 
-    init(style: String, file: String, dark: Bool, off: Set<MapPart>, moves: Bool, route: RouteDrawing?, folder: URL, graded: Bool, tools: MapTools?) {
+    init(style: String, file: String, dark: Bool, off: Set<MapPart>, moves: Bool, route: RouteDrawing?, folder: URL, graded: Bool, picked: Int?, tools: MapTools?) {
         map = MLNMapView(frame: .zero, styleJSON: style)
         self.file = file
         self.dark = dark
@@ -276,6 +289,7 @@ final class MapBox: UIView, MLNMapViewDelegate {
         self.route = route
         self.folder = folder
         self.graded = graded
+        self.picked = picked
         self.tools = tools
         super.init(frame: .zero)
         tools?.map = map
@@ -363,6 +377,8 @@ final class MapBox: UIView, MLNMapViewDelegate {
 
     func mapView(_ mapView: MLNMapView, didFinishLoading style: MLNStyle) {
         MapSymbols.add(to: style, dark: dark)
+        SkiGround.addMarks(to: style)
+        SkiGround.bring(out: picked, of: route, in: style)
         draw(style)
         style.layers.filter { GradeLayer.ids.contains($0.identifier) }.forEach { $0.isVisible = graded }
         showParts(style)
@@ -379,13 +395,20 @@ final class MapBox: UIView, MLNMapViewDelegate {
         guard let file = MapStore.resources?.appendingPathComponent(file), let data = try? Data(contentsOf: file),
               let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               let layers = json["layers"] as? [[String: Any]] else { return }
-        for (id, shown) in MapPart.layers(layers, off: off) { style.layer(withIdentifier: id)?.isVisible = shown }
+        // Skiing's own are only in the style where the region has them.
+        for (id, shown) in MapPart.layers(layers + SkiStyle.layers, off: off) { style.layer(withIdentifier: id)?.isVisible = shown }
     }
 
     func paint(graded now: Bool) {
         guard now != graded else { return }
         graded = now
         map.style?.layers.filter { GradeLayer.ids.contains($0.identifier) }.forEach { $0.isVisible = now }
+    }
+
+    func bring(out now: Int?) {
+        guard now != picked else { return }
+        picked = now
+        if let style = map.style { SkiGround.bring(out: now, of: route, in: style) }
     }
 
     // MARK: the phone's position, only ever after a tap on the locate button

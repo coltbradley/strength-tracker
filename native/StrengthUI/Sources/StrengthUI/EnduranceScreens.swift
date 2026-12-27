@@ -46,7 +46,7 @@ public struct EnduranceScreen: View {
             let weeks = ActivityListModel.weeks(page, timeZone: timeZone)
             if weeks.isEmpty {
                 ContentUnavailableView("No activities yet", systemImage: "figure.run",
-                                       description: Text("Runs, walks and hikes from your watch appear here after a sync."))
+                                       description: Text("Runs, ski days, walks and hikes from your watch appear here after a sync."))
             } else {
                 List(selection: $selected) {
                     ForEach(weeks) { week in
@@ -81,6 +81,7 @@ struct ActivityRowView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(alignment: .firstTextBaseline) {
+                Image(systemName: row.symbol).foregroundStyle(.secondary).accessibilityHidden(true)
                 Text(row.title).font(.headline).lineLimit(1)
                 if let copies = row.copies {
                     Text(copies).font(.caption)
@@ -90,7 +91,7 @@ struct ActivityRowView: View {
                 Spacer()
                 Text(Dates.shortDay(row.localDate)).font(.subheadline).foregroundStyle(.secondary)
             }
-            Text(row.facts).monospacedDigit()
+            if !row.facts.isEmpty { Text(row.facts).monospacedDigit() }
             Text("\(row.rating) · \(row.source)").foregroundStyle(.secondary)
         }
         .font(.callout)
@@ -117,7 +118,11 @@ public struct ActivityScreen: View {
         let id = id
         ReadView(reload: reload, timeZone: timeZone, load: { await reads.activity(id: id) }) { detail in
             if let model = ActivityDetailModel.build(detail, timeZone: timeZone) {
-                ActivityDetailView(model: model)
+                if let ski = model.ski {
+                    SkiDayView(model: model, day: ski)
+                } else {
+                    ActivityDetailView(model: model)
+                }
             } else {
                 ContentUnavailableView("No longer counted", systemImage: "figure.run",
                                        description: Text("This activity was removed, or another copy of it now counts."))
@@ -136,17 +141,12 @@ struct ActivityDetailView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(model.title).font(.title2.weight(.semibold))
-                    Text(model.subtitle).foregroundStyle(.secondary)
-                    Text(model.origin).foregroundStyle(.secondary)
-                    Text(model.rating).font(.headline).padding(.top, 4)
-                }
+                ActivityHeader(model: model)
                 VStack(alignment: .leading, spacing: 6) {
                     if let route = model.route {
                         let here = at.flatMap(model.routePoint)
                         if let routeMap {
-                            routeMap(route, here)
+                            routeMap(route, here, nil)
                         } else {
                             RouteView(route: route, here: here).frame(maxWidth: .infinity).frame(height: 260)
                         }
@@ -171,18 +171,37 @@ struct ActivityDetailView: View {
                     if !model.intensity.isEmpty { FactGrid(facts: model.intensity) }
                     Text(model.intensityBasis).font(.callout).foregroundStyle(.secondary)
                 }
-                if !model.notes.isEmpty {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Your notes").font(.headline)
-                        ForEach(model.notes) { FactView(fact: $0, prominent: false) }
-                    }
-                }
+                ActivityNotes(notes: model.notes)
             }
             .padding(16)
             .frame(maxWidth: 900, alignment: .leading)
             .textSelection(.enabled)
         }
         .background { colors?.page.ignoresSafeArea() }
+    }
+}
+
+struct ActivityHeader: View {
+    let model: ActivityDetailModel
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(model.title).font(.title2.weight(.semibold))
+            Text(model.subtitle).foregroundStyle(.secondary)
+            Text(model.origin).foregroundStyle(.secondary)
+            Text(model.rating).font(.headline).padding(.top, 4)
+        }
+    }
+}
+
+struct ActivityNotes: View {
+    let notes: [Fact]
+    var body: some View {
+        if !notes.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Your notes").font(.headline)
+                ForEach(notes) { FactView(fact: $0, prominent: false) }
+            }
+        }
     }
 }
 
@@ -237,9 +256,10 @@ struct FactView: View {
     }
 }
 
-/// Draws a run's route and the moment picked on the charts, sized by itself.
-/// An app with its own map sets it; without one the plain line is drawn.
-public typealias RouteMapMaker = @MainActor @Sendable (RouteDrawing, RouteDrawing.Point?) -> AnyView
+/// Draws a run's route, the moment picked on the charts and the ski run picked
+/// in the list (`RouteLeg.id`), sized by itself. An app with its own map sets
+/// it; without one the plain line is drawn.
+public typealias RouteMapMaker = @MainActor @Sendable (RouteDrawing, RouteDrawing.Point?, Int?) -> AnyView
 
 private struct RouteMapKey: EnvironmentKey {
     static let defaultValue: RouteMapMaker? = nil
@@ -278,10 +298,13 @@ public struct RouteView: View {
     let route: RouteDrawing
     /// Where the athlete was at the moment picked on the charts.
     var here: RouteDrawing.Point?
+    /// The ski run brought out of the list.
+    var picked: Int?
 
-    public init(route: RouteDrawing, here: RouteDrawing.Point? = nil) {
+    public init(route: RouteDrawing, here: RouteDrawing.Point? = nil, picked: Int? = nil) {
         self.route = route
         self.here = here
+        self.picked = picked
     }
 
     public var body: some View {
@@ -290,12 +313,10 @@ public struct RouteView: View {
             let left = (geo.size.width - side) / 2
             ZStack {
                 RoundedRectangle(cornerRadius: 10).fill(.quaternary.opacity(0.5))
-                Path { path in
-                    for line in route.lines {
-                        path.addLines(line.map { CGPoint(x: left + $0.x * side, y: 16 + $0.y * side) })
-                    }
-                }
-                .stroke(.primary, style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
+                // On a ski day the whole line is thin, and what was skied is solid over it.
+                draw(route.lines, left, side, route.legs.isEmpty ? 2.5 : 1).opacity(picked == nil ? 1 : 0.4)
+                draw(route.legs.filter { $0.kind == .run }.flatMap(\.lines), left, side, 3).opacity(picked == nil ? 1 : 0.4)
+                draw(route.legs.filter { $0.id == picked }.flatMap(\.lines), left, side, 5)
                 ForEach(route.markers) { m in
                     Text("\(m.km)")
                         .font(.caption2.monospacedDigit())
@@ -313,6 +334,13 @@ public struct RouteView: View {
         }
         .accessibilityElement()
         .accessibilityLabel("Route line, north at the top")
+    }
+
+    private func draw(_ lines: [[RouteDrawing.Point]], _ left: CGFloat, _ side: CGFloat, _ width: CGFloat) -> some View {
+        Path { path in
+            for line in lines { path.addLines(line.map { CGPoint(x: left + $0.x * side, y: 16 + $0.y * side) }) }
+        }
+        .stroke(.primary, style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round))
     }
 }
 

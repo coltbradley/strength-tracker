@@ -26,7 +26,7 @@ enum RunReads {
     /// The signed-in account's reads (the demo's in fixture mode), or nil.
     @MainActor static func source(for model: AppModel) -> Source? {
         #if DEBUG
-        if AppModel.isFixture { return FixtureReads() }
+        if AppModel.isFixture { return FixtureReads(skiDay: AppModel.today()) }
         #endif
         guard let owner = model.account?.ownerId, let config = model.config, let client = model.client else { return nil }
         if let opened, opened.owner == owner { return opened.source }
@@ -93,8 +93,7 @@ struct RecordTab: View {
                     EnduranceScreen(reads: reads, timeZone: zone, reload: reload)
                 }
             }
-            // Outside the navigation stack: a pushed run does not see what is set inside it.
-            .environment(\.routeMap) { route, here in AnyView(RunMap(route: route, here: here)) }
+            .routeMaps()
             case .body: RunReadsView { reads, zone, reload in
                 bodySignals(reads, zone, reload)
             }
