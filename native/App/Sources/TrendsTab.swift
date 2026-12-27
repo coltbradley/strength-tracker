@@ -17,9 +17,17 @@ struct TrendsTab: View {
     @Environment(AppModel.self) private var model
     @State private var page: Page?
 
+    /// The made-up season has its own today, or its planned days are all past.
+    private static var now: Date {
+        #if DEBUG
+        if AppModel.isFixture { return FixtureReads.now }
+        #endif
+        return Date()
+    }
+
     var body: some View {
         RunReadsView { reads, zone, reload in
-            let day = AccountDay(Date(), zone)
+            let day = AccountDay(Self.now, zone)
             let unit = model.settings.unit
             TrainingTrendsScreen(reads: reads, timeZone: zone, unit: unit, today: day.today, reload: reload,
                                  openLifts: { page = .lifts }, openBody: { page = .body },

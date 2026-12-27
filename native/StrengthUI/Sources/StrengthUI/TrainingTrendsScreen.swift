@@ -185,7 +185,7 @@ extension View {
         #if os(macOS)
         self
         #else
-        frame(minHeight: 44)
+        multilineTextAlignment(.leading).frame(minHeight: 44)
         #endif
     }
 }

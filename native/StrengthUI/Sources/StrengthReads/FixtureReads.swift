@@ -54,6 +54,9 @@ public struct FixtureReads: AnalysisReads, AccountReads {
         ExerciseName(id: "Barbell_Deadlift", name: "Barbell Deadlift"),
     ]
 
+    /// Midday on 2026-12-08, the day the made-up data is seen from.
+    public static let now = Date(timeIntervalSince1970: 1_796_731_200)
+
     public static let days = [
         PlannedDay(id: "pw-1", programId: "prog-1", dayIndex: 0, label: "Lower A", scheduledDate: "2026-12-01", skippedAt: nil, exerciseCount: 5),
         PlannedDay(id: "pw-2", programId: "prog-1", dayIndex: 1, label: "Upper A", scheduledDate: "2026-12-03", skippedAt: nil, exerciseCount: 6),
