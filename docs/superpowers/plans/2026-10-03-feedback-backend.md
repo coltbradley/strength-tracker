@@ -329,7 +329,7 @@ Implementation receipt: Deno RED route requests without truthful length reached 
 
 ### BE-012: OAuth resource and permission binding missing locally
 
-Status: `needs_reproduction`. Sources: `G07-F02, A-66`.
+Status: `deferred`. Sources: `G07-F02, A-66`.
 
 Files:
 
@@ -343,6 +343,8 @@ Acceptance assertions:
 - Only tokens authorized for the MCP resource/permission surface resolve to Caller; revocation still refuses them..
 
 Investigation boundary: Obtain authorized test tokens for correct, other, absent resource and narrow scope; establish issuer contract, then gate Caller construction accordingly.
+
+2026-12-27 (ST-36): the issuer contract is established from Supabase's source and docs. `aud` is now checked; binding to this server or to a scope waits for Supabase to issue a claim that carries it. Evidence and the gate are in the register entry.
 
 - [ ] Reconstruct the exact original trigger in a disposable fixture or perform the named read-only live proof. Preserve current revision, inputs and actual output in a dated evidence artifact.
 - [ ] Classify the outcome against the assertions above: reproduced current defect, completed/superseded with evidence, or a specific external proof gap. A missing incident detail is recorded as unknown.
