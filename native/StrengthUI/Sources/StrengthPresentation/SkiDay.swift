@@ -109,11 +109,16 @@ public struct SkiDay: Equatable, Sendable {
     /// activity's own climb may be a lift's, so it stands in only for a server
     /// without the day's figures.
     static func short(_ a: Activity) -> String? {
-        let down = (a.ski == nil ? a.descentM : a.ski?.descentM).map { "↓\(EnduranceText.whole($0)) m" }
+        let down = down(a).map { "↓\(EnduranceText.whole($0)) m" }
         guard isTouring(a) else { return down }
-        let up = (a.ski == nil ? a.ascentM : a.ski?.ascentM).map { "↑\(EnduranceText.whole($0)) m" }
+        let up = up(a).map { "↑\(EnduranceText.whole($0)) m" }
         return [up ?? "↑ unknown", down ?? "↓ unknown"].joined(separator: " ")
     }
+
+    /// Metres down; nil is unknown.
+    static func down(_ a: Activity) -> Double? { a.ski == nil ? a.descentM : a.ski?.descentM }
+    /// Metres up on a touring day; nil is unknown. A resort's lifts can be in it.
+    static func up(_ a: Activity) -> Double? { a.ski == nil ? a.ascentM : a.ski?.ascentM }
 
     /// The day in numbers. nil is unknown, never zero.
     fileprivate struct Figures {
@@ -194,7 +199,7 @@ public struct SkiDay: Equatable, Sendable {
         return to.timeIntervalSince(from)
     }
 
-    private static func speed(_ metresPerSecond: Double) -> String { "\(EnduranceText.whole(metresPerSecond * 3.6)) km/h" }
+    static func speed(_ metresPerSecond: Double) -> String { "\(EnduranceText.whole(metresPerSecond * 3.6)) km/h" }
 }
 
 extension SkiDay.Figures {

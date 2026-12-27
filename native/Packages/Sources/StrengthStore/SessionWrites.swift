@@ -203,8 +203,13 @@ public enum SessionWrites {
 
     /// The session's live sets: the server's live rows ∪ this log's sets, minus
     /// every void (server or local), each with its proven receipt.
-    public static func liveSets(_ log: MutationLog, sessionId: String, serverSets: [SetRow],
-                                identityMatches: Bool) throws -> [LoggedSet] {
+    ///
+    /// From the local store, whose rows are no fresh read: `serverVoids` are the
+    /// voids it holds for this log's sets, and `settled` the mutations its rows
+    /// already include. A set in either that is not among `serverSets` was taken
+    /// away on the server, and the log's copy must not bring it back.
+    public static func liveSets(_ log: MutationLog, sessionId: String, serverSets: [SetRow], identityMatches: Bool,
+                                serverVoids: Set<String> = [], settled: Set<String> = []) throws -> [LoggedSet] {
         let mutations = try log.forSession(sessionId)
         var rows: [String: SetRow] = [:]
         for s in serverSets { rows[s.id] = s }
@@ -215,7 +220,8 @@ public enum SessionWrites {
             switch m.name {
             case .logSet:
                 if let s = try? m.decodeArgs(SetRow.self) {
-                    rows[s.id] = rows[s.id] ?? s
+                    let takenAway = serverVoids.contains(s.id) || settled.contains(m.mutationId)
+                    rows[s.id] = rows[s.id] ?? (takenAway ? nil : s)
                     setWrite[s.id] = m
                 }
             case .voidSet:

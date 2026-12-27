@@ -12,6 +12,7 @@ extension FixtureReads: EnduranceReads {
 
     public func activity(id: String) async -> Cached<ActivityDetail>? {
         if id == skiEffort.id { return wrap(skiDetail) }
+        if let day = skiSeason.first(where: { $0.activity.id == id }) { return wrap(ActivityDetail(activity: day.activity)) }
         guard let a = (Self.efforts + Self.routeEfforts).first(where: { $0.id == id }) else { return wrap(ActivityDetail(activity: nil)) }
         guard id == "a-trail" else {
             let indoor = a.sport == "treadmill_run"
@@ -31,6 +32,14 @@ extension FixtureReads: EnduranceReads {
             gear: GearMileage(distanceKm: 412, withoutDistance: 0),
             route: ActivityRoute(segments: [Self.demoRun], kmMarkers: Self.demoKm, trimRadiusM: 200)
         ))
+    }
+
+    public func skiDays() async -> Cached<[SkiDayRecord]>? { wrap(skiSeason) }
+
+    public func skiLines(season: String, days: [String]) async -> Cached<[SkiDayLine]>? {
+        wrap(["a-ski", "s-two"].filter(days.contains).map {
+            SkiDayLine(activityId: $0, segments: [Self.skiRoute], runs: Self.skiLegs.filter { $0.kind == "run" })
+        })
     }
 
     public func wellness(since: String, weighedSince: String) async -> Cached<WellnessSnapshot>? {
@@ -91,6 +100,31 @@ extension FixtureReads: EnduranceReads {
         Activity(id: "a-ski", sport: "ski", startedAt: "\(skiDay)T09:05:00+00:00", elapsedS: Self.skiSeconds, distanceM: Self.skiMetres,
                  descentM: Self.skiDescent, avgHr: 108, maxHr: 149, origin: "garmin_api", sourceDevice: "fenix 7 Pro Solar", ski: Self.skiTotals)
     }
+
+    /// The ski day, and made-up ones around it: another on the same runs, one
+    /// whose file was never read, a tour, and one the winter before.
+    var skiSeason: [SkiDayRecord] {
+        // Days before it, or after it in the first week of a season, so they stay in one.
+        let way = skiDay.dropFirst(5) >= "09-01" && skiDay.dropFirst(5) <= "09-07" ? -1 : 1
+        func day(_ id: String, _ name: String?, back: Int, raw: String? = nil, ski: SkiTotals) -> SkiDayRecord {
+            var ski = ski
+            ski.activityId = id
+            return SkiDayRecord(activity: Activity(id: id, sport: "ski", sportRaw: raw, name: name, startedAt: "\(Self.day(skiDay, minus: back * way))T09:20:00+00:00",
+                                                   elapsedS: 14_400, origin: "garmin_api", sourceDevice: "fenix 7 Pro Solar", ski: ski), isSouthern: false)
+        }
+        var again = Self.skiTotals, tour = SkiTotals(activityId: "", descentM: 910, descentSource: "watch", ascentM: 900, ascentSource: "watch", runs: 2, lifts: 0, climbs: 2)
+        again.descentM = 2_300
+        again.maxSpeedMps = 18.9
+        tour.maxSpeedMps = 12.5
+        return [SkiDayRecord(activity: skiEffort, isSouthern: false)] + [
+            day("s-two", "Second day", back: 1, ski: again),
+            day("s-bare", nil, back: 2, ski: SkiTotals(activityId: "")),
+            day("s-tour", "Up the old road", back: 3, raw: "backcountry_skiing", ski: tour),
+            day("s-last", "Last winter", back: 365 * way, ski: SkiTotals(activityId: "", descentM: 1_850, descentSource: "watch", runs: 5, lifts: 5, climbs: 0, maxSpeedMps: 15)),
+        ].sorted { $0.activity.startedAt > $1.activity.startedAt }
+    }
+
+    private static func day(_ day: String, minus days: Int) -> String { PostgRESTAnalysisReads.day(day, minus: days) }
 
     var skiDetail: ActivityDetail {
         let time = Self.skiDistance.indices.map { Double($0) * 15 }

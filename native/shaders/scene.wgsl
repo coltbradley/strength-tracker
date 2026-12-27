@@ -26,7 +26,10 @@ struct Frame {
     bounce: vec4f,     // light from the ground; how much clouds shade the air
     cool: vec4f,       // the air in shadow; how high fog lies
     clouds: vec4f,     // how high they float; how many; exposure; snow, 0 or 1
-    lineEdge: vec4f,
+    flakes: vec4f,     // snow, dust or pollen in the air: how much; how fast it sinks and drifts; its size
+    flakeC: vec4f,     // its colour; how much of the sun it scatters
+    lineEdge: vec4f,   // beside the line
+    lineRim: vec4f,    // and beside that
     trail: vec4f,
     trailEdge: vec4f,
     nameInk: vec4f,
@@ -37,13 +40,16 @@ struct Frame {
     forestB: vec4f,
     rockA: vec4f,
     rockB: vec4f,
+    scrubA: vec4f,
+    scrubB: vec4f,
+    sandA: vec4f,
+    sandB: vec4f,
     water: vec4f,
-    treeA: vec4f,
-    treeB: vec4f,
-    treeC: vec4f,
-    treeD: vec4f,
+    earth: vec4f,      // how much of the measured colour shows on bare and on open ground; rock's layers; scree's speckle
+    plants: array<vec4f, 8>, // four colours of trees, two of scrub, two of stones
     plantA: vec4f,     // half widths of the lower and upper cone, their heights
-    plantB: vec4f,     // where the upper one starts, how wide and how tall it all is
+    plantB: vec4f,     // where the upper one starts, how wide and how tall it all is; how much fog heaves
+    shapes: array<vec4f, 4>, // the other plants: half the width at the foot and higher up, how high that is, the top
     back0: vec4f,      // the sky from below the horizon to overhead: a colour, and how high it is
     back1: vec4f,
     back2: vec4f,
@@ -71,6 +77,9 @@ struct Frame {
 @group(0) @binding(8) var nearT: texture_2d<f32>;
 @group(0) @binding(9) var airT: texture_2d<f32>;
 @group(0) @binding(10) var rayT: texture_2d<f32>;
+// Sand, scrub.
+@group(0) @binding(11) var moreT: texture_2d<f32>;
+@group(0) @binding(14) var tintT: texture_2d<f32>;
 @group(0) @binding(12) var held: sampler;
 @group(0) @binding(13) var tiled: sampler;
 
@@ -161,6 +170,15 @@ struct Whole {
 
 fn ray(uv: vec2f) -> vec3f { return normalize(f.ahead.xyz + f.right.xyz * (uv.x * 2.0 - 1.0) + f.up.xyz * (1.0 - uv.y * 2.0)); }
 
+/// The measured colour of the bare ground here as paint, and how sure it is.
+fn measured(uv: vec2f) -> vec4f {
+    let t = textureSampleLevel(tintT, held, uv, 0.0);
+    // Satellites see it through air, duller and about half as bright as it is painted here.
+    let c = pow(t.rgb / max(t.a, 0.01), vec3f(2.2));
+    let most = max(max(c.r, c.g), max(c.b, 0.001));
+    return vec4f(pow(c / most, vec3f(1.8)) * min(most * 2.0, 0.86), smoothstep(0.05, 0.6, t.a));
+}
+
 // MARK: the ground, once
 
 struct Baked {
@@ -181,20 +199,38 @@ struct Baked {
     let big = rough(xz * 1.6);
     let mid = rough(xz * 14.0);
     let fine = rough(xz * vec2f(70.0, 55.0));
-    var a = mix(f.grassA.rgb, f.grassB.rgb, smoothstep(0.3, 0.75, big * 0.6 + mid * 0.4)) * (0.82 + 0.36 * fine);
+    let more = textureSampleLevel(moreT, held, v.uv + jitter, 0.0).rg * (1.0 - water);
+    let t = measured(v.uv);
+    let open = mix(f.grassA.rgb, f.grassB.rgb, smoothstep(0.3, 0.75, big * 0.6 + mid * 0.4));
+    var a = mix(open, t.rgb * (0.86 + 0.28 * mid), t.a * f.earth.y) * (0.82 + 0.36 * fine);
+    a = mix(a, mix(f.scrubA.rgb, f.scrubB.rgb, mid) * (0.78 + 0.44 * fine), smoothstep(0.25, 0.6, more.y) * (0.55 + 0.45 * smoothstep(0.35, 0.6, mid)) * (1.0 - 0.45 * f.earth.y));
     a = mix(a, mix(f.forestA.rgb, f.forestB.rgb, mid) * (0.85 + 0.3 * fine), smoothstep(0.25, 0.6, wood));
     let strata = grain(vec2f(s.y * 26.0 + mid * 3.0, big * 4.0));
-    let rock = mix(f.rockA.rgb, f.rockB.rgb, strata * 0.7 + fine * 0.3);
+    let parts = strata * 0.7 + fine * 0.3;
+    // Layers a few metres thick, thin ones between thick ones.
+    let layer = grain(vec2f(s.y * 60.0 + mid * 1.2, 3.0)) * 0.6 + grain(vec2f(s.y * 170.0 + mid * 2.0, 7.0)) * 0.4;
+    var rock = mix(mix(f.rockA.rgb, f.rockB.rgb, parts), t.rgb * mix(1.12, 0.74, parts), t.a * f.earth.x);
+    rock *= 1.0 + f.earth.z * (smoothstep(0.35, 0.65, layer) - 0.5) * 0.55;
+    // Loose stones, light and dark.
+    let stones = grain(xz * 190.0) * 0.6 + grain(xz * 410.0) * 0.4;
+    rock *= 1.0 + f.earth.w * (smoothstep(0.3, 0.7, stones) - 0.5) * 0.7;
     let steep = smoothstep(0.70, 0.5, n.y + (mid - 0.5) * 0.22);
     a = mix(a, rock, clamp(max(steep * (1.0 - 0.6 * wood), m.y * 0.85), 0.0, 1.0));
+    // Wind draws sand into ripples across it, that bend and run out.
+    let sand = smoothstep(0.3, 0.65, more.x) * (1.0 - steep);
+    let wave = dot(xz, vec2f(0.86, 0.5)) * 105.0 + (big - 0.5) * 34.0 + (mid - 0.5) * 5.0;
+    let blown = smoothstep(0.30, 0.55, rough(xz * 2.6 + 9.0));
+    a = mix(a, mix(mix(f.sandA.rgb, f.sandB.rgb, big), t.rgb * 1.06, t.a * f.earth.x) * (0.94 + 0.12 * fine) * (1.0 + 0.07 * sin(wave) * blown), sand);
     let snow = max(f.clouds.w, smoothstep(0.4, 0.6, m.w)) * smoothstep(0.34, 0.56, n.y + (mid - 0.5) * 0.25)
-        * (1.0 - 0.35 * wood * smoothstep(0.45, 0.7, fine));
-    a = mix(a, vec3f(0.84, 0.89, 0.97), snow);
+        * (1.0 - wood * mix(0.35 * smoothstep(0.45, 0.7, fine), 0.90, f.clouds.w));
+    // On a ski day the woods are dark under their trees, so the pistes stand out.
+    a = mix(a, vec3f(0.035, 0.085, 0.085), f.clouds.w * smoothstep(0.25, 0.75, wood) * 0.85);
+    a = mix(a, mix(vec3f(0.84, 0.89, 0.97), vec3f(0.95, 0.97, 1.0), f.clouds.w), snow);
     a = mix(a, f.water.rgb * (0.9 + 0.2 * fine), water);
     let e = 0.004;
     let bump = vec3f(rough((xz + vec2f(e, 0.0)) * 22.0) - rough((xz - vec2f(e, 0.0)) * 22.0), 0.0,
                      rough((xz + vec2f(0.0, e)) * 22.0) - rough((xz - vec2f(0.0, e)) * 22.0));
-    n = normalize(n - bump * mix(1.0, 0.4, snow) * (1.0 - water));
+    n = normalize(n - bump * mix(1.0, 0.4, max(snow, sand)) * (1.0 - water) - vec3f(0.86, 0.0, 0.5) * cos(wave) * blown * 0.16 * sand);
     let reach = lit(vec3f(xz.x, s.y + 0.012, xz.y));
     // Without hill shading every slope is lit alike.
     let sun = mix(0.45, facing(n) * reach, f.paint.y);
@@ -231,6 +267,36 @@ struct Ground {
 
 @vertex fn ground_v(@location(0) p: vec3f) -> Ground { return Ground(f.clip * vec4f(p, 1.0), p); }
 
+/// Water: clear at the edge, deep in the middle, with the sky in it and the sun
+/// on its ripples.
+fn lake(p: vec3f, uv: vec2f, sun: f32) -> vec3f {
+    let d = normalize(p - f.eye.xyz);
+    // How much water lies around: little by the shore.
+    var deep = 0.0;
+    for (var k = 0; k < 8; k++) {
+        let t = f32(k) * 0.7853982 + 0.3;
+        let far = 0.035 + 0.045 * f32(k & 1);
+        deep += textureSampleLevel(coverT, held, uv + vec2f(cos(t), sin(t)) * far / f.ground.xy, 0.0).z;
+    }
+    deep = smoothstep(0.55, 1.0, deep / 8.0);
+    let t = f.eye.w * 0.03;
+    let a = noise(vec3f(p.x * 1.9 + t, 0.31, p.z * 1.9)).xy;
+    let b = noise(vec3f(p.x * 7.0 - t * 2.0, 0.77, p.z * 7.0 + t)).xy;
+    let n = normalize(vec3f((a.x - 0.5) * 0.10 + (b.x - 0.5) * 0.16, 1.0, (a.y - 0.5) * 0.10 + (b.y - 0.5) * 0.16));
+    let back = reflect(d, n);
+    let sky = mix(f.back4.rgb, f.back6.rgb, smoothstep(0.0, 0.65, back.y));
+    let see = 0.20 + 0.70 * pow(1.0 - max(0.0, -dot(d, n)), 3.0);
+    let bed = mix(f.water.rgb * vec3f(0.80, 0.78, 0.60) + vec3f(0.035, 0.045, 0.03), f.water.rgb * vec3f(0.30, 0.40, 0.52), deep);
+    var c = tone(bed * (f.sunC.rgb * f.sun.w * sun * 0.55 + around(1.0)));
+    c = mix(c, sky, see);
+    // Sparks where a ripple turns the sun to the eye, in flecks with an edge.
+    let hit = max(0.0, dot(normalize(back + vec3f(0.0, 0.10, 0.0)), normalize(f.disc.xyz + vec3f(0.0, 0.22, 0.0))));
+    let fleck = smoothstep(0.55, 0.62, b.y * 0.65 + a.y * 0.35 + 0.16 * pow(hit, 10.0));
+    c += f.sunC.rgb * fleck * (0.06 + 0.75 * pow(hit, 10.0)) * mix(0.25, 1.0, sun);
+    // A thin light edge where it meets the land.
+    return c * mix(1.10, 1.0, deep);
+}
+
 @fragment fn ground_f(v: Ground) -> Solid {
     let uv = v.p.xz / f.ground.xy * 0.5 + 0.5;
     var a = textureSample(colourT, held, uv).rgb;
@@ -245,7 +311,11 @@ struct Ground {
     let minor = 1.0 - smoothstep(0.0, 1.3, q.x / max(slope, 1e-5));
     let major = 1.0 - smoothstep(0.0, 1.6, q.y / max(slope * 0.2, 1e-5));
     a *= 1.0 - f.paint.x * max(minor * 0.16 * smoothstep(0.35, 0.1, slope), major * 0.34 * smoothstep(1.6, 0.4, slope));
-    let c = tone(a * (f.sunC.rgb * f.sun.w * l.x * under(v.p) + around(l.y)));
+    let sun = l.x * under(v.p);
+    var c = tone(a * (f.sunC.rgb * f.sun.w * sun + around(l.y)));
+    let wet = smoothstep(0.35, 0.65, textureSampleLevel(coverT, held, uv, 0.0).z);
+    // Not on paper, the one look with height lines this strong.
+    if (wet > 0.0 && f.paint.x < 2.0) { c = mix(c, lake(v.p, uv, sun), wet); }
     let e = abs(v.p.xz) / f.ground.xy;
     let gone = smoothstep(0.90, 1.0, max(e.x, e.y) + (grain(v.p.xz * 3.0) - 0.5) * 0.07);
     return solid(c, 1.0 - gone, v.p);
@@ -259,25 +329,70 @@ struct Tree {
     @location(3) y: f32,
 }
 
-/// Two cones of six sides, made here: a tree is only its place, its size, how
-/// it is turned and which of four greens it has.
+/// Plants and stones, made here with six sides: each is only its place, its
+/// size, how it is turned, its colour and its shape. Shape 0 is two cones, 36
+/// corners; the others are a band and a lid, 54.
 @vertex fn tree_v(@builtin(vertex_index) i: u32, @location(0) place: vec4f, @location(1) kind: vec4f) -> Tree {
-    let upper = i >= 18u;
-    let side = (i % 18u) / 3u;
-    let corner = i % 3u;
-    let wide = select(f.plantA.x, f.plantA.y, upper);
-    let tall = select(f.plantA.z, f.plantA.w, upper);
-    let low = select(0.0, f.plantB.x, upper);
+    let shape = u32(kind.w + 0.5);
+    var low = 0.0;
+    var wide = 0.0;
+    var y = 0.0;
+    var lean = 0.3;
+    var side = 0u;
+    var corner = 0u;
+    var stretch = f.plantB.yzy;
+    if (shape == 0u) {
+        let upper = i >= 18u;
+        side = (i % 18u) / 3u;
+        corner = i % 3u;
+        wide = select(f.plantA.x, f.plantA.y, upper);
+        let tall = select(f.plantA.z, f.plantA.w, upper);
+        low = select(0.0, f.plantB.x, upper);
+        lean = wide / tall + 0.3;
+        y = select(low, low + tall, corner == 2u);
+        if (corner == 2u) { wide = 0.0; }
+        // The corners that only the others have lie in one point.
+        if (i >= 36u) { wide = 0.0; y = 0.0; }
+    } else {
+        let form = f.shapes[shape - 1u];
+        stretch = vec3f(1.0);
+        if (i < 36u) {
+            side = i / 6u;
+            let k = i % 6u;
+            let above = k == 2u || k == 4u || k == 5u;
+            corner = select(0u, 1u, k == 1u || k == 3u || k == 4u);
+            wide = select(form.x, form.y, above);
+            y = select(0.0, form.z, above);
+            lean = select(0.25, 0.8, above);
+        } else {
+            side = (i - 36u) / 3u;
+            corner = i % 3u;
+            wide = select(form.y, 0.0, corner == 2u);
+            y = select(form.z, form.w, corner == 2u);
+            lean = select(0.8, 9.0, corner == 2u);
+        }
+        // No two stones alike, and none quite round.
+        if (shape == 4u) {
+            let bend = hash(vec2f(f32((side + select(0u, 1u, corner == 1u)) % 6u) + 1.0, kind.x + 1.0));
+            wide *= 0.62 + 0.6 * bend;
+            y *= 0.8 + 0.4 * bend;
+        }
+    }
+    let tip = corner == 2u && wide == 0.0;
     let turn = f32(side + select(0u, 1u, corner == 1u)) * 1.0471976 + kind.x;
     let out = vec2f(cos(turn), -sin(turn));
-    let tip = corner == 2u;
-    let y = select(low, low + tall, tip);
-    let local = vec3f(select(out * wide, vec2f(0.0), tip), y).xzy;
-    let p = place.xyz + local * place.w * f.plantB.yzy;
+    let local = vec3f(out * wide, y).xzy;
+    let p = place.xyz + local * place.w * stretch;
     let half_side = f32(side) * 1.0471976 + 0.5235988 + kind.x;
-    let n = normalize(vec3f(select(out, vec2f(cos(half_side), -sin(half_side)), tip), wide / tall + 0.3).xzy);
-    let tint = array<vec3f, 4>(f.treeA.rgb, f.treeB.rgb, f.treeC.rgb, f.treeD.rgb)[u32(kind.y) & 3u];
-    let white = f.clouds.w * smoothstep(0.25, 0.8, kind.z * 0.7 + n.y * 0.6);
+    let n = normalize(vec3f(select(out, vec2f(cos(half_side), -sin(half_side)), tip), lean).xzy);
+    var tint = f.plants[u32(kind.y) & 7u].rgb;
+    if (shape == 4u) {
+        let t = measured(place.xz / f.ground.xy * 0.5 + 0.5);
+        tint = mix(tint, t.rgb * 0.92, t.a * f.earth.x);
+    }
+    // Snow on the upper side only: a wood stays darker than a piste.
+    let white = f.clouds.w * 0.62 * smoothstep(0.55, 1.05, kind.z * 0.55 + n.y * 0.7);
+    tint = mix(tint, tint * vec3f(0.42, 0.62, 0.86), f.clouds.w);
     let reach = mix(0.18, 1.0, lit(place.xyz + vec3f(0.0, y * place.w * 1.3 + 0.02, 0.0)));
     return Tree(f.clip * vec4f(p, 1.0), p, mix(tint, vec3f(0.88, 0.93, 1.0), white), light(n, reach * under(place.xyz)), y);
 }
@@ -359,7 +474,8 @@ struct Letter {
     let w = textureSample(wordsT, held, v.uv).rg;
     let l = light(vec3f(0.0, 1.0, 0.0), lit(v.p + vec3f(0.0, 0.012, 0.0)) * under(v.p));
     let a = max(w.x, w.y * f.nameEdge.w);
-    return solid(painted(mix(f.nameEdge.rgb, f.nameInk.rgb, w.x), l), a * v.strength, v.p);
+    // Full sun would wash out the dark of the two.
+    return solid(painted(mix(f.nameEdge.rgb, f.nameInk.rgb, w.x), min(l, vec3f(1.3))), a * v.strength, v.p);
 }
 
 struct Line {
@@ -383,8 +499,11 @@ fn band(a: vec4f, side: vec4f, up: vec4f, c: vec4f, more: f32, by: f32) -> Line 
 @vertex fn line_v(@location(0) a: vec4f, @location(1) side: vec4f, @location(2) up: vec4f, @location(3) c: vec4f) -> Line {
     return band(a, side, up, c, 1.0, 0.11);
 }
-@vertex fn line_edge_v(@location(0) a: vec4f, @location(1) side: vec4f, @location(2) up: vec4f, @location(3) c: vec4f) -> Line {
-    return band(a, side, up, c, 1.5, 0.05);
+/// Two edges, one dark and one light, so that some ground may match either but
+/// none matches both. Drawn twice: the outer one first, the inner one over it.
+@vertex fn line_edge_v(@builtin(instance_index) i: u32, @location(0) a: vec4f, @location(1) side: vec4f, @location(2) up: vec4f, @location(3) c: vec4f) -> Line {
+    let edge = select(f.lineRim.rgb, f.lineEdge.rgb, i == 1u);
+    return band(a, side, up, vec4f(edge, c.w), select(1.85, 1.5, i == 1u), 0.05);
 }
 
 @fragment fn line_f(v: Line) -> Solid {
@@ -399,7 +518,7 @@ fn band(a: vec4f, side: vec4f, up: vec4f, c: vec4f, more: f32, by: f32) -> Line 
 
 @fragment fn line_edge_f(v: Line) -> Solid {
     if (v.along > f.head.w) { discard; }
-    return solid(f.lineEdge.rgb, 0.85, v.p);
+    return solid(v.colour, 0.96, v.p);
 }
 
 /// Where a hill hides the line it still shows, faintly.
@@ -518,7 +637,7 @@ fn dither(p: vec2f) -> f32 {
             m.x = -9.0;
         } else if (p.y < f.cool.w + 0.95) {
             let q = vec3f(p.x + f.eye.w * 0.05, p.y * 1.3, p.z + f.eye.w * 0.02);
-            lid = f.cool.w + (noise(q * 0.16).x - 0.45) * 0.85 + (noise(q * 0.62 + vec3f(0.0, f.eye.w * 0.01, 0.0)).y - 0.5) * 0.22
+            lid = f.cool.w + ((noise(q * 0.16).x - 0.45) * 0.85 + (noise(q * 0.62 + vec3f(0.0, f.eye.w * 0.01, 0.0)).y - 0.5) * 0.22) * f.plantB.w
                 + smoothstep(-0.9, 0.5, out) * 0.30;
             fog = smoothstep(0.0, 0.16, lid - p.y);
             if (inside) { fog *= smoothstep(-0.9, 0.1, out) * 0.85 + 0.15 * smoothstep(0.35, 0.0, above); }
@@ -603,6 +722,53 @@ fn sky_seen(uv: vec2f) -> f32 {
     c *= 1.0 - dot(q, q) * 0.22;
     c += (hash(v.at.xy + fract(f.eye.w) * 31.0) - 0.5) * 0.012;
     return vec4f(max(c, vec3f(0.0)), 1.0);
+}
+
+// MARK: snow, dust and pollen in the air
+
+struct Flake {
+    @builtin(position) at: vec4f,
+    @location(0) q: vec2f,
+    @location(1) colour: vec4f,
+    @location(2) far: f32,
+}
+
+/// A box of air in front of the camera, full of specks that stay where they are
+/// in the scene when the camera moves: one that leaves on one side comes in on
+/// the other. Each is a pure function of its number and the time, so a film's
+/// pictures can be made in any order.
+@vertex fn flake_v(@builtin(vertex_index) i: u32, @builtin(instance_index) n: u32) -> Flake {
+    let k = f32(n);
+    // Evenly spread by golden steps, so none clump, then shaken a little.
+    let r = fract(vec4f(0.8566749, 0.7338919, 0.6287067, 0.5385972) * k + 0.13 * sin(vec4f(12.9, 78.2, 37.7, 93.1) * k));
+    let box = clamp(f.look.w * 0.9, 3.0, 9.0);
+    let middle = f.eye.xyz + normalize(f.ahead.xyz) * box * 0.5;
+    let t = f.eye.w;
+    let sway = vec3f(sin(t * (0.5 + r.w) + k), 0.0, cos(t * (0.4 + r.x) + k * 1.3)) * 0.05;
+    let gone = vec3f(f.flakes.z, -f.flakes.y, f.flakes.z * 0.4) * t * (0.7 + 0.6 * r.w) + sway;
+    let o = fract(r.xyz + (gone - middle) / box) - 0.5;
+    let p = middle + o * box;
+    let far = dot(p - f.eye.xyz, normalize(f.ahead.xyz));
+    let q = array<vec2f, 4>(vec2f(-1.0, -1.0), vec2f(1.0, -1.0), vec2f(-1.0, 1.0), vec2f(1.0, 1.0))[i & 3u];
+    var c = f.clip * vec4f(p, 1.0);
+    // In pixels: a near one is soft and wide, a far one never smaller than it can be drawn.
+    let wide = f.flakes.w * (0.6 + 0.8 * r.w) / max(far, 0.2) / f.size.w;
+    let shown = clamp(wide, 0.9, 7.0 * f.paint.w);
+    let rim = 1.0 - smoothstep(0.36, 0.5, max(abs(o.x), max(abs(o.y), abs(o.z))));
+    let d = normalize(p - f.eye.xyz);
+    let glow = pow(max(0.0, dot(d, f.disc.xyz)), 5.0) * f.flakeC.w;
+    var a = f.flakes.x * rim * smoothstep(0.25, 0.9, far) * min(1.0, wide / 0.9) * mix(1.0, 0.45, smoothstep(2.5, 7.0, shown / f.paint.w));
+    a *= mix(0.55, 1.0, lit(p)) * (0.75 + glow);
+    if (far < 0.2 || a < 0.01) { c = vec4f(2.0, 2.0, 2.0, 1.0); }
+    c = vec4f(c.xy + q * shown * 2.0 / f.size.xy * c.w, c.zw);
+    return Flake(c, q, vec4f(mix(f.flakeC.rgb * 0.8, f.flakeC.rgb * (1.0 + 0.5 * glow), lit(p)), min(a, 0.95)), length(p - f.eye.xyz));
+}
+
+@fragment fn flake_f(v: Flake) -> @location(0) vec4f {
+    let near = textureSampleLevel(nearT, held, v.at.xy / f.size.xy, 0.0).x;
+    // Behind a hill, a tree or the line.
+    let clear = smoothstep(-0.02, 0.10, 1.0 / max(near, 1e-4) - v.far);
+    return vec4f(v.colour.rgb, v.colour.a * clear * smoothstep(1.0, 0.35, length(v.q)));
 }
 
 // MARK: words and numbers over a film

@@ -2523,6 +2523,28 @@ await check("memory is private to its owner", async () => {
   if (!rejected) throw new Error("wrote a memory onto another user");
 });
 
+await check("the owner corrects and deletes a memory from the app; nobody else can (#94)", async () => {
+  // The iPhone screen's two statements, under the owner's own policies. Each
+  // names the version that was on screen.
+  const id = "94949494-0000-4000-8000-000000000001";
+  const at = "2026-12-01T10:00:00.123456+00:00";
+  await db.exec(
+    `insert into coach_memory (id, user_id, kind, fact, source, updated_at)
+     values ('${id}', '${OWNER}', 'context', 'Old wording', 'extracted', '${at}')`,
+  );
+  const correct = `update coach_memory set fact = 'New wording', kind = 'constraint', updated_at = now()
+    where id = '${id}' and updated_at = '${at}' returning source`;
+  const remove = `delete from coach_memory where id = '${id}' returning id`;
+  assertEq((await asUser(OTHER, `select id from coach_memory where id = '${id}'`)).rows.length, 0, "another person reads nothing");
+  assertEq((await asUser(OTHER, correct)).rows.length, 0, "another person corrects nothing");
+  assertEq((await asUser(OTHER, remove)).rows.length, 0, "another person deletes nothing");
+  const corrected = await asUser(OWNER, correct);
+  assertEq(corrected.rows.length, 1, "the owner corrects it");
+  assertEq(corrected.rows[0].source, "extracted", "where it came from stays");
+  assertEq((await asUser(OWNER, correct)).rows.length, 0, "a version that has moved on is not overwritten");
+  assertEq((await asUser(OWNER, remove)).rows.length, 1, "the owner deletes it");
+});
+
 console.log("\nmemory extracted after a turn (4c):");
 
 await check("an extracted fact says so, and says which turn", async () => {

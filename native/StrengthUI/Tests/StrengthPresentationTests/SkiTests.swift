@@ -200,6 +200,27 @@ struct SkiNamesTests {
         #expect(places[8] == nil && route.legs[8].kind == .climb, "a climb is on no piste and no lift")
     }
 
+    @Test("in 3D every piste is cut out of the woods and named, but not a glade")
+    func cutInThreeD() async throws {
+        let route = try #require(try model(try await demo()).route), ski = try PMTiles(file: pack)
+        let (sw, ne) = route.corners, box = try #require(TerrainBox(south: sw.lat, west: sw.lon, north: ne.lat, east: ne.lon))
+        let grid = TerrainGrid(box: box, heights: (0..<(box.columns * box.rows)).map { Float(1_800 + $0 % box.columns) })
+        let scene = try #require(TerrainModel(route: route, grid: grid))
+        struct Woods: GroundSource {
+            func ground(_ box: TerrainBox, columns: Int, rows: Int) throws -> GroundData? {
+                let n = columns * rows
+                return GroundData(columns: columns, rows: rows, classes: [UInt8](repeating: CoverClass.trees, count: n), regions: [UInt8](repeating: 0, count: n), tint: [UInt8](repeating: 0, count: n * 3), names: [:])
+            }
+        }
+        let summer = try LandCover(model: scene, streets: nil, trails: nil, ground: Woods())
+        let winter = try LandCover(model: scene, streets: nil, trails: nil, ground: Woods(), ski: ski)
+        let way = try #require(winter.trails.first { $0.name == "Fern Way" }), middle = way.line[way.line.count / 2]
+        let at = winter.index(middle.x, middle.y)
+        #expect(summer.wood.values[at] == 255 && winter.wood.values[at] < 60)
+        #expect(summer.trails.isEmpty)
+        #expect(winter.wood.values.filter { $0 > 200 }.count > winter.wood.values.count / 2, "the woods between them stand")
+    }
+
     /// A straight kilometre north, and ways beside it at `off` metres.
     private func place(_ ways: [(name: String?, difficulty: SkiDifficulty?, off: Double, from: Double, to: Double)], kind: SkiKind = .run) throws -> SkiPlace? {
         var route = try #require(RouteDrawing(ActivityRoute(segments: [ActivityDetailTests.encode([(45.0, 7.0), (45.00899, 7.0)])], kmMarkers: [], trimRadiusM: 200)))
@@ -284,7 +305,8 @@ struct SkiStyleTests {
 
     @Test("skiing has one switch, only where the region has the file")
     func part() {
-        #expect(!MapPart.offered(ski: false).contains(.ski) && MapPart.offered(ski: true) == MapPart.allCases)
+        #expect(!MapPart.offered(ski: false).contains(.ski) && MapPart.offered(ski: true, solid: true) == MapPart.allCases)
+        #expect(!MapPart.offered(ski: true).contains(.flakes))
         #expect(MapPart.layers(SkiStyle.layers, off: [.ski]).values.allSatisfy { !$0 })
         let named = MapPart.layers(SkiStyle.layers, off: [.names])
         #expect(named["ski-piste"] == true && named["ski-piste-name"] == false && named["ski-mark"] == true)

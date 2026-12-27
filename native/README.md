@@ -12,11 +12,11 @@ Branch of origin: `feat/strengthcore-swift`.
 | Path | Package | Holds | State |
 | --- | --- | --- | --- |
 | `StrengthCore/` | `StrengthCore` | Domain types and the pure rules: load maths, display formatting, correction rules, round and rest maths, RPE scale, entries, sections, session order, load style, set receipts. Foundation only, no I/O, builds on Linux. | Built: 15 modules held to `/vectors` (`parity-ledger.md`) |
-| `Packages/Sources/StrengthStore/` | `StrengthStore` | Local SQLite (GRDB): the per-account mutation log (pending, sending, acked, dead, held; never deleted), session writes and receipts, the per-exercise prefs (`ExercisePrefs`, synced as `set_exercise_pref`), the read cache, export. | Built, used by the iPhone app; builds and tests on Linux. Not yet: overlay projection and local views (spec §4) |
-| `Packages/Sources/StrengthSync/` | `StrengthSync` | The upload worker on the mutation contract, `classify`/`deadKind`, reads, plan edits, open sessions, coach drafts. | Built, used by the iPhone app; builds and tests on Linux. Not yet: the download engine (sync pull, ST-167) |
+| `Packages/Sources/StrengthStore/` | `StrengthStore` | Local SQLite (GRDB): the per-account mutation log (pending, sending, acked, dead, held; never deleted), session writes and receipts, the per-exercise prefs (`ExercisePrefs`, synced as `set_exercise_pref`), the read cache, export. | Built, used by the iPhone app; builds and tests on Linux |
+| `Packages/Sources/StrengthSync/` | `StrengthSync` | The upload worker on the mutation contract, `classify`/`deadKind`, reads, plan edits, open sessions, coach drafts; `Local/`, the app's side of the local store (ST-167). | Built, used by the iPhone app; builds and tests on Linux |
 | `Packages/Sources/CoreBridge/` | `CoreBridge` | Re-exports StrengthCore to the app, plus the superset-round feed (`SupersetRounds`) and the session screen's load presentation (`LoadPresentation`: the PWA's `viewFor` and `loadPicture.ts` words). | Built |
-| `StrengthStore/` | `StrengthStore` | `SyncedStore`: the account's synced rows and cursors in SQLite (GRDB), one file per account, and the local views screens read. Later: mutation log, overlay projection, export and repair. | Started: the store and its views, not used by an app yet |
-| `StrengthSync/` | `StrengthSync` | `SyncPull`: the pull engine over `sync_pull`. Later: the Realtime ping and the upload worker. | Started: the pull, not used by an app yet |
+| `StrengthStore/` | `StrengthStore` | `SyncedStore`: the account's synced rows and cursors in SQLite (GRDB), one file per account, and the local views screens read. Later: mutation log, overlay projection, export and repair. | Built: the store and its views. The iPhone app reads it behind a switch, off by default |
+| `StrengthSync/` | `StrengthSync` | `SyncPull`: the pull engine over `sync_pull`. Later: the Realtime ping and the upload worker. | Built: the pull. The iPhone app runs it behind the same switch |
 | `StrengthUI/` | `StrengthUI` | The read contract (`StrengthReads`), sign-in (`StrengthAuth`), pure view models (`StrengthPresentation`), the Garmin delivery seam (`GarminDelivery`), the iPhone's own Garmin sync (`GarminPull`) and SwiftUI screens (`StrengthUI`). | Started: Mac analysis screens |
 | `Mac/` | | The macOS app target (XcodeGen, SwiftUI, no Catalyst). | Read-only on the signed-in account: today, week, history, endurance, zones, body, trends, season; Garmin placeholder |
 | `fixtures/` | | `sync-pull.json`, the real `sync_pull`'s recorded answers, and `local-views.json`, the real views' (both generated, never edited). | |
@@ -254,7 +254,8 @@ them, until `training_maxes` has one. Rules:
 - `-demo` runs the PWA demo's day offline with a transport that acknowledges
   writes; `-uitest` never acknowledges; `-login` shows the sign-in screen.
 - With `-demo` or `-uitest`: `-coach-ask` starts with the coach notice not yet
-  answered; `-plan-draft` adds a running plan waiting to be checked; `-upload-offline`
+  answered; `-memory offline`, `readonly` or `empty` chooses how the coach's memory page
+  behaves; `-plan-draft` adds a running plan waiting to be checked; `-upload-offline`
   makes the first activity file find no connection (`DEMO_FILES` in the environment names the
   files "Choose files" takes); `-dark` and `-light` set the theme.
   `TEST_RUNNER_SCREENSHOT_DIR=<dir> xcodebuild … test` saves the walkthrough
@@ -275,10 +276,21 @@ StrengthStore/Sources/SyncedStore/
   LocalReads.swift      what a screen reads, from one moment; following an answer
   LocalViews.swift      the server's views, asked of the synced rows
   ViewRows.swift        their rows
+  OwnWrites.swift       which of this device's writes the rows hold, or are behind
+  RecordReads.swift     plain rows a history needs beside the views
 StrengthSync/Sources/SyncPull/
   PullEngine.swift      groups, rounds, resets, retries, one more pass per ping
   PullRequest.swift     the request, and what each kind of answer means
+Packages/Sources/StrengthSync/Local/   (the iPhone app)
+  LocalKeeper.swift     opens and erases it as accounts and the switch change
+  LocalSync.swift       when a pull runs, and what it proves about unsent work
+  LocalLink.swift       writes that skip the upload log
+  LocalAnswers.swift    a week, the history, a session, the log laid over them
 ```
+
+- **In the iPhone app it is a trial:** Settings, Sync, off by default. Off, or with
+  a store that cannot answer, every screen reads the server as before. The rules:
+  `docs/superpowers/plans/2026-12-27-phone-local-store.md`.
 
 - **The modules are `SyncedStore` and `SyncPull`,** not the package names. The
   iPhone branch (#240) already has modules called StrengthStore (its mutation
@@ -301,7 +313,7 @@ StrengthSync/Sources/SyncPull/
 - **`PullResult.isWhole`** is what the overlay must wait for (contract section
   3): the ledger group finished, then every group finished a round that began in
   this pass.
-- **Migrations are additive,** and `SchemaTests` pins v1 and v2.
+- **Migrations are additive,** and `SchemaTests` pins v1 to v3.
 - **A local view is the server's view or it is not here.** `LocalViewsTests`
   compares every column of every row with what the real view answered the same
   account, a second before and after its midnight in four cases, and breaks each
@@ -591,6 +603,8 @@ map. `ski.pmtiles` is optional per region. `node scripts/map-pack/demo-ski.mjs`
 regenerates the made-up demo day and map. A region with
 `ski.pmtiles` needs `skiSigns` in `regions.json`. Ski data shows with `SkiCredit`.
 The day's figures are `v_ski_days` (`SkiTotals`); a server without it gets the app's own sums.
+The season page is `SkiSeasonScreen`, opened from the Endurance list when there is a ski day;
+`SkiSeason` and `SkiMostSkied` decide its figures and names.
 
 Map looks: Standard, Park poster, Ink and Sunlight (`MapLook`), generated by
 `scripts/map-pack/style.mjs` into `App/Map/topo-*.json`. `MapLook.file` and `isDark` are the

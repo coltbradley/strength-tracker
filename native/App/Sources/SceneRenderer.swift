@@ -145,6 +145,7 @@ final class SceneShop: @unchecked Sendable {
             "soft": try pipeline("whole_v", "soft_f"),
             "rays": try pipeline("whole_v", "rays_f"),
             "last": try pipeline("whole_v", "last_f", to: [SceneShop.shown]),
+            "flake": try pipeline("flake_v", "flake_f", over: true, to: [SceneShop.shown]),
             "card": try pipeline("card_v", "card_f", [4, 4, 2], over: true, to: [SceneShop.shown]),
         ]
     }
@@ -191,6 +192,8 @@ final class SceneBase: @unchecked Sendable {
     fileprivate let count: Int
     fileprivate let shade: MTLTexture
     fileprivate let cover: MTLTexture
+    fileprivate let more: MTLTexture
+    fileprivate let tint: MTLTexture
     fileprivate let colour: MTLTexture
     fileprivate let light: MTLTexture
 
@@ -202,8 +205,12 @@ final class SceneBase: @unchecked Sendable {
         ground = try other?.ground ?? shop.buffer(model.ground.positions)
         triangles = try other?.triangles ?? shop.buffer(model.ground.triangles)
         count = model.ground.triangles.count
-        shade = try other?.shade ?? shop.picture(SceneGround.shade(model, scene.cover, look), .rgba16Float, model.columns, model.rows)
+        // Shadows are thrown by the same sun in every look, but by other woods in another land.
+        let isShaded = other?.look.sharesShade(with: look) == true
+        shade = try (isShaded ? other?.shade : nil) ?? shop.picture(SceneGround.shade(model, scene.cover, look), .rgba16Float, model.columns, model.rows)
         cover = try other?.cover ?? shop.picture(scene.cover.pixels, .rgba8Unorm, scene.cover.columns, scene.cover.rows)
+        more = try other?.more ?? shop.picture(scene.cover.more, .rg8Unorm, scene.cover.columns, scene.cover.rows)
+        tint = try other?.tint ?? shop.picture(scene.cover.tintPixels, .rgba8Unorm, scene.cover.tintColumns, scene.cover.tintRows)
         // The ground's colours, its rock, its grain and the sun on it are drawn
         // once, not in every picture.
         let long = 2_048, wide = model.columns >= model.rows
@@ -223,6 +230,8 @@ final class SceneBase: @unchecked Sendable {
         e.setFragmentBytes(&numbers, length: numbers.count * 16, index: 0)
         e.setFragmentTexture(shade, index: 1)
         e.setFragmentTexture(cover, index: 3)
+        e.setFragmentTexture(more, index: 11)
+        e.setFragmentTexture(tint, index: 14)
         e.setFragmentSamplerState(shop.held, index: 12)
         e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         e.endEncoding()
@@ -243,9 +252,11 @@ final class SceneSet: @unchecked Sendable {
     let showsNames: Bool
     let showsContours: Bool
     let showsHills: Bool
+    let showsFlakes: Bool
     fileprivate let wordsPicture: MTLTexture
-    fileprivate let trees: MTLBuffer
-    fileprivate let treeCount: Int
+    fileprivate let plants: MTLBuffer
+    fileprivate let plantCount: Int
+    fileprivate let plantCorners: Int
     fileprivate let trails: Shape
     fileprivate let touch: Shape
 
@@ -261,11 +272,13 @@ final class SceneSet: @unchecked Sendable {
         showsNames = !off.contains(.names)
         showsContours = !off.contains(.contours)
         showsHills = !off.contains(.hills)
+        showsFlakes = !off.contains(.flakes)
         self.dressing = dressing
         words = SceneWords(dressing.letters + items, advance: SceneType.advance)
         wordsPicture = try SceneType.picture(words, shop)
-        trees = try shop.buffer(dressing.trees)
-        treeCount = dressing.trees.count / 8
+        plants = try shop.buffer(dressing.plants)
+        plantCount = dressing.plants.count / 8
+        plantCorners = dressing.plantCorners
         trails = try Self.shape(shop, dressing.trails)
         touch = try Self.shape(shop, dressing.line.touch)
     }
@@ -334,7 +347,7 @@ enum SceneRenderer {
             guard let e = commands.makeRenderCommandEncoder(descriptor: pass) else { throw SceneFailure.noMemory }
             e.setVertexBytes(&numbers, length: size, index: 0)
             e.setFragmentBytes(&numbers, length: size, index: 0)
-            for (i, texture) in [(1, set.base.shade), (2, shop.grain), (3, set.base.cover), (4, set.base.colour), (5, set.base.light), (6, set.wordsPicture)] {
+            for (i, texture) in [(1, set.base.shade), (2, shop.grain), (3, set.base.cover), (4, set.base.colour), (5, set.base.light), (6, set.wordsPicture), (14, set.base.tint)] {
                 e.setVertexTexture(texture, index: i)
                 e.setFragmentTexture(texture, index: i)
             }
@@ -365,19 +378,19 @@ enum SceneRenderer {
             e.setDepthStencilState(depth)
             e.setCullMode(cull)
         }
-        func fill(_ shape: SceneSet.Shape) {
+        func fill(_ shape: SceneSet.Shape, times: Int = 1) {
             guard shape.count > 0 else { return }
             e.setVertexBuffer(shape.corners, offset: 0, index: SceneShop.vertices)
-            e.drawIndexedPrimitives(type: .triangle, indexCount: shape.count, indexType: .uint32, indexBuffer: shape.triangles, indexBufferOffset: 0)
+            e.drawIndexedPrimitives(type: .triangle, indexCount: shape.count, indexType: .uint32, indexBuffer: shape.triangles, indexBufferOffset: 0, instanceCount: times)
         }
         begin("sky", shop.ignores)
         e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         begin("ground", shop.writes, cull: .back)
         fill(SceneSet.Shape(corners: set.base.ground, triangles: set.base.triangles, count: set.base.count))
-        if set.treeCount > 0 {
+        if set.plantCount > 0 {
             begin("tree", shop.writes, cull: .back)
-            e.setVertexBuffer(set.trees, offset: 0, index: SceneShop.vertices)
-            e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 36, instanceCount: set.treeCount)
+            e.setVertexBuffer(set.plants, offset: 0, index: SceneShop.vertices)
+            e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: set.plantCorners, instanceCount: set.plantCount)
         }
         begin("trailEdge", shop.reads)
         fill(set.trails)
@@ -393,7 +406,7 @@ enum SceneRenderer {
         begin("behind", shop.ignores)
         fill(now.band)
         begin("lineEdge", shop.reads)
-        fill(now.band)
+        fill(now.band, times: 2)
         begin("line", shop.writes)
         fill(now.band)
         if !now.signs.isEmpty {
@@ -423,6 +436,10 @@ enum SceneRenderer {
         try whole("soft", to: t.soft, [(9, t.air)])
         try whole("rays", to: t.rays, [(8, t.near), (9, t.soft)])
         try whole("last", to: picture, [(7, t.solid), (8, t.near), (9, t.soft), (10, t.rays)]) { e in
+            if now.frame.flakes, set.base.look.flakes.much > 0 {
+                e.setRenderPipelineState(shop.pipeline("flake"))
+                e.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: set.base.look.flakes.count)
+            }
             guard !now.cards.isEmpty else { return }
             e.setRenderPipelineState(shop.pipeline("card"))
             e.setVertexBuffer(try shop.buffer(now.cards), offset: 0, index: SceneShop.vertices)

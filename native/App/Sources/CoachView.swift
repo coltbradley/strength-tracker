@@ -344,16 +344,20 @@ struct CoachView: View {
         messages.append(CoachMessage(turn: CoachTurn(role: .assistant, text: ""), turnId: turnId))
         let answerId = messages.last!.id
         save()
-        await coach.ask(turns, unit: model.settings.unit.rawValue, weekStartsOn: model.settings[SettingKeys.weekStartsOn], turnId: turnId, onEvent: { e in
-            Task { @MainActor in handle(e, answerId) }
-        }, onInterrupted: {
-            Task { @MainActor in
-                if let i = messages.firstIndex(where: { $0.id == answerId }) { messages[i].interrupted = true }
-                busy = false
-                activity = nil
-                save()
-            }
-        })
+        // The coach can write a plan in any turn (LocalLink).
+        let local = model.account?.local ?? LocalLink()
+        await local.write([.plan]) {
+            await coach.ask(turns, unit: model.settings.unit.rawValue, weekStartsOn: model.settings[SettingKeys.weekStartsOn], turnId: turnId, onEvent: { e in
+                Task { @MainActor in handle(e, answerId) }
+            }, onInterrupted: {
+                Task { @MainActor in
+                    if let i = messages.firstIndex(where: { $0.id == answerId }) { messages[i].interrupted = true }
+                    busy = false
+                    activity = nil
+                    save()
+                }
+            })
+        }
     }
 
     @MainActor
@@ -399,7 +403,9 @@ struct CoachView: View {
     }
 
     func recover(_ id: UUID, _ turnId: String) async {
-        guard let coach = model.coach, let text = await coach.recover(turnId: turnId),
+        // The turn went on without this phone, and may have written a plan since.
+        let local = model.account?.local ?? LocalLink()
+        guard let coach = model.coach, let text = await local.write([.plan], { await coach.recover(turnId: turnId) }),
               let i = messages.firstIndex(where: { $0.id == id }) else {
             error = "Not finished yet. Try again in a moment."
             return

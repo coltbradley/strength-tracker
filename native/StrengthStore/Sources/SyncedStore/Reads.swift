@@ -14,6 +14,7 @@ public struct StoredSession: Codable, Equatable, Sendable {
     public var started_at: String?
     public var ended_at: String?
     public var notes: String?
+    public var session_rpe: Double?
 }
 
 /// A logged set (`v_live_sets`). `load_kg` is the total system load, as everywhere.
@@ -40,8 +41,7 @@ extension LocalStore {
     /// What the group's rows can claim; nil before its first request.
     public func state(of group: StreamGroup) throws -> GroupState? {
         try db.read { db in
-            try Row.fetchOne(db, sql: "SELECT synced_at, rereading FROM stream_groups WHERE name = ?", arguments: [group.name])
-                .map { GroupState(syncedAt: $0["synced_at"], rereading: $0["rereading"]) }
+            try Row.fetchOne(db, sql: "SELECT * FROM stream_groups WHERE name = ?", arguments: [group.name]).map(GroupState.init)
         }
     }
 

@@ -116,6 +116,12 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   `source` says which path a row came from and `source_turn_id` which message,
   so the app can show a fact nobody mentioned in chat and offer to delete it;
   `source` carries that one fact and nothing may branch on it for ownership.
+- The person sees, corrects and deletes these themselves on the iPhone
+  (Settings, What the coach remembers; #94,
+  `native/Packages/Sources/StrengthSync/CoachMemory.swift`), directly under
+  the owner policies. Online only: never queued, never saved on the phone. A
+  write names the `updated_at` that was on screen, so it cannot replace a
+  newer wording, and a read that failed is never shown as nothing remembered.
 
 ## Who gets the in-app coach
 
@@ -254,8 +260,9 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   rewording an injury is the same harm as deleting a program, and injected
   text could ask for either. `remember` stays on: it only adds a line, which
   cannot remove the fact beside it. The lifter's in-chat correction lands
-  additively (`remember`, and the extraction pass); deleting a stale fact needs
-  a long-lived token until an app memory screen exists.
+  additively (`remember`, and the extraction pass); the stale fact is deleted
+  by the person on the iPhone's memory screen (#94) or by a client with a
+  long-lived token. That screen is no reason to turn either tool on.
 - Spec 4.3 of the training picture turns `confirm_zone_set` off for the coach.
   No such tool exists: `zone_sets` accepts a confirmation only from the
   athlete's own session, so `propose_zone_set` stays on and only proposes

@@ -9,6 +9,7 @@
 import CryptoKit
 import Foundation
 import Observation
+import StrengthPresentation
 
 struct MapRegion: Decodable, Identifiable, Sendable {
     struct File: Decodable, Sendable {
@@ -30,6 +31,9 @@ struct MapRegion: Decodable, Identifiable, Sendable {
     var skiSigns: String?
 
     var bytes: Int64 { files.reduce(0) { $0 + $1.bytes } }
+    /// Made on this phone around a run (`MapAreas`), so never downloaded whole.
+    var isHere: Bool { made == true }
+    var made: Bool?
     var version: String { release.lastPathComponent }
 
     func holds(south: Double, west: Double, north: Double, east: Double) -> Bool {
@@ -105,6 +109,15 @@ final class MapPacks {
         }
     }
 
+    /// The map to show for a run: a region that is here, else the map made
+    /// around it, else a region that can be downloaded.
+    func region(for route: RouteDrawing) -> MapRegion? {
+        let (southWest, northEast) = route.corners
+        let listed = region(south: southWest.lat, west: southWest.lon, north: northEast.lat, east: northEast.lon)
+        if let listed, folder(listed) != nil { return listed }
+        return MapAreas.shared.region(for: route) ?? listed
+    }
+
     /// The region holding the whole box.
     func region(south: Double, west: Double, north: Double, east: Double) -> MapRegion? {
         regions.first { $0.holds(south: south, west: west, north: north, east: east) }
@@ -141,11 +154,14 @@ final class MapPacks {
 
     /// The map to show for a region: the listed version, else an earlier one.
     func folder(_ region: MapRegion) -> URL? {
+        // A map this phone made is where it says.
+        if region.isHere { return region.release }
         if case .ready(let folder) = states[region.id] { return folder }
         return older[region.id]
     }
 
     func remove(_ region: MapRegion) {
+        if region.isHere { return MapAreas.shared.remove(region) }
         do {
             stop(region)
             try store.remove(region)

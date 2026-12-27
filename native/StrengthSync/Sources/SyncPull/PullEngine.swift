@@ -33,6 +33,7 @@ public actor PullEngine {
     private let groups: [StreamGroup]
     private let pageLimit: Int
     private let retryDelays: [Duration]
+    private let mayContinue: @Sendable () -> Bool
     private let reporter: ErrorReporter
 
     private var running: Task<PullResult, Never>?
@@ -42,7 +43,8 @@ public actor PullEngine {
     /// `accessToken` answers a live token of the store's account, or throws
     /// `TokenUnavailable`. `retryDelays`: the waits before asking again after no
     /// answer or a server fault; after the last one the pass gives up and the
-    /// next `pull()` goes on from the same cursor.
+    /// next `pull()` goes on from the same cursor. `mayContinue` is asked before
+    /// every request; a no ends the pass there (`PullFailure.paused`).
     public init(store: LocalStore, config: PostgRESTConfig,
                 accessToken: @escaping @Sendable () async throws -> String,
                 send: @escaping HTTPSend = PostgRESTAnalysisReads.urlSessionSend,
@@ -50,11 +52,13 @@ public actor PullEngine {
                 retryDelays: [Duration] = [.seconds(1), .seconds(4)],
                 skewDelay: Duration = .milliseconds(1500),
                 sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
+                mayContinue: @escaping @Sendable () -> Bool = { true },
                 reporter: ErrorReporter = NoErrorReporter()) {
         self.store = store
         self.groups = groups
         self.pageLimit = pageLimit
         self.retryDelays = retryDelays
+        self.mayContinue = mayContinue
         self.reporter = reporter
         request = PullRequest(config: config, owner: store.owner, accessToken: accessToken, send: send,
                               sleep: sleep, skewDelay: skewDelay)
@@ -156,6 +160,7 @@ public actor PullEngine {
         var delays = retryDelays[...]
         while true {
             guard !stopped, !Task.isCancelled else { throw PullFailure.stopped }
+            guard mayContinue() else { throw PullFailure.paused }
             do {
                 return try await request.page(cursor: position.cursor, limit: pageLimit, streams: group.streams)
             } catch let failure as PullFailure {

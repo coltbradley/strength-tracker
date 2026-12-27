@@ -19,6 +19,8 @@ settings:
     CURRENT_PROJECT_VERSION: "1"
     ENABLE_USER_SCRIPT_SANDBOXING: YES
 packages:
+  # Links the local store and its pull too (ST-167): modules SyncedStore and
+  # SyncPull, from the packages StrengthStore/ and StrengthSync/ beside it.
   StrengthPackages:
     path: Packages
   StrengthUI:

@@ -303,4 +303,14 @@ public struct DeviceSettings: Equatable, Sendable {
         get { values["native.mutationsOff"] != .bool(true) }
         set { values["native.mutationsOff"] = newValue ? nil : .bool(true) }
     }
+
+    // MARK: the local store
+
+    /// Screens read what this phone has synced (ST-167). Off until it has been
+    /// used on a real phone, and like the switch above "Reset settings" leaves
+    /// it alone.
+    public var localStoreOn: Bool {
+        get { values["native.localStore"] == .bool(true) }
+        set { values["native.localStore"] = newValue ? .bool(true) : nil }
+    }
 }
