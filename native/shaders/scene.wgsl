@@ -52,6 +52,7 @@ struct Frame {
     back5: vec4f,
     back6: vec4f,
     back7: vec4f,
+    names: array<vec4f, 32>, // how strongly each name on the ground shows, four to each
 }
 
 @group(0) @binding(0) var<uniform> f: Frame;
@@ -295,10 +296,11 @@ struct Strip {
 fn strip(middle: vec2f, side: vec2f, across: f32, width: f32) -> Strip {
     let y = shade(middle).y;
     let pixel = distance(vec3f(middle.x, y, middle.y), f.eye.xyz) * f.size.w;
-    let shown = max(width, pixel * 1.6);
+    let shown = max(width, pixel * 2.2);
     let xz = middle + side * across * shown * 0.5;
     let p = vec3f(xz.x, shade(xz).y + 0.002, xz.y);
-    return Strip(closer(p, 0.05), p, across, width / shown);
+    // Before the trees beside it, so that it stays one line.
+    return Strip(closer(p, 0.12), p, across, max(0.6, width / shown));
 }
 
 @vertex fn trail_edge_v(@location(0) a: vec4f, @location(1) b: vec4f) -> Strip { return strip(a.xy, a.zw, b.x, b.y * 1.9); }
@@ -339,19 +341,25 @@ struct Letter {
     @builtin(position) at: vec4f,
     @location(0) p: vec3f,
     @location(1) uv: vec2f,
+    @location(2) strength: f32,
 }
 
-/// Names of trails, painted along them.
-@vertex fn letter_v(@location(0) a: vec4f) -> Letter {
-    let p = vec3f(a.x, shade(a.xy).y + 0.003, a.y);
-    return Letter(closer(p, 0.09), p, a.zw);
+/// Names of trails, painted along them. `b` is how
+/// high, and the name's place in the list.
+@vertex fn letter_v(@location(0) a: vec4f, @location(1) b: vec2f) -> Letter {
+    let p = vec3f(a.x, b.x, a.y);
+    let i = u32(b.y + 0.5);
+    let s = f.names[i / 4u][i % 4u];
+    // One that does not show is moved out of the picture.
+    let at = select(vec4f(0.0, 0.0, -2.0, 1.0), closer(p, 0.12), s > 0.0);
+    return Letter(at, p, a.zw, s);
 }
 
 @fragment fn letter_f(v: Letter) -> Solid {
     let w = textureSample(wordsT, held, v.uv).rg;
     let l = light(vec3f(0.0, 1.0, 0.0), lit(v.p + vec3f(0.0, 0.012, 0.0)) * under(v.p));
     let a = max(w.x, w.y * f.nameEdge.w);
-    return solid(painted(mix(f.nameEdge.rgb, f.nameInk.rgb, w.x), l), a, v.p);
+    return solid(painted(mix(f.nameEdge.rgb, f.nameInk.rgb, w.x), l), a * v.strength, v.p);
 }
 
 struct Line {

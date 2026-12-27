@@ -63,6 +63,8 @@ public struct SceneFrame: Sendable {
     public var head = SIMD3<Float>(0, 0, 0)
     /// Points across on the screen, at the place the camera looks at.
     var linePoints: Float = 5.6
+    /// How strongly each name on the ground shows (NameSight).
+    public var names: [Float] = []
     public var airSteps = 16
     public var raySteps = 20
     public var contours = true
@@ -97,7 +99,7 @@ public struct SceneFrame: Sendable {
             ("ahead", of(window.middle)),
             ("ground", SIMD4(model.reach.x, model.reach.z, top, model.unitsPerMetre * TerrainModel.exaggeration)),
             ("sunAt", SIMD4(sunAt?.x ?? 0, sunAt?.y ?? 0, sunAt == nil ? 0 : max(0, facing - 0.6), shape)),
-            ("size", SIMD4(width, height, max(0.010, distance * pixel * pixelsPerPoint * linePoints / 2), pixel)),
+            ("size", SIMD4(width, height, lineRadius, pixel)),
             ("head", of(head, drawn)),
             ("steps", SIMD4(Float(airSteps), Float(raySteps), Float(model.box.columns), Float(model.box.rows))),
             ("paint", SIMD4(contours ? look.contours : 0, hills ? 1 : 0, model.lowest, pixelsPerPoint)),
@@ -122,7 +124,19 @@ public struct SceneFrame: Sendable {
         let plant = look.land.plants
         out += [("plantA", SIMD4(plant.lower.x, plant.upper.x, plant.lower.y, plant.upper.y)), ("plantB", SIMD4(plant.overlap, plant.stretch.x, plant.stretch.y, 0))]
         out += zip(look.back, SceneLook.heights).enumerated().map { ("back\($0)", of($1.0, $1.1)) }
+        out += (0..<32).map { ("names\($0)", four($0 * 4)) }
         return out
+    }
+
+    private func four(_ i: Int) -> SIMD4<Float> {
+        func one(_ k: Int) -> Float { k < names.count ? names[k] : 0 }
+        return SIMD4(one(i), one(i + 1), one(i + 2), one(i + 3))
+    }
+
+    /// Of the run's line, on the model.
+    var lineRadius: Float {
+        let d = view.target - view.eye, distance = (d * d).sum().squareRoot(), pixel = 2 * tangent(view.angle / 2) / height
+        return max(0.010, distance * pixel * pixelsPerPoint * linePoints / 2)
     }
 
     public func numbers(_ model: TerrainModel, _ look: SceneLook) -> [SIMD4<Float>] { fields(model, look).map(\.1) }

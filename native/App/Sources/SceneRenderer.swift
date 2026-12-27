@@ -134,7 +134,7 @@ final class SceneShop: @unchecked Sendable {
             "trailEdge": try pipeline("trail_edge_v", "trail_edge_f", strip, solid: true),
             "trail": try pipeline("trail_v", "trail_f", strip, solid: true),
             "touch": try pipeline("touch_v", "touch_f", strip, solid: true),
-            "letter": try pipeline("letter_v", "letter_f", [4], solid: true),
+            "letter": try pipeline("letter_v", "letter_f", [4, 2], solid: true),
             // Seen through a hill the line is no nearer than the hill is.
             "behind": try pipeline("line_v", "line_behind_f", band, solid: true, far: false),
             "lineEdge": try pipeline("line_edge_v", "line_edge_f", band, solid: true),
@@ -217,7 +217,7 @@ final class SceneBase: @unchecked Sendable {
             pass.colorAttachments[i].storeAction = .store
         }
         guard let commands = shop.queue.makeCommandBuffer(), let e = commands.makeRenderCommandEncoder(descriptor: pass) else { throw SceneFailure.noMemory }
-let still = SceneFrame.baking(width: width, height: height)
+        let still = SceneFrame.baking(width: width, height: height)
         var numbers = still.numbers(model, look)
         e.setRenderPipelineState(shop.pipeline("bake"))
         e.setFragmentBytes(&numbers, length: numbers.count * 16, index: 0)

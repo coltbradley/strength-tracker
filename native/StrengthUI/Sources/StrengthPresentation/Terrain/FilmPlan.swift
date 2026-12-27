@@ -139,12 +139,6 @@ public struct FilmPlan: Sendable {
         items = Self.items(texts) + peaks.map(\.1)
     }
 
-    /// The way the names on the ground are read: as the camera stands halfway.
-    public var face: Float {
-        let v = frames[frames.count / 2].view, d = v.eye - v.target
-        return Float(atan2(Double(d.x), Double(d.z)))
-    }
-
     // MARK: time
 
     static func ease(_ x: Float) -> Float {

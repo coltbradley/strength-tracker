@@ -142,7 +142,7 @@ struct RunTerrain: View {
                     base = try SceneBase(shop, scene, look, sharing: kept)
                 }
                 guard let line = SceneLine(base.scene.model) else { throw RunScene.Failure.noGround }
-                let dressing = SceneDressing(base.scene, look: look, line: line, off: off, trees: SceneDressing.liveTrees, advance: SceneType.advance)
+                let dressing = SceneDressing(base.scene, look: look, line: line, off: off, trees: SceneDressing.liveTrees, hidesFollowed: true, advance: SceneType.advance)
                 return try SceneSet(shop, base, dressing, items: SceneSigns.items(base.scene.model.labels), off: off)
             }.value
             try Task.checkCancellation()
@@ -190,8 +190,9 @@ private final class TerrainStage: UIView, UIGestureRecognizerDelegate, MTKViewDe
     private var gradesAreDark: Bool
     private var targets: SceneTargets?
     private var band: SceneSet.Shape?
-    private var letters: (buffer: MTLBuffer, count: Int, turned: [Bool])?
+    private var letters: (buffer: MTLBuffer, count: Int)?
     private var signs: [Float] = []
+    private var names = NameFade()
     private var camera: TerrainCamera?
     private var returns: Int
     private var move: Move?
@@ -221,6 +222,8 @@ private final class TerrainStage: UIView, UIGestureRecognizerDelegate, MTKViewDe
         // Drawn when something changed, not all the time.
         view.isPaused = true
         view.enableSetNeedsDisplay = false
+        // Its size is set in layoutSubviews: by itself it takes the screen's.
+        view.autoResizeDrawable = false
         view.delegate = self
         view.isUserInteractionEnabled = false
         addSubview(view)
@@ -250,6 +253,7 @@ private final class TerrainStage: UIView, UIGestureRecognizerDelegate, MTKViewDe
         guard new !== worn || nowGraded != graded || nowDark != gradesAreDark else { return }
         if new !== worn {
             letters = nil
+            names = NameFade()
             accessibilityValue = nil
         }
         worn = new
@@ -271,21 +275,27 @@ private final class TerrainStage: UIView, UIGestureRecognizerDelegate, MTKViewDe
             let parts = graded ? model.bands.map { (SceneLook.colour($0.band.hex(dark: gradesAreDark)), $0.line) } : []
             band = try SceneSet.shape(shop, line.band(look.line, over: parts))
         }
-        let turned = PaintedName.turned(worn.dressing.names, face: camera.turn)
-        if letters == nil || letters!.turned != turned {
-            let corners = PaintedName.letters(worn.dressing.names, words: worn.words, face: camera.turn)
-            letters = (try shop.buffer(corners), corners.count / 4, turned)
+        if letters == nil {
+            let corners = PaintedName.letters(worn.dressing.names, words: worn.words)
+            letters = (try shop.buffer(corners), corners.count / 6)
         }
+        var standing: [SceneSigns.Shown] = []
         if stale {
             // The names follow the text size of the phone, up to where they
             // would cover the hills.
             let scale = min(1.55, UIFontMetrics(forTextStyle: .caption1).scaledValue(for: 1))
             let shown = SceneSigns.standing(model, camera: camera, width: width, height: height, names: worn.showsNames, scale: Float(scale), advance: SceneType.advance)
             signs = SceneSigns.corners(shown, words: worn.words, look: look)
+            standing = shown
         }
         let size = view.drawableSize
-        var frame = SceneFrame(view: SceneView(camera), width: Float(size.width), height: Float(size.height), pixelsPerPoint: Float(view.contentScaleFactor))
+        var frame = SceneFrame(view: SceneView(camera), width: Float(size.width), height: Float(size.height), pixelsPerPoint: Float(size.width) / width)
         frame.seconds = Float(drift)
+        if stale {
+            worn.dressing.sight(&frame, signs: standing)
+            names.wanted = frame.names
+        }
+        frame.names = names.shown
         frame.contours = worn.showsContours
         frame.hills = worn.showsHills
         return SceneMoment(frame: frame, band: band!, letters: letters!.buffer, letterCount: letters!.count, signs: signs)
@@ -303,7 +313,7 @@ private final class TerrainStage: UIView, UIGestureRecognizerDelegate, MTKViewDe
               size.width > 80, size.height > 80, let shop = try? SceneShop.open() else { return }
         guard room.wait(timeout: .now()) == .success else { return }
         do {
-            if targets == nil { targets = try SceneTargets(shop, width: Int(size.width), height: Int(size.height)) }
+            if targets?.width != Int(size.width) || targets?.height != Int(size.height) { targets = try SceneTargets(shop, width: Int(size.width), height: Int(size.height)) }
             let now = try moment(camera, shop)
             guard let drawable = view.currentDrawable, let commands = shop.queue.makeCommandBuffer() else {
                 room.signal()
@@ -336,8 +346,9 @@ private final class TerrainStage: UIView, UIGestureRecognizerDelegate, MTKViewDe
     override func layoutSubviews() {
         super.layoutSubviews()
         // Two pixels to a point is as sharp as this gets, on every phone.
-        view.contentScaleFactor = min(2, window?.screen.scale ?? 2)
+        let sharp = min(2, window?.screen.scale ?? 2), size = CGSize(width: (bounds.width * sharp).rounded(), height: (bounds.height * sharp).rounded())
         view.frame = bounds
+        if view.drawableSize != size { view.drawableSize = size }
         guard width > 80, height > 80 else { return }
         if camera == nil {
             let first = home
@@ -413,9 +424,10 @@ private final class TerrainStage: UIView, UIGestureRecognizerDelegate, MTKViewDe
         // Sixty pictures a second under a finger, thirty for the clouds.
         link.preferredFrameRateRange = moves ? CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60) : CAFrameRateRange(minimum: 15, maximum: 30, preferred: 30)
         if drifts { drift += min(0.1, now - lastTick) }
+        names.step(Float(now - lastTick), atOnce: UIAccessibility.isReduceMotionEnabled)
         lastTick = now
-        if stale || drifts { view.draw() }
-        if !stale, !drifts, move == nil, !moves { stopClock() }
+        if stale || drifts || names.isMoving { view.draw() }
+        if !stale, !drifts, !names.isMoving, move == nil, !moves { stopClock() }
     }
 
     @objc private func circumstancesChanged(_ note: Notification) {

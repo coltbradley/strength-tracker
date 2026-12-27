@@ -83,9 +83,55 @@ public struct PaintedName: Equatable, Sendable {
     var spine: [SIMD2<Float>]
     /// The word's own length on the model.
     var length: Float
+    /// How far to the upper side of its middle line the letters stand, so that
+    /// neither the run nor the trail itself goes through them.
+    var lift: Float
+    /// An even sheet over the ground here, which the letters lie on: on the
+    /// ground itself every fold would break them.
+    var sheet: Sheet
 
-    static let size: Float = 0.12
-    static let most = 6
+    struct Sheet: Equatable, Sendable {
+        /// Its height in the middle, how it rises along the word, how it bends,
+        /// and how it rises across.
+        var middle: Float
+        var along: Float
+        var bend: Float
+        var across: Float
+
+        /// `u` goes from -1 to 1 along the word, `v` is the way to its upper side.
+        func height(_ u: Float, _ v: Float) -> Float { middle + u * (along + u * bend) + v * across }
+
+        /// Nil where the ground is too rough or bent for it.
+        init?(_ spine: [SIMD2<Float>], lift: Float, size: Float, _ model: TerrainModel) {
+            var n: Float = 0, h: Float = 0, uh: Float = 0, uuh: Float = 0, uu: Float = 0, uuuu: Float = 0, rise: Float = 0
+            var points: [(u: Float, v: Float, y: Float)] = []
+            let top = lift + size * PaintedName.capital
+            for i in stride(from: 0, to: spine.count, by: 4) {
+                let d = spine[min(i + 1, spine.count - 1)] - spine[max(i - 1, 0)], ahead = d / max(flatLength(d), 1e-9), up = SIMD2(ahead.y, -ahead.x)
+                let a = spine[i] + up * lift, b = spine[i] + up * top
+                guard let low = model.height(x: a.x, z: a.y), let high = model.height(x: b.x, z: b.y) else { return nil }
+                let u = Float(i) / Float(spine.count - 1) * 2 - 1, y = (low + high) / 2
+                points += [(u, lift, low), (u, top, high)]
+                (n, h, uh, uuh, uu, uuuu, rise) = (n + 1, h + y, uh + u * y, uuh + u * u * y, uu + u * u, uuuu + u * u * u * u, rise + high - low)
+            }
+            across = rise / n / (top - lift)
+            along = uh / uu
+            bend = (n * uuh - uu * h) / (n * uuuu - uu * uu)
+            middle = (h - bend * uu) / n - across * (lift + top) / 2
+            let off = points.map { $0.y - height($0.u, $0.v) }, most = off.max() ?? 0
+            guard most < size * 0.4, (off.min() ?? 0) > -size * 0.4, abs(bend) < size * 1.5 else { return nil }
+            middle += most + 0.004
+        }
+    }
+
+    /// The same name is laid in several sizes and places, and both ways round;
+    /// the view shows the first that can be read (NameSight), so it
+    /// does not change while a larger one stays in view.
+    static let sizes: [Float] = [0.34, 0.25, 0.19, 0.15, 0.12, 0.09]
+    /// Trails that get their name, and places along each for one size.
+    static let most = 12, places = 3
+    /// Of a letter's size: how tall a capital is.
+    static let capital: Float = 0.72
     /// Space between letters: they lie flat, and are read at a slant.
     static let spacing: Float = 1.12
 
@@ -101,63 +147,96 @@ public struct PaintedName: Equatable, Sendable {
             let length = measure(t.line).last ?? 0
             if length > lengths[name] ?? 0 { (longest[name], lengths[name]) = (t.line, length) }
         }
-        let run = line.pieces.flatMap { $0 }.enumerated().filter { $0.offset % 12 == 0 }.map { SIMD2($0.element.x, $0.element.z) }
+        let run = line.pieces.flatMap { $0 }.map { SIMD2($0.x, $0.z) }
         func rank(_ name: String) -> (Int, Float) { (followed.firstIndex(of: name) ?? followed.count, -lengths[name]!) }
         var out: [PaintedName] = []
         let order = longest.keys.sorted { a, b in
             let (i, m) = rank(a), (j, n) = rank(b)
             return i != j ? i < j : m != n ? m < n : a < b
         }
-        for name in order where out.count < most {
-            let points = longest[name]!, far = measure(points), whole = far[far.count - 1]
-            let wide = word(name, advance)
-            guard wide < whole * 1.1, wide < 3 else { continue }
-            func on(_ s: Float) -> SIMD2<Float> {
-                let k = min(far.count - 1, max(1, far.firstIndex { $0 >= s } ?? far.count - 1))
-                return points[k - 1] + (points[k] - points[k - 1]) * min(1, max(0, (s - far[k - 1]) / max(far[k] - far[k - 1], 1e-9)))
+        var texts = 0
+        for name in order where texts < most {
+            let points = longest[name]!, far = measure(points), whole = far[far.count - 1], before = out.count
+            for size in sizes {
+                let wide = word(name, size, advance)
+                guard wide < whole * 1.1, wide < 3.4 else { continue }
+                func on(_ s: Float) -> SIMD2<Float> {
+                    let k = min(far.count - 1, max(1, far.firstIndex { $0 >= s } ?? far.count - 1))
+                    return points[k - 1] + (points[k] - points[k - 1]) * min(1, max(0, (s - far[k - 1]) / max(far[k] - far[k - 1], 1e-9)))
+                }
+                // Far smoother than the trail: letters must stand beside each other.
+                func soft(_ s: Float) -> SIMD2<Float> {
+                    let step = max(wide * 0.10, 0.04)
+                    var sum = SIMD2<Float>(0, 0)
+                    for k in -5...5 { sum += on(min(whole, max(0, s + Float(k) * step))) }
+                    return sum / 11
+                }
+                let own = SceneStrip.spaced(points, 0.03)
+                var found: [(names: [PaintedName], middle: SIMD2<Float>, cost: Float)] = []
+                for share in stride(from: Float(0.06), through: 0.94, by: 0.04) {
+                    let start = whole * share - wide / 2
+                    guard start > -wide * 0.05, start + wide < whole + wide * 0.05 else { continue }
+                    let a = soft(start), m = soft(start + wide / 2), b = soft(start + wide), chord = b - a, long = flatLength(chord)
+                    guard long > wide * 0.62 else { continue }
+                    let bow = abs(chord.x * (m.y - a.y) - chord.y * (m.x - a.x)) / long
+                    guard bow < wide * 0.08, inside(a, cover), inside(b, cover) else { continue }
+                    let spine = arc(a, m, b, wide)
+                    let reach = wide / 2 + size * 2.5
+                    let mine = beside(own.filter { flatLength($0 - m) < reach }, spine, size)
+                    // Along a trail that winds under it a word belongs to nothing.
+                    guard !mine.isEmpty, mine.allSatisfy({ abs($0) < size * 1.5 }) else { continue }
+                    let across = mine + beside(run.filter { flatLength($0 - m) < reach }, spine, size)
+                    let lift = room(across, size), turned = room(across.map { -$0 }, size)
+                    let ways = [(spine, lift), (spine.reversed(), turned)].compactMap { spine, lift in
+                        lift.flatMap { lift in
+                            Sheet(spine, lift: lift, size: size, model).map { PaintedName(text: name, size: size, spine: spine, length: wide, lift: lift, sheet: $0) }
+                        }
+                    }
+                    guard !ways.isEmpty else { continue }
+                    let near = run.map { flatLength($0 - m) }.min() ?? 9
+                    let cost = bow / wide + (ways.count == 1 ? 0.4 : 0) + near * 0.1
+                    found.append((ways, spine[20], cost))
+                }
+                var kept: [SIMD2<Float>] = []
+                for one in found.sorted(by: { $0.cost < $1.cost }) where kept.count < places {
+                    // A little further along is no other place.
+                    guard kept.allSatisfy({ flatLength($0 - one.middle) > wide * 0.8 }) else { continue }
+                    kept.append(one.middle)
+                    out += one.names
+                }
             }
-            // Far smoother than the trail: letters must stand beside each other.
-            func soft(_ s: Float) -> SIMD2<Float> {
-                let step = max(wide * 0.10, 0.04)
-                var sum = SIMD2<Float>(0, 0)
-                for k in -5...5 { sum += on(min(whole, max(0, s + Float(k) * step))) }
-                return sum / 11
-            }
-            var best: (spine: [SIMD2<Float>], cost: Float)?
-            for share in stride(from: Float(0.06), through: 0.94, by: 0.04) {
-                let start = whole * share - wide / 2
-                guard start > -wide * 0.05, start + wide < whole + wide * 0.05 else { continue }
-                let a = soft(start), m = soft(start + wide / 2), b = soft(start + wide), chord = b - a, long = flatLength(chord)
-                guard long > wide * 0.62 else { continue }
-                let bow = abs(chord.x * (m.y - a.y) - chord.y * (m.x - a.x)) / long
-                guard bow < wide * 0.08, inside(a, cover), inside(b, cover) else { continue }
-                // Beside the run, but not under it.
-                let near = run.map { flatLength($0 - m) }.min() ?? 9
-                let spine = arc(a, m, b, wide), rough = roughness(spine, model)
-                guard rough < 0.055 else { continue }
-                let cost = bow / wide + rough * 5 + (near < 0.15 ? 0.3 : 0) + near * 0.1
-                if cost < best?.cost ?? .infinity { best = (spine, cost) }
-            }
-            guard let spine = best?.spine, !out.contains(where: { other in
-                flatLength(other.spine[other.spine.count / 2] - spine[spine.count / 2]) < (other.length + wide) / 2 * 0.9
-            }) else { continue }
-            out.append(PaintedName(text: name, size: size, spine: spine, length: wide))
+            if out.count > before { texts += 1 }
         }
-        return out
+        return Array(out.prefix(NameSight.most))
+    }
+
+    /// How far to the upper side of a word each of these points lies, of those
+    /// that are beside it at all.
+    private static func beside(_ points: [SIMD2<Float>], _ spine: [SIMD2<Float>], _ size: Float) -> [Float] {
+        points.compactMap { p in
+            var near = 0, least = Float.infinity
+            for (i, s) in spine.enumerated() {
+                let d = flatLength(p - s)
+                if d < least { (near, least) = (i, d) }
+            }
+            let i = min(near, spine.count - 2), d = spine[i + 1] - spine[i], ahead = d / max(flatLength(d), 1e-9), to = p - spine[near]
+            guard abs(to.x * ahead.x + to.y * ahead.y) < size * 0.4 else { return nil }
+            return to.x * ahead.y - to.y * ahead.x
+        }
+    }
+
+    /// The nearest place for the letters with nothing going through them.
+    private static func room(_ across: [Float], _ size: Float) -> Float? {
+        for share in stride(from: Float(0.7), through: 2.1, by: 0.1) {
+            let low = (share - 0.6) * size, top = (share + capital + 0.35) * size
+            if !across.contains(where: { $0 > low && $0 < top }) { return share * size }
+        }
+        return nil
     }
 
     private static func inside(_ p: SIMD2<Float>, _ cover: LandCover) -> Bool { max(abs(p.x) / cover.reach.x, abs(p.y) / cover.reach.y) < 0.86 }
 
-    /// How sharply the ground folds under a word: letters lost in a gully
-    /// cannot be read.
-    private static func roughness(_ spine: [SIMD2<Float>], _ model: TerrainModel) -> Float {
-        let h: [Float] = stride(from: 0, to: spine.count, by: 2).map { model.height(x: spine[$0].x, z: spine[$0].y) ?? 0 }
-        var most: Float = 0
-        for i in 1..<(h.count - 1) { most = max(most, abs(h[i - 1] + h[i + 1] - 2 * h[i])) }
-        return most
-    }
-
-    static func word(_ text: String, _ advance: (WordItem) -> Float) -> Float {
+    static func word(_ text: String, _ size: Float, _ advance: (WordItem) -> Float) -> Float {
         text.reduce(0) { sum, c in
             let item = letter(c)
             return sum + advance(item) / item.size * size * spacing
@@ -183,15 +262,14 @@ public struct PaintedName: Equatable, Sendable {
         return points.map { middle + ($0 - middle) * (long / max(length, 1e-6)) }
     }
 
-    /// Four numbers a corner, east and south and where in the picture of words,
-    /// with each letter cut in pieces so it follows the ground. `face` is the
-    /// way the camera looks at it, so a word is never upside down.
-    public static func letters(_ names: [PaintedName], words: SceneWords, face: Float) -> [Float] {
+    /// Six numbers a corner: east and south, where in the picture of words, how
+    /// high, and which name it is (`SceneFrame.names` says how strongly it
+    /// shows). Each letter is cut in pieces so it bends with its sheet.
+    public static func letters(_ names: [PaintedName], words: SceneWords) -> [Float] {
         var out: [Float] = []
         let across = 3, down = 4
-        for name in names {
-            let flip = isAway(name, face)
-            let spine = flip ? name.spine.reversed() : name.spine, far = measure(spine), whole = far[far.count - 1]
+        for (index, name) in names.enumerated() {
+            let spine = name.spine, far = measure(spine), whole = far[far.count - 1]
             func on(_ s: Float) -> (SIMD2<Float>, SIMD2<Float>) {
                 let k = min(far.count - 1, max(1, far.firstIndex { $0 >= s } ?? far.count - 1))
                 let d = spine[k] - spine[k - 1], length = max(flatLength(d), 1e-9)
@@ -209,8 +287,9 @@ public struct PaintedName: Equatable, Sendable {
                 let down_ = SIMD2(-ahead.y, ahead.x), (u0, v0, u1, v1) = words.uv(place)
                 func corner(_ i: Int, _ j: Int) -> [Float] {
                     let u = Float(i) / Float(across), v = Float(j) / Float(down)
-                    let p = middle + ahead * ((u - 0.5) * place.width * scale) + down_ * ((v * place.height - item.baseline) * scale - name.size * 0.7)
-                    return [p.x, p.y, u0 + (u1 - u0) * u, v0 + (v1 - v0) * v]
+                    let right = (u - 0.5) * place.width * scale, below = (v * place.height - item.baseline) * scale - name.lift
+                    let p = middle + ahead * right + down_ * below, y = name.sheet.height((at + step / 2 + right) / whole * 2 - 1, -below)
+                    return [p.x, p.y, u0 + (u1 - u0) * u, v0 + (v1 - v0) * v, y, Float(index)]
                 }
                 for i in 0..<across {
                     for j in 0..<down {
@@ -221,16 +300,6 @@ public struct PaintedName: Equatable, Sendable {
             }
         }
         return out
-    }
-
-    /// Which names are turned round, seen from here: when this changes their
-    /// letters are laid again.
-    public static func turned(_ names: [PaintedName], face: Float) -> [Bool] { names.map { isAway($0, face) } }
-
-    /// Whether a name would be upside down from here.
-    static func isAway(_ name: PaintedName, _ face: Float) -> Bool {
-        let d = name.spine[name.spine.count - 1] - name.spine[0]
-        return d.x * cosine(face) - d.y * sine(face) < 0
     }
 }
 

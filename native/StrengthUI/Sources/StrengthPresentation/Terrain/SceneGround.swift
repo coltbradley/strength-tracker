@@ -178,9 +178,10 @@ public struct SceneClearing: Sendable {
         var mask = Mask(cover.wood.columns, cover.wood.rows)
         let wide = Float(mask.columns) / (2 * cover.reach.x)
         func pixels(_ p: SIMD2<Float>) -> SIMD2<Float> { LandCover.pixel(p, cover.reach, mask) }
-        for t in cover.trails { mask.stroke(t.line.map(pixels), 0.05 * wide, 255) }
+        for t in cover.trails { mask.stroke(t.line.map(pixels), 0.085 * wide, 255) }
         for piece in line.pieces { mask.stroke(piece.map { pixels(SIMD2($0.x, $0.z)) }, 0.075 * wide, 255) }
-        for name in names { mask.stroke(name.spine.map(pixels), name.size * 1.5 * wide, 255) }
+        // Larger ones are read from where trees are small beside them.
+        for name in names where name.size < 0.2 { mask.stroke(name.spine.map(pixels), name.size * 2 * wide, 255) }
         self.mask = mask
     }
 }
