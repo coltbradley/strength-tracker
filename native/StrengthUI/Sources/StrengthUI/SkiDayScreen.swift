@@ -8,8 +8,8 @@ import Charts
 import StrengthPresentation
 import SwiftUI
 
-/// The region file with a route's lifts and pistes, when it is on this device.
-public typealias SkiMapFinder = @MainActor @Sendable (RouteDrawing) -> URL?
+/// The region's lifts and pistes around a route, when they are on this device.
+public typealias SkiMapFinder = @MainActor @Sendable (RouteDrawing) -> SkiPack?
 
 private struct SkiMapKey: EnvironmentKey {
     static let defaultValue: SkiMapFinder? = nil
@@ -43,7 +43,9 @@ struct SkiDayView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     ActivityHeader(model: model)
-                    if let headline = day.headline { total(headline) }
+                    if !day.headlines.isEmpty {
+                        VStack(alignment: .leading, spacing: 10) { ForEach(day.headlines) { total($0) } }
+                    }
                     VStack(alignment: .leading, spacing: 6) {
                         if let route = model.route { ground(route) }
                         Text(model.routeCaption).font(.callout).foregroundStyle(.secondary)
@@ -59,7 +61,7 @@ struct SkiDayView: View {
             }
         }
         .background { colors?.page.ignoresSafeArea() }
-        .task(id: file) { await name() }
+        .task(id: pack) { await name() }
     }
 
     private func total(_ fact: Fact) -> some View {
@@ -69,7 +71,7 @@ struct SkiDayView: View {
             if let detail = fact.detail { Text(detail).font(.callout).foregroundStyle(.secondary) }
         }
         .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("ski-descent")
+        .accessibilityIdentifier(fact.label == "Total climb" ? "ski-climb" : "ski-descent")
     }
 
     // MARK: the map
@@ -146,7 +148,7 @@ struct SkiDayView: View {
                         picked = picked == row.id ? nil : row.id
                         if picked != nil { withAnimation { page.scrollTo(Self.map, anchor: .top) } }
                     } label: {
-                        SkiRowView(row: row, place: places[row.id], picked: picked == row.id).contentShape(Rectangle())
+                        SkiRowView(row: row, place: places[row.id], signs: pack?.signs ?? .words, picked: picked == row.id).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(row.spoken(places[row.id]))
@@ -154,21 +156,23 @@ struct SkiDayView: View {
                     .accessibilityAddTraits(picked == row.id ? .isSelected : [])
                     .accessibilityIdentifier("ski-row-\(row.id)")
                 } else {
-                    SkiRowView(row: row, place: places[row.id], picked: false)
+                    SkiRowView(row: row, place: places[row.id], signs: pack?.signs ?? .words, picked: false)
                         .accessibilityElement()
                         .accessibilityLabel(row.spoken(places[row.id]))
                         .accessibilityIdentifier("ski-row-\(row.id)")
                 }
             }
+            // The names and signs are the map's, so its credit is under them too.
+            if !places.isEmpty { SkiCreditView().padding(.top, 8) }
         }
     }
 
     // MARK: the names
 
-    private var file: URL? { model.route.flatMap { skiMap?($0) } }
+    private var pack: SkiPack? { model.route.flatMap { skiMap?($0) } }
 
     private func name() async {
-        guard let route = model.route, let file else {
+        guard let route = model.route, let file = pack?.file else {
             places = [:]
             unread = false
             return
@@ -189,9 +193,26 @@ struct SkiDayView: View {
     }
 }
 
+/// Whose lifts and runs these are, with the pages their licence names.
+public struct SkiCreditView: View {
+    public init() {}
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(SkiCredit.words).font(.caption).foregroundStyle(.secondary)
+            ForEach(SkiCredit.links, id: \.url) { link in
+                Link(link.title, destination: link.url).font(.callout).frame(minHeight: 44)
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("ski-credit")
+    }
+}
+
 struct SkiRowView: View {
     let row: SkiRow
     let place: SkiPlace?
+    let signs: SkiSigns
     let picked: Bool
 
     var body: some View {
@@ -199,8 +220,8 @@ struct SkiRowView: View {
             ZStack {
                 if row.kind == .lift {
                     Image(systemName: "arrow.up").font(.caption).foregroundStyle(.secondary)
-                } else if let difficulty = place?.difficulty {
-                    SkiMark(difficulty: difficulty)
+                } else if let sign = place?.difficulty.flatMap(signs.sign) {
+                    SkiMark(sign: sign)
                 }
             }
             .frame(width: 26)
@@ -209,7 +230,7 @@ struct SkiRowView: View {
                     Text(row.title(place)).font(.callout).foregroundStyle(.secondary)
                 } else {
                     Text(row.title(place)).font(.body.weight(.semibold))
-                    if let detail = row.detail { Text(detail).font(.callout).foregroundStyle(.secondary) }
+                    if let detail = row.detail(place, signs) { Text(detail).font(.callout).foregroundStyle(.secondary) }
                 }
             }
             .monospacedDigit()
@@ -222,19 +243,24 @@ struct SkiRowView: View {
 
 /// The trail sign's shape in its colour, with a white edge so a black one shows in the dark.
 public struct SkiMark: View {
-    let difficulty: SkiDifficulty
+    let sign: SkiSign
     var height: CGFloat = 15
 
-    public init(difficulty: SkiDifficulty, height: CGFloat = 15) {
-        self.difficulty = difficulty
+    public init(sign: SkiSign, height: CGFloat = 15) {
+        self.sign = sign
         self.height = height
     }
 
     public var body: some View {
-        let shape = SkiMarkShape(difficulty: difficulty)
-        shape.fill(Self.color(difficulty.hex))
-            .overlay(shape.stroke(Self.color(SkiDifficulty.edge), lineWidth: 1))
-            .frame(width: height * difficulty.aspect, height: height)
+        let shape = SkiMarkShape(sign: sign)
+        shape.fill(Self.color(sign.hex))
+            .overlay(shape.stroke(Self.color(SkiSign.edge), lineWidth: 1))
+            .overlay {
+                if sign.mark == .ring {
+                    Circle().fill(Self.color(SkiSign.edge)).frame(width: height * SkiSign.dot, height: height * SkiSign.dot)
+                }
+            }
+            .frame(width: height * sign.aspect, height: height)
             .accessibilityHidden(true)
     }
 
@@ -245,12 +271,12 @@ public struct SkiMark: View {
 }
 
 struct SkiMarkShape: Shape {
-    let difficulty: SkiDifficulty
+    let sign: SkiSign
 
     func path(in rect: CGRect) -> Path {
-        guard difficulty.mark != .circle else { return Path(ellipseIn: rect) }
+        guard !sign.corners.isEmpty else { return Path(ellipseIn: rect) }
         return Path { p in
-            for corners in difficulty.corners {
+            for corners in sign.corners {
                 p.addLines(corners.map { CGPoint(x: rect.minX + $0.x * rect.width, y: rect.minY + $0.y * rect.height) })
                 p.closeSubpath()
             }

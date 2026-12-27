@@ -16,43 +16,69 @@ public enum SkiStyle {
 
     static let liftColour = "#3a3a3a", plain = "#5f5f5f"
 
-    private static var known: [Any] { ["in", ["coalesce", ["get", "difficulty"], ""], ["literal", SkiDifficulty.allCases.map(\.rawValue)]] }
+    private static var level: [Any] { ["coalesce", ["get", "difficulty"], ""] }
+
+    private static func among(_ those: [SkiDifficulty]) -> [Any] {
+        // Never an empty list: "none" is no level.
+        ["in", level, ["literal", ["none"] + those.map(\.rawValue)]]
+    }
 
     private static func width(_ stops: [(Double, Double)]) -> [Any] {
         (["interpolate", ["exponential", 1.5], ["zoom"]] as [Any]) + stops.flatMap { [$0.0, $0.1] as [Any] }
     }
 
-    private static func line(_ id: String, _ layer: String, _ colour: Any, _ stops: [(Double, Double)], opacity: Double = 1) -> [String: Any] {
-        ["id": id, "type": "line", "source": source, "source-layer": layer, "minzoom": 10, "metadata": ["parts": ["ski"]],
-         "layout": ["line-cap": "round", "line-join": "round"], "paint": ["line-color": colour, "line-width": width(stops), "line-opacity": opacity]]
+    private static func line(_ id: String, _ layer: String, _ colour: Any, _ stops: [(Double, Double)], opacity: Double = 1,
+                             _ filter: [Any]? = nil) -> [String: Any] {
+        var out: [String: Any] = [
+            "id": id, "type": "line", "source": source, "source-layer": layer, "minzoom": 10, "metadata": ["parts": ["ski"]],
+            "layout": ["line-cap": "round", "line-join": "round"],
+            "paint": ["line-color": colour, "line-width": width(stops), "line-opacity": opacity],
+        ]
+        out["filter"] = filter
+        return out
     }
 
     /// Lines, quiet beside the day's own: each has a white edge, so a black
-    /// piste shows on a dark map.
-    static var lines: [[String: Any]] {
-        var colour: [Any] = ["match", ["coalesce", ["get", "difficulty"], ""]]
-        for d in SkiDifficulty.allCases { colour += [d.rawValue, d.hex] as [Any] }
-        colour.append(plain)
+    /// piste shows on a dark map. A piste has its sign's colour only from the
+    /// zoom where the sign itself is there to be read. Freeride and extreme are
+    /// dashed and grey: no resort grades them.
+    static func lines(_ signs: SkiSigns) -> [[String: Any]] {
+        let signed = SkiDifficulty.allCases.compactMap { d in signs.sign(d).map { (d, $0) } }
+        var colour: Any = plain
+        if !signed.isEmpty {
+            let match: [Any] = (["match", level] as [Any]) + signed.flatMap { [$0.0.rawValue, $0.1.hex] as [Any] } + [plain]
+            colour = ["step", ["zoom"], plain, marksFrom, match] as [Any]
+        }
+        let ungraded = among(SkiDifficulty.allCases.filter(\.isUngraded))
+        var dashed = line("ski-piste-free", "pistes", plain, [(11, 0.8), (14, 2), (17, 4.5)], ungraded)
+        var paint = dashed["paint"] as? [String: Any] ?? [:]
+        paint["line-dasharray"] = [2, 2.5]
+        dashed["paint"] = paint
+        dashed["layout"] = ["line-cap": "butt", "line-join": "round"]
         return [
-            line("ski-piste-edge", "pistes", SkiDifficulty.edge, [(11, 1.6), (14, 4), (17, 8)], opacity: 0.8),
-            line("ski-piste", "pistes", colour, [(11, 0.8), (14, 2), (17, 4.5)], opacity: 0.8),
-            line("ski-lift-edge", "lifts", SkiDifficulty.edge, [(11, 1.4), (14, 3), (17, 5)], opacity: 0.8),
+            line("ski-piste-edge", "pistes", SkiSign.edge, [(11, 1.6), (14, 4), (17, 8)], opacity: 0.8),
+            line("ski-piste", "pistes", colour, [(11, 0.8), (14, 2), (17, 4.5)], opacity: 0.8, ["!", ungraded]),
+            dashed,
+            line("ski-lift-edge", "lifts", SkiSign.edge, [(11, 1.4), (14, 3), (17, 5)], opacity: 0.8),
             line("ski-lift", "lifts", liftColour, [(11, 0.5), (14, 1), (17, 1.8)]),
         ]
     }
 
-    static var words: [[String: Any]] {
+    static let marksFrom = 12.0
+
+    static func words(_ signs: SkiSigns) -> [[String: Any]] {
         func name(_ id: String, _ layer: String, _ colour: String) -> [String: Any] {
             ["id": id, "type": "symbol", "source": source, "source-layer": layer, "minzoom": 12.5, "metadata": ["parts": ["ski", "names"]],
-             "layout": ["text-field": ["coalesce", ["get", "name"], ""], "text-font": ["Noto Sans Medium"], "text-size": 12,
+             "layout": ["text-field": ["coalesce", ["get", "name:en"], ["get", "name"], ""], "text-font": ["Noto Sans Medium"], "text-size": 12,
                         "symbol-placement": "line", "symbol-spacing": 260, "text-max-angle": 50, "text-offset": [0, 0.9]],
-             "paint": ["text-color": colour, "text-halo-color": SkiDifficulty.edge, "text-halo-width": 1.6]]
+             "paint": ["text-color": colour, "text-halo-color": SkiSign.edge, "text-halo-width": 1.6]]
         }
         return [
-            name("ski-piste-name", "pistes", "#161616"),
+            name("ski-piste-name", "pistes", SkiSign.black),
             name("ski-lift-name", "lifts", liftColour),
             // Last, so placed first: a name makes room for a mark, never covers it.
-            ["id": "ski-mark", "type": "symbol", "source": source, "source-layer": "pistes", "minzoom": 12, "filter": known,
+            ["id": "ski-mark", "type": "symbol", "source": source, "source-layer": "pistes", "minzoom": marksFrom,
+             "filter": among(SkiDifficulty.allCases.filter { signs.sign($0) != nil }),
              "metadata": ["parts": ["ski"]],
              "layout": ["icon-image": ["concat", "ski-", ["get", "difficulty"]], "symbol-placement": "line-center",
                         "icon-rotation-alignment": "viewport", "icon-allow-overlap": true]],
@@ -60,17 +86,18 @@ public enum SkiStyle {
     }
 
     /// Every layer read from the region file, to switch with `MapPart.ski`.
-    public static var layers: [[String: Any]] { lines + words }
+    /// They are the same few in every region; only what they say differs.
+    public static var layers: [[String: Any]] { lines(.words) + words(.words) }
 
     /// The style with the region file's lifts and pistes: the lines under the
     /// route, the marks and names over it. `address` is the file's own.
-    public static func withRegion(_ style: [String: Any], address: String) -> [String: Any] {
+    public static func withRegion(_ style: [String: Any], address: String, signs: SkiSigns) -> [String: Any] {
         guard var sources = style["sources"] as? [String: Any], var all = style["layers"] as? [[String: Any]],
               let route = all.firstIndex(where: { $0["id"] as? String == "route-edge" }) else { return style }
         var out = style
-        sources[source] = ["type": "vector", "url": "pmtiles://\(address)", "attribution": "© OpenStreetMap contributors, Overture Maps Foundation"]
-        all.insert(contentsOf: words, at: (all.firstIndex { $0["id"] as? String == "km" }) ?? all.count)
-        all.insert(contentsOf: lines, at: route)
+        sources[source] = ["type": "vector", "url": "pmtiles://\(address)", "attribution": "© OpenStreetMap contributors, Overture Maps Foundation (ODbL)"]
+        all.insert(contentsOf: words(signs), at: (all.firstIndex { $0["id"] as? String == "km" }) ?? all.count)
+        all.insert(contentsOf: lines(signs), at: route)
         out["sources"] = sources
         out["layers"] = all
         return out

@@ -25,7 +25,7 @@ public enum DoneActivities {
         var out: [String: [DoneActivity]] = [:]
         for a in page.activities.sorted(by: { ($0.startedAt, $0.id) < ($1.startedAt, $1.id) }) where a.sport != "strength" {
             guard let started = Dates.instant(a.startedAt) else { continue }
-            let what = a.sport == "ski" ? a.descentM.map { "↓\(EnduranceText.whole($0)) m" } : a.distanceM.map(EnduranceText.km)
+            let what = a.sport == "ski" ? SkiDay.short(a) : a.distanceM.map(EnduranceText.km)
             let facts = [(a.elapsedS ?? a.movingS).map(EnduranceText.duration), what].compactMap { $0 }
             let noun = Sport.noun(a.sport)
             out[Dates.localDate(started, timeZone), default: []].append(DoneActivity(

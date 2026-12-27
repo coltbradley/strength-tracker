@@ -8,7 +8,7 @@ extension PostgRESTAnalysisReads: EnduranceReads {
     public func activities(limit: Int) async -> Cached<ActivityPage>? {
         await cached("activities", "mac:activities:\(limit)") {
             let rows = try await get([Activity].self, "v_live_activities", [
-                ("select", "id,sport,name,started_at,elapsed_s,moving_s,distance_m,ascent_m,descent_m,avg_hr,max_hr,avg_power_w,power_source,perceived_rpe,rpe_recorded_at,source,origin,source_device"),
+                ("select", "id,sport,sport_raw,name,started_at,elapsed_s,moving_s,distance_m,ascent_m,descent_m,avg_hr,max_hr,avg_power_w,power_source,perceived_rpe,rpe_recorded_at,source,origin,source_device"),
                 ("order", "started_at.desc,id.desc"), ("limit", String(limit)),
             ])
             guard !rows.isEmpty else { return ActivityPage(activities: [], copies: [], weeks: []) }
@@ -25,7 +25,7 @@ extension PostgRESTAnalysisReads: EnduranceReads {
     public func activity(id: String) async -> Cached<ActivityDetail>? {
         await cached("activity", "mac:activity:\(id)") {
             let found = try await get([Activity].self, "v_live_activities", [
-                ("select", "id,sport,name,started_at,elapsed_s,moving_s,distance_m,ascent_m,descent_m,avg_hr,max_hr,avg_power_w,power_source,perceived_rpe,rpe_recorded_at,source,origin,source_device"),
+                ("select", "id,sport,sport_raw,name,started_at,elapsed_s,moving_s,distance_m,ascent_m,descent_m,avg_hr,max_hr,avg_power_w,power_source,perceived_rpe,rpe_recorded_at,source,origin,source_device"),
                 ("id", "eq.\(id)"), ("limit", "1"),
             ])
             guard let activity = found.first else { return ActivityDetail(activity: nil) }

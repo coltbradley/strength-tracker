@@ -64,12 +64,18 @@ final class SkiDayTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(run.frame.height, 44)
         let named = expectation(for: NSPredicate(format: "label CONTAINS 'Run 5' AND label CONTAINS 'Drop Stone' AND label CONTAINS 'expert'"), evaluatedWith: run)
         wait(for: [named], timeout: 8)
-        XCTAssertFalse(app.buttons["ski-row-7"].label.contains("Drop Stone"), "between the pistes there is no name")
+        XCTAssertTrue(app.buttons["ski-row-7"].label.contains("Off the marked runs"), "between the pistes it says so")
         shot(app, "ski-runs", theme)
         run.tap()
         let whole = app.buttons["ski-whole-day"]
         XCTAssertTrue(whole.waitForExistence(timeout: 5))
         shot(app, "ski-run-picked", theme, after: 3)
+
+        // The credits open by themselves, not the map under them.
+        app.buttons["map-credits"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Open Database License'")).firstMatch.waitForExistence(timeout: 5))
+        shot(app, "ski-credits", theme)
+        app.buttons["Close"].firstMatch.tap()
 
         // The full map, with a switch for skiing.
         tapWhenReady(app.buttons["run-map"])

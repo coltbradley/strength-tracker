@@ -31,6 +31,8 @@ test("each region the app offers names one published release and its hashes", ()
     assert.match(r.release, new RegExp(`^https://github\\.com/coltbradley/strength-tracker/releases/download/map-${r.id}-\\d{8}$`));
     // Skiing is only where a region has lifts; the app offers its switch by the file.
     assert.deepEqual(r.files.map((f) => f.file).filter((f) => f !== "ski.pmtiles"), ["streets.pmtiles", "terrain.pmtiles", "contours.pmtiles", "trails.pmtiles"]);
+    // Without it the app gives the level in words, never a colour that is wrong there.
+    if (r.files.some((f) => f.file === "ski.pmtiles")) assert.match(r.skiSigns ?? "", /^(north-america|europe|japan)$/, `${r.id}: skiSigns`);
     for (const f of r.files) assert.ok(/^[0-9a-f]{64}$/.test(f.sha256) && f.bytes > 0, f.file);
   }
 });

@@ -1,11 +1,11 @@
-// The demo's ski area and a day on it, both made up: two lifts and four pistes
+// The demo's ski area and a day on it, both made up: two lifts and five pistes
 // drawn on Mount Tamalpais, where nobody skis. Tests and the app's demo use
 // them; no real person's track and no real resort.
 //
 //   node scripts/map-pack/demo-ski.mjs
 //
 // writes the region file native/UITests/MapPack/ski.pmtiles (layers `lifts`:
-// name, kind; `pistes`: name, difficulty) and the Swift fixture of the day.
+// name, kind; `pistes`: name and OpenStreetMap's own difficulty) and the Swift fixture of the day.
 
 import { writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -24,13 +24,14 @@ const LIFTS = [
   { name: "Raven Chair", kind: "chair_lift", line: [B2, T2] },
 ];
 const PISTES = [
-  { name: "Fern Way", difficulty: "easy", line: [T1, [37.9232, -122.5935], [37.921, -122.5925], [37.9195, -122.5895], [37.917, -122.5915], [37.915, -122.589], [37.9125, -122.5905], [37.911, -122.5935], B1] },
+  { name: "Fern Way", difficulty: "novice", line: [T1, [37.9232, -122.5935], [37.921, -122.5925], [37.9195, -122.5895], [37.917, -122.5915], [37.915, -122.589], [37.9125, -122.5905], [37.911, -122.5935], B1] },
   { name: "Long Meadow", difficulty: "intermediate", line: [T1, [37.9225, -122.5988], [37.92, -122.5982], [37.9175, -122.6], [37.915, -122.5985], [37.913, -122.5995], B2] },
   { name: "Raven Gully", difficulty: "advanced", line: [T2, [37.92, -122.606], [37.9175, -122.6055], [37.915, -122.6052], [37.913, -122.603], B2] },
   { name: "Drop Stone", difficulty: "expert", line: [T2, [37.921, -122.602], [37.9185, -122.6017], [37.9158, -122.6008], [37.9133, -122.5978], [37.911, -122.5975], B1] },
   { line: [[37.913, -122.603], [37.9142, -122.6008], [37.915, -122.5985]] }, // a link nobody named or graded
+  { name: "Owl Bowl", difficulty: "freeride", line: [T1, [37.9238, -122.6005], [37.922, -122.602], [37.9205, -122.6008], [37.919, -122.5992]] }, // not skied
 ];
-// Between the pistes, so the app has no name for it.
+// Between the pistes, so the app says it was off the marked runs.
 const TREES = [T2, [37.9205, -122.6043], [37.918, -122.6033], [37.9155, -122.6028], [37.9135, -122.6015], B2];
 
 // ---- lines ----

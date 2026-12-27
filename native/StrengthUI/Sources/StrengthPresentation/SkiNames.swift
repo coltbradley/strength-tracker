@@ -1,5 +1,5 @@
 // What a run or a lift is called: the piste or lift of the downloaded map that
-// it mostly lies on. Worked out on this phone from the region's own file; the
+// the stretch skied mostly lies on, however much longer the piste itself is. Worked out on this phone from the region's own file; the
 // track goes nowhere (ST-177). Beside two pistes that are too close to tell
 // apart there is no name, which beats a wrong one.
 
@@ -8,11 +8,17 @@ import Foundation
 public struct SkiPlace: Equatable, Sendable {
     public var name: String?
     public var difficulty: SkiDifficulty?
+    /// Most of the run was away from every piste of the map: in the trees or a bowl.
+    public var isOffMarked: Bool
 
-    public init(name: String?, difficulty: SkiDifficulty?) {
+    public init(name: String?, difficulty: SkiDifficulty?, isOffMarked: Bool = false) {
         self.name = name
         self.difficulty = difficulty
+        self.isOffMarked = isOffMarked
     }
+
+    /// What the list calls it.
+    var title: String? { isOffMarked ? "Off the marked runs" : name }
 }
 
 /// The lifts and pistes of a region file inside a box, in `Mercator` units.
@@ -57,18 +63,26 @@ public enum SkiNames {
     static let nearRunM = 40.0, nearLiftM = 30.0
     /// Closer together than this, the GPS cannot say which of two it was.
     static let apartM = 12.0
+    /// Away from the marked runs: more than the half of a very wide piste.
+    static let offM = 60.0
+    /// Of two lifts side by side, one must fit this many times as well.
+    static let clearly = 3
     static let everyM = 10.0
 
     /// By the leg's index. A leg with nothing to say is not in it.
     public static func places(_ route: RouteDrawing, on map: SkiMap) -> [Int: SkiPlace] {
-        let pistes = Ground(map.pistes, near: nearRunM, metres: map.metres), lifts = Ground(map.lifts, near: nearLiftM, metres: map.metres)
+        let pistes = Ground(map.pistes, near: nearRunM, reach: offM, metres: map.metres)
+        let lifts = Ground(map.lifts, near: nearLiftM, reach: nearLiftM, metres: map.metres)
         var out: [Int: SkiPlace] = [:]
         for leg in route.legs {
             let lines = leg.lines.map { $0.map { p -> SIMD2<Double> in
                 let at = route.place(p)
                 return SIMD2(Mercator.x(at.lon), Mercator.y(at.lat))
             } }
-            out[leg.id] = (leg.kind == .run ? pistes : lifts).mostly(lines)
+            // A map with no piste here at all cannot say that this was off them.
+            out[leg.id] = leg.kind == .run
+                ? pistes.mostly(lines, clearly: 1, off: !map.pistes.isEmpty)
+                : lifts.mostly(lines, clearly: clearly, off: false)
         }
         return out
     }
@@ -80,22 +94,25 @@ public enum SkiNames {
 
         let ways: [SkiMap.Way]
         let near: Double
+        /// As far as a way is looked for at all.
+        let reach: Double
         let apart: Double
         let step: Double
         private let side: Double
         private var cells: [Cell: [Piece]] = [:]
 
-        init(_ ways: [SkiMap.Way], near: Double, metres: Double) {
+        init(_ ways: [SkiMap.Way], near: Double, reach: Double, metres: Double) {
             self.ways = ways
             self.near = near / metres
+            self.reach = reach / metres
             apart = apartM / metres
             step = everyM / metres
-            // A little over `near`, so the cells around a point hold all that is near it.
-            side = self.near * 1.3
+            // A little over `reach`, so the cells around a point hold all within it.
+            side = self.reach * 1.3
             for (i, way) in ways.enumerated() {
                 for line in way.lines {
                     for (a, b) in zip(line, line.dropFirst()) {
-                        let parts = max(1, Int((hypot(b.x - a.x, b.y - a.y) / (self.near / 2)).rounded(.up)))
+                        let parts = max(1, Int((hypot(b.x - a.x, b.y - a.y) / (self.reach / 2)).rounded(.up)))
                         for cell in Set((0...parts).map { cell(a + (b - a) * (Double($0) / Double(parts))) }) {
                             cells[cell, default: []].append(Piece(a: a, b: b, way: i))
                         }
@@ -118,28 +135,36 @@ public enum SkiNames {
                         let f = long > 0 ? min(1, max(0, ((p.x - piece.a.x) * d.x + (p.y - piece.a.y) * d.y) / long)) : 0
                         let at = piece.a + d * f, off = hypot(at.x - p.x, at.y - p.y)
                         let name = ways[piece.way].name ?? ""
-                        if off <= near, off < out[name]?.off ?? .infinity { out[name] = (piece.way, off) }
+                        if off <= reach, off < out[name]?.off ?? .infinity { out[name] = (piece.way, off) }
                     }
                 }
             }
             return out
         }
 
-        /// The way at least half of the lines clearly lie on.
-        func mostly(_ lines: [[SIMD2<Double>]]) -> SkiPlace? {
-            var points = 0, votes: [String: [Int]] = [:]
+        /// The way at least half of the lines clearly lie on, and `clearly`
+        /// times as much of them as on any other.
+        func mostly(_ lines: [[SIMD2<Double>]], clearly: Int, off: Bool) -> SkiPlace? {
+            var points = 0, away = 0, votes: [String: [Int]] = [:]
             for line in lines {
                 for (a, b) in zip(line, line.dropFirst()) {
                     let n = max(1, Int((hypot(b.x - a.x, b.y - a.y) / step).rounded()))
                     for i in 0..<n {
                         points += 1
                         let found = around(a + (b - a) * (Double(i) / Double(n))).sorted { $0.value.off < $1.value.off }
-                        guard let first = found.first, found.count == 1 || found[1].value.off - first.value.off >= apart else { continue }
+                        guard let first = found.first else {
+                            away += 1
+                            continue
+                        }
+                        guard first.value.off <= near, found.count == 1 || found[1].value.off - first.value.off >= apart else { continue }
                         votes[first.key, default: []].append(first.value.way)
                     }
                 }
             }
-            guard let (name, on) = votes.max(by: { $0.value.count < $1.value.count }), on.count * 2 >= points else { return nil }
+            if off, away * 2 > points { return SkiPlace(name: nil, difficulty: nil, isOffMarked: true) }
+            let ranked = votes.sorted { $0.value.count > $1.value.count }
+            guard let (name, on) = ranked.first, on.count * 2 >= points,
+                  ranked.count == 1 || on.count >= ranked[1].value.count * clearly else { return nil }
             // One name can be easy at the top and harder below: what most of the leg was.
             let marks = Dictionary(grouping: on.compactMap { ways[$0].difficulty }, by: \.self)
             let most = marks.max { $0.value.count < $1.value.count }

@@ -25,6 +25,8 @@ public protocol EnduranceReads: Sendable {
 public struct Activity: Codable, Hashable, Sendable, Identifiable {
     public var id: String
     public var sport: String
+    /// What the source itself called it ("alpineSkiing:backcountry"). nil in an older saved copy.
+    public var sportRaw: String?
     public var name: String?
     public var startedAt: String
     public var elapsedS: Double?
@@ -44,7 +46,7 @@ public struct Activity: Codable, Hashable, Sendable, Identifiable {
     public var sourceDevice: String?
 
     public init(
-        id: String, sport: String, name: String? = nil, startedAt: String,
+        id: String, sport: String, sportRaw: String? = nil, name: String? = nil, startedAt: String,
         elapsedS: Double? = nil, movingS: Double? = nil, distanceM: Double? = nil,
         ascentM: Double? = nil, descentM: Double? = nil, avgHr: Double? = nil, maxHr: Double? = nil,
         avgPowerW: Double? = nil, powerSource: String? = nil, perceivedRpe: Int? = nil,
@@ -52,6 +54,7 @@ public struct Activity: Codable, Hashable, Sendable, Identifiable {
     ) {
         self.id = id
         self.sport = sport
+        self.sportRaw = sportRaw
         self.name = name
         self.startedAt = startedAt
         self.elapsedS = elapsedS
@@ -72,7 +75,7 @@ public struct Activity: Codable, Hashable, Sendable, Identifiable {
 
     enum CodingKeys: String, CodingKey {
         case id, sport, name, source, origin
-        case startedAt = "started_at", elapsedS = "elapsed_s", movingS = "moving_s", distanceM = "distance_m"
+        case sportRaw = "sport_raw", startedAt = "started_at", elapsedS = "elapsed_s", movingS = "moving_s", distanceM = "distance_m"
         case ascentM = "ascent_m", descentM = "descent_m", avgHr = "avg_hr", maxHr = "max_hr"
         case avgPowerW = "avg_power_w", powerSource = "power_source", perceivedRpe = "perceived_rpe"
         case rpeRecordedAt = "rpe_recorded_at", sourceDevice = "source_device"
@@ -82,6 +85,7 @@ public struct Activity: Codable, Hashable, Sendable, Identifiable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
         sport = try c.decode(String.self, forKey: .sport)
+        sportRaw = try c.decodeIfPresent(String.self, forKey: .sportRaw)
         name = try c.decodeIfPresent(String.self, forKey: .name)
         startedAt = try c.decode(String.self, forKey: .startedAt)
         elapsedS = try c.lossyDouble(.elapsedS)

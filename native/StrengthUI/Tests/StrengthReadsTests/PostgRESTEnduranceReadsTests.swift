@@ -69,7 +69,7 @@ struct PostgRESTEnduranceReadsTests {
         #expect(got.hrZones == nil && got.skiLegs == nil)
     }
 
-    static let ski = run.replacingOccurrences(of: #""sport":"run""#, with: #""sport":"ski""#)
+    static let ski = run.replacingOccurrences(of: #""sport":"run""#, with: #""sport":"ski","sport_raw":"alpineSkiing:resort""#)
 
     @Test("a ski day reads its runs and lifts in order; no other sport asks for them")
     func skiLegs() async throws {
@@ -79,6 +79,7 @@ struct PostgRESTEnduranceReadsTests {
         let got = try #require(await makeReads(server).activity(id: "a1")).value
         #expect(got.skiLegs == [SkiLeg(legIndex: 0, kind: "lift", startedAt: "2026-12-01T18:05:00+00:00", endedAt: "2026-12-01T18:12:00+00:00",
                                        verticalM: 440, distanceM: 1_669, startFraction: 0, endFraction: 0.0839)])
+        #expect(got.activity?.sportRaw == "alpineSkiing:resort")
         #expect(server.query("v_ski_legs")["activity_id"] == ["eq.a1"] && server.query("v_ski_legs")["order"] == ["leg_index.asc"])
         let other = StubServer()
         other.route("v_live_activities", 200, "[\(Self.run)]")

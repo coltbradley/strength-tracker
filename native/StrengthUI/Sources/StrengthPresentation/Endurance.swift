@@ -157,7 +157,7 @@ public enum ActivityListModel {
         let time = (a.elapsedS ?? a.movingS).map(EnduranceText.duration)
         // The distance of a ski day is half lifts, and reads as if it were run.
         let facts = a.sport == "ski"
-            ? [time, a.descentM.map { "↓\(EnduranceText.whole($0)) m" }].compactMap { $0 }
+            ? [time, SkiDay.short(a)].compactMap { $0 }
             : [time ?? "time unknown", a.distanceM.map(EnduranceText.km) ?? "distance unknown", elevation(a)]
         return ActivityRow(
             id: a.id, localDate: day, title: title(a), symbol: Sport.symbol(a.sport), facts: facts.joined(separator: " · "),

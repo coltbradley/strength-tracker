@@ -14,12 +14,12 @@ enum SkiGround {
         return FileManager.default.fileExists(atPath: file.path) ? file : nil
     }
 
-    /// The same for the map that holds a whole route.
-    @MainActor static func file(for route: RouteDrawing) -> URL? {
+    /// The same for the map that holds a whole route, with its signs.
+    @MainActor static func pack(for route: RouteDrawing) -> SkiPack? {
         let (southWest, northEast) = route.corners, packs = MapPacks.shared
         guard let region = packs.region(south: southWest.lat, west: southWest.lon, north: northEast.lat, east: northEast.lon),
               let folder = packs.folder(region) else { return nil }
-        return file(in: folder)
+        return file(in: folder).map { SkiPack(file: $0, signs: SkiSigns(region: region.skiSigns)) }
     }
 
     /// What was skied, as features of the route's source.
@@ -48,16 +48,18 @@ enum SkiGround {
     }
 
     /// The trail signs the style asks for by name.
-    @MainActor static func addMarks(to style: MLNStyle) {
-        for d in SkiDifficulty.allCases { style.setImage(sign(d), forName: SkiStyle.image(d)) }
+    @MainActor static func addMarks(_ signs: SkiSigns, to style: MLNStyle) {
+        for d in SkiDifficulty.allCases {
+            if let sign = signs.sign(d) { style.setImage(picture(sign), forName: SkiStyle.image(d)) }
+        }
     }
 
-    @MainActor private static func sign(_ d: SkiDifficulty) -> UIImage {
+    @MainActor private static func picture(_ d: SkiSign) -> UIImage {
         let edge: CGFloat = 1.5, high: CGFloat = 14, wide = high * d.aspect
         let size = CGSize(width: wide + edge * 2, height: high + edge * 2)
         return UIGraphicsImageRenderer(size: size).image { _ in
             let path = UIBezierPath()
-            if d.mark == .circle { path.append(UIBezierPath(ovalIn: CGRect(x: edge, y: edge, width: wide, height: high))) }
+            if d.corners.isEmpty { path.append(UIBezierPath(ovalIn: CGRect(x: edge, y: edge, width: wide, height: high))) }
             for corners in d.corners {
                 for (i, c) in corners.enumerated() {
                     let at = CGPoint(x: edge + c.x * wide, y: edge + c.y * high)
@@ -69,8 +71,13 @@ enum SkiGround {
             path.lineJoinStyle = .round
             color(d.hex).setFill()
             path.fill()
-            color(SkiDifficulty.edge).setStroke()
+            color(SkiSign.edge).setStroke()
             path.stroke()
+            if d.mark == .ring {
+                let dot = high * SkiSign.dot
+                color(SkiSign.edge).setFill()
+                UIBezierPath(ovalIn: CGRect(x: (size.width - dot) / 2, y: (size.height - dot) / 2, width: dot, height: dot)).fill()
+            }
         }
     }
 

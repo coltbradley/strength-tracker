@@ -94,7 +94,7 @@ extension View {
     /// navigation stack: a pushed page does not see what is set inside it.
     func routeMaps() -> some View {
         environment(\.routeMap) { route, here, picked in AnyView(RunMap(route: route, here: here, picked: picked)) }
-            .environment(\.skiMap) { SkiGround.file(for: $0) }
+            .environment(\.skiMap) { SkiGround.pack(for: $0) }
             .environment(\.screenColors, ScreenColors(page: Theme.paper, card: Theme.card))
     }
 }

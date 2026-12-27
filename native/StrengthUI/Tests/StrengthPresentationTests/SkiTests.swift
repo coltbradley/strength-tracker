@@ -14,21 +14,24 @@ private func model(_ d: ActivityDetail) throws -> ActivityDetailModel { try #req
 
 @Suite("A ski day's page")
 struct SkiDayTests {
-    @Test("descent first, then the runs, the time and the speed")
+    @Test("descent first, then the runs and the time, and a top speed only on its run")
     func page() async throws {
         let m = try model(try await demo()), day = try #require(m.ski)
         #expect(m.title == "Ski day" && m.subtitle.hasPrefix("Ski day · Sat 28 Nov · 09:05 to 10:19"))
-        #expect(day.headline == Fact(label: "Total descent", value: "2,280 m", detail: nil))
-        #expect(day.facts.map(\.label) == ["Runs", "Skiing", "On lifts", "Top speed", "Start to finish", "Heart rate"])
-        #expect(day.facts[0] == Fact(label: "Runs", value: "6", detail: "6 lifts"))
+        #expect(day.headlines == [Fact(label: "Total descent", value: "2,280 m", detail: nil)])
+        #expect(day.facts.map(\.label) == ["Runs found", "Skiing", "On lifts", "Start to finish", "Heart rate"])
+        #expect(day.facts[0] == Fact(label: "Runs found", value: "6", detail: "by the watch or by height · 6 lifts"))
         #expect(day.facts[1].value == "24:28" && day.facts[2].value == "31:32")
-        #expect(day.facts[3] == Fact(label: "Top speed", value: "63 km/h", detail: "not known for 1 run"))
         #expect(day.rows.map(\.id) == Array(0..<12) && day.rows.compactMap(\.number) == Array(1...6))
         #expect(day.rows[0].title(nil) == "Lift · 440 m" && day.rows[1].detail == "5:36 · 2.6 km · top 47 km/h")
         #expect(day.rows[7].detail == "2:47 · 1.3 km")
         let place = SkiPlace(name: "Iron Horse", difficulty: .advanced)
         #expect(day.rows[7].title(place) == "Run 4 · Iron Horse · 320 m")
         #expect(day.rows[7].spoken(place) == "Run 4, Iron Horse, advanced, 320 m down, 2:47 · 1.3 km")
+        #expect(day.rows[7].detail(place, .northAmerica) == "2:47 · 1.3 km" && day.rows[7].detail(place, .europe) == "advanced · 2:47 · 1.3 km")
+        #expect(day.rows[7].detail(SkiPlace(name: nil, difficulty: .freeride), .northAmerica) == "freeride · 2:47 · 1.3 km")
+        let trees = SkiPlace(name: nil, difficulty: nil, isOffMarked: true)
+        #expect(day.rows[7].title(trees) == "Run 4 · Off the marked runs · 320 m")
         #expect(day.profile?.caption == "345 to 785 m")
         #expect(day.rows[1].span == 403...739)
         // Nothing of a runner's.
@@ -43,24 +46,42 @@ struct SkiDayTests {
         d.route = nil
         d.activity?.avgHr = nil
         var day = try #require(try model(d).ski)
-        #expect(day.headline?.value == "2,280 m" && day.rows.isEmpty && day.profile == nil)
+        #expect(day.headlines.map(\.value) == ["2,280 m"] && day.rows.isEmpty && day.profile == nil)
         #expect(day.facts.map(\.label) == ["Start to finish"])
 
         d.activity?.descentM = nil
         d.activity?.elapsedS = nil
         day = try #require(try model(d).ski)
-        #expect(day.headline == nil && day.facts.isEmpty)
+        #expect(day.headlines.isEmpty && day.facts.isEmpty)
+
+        // Looked for and not there: said, and never a zero.
+        d.skiLegs = []
+        #expect(try model(d).ski?.facts == [Fact(label: "Runs", value: "No runs found", detail: nil)])
 
         d.skiLegs = [SkiLeg(legIndex: 0, kind: "run", startedAt: "2026-11-28T09:05:00Z", endedAt: "2026-11-28T09:10:00Z", verticalM: 300, distanceM: nil),
                      SkiLeg(legIndex: 1, kind: "run", startedAt: "2026-11-28T09:20:00Z", endedAt: nil, verticalM: 200, distanceM: nil),
                      SkiLeg(legIndex: 2, kind: "carpet", startedAt: "2026-11-28T09:30:00Z", endedAt: nil, verticalM: 1, distanceM: nil)]
         day = try #require(try model(d).ski)
-        #expect(day.headline == Fact(label: "Total descent", value: "500 m", detail: "your runs added up"))
-        #expect(day.facts == [Fact(label: "Runs", value: "2", detail: nil)])
+        #expect(day.headlines == [Fact(label: "Total descent", value: "500 m", detail: "your runs added up")])
+        #expect(day.facts == [Fact(label: "Runs found", value: "2", detail: "by the watch or by height")])
         #expect(day.rows.map { $0.title(nil) } == ["Run 1 · 300 m", "Run 2 · 200 m"] && day.rows[1].detail == nil)
         #expect(day.rows.allSatisfy { !$0.isPlaced })
         d.skiLegs?[1].verticalM = nil
-        #expect(try model(d).ski?.headline == nil)
+        #expect(try model(d).ski?.headlines.isEmpty == true)
+    }
+
+    @Test("away from the lifts the climb leads, and an unknown one is said", arguments: ["alpineSkiing:backcountry", "backcountry_skiing", "SkiMountaineering"])
+    func backcountry(raw: String) async throws {
+        var d = try await demo()
+        d.activity?.sportRaw = raw
+        #expect(try model(d).ski?.headlines == [Fact(label: "Total climb", value: "Unknown", detail: nil), Fact(label: "Total descent", value: "2,280 m", detail: nil)])
+        #expect(SkiDay.short(try #require(d.activity)) == "↑ unknown ↓2,280 m")
+        d.activity?.ascentM = 1_210
+        #expect(try model(d).ski?.headlines.first == Fact(label: "Total climb", value: "1,210 m", detail: nil))
+        #expect(SkiDay.short(try #require(d.activity)) == "↑1,210 m ↓2,280 m")
+        // At a resort the watch's climb is not the skier's.
+        d.activity?.sportRaw = "resort_skiing_snowboarding"
+        #expect(try model(d).ski?.headlines.map(\.label) == ["Total descent"])
     }
 
     @Test("in the list a ski day has its descent and no distance, and no other sport has a ski page")
@@ -134,17 +155,17 @@ struct SkiLegsTests {
 
 @Suite("Names from the region's own file")
 struct SkiNamesTests {
-    @Test("the made-up day over the made-up pistes: laps share a name, and the trees have none")
+    @Test("the made-up day over the made-up pistes: laps share a name, and the trees are off the marked runs")
     func demoDay() async throws {
         let route = try #require(try model(try await demo()).route)
         let map = try #require(try SkiMap(around: route, from: PMTiles(file: pack)))
         let places = SkiNames.places(route, on: map)
         #expect(places[0] == SkiPlace(name: "Quail Express", difficulty: nil) && places[4]?.name == "Raven Chair")
-        #expect(places[1] == SkiPlace(name: "Fern Way", difficulty: .easy) && places[11] == places[1])
+        #expect(places[1] == SkiPlace(name: "Fern Way", difficulty: .novice) && places[11] == places[1])
         #expect(places[3] == SkiPlace(name: "Long Meadow", difficulty: .intermediate))
         #expect(places[5] == SkiPlace(name: "Raven Gully", difficulty: .advanced))
         #expect(places[9] == SkiPlace(name: "Drop Stone", difficulty: .expert))
-        #expect(places[7] == nil)
+        #expect(places[7] == SkiPlace(name: nil, difficulty: nil, isOffMarked: true))
     }
 
     /// A straight kilometre north, and ways beside it at `off` metres.
@@ -163,8 +184,14 @@ struct SkiNamesTests {
     @Test("the piste it mostly lies on, and none when that is not clear")
     func mostly() throws {
         #expect(try place([("A", .easy, 20, 0, 1_000)]) == SkiPlace(name: "A", difficulty: .easy))
-        #expect(try place([("A", .easy, 60, 0, 1_000)]) == nil)
-        #expect(try place([("A", .easy, 0, 0, 400)]) == nil)
+        #expect(try place([("A", .easy, 50, 0, 1_000)]) == nil)
+        #expect(try place([("A", .easy, 70, 0, 1_000)]) == SkiPlace(name: nil, difficulty: nil, isOffMarked: true))
+        #expect(try place([("A", .easy, 0, 0, 450)]) == nil)
+        #expect(try place([("A", .easy, 0, 0, 300)])?.isOffMarked == true)
+        // A map with no piste here cannot say it was off them.
+        #expect(try place([]) == nil)
+        // The stretch skied, on a piste that goes on far above and below it.
+        #expect(try place([("A", .easy, 0, -4_000, 5_000)])?.name == "A")
         #expect(try place([("A", .easy, 0, 0, 600), ("B", .expert, 0, 600, 1_000)])?.name == "A")
         // Two side by side: one clearly nearer, then one that the GPS cannot tell.
         #expect(try place([("A", nil, 3, 0, 1_000), ("B", nil, 30, 0, 1_000)])?.name == "A")
@@ -176,6 +203,10 @@ struct SkiNamesTests {
         #expect(try place([("A", .easy, 0, 0, 300), ("A", .advanced, 0, 300, 1_000)]) == SkiPlace(name: "A", difficulty: .advanced))
         #expect(try place([("Lift", nil, 20, 0, 1_000)], kind: .lift)?.name == "Lift")
         #expect(try place([("Lift", nil, 35, 0, 1_000)], kind: .lift) == nil)
+        // Two lifts that fit: side by side, or each for a part of the way.
+        #expect(try place([("Old", nil, 8, 0, 1_000), ("New", nil, -8, 0, 1_000)], kind: .lift) == nil)
+        #expect(try place([("Old", nil, 0, 0, 550), ("New", nil, 0, 550, 1_000)], kind: .lift) == nil)
+        #expect(try place([("Ridden", nil, 0, -500, 1_500), ("Crossed", nil, 0, 0, 150)], kind: .lift)?.name == "Ridden")
     }
 }
 
@@ -190,7 +221,7 @@ struct SkiStyleTests {
 
     @Test("the region's lines go under the route and its words over it, from a file on this device", arguments: MapLook.allCases)
     func region(look: MapLook) throws {
-        let style = SkiStyle.withRegion(try Self.shipped(look, dark: false), address: "file:///maps/ski.pmtiles")
+        let style = SkiStyle.withRegion(try Self.shipped(look, dark: false), address: "file:///maps/ski.pmtiles", signs: .europe)
         let ids = Self.ids(style)
         func at(_ id: String) throws -> Int { try #require(ids.firstIndex(of: id)) }
         #expect(try at("trail-path") < at("ski-piste-edge") && at("ski-lift") < at("route-edge") && at("route") < at("ski-mark"))
@@ -226,17 +257,59 @@ struct SkiStyleTests {
         #expect(named.count == SkiStyle.layers.count)
     }
 
-    @Test("each difficulty has its own shape, and its colour stands out from its edge")
-    func marks() {
-        #expect(SkiDifficulty.allCases.map(\.mark) == [.circle, .square, .diamond, .doubleDiamond])
+    private func marks(_ signs: SkiSigns) -> [SkiSign.Mark?] { SkiDifficulty.allCases.map { signs.sign($0)?.mark } }
+    private func colours(_ signs: SkiSigns) -> [String?] { SkiDifficulty.allCases.map { signs.sign($0)?.hex } }
+
+    @Test("the region says which signs, and red is never a plain circle beside green")
+    func signs() {
+        #expect(marks(.northAmerica) == [.circle, .circle, .square, .diamond, .doubleDiamond, nil, nil])
+        #expect(marks(.europe) == [.circle, .circle, .ring, .circle, .circle, nil, nil] && marks(.japan) == marks(.europe))
+        let (green, blue, red, black) = (SkiSign.green, SkiSign.blue, SkiSign.red, SkiSign.black)
+        #expect(colours(.northAmerica) == [green, green, blue, black, black, nil, nil])
+        #expect(colours(.europe) == [green, blue, red, black, black, nil, nil])
+        #expect(colours(.japan) == [green, green, red, black, black, nil, nil])
+        // Not said, or not known: words and no colour.
+        #expect(SkiSigns(region: nil) == .words && SkiSigns(region: "andes") == .words && SkiSigns(region: "japan") == .japan)
+        #expect(marks(.words).allSatisfy { $0 == nil })
+        for s in SkiSigns.allCases { for d in SkiDifficulty.allCases { #expect((s.sign(d)?.hex == red) == (s.sign(d)?.mark == .ring)) } }
+    }
+
+    @Test("a sign's colour stands out from its edge, and the credit names both sources and the licence")
+    func contrast() {
         func light(_ hex: String) -> Double {
             let c = TerrainStyle.colour(hex)!
             func one(_ v: Double) -> Double { v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
             return 0.2126 * one(c.x) + 0.7152 * one(c.y) + 0.0722 * one(c.z)
         }
-        for hex in SkiDifficulty.allCases.map(\.hex) + [SkiStyle.liftColour, SkiStyle.plain] {
-            #expect((light(SkiDifficulty.edge) + 0.05) / (light(hex) + 0.05) >= 4.5, "\(hex)")
+        let signs = SkiSigns.allCases.flatMap { s in SkiDifficulty.allCases.compactMap(s.sign) }
+        for hex in Set(signs.map(\.hex)).union([SkiStyle.liftColour, SkiStyle.plain]) {
+            #expect((light(SkiSign.edge) + 0.05) / (light(hex) + 0.05) >= 4.5, "\(hex)")
         }
-        #expect(SkiDifficulty.allCases.flatMap(\.corners).flatMap { $0 }.allSatisfy { (0...1).contains($0.x) && (0...1).contains($0.y) })
+        #expect(signs.flatMap(\.corners).flatMap { $0 }.allSatisfy { (0...1).contains($0.x) && (0...1).contains($0.y) })
+        for part in ["OpenStreetMap", "Overture Maps Foundation", "ODbL"] { #expect(SkiCredit.words.contains(part)) }
+    }
+
+    @Test("a piste is grey until its sign can be read, and freeride is dashed")
+    func pistes() throws {
+        func paint(_ id: String, _ signs: SkiSigns) throws -> [String: Any] {
+            try #require(SkiStyle.lines(signs).first { $0["id"] as? String == id }?["paint"] as? [String: Any])
+        }
+        let colour = try #require(try paint("ski-piste", .europe)["line-color"] as? [Any])
+        #expect(colour[2] as? String == SkiStyle.plain && colour[3] as? Double == SkiStyle.marksFrom)
+        #expect(try paint("ski-piste", .words)["line-color"] as? String == SkiStyle.plain)
+        #expect(try paint("ski-piste-free", .europe)["line-dasharray"] != nil && paint("ski-piste-free", .europe)["line-color"] as? String == SkiStyle.plain)
+        for signs in SkiSigns.allCases {
+            #expect((SkiStyle.lines(signs) + SkiStyle.words(signs)).compactMap { $0["id"] as? String } == Self.ids(["layers": SkiStyle.layers]))
+        }
+    }
+
+    /// Checked against MapLibre's own rules by hand: SKI_STYLES=<folder> writes them.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["SKI_STYLES"] != nil))
+    func write() throws {
+        for signs in SkiSigns.allCases {
+            let style = SkiStyle.withDay(SkiStyle.withRegion(try Self.shipped(.standard, dark: false), address: "PACK/ski.pmtiles", signs: signs))
+            let folder = ProcessInfo.processInfo.environment["SKI_STYLES"]!
+            try JSONSerialization.data(withJSONObject: style).write(to: URL(fileURLWithPath: "\(folder)/\(signs.rawValue).json"))
+        }
     }
 }
