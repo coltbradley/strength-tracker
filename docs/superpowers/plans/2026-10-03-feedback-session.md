@@ -610,7 +610,7 @@ Decision boundary: Research native platform route before promising PWA code fix
 
 ### SS-NEW-WRITE-ACCEPTANCE: Fault-handling code exists; new write incident acceptance unproven
 
-Status: `needs_reproduction`. Sources: `342fcf5b-df92-4e73-831e-f84b392b3edf`.
+Status: `completed_code`. Sources: `342fcf5b-df92-4e73-831e-f84b392b3edf`.
 
 Files:
 
@@ -626,9 +626,9 @@ Acceptance assertions:
 - Pending original and correction survive IDB/network/auth transitions; new record not lost.
 - Old failed record waiver does not waive new write durability.
 
-Investigation boundary: Run disposable fault matrix and exact UUID server readback
+Outcome (ST-29, 2026-12-27): `scripts/write-fault-matrix.test.mjs` puts 12 faults at each request of a workout with a twice-corrected set and reads the rows back by exact UUID. Nothing was lost, doubled or saved under another account. Phone acceptance is still pending.
 
-- [ ] Reconstruct the exact original trigger in a disposable fixture or perform the named read-only live proof. Preserve current revision, inputs and actual output in a dated evidence artifact.
-- [ ] Classify the outcome against the assertions above: reproduced current defect, completed/superseded with evidence, or a specific external proof gap. A missing incident detail is recorded as unknown.
+- [x] Reconstruct the exact original trigger in a disposable fixture or perform the named read-only live proof. Preserve current revision, inputs and actual output in a dated evidence artifact.
+- [x] Classify the outcome against the assertions above: reproduced current defect, completed/superseded with evidence, or a specific external proof gap. A missing incident detail is recorded as unknown.
 - [ ] If reproduced, add a permanent regression in `pwa/src/screens/Session.focus.test.tsx` and an explicit implementation boundary to this task before patching. Run `npm --prefix pwa test -- src/screens/Session.focus.test.tsx` to witness failure. Otherwise no speculative product patch is permitted.
-- [ ] Update the canonical register and source aliases with the outcome and reopening condition; commit only authorized artifacts.
+- [x] Update the canonical register and source aliases with the outcome and reopening condition; commit only authorized artifacts.

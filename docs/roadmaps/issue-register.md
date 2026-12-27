@@ -4,7 +4,7 @@ Branch: `fix/feedback-remediation`. Reconciled 2026-10-03 against product source
 
 Start here before reopening old audits or writing a new bug fix. [Implementation plan](../superpowers/plans/2026-10-03-feedback-remediation.md) owns execution; [JSON](issue-register.json) owns canonical status/evidence/history; [source index](../audits/2026-10-03-issue-source-index.csv) maps all 506 historical/feedback records. Historical finding labels remain dated evidence, not current truth.
 
-231 consequences are completed in code, 0 are current open defects, 8 need reproduction/operating proof, 21 need a choice, and 8 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
+232 consequences are completed in code, 0 are current open defects, 7 need reproduction/operating proof, 21 need a choice, and 8 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
 
 ## Open owner decision: this register's role (ST-186)
 
@@ -79,7 +79,7 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [ ] | SS-MOBILE-EXIT | Session exit touch-target report needs current-phone check | needs_reproduction | [session](../superpowers/plans/2026-10-03-feedback-session.md#ss-mobile-exit) |
 | [ ] | SS-NATIVE-TIMER | Dynamic Island and native timer surfaces need feasibility | decision | [session](../superpowers/plans/2026-10-03-feedback-session.md#ss-native-timer) |
 | [x] | FEEDBACK-INTAKE-TEST | Feedback delivery test reached live table | completed_code | [session](../superpowers/plans/2026-10-03-feedback-session.md#feedback-intake-test) |
-| [ ] | SS-NEW-WRITE-ACCEPTANCE | Fault-handling code exists; new write incident acceptance unproven | needs_reproduction | [session](../superpowers/plans/2026-10-03-feedback-session.md#ss-new-write-acceptance) |
+| [x] | SS-NEW-WRITE-ACCEPTANCE | Fault-handling code exists; new write incident acceptance unproven | completed_code | [session](../superpowers/plans/2026-10-03-feedback-session.md#ss-new-write-acceptance) |
 | [x] | PLATFORM-AUTH-OFFLINE | Offline expired-token startup preserves local identity and cache | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-auth-offline) |
 | [x] | PLATFORM-ANON-EMPTY | Do not overwrite good cache with anonymous empty response | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-anon-empty) |
 | [x] | PLATFORM-CACHE-EPOCH | Late reads cannot repopulate invalidated cache within one context | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-cache-epoch) |
@@ -320,7 +320,7 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 
 Live acceptance recorded against canonical IDs by the [acceptance kit](../acceptance/README.md). Counts cover `completed_code` items and anything with a recorded result; an item is accepted only when every channel it needs has passed.
 
-Accepted 0, partial 0, failed 0, pending 231.
+Accepted 0, partial 0, failed 0, pending 232.
 
 No results recorded yet.
 

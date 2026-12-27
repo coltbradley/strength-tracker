@@ -61,9 +61,9 @@ Repository state after the 2026-12-06 cleanup: one checkout, one worktree, no st
 
 | State                                | Canonical consequences |
 | ------------------------------------ | ---------------------: |
-| Completed in code                    |                    231 |
+| Completed in code                    |                    232 |
 | Current open defects                 |                      0 |
-| Need reproduction or operating proof |                      8 |
+| Need reproduction or operating proof |                      7 |
 | Need a product/policy decision       |                     21 |
 | Explicit later activation gate       |                      8 |
 

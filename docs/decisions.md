@@ -9422,18 +9422,24 @@ was also holding running. `training_picture_today` now carries `running_hold`.
   words and nothing else about the training.
 - **The iPhone's own rest alert stays local**: the app never schedules a server one.
 
-## 2026-12-27: Four looks for the map, and parts that turn off (ST-179)
+## 2026-12-27: A map of ground, in three looks, with parts that turn off (ST-179)
 
-The owner asked for a more stylized map with parts that can be turned on and off.
+The owner asked for a more stylized map, with parts that can be turned on and off,
+and that it not feel like a road map.
 
-- **Standard follows the phone's light and dark. Park poster, Ink and Night** are
-  the same map drawn three other ways, by the same `scripts/map-pack/style.mjs`,
-  over the same downloaded files. The owner saw all three; all three ship.
-- **Six switches:** trails, fire roads, names, contour lines, hill shading, and
-  water, toilets and trailheads. The run, the roads and the water have none: they
-  are what makes it a map of the run. A trail's name goes with its trail.
-- **The style names each layer's parts** in its metadata, so a new layer needs no
-  change in the app.
+- **Hills and trails first.** A road is one thin line in a quiet colour, with no
+  outline and no name until you stand near it. Buildings, railways, pavements,
+  town shading and neighbourhood names are left out; the hills are shaded harder.
+- **Junctions are marked, with the distance along the trail between them**, worked
+  out in the pack from how the trail lines meet. Under 400 m says nothing.
+  A junction with a road is not one.
+- **Looks:** Standard follows the phone's light and dark. Park poster and Ink are
+  drawn by the same `scripts/map-pack/style.mjs` over the same files. A neon Night
+  look was drawn and the owner did not like it.
+- **Seven switches:** trails, fire roads, junctions and distances, names, contour
+  lines, hill shading, and water, toilets and trailheads. The run, the water and
+  the faint roads have none. A trail's name goes with its trail. The style names
+  each layer's parts in its metadata, so a new layer needs no change in the app.
 - **Steepness keeps its own colours and its own edge on every look.** Tests hold
   each look's trails apart from them, and its text to a contrast of 4.5.
 - **The choice stays on the phone**, like other presentation settings.
@@ -9445,3 +9451,10 @@ The owner asked for a more stylized map with parts that can be turned on and off
   uses a newer Deno, so its tests stay green. Dependabot no longer offers 11.
 - **Try again when Supabase's runtime reaches Deno 2.8.3**, with `dataCollection`
   set to off by name: 11 collects request bodies and AI text unless told not to.
+
+## 2026-12-27: A new write survives every fault we can inject (ST-29)
+
+`scripts/write-fault-matrix.test.mjs` runs the PWA's real queue against the real
+schema with a fault at each request, and reads back by exact UUID. It found no
+lost, doubled or misfiled set. An IndexedDB abort no longer raises a second
+"unhandled rejection" toast. Acceptance on a phone stays open.

@@ -6,9 +6,9 @@
   "branch_base": "260fc9120593923949b890fa75de4de2cdb621e7",
   "source_records": 506,
   "counts": {
-    "completed_code": 231,
+    "completed_code": 232,
     "decision": 21,
-    "needs_reproduction": 8,
+    "needs_reproduction": 7,
     "deferred": 8
   },
   "status_contract": {
@@ -2271,31 +2271,35 @@
       "source_ids": [
         "342fcf5b-df92-4e73-831e-f84b392b3edf"
       ],
-      "status": "needs_reproduction",
+      "status": "completed_code",
       "source_evidence": [
-        "Outboxdurability/owner/receipts code and targetedtests; reportnotserver/phone accepted"
+        "Outboxdurability/owner/receipts code and targetedtests; reportnotserver/phone accepted",
+        "ST-29 (2026-12-27): Checked at 02560a71. No write was lost, doubled or saved under another account. One small defect found and fixed in pwa/src/lib/outbox.ts: when IndexedDB aborted an enqueue or a flush's bookkeeping, the transaction's own `done` rejected with nobody listening, so the app showed a second, meaningless 'unhandled rejection' toast beside the real error. No data was affected."
       ],
       "test_evidence": [
         "Durableadmissiontargetedtests passed",
-        "Disposable final browser replay accepted182/182 operations with exact local readback; this does not close hosted PostgREST/fault-matrix UUID receipts. Production/service acceptance remains unknown."
+        "Disposable final browser replay accepted182/182 operations with exact local readback; this does not close hosted PostgREST/fault-matrix UUID receipts. Production/service acceptance remains unknown.",
+        "ST-29 (2026-12-27): scripts/write-fault-matrix.test.mjs runs the real sync.ts, outbox, mutation transport, owner token, currentUser, db.ts and supabase-js against the whole migration chain in PGlite, over fake-indexeddb and a stand-in for PostgREST and Auth. One workout (two sets, one corrected twice with a note, Finish: 10 requests), 12 faults at each request in turn, sent by mutation (queued offline and as logged) and by direct write (queued offline), then 40 fixed random runs with many faults each, aborts at every IndexedDB write of a LOG and a Fix, a moved clock, two open copies, and a close mid-flush without Web Locks. Each run reads the rows back by exact UUID; after every commit no void exists without its replacement. RED before the outbox.ts change: the IndexedDB abort cases. Removing the void hold, the ownership hold or the unreachable-refresh rule makes it fail."
       ],
       "files": [
         "pwa/src/lib/outbox.ts",
         "pwa/src/lib/sync.ts",
-        "pwa/src/screens/Session.tsx"
+        "pwa/src/screens/Session.tsx",
+        "scripts/write-fault-matrix.test.mjs",
+        "scripts/lib/pwa-device.mjs"
       ],
-      "next_action": "Run disposable fault matrix and exact UUID server readback",
+      "next_action": "Phone acceptance on the installed app: the SS-NEW-WRITE-ACCEPTANCE steps in docs/acceptance/2026-12-phone-checklist.md.",
       "acceptance": [
         "Pending original and correction survive IDB/network/auth transitions; new record not lost",
         "Old failed record waiver does not waive new write durability"
       ],
       "ready_spec": null,
-      "live_limit": "Installed iPhone/production delivery not established by these local checks.",
+      "live_limit": "Not run: an installed iPhone, Safari's own IndexedDB, hosted Supabase (PostgREST and Auth are stand-ins with only the routes the outbox uses), and the Session screen itself (the test calls the queue as the screen does).",
       "area": "session",
-      "implementation_boundary": "Run disposable fault matrix and exact UUID server readback",
-      "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
-      "implementation_complete": false,
+      "implementation_boundary": "Fault matrix and exact-UUID read-back implemented (ST-29).",
+      "verified_at": "2026-12-27",
+      "verified_revision": "02560a71b2285b4f59e127ada07247b157606f1d",
+      "implementation_complete": true,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
       "status_history": [
@@ -2303,6 +2307,11 @@
           "date": "2026-10-03",
           "status": "needs_reproduction",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-12-27",
+          "status": "completed_code",
+          "reason": "ST-29: the disposable fault matrix ran with exact-UUID read-back from the real schema and found no lost, doubled or misattributed write. Phone and hosted acceptance stay pending."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-session.md#ss-new-write-acceptance",

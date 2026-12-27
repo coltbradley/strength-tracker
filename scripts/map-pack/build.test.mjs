@@ -10,7 +10,7 @@ import { PARTS, style, THEMES } from "./style.mjs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { build, calm, checkBbox, CONTOUR_ZOOM, metres, tileRange } from "./build.mjs";
+import { build, calm, checkBbox, CONTOUR_ZOOM, metres, network, tileRange } from "./build.mjs";
 
 const PMTILES = process.env.PMTILES ?? "pmtiles";
 const has = (cmd, args) => spawnSync(cmd, args).status === 0;
@@ -35,6 +35,15 @@ test("a trail's name gets a line without the switchbacks", () => {
   assert.ok(line.slice(8, -8).every(([, y]) => Math.abs(y - 20) < 4));
   assert.deepEqual(line[0], [0, 0]);
   for (let i = 1; i < line.length; i++) assert.ok(line[i][0] > line[i - 1][0]);
+});
+
+test("junctions and the ground between them", () => {
+  // A crossroads at the origin; its east arm is cut by a tile edge, 2 m apart.
+  const { junctions, legs } = network([[[0, 0], [500, 0]], [[502, 0], [1000, 0]], [[-700, 0], [0, 0]], [[0, 0], [0, 100]]]);
+  assert.deepEqual(junctions, [[0, 0]]);
+  assert.deepEqual(legs.map((l) => Math.round(l.length)).sort((a, b) => a - b), [700, 1000]);
+  // Two kilometres of Mercator at 38 degrees north are 1.58 on the ground.
+  assert.equal(Math.round(network([[[0, 4579425], [2000, 4579425]]]).legs[0].length), 1576);
 });
 
 test("a style reads only the addresses it was given", () => {

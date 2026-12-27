@@ -148,6 +148,51 @@ export function calm(line, step = 25, reach = 4) {
 }
 
 /**
+ * Where trails meet, and how far it is along each from one meeting to the next.
+ * Lines come cut at tile edges, so two loose ends within 3 m are one place.
+ * Lengths are ground metres: web Mercator's own are longer away from the equator.
+ */
+export function network(lines, shortest = 400) {
+  const nodes = new Map(), key = (x, y) => `${Math.round(x)},${Math.round(y)}`;
+  const node = ([x, y]) => {
+    const k = key(x, y);
+    if (!nodes.has(k)) nodes.set(k, { at: [x, y], next: new Set() });
+    return k;
+  };
+  const join = (a, b) => { if (a !== b) { nodes.get(a).next.add(b); nodes.get(b).next.add(a); } };
+  for (const line of lines) for (let i = 1; i < line.length; i++) join(node(line[i - 1]), node(line[i]));
+  for (const [k, n] of nodes) {
+    if (n.next.size !== 1) continue;
+    const [x, y] = n.at.map(Math.round);
+    near: for (let dx = -3; dx <= 3; dx++) for (let dy = -3; dy <= 3; dy++) {
+      const other = `${x + dx},${y + dy}`;
+      if (other !== k && nodes.has(other) && !n.next.has(other)) { join(k, other); break near; }
+    }
+  }
+  const junctions = [...nodes.values()].filter((n) => n.next.size > 2).map((n) => n.at);
+  const legs = [], done = new Set();
+  for (const [start, n] of nodes) {
+    if (n.next.size === 2) continue;
+    for (const first of n.next) {
+      if (done.has(`${start}|${first}`)) continue;
+      const path = [n.at];
+      let before = start, here = first, length = 0;
+      for (;;) {
+        const h = nodes.get(here), last = path.at(-1);
+        length += Math.hypot(h.at[0] - last[0], h.at[1] - last[1]) / Math.cosh(h.at[1] / 6378137);
+        path.push(h.at);
+        if (h.next.size !== 2) break;
+        const [a, b] = h.next;
+        [before, here] = [here, a === before ? b : a];
+      }
+      done.add(`${here}|${before}`);
+      if (length >= shortest) legs.push({ line: path, length });
+    }
+  }
+  return { junctions, legs };
+}
+
+/**
  * The street tiles hold narrow trails only from zoom 13, their names from 14,
  * and water and toilets at 15 alone. This takes them from the closest zoom and
  * joins each named trail again, so its name has a line to sit on.
@@ -168,14 +213,24 @@ async function trails(streets, out, work) {
      union all select name, kind, closed, geom from (${pick}) where name is null`]);
   await run("ogr2ogr", ["-q", "-update", layer, raw, "-nln", "place", "-dialect", "SQLite", "-sql",
     `select nullif(coalesce("name:en", name), '') as name, kind, geom from pois`]);
-  const { stdout } = await run("ogr2ogr", ["-f", "GeoJSON", "/vsistdout/", layer, "trail", "-where", "name is not null and closed = 0"], { maxBuffer: 2 ** 30 });
-  const features = JSON.parse(stdout).features.flatMap(({ properties, geometry: g }) =>
-    (g.type === "LineString" ? [g.coordinates] : g.coordinates).map((line) => calm(line)).filter((line) => line.length > 8)
-      .map((coordinates) => ({ type: "Feature", properties: { name: properties.name, kind: properties.kind }, geometry: { type: "LineString", coordinates } })));
-  const names = join(work, "names.geojson");
-  await writeFile(names, JSON.stringify({ type: "FeatureCollection", crs: { type: "name", properties: { name: "urn:ogc:def:crs:EPSG::3857" } }, features }));
-  await run("ogr2ogr", ["-q", "-update", layer, names, "-nln", "trail_name"]);
-  const conf = { trail_name: { minzoom: 12, maxzoom: 14 }, trail: { minzoom: 9, maxzoom: 14 }, place: { minzoom: 11, maxzoom: 14 } };
+  // Snapped to a metre, the shortest stub is no line at all.
+  const lines = async (where) => {
+    const { stdout } = await run("ogr2ogr", ["-f", "GeoJSON", "/vsistdout/", layer, "trail", "-where", where], { maxBuffer: 2 ** 30 });
+    return JSON.parse(stdout).features.filter((f) => f.geometry).flatMap(({ properties, geometry: g }) =>
+      (g.type === "LineString" ? [g.coordinates] : g.coordinates).map((line) => ({ line, properties })));
+  };
+  const add = async (name, features) => {
+    const at = join(work, `${name}.geojson`);
+    await writeFile(at, JSON.stringify({ type: "FeatureCollection", crs: { type: "name", properties: { name: "urn:ogc:def:crs:EPSG::3857" } },
+      features: features.map(([type, coordinates, properties]) => ({ type: "Feature", properties, geometry: { type, coordinates } })) }));
+    await run("ogr2ogr", ["-q", "-update", layer, at, "-nln", name]);
+  };
+  await add("trail_name", (await lines("name is not null and closed = 0")).map(({ line, properties: { name, kind } }) => ["LineString", calm(line), { name, kind }])
+    .filter(([, line]) => line.length > 8));
+  const { junctions, legs } = network((await lines("closed = 0 and kind <> 'foot'")).map(({ line }) => line));
+  await add("junction", junctions.map((p) => ["Point", p, {}]));
+  await add("leg", legs.map(({ line, length }) => ["LineString", calm(line), { km: (length / 1000).toFixed(1) }]));
+  const conf = { junction: { minzoom: 13, maxzoom: 14 }, leg: { minzoom: 13, maxzoom: 14 }, trail_name: { minzoom: 12, maxzoom: 14 }, trail: { minzoom: 9, maxzoom: 14 }, place: { minzoom: 11, maxzoom: 14 } };
   await run("ogr2ogr", ["-q", "-f", "PMTiles", out, layer, "-dsco", "MINZOOM=9", "-dsco", "MAXZOOM=14", "-dsco", "MAX_SIZE=1500000",
     "-dsco", `CONF=${JSON.stringify(conf)}`, "-dsco", "NAME=trails"]);
 }
