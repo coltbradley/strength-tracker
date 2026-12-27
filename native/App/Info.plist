@@ -40,6 +40,10 @@
 	<false/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<false/>
+	<key>NSHealthShareUsageDescription</key>
+	<string>This app does not read your Health data. It only saves the workouts you finish here.</string>
+	<key>NSHealthUpdateUsageDescription</key>
+	<string>Saves each workout you finish here to Apple Health, with its start and end.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>SentryDSN</key>

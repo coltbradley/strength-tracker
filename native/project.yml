@@ -90,6 +90,11 @@ targets:
           UIColorName: Paper
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         NSSupportsLiveActivities: true
+        # Workouts are saved to Apple Health when the lifter switches it on
+        # (ST-162). Asking without the update text is a crash. Nothing is read;
+        # App Store Connect wants both texts from an app that links HealthKit.
+        NSHealthUpdateUsageDescription: Saves each workout you finish here to Apple Health, with its start and end.
+        NSHealthShareUsageDescription: This app does not read your Health data. It only saves the workouts you finish here.
         ITSAppUsesNonExemptEncryption: false
         # A running coach's workout files, opened from Files or Mail (ST-53).
         # iOS copies them in; nothing is edited where it lies.

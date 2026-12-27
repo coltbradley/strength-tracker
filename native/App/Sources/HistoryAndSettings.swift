@@ -271,6 +271,9 @@ struct SettingsView: View {
             } footer: {
                 Text("The number a “% TM” prescription resolves against.")
             }
+            AppleHealthSection(isOn: Binding(
+                get: { model.settings.appleHealthOn },
+                set: { model.settings.appleHealth = $0 ? true : nil }))
             Section("Account") {
                 if let email = model.account?.email { LabeledContent("Signed in", value: email) }
                 Button("Sign out", role: .destructive) { confirmSignOut = true }

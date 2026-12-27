@@ -6,10 +6,12 @@ import ErrorReports
 import Foundation
 import Network
 import Observation
+import StrengthReads
 import StrengthStore
 import StrengthSync
 import Supabase
 import SwiftUI
+import UserNotifications
 
 /// The session this device is running, kept in the account's own log file.
 struct ActiveSession: Codable, Equatable, Hashable, Identifiable {
@@ -119,6 +121,10 @@ final class AppModel {
     let config: SupabaseConfig?
     /// The coach edge function (or the demo's), nil when unconfigured.
     private(set) var coach: CoachSource?
+    /// This phone's registration for the open account's push alerts (ST-162);
+    /// nil in fixture mode.
+    private var push: PushRegistration?
+    private var pushToken: Data?
     private let pathMonitor = NWPathMonitor()
     private var authTask: Task<Void, Never>?
 
@@ -211,6 +217,7 @@ final class AppModel {
                 case .signedOut:
                     self.close()
                     self.forgetRuns()
+                    self.forgetPush()
                     self.phase = .signedOut
                 default:
                     break
@@ -261,6 +268,11 @@ final class AppModel {
                             grace: uploadGrace,
                             trainingMaxes: TrainingMaxService(config: config, auth: client.auth, cache: cache),
                             prefSync: prefSync))
+            push = PushRegistration(config: PostgRESTConfig(url: config.url, anonKey: config.anonKey),
+                                    accessToken: { try await RunReads.token(for: ownerId, client.auth) })
+            // Needs no permission. The token arrives in receivedPushToken.
+            UIApplication.shared.registerForRemoteNotifications()
+            registerPush()
         } catch {
             phase = .misconfigured("Could not open this phone's workout log: \(error.localizedDescription)")
         }
@@ -299,6 +311,7 @@ final class AppModel {
     private func close() {
         if let worker = account?.worker { Task { await worker.stop() } }
         account = nil
+        push = nil
         activeSession = nil
         // A server-side sign-out (revoked or deleted session) arrives while a
         // workout may be on screen: the cover must go with the account, or it
@@ -341,6 +354,34 @@ final class AppModel {
         }
         flush()
         syncPrefs()
+        registerPush()
+        AppleHealth.shared.saveWaiting()
+    }
+
+    // MARK: push alerts (ST-162)
+
+    func receivedPushToken(_ token: Data) {
+        pushToken = token
+        registerPush()
+    }
+
+    /// Tell the server where to alert this account, and whether this phone
+    /// would show it. Asked again on every return: the answer can change in iOS
+    /// Settings. Nothing is sent when nothing changed.
+    private func registerPush() {
+        guard let push, let token = pushToken else { return }
+        Task {
+            let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+            await push.update(PushDevice(token: token, environment: PushDelegate.environment,
+                                         alertsAllowed: status == .authorized || status == .provisional))
+        }
+    }
+
+    /// Signed out: iOS drops the token itself, so a phone that was offline
+    /// stops getting the last account's alerts too.
+    private func forgetPush() {
+        pushToken = nil
+        UIApplication.shared.unregisterForRemoteNotifications()
     }
 
     // MARK: auth
@@ -366,9 +407,11 @@ final class AppModel {
 
     /// Never deletes the log: unsent changes stay on this device for this account.
     func signOut() async {
+        await push?.end()
         try? await client?.auth.signOut(scope: .local)
         close()
         forgetRuns()
+        forgetPush()
         phase = .signedOut
     }
 
@@ -541,8 +584,12 @@ struct DeviceSettings: Codable, Equatable {
     /// `strength-log.mutations = off`). nil = on (the default); stored only
     /// when someone turns it off, so older saved settings still decode.
     var mutationsOff: Bool?
+    /// Save finished workouts to Apple Health (ST-162). nil = off (the
+    /// default); stored only when turned on.
+    var appleHealth: Bool?
 
     var mutationsOn: Bool { mutationsOff != true }
+    var appleHealthOn: Bool { appleHealth == true }
 
     /// This phone's gym for one display unit.
     func gym(_ unit: LoadUnit) -> GymInventory {
