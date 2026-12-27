@@ -9558,3 +9558,13 @@ and that it not feel like a road map.
   gap, never a guessed height.
 - **Nothing leaves the phone.** MapLibre takes a style for a picture only as an address,
   so the style is a file for a moment; the run is not in it.
+
+## 2026-12-27: Ski days on the phone
+
+- **A ski day has its own page, led by descent,** and never counts as running. Its map
+  fades the day behind the one run picked from the list.
+- **Run names are matched on the phone** against the downloaded map, never sent. A name
+  needs half the run clearly nearest one piste; two pistes too close leave it blank.
+- **A server without `v_ski_legs` reads as no legs,** so the page still opens.
+- **Finished runs and ski days show on Today** under the lifting, from a read of their
+  own that lifting never waits for and that never marks a lifting day done.

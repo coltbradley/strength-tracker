@@ -574,6 +574,11 @@ What is not built yet: confirming or declining a proposal, planned runs, planned
 now), and Garmin delivery itself (a Swift port of `fit-workout.mjs` plus MTP,
 which will also need the `com.apple.security.device.usb` entitlement).
 
+Skiing: `SkiDay`, `SkiLegs`, `SkiNames`, `SkiDifficulty` and `SkiStyle` in
+StrengthPresentation decide everything; `App/Sources/SkiGround.swift` puts it on the
+map. `ski.pmtiles` is optional per region. `node scripts/map-pack/demo-ski.mjs`
+regenerates the made-up demo day and map.
+
 `StrengthPresentation/Terrain/` decides everything the 3D run view shows;
 `App/Sources/RunTerrain.swift` only hands it to SceneKit. The tests on real heights
 run on a Mac; on Linux set `TERRAIN_RGBA` to a folder of unpacked tiles.
