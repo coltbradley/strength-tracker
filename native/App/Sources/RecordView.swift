@@ -97,6 +97,14 @@ struct RecordView: View {
     @State private var read = false
     @State private var open: Destination?
 
+    /// From the synced rows (ST-167): every session and lift, with this phone's
+    /// log already laid over them. Otherwise the log is laid over in `body`.
+    @State private var local: Cached<LocalRecord>?
+    /// The server's e1RMs for `local`, which works none out; nil: never read.
+    @State private var e1rms: Cached<[SessionE1rm]>?
+    /// The last load or look to start, so an earlier one's answer is not shown over it.
+    @State private var latest = 0
+
     enum Destination: Hashable {
         case session(SessionSummary)
         case lift(id: String, name: String)
@@ -109,9 +117,10 @@ struct RecordView: View {
         // Read here so a change to this phone's log redraws the overlay.
         let _ = model.logRevision
         let log = (try? model.account?.log.all()) ?? []
-        let lists = Records.lists(Records.overlay(index?.value.entries ?? [], log: log, readAt: index?.fetchedAt), goals: board.goals, names: names,
-                                  search: search)
-        let sessions = SessionHistory.merged(history.sessions, log: log, readAt: newest?.fetchedAt)
+        let entries = index?.value.entries ?? []
+        let lists = Records.lists(local == nil ? Records.overlay(entries, log: log, readAt: index?.fetchedAt) : entries, goals: board.goals,
+                                  names: names, search: search)
+        let sessions = local == nil ? SessionHistory.merged(history.sessions, log: log, readAt: newest?.fetchedAt) : history.sessions
         NavigationStack {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: Tokens.s6) {
@@ -137,8 +146,11 @@ struct RecordView: View {
                 case .lift(let id, let name): LiftView(exerciseId: id, name: name, board: board)
                 }
             }
-            .refreshable { await load() }
+            .refreshable { await load(refreshing: true) }
             .task { await load() }
+            .onChange(of: model.localRevision) { Task { await load() } }
+            .onChange(of: model.logRevision) { Task { await look() } }
+            .onChange(of: model.presentedSession) { Task { await look() } }
         }
     }
 
@@ -151,6 +163,7 @@ struct RecordView: View {
         if read, index == nil {
             note("Couldn’t load your lifts. Pull down to try again.")
         }
+        if read, local != nil, e1rms == nil { note("Couldn’t load your e1RMs. Pull down to try again.") }
         if read, !board.loaded { note("Couldn’t load your goals. Pull down to try again.") }
         if let m = board.message { note(m).accessibilityIdentifier("goal-message") }
         if !lists.pinned.isEmpty {
@@ -258,12 +271,69 @@ struct RecordView: View {
 
     // MARK: loading
 
-    func load() async {
+    func load(refreshing: Bool = false) async {
         guard let account = model.account else { return }
+        latest += 1
+        let mine = latest
+        if let rows = await account.localRows(refreshing: refreshing, online: model.isOnline), let answer = await rows.record() {
+            if mine == latest { show(answer) }
+            async let goalsDone: Void = board.load(account.records)
+            if let best = await account.records.sessionE1rms() { e1rms = best }
+            await goalsDone
+            if let local { show(local) }
+            await name((index?.value.entries ?? []).map(\.exerciseId), account)
+            read = true
+            return
+        }
+        guard mine == latest else { return }
+        if local != nil { return await leaveLocal(account, mine) }
         async let sessionsDone: Void = loadNewest(account)
         async let liftsDone: Void = loadLifts(account)
         _ = await (sessionsDone, liftsDone)
         read = true
+    }
+
+    /// The synced rows were on screen and do not answer now: read the way the
+    /// app did before them. Swapped in one step, because the rows already have
+    /// this phone's log in them and these answers still need it laid over.
+    private func leaveLocal(_ account: Account, _ mine: Int) async {
+        async let newestPage = account.reads.recentSessions()
+        async let newestIndex = account.records.recordIndex()
+        let (page, lifts) = await (newestPage, newestIndex)
+        guard mine == latest else { return }
+        local = nil
+        history = SessionHistory()
+        newest = page
+        index = lifts
+        if let page {
+            history.refresh(page.value)
+            await label(SessionHistory.merged(page.value, log: (try? account.log.all()) ?? [], readAt: page.fetchedAt), account)
+        }
+        await board.load(account.records)
+        await name((lifts?.value.entries ?? []).map(\.exerciseId), account)
+        read = true
+    }
+
+    /// This phone's log changed: the synced rows with the log as it is now. Not
+    /// under an open workout; it is looked at again when that closes.
+    private func look() async {
+        guard local != nil, model.presentedSession == nil, let rows = model.account?.local.sync else { return }
+        latest += 1
+        let mine = latest
+        let answer = await rows.record()
+        guard mine == latest else { return }
+        if let answer { show(answer) } else { await load() }
+    }
+
+    private func show(_ answer: Cached<LocalRecord>) {
+        local = answer
+        history = SessionHistory(whole: answer.value.sessions)
+        newest = Cached(value: answer.value.sessions, fetchedAt: answer.fetchedAt, stale: answer.stale)
+        olderStale = nil
+        olderFailed = false
+        labels.merge(answer.value.labels) { $1 }
+        names.merge(answer.value.names) { $1 }
+        index = Cached(value: answer.value.index(e1rms: e1rms?.value ?? []), fetchedAt: answer.fetchedAt, stale: answer.stale)
     }
 
     private func loadNewest(_ account: Account) async {
@@ -297,8 +367,13 @@ struct RecordView: View {
         async let goalsDone: Void = board.load(account.records)
         if let i = await account.records.recordIndex() { index = i }
         await goalsDone
-        let local = Records.overlay(index?.value.entries ?? [], log: (try? account.log.all()) ?? [], readAt: index?.fetchedAt)
-        let ids = Set(local.map(\.exerciseId) + board.goals.map(\.exerciseId)).filter { names[$0] == nil }.sorted()
+        let shown = Records.overlay(index?.value.entries ?? [], log: (try? account.log.all()) ?? [], readAt: index?.fetchedAt)
+        await name(shown.map(\.exerciseId), account)
+    }
+
+    /// The names of these lifts and the pinned ones, where not known yet.
+    private func name(_ lifts: [String], _ account: Account) async {
+        let ids = Set(lifts + board.goals.map(\.exerciseId)).filter { names[$0] == nil }.sorted()
         // In pieces a URL can hold.
         for start in stride(from: 0, to: ids.count, by: 80) {
             let some = Array(ids[start..<min(start + 80, ids.count)])
