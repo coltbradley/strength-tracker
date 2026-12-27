@@ -23,4 +23,31 @@ extension Scenery {
         ],
         plants: Plants(few: 0.02),
         air: Air(clouds: 0.66, cloudUp: 1.2, fogTop: 0.16, haze: 0.42, shafts: 0.8))
+
+    /// Golden grass, oaks standing alone, scrub, and the sea's fog lying low.
+    static let dryHills = Scenery(
+        place: .dryHills,
+        grounds: [
+            .standard: Ground(open: ["#dcb964", "#c09d50"], wood: ["#6d7040", "#555c38"], rock: ["#b8a07f", "#8f7d68"], scrub: ["#968c54", "#7b7a48"],
+                              sand: ["#dfc898", "#ccb180"], water: "#6d8a9c",
+                              plants: ["#55633a", "#6a7340", "#465238", "#7b7c46", "#6b7043", "#80794c", "#ab9880", "#887a68"], tint: SIMD2(0.45, 0)),
+            .poster: Ground(open: ["#f3cf7c", "#e3b862"], wood: ["#86985a", "#6e8650"], rock: ["#d39a62", "#ab744a"], scrub: ["#c2b368", "#a3a35c"],
+                            sand: ["#f4deaa", "#e8cc90"], water: "#2c7280",
+                            plants: ["#5f7f4c", "#7a9556", "#4e7048", "#8f9f5c", "#8a9a56", "#73874e", "#cc9564", "#a8744e"], tint: SIMD2(0.3, 0)),
+            .ink: paper,
+        ],
+        plants: Plants(few: 0.03, single: Plant(shape: .round, size: 1.25), conifers: 0.3, scrub: 0.4),
+        air: Air(clouds: 0.42, cloudUp: 1.5, fogTop: 0.17, haze: 0.32, shafts: 0.8),
+        cast: Cast(sun: Colour(1.05, 0.98, 0.88), cool: Colour(1.3, 1.24, 1.12), back: Colour(1.05, 1.08, 1)))
+}
+
+extension Place {
+    /// Of trails in the standard look, light and dark phone alike.
+    var trail: (Scenery.Colour, SIMD4<Float>)? {
+        let dark = SIMD4(SceneLook.colour("#3d2414"), 0.55)
+        return switch self {
+        case .forest: nil
+        case .dryHills: (SceneLook.colour("#f3e2ba"), dark)
+        }
+    }
 }

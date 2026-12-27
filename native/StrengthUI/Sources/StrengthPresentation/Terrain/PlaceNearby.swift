@@ -27,6 +27,9 @@ struct PlaceNearby: Equatable, Sendable {
     var setting: Setting { Setting(place) }
 
     var place: Place {
+        // Oak woods are trees from space, so a little open ground says enough,
+        // but not beside the redwoods of the coast.
+        if region?.hasDrySummers == true, grass + scrub > (region?.biome == 12 ? 0.25 : max(0.4, trees)) { return .dryHills }
         return .forest
     }
 

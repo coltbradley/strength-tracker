@@ -72,6 +72,11 @@ struct PlacesTests {
         #expect(near(region: nil) == Setting(.forest), "nothing known")
     }
 
+    @Test("grass and scrub under dry summers are Dry hills")
+    func dryHills() {
+        #expect(near(trees: 0.55, scrub: 0.05, grass: 0.40, region: chaparral) == Setting(.dryHills), "oaks on grass")
+    }
+
     @Test("what lies beside the run is counted, and a town by a lake says nothing")
     func beside() throws {
         let m = try model(rolling)

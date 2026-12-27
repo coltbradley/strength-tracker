@@ -68,6 +68,7 @@ public struct SceneLook: Equatable, Sendable {
         out.bounce *= land.cast.bounce
         out.cool *= land.cast.cool
         out.back = out.back.map { $0 * land.cast.back }
+        if look == .standard, let (trail, edge) = setting.place.trail { (out.trail, out.trailEdge) = (trail, edge) }
         // A pale trail is lost on white ground.
         if setting.isPale { (out.trail, out.trailEdge) = (colour("#7a5638"), SIMD4(colour("#fff4dc"), 0.45)) }
         return out
