@@ -66,6 +66,7 @@ final class TrailMapTests: XCTestCase {
 
         // A run: its climbs in words, then its map by steepness and back.
         let run = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Long trail run'")).firstMatch
+        for _ in 0..<6 where !(run.waitForExistence(timeout: 2) && run.isHittable) { app.swipeUp() }
         tapWhenReady(run)
         let map = app.buttons["run-map"]
         XCTAssertTrue(map.waitForExistence(timeout: 8))
