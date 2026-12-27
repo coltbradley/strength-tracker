@@ -39,15 +39,55 @@ public struct Verdict: Codable, Sendable, Equatable {
     public var pointsAt: String?
     /// How many more facts matched the same row.
     public var also: Int
+    /// running or lifting, when the row is about one side.
+    public var side: String?
+    /// What the sentence was filled from.
+    public var params: VerdictFacts?
+    /// Every row that matched, not only the one named.
+    public var rows: [Int]?
 
-    public init(row: Int, sentence: String, pointsAt: String? = nil, also: Int = 0) {
+    public init(row: Int, sentence: String, pointsAt: String? = nil, also: Int = 0, side: String? = nil,
+                params: VerdictFacts? = nil, rows: [Int]? = nil) {
         self.row = row
         self.sentence = sentence
         self.pointsAt = pointsAt
         self.also = also
+        self.side = side
+        self.params = params
+        self.rows = rows
     }
 
-    enum CodingKeys: String, CodingKey { case row, sentence, also, pointsAt = "points_at" }
+    enum CodingKeys: String, CodingKey { case row, sentence, also, side, params, rows, pointsAt = "points_at" }
+}
+
+/// The facts of a safety row. Each row of the table writes its own, so a key
+/// that is absent, or holds something else for another row, is nil and never
+/// fails the read.
+public struct VerdictFacts: Codable, Sendable, Equatable {
+    /// "left shin", or "pain" when no confirmed injury says where.
+    public var site: String?
+    public var nrs: Double?
+    /// The day of the reading, or the day an illness began.
+    public var day: String?
+    /// The bone stress signs, in words.
+    public var flag: String?
+
+    public init(site: String? = nil, nrs: Double? = nil, day: String? = nil, flag: String? = nil) {
+        self.site = site
+        self.nrs = nrs
+        self.day = day
+        self.flag = flag
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try? decoder.container(keyedBy: CodingKeys.self)
+        site = try? c?.decode(String.self, forKey: .site)
+        nrs = try? c?.decode(Double.self, forKey: .nrs)
+        day = try? c?.decode(String.self, forKey: .day)
+        flag = try? c?.decode(String.self, forKey: .flag)
+    }
+
+    enum CodingKeys: String, CodingKey { case site, nrs, day, flag }
 }
 
 public struct PictureSeason: Codable, Sendable, Equatable {

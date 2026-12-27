@@ -6,7 +6,8 @@ import SwiftUI
 /// PROGRAM (pwa/src/screens/Plan.tsx, read side): any coach drafts waiting
 /// for a yes or no, then this week day by day with the selected day's work.
 /// Each day opens the plan editor (DayEditorView); an empty date can be
-/// planned from scratch or from a saved workout.
+/// planned from scratch or from a saved workout. A running coach's plan sits
+/// under the lifting (RunningPlanViews.swift) and never holds it up.
 struct ProgramView: View {
     @Environment(AppModel.self) private var model
     @State private var drafts: [CoachDraft] = []
@@ -16,12 +17,17 @@ struct ProgramView: View {
     @State private var editingDay: PlannedWorkout?
     @State private var pickingTemplate = false
     @State private var planError: String?
+    @State private var running = RunningPlanSide()
 
     var week: [String] { TodayView.weekDates(model.localDate) }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Tokens.s8) {
+                if let draft = running.week(device: model.localDate)?.draft {
+                    RunningPlanDraftCard(draft: draft) { running.importing = true }
+                        .padding(.top, Tokens.s9)
+                }
                 ForEach(drafts) { d in
                     DraftCard(draft: d) { await load() }
                 }
@@ -38,7 +44,8 @@ struct ProgramView: View {
                 dayChips
                 ForEach(workouts(on: selected)) { w in dayCard(w) }
                 if workouts(on: selected).isEmpty {
-                    Text("Nothing planned on \(Self.short(selected)).").font(Typeface.sans(16)).foregroundStyle(Theme.textDim)
+                    let nothing = running.speaks(on: selected) ? "No lifting" : "Nothing"
+                    Text("\(nothing) planned on \(Self.short(selected)).").font(Typeface.sans(16)).foregroundStyle(Theme.textDim)
                     HStack(spacing: Tokens.s4) {
                         Button("Plan a workout") { Task { await planDay() } }
                             .buttonStyle(KeyButtonStyle(height: Tokens.tap, size: 17)).fixedSize()
@@ -49,16 +56,23 @@ struct ProgramView: View {
                     }
                 }
                 if let planError { Text(planError).font(Typeface.sans(14)).foregroundStyle(Theme.danger) }
+                RunningPlanSection(running: running)
             }
             .padding(.horizontal, Theme.gutter)
             .padding(.bottom, Tokens.s9)
         }
-        .refreshable { await load() }
+        .refreshable {
+            // Its own task: the lifting is refreshed when the lifting is.
+            Task { await running.load(model) }
+            await load()
+        }
         .task(id: model.localDate) {
             selected = model.localDate
             await load()
         }
         .task(id: selected) { await loadRx() }
+        .task(id: "\(model.account?.ownerId ?? "")|\(model.localDate)") { await running.load(model) }
+        .modifier(RunningPlanSheets(running: running))
         .sheet(item: $editingDay) { w in
             DayEditorView(workout: w) { await refresh(w.id) }
         }
