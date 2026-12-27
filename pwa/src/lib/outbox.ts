@@ -529,6 +529,17 @@ interface Row {
   item: OutboxItem;
 }
 
+/**
+ * An aborted transaction rejects the write being awaited AND its `done`, which
+ * the code below then never reaches. The caller already reports the first; an
+ * unobserved second one reaches the lifter as an extra "unhandled rejection"
+ * toast (ST-29). Awaiting `tx.done` still throws as before.
+ */
+function observeAbort<T extends { done: Promise<unknown> }>(tx: T): T {
+  void tx.done.catch(() => undefined);
+  return tx;
+}
+
 export function createOutbox({
   admit = assertQueueable,
   getDb,
@@ -690,7 +701,7 @@ export function createOutbox({
     next: OutboxItem | null,
     leaseOwner?: string,
   ): Promise<boolean> {
-    const tx = db.transaction(["outbox", "kv"], "readwrite");
+    const tx = observeAbort(db.transaction(["outbox", "kv"], "readwrite"));
     const current = await tx.objectStore("outbox").get(key);
     if (leaseOwner) {
       const lease = await tx.objectStore("kv").get(flushLeaseKey) as
@@ -1263,7 +1274,7 @@ export function createOutbox({
       admit(op);
       const owner = stampOwner();
       const db = await getDb();
-      const tx = db.transaction(["outbox", "kv"], "readwrite");
+      const tx = observeAbort(db.transaction(["outbox", "kv"], "readwrite"));
       await tx.objectStore("outbox").add(await makeEnqueuedItem(op, owner, tx));
       await tx.done;
       await refreshCountsAfterCommit();
@@ -1281,13 +1292,13 @@ export function createOutbox({
         (op.kind === "insert" && op.table === "set_notes") ||
         (op.kind === "update" && op.table === "sessions")
       )) {
-        const tx = db.transaction(["outbox", "kv"], "readwrite");
+        const tx = observeAbort(db.transaction(["outbox", "kv"], "readwrite"));
         for (const op of ops) {
           await tx.objectStore("outbox").add(await makeEnqueuedItem(op, owner, tx));
         }
         await tx.done;
       } else {
-        const tx = db.transaction("outbox", "readwrite");
+        const tx = observeAbort(db.transaction("outbox", "readwrite"));
         for (const op of ops) await tx.store.add(makePendingItem(op, owner));
         await tx.done;
       }

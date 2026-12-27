@@ -47,6 +47,12 @@ updates:
       default-days: 7
       semver-major-days: 30
     open-pull-requests-limit: 5
+    # Sentry 11 needs Deno 2.8.3. On Supabase's runtime (2.1.4) it sends nothing
+    # and says so nowhere, while CI on a newer Deno stays green (decisions
+    # 2026-12-27).
+    ignore:
+      - dependency-name: "@sentry/deno"
+        update-types: ["version-update:semver-major"]
     groups:
       deno-minor-and-patch:
         applies-to: version-updates
