@@ -24,9 +24,12 @@ struct PlaceNearby: Equatable, Sendable {
     /// Gypsum is over this, dune sand under it.
     static let pale: Float = 0.5
 
-    var setting: Setting { Setting(place) }
+    var setting: Setting { Setting(place, isPale: place == .desert && brightness > Self.pale) }
 
     var place: Place {
+        let open = scrub + bare + (region?.isDry == true || redness > Self.red ? grass : 0)
+        // Red rock is desert to look at, whatever its woods are counted with.
+        if region?.isDry == true || redness > Self.red && region?.biome != 11, open > 0.5 { return .desert }
         if region?.isHigh == true, bare + moss + snow > 0.4, bare + moss + snow > trees { return .highMountain }
         // Oak woods are trees from space, so a little open ground says enough,
         // but not beside the redwoods of the coast.

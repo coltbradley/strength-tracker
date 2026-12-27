@@ -31,7 +31,7 @@ struct SceneLooksTests {
         frame.names = [1]
         var out = Looks(order: [], shared: [:], looks: [:], lines: [:])
         for (look, dark, name) in [(MapLook.standard, false, "golden"), (.standard, true, "dusk"), (.poster, false, "poster"), (.ink, false, "ink")] {
-            for setting in Place.allCases.map({ Setting($0) }) {
+            for setting in Place.allCases.map({ Setting($0) }) + [Setting(.desert, isPale: true)] {
                 let key = "\(setting.place.rawValue)\(setting.isPale ? " pale" : "") \(name)", light = SceneLook.of(look, dark: dark, setting), fields = frame.fields(model, light)
                 let steep = GradeBand.allCases.map { SceneLook.colour($0.hex(dark: SceneLook.gradesAreDark(look))) }
                 out.lines[key] = ([light.line] + steep).map { [$0.x, $0.y, $0.z] }

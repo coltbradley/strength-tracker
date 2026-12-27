@@ -84,6 +84,14 @@ struct PlacesTests {
         #expect(near(trees: 0.25, grass: 0.14, bare: 0.30, moss: 0.30, region: rockies, redness: 1.25, brightness: 0.19) == Setting(.highMountain), "Handies Peak")
     }
 
+    @Test("dry country and red rock are Desert, pale on gypsum")
+    func desert() {
+        let arizona = Ecoregion(name: "Arizona Mountains forests", biome: 5), chihuahuan = Ecoregion(name: "Chihuahuan desert", biome: 13)
+        #expect(near(trees: 0.45, scrub: 0.41, grass: 0.11, bare: 0.03, region: arizona, redness: 2.25, brightness: 0.20) == Setting(.desert), "Sedona")
+        #expect(near(bare: 1, region: chihuahuan, redness: 1.24, brightness: 0.65) == Setting(.desert, isPale: true), "White Sands")
+        #expect(near(trees: 0.12, scrub: 0.80, grass: 0.06, region: sonoran, redness: 1.72, brightness: 0.21) == Setting(.desert), "McDowell Sonoran Preserve")
+    }
+
     @Test("what lies beside the run is counted, and a town by a lake says nothing")
     func beside() throws {
         let m = try model(rolling)

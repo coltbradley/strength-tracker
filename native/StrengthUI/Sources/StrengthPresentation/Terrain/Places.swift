@@ -40,6 +40,23 @@ extension Scenery {
         air: Air(clouds: 0.42, cloudUp: 1.5, fogTop: 0.17, haze: 0.32, shafts: 0.8),
         cast: Cast(sun: Colour(1.05, 0.98, 0.88), cool: Colour(1.3, 1.24, 1.12), back: Colour(1.05, 1.08, 1)))
 
+    /// Clear air over bare ground, which takes the colour that was measured.
+    static let desert = Scenery(
+        place: .desert,
+        grounds: [
+            .standard: Ground(open: ["#d6a878", "#bd8c60"], wood: ["#94835a", "#7f7348"], rock: ["#c8744a", "#a4502f"], scrub: ["#c29d6e", "#ab855a"],
+                              sand: ["#e6cb98", "#d2b27c"], water: "#6c93a0",
+                              plants: ["#4f6440", "#5f7048", "#435a3c", "#7f965a", "#8b8a58", "#76794c", "#b9744e", "#96563a"], tint: SIMD2(0.85, 0.65)),
+            .poster: Ground(open: ["#eebb7c", "#dda062"], wood: ["#b3a062", "#979052"], rock: ["#d9703f", "#b34c2a"], scrub: ["#deb274", "#c99a5c"],
+                            sand: ["#f6dca8", "#eac888"], water: "#3d8f96",
+                            plants: ["#5f8654", "#749a5a", "#4b7650", "#8ca062", "#98a060", "#7f8c52", "#cf7a4c", "#a85638"], tint: SIMD2(0.55, 0.4)),
+            .ink: paper,
+        ],
+        plants: Plants(few: 0.05, single: .scrub, conifers: 0, scrub: 0.22, stones: 0.03),
+        air: Air(clouds: 0.26, cloudUp: 1.8, fogTop: -0.12, billows: 0.12, haze: 0.2, shafts: 0.6),
+        cast: Cast(bounce: Colour(1.25, 0.95, 0.78), cool: Colour(1.12, 0.96, 0.84), back: Colour(0.94, 1.26, 1.12)),
+        layers: 0.8, speckle: 0.15)
+
     /// Rock, scree and short grass, in clear cold air with cloud below the tops.
     static let highMountain = Scenery(
         place: .highMountain,
@@ -65,6 +82,7 @@ extension Place {
         return switch self {
         case .forest: nil
         case .dryHills: (SceneLook.colour("#f3e2ba"), dark)
+        case .desert: (SceneLook.colour("#f6dcae"), dark)
         case .highMountain: (SceneLook.colour("#efe6d3"), dark)
         }
     }
