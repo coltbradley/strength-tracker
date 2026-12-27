@@ -77,6 +77,13 @@ struct PlacesTests {
         #expect(near(trees: 0.55, scrub: 0.05, grass: 0.40, region: chaparral) == Setting(.dryHills), "oaks on grass")
     }
 
+    @Test("bare ground above the woods is High mountain")
+    func highMountain() {
+        #expect(near(trees: 0.40, grass: 0.18, bare: 0.42, region: sierra, redness: 1.27, brightness: 0.22) == Setting(.highMountain), "Lake Aloha")
+        let rockies = Ecoregion(name: "Colorado Rockies forests", biome: 5)
+        #expect(near(trees: 0.25, grass: 0.14, bare: 0.30, moss: 0.30, region: rockies, redness: 1.25, brightness: 0.19) == Setting(.highMountain), "Handies Peak")
+    }
+
     @Test("what lies beside the run is counted, and a town by a lake says nothing")
     func beside() throws {
         let m = try model(rolling)

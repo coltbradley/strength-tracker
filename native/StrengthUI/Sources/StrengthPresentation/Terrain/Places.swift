@@ -39,6 +39,23 @@ extension Scenery {
         plants: Plants(few: 0.03, single: Plant(shape: .round, size: 1.25), conifers: 0.3, scrub: 0.4),
         air: Air(clouds: 0.42, cloudUp: 1.5, fogTop: 0.17, haze: 0.32, shafts: 0.8),
         cast: Cast(sun: Colour(1.05, 0.98, 0.88), cool: Colour(1.3, 1.24, 1.12), back: Colour(1.05, 1.08, 1)))
+
+    /// Rock, scree and short grass, in clear cold air with cloud below the tops.
+    static let highMountain = Scenery(
+        place: .highMountain,
+        grounds: [
+            .standard: Ground(open: ["#a9a56c", "#8f8f60"], wood: ["#55653f", "#425536"], rock: ["#b2aba1", "#86827d"], scrub: ["#8f9060", "#7a7f56"],
+                              sand: ["#cfc6b2", "#b9ae9a"], water: "#3fa3a8",
+                              plants: ["#3f5f42", "#557450", "#345040", "#6a7a4a", "#6f7c4e", "#5c6c48", "#b8b2a8", "#8f8a84"], tint: SIMD2(0.3, 0)),
+            .poster: Ground(open: ["#c6c27a", "#a9ad6a"], wood: ["#5f9470", "#4c7f62"], rock: ["#d3c7b4", "#a59a90"], scrub: ["#a9b070", "#8f9c64"],
+                            sand: ["#e8dcc0", "#d2c4a4"], water: "#2fa6a8",
+                            plants: ["#437a5e", "#5f9468", "#386a56", "#7aa06a", "#86a066", "#6e8a5a", "#d0c4b2", "#a49a90"], tint: SIMD2(0.2, 0)),
+            .ink: paper,
+        ],
+        plants: Plants(few: 0.02, single: .stone, scrub: 0.2, stones: 0.09),
+        air: Air(clouds: 0.5, cloudUp: 0.8, fogTop: 0.34, haze: 0.2, shafts: 0.9),
+        cast: Cast(sun: Colour(0.98, 1, 1.06), sky: Colour(0.86, 1, 1.2), bounce: Colour(0.9, 1, 1.15), cool: Colour(0.76, 0.92, 1.16), back: Colour(0.68, 0.98, 1.2)),
+        layers: 0.25, speckle: 0.6)
 }
 
 extension Place {
@@ -48,6 +65,7 @@ extension Place {
         return switch self {
         case .forest: nil
         case .dryHills: (SceneLook.colour("#f3e2ba"), dark)
+        case .highMountain: (SceneLook.colour("#efe6d3"), dark)
         }
     }
 }

@@ -7,7 +7,7 @@ import Foundation
 /// The places a run can be drawn as. The ground chooses, patch by patch, what
 /// is drawn; the place gives its colours, its light and its air.
 public enum Place: String, CaseIterable, Codable, Sendable, Identifiable {
-    case forest, dryHills
+    case forest, dryHills, highMountain
 
     public var id: String { rawValue }
 
@@ -15,6 +15,7 @@ public enum Place: String, CaseIterable, Codable, Sendable, Identifiable {
         switch self {
         case .forest: "Forest"
         case .dryHills: "Dry hills"
+        case .highMountain: "High mountain"
         }
     }
 
@@ -22,6 +23,7 @@ public enum Place: String, CaseIterable, Codable, Sendable, Identifiable {
         switch self {
         case .forest: .forest
         case .dryHills: .dryHills
+        case .highMountain: .highMountain
         }
     }
 }
