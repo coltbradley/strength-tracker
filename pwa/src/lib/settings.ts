@@ -1368,7 +1368,15 @@ export function getLoadStepKg(u: Unit, fine: boolean): number {
 }
 
 export function setLoadStepKg(u: Unit, fine: boolean, kg: number): boolean {
-  const key = fine ? "loadStepFine" : "loadStepCoarse";
+  return setPerUnitLoadKg(fine ? "loadStepFine" : "loadStepCoarse", u, kg);
+}
+
+/** One unit's half of a per-unit load; the other unit's half is kept. */
+export function setPerUnitLoadKg(
+  key: "loadStepCoarse" | "loadStepFine" | "fallbackLoad",
+  u: Unit,
+  kg: number,
+): boolean {
   refreshForWrite();
   return setSetting(key, { ...getSetting(key), [u]: kg }).accepted;
 }
