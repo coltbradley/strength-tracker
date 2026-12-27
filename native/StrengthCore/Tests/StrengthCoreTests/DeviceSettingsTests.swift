@@ -115,4 +115,14 @@ struct DeviceSettingsTests {
         #expect(!s.mutationsOn)
         #expect(s != DeviceSettings())
     }
+
+    @Test("Apple Health is off until switched on, and leaves nothing behind when switched off")
+    func appleHealth() throws {
+        var s = DeviceSettings()
+        #expect(!s.appleHealthOn)
+        s.appleHealthOn = true
+        #expect(s.appleHealthOn)
+        s.appleHealthOn = false
+        #expect(s == DeviceSettings())
+    }
 }

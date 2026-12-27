@@ -10,8 +10,10 @@
   Collected (sent to the app's own server; the coach forwards a turn to its model
   provider): email and user id for sign-in, the training log (fitness), check-ins
   with pain and injury history (health), notes and coach messages (other user
-  content), photos attached to a coach message. All linked to the account, all
-  for app functionality, none used for tracking.
+  content), photos attached to a coach message, and the phone's push token
+  (device id), which goes at sign-out. All linked to the account, all for app
+  functionality, none used for tracking. Workouts saved to Apple Health stay on
+  the phone's side: that is not collection, and nothing is read back.
   Crash and error reporting (ST-159, Sentry): crash reports, and our own
   diagnostic events (a dead write's name, code and status; a refused read's
   name, status and code). NOT linked to the account (no user is ever set) and
@@ -64,6 +66,18 @@
 		<dict>
 			<key>NSPrivacyCollectedDataType</key>
 			<string>NSPrivacyCollectedDataTypeUserID</string>
+			<key>NSPrivacyCollectedDataTypeLinked</key>
+			<true/>
+			<key>NSPrivacyCollectedDataTypeTracking</key>
+			<false/>
+			<key>NSPrivacyCollectedDataTypePurposes</key>
+			<array>
+				<string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
+			</array>
+		</dict>
+		<dict>
+			<key>NSPrivacyCollectedDataType</key>
+			<string>NSPrivacyCollectedDataTypeDeviceID</string>
 			<key>NSPrivacyCollectedDataTypeLinked</key>
 			<true/>
 			<key>NSPrivacyCollectedDataTypeTracking</key>

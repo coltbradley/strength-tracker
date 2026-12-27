@@ -750,13 +750,14 @@ final class SessionModel {
     }
 
     func finish(sessionRpe: Double?, bodyweightKg: Double? = nil) -> Bool {
+        let endedAt = Date()
         do {
             // One row per entry STILL skipped when Finish is tapped (End.tsx).
             let rows = skips.values.sorted { $0.exerciseId < $1.exerciseId }.map {
                 SessionSkipInsert(sessionId: session.id, prescriptionId: $0.prescriptionId, exerciseId: $0.exerciseId,
                                   scope: $0.scope, reason: $0.reason)
             }
-            try SessionWrites.finish(account.log, sessionId: session.id, endedAt: Date(), sessionRpe: sessionRpe,
+            try SessionWrites.finish(account.log, sessionId: session.id, endedAt: endedAt, sessionRpe: sessionRpe,
                                      bodyweightKg: bodyweightKg, skips: rows)
         } catch {
             self.error = error.localizedDescription
@@ -764,6 +765,7 @@ final class SessionModel {
         }
         rest.stop(cancelNotification: true)
         account.flushSoon()
+        AppleHealth.shared.finished(sessionId: session.id, start: ISOTime.date(session.startedAt), end: endedAt)
         return true
     }
 }

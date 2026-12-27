@@ -5745,6 +5745,57 @@ await check("BE-061: registration caps ten devices, refresh does not consume cap
     assertEq((await register(owner,10)).rows[0].s,'registered',"released slot becomes available");
   } finally { await db.exec("reset role"); }
 });
+await check("ST-162: an iPhone is a push address, its owner's alone, and moves to whoever signs in on it", async () => {
+  const owner=await freshId(), other=await freshId();
+  const phone=`https://api.push.apple.com/3/device/${owner.replaceAll('-','').padEnd(64,'0')}`;
+  await db.exec(`insert into auth.users(id) values ('${owner}'),('${other}')`);
+  const register=(id,endpoint,allowed,platform='apns')=>db.query(
+    `select register_push_subscription($1,$2,null,null,'test',$3,$4) as s`,[id,endpoint,platform,allowed]);
+  await db.exec("set role service_role");
+  try {
+    assertEq((await register(owner,phone,false)).rows[0].s,'registered',"registered before alerts are allowed");
+    assertEq((await register(owner,phone,true)).rows[0].s,'registered',"registered again at the next launch");
+    for (const [endpoint,platform] of [['https://api.push.apple.com/3/device/zz','apns'],['https://evil.push.apple.com/3/device/'+'a'.repeat(64),'apns'],
+      ['https://fcm.googleapis.com/fcm/send/no-keys','web'],['https://fcm.googleapis.com/fcm/send/x','sms']]) {
+      assertEq(await attemptCode(()=>register(owner,endpoint,true,platform)),platform==='web'?'22023':'23514',`${platform} ${endpoint} refused`);
+    }
+  } finally { await db.exec("reset role"); }
+  const mine=()=>asUser(owner,`select platform,alerts_allowed,p256dh,revoked_at from push_subscriptions`);
+  assertEq((await mine()).rows,[{platform:'apns',alerts_allowed:true,p256dh:null,revoked_at:null}],"one row, the latest answer");
+  assertEq((await asUser(other,`select 1 from push_subscriptions`)).rows.length,0,"not another person's to see");
+  await db.exec("set role service_role");
+  try { assertEq((await register(other,phone,true)).rows[0].s,'registered',"the next person on this phone"); }
+  finally { await db.exec("reset role"); }
+  assertEq((await mine()).rows.length,0,"the last person's alerts stop reaching it");
+  assertEq((await asUser(other,`select 1 from push_subscriptions`)).rows.length,1,"they go to whoever is signed in");
+});
+await check("ST-162: the sender learns the provider, and a dead iPhone is not sent to again", async () => {
+  const owner=await freshId(), sub=await freshId(), web=await freshId();
+  await db.exec(`insert into auth.users(id) values ('${owner}');
+    insert into push_subscriptions(id,user_id,endpoint,platform) values
+      ('${sub}','${owner}','https://api.sandbox.push.apple.com/3/device/${'e'.repeat(64)}','apns');
+    insert into push_subscriptions(id,user_id,endpoint,p256dh,auth) values
+      ('${web}','${owner}','https://fcm.googleapis.com/fcm/send/${web}','${'A'.repeat(87)}','${'B'.repeat(22)}')`);
+  await db.exec("set role service_role");
+  try {
+    const open=async()=>{
+      const alert=await freshId(), claim=await freshId();
+      await db.query(`insert into rest_alerts(id,user_id,kind,fire_at,label) values ('${alert}','${owner}','ostrc_weekly',now()-interval '1 second','test')`);
+      await db.query(`select claim_rest_alert_delivery('${alert}','${claim}',now(),30)`);
+      const page=(await db.query(`select subscription_id from prepare_rest_alert_delivery_page('${alert}','${claim}',now(),50)`)).rows.map(r=>r.subscription_id);
+      const start=async(id)=>(await db.query(`select start_rest_alert_device_attempt('${alert}','${claim}','${id}','${await freshId()}',now(),30) as j`)).rows[0].j;
+      return {page,start};
+    };
+    const first=await open();
+    assertEq([...first.page].sort(),[sub,web].sort(),"browser and iPhone in one fanout");
+    const phone=await first.start(sub), browser=await first.start(web);
+    assertEq([phone.status,phone.platform,phone.alerts_allowed,phone.p256dh],['started','apns',true,null],"the iPhone");
+    assertEq([browser.status,browser.platform],['started','web'],"the browser");
+    const job=(await db.query(`select queue_push_subscription_revocation('${sub}','${owner}',410::smallint) as id`)).rows[0].id;
+    await db.query(`select retry_push_subscription_revocation('${job}')`);
+    assertEq((await open()).page,[web],"only the browser is left");
+  } finally { await db.exec("reset role"); }
+});
 await check("BE-062/065: exact claims fence send state, recovery never repeats accepted or ambiguous device", async () => {
   const owner=await freshId(), alert=await freshId(), sub=await freshId(),claim=await freshId(),attempt=await freshId();
   await db.exec(`insert into auth.users(id) values ('${owner}');
