@@ -112,7 +112,7 @@ Acceptance assertions:
 - Choice survives two working logs, switching entry and reload; manual warmup and undo remain.
 - Working exercise progress unaffected; no fake sets; Finish writes warmups scope once.
 
-Implementation boundary: Add isExerciseSkipped(skips:Record<string,SkipRecord>,entryKey:string):boolean and areWarmupsSkipped(skips:Record<string,SkipRecord>,entryKey:string):boolean in skips.ts. Alreadywarm persists a warmups-scope SkipRecord through existing owner-bound session cache, then stages working. Replace key-presence-as-exercise-skip checks in Session and End summaries with scope-aware helpers. Logging a working set must not erase warmup choice; manual warmup logging is permitted and explicit Undo restores automatic warmups. Keep account exercise prefs unchanged.
+Implementation boundary: Add isExerciseSkipped(skips:Record<string,SkipRecord>,entryKey:string):boolean and areWarmupsSkipped(skips:Record<string,SkipRecord>,entryKey:string):boolean in skips.ts. Already warm persists a warmups-scope SkipRecord through existing owner-bound session cache, then stages working. Replace key-presence-as-exercise-skip checks in Session and End summaries with scope-aware helpers. Logging a working set must not erase warmup choice; manual warmup logging is permitted and explicit Undo restores automatic warmups. Keep account exercise prefs unchanged.
 
 - [x] Add regression `SS-WARMUP: Already warm returns to warmup after logging` to `pwa/src/screens/Session.focus.test.tsx`, asserting the specific outcomes above, including the witnessed failure input from evidence.
 - [x] Run `npm --prefix pwa test -- src/screens/Session.focus.test.tsx` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
@@ -140,8 +140,8 @@ Evidence: sessionFocus.ts:243 earlypartnerfinished return;263 finishedfilter; cu
 
 Acceptance assertions:
 
-- Equal3round finalA3/B2 yields Bsecond=true,roundOpen=false,restnull.
-- Unequal3/2 laterA3 has actualrest; reversed members, skipped/absent and3membercircuits obey same rule.
+- Equal 3 round final A3/B2 yields B second=true, roundOpen=false, rest null.
+- Unequal 3/2 later A3 has actual rest; reversed members, skipped/absent and 3 member circuits obey same rule.
 - supersetRoundView must not claim independent tail for unfinished final second member.
 
 Implementation boundary: Keep roundPlacement(mine:Pick<RoundCount,"progress">,partner:RoundCount|null):RoundPlacement and circuitPlacement(mine,others). Determine secondOfRound from all actual counts ahead, including just-finished members; determine roundOpenAfter only from unfinished members not ahead. In supersetRoundView, a completed target still ahead of unfinished member belongs to the pending paired round, not tail; skipped partners are independent tails. Update final-round tests and integration payload assertions. Do not rewrite historical rest.
@@ -171,8 +171,8 @@ Evidence: Session.tsx:3838 cardLine uses draftOf for DONE; SupersetRound.tsx:28/
 
 Acceptance assertions:
 
-- AfterA1correct25to27.5,donecardandFixlastquote27.5.
-- A2draft stays30x12; exactreplacement receipt belongs to replacement UUID.
+- After A1 correct 25 to 27.5, done card and Fix last quote 27.5.
+- A2 draft stays 30x12; exact replacement receipt belongs to replacement UUID.
 - No latest-set action targets a voided UUID.
 
 Implementation boundary: Extend RoundMemberCard with valueRole:"logged"|"next" and receipt?:ReactNode (same render contract as RestLastSetCard; caller builds receiptFor(exactSet.id)). Build logged line for done state from latest live set of correct entry and kind in current round, sorted by performed_at/set_index; if no matching logged row, omit value and do not invent one. NEXT/NOW cards quote staged draft with explicit Next label. Current correction and draft remain separate; never copy correction into next draft automatically.
@@ -202,7 +202,7 @@ Evidence: Browser: SupersetArest ->LOADNEXT A1Pin25kg,LogA1; noFacePull name vis
 
 Acceptance assertions:
 
-- Rest and working dock say A1FacePull/A2TricepsPushdown; NOW is clear withoutcolor.
+- Rest and working dock say A1 Face Pull/A2 Triceps Pushdown; NOW is clear without color.
 - Long names wrap without obscuring actions.
 
 Implementation boundary: Build nextSetTag from nowEntry.name and existing round/member tag plus position; retain accessible editor exercise name. Do not add another editor or change member-by-member logging.
@@ -234,7 +234,7 @@ Evidence: styles.css:3392/3517/3541/3703; browser812x402 middle16px anddocktop13
 Acceptance assertions:
 
 - No MORE-control collision; no dock over status/rest/receipt.
-- 402x812,812x402,320x568,longname,enlargedtext,keyboard,safearea: every action and receipt reachable.
+- 402x812, 812x402, 320x568, long name, enlarged text, keyboard, safe area: every action and receipt reachable.
 - 44px targets; type>=11px; role-token colors.
 
 Implementation boundary: Keep normal portrait three-band layout. For short-height/keyboard, use one outer scroll with dock in normal flow or a verified compact dock; never collapse middle under minimum-height controls. Place MORE outside interactive content or reserve its own space. Measure rectangles after scrolling, viewport resize and sheet close; add browser geometry assertions to existing demo/e2e harness without asserting jsdom geometry.
@@ -264,7 +264,7 @@ Evidence: App.tsx Unicodegear; phone-sized browser header inspected
 
 Acceptance assertions:
 
-- Settings/report share stroke,size,alignment; targets>=44px; accessible names retained.
+- Settings/report share stroke, size, alignment; targets>=44px; accessible names retained.
 
 Decision boundary: Choose consistent existing SVG geometry while retaining actions
 
@@ -289,8 +289,8 @@ Evidence: Live25raw/24live/1voided; noGoblet/ATGreplacement Demo reproduction pr
 
 Acceptance assertions:
 
-- Bothmembers before/during/afterrest correctandreadback exactUUIDs.
-- Offlineenqueuefailure keepsoriginal and draft; sendingreplacement beforevoid.
+- Both members before/during/after rest correct and read back exact UUIDs.
+- Offline enqueue failure keeps original and draft; sending replacement before void.
 - Lost values never invented or historical rows repaired without evidence.
 
 Investigation boundary: Capture intended correction and exact replacement/void receipts before a transport patch
@@ -316,10 +316,10 @@ Evidence: skips.ts:78 sessionSkipRows callsuuid perinvocation; End.tsx:446 close
 
 Acceptance assertions:
 
-- Failure afterenqueue and remountretry reuses skipUUIDs; one row perentry.
-- Close and skip dependents remain owner-bound and nofakecompletion.
+- Failure after enqueue and remount retry reuses skip UUIDs; one row per entry.
+- Close and skip dependents remain owner-bound and no fake completion.
 
-Implementation boundary: Persist session-specific Finish operation rows and IDs in owner-bound kv before enqueue; retries read same snapshot. Avoid mapping grouped entries merely by exercise_id. Make post-admission cleanup independently retryable; clear operation only after exact receipts or preserve recovery witness. Test failure afterskip enqueue and midcleanup/remount, not only doubletap.
+Implementation boundary: Persist session-specific Finish operation rows and IDs in owner-bound kv before enqueue; retries read same snapshot. Avoid mapping grouped entries merely by exercise_id. Make post-admission cleanup independently retryable; clear operation only after exact receipts or preserve recovery witness. Test failure after skip enqueue and mid cleanup/remount, not only double tap.
 
 - [x] Add regression `SS-FINISH-IDEMPOTENCY: Finish retry allocates new skip UUIDs` to `pwa/src/screens/End.test.tsx`, asserting the specific outcomes above, including the witnessed failure input from evidence.
 - [x] Run `npm --prefix pwa test -- src/screens/End.test.tsx` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
@@ -345,8 +345,8 @@ Evidence: useWakeLock.ts:73 sentinel set onlyonresolution; duplicatevisible canr
 
 Acceptance assertions:
 
-- Two visibilityevents while pending issue onecurrent request.
-- Hidden/unmountbefore resolution releasesresult; futurevisible canacquire.
+- Two visibility events while pending issue one current request.
+- Hidden/unmount before resolution releases result; future visible can acquire.
 - No sentinel survives unmount.
 
 Implementation boundary: Keep useWakeLock(enabled:boolean):void. Track inFlight plus acquisition generation; release stale resolutions and clear pending on resolve/reject. Test deferred promise across hidden/visible/unmount.
@@ -373,8 +373,8 @@ Evidence: Session.tsx:533/1058 notesTouchedRef nevercleared
 
 Acceptance assertions:
 
-- Pending localnote preserved; confirmed localnote no longer hides newerotherphone note.
-- Concurrent same-setedit conflict does not silently overwrite newerread.
+- Pending local note preserved; confirmed local note no longer hides newer other phone note.
+- Concurrent same-set edit conflict does not silently overwrite newer read.
 
 Implementation boundary: Use existing queued note operations/receipt plus exact note text/version, not a permanent touched-ID set; add two-device ordered re-read fixture.
 
@@ -403,9 +403,9 @@ Evidence: data.ts:1968 selectorderwithoutpagination/limit
 
 Acceptance assertions:
 
-- Overresponsecap readsalllive rows once; lastindex exact; partialfailure disableswritewhen completenessunknown.
+- Over response cap reads all live rows once; last index exact; partial failure disables write when completeness unknown.
 
-Implementation boundary: Add deterministic ordered pagination performed_at,id to getServerSessionSets; preserve cache/readunknown distinction and owner-generation guards. Cache only complete result. Test >page-size, equal timestamps, failurepage2 and no duplicate index.
+Implementation boundary: Add deterministic ordered pagination performed_at,id to getServerSessionSets; preserve cache/read unknown distinction and owner-generation guards. Cache only complete result. Test >page-size, equal timestamps, failure page 2 and no duplicate index.
 
 - [x] Add regression `SS-SESSION-PAGINATION: Session set read has implicit PostgREST row cap` to `pwa/src/screens/Session.focus.test.tsx`, asserting the specific outcomes above, including the witnessed failure input from evidence.
 - [x] Run `npm --prefix pwa test -- src/screens/Session.focus.test.tsx` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
@@ -431,7 +431,7 @@ Evidence: Combined3files97pass1fail Endtest; isolatedpassed
 
 Acceptance assertions:
 
-- FullEndfileandcombinedrun consistent; no productionguard weakened.
+- Full End file and combined run consistent; no production guard weakened.
 
 Investigation boundary: Reproduce test teardown race under pinned runtime before product fix
 
@@ -446,7 +446,7 @@ Implementation receipt: Exact Node22.23.3 and committed Vitest4.1.11 in fresh is
 
 <a id="ss-node-pin"></a>
 
-### SS-NODE-PIN: Documented Node22 test runtime is not pinned
+### SS-NODE-PIN: Documented Node 22 test runtime is not pinned
 
 Status: `completed_code`. Sources: `NEW-SESS-1`.
 
@@ -462,9 +462,9 @@ Evidence: No.nvmrc/.node-version or packageengines present; Node26localStoragewa
 
 Acceptance assertions:
 
-- Local/CI Node22, no experimentalglobal localStorage drift; required tests pass.
+- Local/CI Node 22, no experimental global localStorage drift; required tests pass.
 
-Implementation boundary: Add .nvmrc22 and engines>=22<23 to appropriate Nodepackagefiles ifCIstill22; document setup. Run under actual22, do not simulate by bypassing appguards.
+Implementation boundary: Add .nvmrc 22 and engines >=22 <23 to appropriate Node package files if CI still 22; document setup. Run under actual 22, do not simulate by bypassing app guards.
 
 - [x] Add `.nvmrc` and package/lock engine declarations, and make CI read the version file.
 - [x] Verify actual Node 22.23.3, run 17 config/deploy contract tests, and pass PWA typecheck and build.
@@ -489,10 +489,10 @@ Evidence: Session.tsx:2343 publishesextras before awaitcache;4561 busy=false; st
 
 Acceptance assertions:
 
-- Repeatedsave whilepending/failure addsoneextra; failedcache retains retryable declaration.
-- Jumping toexisting exercise creates no duplicate.
+- Repeated save while pending/failure adds one extra; failed cache retains retryable declaration.
+- Jumping to existing exercise creates no duplicate.
 
-Implementation boundary: Add declaration-saving ref plus rendered busy state; build candidate from current extras ref keyed by exercise_id, enforce owner/session epoch, await cache transaction before state. Keep declaration open on failure, no ghost entry. Test secondtap before and after React rerender while first cache promise pending.
+Implementation boundary: Add declaration-saving ref plus rendered busy state; build candidate from current extras ref keyed by exercise_id, enforce owner/session epoch, await cache transaction before state. Keep declaration open on failure, no ghost entry. Test second tap before and after React rerender while first cache promise pending.
 
 - [x] Add regression `SS-EXTRA-ADMISSION: Added exercise has no durable save guard` to `pwa/src/screens/Session.portreview.test.tsx`, asserting the specific outcomes above, including the witnessed failure input from evidence.
 - [x] Run `npm --prefix pwa test -- src/screens/Session.portreview.test.tsx` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
@@ -519,10 +519,10 @@ Evidence: Session.tsx:1003 cachedvoidsonly;pendingVoidIds exists butnotcalledher
 
 Acceptance assertions:
 
-- Cachedvoid mirror absent + queuedcorrection/void: oldsetneverreappears; receiptwitness notcounted.
-- Foreign voids never hide currentowner data; unreadablequeue completeness not assumed.
+- Cached void mirror absent + queued correction/void: old set never reappears; receipt witness not counted.
+- Foreign voids never hide current owner data; unreadable queue completeness not assumed.
 
-Implementation boundary: Merge outbox.pendingVoidIds() through owner-filtered helper coordinated with PLATFORM-FOREIGN-DEAD-PRIVACY. Retain refused-void visibility/recovery policy explicitly; do not drop rows. Test reload with cachedvoidsmissing and queuedreplacement/void, queue rejection/read error, and accountchange.
+Implementation boundary: Merge outbox.pendingVoidIds() through owner-filtered helper coordinated with PLATFORM-FOREIGN-DEAD-PRIVACY. Retain refused-void visibility/recovery policy explicitly; do not drop rows. Test reload with cached voids missing and queued replacement/void, queue rejection/read error, and account change.
 
 - [x] Add regression `SS-PENDING-VOID-RECOVERY: Session recovery ignores durable queued void IDs` to `pwa/src/screens/Session.focus.test.tsx`, asserting the specific outcomes above, including the witnessed failure input from evidence.
 - [x] Run `npm --prefix pwa test -- src/screens/Session.focus.test.tsx` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.
@@ -550,7 +550,7 @@ Evidence: Session.tsx:309 explicitly keeps prescription_id whileactual exercisec
 
 Acceptance assertions:
 
-- Historyactualexercise truthful; planvsactual names swap; no historicalrewrite.
+- History actual exercise truthful; plan vs actual names swap; no historical rewrite.
 
 Decision boundary: Choose whether adherence means slot completion or exact movement before changing view
 
@@ -574,9 +574,9 @@ Evidence: Current header andworkout-sheet exit changed sinceSept19; exactphonege
 
 Acceptance assertions:
 
-- Every exitcontrol>=44px withsafearea; returnswithoutlosingdraft.
+- Every exit control>=44px with safe area; returns without losing draft.
 
-Investigation boundary: Measure exit controls in currentlayout before patch
+Investigation boundary: Measure exit controls in current layout before patch
 
 - [ ] Reconstruct the exact original trigger in a disposable fixture or perform the named read-only live proof. Preserve current revision, inputs and actual output in a dated evidence artifact.
 - [ ] Classify the outcome against the assertions above: reproduced current defect, completed/superseded with evidence, or a specific external proof gap. A missing incident detail is recorded as unknown.
@@ -598,9 +598,9 @@ Evidence: PWA clock/restpush exists; nonativewrapper or LiveActivityextension fo
 
 Acceptance assertions:
 
-- Explicitcost/platformchoice; PWArest cue works independently.
+- Explicit cost/platform choice; PWA rest cue works independently.
 
-Decision boundary: Research nativeplatformroute before promising PWA codefix
+Decision boundary: Research native platform route before promising PWA code fix
 
 - [ ] Produce a concrete comparison of current behavior and the proposed alternatives, with what each preserves/gives up and the assertions above as acceptance criteria.
 - [ ] Record Colt's choice in `docs/decisions.md`, including affected source aliases. Existing behavior remains the default until that choice is explicit.
@@ -608,7 +608,7 @@ Decision boundary: Research nativeplatformroute before promising PWA codefix
 
 <a id="ss-new-write-acceptance"></a>
 
-### SS-NEW-WRITE-ACCEPTANCE: Fault-handling code exists; newwrite incident acceptance unproven
+### SS-NEW-WRITE-ACCEPTANCE: Fault-handling code exists; new write incident acceptance unproven
 
 Status: `needs_reproduction`. Sources: `342fcf5b-df92-4e73-831e-f84b392b3edf`.
 
@@ -623,10 +623,10 @@ Evidence: Outboxdurability/owner/receipts code and targetedtests; reportnotserve
 
 Acceptance assertions:
 
-- Pendingoriginal andcorrection survive IDB/network/auth transitions; newrecord notlost.
-- Oldfailedrecordwaiver doesnot waive newwritedurability.
+- Pending original and correction survive IDB/network/auth transitions; new record not lost.
+- Old failed record waiver does not waive new write durability.
 
-Investigation boundary: Run disposable faultmatrix andexactUUIDserverreadback
+Investigation boundary: Run disposable fault matrix and exact UUID server readback
 
 - [ ] Reconstruct the exact original trigger in a disposable fixture or perform the named read-only live proof. Preserve current revision, inputs and actual output in a dated evidence artifact.
 - [ ] Classify the outcome against the assertions above: reproduced current defect, completed/superseded with evidence, or a specific external proof gap. A missing incident detail is recorded as unknown.

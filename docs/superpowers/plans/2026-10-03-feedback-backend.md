@@ -671,7 +671,7 @@ Evidence: supabase/functions/mcp-server/lib/lastTime.ts:121 max 10 empty-session
 Acceptance assertions:
 
 - Capped chunk cannot label a trained session empty or claim older session as true last; limits carry explicit unknown..
-- Newestsession absent duecap is unknown, not empty; do not silentlystageoldervalue.
+- Newest session absent due cap is unknown, not empty; do not silently stage older value.
 
 Implementation boundary: Use deterministic paged per-session existence/readback so a capped chunk or ten empty starts yields explicit unknown or continuation, never a falsely older last session. Preserve bounded response and sets_truncated signal until callers migrated.
 
@@ -1706,7 +1706,7 @@ Acceptance assertions:
 
 - Raw POST // target cannot reject async handler or crash relay; next valid request succeeds..
 
-Implementation boundary: Catch malformed raw relay request target before constructing URL/dispatch; return400 and keep server alive. Raw-socket fixture POST // followed by valid request must work.
+Implementation boundary: Catch malformed raw relay request target before constructing URL/dispatch; return 400 and keep server alive. Raw-socket fixture POST // followed by valid request must work.
 
 - [x] Add regression `BE-086: Malformed relay target still outside catch` to `scripts/strength-mcp-relay.test.mjs`, asserting the specific outcomes above, including the witnessed failure input from evidence.
 - [x] Run `node --test scripts/strength-mcp-relay.test.mjs` and confirm the targeted assertion fails against the then-current source. Record actual failure; if it passes, reconcile completion rather than patching.

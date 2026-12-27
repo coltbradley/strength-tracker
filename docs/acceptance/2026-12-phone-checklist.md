@@ -55,7 +55,7 @@ Use account A and the seeded day. Keep Safari Web Inspector open for the ST-113 
 - [ ] **SS-START-DURABLE** `phone` Session pointer follows durable session admission
   - Do: In airplane mode, tap Start on today's workout. Swipe the app away and reopen it, still offline.
   - Expect: The same workout is open (RESUME), with no second, ghost session. Online again, one session reaches the server.
-  - Register: Failedenqueue noactiveghost; committedsession canrecoverpointer
+  - Register: Failed enqueue no active ghost; committed session can recover pointer
   - Result:
 
 ### Logging sets
@@ -69,7 +69,7 @@ Use account A and the seeded day. Keep Safari Web Inspector open for the ST-113 
 - [ ] **SS-LOAD-DISPLAY** `phone` Load units, authored precision and plate defaults have implementations
   - Do: In kg, log a set at 21.25 kg. Switch this session to lb and log 135 lb. Open the plate view for 135, 145, 225 and 315 lb. On a stack machine, check no plates are suggested.
   - Expect: 21.25 kg and 135 lb read back exactly as typed everywhere (card, Fix last, Record). Converted numbers show at most one decimal. Plate breakdowns are exact; a stack shows no plates.
-  - Register: Typed21.25kg/135lb read exactly; convertednumbers<=1decimal; base override andsingle/pair totalsreadback / 135/145/225/315lb exact platecases; stack does not prescribeplates
+  - Register: Typed 21.25kg/135lb read exactly; converted numbers<=1 decimal; base override and single/pair totals read back / 135/145/225/315lb exact plate cases; stack does not prescribe plates
   - Result:
 
 - [ ] **SS-TIMED** `phone` Timed-set admission and correction retain duration
@@ -95,7 +95,7 @@ Use account A and the seeded day. Keep Safari Web Inspector open for the ST-113 
 - [ ] **SS-SAVED-QUOTE** `phone` Done superset card shows next draft after saved correction
   - Do: In superset A, log A1 at 25, then Fix last to 27.5 and save.
   - Expect: The done card and Fix last both quote 27.5. A2's staged draft is unchanged. The Saved receipt belongs to the new set.
-  - Register: AfterA1correct25to27.5,donecardandFixlastquote27.5 / A2draft stays30x12; exactreplacement receipt belongs to replacement UUID / No latest-set action targets a voided UUID
+  - Register: After A1 correct 25 to 27.5, done card and Fix last quote 27.5 / A2 draft stays 30x12; exact replacement receipt belongs to replacement UUID / No latest-set action targets a voided UUID
   - Result:
 
 - [ ] **FB-NOTES** `phone` Set notes and previous-set notes are implemented
@@ -114,7 +114,7 @@ Use account A and the seeded day. Keep Safari Web Inspector open for the ST-113 
 - [ ] **SS-FINAL-REST** `phone` Final paired/circuit member counts round work as rest
   - Do: Run superset A for all three rounds. Run circuit B to its unequal tail (B3 has one round fewer).
   - Expect: No rest is counted between members of a round. After the last member of the last round, rest is real. When only B1/B2 remain, B2 after B1 counts a real rest.
-  - Register: Equal3round finalA3/B2 yields Bsecond=true,roundOpen=false,restnull / Unequal3/2 laterA3 has actualrest; reversed members, skipped/absent and3membercircuits obey same rule / supersetRoundView must not claim independent tail for unfinished final second member
+  - Register: Equal 3 round final A3/B2 yields B second=true, roundOpen=false, rest null / Unequal 3/2 later A3 has actual rest; reversed members, skipped/absent and 3 member circuits obey same rule / supersetRoundView must not claim independent tail for unfinished final second member
   - Result:
 
 - [ ] **SS-CIRCUIT** `phone` Circuits rest only after unfinished members complete
@@ -128,7 +128,7 @@ Use account A and the seeded day. Keep Safari Web Inspector open for the ST-113 
 - [ ] **SS-PENDING-VOID-RECOVERY** `phone` Session recovery ignores durable queued void IDs
   - Do: In airplane mode, Fix last on a set. Swipe the app away and reopen it, still offline.
   - Expect: The old value never reappears and the set count is unchanged.
-  - Register: Cachedvoid mirror absent + queuedcorrection/void: oldsetneverreappears; receiptwitness notcounted / Foreign voids never hide currentowner data; unreadablequeue completeness not assumed
+  - Register: Cached void mirror absent + queued correction/void: old set never reappears; receipt witness not counted / Foreign voids never hide current owner data; unreadable queue completeness not assumed
   - Result:
 
 - [ ] **PLATFORM-SESSION-STALE-FALLBACK** `phone` Session set fallback still omits stale/error metadata
@@ -166,13 +166,13 @@ Use account A and the seeded day. Keep Safari Web Inspector open for the ST-113 
 - [ ] **SS-SKIPS-CAPTURE** `phone` Finished session preserves skipped entry context
   - Do: Skip one exercise with a reason. Skip another and then un-skip it. Finish.
   - Expect: Exactly one skip is recorded (with its reason) for the exercise still skipped, none for the un-skipped one. Check with the coach (get_session_diff).
-  - Register: One permittedsnapshot row perstill-skippedentry; no mid-sessionremote skipwrite
+  - Register: One permitted snapshot row per still-skipped entry; no mid-session remote skip write
   - Result:
 
 - [ ] **SS-FINISH-IDEMPOTENCY** `phone` Finish retry allocates new skip UUIDs
   - Do: With one exercise skipped, turn on airplane mode, tap Finish, then swipe the app away. Reopen, Finish again if offered, then go online.
   - Expect: The session closes once with one skip row per skipped entry, no duplicates.
-  - Register: Failure afterenqueue and remountretry reuses skipUUIDs; one row perentry / Close and skip dependents remain owner-bound and nofakecompletion
+  - Register: Failure after enqueue and remount retry reuses skip UUIDs; one row per entry / Close and skip dependents remain owner-bound and no fake completion
   - Result:
 
 - [ ] **SS-TERMINAL-LOCK** `phone` End and discard share one synchronous action lock
@@ -278,7 +278,7 @@ Use account A and the seeded day. Keep Safari Web Inspector open for the ST-113 
 - [ ] **SS-NOTES-MOUNT** `phone` Local note wins forever after edit during same mount
   - Do: With the session open on the phone, edit a note there, then edit the same note on the second device. Bring the phone forward.
   - Expect: A pending local note is kept; once confirmed, the newer note from the other device shows. Nothing is silently overwritten.
-  - Register: Pending localnote preserved; confirmed localnote no longer hides newerotherphone note / Concurrent same-setedit conflict does not silently overwrite newerread
+  - Register: Pending local note preserved; confirmed local note no longer hides newer other phone note / Concurrent same-set edit conflict does not silently overwrite newer read
   - Result:
 
 - [ ] **BE-104** `phone` Late offline sets restore discarded empty sessions
@@ -300,7 +300,7 @@ Use account A and the seeded day. Keep Safari Web Inspector open for the ST-113 
 - [ ] **PL-LOGIN-PASTE** `phone` Pasted six-digit OTP tolerates internal whitespace
   - Do: Sign out (or use a fresh browser), request a sign-in code, and paste it with a space in the middle ("123 456").
   - Expect: The code is accepted exactly as if typed without the space.
-  - Register: 123456 and123 456 submit same token without accepting arbitrary non-digit strings.
+  - Register: 123456 and 123 456 submit same token without accepting arbitrary non-digit strings.
   - Result:
 
 - [ ] **UI-SUBPATH-ICONS** `phone` Build output honors configured base for icon links
@@ -334,19 +334,19 @@ Use account A and the seeded day. Keep Safari Web Inspector open for the ST-113 
 - [ ] **SS-EXTRA-ADMISSION** `phone` Added exercise has no durable save guard
   - Do: Add an exercise to the session and tap Save twice quickly. Then try adding an exercise that is already in today's plan.
   - Expect: Exactly one exercise is added. Choosing an existing one jumps to it rather than duplicating it.
-  - Register: Repeatedsave whilepending/failure addsoneextra; failedcache retains retryable declaration / Jumping toexisting exercise creates no duplicate
+  - Register: Repeated save while pending/failure adds one extra; failed cache retains retryable declaration / Jumping to existing exercise creates no duplicate
   - Result:
 
 - [ ] **SS-EXTRA-SET** `phone` Completed exercise offers intentional extra set or advance
   - Do: Finish all prescribed sets of an exercise, wait out the rest.
   - Expect: An extra set is offered on purpose, the plan target does not change, and Next/Finish stay reachable.
-  - Register: Extra doesnot mutate prescriptiontarget; next/finishstillreachable
+  - Register: Extra does not mutate prescription target; next/finish still reachable
   - Result:
 
 - [ ] **SS-FOCUS-CUES** `phone` Focus has one header and reachable coach cues
   - Do: With a set staged (reps typed, not logged), expand and collapse the coach cue.
   - Expect: One session header only. The cue opens and closes and the staged draft survives.
-  - Register: One sessionheader; coachcue canexpand/collapse withoutlosingdraft
+  - Register: One session header; coach cue can expand/collapse without losing draft
   - Result:
 
 - [ ] **FB-HOWTO** `phone` Focus how-to display and owned custom-exercise instructions editing exist
@@ -366,7 +366,7 @@ Use account A and the seeded day. Keep Safari Web Inspector open for the ST-113 
 - [ ] **SS-ACTIVE-NAME** `phone` Rest dock names A1 but not the next exercise
   - Do: During superset A, read the rest dock and the working dock.
   - Expect: They name the next exercise ("A1 Face Pull" / "A2 Triceps Pushdown"). NOW is clear without relying on colour; long names wrap without hiding buttons.
-  - Register: Rest and working dock say A1FacePull/A2TricepsPushdown; NOW is clear withoutcolor / Long names wrap without obscuring actions
+  - Register: Rest and working dock say A1 Face Pull/A2 Triceps Pushdown; NOW is clear without color / Long names wrap without obscuring actions
   - Result:
 
 - [ ] **SS-REST-SILENT** `phone` Background rest-alert errors cannot interrupt set logging
@@ -378,13 +378,13 @@ Use account A and the seeded day. Keep Safari Web Inspector open for the ST-113 
 - [ ] **SS-REST-DISABLE** `phone` Rest mirror clears when auto-rest is disabled
   - Do: During a running rest, turn auto-rest off in settings.
   - Expect: The rest disappears with its alert, and the next superset member shows no false countdown.
-  - Register: Toggle off removes currentrest UI/alert; nextsupersetmember nofalsecountdown
+  - Register: Toggle off removes current rest UI/alert; next superset member no false countdown
   - Result:
 
 - [ ] **SS-WAKELOCK-RACE** `phone` Wake lock pending requests can overwrite sentinels
   - Do: During a rest, lock and unlock the phone twice quickly, then leave it on the table.
   - Expect: The screen stays awake while the workout is open, and sleeps normally after you leave the session.
-  - Register: Two visibilityevents while pending issue onecurrent request / Hidden/unmountbefore resolution releasesresult; futurevisible canacquire / No sentinel survives unmount
+  - Register: Two visibility events while pending issue one current request / Hidden/unmount before resolution releases result; future visible can acquire / No sentinel survives unmount
   - Result:
 
 ### Finish
@@ -406,7 +406,7 @@ Use account A and the seeded day. Keep Safari Web Inspector open for the ST-113 
 - [ ] **UI-RECORD-E1RM** `phone` Recent lift quotes identify estimated 1RM
   - Do: Read the recent-lift quote on Record.
   - Expect: It says the number is an estimated 1RM and from which session; with none, it says so.
-  - Register: The quote identifies estimation and source session; null says no estimated1RM.
+  - Register: The quote identifies estimation and source session; null says no estimated 1RM.
   - Result:
 
 - [ ] **UI-LIBRARY-QUERY** `phone` Full library receives Record search query
@@ -426,7 +426,7 @@ Use account A and the seeded day. Keep Safari Web Inspector open for the ST-113 
 - [ ] **SS-SHORT-LAYOUT** `phone` Rest region collapses under dock in landscape
   - Do: During a rest, rotate to landscape. Then enlarge text (Settings > Display > Text Size) and open the keyboard on a set.
   - Expect: Nothing hides under the dock: every button and the receipt stay reachable, targets are large, text is legible.
-  - Register: No MORE-control collision; no dock over status/rest/receipt / 402x812,812x402,320x568,longname,enlargedtext,keyboard,safearea: every action and receipt reachable / 44px targets; type>=11px; role-token colors
+  - Register: No MORE-control collision; no dock over status/rest/receipt / 402x812, 812x402, 320x568, long name, enlarged text, keyboard, safe area: every action and receipt reachable / 44px targets; type>=11px; role-token colors
   - Result:
 
 - [ ] **UI-TOAST-ANNOUNCEMENTS** `phone` Toasts now expose status and alert roles
@@ -602,7 +602,7 @@ Use account A and the seeded day. Keep Safari Web Inspector open for the ST-113 
 - [ ] **PL-MARKDOWN-DELIMITERS** `phone` Coach markdown strips markers inside identifiers and arithmetic
   - Do: Ask the coach to repeat exactly: goblet_squat_set, 3*5 and 4*6, plus one word in *italics*.
   - Expect: The literal underscores and asterisks show as typed; the italic word is italic.
-  - Register: goblet_squat_set and3*5 and4*6 preserve their literal markers. / Existing standalone *italic*, _italic_, **bold**, code and unmatched markers retain supported behavior.
+  - Register: goblet_squat_set and 3*5 and 4*6 preserve their literal markers. / Existing standalone *italic*, _italic_, **bold**, code and unmatched markers retain supported behavior.
   - Result:
 
 - [ ] **FB-RESCHEDULE-BULK** `phone` Existing-day reschedule and homogeneous prescription defaults exist
@@ -658,7 +658,7 @@ Use account A and the seeded day. Keep Safari Web Inspector open for the ST-113 
 - [ ] **FEEDBACK-INTAKE-TEST** `phone` Feedback delivery test reached live table
   - Do: Send one report titled "acceptance test" from Report a problem.
   - Expect: It reaches the feedback list as a test, distinct from real bugs.
-  - Register: Recordedtest remainsdistinct frombug; thissingle receipt doesnotclose offlinefeedbackfaults
+  - Register: Recorded test remains distinct from bug; this single receipt does not close offline feedback faults
   - Result:
 
 - [ ] **UI-NOTIFICATION-PERMISSION** `phone` Settings can retain old permission value after outside browser change
@@ -959,7 +959,7 @@ These have no phone step. Receipts come from `node scripts/acceptance/receipts.m
 
 - [ ] **BE-032** `operator` Last-time bounded probing can falsely fall back
   - How: From Claude Desktop with the TEST account's MCP token, exercise the tool named in the register acceptance and read the result back.
-  - Register: Capped chunk cannot label a trained session empty or claim older session as true last; limits carry explicit unknown. / Newestsession absent duecap is unknown, not empty; do not silentlystageoldervalue
+  - Register: Capped chunk cannot label a trained session empty or claim older session as true last; limits carry explicit unknown. / Newest session absent due cap is unknown, not empty; do not silently stage older value
   - Result:
 
 - [ ] **BE-033** `operator` Exercise ID collision disclosure and non-Latin slug fix
@@ -1209,7 +1209,7 @@ These have no phone step. Receipts come from `node scripts/acceptance/receipts.m
 
 - [ ] **FEEDBACK-INTAKE-TEST** `operator` Feedback delivery test reached live table
   - How: Read the test report back from the live feedback list (MCP list_feedback) and confirm it is distinguishable from bugs.
-  - Register: Recordedtest remainsdistinct frombug; thissingle receipt doesnotclose offlinefeedbackfaults
+  - Register: Recorded test remains distinct from bug; this single receipt does not close offline feedback faults
   - Result:
 
 - [ ] **HEALTH-CHECKIN-MEMORY-RETRY** `operator` Check-in memory ignores HTTP failure and has no durable retry
@@ -1232,14 +1232,14 @@ These have no phone step. Receipts come from `node scripts/acceptance/receipts.m
   - Register: Identical raw errors from save check-in/load plan are distinguishable in Sentry by operation context, with privacy-safe attached values.
   - Result:
 
-- [ ] **SS-NODE-PIN** `operator` Documented Node22 test runtime is not pinned
+- [ ] **SS-NODE-PIN** `operator` Documented Node 22 test runtime is not pinned
   - How: A green CI run on main for this revision (the job that covers it), linked as the evidence.
-  - Register: Local/CI Node22, no experimentalglobal localStorage drift; required tests pass
+  - Register: Local/CI Node 22, no experimental global localStorage drift; required tests pass
   - Result:
 
 - [ ] **SS-TEST-ISOLATION** `operator` End offline-once test fails only in combined run
   - How: A green CI run on main for this revision (the job that covers it), linked as the evidence.
-  - Register: FullEndfileandcombinedrun consistent; no productionguard weakened
+  - Register: Full End file and combined run consistent; no production guard weakened
   - Result:
 
 ### Lab only
@@ -1436,7 +1436,7 @@ These have no phone step. Receipts come from `node scripts/acceptance/receipts.m
 
 - [ ] **SS-SESSION-PAGINATION** `lab` Session set read has implicit PostgREST row cap
   - How: Needs more rows than the PostgREST response cap; needs a seeded high-volume test account.
-  - Register: Overresponsecap readsalllive rows once; lastindex exact; partialfailure disableswritewhen completenessunknown
+  - Register: Over response cap reads all live rows once; last index exact; partial failure disables write when completeness unknown
   - Result:
 
 - [ ] **UI-RATING-BEFORE-COMMIT** `lab` Rating/skip card still disappears before durable write completes
