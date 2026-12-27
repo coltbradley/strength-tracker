@@ -88,7 +88,7 @@ struct MainShell: View {
                 switch tab {
                 case .train: TodayView()
                 case .program: ProgramView()
-                case .record: HistoryView()
+                case .record: RecordView()
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)

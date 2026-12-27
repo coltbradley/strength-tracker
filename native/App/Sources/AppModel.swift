@@ -27,6 +27,8 @@ final class Account {
     let cache: ReadCache
     let worker: UploadWorker
     let reads: StrengthSync
+    /// Past sessions, records and goals (ST-155).
+    let records: RecordSource
     let drafts: DraftSource
     let proposals: ProposalSource
     let plans: PlanSource
@@ -43,7 +45,7 @@ final class Account {
     let prefSync: ExercisePrefsSync?
 
     init(ownerId: String, email: String?, log: MutationLog, cache: ReadCache, worker: UploadWorker, reads: StrengthSync,
-         drafts: DraftSource, proposals: ProposalSource, plans: PlanSource, openSessions: OpenSessionPort? = nil,
+         records: RecordSource, drafts: DraftSource, proposals: ProposalSource, plans: PlanSource, openSessions: OpenSessionPort? = nil,
          grace: BackgroundGrace = .none, trainingMaxes: TrainingMaxService? = nil,
          prefSync: ExercisePrefsSync? = nil) {
         self.trainingMaxes = trainingMaxes
@@ -59,6 +61,7 @@ final class Account {
         self.cache = cache
         self.worker = worker
         self.reads = reads
+        self.records = records
         self.drafts = drafts
     }
 
@@ -242,6 +245,7 @@ final class AppModel {
                                              fetch: { try await reads.exercisePrefRows() },
                                              currentUserId: { AppModel.liveUserId(client) })
             install(Account(ownerId: ownerId, email: email, log: log, cache: cache, worker: worker, reads: reads,
+                            records: RecordService(reads: reads, ownerId: ownerId),
                             drafts: CoachDraftService(config: config, auth: client.auth),
                             proposals: InjuryProposalService(config: config, auth: client.auth),
                             plans: PlanEditService(config: config, auth: client.auth, build: build, log: log),
@@ -465,7 +469,7 @@ final class AppModel {
             let transport: MutationTransport = AppModel.isDemo ? DemoAckTransport() : OfflineTransport()
             let worker = UploadWorker(log: log, transport: transport, currentUserId: { owner })
             install(Account(ownerId: owner, email: "demo@example.com", log: log, cache: cache, worker: worker,
-                            reads: DemoReads(), drafts: FixtureDrafts(), proposals: FixtureProposals(),
+                            reads: DemoReads(), records: FixtureRecords(), drafts: FixtureDrafts(), proposals: FixtureProposals(),
                             plans: FixturePlans.shared))
         } catch {
             phase = .misconfigured(error.localizedDescription)

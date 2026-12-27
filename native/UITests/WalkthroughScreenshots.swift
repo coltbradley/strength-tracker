@@ -158,6 +158,26 @@ final class WalkthroughScreenshots: XCTestCase {
         tapWhenReady(app.buttons["tab-record"])
         sleep(1)
         shot(app, "14-record", mode)
+
+        // A lift: its records, and a goal moved, unpinned and put back (ST-155).
+        tapWhenReady(app.buttons["lift-ex-squat"])
+        XCTAssertTrue(app.staticTexts["135 kg"].waitForExistence(timeout: 5))
+        app.buttons["goal-up"].tap()
+        XCTAssertTrue(app.staticTexts["137.5 kg"].waitForExistence(timeout: 5))
+        shot(app, "15-lift", mode)
+        app.buttons["goal-unpin"].tap()
+        tapWhenReady(app.buttons["goal-undo"])
+        XCTAssertTrue(app.staticTexts["137.5 kg"].waitForExistence(timeout: 5))
+        app.navigationBars.buttons.firstMatch.tap()
+
+        // A finished session: what was skipped and why, and a set's note.
+        // The newest row is the workout just finished; the demo's past one is under it.
+        let past = app.buttons.matching(identifier: "history-row").element(boundBy: 1)
+        for _ in 0..<4 where !(past.exists && past.isHittable) { app.swipeUp() }
+        tapWhenReady(past)
+        XCTAssertTrue(app.staticTexts["Left knee felt fine, stopped a rep early."].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Face Pull · Cable station busy"].exists)
+        shot(app, "16-past-session", mode)
         app.terminate()
     }
 }
