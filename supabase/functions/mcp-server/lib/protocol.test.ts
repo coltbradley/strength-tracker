@@ -373,6 +373,7 @@ Deno.test(
     const token = `${enc({ alg: "ES256" })}.${enc({
       sub: USER,
       role: "authenticated",
+      aud: "authenticated",
       client_id: "c1",
     })}.sig`;
     const res = await handleRequest(

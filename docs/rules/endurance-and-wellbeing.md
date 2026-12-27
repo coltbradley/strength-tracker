@@ -215,6 +215,11 @@ about, never refused, edited or moved.
 - Its text is another person's: one line, length-capped, shown as text.
 
 (Decisions 2026-12-25; validate-db ST-53.)
+- **`running_hold` in `training_picture_today` is the one answer to "is running
+  held today"**: the verdict's own shape plus a `reason`, or null. The verdict
+  names one row, so a hold can sit under another. A rule added to
+  `blocks_running` is added there too. A missing key (an older answer) is
+  unknown, not clear. (validate-db; decisions 2026-12-27.)
 
 ## Subjective capture
 

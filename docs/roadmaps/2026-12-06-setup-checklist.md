@@ -136,10 +136,14 @@ Team `N95CJYGNM7` and its signing certificates are already on the Mac mini.
    - SKU `strength-tracker`.
 3. **Create the push key.** https://developer.apple.com/account/resources/authkeys
    → **+** → Apple Push Notifications service. Download the `.p8` (it can be
-   downloaded only once). Note its Key ID. In Supabase Vault add:
-   - `apns_auth_key`: the `.p8` contents;
-   - `apns_key_id`;
-   - `apns_team_id` = `N95CJYGNM7`.
+   downloaded only once). Note its Key ID. In Supabase, Edge Functions →
+   Secrets (not Vault: `push-alerts` reads its environment), add:
+   - `APNS_AUTH_KEY`: the `.p8` contents;
+   - `APNS_KEY_ID`;
+   - `APNS_TEAM_ID` = `N95CJYGNM7`.
+
+   Until all three are set, iPhones get no server alerts and browsers are
+   unaffected.
 
    Then delete the downloaded file.
 4. Tell the agent "apple set up".

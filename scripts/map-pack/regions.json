@@ -1,3 +1,4 @@
 {
-  "bay-area": { "name": "San Francisco Bay Area", "bbox": [-123.15, 36.9, -121.2, 38.45] }
+  "bay-area": { "name": "San Francisco Bay Area", "bbox": [-123.15, 36.9, -121.2, 38.45] },
+  "demo": { "name": "Mount Tamalpais demo", "bbox": [-122.63, 37.89, -122.57, 37.942] }
 }

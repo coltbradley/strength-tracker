@@ -11,7 +11,8 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   tool must filter and stamp `db.ownerId` itself. A client that signed in
   instead sends a Supabase OAuth access token; `lib/oauth.ts` accepts it ONLY
   when it carries `client_id` (a plain session JWT is refused, because this
-  server bypasses RLS) and verifies it with `auth.getUser`, yielding the same
+  server bypasses RLS) and its `aud` is `authenticated` or this server's own
+  URL (decisions 2026-12-27, ST-36), and verifies it with `auth.getUser`, yielding the same
   `Caller`. Dynamic client registration is open; the gate is the lifter's
   sign-in plus Allow on `/oauth/consent`. Build the `Db` handle per
   request (`dbFor`); NEVER cache it or anything derived from a user id at

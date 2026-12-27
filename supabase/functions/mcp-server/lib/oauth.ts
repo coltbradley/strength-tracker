@@ -11,6 +11,13 @@
 // none, and this server runs as the service role with RLS bypassed, so a
 // session token lifted from a browser must not double as an MCP credential.
 //
+// The audience must be Supabase's own (`authenticated`) or this server's URL, so
+// a token addressed to some other service is refused. That is as far as a token
+// can be bound today: `authenticated` names the project, not this server, and
+// Supabase puts neither the RFC 8707 resource nor a permission scope in it
+// (BE-012 in docs/roadmaps/issue-register.json). Do not require either claim
+// until it does, or every connected client is refused.
+//
 // Verification is `auth.getUser(token)`: one round trip, server-side, so a
 // revoked grant stops working when Supabase says it does (docs/decisions.md,
 // 2026-09-13). Nothing here is cached at module scope except configuration.
@@ -55,13 +62,22 @@ export function decodeJwtPayload(
   }
 }
 
+/** RFC 7519: `aud` is one string or a list of them. The resource URL is not
+ *  issued today; accepting it lets a token hook start setting it without
+ *  signing everyone out. */
+function audienceAccepted(aud: unknown): boolean {
+  const named = Array.isArray(aud) ? aud : [aud];
+  return named.some((a) => a === "authenticated" || a === resourceUrl());
+}
+
 export function callerFromClaims(
   claims: Record<string, unknown>,
 ): Caller | null {
-  const { sub, role, client_id } = claims;
+  const { sub, role, client_id, aud } = claims;
   if (typeof sub !== "string" || sub.length === 0) return null;
   if (role !== "authenticated") return null;
   if (typeof client_id !== "string" || client_id.length === 0) return null;
+  if (!audienceAccepted(aud)) return null;
   return { userId: sub, label: `oauth client ${client_id}`, ephemeral: false };
 }
 
@@ -119,7 +135,7 @@ export async function verifyOAuthToken(
   if (!caller) {
     log("warn", "oauth_rejected", {
       request_id: requestId,
-      reason: "claims",
+      reason: claims && !audienceAccepted(claims.aud) ? "audience" : "claims",
       client_id: clientId,
     });
     return "rejected";
