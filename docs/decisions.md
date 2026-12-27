@@ -9364,6 +9364,8 @@ panel. All three now read confirmed programs. Sets done always count as sets.
 - **A pack is never changed once published.** The app names the release and each
   file's SHA-256; a new map is a new release (`.github/workflows/map-pack.yml`,
   by hand only).
+- **The pack is built by a job that can only read the repository.** It runs other
+  people's tools; a second job, which runs none, publishes.
 - **Contours come from zoom 12** (about 15 m a pixel). Zoom 11 was built first and
   its lines were visibly angular up close; the finer ones add 25 MB.
 - **Names are English where OpenStreetMap has them**, because the bundled fonts
