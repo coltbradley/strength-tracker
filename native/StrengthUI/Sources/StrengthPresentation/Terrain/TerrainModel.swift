@@ -30,6 +30,7 @@ public struct TerrainLabel: Equatable, Sendable, Identifiable {
         case end
         case kilometre
         case summit
+        case trail
         case north
     }
 
@@ -49,8 +50,6 @@ public struct TerrainModel: Sendable {
     public let sides: TerrainMesh
     /// The line on the ground, one run of points per unbroken piece.
     public let line: [[SIMD3<Float>]]
-    /// The first and last point drawn, and every kilometre marker.
-    public let dots: [SIMD3<Float>]
     /// Most important first: a later one gives way where two would overlap.
     public let labels: [TerrainLabel]
 
@@ -61,7 +60,7 @@ public struct TerrainModel: Sendable {
     private let unitsPerMetre: Float
     private let unitsPerCell: Float
 
-    public init?(route: RouteDrawing, grid: TerrainGrid, peaks: [Peak] = [], picture: TerrainBox.Picture) {
+    public init?(route: RouteDrawing, grid: TerrainGrid, peaks: [Peak] = [], trails: [FollowedTrail] = [], picture: TerrainBox.Picture) {
         let box = grid.box
         let known = grid.heights.filter { !$0.isNaN }
         guard let low = known.min() else { return nil }
@@ -91,26 +90,20 @@ public struct TerrainModel: Sendable {
         } else {
             labels += [TerrainLabel(kind: .end, text: "Start", at: first), TerrainLabel(kind: .end, text: "Finish", at: last)]
         }
-        for peak in peaks {
-            let (x, z) = surface.spot(peak.x, peak.y)
-            guard let y = surface.height(x, z) else { continue }
-            let height = peak.elevationM.map { "\n\(Int($0.rounded())) m" } ?? ""
-            labels.append(TerrainLabel(kind: .summit, text: peak.name + height, at: SIMD3(x, y, z)))
+        func label(_ kind: TerrainLabel.Kind, _ text: String, _ x: Double, _ y: Double) {
+            let (x, z) = surface.spot(x, y)
+            guard let y = surface.height(x, z) else { return }
+            labels.append(TerrainLabel(kind: kind, text: text, at: SIMD3(x, y, z)))
         }
-        // One kilometre marker for each pass; laps would stack them on one spot.
-        var kilometres: [TerrainLabel] = []
+        label(.north, "N", box.west + box.width / 2, box.north)
+        for peak in peaks {
+            label(.summit, peak.name + (peak.elevationM.map { "\n\(Int($0.rounded())) m" } ?? ""), peak.x, peak.y)
+        }
         for marker in route.markers {
             let place = route.place(marker.at)
-            let (x, z) = surface.spot(Mercator.x(place.lon), Mercator.y(place.lat))
-            guard let y = surface.height(x, z) else { continue }
-            kilometres.append(TerrainLabel(kind: .kilometre, text: "\(marker.km)", at: SIMD3(x, y, z)))
+            label(.kilometre, "\(marker.km)", Mercator.x(place.lon), Mercator.y(place.lat))
         }
-        dots = [first, last] + kilometres.map(\.at)
-        labels += kilometres
-        let edge = -Float(box.rows - 1) / 2 * unitsPerCell
-        if let y = surface.height(0, edge) {
-            labels.append(TerrainLabel(kind: .north, text: "N", at: SIMD3(0, y, edge)))
-        }
+        for trail in trails { label(.trail, trail.name, trail.x, trail.y) }
         self.labels = labels
     }
 
@@ -301,6 +294,16 @@ public struct TerrainModel: Sendable {
                     let a = first + i * UInt32(around) + k, b = first + i * UInt32(around) + (k + 1) % UInt32(around)
                     let c = a + UInt32(around), d = b + UInt32(around)
                     mesh.triangles += [a, d, b, a, c, d]
+                }
+            }
+            // Closed at both ends.
+            let last = points.count - 1
+            for (end, near, ring) in [(points[0], points[1], first), (points[last], points[last - 1], first + UInt32(last * around))] {
+                let middle = UInt32(mesh.count), out = Self.unit(end - near)
+                mesh.add(SIMD3(end.x, end.y + rise, end.z), out)
+                for k in 0..<UInt32(around) {
+                    let a = ring + k, b = ring + (k + 1) % UInt32(around)
+                    mesh.triangles += ring == first ? [middle, a, b] : [middle, b, a]
                 }
             }
         }

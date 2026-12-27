@@ -41,6 +41,10 @@ public struct TerrainCamera: Equatable, Sendable {
     /// How long one point of the screen is at a distance.
     public static func pointSize(at depth: Float, height: Float) -> Float { 2 * depth * tangent(view / 2) / max(1, height) }
 
+    /// The run's line keeps its width on the screen. In steps, so that it is not
+    /// made again for every small movement.
+    public var lineRadius: Float { Float(0.0034 * pow(1.12, (log(Double(distance)) / log(1.12)).rounded())) }
+
     // MARK: fingers, in points of the screen
 
     public mutating func drag(x: Float, y: Float) {
@@ -103,7 +107,7 @@ public struct TerrainCamera: Equatable, Sendable {
         let slope = model.fall
         var best: (camera: TerrainCamera, score: Float)?
         for degrees in stride(from: Float(-60), through: 60, by: 15) {
-            var camera = TerrainCamera(target: target, turn: degrees * .pi / 180, tilt: 38 * .pi / 180, distance: 60)
+            var camera = TerrainCamera(target: target, turn: degrees * .pi / 180, tilt: 46 * .pi / 180, distance: 60)
             var near: Float = 2, far: Float = 60
             for _ in 0..<16 {
                 camera.distance = (near + far) / 2
@@ -120,7 +124,7 @@ public struct TerrainCamera: Equatable, Sendable {
             let score = far * (1 - 0.15 * (slope * front).sum()) * (abs(degrees) < 20 ? 1.1 : 1)
             if best == nil || score < best!.score { best = (camera, score) }
         }
-        return (best?.camera ?? TerrainCamera(target: target, turn: 0.5, tilt: 0.66, distance: 25)).above(model)
+        return (best?.camera ?? TerrainCamera(target: target, turn: 0.5, tilt: 0.8, distance: 25)).above(model)
     }
 
     /// Whether the ground hides a point from the camera.
@@ -159,9 +163,9 @@ private func tangent(_ a: Float) -> Float { Float(tan(Double(a))) }
 public enum TerrainText {
     public static let scale = "Heights are drawn 1.3 times as tall"
     public static let building = "Building the 3D view"
+    public static let whole = "Show the whole run"
     public static let failed = "The 3D view could not be made from this map. The flat map still works."
     public static let label = "3D model of the ground around the run, with the run drawn on it. Everything it shows is also on the run's page."
-    public static let hint = "Drag to turn and tilt, pinch to come closer, two fingers to move, double tap for the whole run."
 }
 
 /// Which labels to show in a view.
