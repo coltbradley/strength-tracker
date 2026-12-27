@@ -43,11 +43,15 @@ final class Account {
     let prefs: ExercisePrefStore
     /// Their cross-device sync (nil in fixture mode: no server).
     let prefSync: ExercisePrefsSync?
+    /// The synced rows, while the switch in Settings is on (ST-167). Empty, and
+    /// every screen reads as it did before, until they have opened.
+    let local: LocalLink
 
     init(ownerId: String, email: String?, log: MutationLog, cache: ReadCache, worker: UploadWorker, reads: StrengthSync,
          records: RecordSource, drafts: DraftSource, proposals: ProposalSource, plans: PlanSource, openSessions: OpenSessionPort? = nil,
          grace: BackgroundGrace = .none, trainingMaxes: TrainingMaxService? = nil,
-         prefSync: ExercisePrefsSync? = nil) {
+         prefSync: ExercisePrefsSync? = nil, local: LocalLink = LocalLink()) {
+        self.local = local
         self.trainingMaxes = trainingMaxes
         self.prefs = ExercisePrefStore(log: log)
         self.prefSync = prefSync
@@ -76,6 +80,12 @@ final class Account {
         let worker = self.worker
         await grace.run("upload") { await worker.flush() }
     }
+
+    /// The synced rows, if they may answer a screen now. nil: read the server.
+    func localRows(refreshing: Bool, online: Bool) async -> LocalSync? {
+        guard let sync = local.sync, await sync.canAnswer(refreshing: refreshing, online: online) else { return nil }
+        return sync
+    }
 }
 
 /// UIKit's background task API, for `BackgroundGrace` (A-12).
@@ -92,7 +102,8 @@ final class AppModel {
 
     var phase: Phase = .loading
     private(set) var account: Account?
-    var activeSession: ActiveSession?
+    /// No pull runs while there is one (LocalKeeper).
+    var activeSession: ActiveSession? { didSet { keeper?.live = activeSession != nil } }
     /// The session screen, shown over everything while open.
     var presentedSession: ActiveSession?
     /// Open the presented session straight on its End screen (the orphan card's Finish).
@@ -109,6 +120,8 @@ final class AppModel {
     var counts = MutationLog.Counts(pending: 0, dead: 0, acked: 0)
     /// Bumped whenever the log changes, so views re-read their local state.
     var logRevision = 0
+    /// Bumped when a pull has ended, so views read the synced rows again.
+    private(set) var localRevision = 0
     var localDate = AppModel.today()
     /// This phone's settings (SettingsView.swift). Every change is saved here.
     var settings = DeviceSettings.load() {
@@ -118,6 +131,7 @@ final class AppModel {
             if Self.isFixture || Self.isSignInScreen { return }
             #endif
             settings.save()
+            if settings.localStoreOn != oldValue.localStoreOn { keepLocalStore() }
         }
     }
 
@@ -133,6 +147,8 @@ final class AppModel {
     private(set) var coach: CoachSource?
     private let pathMonitor = NWPathMonitor()
     private var authTask: Task<Void, Never>?
+    /// Opens and closes the synced rows (nil in fixture mode: no server).
+    private var keeper: LocalKeeper?
     var isOnline: Bool { pathMonitor.currentPath.status == .satisfied }
 
     // The fixture modes exist in Debug builds only (ST-174, audit A-13): a
@@ -195,10 +211,17 @@ final class AppModel {
             options: SupabaseClientOptions(auth: .init(emitLocalSessionAsInitialSession: true)))
         self.client = client
         coach = CoachClient(config: config, auth: client.auth)
+        let auth = client.auth
+        keeper = LocalKeeper(directory: AppModel.dataDirectory.appendingPathComponent("synced", isDirectory: true), config: config,
+                             token: { try await RunReads.token(for: $0, auth) }, reporter: errors,
+                             onChange: { [weak self] in Task { @MainActor in self?.localRevision += 1 } })
         watchAuth()
         pathMonitor.pathUpdateHandler = { [weak self] path in
             guard path.status == .satisfied else { return }
-            Task { @MainActor in self?.flush() }
+            Task { @MainActor in
+                self?.flush()
+                await self?.account?.local.sync?.pull()
+            }
         }
         pathMonitor.start(queue: DispatchQueue(label: "net"))
     }
@@ -243,6 +266,7 @@ final class AppModel {
                         self.open(ownerId: session.user.id.uuidString.lowercased(), email: session.user.email)
                     } else if event == .initialSession {
                         self.phase = .signedOut
+                        self.keepLocalStore() // What a sign-out cut short left.
                     }
                 case .signedOut:
                     self.close()
@@ -287,16 +311,19 @@ final class AppModel {
             let prefSync = ExercisePrefsSync(store: ExercisePrefStore(log: log),
                                              fetch: { try await reads.exercisePrefRows() },
                                              currentUserId: { AppModel.liveUserId(client) })
+            // A write that skips the log says so to the synced rows.
+            let local = LocalLink()
             install(Account(ownerId: ownerId, email: email, log: log, cache: cache, worker: worker, reads: reads,
                             records: RecordService(reads: reads, ownerId: ownerId),
-                            drafts: CoachDraftService(config: config, auth: client.auth),
+                            drafts: MarkedDrafts(base: CoachDraftService(config: config, auth: client.auth), local: local),
                             proposals: InjuryProposalService(config: config, auth: client.auth),
-                            plans: PlanEditService(config: config, auth: client.auth, build: build, log: log),
-                            openSessions: SupabaseOpenSessions(config: config, auth: client.auth, log: log, build: build,
-                                                               useContract: { DeviceSettings.load().mutationsOn }),
+                            plans: MarkedPlans(base: PlanEditService(config: config, auth: client.auth, build: build, log: log), local: local),
+                            openSessions: MarkedOpenSessions(
+                                SupabaseOpenSessions(config: config, auth: client.auth, log: log, build: build,
+                                                     useContract: { DeviceSettings.load().mutationsOn }), local),
                             grace: uploadGrace,
                             trainingMaxes: TrainingMaxService(config: config, auth: client.auth, cache: cache),
-                            prefSync: prefSync))
+                            prefSync: prefSync, local: local))
         } catch {
             phase = .misconfigured("Could not open this phone's workout log: \(error.localizedDescription)")
         }
@@ -314,12 +341,19 @@ final class AppModel {
         Task {
             await account.worker.onStatus { status in
                 Task { @MainActor [weak self] in self?.uploadStatus = status }
+                Task { await account.local.sync?.uploads(status) }
             }
         }
         refreshLocal()
         phase = .signedIn
         flush()
         syncPrefs(force: true)
+        keepLocalStore()
+    }
+
+    /// The signed-in account's synced rows, or none on this phone (ST-167).
+    private func keepLocalStore() {
+        keeper?.keep(settings.localStoreOn ? account.map { ($0.local, $0.log) } : nil)
     }
 
     /// Pull the lifter's exercise prefs and queue what the server is behind
@@ -335,6 +369,7 @@ final class AppModel {
     private func close() {
         if let worker = account?.worker { Task { await worker.stop() } }
         account = nil
+        keepLocalStore()
         activeSession = nil
         // A server-side sign-out (revoked or deleted session) arrives while a
         // workout may be on screen: the cover must go with the account, or it
@@ -388,6 +423,7 @@ final class AppModel {
         }
         flush()
         syncPrefs()
+        if let sync = account?.local.sync { Task { await sync.pull(ifOlderThan: 10) } }
     }
 
     // MARK: auth
@@ -563,6 +599,19 @@ protocol DraftSource: Sendable {
 
 extension CoachDraftService: DraftSource {}
 
+/// Answering a draft changes the plan on the server, past the log (LocalLink).
+struct MarkedDrafts: DraftSource {
+    let base: DraftSource
+    let local: LocalLink
+    func drafts(ownerId: String, today: String) async throws -> [CoachDraft] { try await base.drafts(ownerId: ownerId, today: today) }
+    func confirm(_ draft: CoachDraft, now: Date) async throws {
+        try await local.write([.plan]) { try await base.confirm(draft, now: now) }
+    }
+    func discard(_ draft: CoachDraft, now: Date) async throws {
+        try await local.write([.plan]) { try await base.discard(draft, now: now) }
+    }
+}
+
 /// Coach-proposed injury history: read and answered online.
 protocol ProposalSource: Sendable {
     func proposals(ownerId: String) async throws -> [InjuryProposal]
@@ -586,6 +635,34 @@ protocol PlanSource: Sendable {
 }
 
 extension PlanEditService: PlanSource {}
+
+/// The editor's writes go straight to the server, past the log (LocalLink).
+struct MarkedPlans: PlanSource {
+    let base: PlanSource
+    let local: LocalLink
+    func isDayLocked(_ plannedWorkoutId: String) async -> Bool? { await base.isDayLocked(plannedWorkoutId) }
+    func templates() async throws -> [TemplateSummary] { try await base.templates() }
+    func rows(of plannedWorkoutId: String) async throws -> [ResolvedPrescription] { try await base.rows(of: plannedWorkoutId) }
+    func apply(_ edit: PlanEdit, to plannedWorkoutId: String) async throws {
+        try await local.write([.plan]) { try await base.apply(edit, to: plannedWorkoutId) }
+    }
+    func insert(_ rows: [PrescriptionInsert]) async throws {
+        try await local.write([.plan]) { try await base.insert(rows) }
+    }
+    func swapOrder(_ first: String, _ second: String) async throws {
+        try await local.write([.plan]) { try await base.swapOrder(first, second) }
+    }
+    func createDay(ownerId: String, operationId: String, programId: String?, label: String?, scheduledDate: String?,
+                   isTemplate: Bool, prescriptions: [PrescriptionInsert]) async throws -> CreatedDay {
+        try await local.write([.plan]) {
+            try await base.createDay(ownerId: ownerId, operationId: operationId, programId: programId, label: label,
+                                     scheduledDate: scheduledDate, isTemplate: isTemplate, prescriptions: prescriptions)
+        }
+    }
+    func deleteTemplate(_ id: String) async throws {
+        try await local.write([.plan]) { try await base.deleteTemplate(id) }
+    }
+}
 
 /// An ambiguous create (no answer) keeps its operation id, so the retry
 /// replays it on the server instead of making a second day.

@@ -463,6 +463,75 @@ private final class Once: @unchecked Sendable {
     }
 }
 
+@MainActor @Suite struct KeeperTests {
+    let world = LocalWorld()
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("keeper-\(UUID().uuidString)")
+    let keeper: LocalKeeper
+    typealias Held = (link: LocalLink, log: MutationLog)
+
+    init() {
+        world.plan()
+        let world = self.world
+        keeper = LocalKeeper(directory: folder, config: SupabaseConfig(url: URL(string: "https://db.example.test")!, anonKey: "anon"),
+                             token: { bearer($0) }, send: { try await world.send($0) }, onChange: {})
+    }
+
+    func account(_ owner: String) throws -> Held { (LocalLink(), try MutationLog.inMemory(ownerId: owner)) }
+    var files: Set<String> {
+        Set(((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).filter { $0.hasSuffix(".sqlite") })
+    }
+
+    @Test func eachAccountHasItsOwnRowsAndLeavesNone() async throws {
+        let first = try account(ann), second = try account(ben)
+        keeper.keep(first)
+        await keeper.settled()
+        let sync = try #require(first.link.sync)
+        try await until { await sync.record() != nil }
+        #expect(files == ["synced-\(ann).sqlite"])
+        // Asked twice (a token refreshed): the same store.
+        keeper.keep(first)
+        await keeper.settled()
+        #expect(first.link.sync === sync)
+
+        keeper.keep(nil)
+        #expect(first.link.sync == nil, "at once, not when the file is gone")
+        keeper.keep(second)
+        await keeper.settled()
+        #expect(await sync.record() == nil)
+        #expect(files == ["synced-\(ben).sqlite"] && second.link.sync != nil && first.link.sync == nil)
+        keeper.keep(nil)
+        await keeper.settled()
+        #expect(files.isEmpty)
+    }
+
+    /// Off and on, out and in, faster than a store opens.
+    @Test func onlyTheLastAnswerCounts() async throws {
+        let first = try account(ann), second = try account(ben)
+        for order in [[first, nil, second], [first, second, first], [nil, first, nil], [first, nil, first]] as [[Held?]] {
+            for (i, held) in order.enumerated() {
+                keeper.keep(held)
+                if i == 0 { await Task.yield() } // The first is on its way.
+            }
+            await keeper.settled()
+            for held in [first, second] { #expect((held.link.sync != nil) == (order.last!?.link === held.link)) }
+            #expect(files == Set(order.last!.map { ["synced-\($0.log.ownerId).sqlite"] } ?? []))
+        }
+    }
+
+    /// A workout already open when the store opens holds the first pull back.
+    @Test func aWorkoutOpenAtLaunchIsNotSlowed() async throws {
+        let held = try account(ann)
+        keeper.live = true
+        keeper.keep(held)
+        await keeper.settled()
+        let sync = try #require(held.link.sync)
+        await sync.pull()
+        #expect(world.requests == 0)
+        keeper.live = false
+        try await until { await sync.record() != nil }
+    }
+}
+
 @Suite struct DirectWriteTests {
     let world = LocalWorld(), link = LocalLink()
     init() { world.plan() }
