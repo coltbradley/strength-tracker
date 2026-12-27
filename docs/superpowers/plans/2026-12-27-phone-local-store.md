@@ -37,6 +37,9 @@ status: active
   (`settled`), so it goes with the rows when the file goes.
 - **A write that skips the log marks its group `behind`,** on disk, before it is sent and again
   after. A later pass clears the mark. Until then the screen reads as it does today.
+  A new exercise marks nothing: a day that uses it does not add up until it is here, and a missing
+  name is asked for.
+- **While a workout holds a pull back,** the other screens read the server if the phone is online.
 - **The store answers or it does not.** Not when a group it needs has never finished, is being
   re-read, is part way through a round, is behind, or was refused; nor when a planned day's rows do
   not add up. The screen then takes today's path, whole.
@@ -44,6 +47,13 @@ status: active
   bootstrap that failed still disables LOG.
 - **No metric is worked out here.** e1RMs, goals and a lift's records stay server views, cached.
 - **Off means no copy:** switching off, signing out or another account's sign-in deletes the file.
+
+## Status
+
+Steps 1 to 4 are built. `LocalKeeper`, `LocalSync`, `LocalLink` and `LocalAnswers` in
+`native/Packages` are tested on Linux: a kill at every request of a pull, account changes while a
+store opens, resets, offline, a correction in flight, duplicate delivery, and random long lives. The
+app's own files have only been parsed, and their logic type-checked outside the app.
 
 ## Left after this
 

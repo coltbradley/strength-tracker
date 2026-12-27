@@ -9558,3 +9558,18 @@ and that it not feel like a road map.
   gap, never a guessed height.
 - **Nothing leaves the phone.** MapLibre takes a style for a picture only as an address,
   so the style is a file for a moment; the run is not in it.
+
+## 2026-12-27: The iPhone app reads the local store, behind a switch (ST-167)
+
+- **Off by default,** in Settings beside the mutation switch, until it has been used
+  on a real phone. The old path stays and answers whenever the store cannot.
+- **What a pass proves is kept beside the rows.** A mutation's overlay goes when it was
+  acknowledged before a pass that `isWhole` began. Its id is saved in the store file, so
+  a set another device voids later is not brought back by this phone's log.
+- **Writes that skip the log mark the rows they overtake,** before and after they are sent
+  (plan edits, drafts, training maxes, the overnight sweep, a coach turn). Those screens
+  read the server until a pull has caught up.
+- **No page is asked for while a workout is open,** and the workout screen never reads the
+  store: its bootstrap is still the server's answer, and a failed one still disables LOG.
+- **e1RMs, goals and a lift's records are still fetched and cached.** No metric is worked
+  out on the phone.

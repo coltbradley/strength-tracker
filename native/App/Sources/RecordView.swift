@@ -317,10 +317,10 @@ struct RecordView: View {
     /// This phone's log changed: the synced rows with the log as it is now. Not
     /// under an open workout; it is looked at again when that closes.
     private func look() async {
-        guard local != nil, model.presentedSession == nil, let rows = model.account?.local.sync else { return }
+        guard local != nil, model.presentedSession == nil else { return }
         latest += 1
         let mine = latest
-        let answer = await rows.record()
+        let answer = await model.account?.local.sync?.record()
         guard mine == latest else { return }
         if let answer { show(answer) } else { await load() }
     }

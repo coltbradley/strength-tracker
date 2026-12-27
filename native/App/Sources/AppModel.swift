@@ -131,7 +131,10 @@ final class AppModel {
             if Self.isFixture || Self.isSignInScreen { return }
             #endif
             settings.save()
-            if settings.localStoreOn != oldValue.localStoreOn { keepLocalStore() }
+            if settings.localStoreOn != oldValue.localStoreOn {
+                keepLocalStore()
+                localRevision += 1 // Read again, from where the switch now says.
+            }
         }
     }
 
@@ -353,7 +356,7 @@ final class AppModel {
 
     /// The signed-in account's synced rows, or none on this phone (ST-167).
     private func keepLocalStore() {
-        keeper?.keep(settings.localStoreOn ? account.map { ($0.local, $0.log) } : nil)
+        keeper?.keep(settings.localStoreOn ? account.map { (link: $0.local, log: $0.log) } : nil)
     }
 
     /// Pull the lifter's exercise prefs and queue what the server is behind
