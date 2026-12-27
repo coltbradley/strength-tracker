@@ -77,16 +77,18 @@ export interface StatusPatch {
   retry_after?: string | null;
   /** Activities that failed and are held in no form: Garmin id -> start. */
   activity_gaps?: Record<string, string>;
-  /** Which side ran the pull that wrote this: Supabase ("server") or the owner's Mac ("mac"). */
+  /** Which side ran the pull that wrote this: Supabase ("server") or the owner's own device. */
   pulled_by?: PullMode;
 }
 
 /**
  * Where a connection's Garmin pull runs (decisions.md 2026-12-07). Garmin
  * refuses a valid Personal API key from Supabase's egress, so the owner's runs
- * on their Mac mini and the cloud sweep leaves that connection alone.
+ * on their own Mac or iPhone and the cloud sweep leaves that connection alone.
  */
-export type PullMode = "server" | "mac";
+export type PullMode = "server" | DeviceKind;
+/** A device of the owner's that runs the pull and writes through /mac. */
+export type DeviceKind = "mac" | "phone";
 
 export interface Progress {
   wellness_through: string | null;
@@ -172,10 +174,14 @@ export interface Store {
   newestStartedAt(userId: string, source: Source): Promise<string | null>;
   /** Canonical rows of this source whose laps and streams never landed, oldest first. */
   pendingDetails(userId: string, source: Source, limit: number): Promise<{ id: string; raw_file_path: string }[]>;
-  /** Enabled Garmin connections the SERVER pulls (pull_mode 'server'); the Mac's are not swept. */
+  /** Enabled Garmin connections the SERVER pulls (pull_mode 'server'); a device's are not swept. */
   garminUsers(): Promise<string[]>;
   /** A live (unrevoked, unexpired) Garmin ingest device by its token's sha256, or null. */
-  resolveIngestToken(tokenSha256: string): Promise<{ deviceId: string; userId: string } | null>;
+  resolveIngestToken(tokenSha256: string): Promise<{ deviceId: string; userId: string; kind: DeviceKind } | null>;
+  /** Make a phone the one device that pulls this user's Garmin, by its token's sha256 (register_phone_ingest). */
+  registerPhone(userId: string, label: string, tokenSha256: string): Promise<"ok" | "not_connected">;
+  /** End one device's token. The connection and its pull_mode stay as they are. */
+  revokeIngestDevice(userId: string, deviceId: string): Promise<void>;
   /** user_config.route_privacy_radius_m, or null when the user has no user_config row (the default applies). */
   routePrivacyRadius(userId: string): Promise<number | null>;
   /** Insert or replace the activity's route (activity_routes, one row per activity). */
@@ -563,7 +569,7 @@ export interface GarminRunResult {
    * server run holds this athlete's slot, so this one called no one.
    * `skipped`: a scheduled pull left the connection alone (scheduledSkip).
    */
-  status: "not_connected" | "disabled" | "mac_pull" | "ok" | "partial" | "failed" | "busy" | "skipped";
+  status: "not_connected" | "disabled" | "mac_pull" | "phone_pull" | "ok" | "partial" | "failed" | "busy" | "skipped";
   activities?: {
     /** Activities read from list windows listed to their end. */
     listed: number;
@@ -1076,8 +1082,8 @@ export function storeTarget(store: Store, userId: string, capture?: GarminDeps["
 
 /**
  * The server's pull for one user (/sweep, /poll, /backfill). A connection the
- * owner's Mac pulls is left alone: Garmin refuses the key from here, and a run
- * that can only fail would overwrite the Mac's honest status with an error.
+ * owner's Mac or iPhone pulls is left alone: Garmin refuses the key from here, and a run
+ * that can only fail would overwrite the device's honest status with an error.
  *
  * With `claimLeaseMs` (the handler's runs), the run first takes the athlete's
  * slot (BE-079): of several requests at once exactly one runs, and the rest
@@ -1097,8 +1103,8 @@ export async function syncGarmin(
   opts: { since?: Date; limits?: RunLimits; claimLeaseMs?: number; scheduled?: boolean } = {},
 ): Promise<GarminRunResult> {
   const conn = await store.garminConnection(userId);
-  if (conn?.pullMode === "mac") {
-    return { status: "mac_pull", key_expires_at: conn.keyExpiresAt };
+  if (conn?.pullMode === "mac" || conn?.pullMode === "phone") {
+    return { status: conn.pullMode === "mac" ? "mac_pull" : "phone_pull", key_expires_at: conn.keyExpiresAt };
   }
   if (opts.scheduled && conn?.enabled && conn.vaultSecret !== null) {
     const hold = await store.scheduleHold(userId, "garmin");

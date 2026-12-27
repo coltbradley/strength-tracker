@@ -7278,6 +7278,40 @@ await db.exec("reset role;");
     await asService(`delete from ingest_devices where user_id = $1`, [GA]);
   });
 
+  await check("ST-96 a phone registers itself: one device at a time, for the verified user only, and it connects nobody new", async () => {
+    const [L, O] = [await freshId(), await freshId()];
+    for (const [u, tag] of [[L, "p"], [O, "q"]]) await db.query(`insert into auth.users(id,email) values ($1, $2)`, [u, `phone-${tag}@example.test`]);
+    const hash = (c) => c.repeat(64);
+    const register = (u, h) => asService(`select register_phone_ingest($1, 'iPhone', $2) as r`, [u, h]).then((r) => r.rows[0].r);
+    const devices = async (u) => (await db.query(`select kind, token_sha256 as h, revoked_at is null as live from ingest_devices where user_id = $1 order by kind, token_sha256`, [u])).rows;
+    const conn = async (u) => (await db.query(`select pull_mode, enabled, disconnected_at, key_expires_at from integration_credentials where user_id = $1`, [u])).rows[0];
+
+    assertEq(await attemptCode(() => asUser(L, `select register_phone_ingest('${L}', 'iPhone', '${hash("1")}')`)), "42501", "not callable by the athlete's own token");
+    assertEq(await register(L, hash("1")), "not_connected", "no connection: nobody is connected by it");
+    assertEq(await devices(L), [], "and no device is kept");
+
+    for (const u of [L, O]) await asService(`insert into integration_credentials (user_id, provider, secret_enc, pull_mode) values ($1, 'garmin', '\\x00', 'mac')`, [u]);
+    await asService(`insert into ingest_devices (user_id, label, token_sha256) values ($1, 'Mac', $2)`, [L, hash("2")]);
+    await asService(`insert into ingest_devices (user_id, label, token_sha256) values ($1, 'Mac', $2)`, [O, hash("3")]);
+    assertEq((await devices(L))[0].kind, "mac", "register.sh's rows are a Mac's");
+    assertEq(await attemptCode(() => asService(`insert into ingest_devices (user_id, label, token_sha256, kind) values ($1, 'x', $2, 'server')`, [L, hash("4")])), "23514", "kind vocabulary closed");
+
+    assertEq([await register(L, hash("1")), await register(L, hash("1"))], ["ok", "ok"], "registered, and asked again after a lost answer");
+    const after = [{ kind: "mac", h: hash("2"), live: false }, { kind: "phone", h: hash("1"), live: true }];
+    assertEq(await devices(L), after, "the Mac's turn is over; one device is live");
+    assertEq((await conn(L)).pull_mode, "phone", "the phone pulls");
+    assertEq([(await devices(O))[0].live, (await conn(O)).pull_mode], [true, "mac"], "nobody else's");
+    assertEq(await attemptCode(() => register(L, hash("3"))), "23505", "someone else's hash is refused");
+    assertEq(await devices(L), after, "and that changes nothing");
+
+    await asService(`select disconnect_integration($1, 'garmin')`, [L]);
+    await asService(`update integration_credentials set key_expires_at = now() - interval '1 day' where user_id = $1`, [L]);
+    assertEq(await register(L, hash("5")), "ok", "set up again");
+    assertEq(await conn(L), { pull_mode: "phone", enabled: true, disconnected_at: null, key_expires_at: null }, "is connecting again, with a key whose expiry nobody noted yet");
+    await asService(`update ingest_devices set revoked_at = now() where user_id = $1`, [L]);
+    assertEq((await asUser(L, `select action from v_integration_health`)).rows[0].action, "register_phone", "signed out on the phone: that is what to do");
+  });
+
   await check("ST-48 every lifecycle state is reachable, the first that holds wins, and none is stored", async () => {
     const L = await freshId();
     await db.query(`insert into auth.users(id,email) values ($1,'st48@example.test')`, [L]);

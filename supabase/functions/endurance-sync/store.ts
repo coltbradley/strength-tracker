@@ -8,7 +8,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { BudgetStore } from "./budget.ts";
 import type { CachedToken, WeightSample } from "./garmin.ts";
-import { credentialRejectionOf, type ScheduleHold, type RouteRow, type StatusPatch, type Store, type WellnessRow } from "./ingest.ts";
+import { credentialRejectionOf, type DeviceKind, type ScheduleHold, type RouteRow, type StatusPatch, type Store, type WellnessRow } from "./ingest.ts";
 import { FIDELITY, type LapRow, measurementsOnly, type NormalizedActivity, type Source, type StreamRow } from "./normalize.ts";
 
 export const BUCKET = "activity-files";
@@ -166,7 +166,7 @@ export function supabaseStore(db: SupabaseClient): Store {
         vaultSecret: vaultSecretName(plain),
         enabled: data.enabled as boolean,
         keyExpiresAt: (data.key_expires_at as string | null) ?? null,
-        pullMode: data.pull_mode === "mac" ? "mac" : "server",
+        pullMode: data.pull_mode === "mac" || data.pull_mode === "phone" ? data.pull_mode : "server",
       };
     },
 
@@ -316,7 +316,7 @@ export function supabaseStore(db: SupabaseClient): Store {
     },
 
     async resolveIngestToken(tokenSha256) {
-      const { data, error } = await db.from("ingest_devices").select("id, user_id")
+      const { data, error } = await db.from("ingest_devices").select("id, user_id, kind")
         .eq("token_sha256", tokenSha256).eq("provider", "garmin").is("revoked_at", null)
         .gt("expires_at", new Date().toISOString()).maybeSingle();
       if (error) fail("ingest device", error);
@@ -331,7 +331,22 @@ export function supabaseStore(db: SupabaseClient): Store {
         // Reported, never fatal, and never the token or its hash.
         console.warn(JSON.stringify({ event: "ingest_device_stamp_failed", device_id: data.id, error: stampErr.message.slice(0, 200) }));
       }
-      return { deviceId: data.id as string, userId: data.user_id as string };
+      return { deviceId: data.id as string, userId: data.user_id as string, kind: data.kind as DeviceKind };
+    },
+
+    async registerPhone(userId, label, tokenSha256) {
+      const { data, error } = await db.rpc("register_phone_ingest", {
+        p_user_id: userId, p_label: label, p_token_sha256: tokenSha256,
+      });
+      if (error) fail("register phone", error);
+      if (data !== "ok" && data !== "not_connected") throw new Error("register phone: unexpected answer");
+      return data;
+    },
+
+    async revokeIngestDevice(userId, deviceId) {
+      const { error } = await db.from("ingest_devices").update({ revoked_at: new Date().toISOString() })
+        .eq("id", deviceId).eq("user_id", userId).is("revoked_at", null);
+      if (error) fail("revoke ingest device", error);
     },
 
     async routePrivacyRadius(userId) {

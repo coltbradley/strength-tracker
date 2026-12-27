@@ -16,6 +16,12 @@ parse, validate and write.
 | `lock.ts` | One run at a time (below). `lock.test.ts` tests it, with real processes for crashes and signals. |
 | `keychain.ts` | Keychain reads through a pipe and writes through `security -i` on stdin. No secret ever goes in argv. |
 
+**An iPhone can do this instead** (decisions.md, 2026-12-28). One device pulls at a
+time: setting Garmin up in the iPhone app ends this Mac's token, and its hourly run
+then stops at our server with a 401, before it calls Garmin. Run `install.sh
+--uninstall` to stop it trying. Finish a long `backfill` here before setting up the
+phone. `register.sh` takes the pull back.
+
 ## Order
 
 1. The migration `20261207090000_garmin_mac_pull.sql` and the endurance-sync

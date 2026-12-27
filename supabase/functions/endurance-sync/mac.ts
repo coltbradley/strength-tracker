@@ -1,32 +1,38 @@
-// The owner's Mac pull, server side (decisions.md 2026-12-07).
+// The owner's device pull, server side (decisions.md 2026-12-07, 2026-12-28).
 //
 // Garmin refuses a valid Personal API key from Supabase's egress and accepts
-// it from the owner's Mac mini, so the Mac runs the SAME pull (runGarmin in
-// ingest.ts) with a target that talks to these routes. The Mac fetches from
-// Garmin; this side parses, validates and writes, exactly as a server pull
-// would:
+// it from the owner's own Mac or iPhone, so the device runs the pull: the Mac
+// the SAME runGarmin (ingest.ts), the iPhone its Swift port
+// (native/StrengthUI/Sources/GarminPull). The device fetches from Garmin; this
+// side parses, validates and writes, exactly as a server pull would. The paths
+// keep the Mac's name; both kinds of device use them:
 //
 //   POST /mac        {"op": ...} JSON operations, one per GarminTarget method,
 //                    and `routes`, a page of the route backfill (ST-178)
 //   POST /mac/file   ?id=<garmin activity id>&name=<activity name>, the FIT
-//                    bytes as the body: parsed HERE and stored as source
-//                    garmin, origin garmin_api, fidelity garminApiFit
+//                    or Garmin's download as it came (a ZIP holding it) as the
+//                    body: opened and parsed HERE and stored as source garmin,
+//                    origin garmin_api, fidelity garminApiFit
 //
 // Authentication is an ingest device token (`x-ingest-token: stgd_<64 hex>`),
 // stored only as its sha256 in ingest_devices, revocable, and good for one
 // thing: this user's Garmin rows through these routes. It is not a Supabase
-// session and opens nothing else. Every route but `connection` also requires
-// that user's Garmin connection to be enabled with pull_mode = 'mac', so a
-// device cannot write for a connection the server pulls.
+// session and opens nothing else. Every route but `connection` and `revoke`
+// (a device ending its own token) also requires that user's Garmin connection
+// to be enabled with pull_mode naming this device's kind, so a device cannot
+// write for a connection the server, or the other kind of device, pulls.
 //
 // The token is never logged; neither is a body.
 import { type GarminActivitySummary, sha256Hex, type WeightSample } from "./garmin.ts";
 import { json, readBounded } from "./http.ts";
 import {
   backfillRoutes,
+  type DeviceKind,
+  fitFromDownload,
   type GarminDeps,
   ingestParsed,
   MAX_GAPS,
+  NonFitOriginal,
   repairPendingDetails,
   type StatusPatch,
   type Store,
@@ -88,10 +94,11 @@ function instant(v: unknown, what: string): string {
 const nullable = <T>(v: unknown, f: (v: unknown) => T): T | null => (v === null ? null : f(v));
 
 /**
- * What a Mac run may write to its own integration_status row: the run's
- * bookkeeping, each key typed. `pulled_by` is set here, never taken.
+ * What a device's run may write to its own integration_status row: the run's
+ * bookkeeping, each key typed. `pulled_by` is the device's registered kind,
+ * never taken from it.
  */
-export function validateStatusPatch(raw: unknown): StatusPatch {
+export function validateStatusPatch(raw: unknown, by: DeviceKind = "mac"): StatusPatch {
   if (!isObj(raw)) throw new Invalid("patch must be an object");
   const out: StatusPatch = {};
   for (const [k, v] of Object.entries(raw)) {
@@ -135,7 +142,7 @@ export function validateStatusPatch(raw: unknown): StatusPatch {
         throw new Invalid(`unknown status field ${k}`);
     }
   }
-  out.pulled_by = "mac";
+  out.pulled_by = by;
   return out;
 }
 
@@ -206,7 +213,7 @@ export interface MacDeps {
 }
 
 /** The device behind the token header, or null. Constant work whatever the token. */
-async function resolveDevice(req: Request, store: Store): Promise<{ deviceId: string; userId: string } | null> {
+async function resolveDevice(req: Request, store: Store): Promise<{ deviceId: string; userId: string; kind: DeviceKind } | null> {
   const token = req.headers.get(INGEST_TOKEN_HEADER)?.trim() ?? "";
   if (!INGEST_TOKEN_RE.test(token)) return null;
   return await store.resolveIngestToken(await sha256Hex(token));
@@ -243,16 +250,23 @@ export async function handleMac(req: Request, path: string, store: Store, deps: 
               enabled: conn.enabled,
               key_expires_at: conn.keyExpiresAt,
               pull_mode: conn.pullMode ?? "server",
-              // The Mac's hourly job never passes the sweep, so it asks here (ST-48).
+              // A device's scheduled pull never passes the sweep, so it asks here (ST-48).
               hold: await store.scheduleHold(userId, "garmin"),
             }
             : null,
         });
       }
+      if (op === "revoke") {
+        // Sign-out, or the owner turning the pull off: a device can always end
+        // its own token, and only its own.
+        await store.revokeIngestDevice(userId, device.deviceId);
+        deps.log({ mode: device.kind, op, user_id: userId, device_id: device.deviceId, ms: Date.now() - started });
+        return json({ ok: true });
+      }
     }
     if (!conn || !conn.enabled) return json({ error: "Garmin is not connected or is disabled for this account." }, 409);
-    if (conn.pullMode !== "mac") {
-      return json({ error: "This Garmin connection is pulled by the server (pull_mode is not 'mac')." }, 409);
+    if (conn.pullMode !== device.kind) {
+      return json({ error: `This Garmin connection is not pulled by this device (pull_mode is not '${device.kind}').` }, 409);
     }
 
     if (isFile) {
@@ -262,20 +276,23 @@ export async function handleMac(req: Request, path: string, store: Store, deps: 
       const bytes = await readBounded(req, UPLOAD_MAX_BYTES);
       if (bytes === null) return json({ error: `File is over ${UPLOAD_MAX_BYTES} bytes.` }, 413);
       if (bytes.length === 0) return json({ error: "Empty file." }, 400);
+      let fit: Uint8Array;
       let parsed;
       try {
-        parsed = parseActivityFile(`${id}.fit`, bytes);
+        fit = await fitFromDownload(bytes, id);
+        parsed = parseActivityFile(`${id}.fit`, fit);
       } catch (e) {
+        if (e instanceof NonFitOriginal) return json({ error: e.message, parse_error: true, non_fit: e.extensions }, 422);
         if (e instanceof ParseError || e instanceof ZipError) return json({ error: e.message, parse_error: true }, 422);
         throw e;
       }
       if (parsed.format !== "fit") return json({ error: "A Garmin original must be a FIT file.", parse_error: true }, 422);
-      const result = await ingestParsed(store, userId, `${id}.fit`, bytes, parsed, {
+      const result = await ingestParsed(store, userId, `${id}.fit`, fit, parsed, {
         source: "garmin", origin: "garmin_api", fidelity: FIDELITY.garminApiFit, externalId: id,
         name: name === null ? null : name.slice(0, 200), capture: deps.capture,
       });
       deps.log({
-        mode: "mac", op, user_id: userId, device_id: device.deviceId, ms: Date.now() - started, status: result.status,
+        mode: device.kind, op, user_id: userId, device_id: device.deviceId, ms: Date.now() - started, status: result.status,
         ...(result.route ? { route: result.route } : {}),
       });
       return json({ result });
@@ -293,7 +310,7 @@ export async function handleMac(req: Request, path: string, store: Store, deps: 
         out = { held: await store.findActivity(userId, "garmin", garminId(body.id)) };
         break;
       case "status":
-        await store.writeStatus(userId, "garmin", validateStatusPatch(body.patch));
+        await store.writeStatus(userId, "garmin", validateStatusPatch(body.patch, device.kind));
         out = { ok: true };
         break;
       case "summary": {
@@ -311,7 +328,7 @@ export async function handleMac(req: Request, path: string, store: Store, deps: 
       }
       case "routes": {
         // The route backfill (ST-178), a page at a time: derived here from
-        // the stored files, so the Mac never sees one. `after` is the last
+        // the stored files, so the device never sees one. `after` is the last
         // page's `next`.
         const after = body.after === undefined || body.after === null ? null : activityCursor(body.after);
         const limit = typeof body.limit === "number"
@@ -335,7 +352,7 @@ export async function handleMac(req: Request, path: string, store: Store, deps: 
         return json({ error: `Unknown op ${op}.` }, 400);
     }
     if (op !== "find" && op !== "progress" && op !== "newest") {
-      deps.log({ mode: "mac", op, user_id: userId, device_id: device.deviceId, ms: Date.now() - started });
+      deps.log({ mode: device.kind, op, user_id: userId, device_id: device.deviceId, ms: Date.now() - started });
     }
     return json(out);
   } catch (e) {
