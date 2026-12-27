@@ -58,7 +58,7 @@ extension FixtureReads: EnduranceReads {
         285, 268, 248, 237, 229, 218, 207, 203, 203
     ]
 
-    static let efforts = [
+    static let madeUp = [
         Activity(id: "a-tread", sport: "treadmill_run", startedAt: "2026-12-07T06:40:00+00:00", elapsedS: 2_400, movingS: 2_400,
                  distanceM: 7_100, avgHr: 136, maxHr: 151, perceivedRpe: 3, rpeRecordedAt: "2026-12-07T07:48:00+00:00",
                  origin: "garmin_api", sourceDevice: "fenix 7 Pro Solar"),

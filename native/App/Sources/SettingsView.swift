@@ -5,6 +5,7 @@
 // and order are the session's (SessionModel), never settings.
 
 import CoreBridge
+import StrengthPresentation
 import StrengthStore
 import StrengthSync
 import SwiftUI
@@ -163,10 +164,11 @@ struct SettingsView: View {
             Button("Sign out", role: .destructive) { Task { await model.signOut() } }
         } message: {
             let waiting = model.counts.pending + model.counts.dead + model.counts.held
+            let files = ActivityFileText.signOut(model.activityFiles.items)
             if waiting > 0 {
-                Text("\(waiting) changes have not reached the server yet. They stay on this device and send when you sign back in as \(model.account?.email ?? "this account"). Export them first if you are handing this device on.")
+                Text("\(waiting) changes have not reached the server yet. They stay on this device and send when you sign back in as \(model.account?.email ?? "this account"). Export them first if you are handing this device on.\(files)")
             } else {
-                Text("Everything on this phone has reached the server.")
+                Text(files.isEmpty ? "Everything on this phone has reached the server." : "Your workouts have reached the server.\(files)")
             }
         }
     }

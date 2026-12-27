@@ -103,6 +103,8 @@ final class AppModel {
     var notice: String?
     /// Workout files the app was opened with, until the plan import is closed (ST-53).
     private(set) var openedPlanFiles: [URL] = []
+    /// Runs and ski days from files (ActivityFiles.swift). Never the workout log.
+    let activityFiles = ActivityFiles()
     /// When the overnight sweep may run (Today.tsx's re-run rule).
     private var sweepGate = SweepGate()
     var uploadStatus = UploadStatus(state: .idle, known: false, lastError: nil, lastSyncedAt: nil)
@@ -198,7 +200,10 @@ final class AppModel {
         watchAuth()
         pathMonitor.pathUpdateHandler = { [weak self] path in
             guard path.status == .satisfied else { return }
-            Task { @MainActor in self?.flush() }
+            Task { @MainActor in
+                self?.flush()
+                self?.activityFiles.send()
+            }
         }
         pathMonitor.start(queue: DispatchQueue(label: "net"))
     }
@@ -320,6 +325,7 @@ final class AppModel {
         phase = .signedIn
         flush()
         syncPrefs(force: true)
+        activityFiles.open(for: self)
     }
 
     /// Pull the lifter's exercise prefs and queue what the server is behind
@@ -334,6 +340,7 @@ final class AppModel {
 
     private func close() {
         if let worker = account?.worker { Task { await worker.stop() } }
+        activityFiles.close()
         account = nil
         activeSession = nil
         // A server-side sign-out (revoked or deleted session) arrives while a
@@ -388,6 +395,7 @@ final class AppModel {
         }
         flush()
         syncPrefs()
+        activityFiles.send()
     }
 
     // MARK: auth
@@ -421,6 +429,7 @@ final class AppModel {
 
     /// The routes, heart rate and sleep saved for offline reading go at sign-out.
     private func forgetRuns() {
+        activityFiles.forgetEarly()
         do { try RunReads.forget() } catch {
             // Another account's sign-in empties the folder again before using it.
             reporter.report(ErrorEvents.failedRead(read: "clear_saved_runs", status: nil, code: nil))
@@ -529,6 +538,7 @@ final class AppModel {
     func setActive(_ s: ActiveSession?) {
         try? account?.log.setValue(s, for: "active_session")
         activeSession = s
+        activityFiles.send()
     }
 
     #if DEBUG

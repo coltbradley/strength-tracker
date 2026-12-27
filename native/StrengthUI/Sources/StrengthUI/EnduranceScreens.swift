@@ -17,13 +17,16 @@ public struct EnduranceScreen: View {
     let reads: any EnduranceReads
     let timeZone: TimeZone
     let reload: Int
+    /// An activity to open, set from outside and cleared once it is open.
+    @Binding var opening: String?
 
     @State private var selected: String?
 
-    public init(reads: any EnduranceReads, timeZone: TimeZone, reload: Int) {
+    public init(reads: any EnduranceReads, timeZone: TimeZone, reload: Int, opening: Binding<String?> = .constant(nil)) {
         self.reads = reads
         self.timeZone = timeZone
         self.reload = reload
+        _opening = opening
     }
 
     public var body: some View {
@@ -37,6 +40,11 @@ public struct EnduranceScreen: View {
         list
             .navigationTitle("Endurance")
             .navigationDestination(item: $selected) { ActivityScreen(reads: reads, id: $0, timeZone: timeZone, reload: reload) }
+            .onChange(of: opening, initial: true) { _, id in
+                guard let id else { return }
+                selected = id
+                opening = nil
+            }
         #endif
     }
 

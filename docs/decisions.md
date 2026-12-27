@@ -9558,3 +9558,19 @@ and that it not feel like a road map.
   gap, never a guessed height.
 - **Nothing leaves the phone.** MapLibre takes a style for a picture only as an address,
   so the style is a file for a moment; the run is not in it.
+
+## 2026-12-27: A run or ski day from a file, on the iPhone
+
+So that a failed Garmin sync never leaves the owner stuck: `Export Original` from Garmin
+Connect, shared to the app or picked from Files (FIT, GPX, TCX or a ZIP of them).
+
+- **The app reads what a file is, not what it holds.** A FIT's `file_id` type sends a
+  planned workout to the plan import and an activity to `/upload`. A ZIP with both, a
+  route, a password or damage is explained and not sent. The server still decides.
+- **Files wait in their own folder per account, not in the strength outbox.** A set is the
+  only copy of itself; a file can be exported again. A file goes only with the token of the
+  account that added it, and is removed once the server has answered for it.
+- **Lifting first.** Queued sets go before a file, and nothing is sent during a workout.
+- **The file's name stays on the phone.** The request says `activity.fit`: a name can hold
+  a place, and request addresses are logged.
+- **No server change.** Whether Garmin's copy was joined is read from `duplicate_of`.

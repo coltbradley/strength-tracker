@@ -254,7 +254,9 @@ them, until `training_maxes` has one. Rules:
 - `-demo` runs the PWA demo's day offline with a transport that acknowledges
   writes; `-uitest` never acknowledges; `-login` shows the sign-in screen.
 - With `-demo` or `-uitest`: `-coach-ask` starts with the coach notice not yet
-  answered; `-plan-draft` adds a running plan waiting to be checked; `-dark` and `-light` set the theme.
+  answered; `-plan-draft` adds a running plan waiting to be checked; `-upload-offline`
+  makes the first activity file find no connection (`DEMO_FILES` in the environment names the
+  files "Choose files" takes); `-dark` and `-light` set the theme.
   `TEST_RUNNER_SCREENSHOT_DIR=<dir> xcodebuild … test` saves the walkthrough
   screenshots (light and dark) from `UITests/WalkthroughScreenshots.swift`.
 
@@ -409,13 +411,19 @@ Rules this code is held to:
   and say so.
 - **A running coach's plan** (ST-53) is laid out in the iPhone app's
   `RunningPlanViews.swift` and `PlanImport.swift`. Each screen reads it in a task
-  of its own, so lifting never waits for it. FIT and ZIP files also arrive from
+  of its own, so lifting never waits for it. Its FIT and ZIP files also arrive from
   Files or Mail and wait while a workout is on screen. Screens get the account's
   reads from `RunReads.source(for:)`, never by opening the cache themselves:
   opening it again ends every earlier reader.
   `native/fixtures/running-plan-mutations.json` holds the mutation bodies: the
   Swift tests check the app sends them and
   `scripts/native-payload-replay.test.mjs` applies them to the real schema.
+- **A run or ski day from a file** (`App/Sources/ActivityFiles.swift`): picked on
+  Endurance or shared to the app. `IncomingFile` tells it from a coach's planned
+  workout by its contents, never its name alone. `ActivityUploads` keeps it in a
+  folder of the account that added it until endurance-sync's `/upload` has
+  answered, and sends it only with that account's token. It shares nothing with the
+  workout log: queued sets go first, and nothing is sent while a workout is running.
 - **The iPhone's offline trail map** opens from a run or by itself from Endurance
   when a region is listed (`App/Sources/RunMap.swift`, `MapTools.swift`). It can
   colour a run by steepness (`StrengthPresentation/RunGrade.swift`) and show where
