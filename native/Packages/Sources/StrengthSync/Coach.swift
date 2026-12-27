@@ -107,6 +107,8 @@ public enum CoachEvent: Equatable, Sendable {
     case toolResult(name: String, isError: Bool)
     case done
     case error(String)
+    /// The server has no yes from this person, so nothing was sent on (ST-172).
+    case consentNeeded(CoachConsent)
 }
 
 /// Splits an SSE byte stream into events, exactly as coach.ts handles each
@@ -202,8 +204,7 @@ public final class CoachClient: @unchecked Sendable {
             guard (200..<300).contains(status) else {
                 var data = Data()
                 for try await b in bytes { data.append(b) }
-                let msg = ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["error"] as? String
-                onEvent(.error(msg ?? "The coach is unavailable (\(status))."))
+                onEvent(Self.refusal(data, status: status))
                 return
             }
             var parser = CoachStreamParser()
