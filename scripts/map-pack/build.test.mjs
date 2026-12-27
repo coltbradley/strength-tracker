@@ -6,15 +6,17 @@ import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { PARTS, style, THEMES } from "./style.mjs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { build, calm, checkBbox, metres, network, TERRAIN_ZOOM, tileRange } from "./build.mjs";
+import { grow, spread, squares, srgb } from "./ground.mjs";
 
 const PMTILES = process.env.PMTILES ?? "pmtiles";
 const has = (cmd, args) => spawnSync(cmd, args).status === 0;
+const sh = (cmd, ...args) => execFileSync(cmd, args, { maxBuffer: 1 << 26, stdio: ["ignore", "pipe", "pipe"] });
 const skip = has(PMTILES, ["--help"]) && has("gdalinfo", ["--version"]) ? false : "needs pmtiles and the GDAL tools";
 
 test("the shipped regions are valid boxes", () => {
@@ -98,10 +100,57 @@ for kind, rows in json.loads(sys.argv[2]).items():
     "pistes|Pié||7a|novice|", "pistes|||||"]);
 });
 
+test("ground: source squares, the nearest colour and the nearest plants", () => {
+  assert.deepEqual(squares([-123.15, 36.9, -121.2, 38.45], 3), ["N36W126", "N36W123"]);
+  assert.deepEqual(squares([-0.5, -0.5, 0.5, 0.5], 1), ["S01W001", "S01E000", "N00W001", "N00E000"]);
+  assert.deepEqual([0, 0.27, 1, 2].map(srgb), [1, 142, 255, 255]);
+  // Two colours at the ends of a strip of 64: each spreads, neither changes, and the middle is out of reach.
+  const strip = new Float32Array(64 * 4);
+  strip.set([0.5, 0.3, 0.1, 1]);
+  strip.set([0.4, 0.4, 0.4, 2], 63 * 4);
+  spread(strip, 64, 1, 3);
+  const red = (i) => (strip[i * 4 + 3] ? strip[i * 4] / strip[i * 4 + 3] : null);
+  assert.deepEqual([red(0), red(63), red(32)].map((v) => v && Number(v.toFixed(3))), [0.5, 0.2, null]);
+  assert.ok(Math.abs(red(5) - 0.5) < 1e-6 && Math.abs(red(58) - 0.2) < 1e-6);
+  const ids = new Uint16Array(12 * 3);
+  ids[12] = 7; ids[23] = 9;
+  grow(ids, 12, 3, 4);
+  assert.deepEqual([...ids.slice(12, 24)], [7, 7, 7, 7, 7, 0, 0, 9, 9, 9, 9, 9]);
+});
+
+/** The three public sources, as small files with the names and the metadata of the real ones. Bare west of `cx`, wood east
+ *  of it, with ice on its south; a patch of the bare ground was under snow when the picture was taken. */
+function madeUpGround(dir, [cx, cy]) {
+  const at = join(dir, "ground"), N = 900, step = 0.0002;
+  for (const d of ["map", "rgbnir/2021/N37", "swir/2021/N37", "eco"]) mkdirSync(join(at, d), { recursive: true });
+  const write = (file, type, size, bands, value) => {
+    const px = type === 12 ? new Uint16Array(size * size * bands) : new Uint8Array(size * size * bands);
+    for (let b = 0; b < bands; b++) for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) px[(b * size + j) * size + i] = value(b, (i / size) * 2 - 1, 1 - (j / size) * 2);
+    writeFileSync(join(dir, "g.raw"), px);
+    writeFileSync(join(dir, "g.hdr"), `ENVI\nsamples = ${size}\nlines = ${size}\nbands = ${bands}\nheader offset = 0\nfile type = ENVI Standard\ndata type = ${type}\ninterleave = bsq\nbyte order = 0\n`);
+    const half = (N * step) / 2;
+    sh("gdal_translate", "-q", "-of", "COG", "-co", "OVERVIEW_RESAMPLING=NEAREST", "-co", "BLOCKSIZE=128", "-a_srs", "EPSG:4326", "-a_ullr", ...[cx - half, cy + half, cx + half, cy - half].map(String),
+      "-mo", "product_version=V2.0.0", "-mo", "time_start=2021-01-01T00:00:00Z", "-mo", "time_end=2021-12-31T23:59:59Z", join(dir, "g.raw"), join(at, file));
+  };
+  const snowy = (x, y) => x > -0.3 && x < -0.2 && y > 0.1 && y < 0.2;
+  // North-east of N36W123, and the picture in squares of one degree.
+  write("map/ESA_WorldCover_10m_2021_v200_N36W123_Map.tif", 1, N, 1, (_, x, y) => (x < 0 ? 60 : y < -0.2 ? 70 : 10));
+  write("rgbnir/2021/N37/ESA_WorldCover_10m_2021_v200_N37W122_S2RGBNIR.tif", 12, N, 4, (b, x, y) => (snowy(x, y) ? 9000 : x < 0 ? [2700, 1700, 1200, 3000][b] : 300));
+  write("swir/2021/N37/ESA_WorldCover_10m_2021_v200_N37W122_SWIR.tif", 1, N / 2, 1, (_, x, y) => (snowy(x, y) ? 20 : 90));
+  // The second region stops short of the east edge, as the real outlines do at a shore.
+  const square = (west, east, properties) => ({ type: "Feature", properties, geometry: { type: "Polygon", coordinates: [[[west, cy - 1], [east, cy - 1], [east, cy + 1], [west, cy + 1], [west, cy - 1]]] } });
+  writeFileSync(join(dir, "eco.geojson"), JSON.stringify({ type: "FeatureCollection", features: [
+    square(cx, cx + 0.05, { ECO_ID: 359, ECO_NAME: "Made Up Forest", BIOME_NUM: 5, BIOME_NAME: "Temperate Conifer Forests", REALM: "Nearctic" }),
+    square(cx - 1, cx, { ECO_ID: 81, ECO_NAME: "Made Up Desert", BIOME_NUM: 13, BIOME_NAME: "Deserts & Xeric Shrublands", REALM: "Nearctic" }),
+    square(cx + 3, cx + 4, { ECO_ID: 5, ECO_NAME: "Far Away", BIOME_NUM: 1, BIOME_NAME: "x", REALM: "x" })] }));
+  sh("ogr2ogr", "-q", "-f", "ESRI Shapefile", join(at, "eco"), join(dir, "eco.geojson"), "-nln", "Ecoregions2017");
+  sh("python3", "-m", "zipfile", "-c", join(at, "Ecoregions2017.zip"), ...["shp", "shx", "dbf", "prj"].map((e) => join(at, "eco", `Ecoregions2017.${e}`)));
+  return at;
+}
+
 test("a pack holds unbroken contours, credits and matching hashes", { skip }, async () => {
   const dir = mkdtempSync(join(tmpdir(), "map-pack-test-"));
   try {
-    const sh = (cmd, ...args) => execFileSync(cmd, args, { maxBuffer: 1 << 26, stdio: ["ignore", "pipe", "pipe"] });
     // A 510 m cone centred on the corner where four tiles meet.
     const Z = TERRAIN_ZOOM, S = 256, X = 660, Y = 1580, n = 2 ** Z;
     const lon = (x) => (x / n) * 360 - 180;
@@ -194,8 +243,39 @@ test("a pack holds unbroken contours, credits and matching hashes", { skip }, as
       const east = Math.max(...pistes.flatMap((f) => f.geometry.coordinates.flat(Infinity).filter((_, i) => i % 2 === 0)));
       assert.ok(east < cx + 0.061, "cut to the box");
     }
-    const flat = await build({ ...args, out: join(dir, "flat"), ski: join(dir, "bare.json") });
+    assert.ok(!/ground|WorldCover/i.test(JSON.stringify(m)), "no ground asked for: no file, no credit");
+    const flat = await build({ ...args, out: join(dir, "flat"), ski: join(dir, "bare.json"), ground: madeUpGround(dir, [cx, cy]) });
     assert.ok(!/ski|Overture/.test(JSON.stringify(flat.files) + flat.credits + Object.keys(flat.sources)), "nowhere to ski: no file, no credit");
+
+    // The ground: ESA's own numbers, meeting exactly where two tiles do.
+    const g = flat.ground, land = join(dir, "flat", "ground.pmtiles");
+    const tile = (z, x, y) => {
+      writeFileSync(join(dir, "g.webp"), sh(PMTILES, "tile", land, String(z), String(x), String(y)));
+      sh("gdal_translate", "-q", "-of", "ENVI", "-co", "INTERLEAVE=BIP", join(dir, "g.webp"), join(dir, "g.px"));
+      const px = readFileSync(join(dir, "g.px")), side = Math.sqrt(px.length / 3);
+      assert.equal(side, g.tile_size);
+      return (c, r) => [...px.subarray((r * side + c) * 3, (r * side + c) * 3 + 3)];
+    };
+    const [desert, wood, ice] = [tile(g.cover_zoom, X, Y), tile(g.cover_zoom, X + 1, Y), tile(g.cover_zoom, X + 1, Y + 1)];
+    for (const r of [200, 511]) assert.deepEqual([desert(511, r), wood(0, r)], [[60, 1, 0], [10, 2, 0]]);
+    assert.deepEqual([ice(0, 0), ice(0, 500)], [[10, 2, 0], [70, 2, 0]]);
+    assert.deepEqual(wood(500, 300), [10, 2, 0], "the plants reach a little past their outline");
+    assert.deepEqual(g.ecoregions.map(({ index, id, name, biome, biome_name }) => [index, id, name, biome, biome_name]),
+      [[1, 81, "Made Up Desert", 13, "Deserts & Xeric Shrublands"], [2, 359, "Made Up Forest", 5, "Temperate Conifer Forests"]]);
+    // The seam lies at column 128 of its tint tile (tile 661 is the second of four). Snow in the picture colours nothing.
+    const tint = tile(g.tint_zoom, X >> 2, Y >> 2), found = new Set();
+    for (let r = 0; r < 256; r++) for (let c = 0; c < 120; c++) found.add(tint(c, r).join());
+    const sand = [0.27, 0.17, 0.12].map(srgb);
+    found.add(tint(150, 100).join());
+    for (const v of found) assert.ok(v.split(",").every((n, k) => Math.abs(n - sand[k]) <= 3), `tint ${v}`);
+    assert.deepEqual([tint(120, 100), tint(400, 100)], [sand, [0, 0, 0]], "spread into the wood, but not for ever");
+    assert.deepEqual([g.cover_dates, g.licence.url, g.licence.files], [{ from: "2021-01-01", to: "2021-12-31" }, "https://creativecommons.org/licenses/by/4.0/", ["ground.pmtiles"]]);
+    assert.ok(flat.files.some((f) => f.file === "ground.pmtiles") && flat.credits.some((c) => c.startsWith("© ESA WorldCover project 2021")) && flat.credits.includes("RESOLVE Ecoregions 2017"));
+    assert.ok(!flat.licence.files.includes("ground.pmtiles"), "not under the streets' licence");
+    assert.deepEqual(JSON.parse(sh(PMTILES, "show", "--metadata", land)).ground, JSON.parse(JSON.stringify(g)), "the file can be read without the manifest");
+    await assert.rejects(build({ ...args, out: join(dir, "nowhere"), ground: dir }), /nothing for this region/);
+    rmSync(join(dir, "ground", "swir"), { recursive: true });
+    await assert.rejects(build({ ...args, out: join(dir, "blind"), ground: join(dir, "ground") }), /land at N37W122 but no swir picture/);
 
     await assert.rejects(build(args), /EEXIST/);
     const broken = join(dir, "broken");
