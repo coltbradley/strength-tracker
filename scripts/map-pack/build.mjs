@@ -6,12 +6,14 @@
 // terrain.pmtiles (elevation, cut from Mapterhorn, for hill shading),
 // contours.pmtiles (computed here from that elevation), trails.pmtiles (the
 // streets' own trails and trail places, for every zoom), ski.pmtiles (ski lifts
-// and downhill pistes, only where there are any), terrain-credits.json
+// and downhill pistes, only where there are any), ground.pmtiles (what covers
+// the ground, and its colour; ground.mjs), terrain-credits.json
 // (Mapterhorn's own list) and manifest.json (sizes, hashes, credits).
 // --streets, --terrain, --terrain-fine and --terrain-credits also take a local
 // file. Fine elevation exists for some countries only; `--terrain-fine none`
 // builds without it. --ski takes an Overture Maps release (the newest without
-// one), a GeoJSON as ski.py writes it, or `none`.
+// one), a GeoJSON as ski.py writes it, or `none`. --ground takes `none` or a
+// folder in place of the year.
 //
 // Needs `pmtiles` (go install github.com/protomaps/go-pmtiles@latest; or set
 // PMTILES to its path), the GDAL command-line tools with WEBP and PMTiles, and
@@ -25,6 +27,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs, promisify } from "node:util";
 import { fileURLToPath } from "node:url";
+import { ground, YEAR } from "./ground.mjs";
 
 const run = promisify(execFile);
 const PMTILES = process.env.PMTILES ?? "pmtiles", PYTHON = process.env.PYTHON ?? "python3";
@@ -116,12 +119,38 @@ async function elevation(terrain, zoom, bbox, work) {
   return { tif, tiles: found, missing: cols * rows - found };
 }
 
-async function contours(tif, bbox, out, work) {
+/**
+ * Cuts the height lines where OpenStreetMap has bare rock or lasting ice, and
+ * says which in `ground`, for the map to draw them as the Swiss maps do. A line
+ * without it lies on earth, or where nobody has drawn the ground.
+ */
+async function onGround(lines, streets, out) {
+  // Opened at its closest zoom, each tile clipped to itself so nothing comes twice.
+  await run("ogr2ogr", ["-q", "-update", lines, streets, "landuse", "-nln", "cover", "-nlt", "PROMOTE_TO_MULTI", "-where", "kind in ('bare_rock', 'glacier')"]);
+  // In the file's own SQL, which knows its spatial indexes. Ice wins where both are drawn.
+  const met = `met as (select l.fid as id, l.ele, l.geom as line, st_union(st_makevalid(c.geom)) as hard,
+      st_union(case when c.kind = 'glacier' then st_makevalid(c.geom) end) as ice
+    from contour l join rtree_contour_geom a on a.id = l.fid
+      join rtree_cover_geom b on a.minx <= b.maxx and a.maxx >= b.minx and a.miny <= b.maxy and a.maxy >= b.miny
+      join cover c on c.fid = b.id group by l.fid)`;
+  const piece = (ground, shape, where) => `select ele, ${ground} as ground, st_collectionextract(${shape}, 2) as geom from met where ${where}`;
+  await run("ogr2ogr", ["-q", "-f", "GPKG", out, lines, "-nln", "contour", "-nlt", "PROMOTE_TO_MULTI", "-a_srs", "EPSG:3857", "-sql", `with ${met}
+    select * from (select ele, null as ground, geom from contour where fid not in (select id from met)
+      union all ${piece("null", "st_difference(line, hard)", "1")}
+      union all ${piece("'rock'", "st_intersection(line, hard)", "ice is null")}
+      union all ${piece("'rock'", "st_difference(st_intersection(line, hard), ice)", "ice is not null")}
+      union all ${piece("'ice'", "st_intersection(line, ice)", "ice is not null")})
+    where geom is not null and not st_isempty(geom)`]);
+}
+
+async function contours(tif, bbox, streets, out, work) {
   const lines = join(work, "contours.gpkg");
   const every = join(work, "every.gpkg");
   await run("gdal_contour", ["-q", "-a", "ele", "-i", String(CONTOUR_STEP_M), "-nln", "contour", "-f", "GPKG", tif, every]);
   // A corner every few metres, that nobody can see, is half the file.
   await run("ogr2ogr", ["-q", "-simplify", String(CONTOUR_SLACK_M), "-f", "GPKG", lines, every, "contour"]);
+  const placed = join(work, "placed.gpkg");
+  await onGround(lines, streets, placed);
   // Zoomed out only the hundreds are drawn. Sea level is the coast, which the streets already draw.
   const conf = {
     far: { target_name: "contour", minzoom: 9, maxzoom: 11 },
@@ -129,9 +158,9 @@ async function contours(tif, bbox, out, work) {
     close: { target_name: "contour_close", minzoom: 14, maxzoom: 14 },
   };
   const layer = join(work, "layers.gpkg");
-  const pick = (name, where, extra) => run("ogr2ogr", ["-q", ...extra, "-f", "GPKG", layer, lines, "-nln", name, "-nlt", "MULTILINESTRING",
+  const pick = (name, where, extra) => run("ogr2ogr", ["-q", ...extra, "-f", "GPKG", layer, placed, "-nln", name, "-nlt", "MULTILINESTRING",
     "-t_srs", "EPSG:4326", "-clipdst", ...bbox.map(String), "-dialect", "SQLite",
-    "-sql", `select geom, cast(ele as integer) as ele, cast(ele as integer) % ${INDEX_STEP_M} = 0 as major from contour where ele > 0${where}`]);
+    "-sql", `select geom, cast(ele as integer) as ele, cast(ele as integer) % ${INDEX_STEP_M} = 0 as major, ground from contour where ele > 0${where}`]);
   await pick("far", ` and cast(ele as integer) % ${INDEX_STEP_M} = 0`, []);
   await pick("near", ` and cast(ele as integer) % ${2 * CONTOUR_STEP_M} = 0`, ["-update"]);
   await pick("close", ` and cast(ele as integer) % ${2 * CONTOUR_STEP_M} <> 0`, ["-update"]);
@@ -283,13 +312,15 @@ async function describe(path, file) {
   return { file, bytes: (await stat(path)).size, sha256: hash.digest("hex") };
 }
 
-export async function build({ id, region, streets, terrain, fine = [], credits, ski: lifts = "none", out }) {
+export async function build({ id, region, streets, terrain, fine = [], credits, ski: lifts = "none", ground: covered = "none", out }) {
   const bbox = checkBbox(region.bbox);
   await mkdir(out); // refuses a folder that exists, so an old pack is never half replaced
   const work = await mkdtemp(join(tmpdir(), "map-pack-"));
   try {
     const at = (f) => join(out, f);
     const cut = (from, to, zoom) => run(PMTILES, ["extract", from, to, `--bbox=${bbox.join(",")}`, `--maxzoom=${zoom}`, "--quiet"], BIG);
+    // First, so that a source which does not answer fails in minutes. Only its name, `none`, leaves it out.
+    const land = covered === "none" ? null : await ground({ from: covered, bbox, tileRange, pmtiles: PMTILES, out: at("ground.pmtiles"), work });
     const closest = join(work, "streets.pmtiles"), coarse = join(work, "coarse.pmtiles");
     const pieces = fine.map((_, i) => join(work, `fine-${i}.pmtiles`));
     await Promise.all([cut(streets, closest, TRAILS_ZOOM), cut(terrain, coarse, TERRAIN_ZOOM), ...fine.map((f, i) => cut(f, pieces[i], FINE_ZOOM))]);
@@ -303,17 +334,18 @@ export async function build({ id, region, streets, terrain, fine = [], credits, 
     } else await copyFile(credits, at("terrain-credits.json"));
     JSON.parse(await readFile(at("terrain-credits.json"), "utf8"));
     const dem = await elevation(at("terrain.pmtiles"), fine.length ? FINE_ZOOM : TERRAIN_ZOOM, bbox, work);
-    await contours(dem.tif, bbox, at("contours.pmtiles"), work);
+    await contours(dem.tif, bbox, closest, at("contours.pmtiles"), work);
     await trails(closest, at("trails.pmtiles"), work);
     const skied = await ski(lifts, bbox, at("ski.pmtiles"), work);
-    const files = await Promise.all(["streets.pmtiles", "terrain.pmtiles", "contours.pmtiles", "trails.pmtiles", ...(skied ? ["ski.pmtiles"] : []), "terrain-credits.json"].map((f) => describe(at(f), f)));
+    const files = await Promise.all(["streets.pmtiles", "terrain.pmtiles", "contours.pmtiles", "trails.pmtiles", ...(skied ? ["ski.pmtiles"] : []), ...(land ? ["ground.pmtiles"] : []), "terrain-credits.json"].map((f) => describe(at(f), f)));
     const manifest = {
       format: 1, id, name: region.name, bbox, contour_step_m: CONTOUR_STEP_M,
-      sources: { streets, terrain, fine, ...(skied && { ski: skied }) }, elevation_tiles: { read: dem.tiles, missing: dem.missing },
-      credits: ["© OpenStreetMap contributors", "Protomaps", "Mapterhorn", ...(skied ? ["Overture Maps Foundation"] : [])],
+      sources: { streets, terrain, fine, ...(skied && { ski: skied }), ...(land && { ground: land.sources }) }, elevation_tiles: { read: dem.tiles, missing: dem.missing },
+      credits: ["© OpenStreetMap contributors", "Protomaps", "Mapterhorn", ...(skied ? ["Overture Maps Foundation"] : []), ...(land?.credits ?? [])],
       // The vector files are made from OpenStreetMap's data, so they are under its licence (4.2, 4.4).
       licence: { name: "Open Database License (ODbL) 1.0", url: "https://opendatacommons.org/licenses/odbl/1-0/",
-        files: ["streets.pmtiles", "trails.pmtiles", ...(skied ? ["ski.pmtiles"] : [])] }, files,
+        files: ["streets.pmtiles", "trails.pmtiles", ...(skied ? ["ski.pmtiles"] : [])] },
+      ...(land && { ground: land.about }), files,
     };
     await writeFile(at("manifest.json"), JSON.stringify(manifest, null, 2) + "\n");
     return manifest;
@@ -331,17 +363,17 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     terrain: { type: "string", default: "https://download.mapterhorn.com/planet.pmtiles" },
     "terrain-fine": { type: "string", default: "https://download.mapterhorn.com" },
     "terrain-credits": { type: "string", default: "https://download.mapterhorn.com/attribution.json" },
-    ski: { type: "string", default: "latest" },
+    ski: { type: "string", default: "latest" }, ground: { type: "string", default: String(YEAR) },
   } });
   const regions = JSON.parse(await readFile(new URL("regions.json", import.meta.url), "utf8"));
   if (!regions[v.region] || !v.streets || !v.out) {
-    console.error(`usage: build.mjs --region ${Object.keys(regions).join("|")} --streets <YYYYMMDD or file> --out <new folder> [--ski none]`);
+    console.error(`usage: build.mjs --region ${Object.keys(regions).join("|")} --streets <YYYYMMDD or file> --out <new folder> [--ski none] [--ground none]`);
     process.exit(2);
   }
   const base = v["terrain-fine"], { x0, x1, y0, y1 } = tileRange(regions[v.region].bbox, FINE_FILE_ZOOM), fine = [];
   if (base.endsWith(".pmtiles")) fine.push(base);
   else if (base !== "none") for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) fine.push(`${base}/${FINE_FILE_ZOOM}-${x}-${y}.pmtiles`);
-  const m = await build({ id: v.region, fine, region: regions[v.region], out: v.out, terrain: v.terrain, credits: v["terrain-credits"], ski: v.ski,
+  const m = await build({ id: v.region, fine, region: regions[v.region], out: v.out, terrain: v.terrain, credits: v["terrain-credits"], ski: v.ski, ground: v.ground,
     streets: source(v.streets, (day) => `https://build.protomaps.com/${day}.pmtiles`) });
   for (const f of m.files) console.log(`${(f.bytes / 1e6).toFixed(1).padStart(8)} MB  ${f.file}`);
   if (m.elevation_tiles.missing) console.log(`${m.elevation_tiles.missing} elevation tiles were not in the source; no contours are drawn there`);
