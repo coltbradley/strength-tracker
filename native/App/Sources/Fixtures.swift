@@ -116,7 +116,8 @@ struct DemoReads: StrengthSync {
     func recentSessions() async -> Cached<[SessionSummary]>? {
         let s = [SessionSummary(id: "past-1", plannedWorkoutId: "pw-a", startedAt: Self.iso(-6) + "T17:30:00.000Z",
                                 endedAt: Self.iso(-6) + "T18:40:00.000Z", sessionRpe: 7)]
-        return Cached(value: s, fetchedAt: Date(), stale: nil)
+        // Read before anything the demo logs: this list never gains it.
+        return Cached(value: s, fetchedAt: .distantPast, stale: nil)
     }
 
     func lastActuals(exerciseIds: [String], excludingSession: String?) async -> Cached<[String: LastActual]>? {
