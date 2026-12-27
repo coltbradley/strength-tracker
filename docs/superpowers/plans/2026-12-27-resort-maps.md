@@ -36,6 +36,9 @@ it works for any resort with mapped runs.
   Promised Land Express and 45% of Backside Express; turned, no lift is hidden. The angle is
   chosen by counting what can be seen. What a hill does hide is not drawn.
 - Four styles from one scene: Painted, Golden hour, Poster, Frost. The owner picks.
+- Woods have a dark floor, so no snow shows between trees and the pistes stay clean:
+  `contrast.py` measures piste against woods at 5.5 to 1 (Painted), 6.1 (Poster), 4.8 (Golden
+  hour) and 3.2 (Frost), at a phone's size.
 - Not tested: a resort other than Northstar, a real track, a phone's screen.
 
 ## Build
