@@ -1,6 +1,6 @@
 // How the trail map looks and which parts of it show. Both are kept on this
 // phone only. The looks and the parts are drawn by scripts/map-pack/style.mjs,
-// which writes each layer's parts into its metadata.
+// which writes each layer's parts into its metadata; skiing's are in SkiStyle.swift.
 
 import Foundation
 
@@ -39,7 +39,7 @@ public enum MapLook: String, CaseIterable, Sendable, Identifiable {
 
 /// A part of the map that can be turned off.
 public enum MapPart: String, CaseIterable, Sendable, Identifiable {
-    case trails, tracks, distances, names, contours, hills, places
+    case trails, tracks, distances, names, contours, hills, places, ski
 
     public var id: String { rawValue }
 
@@ -52,8 +52,12 @@ public enum MapPart: String, CaseIterable, Sendable, Identifiable {
         case .contours: "Contour lines"
         case .hills: "Hill shading"
         case .places: "Water, toilets and trailheads"
+        case .ski: "Ski runs and lifts"
         }
     }
+
+    /// The switches for a map. Skiing has one only where the region has the file.
+    public static func offered(ski: Bool) -> [MapPart] { allCases.filter { $0 != .ski || ski } }
 
     /// The saved form, "names,hills". A part this build does not know is dropped.
     public static func read(_ saved: String) -> Set<MapPart> {

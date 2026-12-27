@@ -52,8 +52,28 @@ public enum Sport {
         case "track": "Track run"
         case "walk": "Walk"
         case "hike": "Hike"
+        case "ski": "Ski day"
         case "strength": "Strength (watch)"
         default: "Other"
+        }
+    }
+
+    /// One word for a day's strip and its voice. Skiing is never called a run.
+    static func noun(_ sport: String) -> String {
+        switch sport {
+        case "walk", "hike", "ski": sport
+        default: isRun(sport) ? "run" : "other"
+        }
+    }
+
+    /// Its SF Symbol.
+    static func symbol(_ sport: String) -> String {
+        switch sport {
+        case "walk": "figure.walk"
+        case "hike": "figure.hiking"
+        case "ski": "figure.skiing.downhill"
+        case "strength": "figure.strengthtraining.traditional"
+        default: isRun(sport) ? "figure.run" : "figure.mixed.cardio"
         }
     }
 
@@ -98,7 +118,9 @@ public struct ActivityRow: Identifiable, Equatable, Sendable {
     public var id: String
     public var localDate: String
     public var title: String
-    /// "40:00 · 7.1 km · ↑35 ↓ unknown".
+    public var symbol: String
+    /// "40:00 · 7.1 km · ↑35 ↓ unknown". A ski day has its time and descent,
+    /// and leaves out what is not known.
     public var facts: String
     /// "RPE 5" or "unrated": an unrated effort is never read as an easy one.
     public var rating: String
@@ -132,13 +154,13 @@ public enum ActivityListModel {
     }
 
     static func row(_ a: Activity, _ day: String, _ copies: [ActivityCopy]) -> ActivityRow {
-        let facts = [
-            (a.elapsedS ?? a.movingS).map(EnduranceText.duration) ?? "time unknown",
-            a.distanceM.map(EnduranceText.km) ?? "distance unknown",
-            elevation(a),
-        ]
+        let time = (a.elapsedS ?? a.movingS).map(EnduranceText.duration)
+        // The distance of a ski day is half lifts, and reads as if it were run.
+        let facts = a.sport == "ski"
+            ? [time, SkiDay.short(a)].compactMap { $0 }
+            : [time ?? "time unknown", a.distanceM.map(EnduranceText.km) ?? "distance unknown", elevation(a)]
         return ActivityRow(
-            id: a.id, localDate: day, title: title(a), facts: facts.joined(separator: " · "),
+            id: a.id, localDate: day, title: title(a), symbol: Sport.symbol(a.sport), facts: facts.joined(separator: " · "),
             rating: a.perceivedRpe.map { "RPE \($0)" } ?? "unrated", source: Origin.line(a, copies),
             copies: copies.isEmpty ? nil : "\(copies.count + 1) copies"
         )
@@ -311,14 +333,25 @@ public struct ActivityDetailModel: Equatable, Sendable {
     var track: [RouteTrackPoint] = []
     /// Under the line when there is one, in its place when there is not.
     public var routeCaption: String
+    /// A ski day has a page of its own; nil for every other sport.
+    public var ski: SkiDay?
 
     /// nil when the activity no longer counts.
     public static func build(_ d: ActivityDetail, timeZone: TimeZone) -> ActivityDetailModel? {
         guard let a = d.activity else { return nil }
         let charts = ActivityCharts.build(d.streams, indoor: Sport.isIndoor(a.sport))
         var route = d.route.flatMap(RouteDrawing.init)
-        let profile = GradeProfile(d.streams, distanceM: a.distanceM)
-        if let line = route { route?.grades = RouteGrades.build(line, profile) }
+        // The bands and the climbs are a runner's: 5% is where a run feels uphill.
+        let skis = a.sport == "ski", profile = GradeProfile(skis ? [] : d.streams, distanceM: a.distanceM)
+        if let line = route {
+            if skis {
+                route?.legs = line.placed(d.skiLegs ?? [])
+                // Half of a ski day's kilometres are lifts, so counting them says nothing.
+                route?.markers = []
+            } else {
+                route?.grades = RouteGrades.build(line, profile)
+            }
+        }
         var model = ActivityDetailModel(
             title: ActivityListModel.title(a), subtitle: subtitle(a, timeZone),
             origin: "From \(Origin.line(a, d.copies))", rating: rating(a, timeZone),
@@ -328,6 +361,7 @@ public struct ActivityDetailModel: Equatable, Sendable {
             route: route, routeCaption: routeCaption(a, route, d.route)
         )
         model.climbs = profile.biggestClimbs()
+        if skis { model.ski = .build(a, d, route: route, charts: charts.charts) }
         if let route { model.track = RouteTrack.build(route, d.streams, distanceM: a.distanceM) }
         return model
     }
@@ -625,6 +659,8 @@ public struct RouteDrawing: Equatable, Sendable {
     public var markers: [Marker]
     /// How steep each part was, or nil when it is not known.
     public internal(set) var grades: RouteGrades?
+    /// A ski day's runs and lifts, those that can be placed; empty otherwise.
+    public internal(set) var legs: [RouteLeg] = []
     /// Metres in one unit of the square.
     var metresPerUnit: Double
     /// Every kilometre marker found on the line, in order: metres run, which

@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { PLACES } from "./build.mjs";
+import { pack, swift, SWIFT } from "./demo-ski.mjs";
 import { style, THEMES } from "./style.mjs";
 
 const app = new URL("../../native/App/Map/", import.meta.url);
@@ -28,7 +29,15 @@ test("each region the app offers names one published release and its hashes", ()
   for (const r of read("regions.json")) {
     assert.deepEqual(r.bbox, regions[r.id].bbox);
     assert.match(r.release, new RegExp(`^https://github\\.com/coltbradley/strength-tracker/releases/download/map-${r.id}-\\d{8}$`));
-    assert.deepEqual(r.files.map((f) => f.file), ["streets.pmtiles", "terrain.pmtiles", "contours.pmtiles", "trails.pmtiles"]);
+    // Skiing is only where a region has lifts; the app offers its switch by the file.
+    assert.deepEqual(r.files.map((f) => f.file).filter((f) => f !== "ski.pmtiles"), ["streets.pmtiles", "terrain.pmtiles", "contours.pmtiles", "trails.pmtiles"]);
+    // Without it the app gives the level in words, never a colour that is wrong there.
+    if (r.files.some((f) => f.file === "ski.pmtiles")) assert.match(r.skiSigns ?? "", /^(north-america|europe|japan)$/, `${r.id}: skiSigns`);
     for (const f of r.files) assert.ok(/^[0-9a-f]{64}$/.test(f.sha256) && f.bytes > 0, f.file);
   }
+});
+
+test("the demo's ski day and its map come from one made-up drawing", () => {
+  assert.equal(readFileSync(SWIFT, "utf8"), swift(), "run: node scripts/map-pack/demo-ski.mjs");
+  assert.deepEqual(readFileSync(new URL("../../native/UITests/MapPack/ski.pmtiles", import.meta.url)), pack(), "run: node scripts/map-pack/demo-ski.mjs");
 });

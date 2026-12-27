@@ -25,6 +25,9 @@ struct MapRegion: Decodable, Identifiable, Sendable {
     /// a new map is a new address.
     var release: URL
     var files: [File]
+    /// Whose trail signs the ski runs here have (`SkiSigns`); without it their
+    /// level is in words.
+    var skiSigns: String?
 
     var bytes: Int64 { files.reduce(0) { $0 + $1.bytes } }
     var version: String { release.lastPathComponent }
@@ -62,7 +65,7 @@ final class MapPacks {
         // The UI test's small region, read from the Mac's own disk.
         if AppModel.isFixture, let path = ProcessInfo.processInfo.environment["DEMO_MAP"] {
             let demo = MapRegion(id: "demo", name: "Mount Tamalpais", bbox: [-122.63, 37.89, -122.57, 37.942],
-                                 release: URL(fileURLWithPath: path), files: [])
+                                 release: URL(fileURLWithPath: path), files: [], skiSigns: "north-america")
             regions = [demo]
             store = MapStore(regions: [demo])
             states["demo"] = .ready(demo.release)

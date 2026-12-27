@@ -29,7 +29,7 @@ extension PostgRESTAnalysisReads: TrainingWeekReads {
             ("select", "id,planned_workout_id,started_at,ended_at,session_rpe"), ("discarded_at", "is.null"),
         ] + window + [("order", "started_at.asc,id.asc")])
         async let activities = get([Activity].self, "v_live_activities", [
-            ("select", "id,sport,name,started_at,elapsed_s,moving_s,distance_m,ascent_m,descent_m,avg_hr,max_hr,avg_power_w,power_source,perceived_rpe,rpe_recorded_at,source,origin,source_device"),
+            ("select", "id,sport,sport_raw,name,started_at,elapsed_s,moving_s,distance_m,ascent_m,descent_m,avg_hr,max_hr,avg_power_w,power_source,perceived_rpe,rpe_recorded_at,source,origin,source_device"),
         ] + window + [("order", "started_at.asc,id.asc")])
         async let lifting = get([SessionLoad].self, "v_strength_session_load", [
             ("select", "source_id,duration_min,duration_over_4h,load_au,load_au_est"),

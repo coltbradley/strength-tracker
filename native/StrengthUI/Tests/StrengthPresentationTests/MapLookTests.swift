@@ -25,7 +25,8 @@ struct MapLookTests {
         let all = try Self.layers(.standard, dark: false)
         func shown(_ off: Set<MapPart>) -> Set<String> { Set(MapPart.layers(all, off: off).filter(\.value).keys) }
         let every = shown([])
-        for part in MapPart.allCases { #expect(shown([part]).count < every.count, "\(part)") }
+        // Skiing's layers are not in the shipped style (SkiTests).
+        for part in MapPart.offered(ski: false) { #expect(shown([part]).count < every.count, "\(part)") }
         #expect(shown(Set(MapPart.allCases)).isEmpty)
         #expect(!shown([.trails]).contains("trail-name") && shown([.trails]).contains("track-name"))
         #expect(!shown([.names]).contains("trail-name") && shown([.names]).contains("trail-path"))

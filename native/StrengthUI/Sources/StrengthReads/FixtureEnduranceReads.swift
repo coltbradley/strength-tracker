@@ -6,10 +6,12 @@ import Foundation
 
 extension FixtureReads: EnduranceReads {
     public func activities(limit: Int) async -> Cached<ActivityPage>? {
-        wrap(ActivityPage(activities: Array(Self.efforts.prefix(limit)), copies: Self.effortCopies, weeks: Self.effortWeeks))
+        let all = (Self.efforts + [skiEffort]).sorted { $0.startedAt > $1.startedAt }
+        return wrap(ActivityPage(activities: Array(all.prefix(limit)), copies: Self.effortCopies, weeks: Self.effortWeeks))
     }
 
     public func activity(id: String) async -> Cached<ActivityDetail>? {
+        if id == skiEffort.id { return wrap(skiDetail) }
         guard let a = Self.efforts.first(where: { $0.id == id }) else { return wrap(ActivityDetail(activity: nil)) }
         guard id == "a-trail" else {
             let indoor = a.sport == "treadmill_run"
@@ -80,6 +82,42 @@ extension FixtureReads: EnduranceReads {
             boundaryEstimated: false, aetBpm: 140, aetMethod: "hr_drift", aetMeasuredOn: "2026-11-21",
             lthrBpm: 165, lthrMeasuredOn: "2026-10-24"
         )
+    }
+
+    /// Six runs on made-up pistes (`FixtureSkiDay.swift`). The fourth is between
+    /// them, and its top speed was not recorded.
+    var skiEffort: Activity {
+        Activity(id: "a-ski", sport: "ski", startedAt: "\(skiDay)T09:05:00+00:00", elapsedS: Self.skiSeconds, distanceM: Self.skiMetres,
+                 descentM: Self.skiDescent, avgHr: 108, maxHr: 149, origin: "garmin_api", sourceDevice: "fenix 7 Pro Solar")
+    }
+
+    var skiDetail: ActivityDetail {
+        let time = Self.skiDistance.indices.map { Double($0) * 15 }
+        let start = "\(skiDay)T09:05:00Z"
+        return ActivityDetail(
+            activity: skiEffort,
+            streams: [ActivityStream(channel: "time", samples: time), ActivityStream(channel: "distance", samples: Self.skiDistance),
+                      ActivityStream(channel: "altitude", samples: Self.skiAltitude)],
+            route: ActivityRoute(segments: [Self.skiRoute], kmMarkers: Self.skiKm, trimRadiusM: 200),
+            skiLegs: Self.skiLegs.map { leg in
+                var leg = leg
+                leg.startedAt = Self.after(start, seconds: Double(leg.startedAt))
+                leg.endedAt = leg.endedAt.map { Self.after(start, seconds: Double($0)) }
+                return leg
+            }
+        )
+    }
+
+    /// A leg whose times are still seconds from the start.
+    static func demoLeg(_ index: Int, _ kind: String, _ from: Int, _ to: Int, _ vertical: Double, _ along: Double, _ top: Double?,
+                        _ start: Double, _ end: Double) -> SkiLeg {
+        SkiLeg(legIndex: index, kind: kind, startedAt: String(from), endedAt: String(to), verticalM: vertical, distanceM: along,
+               maxSpeedMps: top, startFraction: start, endFraction: end)
+    }
+
+    private static func after(_ start: String, seconds: Double?) -> String {
+        let f = ISO8601DateFormatter()
+        return f.date(from: start).map { f.string(from: $0.addingTimeInterval(seconds ?? 0)) } ?? start
     }
 
     static let effortCopies = [ActivityCopy(id: "a-trail-2", duplicateOf: "a-trail", source: "garmin", origin: "garmin_api")]
