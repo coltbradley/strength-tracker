@@ -348,6 +348,17 @@ final class AppModel {
         account?.flushSoon()
     }
 
+    /// When this TestFlight build stops opening (ST-190); nil in a development
+    /// build. Read again when `localDate` changes.
+    var expiry: BuildExpiry? {
+        _ = localDate
+        var built = Bundle.main.object(forInfoDictionaryKey: "BuildDate") as? String
+        #if DEBUG
+        if Self.isFixture { built = UserDefaults.standard.string(forKey: "build-date") }  // `-build-date 2026-10-01`
+        #endif
+        return BuildExpiry(buildDate: built)
+    }
+
     func becameActive() {
         localDate = AppModel.today()
         // Back in the foreground: held writes are asked again (offline.md).
