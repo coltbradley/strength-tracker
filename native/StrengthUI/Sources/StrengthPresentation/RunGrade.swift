@@ -42,16 +42,16 @@ public enum GradeBand: String, CaseIterable, Sendable, Identifiable {
         }
     }
 
-    /// The line's colour on the light or the dark map. Blue is down and orange
-    /// or red is up, which colour-blind eyes tell apart, and no two are equally
-    /// light (GradeTests). The map's style holds its colours the same way.
+    /// The line's colour on the light or the dark map. Blue is down and warm
+    /// is up, which colour-blind eyes tell apart, no two are equally light, and
+    /// none is taken for a trail or a fire road under it (GradeTests).
     public func hex(dark: Bool) -> String {
         switch self {
-        case .steepDown: dark ? "#dff1ff" : "#0a2a66"
-        case .down: dark ? "#4aa4ef" : "#0b76a8"
-        case .flat: dark ? "#74767a" : "#949186"
-        case .up: dark ? "#d06a12" : "#c85a00"
-        case .steepUp: dark ? "#ffa3ac" : "#86160f"
+        case .steepDown: dark ? "#e0f3fd" : "#10105a"
+        case .down: dark ? "#209ae8" : "#3386de"
+        case .flat: dark ? "#80808c" : "#77707b"
+        case .up: dark ? "#a94b00" : "#e37023"
+        case .steepUp: dark ? "#deb5d7" : "#541117"
         }
     }
 }
