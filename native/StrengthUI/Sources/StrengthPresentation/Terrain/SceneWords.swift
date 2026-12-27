@@ -223,6 +223,10 @@ public struct PaintedName: Equatable, Sendable {
         return out
     }
 
+    /// Which names are turned round, seen from here: when this changes their
+    /// letters are laid again.
+    public static func turned(_ names: [PaintedName], face: Float) -> [Bool] { names.map { isAway($0, face) } }
+
     /// Whether a name would be upside down from here.
     static func isAway(_ name: PaintedName, _ face: Float) -> Bool {
         let d = name.spine[name.spine.count - 1] - name.spine[0]

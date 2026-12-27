@@ -45,6 +45,16 @@ struct FilmJobTests {
         #expect(FilmText.making(job.progress()) == "Making film 21%")
     }
 
+    @Test("a film that was ready is still there after the app was closed, and made again when its file is not")
+    func kept() throws {
+        var job = FilmJob(spec(), now: now)
+        (0..<10).forEach { job.made($0) }
+        job.joined()
+        #expect(try #require(FilmJob(job.manifest, files: [], hasFilm: true, owner: "me", now: now)).end == .ready)
+        let lost = try #require(FilmJob(job.manifest, files: [], hasFilm: false, owner: "me", now: now))
+        #expect(lost.next(.init()) == .make(0) && lost.end == nil)
+    }
+
     @Test("all pieces made, it may be joined while the app is away")
     func joins() {
         var job = FilmJob(spec(), now: now)

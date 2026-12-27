@@ -75,6 +75,11 @@ public struct SceneFrame: Sendable {
         self.pixelsPerPoint = pixelsPerPoint
     }
 
+    /// For the pass that paints the ground's own picture, which no camera sees.
+    public static func baking(width: Int, height: Int) -> SceneFrame {
+        SceneFrame(view: SceneView(eye: SIMD3(0, 12, 12), target: SIMD3(0, 0, 0), angle: TerrainCamera.view), width: Float(width), height: Float(height), pixelsPerPoint: 1)
+    }
+
     /// Named and in order as `Frame` in native/shaders/scene.wgsl.
     func fields(_ model: TerrainModel, _ look: SceneLook) -> [(String, SIMD4<Float>)] {
         let shape = width / height, clip = view.clip(shape), window = view.window(shape)

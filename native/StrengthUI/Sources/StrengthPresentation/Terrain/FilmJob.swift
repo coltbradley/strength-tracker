@@ -51,6 +51,8 @@ public struct FilmManifest: Codable, Equatable, Sendable {
     public var done: Set<Int>
     /// Whether the phone already said once that it waits.
     public var hasTold = false
+    /// Whether the pieces are one film now.
+    public var isJoined = false
 
     /// A film nobody came back for is thrown away.
     static let keptFor: TimeInterval = 24 * 60 * 60
@@ -103,9 +105,14 @@ public struct FilmJob: Equatable, Sendable {
 
     /// Goes on where an earlier run of the app stopped. `files` are the pieces
     /// that are really there; one that was being written does not count.
-    public init?(_ left: FilmManifest, files: Set<Int>, owner: String?, now: Date) {
+    public init?(_ left: FilmManifest, files: Set<Int>, hasFilm: Bool = false, owner: String?, now: Date) {
         guard left.isGood(owner: owner, now: now) else { return nil }
         manifest = left
+        if left.isJoined, hasFilm {
+            end = .ready
+            return
+        }
+        manifest.isJoined = false
         manifest.done.formIntersection(files.filter { (0..<Self.pieces(left.spec.frames)).contains($0) })
     }
 
@@ -152,7 +159,10 @@ public struct FilmJob: Equatable, Sendable {
         manifest.done = []
     }
 
-    public mutating func joined() { end = .ready }
+    public mutating func joined() {
+        manifest.isJoined = true
+        end = .ready
+    }
 
     /// Whether to say, once per film, that it waits for the app.
     public mutating func shouldTell(_ around: Surroundings, mayNotify: Bool) -> Bool {
@@ -164,6 +174,17 @@ public struct FilmJob: Equatable, Sendable {
 
 /// What the film's chip and sheet say.
 public enum FilmText {
+    public static let share = "Share film"
+    public static let about = "A 19 second film of this run, made on this phone. Nothing is sent until you share it."
+    public static let hide = "Hide start and finish"
+    public static let hideMore = "Leaves the first and last part of the run off the film, so it does not show where you set out. The numbers stay those of the whole run."
+    public static let make = "Make film"
+    public static let goOn = "You can close this and go on. If you leave the app, the film waits and goes on when you are back."
+    public static let ready = "Film ready"
+    public static let delete = "Delete film"
+    public static let failed = "The film could not be made. Try again."
+    public static let other = "Another film is being made. One at a time."
+    public static let joining = "Finishing film"
     public static let paused = "Your film is paused. Open the app to finish it."
 
     public static func making(_ progress: Double) -> String { "Making film \(Int(progress * 100))%" }

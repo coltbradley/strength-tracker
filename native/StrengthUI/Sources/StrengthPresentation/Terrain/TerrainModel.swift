@@ -60,6 +60,8 @@ public struct TerrainModel: Sendable {
     /// Heights in the model's units; NaN in a gap.
     let tops: [Float]
     let lowest: Float
+    public var columns: Int { box.columns }
+    public var rows: Int { box.rows }
     /// The top of the highest ground, in the model's units.
     let highest: Float
     let unitsPerMetre: Float

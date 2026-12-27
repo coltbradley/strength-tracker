@@ -5,6 +5,22 @@
 
 import Foundation
 
+/// Whose map a picture is made of. Their licences ask to be named on it.
+public enum MapSource: String, CaseIterable, Sendable {
+    case openStreetMap = "OpenStreetMap contributors (ODbL)"
+    case protomaps = "Protomaps"
+    case mapterhorn = "Mapterhorn"
+    /// Only where a region's ski file is drawn.
+    case overture = "Overture"
+
+    /// What every run's scene is drawn from.
+    public static let ground: [MapSource] = [.openStreetMap, .protomaps, .mapterhorn]
+
+    public static func credit(_ sources: [MapSource]) -> String {
+        "Map © " + allCases.filter(sources.contains).map(\.rawValue).joined(separator: ", ")
+    }
+}
+
 /// What a film says about a run.
 public struct RunCard: Equatable, Sendable {
     public var activity: String
@@ -71,10 +87,11 @@ public struct FilmPlan: Sendable {
         var day: String?
         var metres: Double?
         var climbed: Double?
+        var credit: String
     }
 
-    public init(model: TerrainModel, line: SceneLine, card: RunCard, seconds: Float = FilmPlan.seconds) {
-        texts = Texts(title: card.title, day: card.day, metres: card.metres, climbed: card.climbed)
+    public init(model: TerrainModel, line: SceneLine, card: RunCard, sources: [MapSource] = MapSource.ground, seconds: Float = FilmPlan.seconds) {
+        texts = Texts(title: card.title, day: card.day, metres: card.metres, climbed: card.climbed, credit: MapSource.credit(sources))
         heights = (0...240).map { line.point(Float($0) / 240).y }
         var up: [Float] = [0]
         for (a, b) in zip(heights, heights.dropFirst()) { up.append(up[up.count - 1] + max(0, b - a)) }
@@ -253,11 +270,11 @@ public struct FilmPlan: Sendable {
     static func big(_ s: String) -> WordItem { WordItem(s, size: 136, weight: 800, edge: 8, soft: true) }
     static func total(_ s: String) -> WordItem { WordItem(s, size: 92, weight: 800, edge: 8, soft: true) }
     static func small(_ s: String) -> WordItem { WordItem(s, size: 46, weight: 700, edge: 6, soft: true) }
-    /// The map's makers ask to be named wherever it is shown.
-    public static let credit = "Map © OpenStreetMap contributors, Protomaps, Mapterhorn"
+    /// On every picture of the film: the map is what it shows.
+    static func credit(_ s: String) -> WordItem { WordItem(s, size: 32, weight: 700, edge: 6, soft: true) }
 
     static func items(_ t: Texts) -> [WordItem] {
-        var out = [title(t.title), small(credit), small("km"), small("m up"), small("distance"), small("climbed")]
+        var out = [title(t.title), credit(t.credit), small("km"), small("m up"), small("distance"), small("climbed")]
         if let day = t.day { out.append(small(day)) }
         out += "0123456789.,".flatMap { [big(String($0)), small(String($0)), total(String($0))] }
         return out + [total("km"), total("m")]
@@ -342,7 +359,8 @@ public struct FilmPlan: Sendable {
                 x = max(whole, write([Self.small(label)], x, 632, f.totals)) + 30
             }
         }
-        _ = write([Self.small(Self.credit)], left, 756, 0.8, shrink: 0.5)
+        let credit = Self.credit(texts.credit), span = (words.places[credit]?.advance ?? 0) / Self.scale
+        _ = write([credit], left, 758, 1, shrink: min(1, (Self.width - left * 2) / max(span, 1)))
 
         // The heights of the run, coloured up to where it is.
         let low = heights.min()!, high = max(heights.max()!, low + 1e-4), across: Float = 410, foot: Float = 720, tall: Float = 56

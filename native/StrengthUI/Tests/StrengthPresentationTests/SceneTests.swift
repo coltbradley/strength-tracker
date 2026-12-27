@@ -315,7 +315,20 @@ struct FilmTests {
     @Test("the film names its map's makers, and every word it writes has a place")
     func words() throws {
         let film = try Scene().film(3)
-        #expect(film.items.contains { $0.text.contains("OpenStreetMap") })
+        let credit = FilmPlan.credit("Map © OpenStreetMap contributors (ODbL), Protomaps, Mapterhorn")
+        #expect(film.items.contains(credit))
+        #expect(MapSource.credit(MapSource.ground + [.overture]) == credit.text + ", Overture")
+        // On every picture, at full strength and inside it.
+        let words = SceneWords(film.items, advance: advance), place = try #require(words.places[credit])
+        for k in film.frames.indices {
+            let cards = film.cards(k, words: words, look: .golden)
+            // Six corners a piece; its first is the top left one.
+            let own = stride(from: 0, to: cards.count, by: 60).filter { i in
+                cards[i + 8] == 0 && abs(cards[i + 2] * Float(SceneWords.width) - place.x) < 0.01 && abs(cards[i + 3] * Float(words.height) - place.y) < 0.01
+            }
+            #expect(own.count == 1, "picture \(k)")
+            for i in own { #expect(cards[i + 7] == 1 && cards[i] >= 0 && cards[i + 20] <= FilmPlan.width && cards[i + 20] - cards[i] > 300) }
+        }
         #expect(FilmPlan.kilometres(24_349) == "24.3" && FilmPlan.kilometres(960) == "1.0")
         #expect(FilmPlan.metres(1_221.4) == "1,221" && FilmPlan.metres(1_005) == "1,005" && FilmPlan.metres(87) == "87")
         for c in "24.3" + "1,221" { #expect(film.items.contains(FilmPlan.big(String(c))) && film.items.contains(FilmPlan.total(String(c)))) }
@@ -326,5 +339,30 @@ struct FilmTests {
         let s = try Scene(), film = FilmPlan(model: s.model, line: s.line, card: RunCard(activity: "a", title: "Run", day: nil, metres: nil, climbed: nil), seconds: 2)
         let words = SceneWords(film.items, advance: advance)
         for k in [0, 30, 59] { #expect(!film.cards(k, words: words, look: .golden).contains { $0.isNaN }) }
+    }
+}
+
+@Suite("Run scene")
+struct RunSceneTests {
+    @Test("a map without heights has no 3D view, and says so", arguments: ["nowhere"])
+    func noGround(folder: String) throws {
+        let route = try #require(RouteDrawing(ActivityRoute(segments: [FixtureReads.demoRun], kmMarkers: [], trimRadiusM: 200)))
+        #expect(throws: RunScene.Failure.self) {
+            _ = try RunScene(route, folder: URL(fileURLWithPath: "/\(folder)")) { _ in TilePixels(side: 0, rgba: []) }
+        }
+    }
+
+    @Test("parts turned off are not drawn, and the run's facts mark its film")
+    func parts() async throws {
+        let detail = try #require(await FixtureReads().activity(id: "a-trail")?.value)
+        let route = try #require(ActivityDetailModel.build(detail, timeZone: .gmt)?.route), card = try #require(route.card)
+        #expect(card.activity == "a-trail" && card.title == "Long trail run" && card.metres != nil && card.day != nil)
+        var other = route
+        other.card?.title = "Another name"
+        #expect(RunScene.content(route, map: "a") != RunScene.content(other, map: "a"))
+        #expect(RunScene.content(route, map: "a") != RunScene.content(route, map: "b"))
+        let s = try Scene()
+        #expect(SceneStrip.trails(s.cover, paths: false, tracks: false).triangles.isEmpty)
+        #expect(SceneStrip.trails(s.cover, paths: true, tracks: false).triangles.count < SceneStrip.trails(s.cover, paths: true, tracks: true).triangles.count)
     }
 }

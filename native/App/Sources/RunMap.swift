@@ -84,7 +84,8 @@ struct FullMap: View {
                 }
                 .overlay(alignment: .bottomTrailing) {
                     VStack(alignment: .trailing, spacing: 0) {
-                        MapControls(tools: tools, grades: route?.grades, locates: !solid)
+                        FilmChip()
+                        MapControls(tools: tools, grades: route?.grades, locates: !solid, solid: solid)
                         MapCredits()
                     }
                 }

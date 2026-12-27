@@ -39,6 +39,7 @@ enum RunReads {
     @MainActor static func forget() throws {
         opened = nil
         MapTools.forget()
+        FilmExporter.shared.clear()
         try cache.clear()
     }
 
