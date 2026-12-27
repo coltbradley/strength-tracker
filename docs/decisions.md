@@ -9727,7 +9727,6 @@ There is no proxy and no pretending to be another client.
   server follows if it can. Disconnect ends the connection itself, and needs the
   server; activities stay.
 
-<<<<<<< HEAD
 ## 2026-12-27: Every run on one map, a planned run's page, and a held run (ST-179, ST-53)
 
 - **"Everywhere you've run" counts runs, not passes, and draws shared ground once.** Two
@@ -9779,7 +9778,7 @@ Connect, shared to the app or picked from Files (FIT, GPX, TCX or a ZIP of them)
 - **The day's figures come from `v_ski_days`, with their source in words.** Its climb never
   includes a lift; the activity's own does, so that one stands in only for an older server.
   Climbs and no lift is laid out as a tour, whatever the watch called it.
-=======
+
 ## 2026-12-27: A pack can say what the ground is
 
 - **`ground.pmtiles` holds what covers the ground, bare ground's own colour and the
@@ -9797,4 +9796,3 @@ Connect, shared to the app or picked from Files (FIT, GPX, TCX or a ZIP of them)
 - **A source that does not answer fails the build**, before the long steps. Only
   `--ground none`, a choice in the workflow, leaves the file out; the app then draws as
   before.
->>>>>>> origin/main

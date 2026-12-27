@@ -6,13 +6,8 @@ import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-<<<<<<< HEAD
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { BARE, PARTS, style, THEMES } from "./style.mjs";
-=======
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { PARTS, style, THEMES } from "./style.mjs";
->>>>>>> origin/main
+import { BARE, PARTS, style, THEMES } from "./style.mjs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
