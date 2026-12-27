@@ -87,7 +87,7 @@ struct TodayTests {
         var m = today(w)
         #expect(m.sides.map(\.empty) == ["Nothing planned today", "No run recorded today"])
         #expect(m.sides.flatMap(\.items).isEmpty)
-        #expect(m.sides[1].note == "Planned runs are not stored yet, so none can be shown.")
+        #expect(m.sides[1].note == "Planned runs are not shown on this screen yet.")
         #expect(m.sides[0].counts.hasSuffix("next: Thu 10 Dec, Upper B"))
         #expect(m.strip[1].spoken == "Tue 8 Dec: nothing planned or recorded")
 

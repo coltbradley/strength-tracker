@@ -470,3 +470,47 @@ test("M5: with every public table's writes revoked, the session queue still land
     await d.close();
   }
 });
+
+// A running coach's plan (ST-53): native/fixtures/running-plan-mutations.json is
+// what the iPhone and Mac send; PostgRESTRunningPlanReadsTests.swift holds the
+// app to it.
+test("the running plan's writes are exactly what the server takes", async () => {
+  const { mutations } = JSON.parse(await readFile(join(root, "native/fixtures/running-plan-mutations.json"), "utf8"));
+  const [imported, corrected, confirmed, withdrawn, again, dismissed] = mutations;
+  const land = async (m) => {
+    const r = await send(db, m);
+    assert.equal(r.status, "accepted", `${m.name}: ${JSON.stringify(r)}`);
+    assert.notEqual(r.data.created, false, m.name);
+    return r;
+  };
+  const inForce = () => asOwner(db, async () =>
+    (await db.query("select title, source_labels from v_external_plan_sessions order by planned_on, position")).rows);
+
+  await land(imported);
+  await land(corrected);
+  // As the app finds the waiting draft: the newest revision, when nobody decided it.
+  const newest = await asOwner(db, async () =>
+    (await db.query("select id, unreadable, confirmed_at, dismissed_at from external_plans order by revision desc limit 1")).rows[0]);
+  assert.deepEqual(newest, { id: corrected.args.id, unreadable: corrected.args.unreadable, confirmed_at: null, dismissed_at: null });
+  assert.deepEqual(await inForce(), [], "nothing is live before the athlete confirms");
+  const asked = await asOwner(db, async () => (await db.query(
+    "select guardrail_today($1::uuid)::text as today, external_plan_warnings($2::uuid) as warnings", [OWNER, corrected.args.id])).rows[0]);
+  assert.match(asked.today, /^\d{4}-\d{2}-\d{2}$/);
+  assert.ok(asked.warnings.every((w) => typeof w.reason === "string"));
+
+  await land(confirmed);
+  assert.deepEqual(await inForce(), [{ title: "Hill repeats", source_labels: ["key"] }, { title: "Long run", source_labels: [] }]);
+  assert.equal((await send(db, confirmed)).replayed, true, "a retry reads the first answer");
+  await land(withdrawn);
+  assert.deepEqual(await inForce(), []);
+
+  // A refusal is remembered under its id, so the app asks again under the next one.
+  const waiting = { ...again, mutation_id: "00000000-0000-4000-8000-000000000920", args: { ...again.args, id: "00000000-0000-4000-8000-000000000904" } };
+  await land(again);
+  const refused = await send(db, waiting);
+  assert.deepEqual([refused.status, refused.code, refused.message, refused.replayed],
+    ["rejected", "external_plan_refused", "a draft plan is already waiting for the athlete", false]);
+  await land(dismissed);
+  assert.deepEqual([(await send(db, waiting)).status, (await send(db, waiting)).replayed], ["rejected", true]);
+  await land({ ...waiting, mutation_id: "00000000-0000-4000-8000-000000000921" });
+});

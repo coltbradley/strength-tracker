@@ -4,7 +4,8 @@ import StrengthSync
 import SwiftUI
 
 /// TRAIN: the date, the week strip, today's day and its first exercise, Go.
-/// Mirrors pwa/src/screens/Today.tsx.
+/// Mirrors pwa/src/screens/Today.tsx. A coach's planned run sits under the
+/// lifting (RunningPlanViews.swift), which never waits for it.
 struct TodayView: View {
     @Environment(AppModel.self) private var model
     @State private var plan: Cached<TodayPlan>?
@@ -13,6 +14,7 @@ struct TodayView: View {
     @State private var checkingIn = false
     /// The orphan card's Discard is two taps: the first arms it.
     @State private var orphanArmed: String?
+    @State private var running = RunningPlanSide()
 
     var week: [String] { Self.weekDates(model.localDate) }
 
@@ -28,8 +30,9 @@ struct TodayView: View {
                 }
                 .padding(.top, Tokens.s9)
                 WeekStrip(dates: week, today: model.localDate, plan: plan?.value,
-                          finishedHere: finishedOnThisPhone)
+                          finishedHere: finishedOnThisPhone, runs: running.strip(device: model.localDate))
                 if let stale = plan?.stale, let at = plan?.fetchedAt { StaleNote(stale: stale, asOf: at) }
+                if let hold = run?.hold { RunHoldLine(hold: hold) }
                 InjuryProposalCard()
                 if let notice = model.notice { noticeLine(notice) }
                 if let orphan = model.orphan { orphanCard(orphan) }
@@ -43,20 +46,28 @@ struct TodayView: View {
                 } else {
                     ForEach(todays) { w in dayBlock(w) }
                 }
+                if let run { RunningTodayCard(today: run) }
                 // A weigh-in on any day, mostly the ones with no session (BodyweightRow).
                 if model.activeSession == nil { BodyweightCard() }
             }
             .padding(.horizontal, Theme.gutter)
             .padding(.bottom, Tokens.s9)
         }
-        .refreshable { await load() }
+        .refreshable {
+            Task { await running.load(model, verdict: true) }
+            await load()
+        }
         .sheet(isPresented: $checkingIn) { CheckInSheet() }
         .task(id: "\(model.localDate)|\(model.activeSession?.id ?? "")") { await load() }
+        .task(id: "\(model.account?.ownerId ?? "")|\(model.localDate)|run") { await running.load(model, verdict: true) }
         // The overnight sweep: on open, and again when the day changes (it
         // stands down then while a live session is held; AppModel.reconcile).
         // Not on every start or finish: that is not what it is for.
         .task(id: "\(model.account?.ownerId ?? "")|\(model.localDate)") { await model.reconcileOpenSessions() }
     }
+
+    /// What a running coach's plan says about today, once it is read.
+    var run: RunningPlanSide.Today? { running.today(device: model.localDate) }
 
     /// While an orphan is unresolved, it owns the next step: no new start.
     var canStart: Bool { model.activeSession == nil && model.orphan == nil }
@@ -124,8 +135,8 @@ struct TodayView: View {
 
     var restDay: some View {
         VStack(alignment: .leading, spacing: Tokens.s6) {
-            Text("Nothing planned today").font(Typeface.sans(28, .heavy, relativeTo: .title)).foregroundStyle(Theme.text)
-            Text("Rest, or log a session by feel.").font(Typeface.sans(16)).foregroundStyle(Theme.textDim)
+            Text(run == nil ? "Nothing planned today" : "No lifting planned today").font(Typeface.sans(28, .heavy, relativeTo: .title)).foregroundStyle(Theme.text)
+            Text(run == nil ? "Rest, or log a session by feel." : "You can still log a session by feel.").font(Typeface.sans(16)).foregroundStyle(Theme.textDim)
             if canStart {
                 Button("Start without a plan") { start(nil) }.buttonStyle(KeyButtonStyle())
             }
@@ -278,6 +289,8 @@ struct WeekStrip: View {
     let today: String
     let plan: TodayPlan?
     let finishedHere: Set<String>
+    /// What a coach's plan says on a day with no lifting ("RUN", "UNREAD"), so it is not called rest.
+    var runs: [String: String] = [:]
 
     enum DayState { case done, missed, skip, rest, today, draft, planned }
 
@@ -298,7 +311,7 @@ struct WeekStrip: View {
                 VStack(spacing: Tokens.s4) {
                     Text(Self.letter(d)).font(Typeface.mono(13)).foregroundStyle(Theme.textDim)
                     mark(st).frame(height: 22)
-                    Text(label(st)).font(Typeface.mono(11, .bold)).foregroundStyle(color(st))
+                    Text(st == .rest ? runs[d] ?? label(st) : label(st)).font(Typeface.mono(11, .bold)).foregroundStyle(color(st))
                 }
                 .frame(maxWidth: .infinity, minHeight: 60)
                 .padding(.vertical, Tokens.s4)

@@ -217,10 +217,11 @@ struct TrainingDays {
         return FocusLine(title: lead.title, detail: parts.joined(separator: " · "))
     }
 
-    /// Planned runs have no table yet. The server says so, and so does this.
+    /// The server's picture leaves planned runs out, and these two screens do
+    /// not read a coach's plan yet (`RunningPlanReads`), so they say so.
     var plannedRuns: String {
         week.picture.unknown.contains("planned_runs")
-            ? "Planned runs are not stored yet, so none can be shown."
+            ? "Planned runs are not shown on this screen yet."
             : "This version of the app cannot show planned runs."
     }
 }
