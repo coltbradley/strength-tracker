@@ -179,7 +179,7 @@ const isDate = (v: unknown): v is Date => v instanceof Date && !Number.isNaN(v.g
 const iso = (v: unknown): string | null => (isDate(v) ? v.toISOString() : null);
 
 /**
- * canonical_sport() in 20261207020100, line for line: the parser must decide
+ * canonical_sport() in 20261227130000, line for line: the parser must decide
  * "on foot" (and so the cadence unit) exactly as the database classifies the
  * row, or a counted run could carry rpm. Same cases in parse_zip.test.ts and
  * validate-db EB-20.
@@ -188,6 +188,7 @@ export function canonicalSport(raw: string | null | undefined): string {
   const k = (raw ?? "").replace(/[^A-Za-z]/g, "").toLowerCase();
   if (k === "") return "other";
   if (/(cycl|bik|ride|spin)/.test(k)) return "other";
+  if (/(skiing|ski$|skitour|skimo|snowboard)/.test(k) && !/(crosscountry|nordic|skate|roller|water|jet|indoor)/.test(k)) return "ski";
   if (/trail/.test(k) && !/(hik|walk|mountaineer)/.test(k)) return "trail_run";
   if (/(treadmill|virtualrun|indoorrun)/.test(k)) return "treadmill_run";
   if (k === "track" || (/track/.test(k) && /run/.test(k))) return "track";
