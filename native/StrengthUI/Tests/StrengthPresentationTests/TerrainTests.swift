@@ -259,7 +259,7 @@ struct TerrainMapTests {
 
     @Test("the draped style keeps the trails and drops words, shading and the run")
     func style() throws {
-        for theme in ["light", "dark"] {
+        for theme in ["light", "dark", "poster", "ink", "night"] {
             let url = mapPack.appendingPathComponent("../../App/Map/topo-\(theme).json").standardizedFileURL
             let style = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
             let draped = TerrainStyle.draped(style)
@@ -270,7 +270,10 @@ struct TerrainMapTests {
             #expect(!ids.contains { $0.hasPrefix("route") || $0 == "km" || $0 == "here" })
             let sources = try #require(draped["sources"] as? [String: Any])
             #expect(Set(sources.keys) == ["streets", "contours", "trails"])
-            #expect(TerrainStyle.lineColour("route", in: style) != nil && TerrainStyle.lineColour("route-edge", in: style) != nil)
+            for line in ["route", "route-edge", "trail-path"] { #expect(TerrainStyle.lineColour(line, in: style) != nil, "\(theme) \(line)") }
+            let fewer = TerrainStyle.draped(style, off: [.trails, .contours])["layers"] as? [[String: Any]] ?? []
+            #expect(!fewer.contains { ["trail-path", "contour"].contains($0["id"] as? String) })
+            #expect(fewer.contains { $0["id"] as? String == "trail-track" })
         }
         let old = TerrainStyle.draped(["sources": ["trails": ["type": "vector"]], "layers": [["id": "t", "type": "line", "source": "trails"]]], lacking: ["trails"])
         #expect((old["layers"] as? [[String: Any]])?.isEmpty == true)
@@ -315,12 +318,25 @@ struct TerrainModelTests {
         #expect(m.line.count == 1 && m.line[0].count > 1_000)
         for p in m.line[0] { #expect(abs((m.height(x: p.x, z: p.z) ?? -9) - p.y) < 1e-3) }
         for (a, b) in zip(m.line[0], m.line[0].dropFirst()) { #expect(TerrainModel.flat(a, b) < 10.0 / 255 * 0.5) }
-        let tube = m.tube(radius: 0.05, rise: 0.05)
+        let tube = TerrainModel.tube(m.line, radius: 0.05, rise: 0.05)
         #expect(tube.count == m.line[0].count * 8 + 2 && !tube.positions.contains { $0.isNaN })
         let straight = try #require(TerrainBox(south: 37.9, west: -122.61, north: 37.9, east: -122.59))
         let along = try #require(RouteDrawing(ActivityRoute(segments: [ActivityDetailTests.encode([(37.9, -122.61), (37.9, -122.59)])], kmMarkers: [], trimRadiusM: 200)))
         let flat = try #require(TerrainModel(route: along, grid: madeUp(straight) { _, _ in 5 }, picture: straight.picture()))
-        #expect(Self.facesOut(flat.tube(radius: 0.05, rise: 0.05)))
+        #expect(Self.facesOut(TerrainModel.tube(flat.line, radius: 0.05, rise: 0.05)))
+    }
+
+    @Test("the bands lie on the same ground as the line, and are none when unknown")
+    func bands() throws {
+        #expect(try model { _, _ in 1 }.bands.isEmpty)
+        var route = try demoRoute()
+        let line = route.lines[0], half = line.count / 2
+        route.grades = RouteGrades(lines: [GradeLine(band: .up, line: Array(line[...half])), GradeLine(band: .down, line: Array(line[half...]))], notes: [])
+        let box = try box(route)
+        let m = try #require(TerrainModel(route: route, grid: madeUp(box) { x, _ in Float(x * 700) }, picture: box.picture()))
+        #expect(m.bands.map(\.band) == [.down, .up])
+        for p in m.bands.flatMap(\.line).flatMap({ $0 }) { #expect(abs((m.height(x: p.x, z: p.z) ?? -9) - p.y) < 1e-3) }
+        #expect(m.bands[1].line[0].first == m.line[0].first)
     }
 
     @Test("a gap in the ground breaks the line and gets walls of its own")

@@ -114,7 +114,7 @@ public struct TerrainCamera: Equatable, Sendable {
                 let fits = sample.allSatisfy { p in
                     guard let at = camera.screen(p, width: width, height: height) else { return false }
                     // Room for the labels above the line and the words below it.
-                    return at.x > width * 0.09 && at.x < width * 0.91 && at.y > height * 0.16 && at.y < height * 0.86
+                    return at.x > width * 0.09 && at.x < width * 0.91 && at.y > height * 0.16 && at.y < height * 0.83
                 }
                 if fits { far = camera.distance } else { near = camera.distance }
             }

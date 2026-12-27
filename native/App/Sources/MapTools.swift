@@ -135,14 +135,16 @@ final class MapTools {
 struct MapControls: View {
     let tools: MapTools
     let grades: RouteGrades?
+    /// The 3D view has no dot for the phone.
+    var locates = true
 
     var body: some View {
         VStack(alignment: .trailing, spacing: Tokens.s4) {
-            if let note = tools.note { MapNote(note: note) }
+            if locates, let note = tools.note { MapNote(note: note) }
             HStack(alignment: .bottom) {
                 if grades != nil { steepness }
                 Spacer(minLength: 0)
-                locate
+                if locates { locate }
             }
             if tools.graded, let grades { GradeLegend(notes: grades.notes) }
         }

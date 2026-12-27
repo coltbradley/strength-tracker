@@ -64,6 +64,8 @@ struct FullMap: View {
     @Environment(\.dismiss) private var dismiss
     @State private var removing = false
     @State private var choosing = false
+    /// The 3D view instead of the flat map.
+    @State private var solid = false
     @State private var tools: MapTools
 
     init(route: RouteDrawing?, folder: URL, region: MapRegion) {
@@ -75,12 +77,14 @@ struct FullMap: View {
 
     var body: some View {
         NavigationStack {
-            TopoMap(route: route, here: nil, folder: folder, moves: true, graded: tools.graded, tools: tools)
+            ground
                 .ignoresSafeArea(edges: .bottom)
-                .accessibilityIdentifier("full-map")
+                .overlay(alignment: .topTrailing) {
+                    if route != nil { MapDimension(solid: $solid) }
+                }
                 .overlay(alignment: .bottomTrailing) {
                     VStack(alignment: .trailing, spacing: 0) {
-                        MapControls(tools: tools, grades: route?.grades)
+                        MapControls(tools: tools, grades: route?.grades, locates: !solid)
                         MapCredits()
                     }
                 }
@@ -107,6 +111,17 @@ struct FullMap: View {
                 } message: {
                     Text("Your runs stay. The map can be downloaded again.")
                 }
+        }
+    }
+}
+
+extension FullMap {
+    @ViewBuilder private var ground: some View {
+        if solid, let route {
+            RunTerrain(route: route, folder: folder, graded: tools.graded)
+        } else {
+            TopoMap(route: route, here: nil, folder: folder, moves: true, graded: tools.graded, tools: tools)
+                .accessibilityIdentifier("full-map")
         }
     }
 }
@@ -193,14 +208,7 @@ struct TopoMap: UIViewRepresentable {
 
     /// The shipped style with this phone's files and this run put into it.
     private var style: String {
-        guard let resources = MapStore.resources,
-              let text = try? String(contentsOf: resources.appendingPathComponent(file), encoding: .utf8)
-        else { return Self.blank }
-        let base = address(folder), fonts = address(resources.appendingPathComponent("fonts", isDirectory: true))
-        let placed = text.replacingOccurrences(of: "pmtiles://PACK/", with: "pmtiles://\(base)/")
-            .replacingOccurrences(of: "FONTS/", with: "\(fonts)/")
-        guard var json = (try? JSONSerialization.jsonObject(with: Data(placed.utf8))) as? [String: Any],
-              var sources = json["sources"] as? [String: Any] else { return Self.blank }
+        guard var json = Self.shipped(file: file, folder: folder), var sources = json["sources"] as? [String: Any] else { return Self.blank }
         if let route {
             func pair(_ p: RouteDrawing.Point) -> [Double] {
                 let at = route.place(p)
@@ -219,10 +227,21 @@ struct TopoMap: UIViewRepresentable {
         return String(decoding: data, as: UTF8.self)
     }
 
+    /// The shipped style with this phone's files put into it, and no run.
+    static func shipped(file: String, folder: URL) -> [String: Any]? {
+        guard let resources = MapStore.resources,
+              let text = try? String(contentsOf: resources.appendingPathComponent(file), encoding: .utf8)
+        else { return nil }
+        let base = address(folder), fonts = address(resources.appendingPathComponent("fonts", isDirectory: true))
+        let placed = text.replacingOccurrences(of: "pmtiles://PACK/", with: "pmtiles://\(base)/")
+            .replacingOccurrences(of: "FONTS/", with: "\(fonts)/")
+        return (try? JSONSerialization.jsonObject(with: Data(placed.utf8))) as? [String: Any]
+    }
+
     /// Never MapLibre's own default style, which is on the web.
     static let blank = #"{"version":8,"sources":{},"layers":[]}"#
 
-    private func address(_ url: URL) -> String {
+    private static func address(_ url: URL) -> String {
         let s = url.absoluteString
         return s.hasSuffix("/") ? String(s.dropLast()) : s
     }

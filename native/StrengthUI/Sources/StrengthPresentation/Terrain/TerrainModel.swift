@@ -50,8 +50,15 @@ public struct TerrainModel: Sendable {
     public let sides: TerrainMesh
     /// The line on the ground, one run of points per unbroken piece.
     public let line: [[SIMD3<Float>]]
+    /// The same ground by how steep the run was; empty where that is not known.
+    public let bands: [Band]
     /// Most important first: a later one gives way where two would overlap.
     public let labels: [TerrainLabel]
+
+    public struct Band: Sendable {
+        public var band: GradeBand
+        public var line: [[SIMD3<Float>]]
+    }
 
     private let box: TerrainBox
     /// Heights in the model's units; NaN in a gap.
@@ -75,14 +82,19 @@ public struct TerrainModel: Sendable {
         ground = Self.ground(surface, picture)
         sides = Self.sides(surface)
 
-        let line = route.lines.flatMap { points in
+        func laid(_ points: [RouteDrawing.Point]) -> [[SIMD3<Float>]] {
             Self.laid(points.map { p in
                 let place = route.place(p)
                 return surface.spot(Mercator.x(place.lon), Mercator.y(place.lat))
             }, on: surface)
         }
+        let line = route.lines.flatMap(laid)
         guard let first = line.first?.first, let last = line.last?.last else { return nil }
         self.line = line
+        bands = GradeBand.allCases.compactMap { band in
+            let pieces = (route.grades?.lines ?? []).filter { $0.band == band }.flatMap { laid($0.line) }
+            return pieces.isEmpty ? nil : Band(band: band, line: pieces)
+        }
 
         var labels: [TerrainLabel] = []
         if Self.flat(first, last) < Self.size * 0.03 {
@@ -272,10 +284,10 @@ public struct TerrainModel: Sendable {
     /// The run as a tube resting on the ground. Its thickness follows the
     /// camera, so it is made again as the view closes in; `rise` lifts its
     /// middle off the ground.
-    public func tube(radius: Float, rise: Float) -> TerrainMesh {
+    public static func tube(_ line: [[SIMD3<Float>]], radius: Float, rise: Float) -> TerrainMesh {
         let around = 8
         var mesh = TerrainMesh()
-        for points in line {
+        for points in line where points.count > 1 {
             let first = UInt32(mesh.count)
             for (i, p) in points.enumerated() {
                 let along = Self.unit(points[min(i + 1, points.count - 1)] - points[max(i - 1, 0)])

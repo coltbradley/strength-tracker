@@ -9,15 +9,17 @@ public enum TerrainStyle {
     /// and the run is drawn as a real line on top. So only the pack's own flat
     /// layers stay, and nothing about the run is left in the style. `lacking`
     /// names sources whose file this pack does not have, as one from before a
-    /// file was added.
-    public static func draped(_ style: [String: Any], lacking: Set<String> = []) -> [String: Any] {
+    /// file was added; `off` the parts of the map someone turned off.
+    public static func draped(_ style: [String: Any], lacking: Set<String> = [], off: Set<MapPart> = []) -> [String: Any] {
         var out = style
+        let all = style["layers"] as? [[String: Any]] ?? [], shown = MapPart.layers(all, off: off)
         let sources = (style["sources"] as? [String: [String: Any]] ?? [:]).filter {
             ["vector", "raster"].contains($0.value["type"] as? String) && !lacking.contains($0.key)
         }
         out["sources"] = sources
-        out["layers"] = (style["layers"] as? [[String: Any]] ?? []).filter { layer in
-            guard let type = layer["type"] as? String, type != "symbol", type != "hillshade" else { return false }
+        out["layers"] = all.filter { layer in
+            guard let type = layer["type"] as? String, type != "symbol", type != "hillshade",
+                  (layer["id"] as? String).flatMap({ shown[$0] }) != false else { return false }
             guard let source = layer["source"] as? String else { return type == "background" }
             return sources[source] != nil
         }
@@ -28,8 +30,12 @@ public enum TerrainStyle {
     /// 1, so the run has one colour on both maps. nil for anything cleverer.
     public static func lineColour(_ layer: String, in style: [String: Any]) -> SIMD3<Double>? {
         let found = (style["layers"] as? [[String: Any]])?.first { $0["id"] as? String == layer }
-        guard let text = (found?["paint"] as? [String: Any])?["line-color"] as? String, text.count == 7, text.hasPrefix("#"),
-              let n = Int(text.dropFirst(), radix: 16) else { return nil }
+        return ((found?["paint"] as? [String: Any])?["line-color"] as? String).flatMap(colour)
+    }
+
+    /// "#0a2a66", as the map's style writes a colour.
+    public static func colour(_ hex: String) -> SIMD3<Double>? {
+        guard hex.count == 7, hex.hasPrefix("#"), let n = Int(hex.dropFirst(), radix: 16) else { return nil }
         return SIMD3(Double(n >> 16), Double(n >> 8 & 255), Double(n & 255)) / 255
     }
 }
