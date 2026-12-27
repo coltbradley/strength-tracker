@@ -152,21 +152,30 @@ struct GradeTests {
         [[0.367322, 0.860646, -0.227968], [0.280085, 0.672501, 0.047413], [-0.01182, 0.04294, 0.968881]],
     ]
 
-    @Test("colours: clear of the line's edge, unlike in lightness, and told apart by colour-blind eyes", arguments: [true, false])
-    func colours(dark: Bool) {
+    @Test("colours: clear of the line's edge, unlike in lightness, and told apart from each other, the plain line and the trails by colour-blind eyes", arguments: [true, false])
+    func colours(dark: Bool) throws {
         let bands = GradeBand.allCases.map { $0.hex(dark: dark) }
-        // The edge round the route and the line where nothing is known, from the map's style.
-        let edge = dark ? "#0d0f0d" : "#ffffff", plain = dark ? "#f2c14e" : "#5b2bb0"
+        // The map's own colours, from the style the app ships.
+        let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("App/Map/topo-\(dark ? "dark" : "light").json")
+        let style = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        let layers = try #require(style["layers"] as? [[String: Any]])
+        func color(_ id: String) throws -> String {
+            let paint = layers.first { $0["id"] as? String == id }?["paint"] as? [String: Any]
+            return try #require(paint?["line-color"] as? String, "\(id)")
+        }
+        let edge = try color("route-edge")
+        let under = try ["route", "trail-path", "trail-foot", "trail-track"].map(color)
         for b in bands { #expect(Self.contrast(b, edge) >= 3, "\(b)") }
         for (i, a) in bands.enumerated() {
-            for b in bands[(i + 1)...] + [plain] {
+            for b in bands[(i + 1)...] + under {
                 for eyes in Self.blindness {
                     let seen = [a, b].map { h in
                         Self.oklab(eyes.map { r in min(1, max(0, zip(r, Self.linear(h)).reduce(0) { $0 + $1.0 * $1.1 })) })
                     }
                     #expect(sqrt(zip(seen[0], seen[1]).reduce(0) { $0 + ($1.0 - $1.1) * ($1.0 - $1.1) }) > 0.1, "\(a) \(b)")
                 }
-                if b != plain { #expect(abs(Self.oklab(Self.linear(a))[0] - Self.oklab(Self.linear(b))[0]) >= 0.05, "\(a) \(b)") }
+                if !under.contains(b) { #expect(abs(Self.oklab(Self.linear(a))[0] - Self.oklab(Self.linear(b))[0]) >= 0.05, "\(a) \(b)") }
             }
         }
     }
