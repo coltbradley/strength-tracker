@@ -9609,6 +9609,8 @@ and that it not feel like a road map.
 - **The 3D run view has its own Metal renderer, not SceneKit,** so cloud and fog cover
   the line and the names. Shaders are written once (`native/shaders/scene.wgsl`) and
   converted by `native/scripts/shaders.sh`; both are checked in and a test compares them.
+- **Trail names lie on an even sheet just above the ground,** and one shows only when
+  the whole name can be read. Following each fold of the ground broke the letters.
 - **Films are drawn on the phone in 2 s pieces,** because no iPhone allows graphics work
   in the background: leaving pauses, returning resumes. It never draws during lifting.
 - **A film hides the start and finish by default.** Its manifest holds no coordinates.

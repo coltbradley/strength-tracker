@@ -172,22 +172,73 @@ struct SceneLineTests {
         #expect(abs(less.metres / small.metres - Double(SceneLine.leastShare)) < 0.05)
     }
 
-    @Test("names lie along trails, each once, apart, and never upside down")
+    @Test("names lie beside gentle trails, and nothing runs through them")
     func names() throws {
         let s = try Scene { _, _ in 100 }
         let names = PaintedName.choose(s.cover, s.model, followed: ["Bootjack Trail"], line: s.line, paths: true, tracks: true, advance: advance)
         #expect(names.first?.text == "Bootjack Trail")
-        #expect(names.count > 2 && names.count <= PaintedName.most && Set(names.map(\.text)).count == names.count)
+        #expect(names.count > 2 && names.count <= NameSight.most && Set(names.map(\.text)).count <= PaintedName.most)
         #expect(PaintedName.choose(s.cover, s.model, followed: [], line: s.line, paths: false, tracks: false, advance: advance).isEmpty)
-        let words = SceneWords(names.flatMap { $0.text.map(PaintedName.letter) }, advance: advance)
-        for turn in stride(from: Float(0), to: 6.2, by: 0.7) {
-            let c = PaintedName.letters([names[0]], words: words, face: turn)
-            #expect(c.count % 4 == 0 && c.count > 0)
-            // Its first letter is on the left as the camera sees it.
-            let first = SIMD2(c[0], c[1]), last = SIMD2(c[c.count - 4], c[c.count - 3]), d = last - first
-            let right = d.x * Float(cos(Double(turn))) - d.y * Float(sin(Double(turn)))
-            #expect(right > -0.1)
+        let run = s.line.pieces.flatMap { $0 }.map { SIMD2($0.x, $0.z) }
+        for name in names {
+            for i in stride(from: 2, to: 39, by: 6) {
+                let d = name.spine[i + 1] - name.spine[i - 1], ahead = d / flatLength(d), up = SIMD2(ahead.y, -ahead.x)
+                let middle = name.spine[i] + up * (name.lift + name.size * 0.36)
+                let near = run.map { flatLength($0 - middle) }.min() ?? 9
+                #expect(near > name.size * 0.36, "\(name.text) \(name.size)")
+            }
         }
+        let words = SceneWords(names.flatMap { $0.text.map(PaintedName.letter) }, advance: advance)
+        #expect(PaintedName.letters([names[0]], words: words).count % 36 == 0)
+    }
+
+    @Test("a name shows only whole, upright and large enough, each once")
+    func sight() throws {
+        let s = try Scene { _, _ in 100 }
+        let names = PaintedName.choose(s.cover, s.model, followed: ["Bootjack Trail"], line: s.line, paths: true, tracks: true, advance: advance)
+        let name = names[0], middle = name.spine[20], d = name.spine[40] - name.spine[0]
+        let turn = Float(atan2(Double(-d.y), Double(d.x)))
+        func shown(_ turn: Float, _ tilt: Float, _ distance: Float, taken: [NameSight.Taken] = []) -> [Float] {
+            let camera = TerrainCamera(target: SIMD3(middle.x, name.sheet.middle, middle.y), turn: turn, tilt: tilt, distance: distance)
+            return NameSight(SceneView(camera), width: 390, height: 700).strengths(names, s.model, route: [], radius: 0.01, taken: taken)
+        }
+        #expect(shown(turn, 1.2, 6)[0] > 0.9)
+        #expect(shown(turn + .pi, 1.2, 6)[0] == 0, "upside down")
+        #expect(shown(turn, 1.2, 40).allSatisfy { $0 == 0 }, "too small")
+        #expect(shown(turn, 0.1, 6).allSatisfy { $0 < 0.5 }, "edge-on")
+        #expect(shown(turn, 1.2, 1.5)[0] == 0, "cut by the screen")
+        #expect(shown(turn, 1.2, 6, taken: [.init(low: SIMD2(180, 300), top: SIMD2(210, 400))])[0] < 0.1, "written over")
+        for tilt in stride(from: Float(0.4), to: 1.4, by: 0.2) {
+            var sums: [String: Float] = [:]
+            for (n, k) in zip(names, shown(turn, tilt, 7)) { sums[n.text, default: 0] += NameFade.film(k) }
+            #expect(sums.values.allSatisfy { $0 < 1.3 })
+        }
+        // A small step never makes one pop.
+        var before = shown(turn, 0.4, 6)
+        for i in 1...100 {
+            let now = shown(turn, 0.4 + Float(i) * 0.008, 6)
+            #expect(zip(before, now).allSatisfy { abs($0 - $1) < 0.35 })
+            before = now
+        }
+    }
+
+    @Test("a name that shows comes whole and stays")
+    func fade() {
+        var fade = NameFade()
+        fade.wanted = [0.5, 0.7]
+        fade.step(0.1, atOnce: false)
+        #expect(fade.isMoving && fade.shown[0] == 0 && fade.shown[1] > 0.3 && fade.shown[1] < 0.5)
+        fade.step(1, atOnce: false)
+        fade.wanted = [0.5, 0.5]
+        fade.step(1, atOnce: false)
+        #expect(!fade.isMoving && fade.shown == [0, 1])
+    }
+
+    @Test("under the whole run no trail is drawn, and before it is drawn every trail is")
+    func followed() throws {
+        let s = try Scene(), all = SceneStrip.trails(s.cover, paths: true, tracks: true)
+        let route = SceneDressing.thin(s.line), rest = SceneStrip.trails(s.cover, paths: true, tracks: true, without: route)
+        #expect(rest.triangles.count < all.triangles.count && rest.triangles.count > all.triangles.count / 3)
     }
 
     @Test("no two words share a place in the picture of words")

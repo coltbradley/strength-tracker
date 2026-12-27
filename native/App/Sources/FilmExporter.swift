@@ -407,15 +407,15 @@ final class FilmStudio: @unchecked Sendable {
         }
         guard let line = SceneLine(base.scene.model, hideEnds: spec.hidesEnds) else { throw RunScene.Failure.noGround }
         let plan = FilmPlan(model: base.scene.model, line: line, card: card, seconds: Float(spec.frames) / Float(FilmPlan.fps))
-        let dressing = SceneDressing(base.scene, look: look, line: line, off: [], trees: SceneDressing.filmTrees, advance: SceneType.advance)
+        let dressing = SceneDressing(base.scene, look: look, line: line, off: [], trees: SceneDressing.filmTrees, hidesFollowed: false, advance: SceneType.advance)
         let set = try SceneSet(shop, base, dressing, items: plan.items)
-        let letters = PaintedName.letters(dressing.names, words: set.words, face: plan.face)
+        let letters = PaintedName.letters(dressing.names, words: set.words)
         var cache: CVMetalTextureCache?
         let usage: MTLTextureUsage = [.renderTarget, .shaderRead]
         CVMetalTextureCacheCreate(kCFAllocatorDefault, nil, shop.device, [kCVMetalTextureUsage: usage.rawValue] as CFDictionary, &cache)
         guard let cache else { throw SceneFailure.noMemory }
         let made = Stage(shop: shop, set: set, plan: plan, band: try SceneSet.shape(shop, line.band(look.line)), letters: try shop.buffer(letters),
-                         letterCount: letters.count / 4, targets: try SceneTargets(shop, width: Self.width, height: Self.height), cache: cache)
+                         letterCount: letters.count / 6, targets: try SceneTargets(shop, width: Self.width, height: Self.height), cache: cache)
         stage = made
         self.base = nil
         return made
@@ -500,7 +500,10 @@ final class FilmStudio: @unchecked Sendable {
                     CVMetalTextureCacheCreateTextureFromImage(kCFAllocatorDefault, s.cache, pixels, nil, SceneShop.shown, Self.width, Self.height, 0, &texture)
                     guard let texture, let picture = CVMetalTextureGetTexture(texture), let commands = s.shop.queue.makeCommandBuffer() else { throw SceneFailure.noMemory }
                     let f = s.plan.frames[k], look = s.set.base.look
-                    let now = SceneMoment(frame: f.scene(steps: 32), band: s.band, letters: s.letters, letterCount: s.letterCount,
+                    var scene = f.scene(steps: 32)
+                    s.set.dressing.sight(&scene, signs: f.signs, over: f)
+                    scene.names = scene.names.map(NameFade.film)
+                    let now = SceneMoment(frame: scene, band: s.band, letters: s.letters, letterCount: s.letterCount,
                                           signs: SceneSigns.corners(f.signs, words: s.set.words, look: look),
                                           cards: s.plan.cards(k, words: s.set.words, look: look), hasSpark: f.head != nil)
                     try SceneRenderer.draw(now, s.set, in: s.targets, to: picture, commands, s.shop)

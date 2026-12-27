@@ -29,10 +29,10 @@ test("every function the app asks for is in both", () => {
 
 test("Swift fills the uniforms in the order the shader reads them", () => {
   const block = /struct Frame \{([\s\S]*?)\n\}/.exec(source)[1];
-  const wanted = [...block.matchAll(/^\s*(\w+): (\w+)/gm)].flatMap(([, name, type]) => Array(type === "mat4x4f" ? 4 : 1).fill(name));
+  const wanted = [...block.matchAll(/^\s*(\w+): (\w+)(?:<vec4f, (\d+)>)?/gm)].flatMap(([, name, type, many]) => type === "array" ? Array.from({ length: Number(many) }, (_, i) => name + i) : Array(type === "mat4x4f" ? 4 : 1).fill(name));
   const swift = read("StrengthUI/Sources/StrengthPresentation/Terrain/SceneFrame.swift");
   const fields = swift.slice(swift.indexOf("func fields("), swift.indexOf("func numbers("));
-  const filled = [...fields.matchAll(/\("(\w+)(\\\(\$0\))?", /g)].flatMap(([, name, each]) => (each ? Array.from({ length: 8 }, (_, i) => name + i) : [name]));
+  const filled = [...fields.matchAll(/\("(\w+)(\\\(\$0\))?", /g)].flatMap(([, name, each]) => (each ? Array.from({ length: name === "names" ? 32 : 8 }, (_, i) => name + i) : [name]));
   // The four columns of the camera and the four greens are written as lists.
   const order = ["clip", "clip", "clip", "clip", ...filled.filter((n) => n !== "clip" && n !== "treeA")];
   const greens = /zip\(\[("tree\w", ){3}"tree\w"\]/.test(fields) ? ["treeA", "treeB", "treeC", "treeD"] : [];

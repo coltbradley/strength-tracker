@@ -144,11 +144,42 @@ public enum SceneStrip {
     /// How wide a trail and a fire road are painted, in the model's units.
     static let path: Float = 0.012, track: Float = 0.017
 
-    /// Every trail as a strip on the ground.
-    public static func trails(_ cover: LandCover, paths: Bool, tracks: Bool) -> (corners: [Float], triangles: [UInt32]) {
-        build(cover.trails.filter { $0.isTrack ? tracks : paths }.map { t in
-            (spaced(t.line, 0.05), t.isTrack ? track : path, [])
-        })
+    /// Every trail as a strip on the ground. Where `run` is given and follows
+    /// one, only the run is drawn: the map's trail beside it reads as crumbs.
+    public static func trails(_ cover: LandCover, paths: Bool, tracks: Bool, without run: [SIMD3<Float>] = []) -> (corners: [Float], triangles: [UInt32]) {
+        let cell: Float = 0.05
+        func key(_ p: SIMD2<Float>) -> SIMD2<Int32> { SIMD2(Int32((p.x / cell).rounded(.down)), Int32((p.y / cell).rounded(.down))) }
+        let near = Dictionary(grouping: run.map { SIMD2($0.x, $0.z) }, by: key)
+        func follows(_ p: SIMD2<Float>) -> Bool {
+            let k = key(p)
+            for x in Int32(-1)...1 {
+                for y in Int32(-1)...1 {
+                    if near[SIMD2(k.x + x, k.y + y)]?.contains(where: { flatLength($0 - p) < cell }) == true { return true }
+                }
+            }
+            return false
+        }
+        var lines: [(points: [SIMD2<Float>], wide: Float, along: [Float])] = []
+        for t in cover.trails where t.isTrack ? tracks : paths {
+            let points = spaced(t.line, 0.05), wide = t.isTrack ? track : path
+            guard !run.isEmpty else {
+                lines.append((points, wide, []))
+                continue
+            }
+            var part: [SIMD2<Float>] = []
+            for p in points {
+                if !follows(p) {
+                    part.append(p)
+                    continue
+                }
+                // Up to the run, so a trail that leaves it still starts there.
+                if !part.isEmpty { lines.append((part + [p], wide, [])) }
+                part = [p]
+            }
+            lines.append((part, wide, []))
+        }
+        // A short piece between two touches of the run is a crumb too.
+        return build(lines.filter { run.isEmpty || $0.points.count > 4 })
     }
 
     /// Eight numbers a corner: the middle, the direction across, which side,

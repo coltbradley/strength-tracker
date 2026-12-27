@@ -45,16 +45,30 @@ public struct SceneDressing: Sendable {
     public let line: SceneLine
     public let names: [PaintedName]
     public let trees: [Float]
+    let model: TerrainModel
+    /// The run's line, only as fine as names need it.
+    let route: [SIMD3<Float>]
     public let trails: (corners: [Float], triangles: [UInt32])
 
-    /// `off` are the parts of the map someone turned off.
-    public init(_ scene: RunScene, look: SceneLook, line: SceneLine, off: Set<MapPart>, trees most: Int, advance: (WordItem) -> Float) {
+    /// `off` are the parts of the map someone turned off. `hidesFollowed`
+    /// leaves out trails under a run that is all drawn.
+    public init(_ scene: RunScene, look: SceneLook, line: SceneLine, off: Set<MapPart>, trees most: Int, hidesFollowed: Bool, advance: (WordItem) -> Float) {
         self.look = look
         self.line = line
+        model = scene.model
+        route = SceneDressing.thin(line)
         let paths = !off.contains(.trails), tracks = !off.contains(.tracks)
         names = off.contains(.names) ? [] : PaintedName.choose(scene.cover, scene.model, followed: scene.followed, line: line, paths: paths, tracks: tracks, advance: advance)
-        trails = SceneStrip.trails(scene.cover, paths: paths, tracks: tracks)
+        trails = SceneStrip.trails(scene.cover, paths: paths, tracks: tracks, without: hidesFollowed ? route : [])
         trees = SceneGround.trees(scene.model, scene.cover, look, clear: SceneClearing(scene.cover, line: line, names: names), most: most)
+    }
+
+    static func thin(_ line: SceneLine) -> [SIMD3<Float>] {
+        var out: [SIMD3<Float>] = []
+        for piece in line.pieces {
+            for p in piece where out.isEmpty || TerrainModel.flat(p, out[out.count - 1]) > 0.05 { out.append(p) }
+        }
+        return out
     }
 
     /// The words of the painted names.
