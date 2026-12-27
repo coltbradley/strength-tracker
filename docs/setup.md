@@ -637,8 +637,8 @@ path that edits a shared row; RLS refuses it (`exercises_update_own_custom`).
    under "Allowlist the coach" above). Without it they get "the coach isn't
    enabled for this account" and spend nothing. Before their first message the
    web app tells them what the coach sends to Anthropic and that you can read
-   it, and asks (`coach_consent`). The iPhone app has no such screen yet, so
-   they answer in the web app first.
+   it, and asks (`coach_consent`). The iPhone app asks the same in Coach. One
+   answer holds in both.
 3. **TestFlight, for the iPhone app.** Add them as a tester in App Store
    Connect. An internal tester must be a user on your App Store Connect team
    (that grants a team role) and gets builds without review. An external
