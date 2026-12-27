@@ -44,7 +44,7 @@ final class SkiDayTests: XCTestCase {
         today.tap()
         let descent = app.descendants(matching: .any)["ski-descent"].firstMatch
         XCTAssertTrue(descent.waitForExistence(timeout: 8))
-        XCTAssertTrue(descent.label.contains("2,280 m"), descent.label)
+        XCTAssertTrue(descent.label.contains("2,280 m") && descent.label.contains("from the watch"), descent.label)
         app.buttons["Done"].firstMatch.tap()
         XCTAssertTrue(descent.waitForNonExistence(timeout: 5))
 
@@ -65,6 +65,8 @@ final class SkiDayTests: XCTestCase {
         let named = expectation(for: NSPredicate(format: "label CONTAINS 'Run 5' AND label CONTAINS 'Drop Stone' AND label CONTAINS 'expert'"), evaluatedWith: run)
         wait(for: [named], timeout: 8)
         XCTAssertTrue(app.buttons["ski-row-7"].label.contains("Off the marked runs"), "between the pistes it says so")
+        let climb = app.buttons["ski-row-8"]
+        XCTAssertTrue(climb.label.contains("Climb 1") && climb.label.contains("320 m up"), climb.label)
         shot(app, "ski-runs", theme)
         run.tap()
         let whole = app.buttons["ski-whole-day"]

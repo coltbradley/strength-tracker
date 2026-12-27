@@ -22,14 +22,14 @@ enum SkiGround {
         return file(in: folder).map { SkiPack(file: $0, signs: SkiSigns(region: region.skiSigns)) }
     }
 
-    /// What was skied, as features of the route's source.
-    static func runs(_ route: RouteDrawing) -> [[String: Any]] {
-        route.legs.filter { $0.kind == .run }.map { leg in
+    /// What was skied and what was climbed, as features of the route's source.
+    static func legs(_ route: RouteDrawing) -> [[String: Any]] {
+        route.legs.filter { $0.kind != .lift }.map { leg in
             let lines = leg.lines.map { $0.map { p -> [Double] in
                 let at = route.place(p)
                 return [at.lon, at.lat]
             } }
-            return ["type": "Feature", "properties": ["leg": "run"], "geometry": ["type": "MultiLineString", "coordinates": lines] as [String: Any]]
+            return ["type": "Feature", "properties": ["leg": leg.kind.rawValue], "geometry": ["type": "MultiLineString", "coordinates": lines] as [String: Any]]
         }
     }
 

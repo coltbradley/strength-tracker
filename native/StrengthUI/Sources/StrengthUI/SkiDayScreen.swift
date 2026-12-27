@@ -1,5 +1,5 @@
-// A ski day's page: how far down, the map, the day's heights, and every run with
-// the lifts quieter between them. Read-only; the words and numbers are decided in
+// A ski day's page: how far down, the map, the day's heights, and every run and
+// climb with the lifts quieter between them. Read-only; the words and numbers are decided in
 // StrengthPresentation (SkiDay.swift), and names come only from the map on this
 // device (SkiNames.swift).
 
@@ -138,12 +138,12 @@ struct SkiDayView: View {
 
     private func list(_ page: ScrollViewProxy) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("Runs and lifts").font(.headline).padding(.bottom, 4)
+            Text(day.listTitle).font(.headline).padding(.bottom, 4)
             if unread {
                 Text("The names of the runs could not be read from the map on this device.").font(.callout).foregroundStyle(.secondary)
             }
             ForEach(day.rows) { row in
-                if row.kind == .run, row.isPlaced {
+                if row.kind != .lift, row.isPlaced {
                     Button {
                         picked = picked == row.id ? nil : row.id
                         if picked != nil { withAnimation { page.scrollTo(Self.map, anchor: .top) } }
@@ -220,6 +220,8 @@ struct SkiRowView: View {
             ZStack {
                 if row.kind == .lift {
                     Image(systemName: "arrow.up").font(.caption).foregroundStyle(.secondary)
+                } else if row.kind == .climb {
+                    Image(systemName: "figure.hiking").font(.callout)
                 } else if let sign = place?.difficulty.flatMap(signs.sign) {
                     SkiMark(sign: sign)
                 }
@@ -237,7 +239,7 @@ struct SkiRowView: View {
             Spacer(minLength: 0)
             if picked { Image(systemName: "checkmark").accessibilityHidden(true) }
         }
-        .frame(maxWidth: .infinity, minHeight: row.kind == .run ? 52 : 32, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: row.kind == .lift ? 32 : 52, alignment: .leading)
     }
 }
 

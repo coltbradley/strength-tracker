@@ -313,8 +313,9 @@ public struct RouteView: View {
             let left = (geo.size.width - side) / 2
             ZStack {
                 RoundedRectangle(cornerRadius: 10).fill(.quaternary.opacity(0.5))
-                // On a ski day the whole line is thin, and what was skied is solid over it.
+                // On a ski day the whole line is thin; over it what was skied is solid and what was climbed dashed.
                 draw(route.lines, left, side, route.legs.isEmpty ? 2.5 : 1).opacity(picked == nil ? 1 : 0.4)
+                draw(route.legs.filter { $0.kind == .climb }.flatMap(\.lines), left, side, 3, dash: [6, 4]).opacity(picked == nil ? 1 : 0.4)
                 draw(route.legs.filter { $0.kind == .run }.flatMap(\.lines), left, side, 3).opacity(picked == nil ? 1 : 0.4)
                 draw(route.legs.filter { $0.id == picked }.flatMap(\.lines), left, side, 5)
                 ForEach(route.markers) { m in
@@ -336,11 +337,11 @@ public struct RouteView: View {
         .accessibilityLabel("Route line, north at the top")
     }
 
-    private func draw(_ lines: [[RouteDrawing.Point]], _ left: CGFloat, _ side: CGFloat, _ width: CGFloat) -> some View {
+    private func draw(_ lines: [[RouteDrawing.Point]], _ left: CGFloat, _ side: CGFloat, _ width: CGFloat, dash: [CGFloat] = []) -> some View {
         Path { path in
             for line in lines { path.addLines(line.map { CGPoint(x: left + $0.x * side, y: 16 + $0.y * side) }) }
         }
-        .stroke(.primary, style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round))
+        .stroke(.primary, style: StrokeStyle(lineWidth: width, lineCap: dash.isEmpty ? .round : .butt, lineJoin: .round, dash: dash))
     }
 }
 

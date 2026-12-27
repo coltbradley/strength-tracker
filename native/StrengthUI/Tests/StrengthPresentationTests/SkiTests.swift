@@ -17,12 +17,15 @@ struct SkiDayTests {
     @Test("descent first, then the runs and the time, and a top speed only on its run")
     func page() async throws {
         let m = try model(try await demo()), day = try #require(m.ski)
-        #expect(m.title == "Ski day" && m.subtitle.hasPrefix("Ski day · Sat 28 Nov · 09:05 to 10:19"))
-        #expect(day.headlines == [Fact(label: "Total descent", value: "2,280 m", detail: nil)])
-        #expect(day.facts.map(\.label) == ["Runs found", "Skiing", "On lifts", "Start to finish", "Heart rate"])
-        #expect(day.facts[0] == Fact(label: "Runs found", value: "6", detail: "by the watch or by height · 6 lifts"))
-        #expect(day.facts[1].value == "24:28" && day.facts[2].value == "31:32")
-        #expect(day.rows.map(\.id) == Array(0..<12) && day.rows.compactMap(\.number) == Array(1...6))
+        #expect(m.title == "Ski day" && m.subtitle.hasPrefix("Ski day · Sat 28 Nov · 09:05 to 10:56"))
+        #expect(day.headlines == [Fact(label: "Total descent", value: "2,280 m", detail: "from the watch")])
+        #expect(day.facts.map(\.label) == ["Runs found", "Climbed", "Skiing", "On lifts", "Climbing", "Start to finish", "Top speed", "Heart rate"])
+        #expect(day.facts[0] == Fact(label: "Runs found", value: "6", detail: "by the watch or by height · 5 lifts · 1 climb"))
+        #expect(day.facts[1].value == "320 m" && day.facts[2...4].map(\.value) == ["24:27", "27:05", "41:58"] && day.facts[6].value == "63 km/h")
+        #expect(day.rows.map(\.id) == Array(0..<12) && day.rows.filter { $0.kind == .run }.compactMap(\.number) == Array(1...6))
+        #expect(day.listTitle == "Runs, lifts and climbs")
+        #expect(day.rows[8].title(nil) == "Climb 1 · 320 m" && day.rows[8].detail == "41:58 · 1.8 km" && day.rows[8].isPlaced)
+        #expect(day.rows[8].spoken(nil) == "Climb 1, 320 m up, 41:58 · 1.8 km")
         #expect(day.rows[0].title(nil) == "Lift · 440 m" && day.rows[1].detail == "5:36 · 2.6 km · top 47 km/h")
         #expect(day.rows[7].detail == "2:47 · 1.3 km")
         let place = SkiPlace(name: "Iron Horse", difficulty: .advanced)
@@ -38,9 +41,36 @@ struct SkiDayTests {
         #expect(m.climbs.isEmpty && m.route?.grades == nil)
     }
 
+    @Test("the server's own figures: each says where it came from, unknown is left out, and a lift's height is never the skier's")
+    func figures() async throws {
+        var d = try await demo()
+        d.activity?.ascentM = 1_960 // the watch's, lifts and all
+        d.activity?.ski = SkiTotals(activityId: "a-ski", descentM: 2_210, descentSource: "runs", ascentM: 320, ascentSource: "climbs", runs: 6, lifts: 5, climbs: 1)
+        var day = try #require(try model(d).ski)
+        #expect(day.headlines == [Fact(label: "Total descent", value: "2,210 m", detail: "your runs added up")])
+        #expect(day.facts.map(\.label) == ["Runs found", "Climbed", "Start to finish", "Heart rate"])
+        #expect(day.facts[1] == Fact(label: "Climbed", value: "320 m", detail: "without a lift"))
+        #expect(SkiDay.short(try #require(d.activity)) == "↓2,210 m")
+
+        // Climbs and no lift is a tour, whatever the watch called it.
+        d.activity?.ski?.lifts = 0
+        day = try #require(try model(d).ski)
+        #expect(day.headlines.first == Fact(label: "Total climb", value: "320 m", detail: "your climbs added up"))
+        #expect(!day.facts.contains { $0.label == "Climbed" } && day.facts[0].detail == "by the watch or by height · 1 climb")
+        #expect(SkiDay.short(try #require(d.activity)) == "↑320 m ↓2,210 m")
+
+        // Nothing known, and the activity's own figures do not stand in.
+        d.activity?.ski = SkiTotals(activityId: "a-ski")
+        day = try #require(try model(d).ski)
+        #expect(day.headlines.isEmpty && day.facts.map(\.label) == ["Start to finish", "Heart rate"])
+        d.activity?.sportRaw = "backcountry_skiing"
+        #expect(try model(d).ski?.headlines.map(\.value) == ["Unknown", "Unknown"])
+    }
+
     @Test("what is not known is left out, and a part of a sum is not the sum")
     func missing() async throws {
         var d = try await demo()
+        d.activity?.ski = nil // a server without the figures
         d.skiLegs = nil
         d.streams = []
         d.route = nil
@@ -73,6 +103,7 @@ struct SkiDayTests {
     @Test("away from the lifts the climb leads, and an unknown one is said", arguments: ["alpineSkiing:backcountry", "backcountry_skiing", "SkiMountaineering"])
     func backcountry(raw: String) async throws {
         var d = try await demo()
+        d.activity?.ski = nil
         d.activity?.sportRaw = raw
         #expect(try model(d).ski?.headlines == [Fact(label: "Total climb", value: "Unknown", detail: nil), Fact(label: "Total descent", value: "2,280 m", detail: nil)])
         #expect(SkiDay.short(try #require(d.activity)) == "↑ unknown ↓2,280 m")
@@ -88,7 +119,7 @@ struct SkiDayTests {
     func list() async throws {
         let page = try #require(await FixtureReads().activities(limit: 50)).value
         let row = try #require(ActivityListModel.weeks(page, timeZone: utc).flatMap(\.rows).first { $0.id == "a-ski" })
-        #expect(row.title == "Ski day" && row.facts == "1:14:10 · ↓2,280 m" && row.symbol == "figure.skiing.downhill")
+        #expect(row.title == "Ski day" && row.facts == "1:51:40 · ↓2,280 m" && row.symbol == "figure.skiing.downhill")
         #expect(ActivityListModel.row(Activity(id: "x", sport: "ski", startedAt: ""), "", []).facts.isEmpty)
         #expect(!Sport.isRun("ski") && !Sport.isOnFoot("ski"))
         #expect(try model(try #require(await FixtureReads().activity(id: "a-trail")).value).ski == nil)
@@ -166,6 +197,7 @@ struct SkiNamesTests {
         #expect(places[5] == SkiPlace(name: "Raven Gully", difficulty: .advanced))
         #expect(places[9] == SkiPlace(name: "Drop Stone", difficulty: .expert))
         #expect(places[7] == SkiPlace(name: nil, difficulty: nil, isOffMarked: true))
+        #expect(places[8] == nil && route.legs[8].kind == .climb, "a climb is on no piste and no lift")
     }
 
     /// A straight kilometre north, and ways beside it at `off` metres.
@@ -233,14 +265,16 @@ struct SkiStyleTests {
         #expect(!web.contains("://"))
     }
 
-    @Test("a ski day's descents are solid and its lifts thin, and the picked run is on top")
+    @Test("a ski day's descents are solid, its climbs dashed and its lifts thin, and the picked run is on top")
     func day() throws {
         let style = SkiStyle.withDay(try Self.shipped(.standard, dark: true)), ids = Self.ids(style)
-        #expect(ids.filter { $0.hasPrefix("ski") || $0.hasPrefix("route") } == ["route-edge", "route", "ski-day-edge", "ski-day", "ski-pick-edge", "ski-pick"])
+        #expect(ids.filter { $0.hasPrefix("ski") || $0.hasPrefix("route") } == ["route-edge", "route", "ski-climb-edge", "ski-climb", "ski-day-edge", "ski-day", "ski-pick-edge", "ski-pick"])
         func width(_ id: String) -> Double {
             let layer = (style["layers"] as? [[String: Any]])?.first { $0["id"] as? String == id }
             return (layer?["paint"] as? [String: Any])?["line-width"] as? Double ?? 0
         }
+        let climb = (style["layers"] as? [[String: Any]])?.first { $0["id"] as? String == "ski-climb" }
+        #expect((climb?["paint"] as? [String: Any])?["line-dasharray"] != nil && width("ski-climb") > width("route"))
         #expect(width("route") < 2 && width("ski-day") >= 4 && width("ski-pick") > width("ski-day"))
         #expect(Set(SkiStyle.dayLayers).isSubset(of: Set(ids)))
         #expect(JSONSerialization.isValidJSONObject(style))

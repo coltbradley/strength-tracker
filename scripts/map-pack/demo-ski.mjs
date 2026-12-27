@@ -33,6 +33,8 @@ const PISTES = [
 ];
 // Between the pistes, so the app says it was off the marked runs.
 const TREES = [T2, [37.9205, -122.6043], [37.918, -122.6033], [37.9155, -122.6028], [37.9135, -122.6015], B2];
+// Up on skins, west of every run.
+const SKINS = [B2, [37.9128, -122.6048], [37.915, -122.6078], [37.918, -122.6085], [37.9205, -122.6075], T2];
 
 // ---- lines ----
 
@@ -64,7 +66,7 @@ export function day() {
     { on: quail, kind: "lift" }, { on: meadow, top: 15.8 },
     { on: raven, kind: "lift" }, { on: gully, top: 17.4 },
     { on: raven, kind: "lift" }, { on: { line: smooth(TREES) } },
-    { on: raven, kind: "lift" }, { on: stone, top: 16.2 },
+    { on: { line: smooth(SKINS) }, kind: "climb" }, { on: stone, top: 16.2 },
     { on: quail, kind: "lift" }, { on: fern, top: 14.6 },
   ];
   const height = (p) => HEIGHT.get([...HEIGHT.keys()].find((k) => metres(k, p) < 2));
@@ -77,7 +79,7 @@ export function day() {
     track.push({ p: q, t, m, h });
   };
   for (const { on, kind = "run", top = null } of plan) {
-    const from = height(on.line[0]), to = height(on.line.at(-1)), whole = length(on.line), speed = kind === "lift" ? 4.6 : 7.5;
+    const from = height(on.line[0]), to = height(on.line.at(-1)), whole = length(on.line), speed = { lift: 4.6, climb: 0.7, run: 7.5 }[kind];
     let done = 0;
     const leg = { kind, vertical: Math.abs(to - from), top, t0: t, m0: m };
     on.line.forEach((p, i) => {
@@ -89,7 +91,7 @@ export function day() {
       at([p[0] + chance() * off, p[1] + chance() * off], from + (to - from) * done / whole);
     });
     legs.push({ ...leg, t1: t, m1: m });
-    t += kind === "lift" ? 40 : 170; // off the chair; the queue
+    t += kind === "run" ? 170 : 40; // the queue; off the chair, or the skins
   }
   return { track, legs, metres: m, seconds: t - 170 };
 }
@@ -122,6 +124,7 @@ export function swift() {
     const q = track.find((p) => p.m >= (i + 1) * 1000);
     return `[${i + 1}, ${q.p[0]}, ${q.p[1]}]`;
   });
+  const sum = (kind, of) => legs.filter((l) => l.kind === kind).reduce((s, l) => s + of(l), 0), took = (l) => Math.round(l.t1) - Math.round(l.t0);
   const num = (v) => (v == null ? "nil" : String(v));
   const rows = legs.map((l, i) => `        demoLeg(${i}, "${l.kind}", ${Math.round(l.t0)}, ${Math.round(l.t1)}, ${l.vertical}, ${Math.round(l.m1 - l.m0)}, ${num(l.top)}, ${(l.m0 / total).toFixed(5)}, ${(l.m1 / total).toFixed(5)}),`);
   return `// Written by scripts/map-pack/demo-ski.mjs: change it there. A made-up ski day
@@ -132,7 +135,12 @@ import Foundation
 extension FixtureReads {
     static let skiSeconds = ${Math.round(seconds)}.0
     static let skiMetres = ${Math.round(total)}.0
-    static let skiDescent = ${legs.filter((l) => l.kind === "run").reduce((s, l) => s + l.vertical, 0)}.0
+    static let skiDescent = ${sum("run", (l) => l.vertical)}.0
+
+    static let skiTotals = SkiTotals(
+        activityId: "a-ski", descentM: skiDescent, descentSource: "watch", ascentM: ${sum("climb", (l) => l.vertical)}, ascentSource: "climbs",
+        runs: ${sum("run", () => 1)}, lifts: ${sum("lift", () => 1)}, climbs: ${sum("climb", () => 1)},
+        skiS: ${sum("run", took)}, liftS: ${sum("lift", took)}, climbS: ${sum("climb", took)}, maxSpeedMps: ${Math.max(...legs.map((l) => l.top ?? 0))})
 
     /// Which leg, what it is, its seconds from the start, metres down or up,
     /// metres along, top speed, and its part of the route.

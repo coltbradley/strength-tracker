@@ -13,12 +13,13 @@ extension PostgRESTAnalysisReads: EnduranceReads {
             ])
             guard !rows.isEmpty else { return ActivityPage(activities: [], copies: [], weeks: []) }
             async let copies = copies(of: rows.map(\.id))
+            async let skied = withSkiDays(rows)
             // One week per row at most, so this always covers the page.
             async let weeks = get([EnduranceWeek].self, "v_weekly_endurance", [
                 ("select", "week_start,activities,runs,moving_s,distance_m,ascent_m,descent_m,activities_without_distance,activities_without_ascent,activities_without_descent"),
                 ("order", "week_start.desc"), ("limit", String(limit)),
             ])
-            return try await ActivityPage(activities: rows, copies: copies, weeks: weeks)
+            return try await ActivityPage(activities: skied, copies: copies, weeks: weeks)
         }
     }
 
@@ -56,6 +57,7 @@ extension PostgRESTAnalysisReads: EnduranceReads {
                 ("select", "segments,km_markers,trim_radius_m"), of,
             ])
             async let legs = activity.sport == "ski" ? try await skiLegs(of: id) : nil
+            async let skied = withSkiDays([activity])
             let note = try await notes.first
             var gear: GearMileage?
             if let gearId = note?.gearId {
@@ -64,7 +66,7 @@ extension PostgRESTAnalysisReads: EnduranceReads {
                 ]).first
             }
             return try await ActivityDetail(
-                activity: activity, copies: copies, laps: laps, streams: streams, descent: descent.first,
+                activity: skied.first, copies: copies, laps: laps, streams: streams, descent: descent.first,
                 domains: domains.first, hrZones: hrZones.first, note: note, gear: gear, route: routes.first, skiLegs: legs
             )
         }
@@ -79,9 +81,38 @@ extension PostgRESTAnalysisReads: EnduranceReads {
                 ("select", "leg_index,kind,started_at,ended_at,vertical_m,distance_m,max_speed_mps,start_fraction,end_fraction"),
                 ("activity_id", "eq.\(id)"), ("order", "leg_index.asc"),
             ])
-        } catch ReadError.refused(_, _, let code, _) where code == "PGRST205" || code == "42P01" {
+        } catch let error where Self.isMissing(error) {
             return nil
         }
+    }
+
+    /// The ski days among them with the server's own figures, which know a climb
+    /// from a lift. From a server without the view they stay as they are.
+    func withSkiDays(_ activities: [Activity]) async throws -> [Activity] {
+        let ids = activities.filter { $0.sport == "ski" }.map(\.id)
+        guard !ids.isEmpty else { return activities }
+        do {
+            let rows = try await getByIds(ids) { ids in
+                try await self.get([SkiTotals].self, "v_ski_days", [
+                    ("select", "activity_id,descent_m,descent_source,ascent_m,ascent_source,runs,lifts,climbs,ski_s,lift_s,climb_s,max_speed_mps"),
+                    ("activity_id", ids),
+                ])
+            }
+            let days = Dictionary(rows.map { ($0.activityId, $0) }, uniquingKeysWith: { a, _ in a })
+            return activities.map { a in
+                var a = a
+                a.ski = days[a.id]
+                return a
+            }
+        } catch let error where Self.isMissing(error) {
+            return activities
+        }
+    }
+
+    /// The server has no such view: it is older than the app.
+    private static func isMissing(_ error: Error) -> Bool {
+        guard case ReadError.refused(_, _, let code, _) = error else { return false }
+        return code == "PGRST205" || code == "42P01"
     }
 
     public func wellness(since: String, weighedSince: String) async -> Cached<WellnessSnapshot>? {

@@ -1,12 +1,13 @@
-// A ski day's runs and lifts as parts of the drawn route. Pure geometry, for
+// A ski day's runs, lifts and climbs as parts of the drawn route. Pure geometry, for
 // any view that draws the route (ST-177: read only on this device).
 
 import Foundation
 import StrengthReads
 
-public enum SkiKind: String, Sendable { case run, lift }
+/// A climb is on skins or on foot, slower than any lift.
+public enum SkiKind: String, Sendable { case run, lift, climb }
 
-/// The part of the route one run or lift covers. More than one line where the
+/// The part of the route one of them covers. More than one line where the
 /// GPS had a gap.
 public struct RouteLeg: Identifiable, Equatable, Sendable {
     /// The leg's index in the day.

@@ -253,7 +253,7 @@ struct TopoMap: UIViewRepresentable {
             }
             // The bands lie over the plain line, which shows where none is known.
             let bands = (route.grades?.lines ?? []).map { feature("LineString", $0.line.map(pair), ["band": $0.band.rawValue]) }
-            sources["route"] = collection([feature("MultiLineString", route.lines.map { $0.map(pair) })] + bands + SkiGround.runs(route))
+            sources["route"] = collection([feature("MultiLineString", route.lines.map { $0.map(pair) })] + bands + SkiGround.legs(route))
             sources["km"] = collection(route.markers.map { feature("Point", pair($0.at), ["km": $0.km]) })
         }
         json["sources"] = sources
