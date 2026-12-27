@@ -148,11 +148,16 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   `coach_consent_unanswered` before any quota is reserved, and
   `/coach/checkin-memory` reads nothing. A new path that sends a person's text
   to a model must ask it too. The one exception is an account with a past
-  `kind = 'turn'` row and no answer, which keeps working, because the iPhone
-  build has no such screen yet; it goes when that screen ships. In the PWA a
+  `kind = 'turn'` row and no answer, which keeps working, because iPhone
+  builds from before ST-172's screen cannot ask; it goes when those builds have
+  expired. The iPhone asks with the same words, version and row
+  (`StrengthSync/CoachConsent.swift`; `scripts/coach-notice.test.mjs` compares
+  them), reads the answer from the server each time the coach opens and never
+  keeps it on the phone. A `coach_consent_*` refusal brings the notice back with
+  the message still in the composer. In the PWA a
   failed read of the answer is neither yes nor no: it opens nothing and says
   it couldn't check. The notice (`CoachConsentSheet.tsx`) must stay true:
-  sending a new kind of data means new words and a higher
+  sending a new kind of data means new words in both apps and a higher
   `COACH_NOTICE_VERSION`, which asks everyone again.
 
 ## The coach (supabase/functions/coach)

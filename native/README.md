@@ -253,6 +253,8 @@ them, until `training_maxes` has one. Rules:
   Icon/make_icons.py --install=c-stride` renders it into the asset catalogue.
 - `-demo` runs the PWA demo's day offline with a transport that acknowledges
   writes; `-uitest` never acknowledges; `-login` shows the sign-in screen.
+- With `-demo` or `-uitest`: `-coach-ask` starts with the coach notice not yet
+  answered; `-dark` and `-light` set the theme.
   `TEST_RUNNER_SCREENSHOT_DIR=<dir> xcodebuild … test` saves the walkthrough
   screenshots (light and dark) from `UITests/WalkthroughScreenshots.swift`.
 

@@ -9447,3 +9447,16 @@ written once.
   when they differ from `scripts/map-pack/style.mjs`.
 - **The demo's made-up run moved from open ocean to public paths on Mount
   Tamalpais**, so the walkthrough draws a real piece of map.
+
+## 2026-12-27: What an offline map does when its download is disturbed (ST-179)
+
+From a review of the map code, before the first region is published.
+
+- **Wi-Fi only means no cellular at all.** iOS can call 5G "inexpensive", so
+  `allowsCellularAccess` is off as well.
+- **A download iOS ended says it stopped** and offers another try. Each tap on
+  Download is its own attempt; news from an earlier one is ignored.
+- **A new version of a map keeps the old one on screen** until every file of the
+  new one has arrived, so an app update never takes a working map away.
+- **The pack is built by a job that can only read the repository.** It runs other
+  people's tools; a second job, which runs none, publishes.
