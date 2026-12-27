@@ -9437,3 +9437,11 @@ The owner asked for a more stylized map with parts that can be turned on and off
 - **Steepness keeps its own colours and its own edge on every look.** Tests hold
   each look's trails apart from them, and its text to a contrast of 4.5.
 - **The choice stays on the phone**, like other presentation settings.
+
+## 2026-12-27: Edge Functions stay on Sentry 10 (ST-67)
+
+- **`@sentry/deno` 11 needs Deno 2.8.3, and Supabase's runtime is 2.1.4.** Run in
+  that runtime's own image, 11.16 and later fail to start and report nothing. CI
+  uses a newer Deno, so its tests stay green. Dependabot no longer offers 11.
+- **Try again when Supabase's runtime reaches Deno 2.8.3**, with `dataCollection`
+  set to off by name: 11 collects request bodies and AI text unless told not to.
