@@ -85,10 +85,11 @@ extension FixtureReads: EnduranceReads {
     }
 
     /// Six runs on made-up pistes (`FixtureSkiDay.swift`). The fourth is between
-    /// them, and its top speed was not recorded.
+    /// them, and its top speed was not recorded; for the fifth the skier climbed
+    /// back up on skins.
     var skiEffort: Activity {
         Activity(id: "a-ski", sport: "ski", startedAt: "\(skiDay)T09:05:00+00:00", elapsedS: Self.skiSeconds, distanceM: Self.skiMetres,
-                 descentM: Self.skiDescent, avgHr: 108, maxHr: 149, origin: "garmin_api", sourceDevice: "fenix 7 Pro Solar")
+                 descentM: Self.skiDescent, avgHr: 108, maxHr: 149, origin: "garmin_api", sourceDevice: "fenix 7 Pro Solar", ski: Self.skiTotals)
     }
 
     var skiDetail: ActivityDetail {

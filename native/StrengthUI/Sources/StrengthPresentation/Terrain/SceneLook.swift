@@ -51,7 +51,8 @@ public struct SceneLook: Equatable, Sendable {
     public static func of(_ look: MapLook, dark: Bool, land: Scenery = .forest) -> SceneLook {
         var out: SceneLook
         switch look {
-        case .standard: out = dark ? dusk : golden
+        // Sunlight is a flat map's: over hills the light is the point.
+        case .standard, .sunlight: out = dark ? dusk : golden
         case .poster: out = poster
         case .ink: out = ink
         }

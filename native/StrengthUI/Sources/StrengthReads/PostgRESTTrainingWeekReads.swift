@@ -71,9 +71,10 @@ extension PostgRESTAnalysisReads: TrainingWeekReads {
         let names = try await getByIds(Set(lifts.map(\.exerciseId)).sorted()) { ids in
             try await self.get([ExerciseName].self, "exercises", [("select", "id,name"), ("id", ids)])
         }
+        let done = try await withSkiDays(try await activities)
         return try await TrainingWeek(
             picture: picture, seasonConfirmed: confirmed, weekStart: monday, days: planned, otherDays: otherDays, sessions: sessions,
-            setCounts: setCounts, activities: activities, loads: lifting + endurance, lifts: lifts, exercises: names,
+            setCounts: setCounts, activities: done, loads: lifting + endurance, lifts: lifts, exercises: names,
             counts: counts.first, totals: totals
         )
     }

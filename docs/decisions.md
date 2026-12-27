@@ -9757,3 +9757,24 @@ Connect, shared to the app or picked from Files (FIT, GPX, TCX or a ZIP of them)
 - **The file's name stays on the phone.** The request says `activity.fit`: a name can hold
   a place, and request addresses are logged.
 - **No server change.** Whether Garmin's copy was joined is read from `duplicate_of`.
+
+## 2026-12-27: A map for bright sun, height lines by ground, and climbs on a ski day (ST-179)
+
+- **Sunlight is a fourth flat look, always light.** Dark on light reads best in bright
+  light, so it ignores dark mode and the picker says so. White ground, no hill shading,
+  near-black trails, only the hundred-metre lines, water and the ways out. Everything under
+  the run is near black or near white, so one crimson clears 3 to 1 against all of it
+  (`build.test.mjs`). Over a ski area the run's white edge does it. Nobody has tried it
+  outside yet.
+- **3D has no Sunlight.** There the light is the point, so it uses Standard.
+- **On the all-runs map Sunlight tells use by width alone.** A see-through line fades in the sun.
+- **Standard's height lines are brown on earth, grey on rock, blue on lasting ice**, as on
+  Swiss maps. A style cannot cut a line by a polygon, so `build.mjs` does it from
+  OpenStreetMap's `bare_rock` and `glacier` and writes `ground`. Brown also means nobody
+  has drawn the ground; it is not a claim that there is no ice. A pack built before this
+  is brown everywhere.
+- **A climb on a ski day is its own kind of leg**, dashed on the map and never named after
+  a piste or a lift.
+- **The day's figures come from `v_ski_days`, with their source in words.** Its climb never
+  includes a lift; the activity's own does, so that one stands in only for an older server.
+  Climbs and no lift is laid out as a tour, whatever the watch called it.
