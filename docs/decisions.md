@@ -9558,3 +9558,15 @@ and that it not feel like a road map.
   gap, never a guessed height.
 - **Nothing leaves the phone.** MapLibre takes a style for a picture only as an address,
   so the style is a file for a moment; the run is not in it.
+
+## 2026-12-27: The run view draws its own light, and films are made on the phone
+
+- **The 3D run view has its own Metal renderer, not SceneKit,** so cloud and fog cover
+  the line and the names. Shaders are written once (`native/shaders/scene.wgsl`) and
+  converted by `native/scripts/shaders.sh`; both are checked in and a test compares them.
+- **Films are drawn on the phone in 2 s pieces,** because no iPhone allows graphics work
+  in the background: leaving pauses, returning resumes. It never draws during lifting.
+- **A film hides the start and finish by default.** Its manifest holds no coordinates.
+- **The map credit is on every picture,** as the licences require.
+- **Scenery is data** (`Scenery.swift`): colours, plants, air and ground per kind of
+  land. Only forest exists yet.
