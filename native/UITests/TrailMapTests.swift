@@ -46,12 +46,14 @@ final class TrailMapTests: XCTestCase {
         tapWhenReady(app.buttons["map-look-\(theme == "dark" ? "ink" : "poster")"])
         shot(app, "trail-map-look", theme)
         let contours = app.switches["map-part-contours"].firstMatch
-        for _ in 0..<3 where !contours.isHittable { app.swipeUp() }
+        // The sheet is swiped, not the map above it.
+        let sheet = app.scrollViews["map-look-sheet"]
+        for _ in 0..<3 where !contours.isHittable { sheet.swipeUp() }
         XCTAssertEqual(contours.value as? String, "1")
         contours.switches.firstMatch.tap()
         XCTAssertEqual(contours.value as? String, "0")
         contours.switches.firstMatch.tap()
-        for _ in 0..<3 where !app.buttons["map-look-standard"].isHittable { app.swipeDown() }
+        for _ in 0..<3 where !app.buttons["map-look-standard"].isHittable { sheet.swipeDown() }
         tapWhenReady(app.buttons["map-look-standard"])
         app.buttons["Close"].tap()
         app.buttons["Done"].tap()

@@ -369,9 +369,8 @@ struct MapLookSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: Tokens.s8) {
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Tokens.s8), count: type.isAccessibilitySize ? 1 : 2), spacing: Tokens.s8) {
-                        ForEach(MapLook.allCases) { card($0) }
-                    }
+                    let row = type.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: Tokens.s8)) : AnyLayout(HStackLayout(spacing: Tokens.s8))
+                    row { ForEach(MapLook.allCases) { card($0) } }
                     VStack(spacing: 0) {
                         ForEach(MapPart.allCases) { part in
                             Toggle(part.label, isOn: shown(part))
@@ -385,6 +384,7 @@ struct MapLookSheet: View {
                 .foregroundStyle(Theme.text)
                 .padding(Theme.gutter)
             }
+            .accessibilityIdentifier("map-look-sheet")
             .background(Theme.paper)
             .navigationTitle("Map look")
             .navigationBarTitleDisplayMode(.inline)
