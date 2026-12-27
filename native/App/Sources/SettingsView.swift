@@ -127,6 +127,7 @@ struct SettingsView: View {
             } footer: {
                 Text("Runs, rides, ski days, sleep and weigh-ins from your watch.")
             }
+            CoachSettingsSection()
             Section("Account") {
                 if let email = model.account?.email { LabeledContent("Signed in", value: email) }
                 Button("Sign out", role: .destructive) { confirmSignOut = true }

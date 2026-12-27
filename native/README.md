@@ -254,7 +254,8 @@ them, until `training_maxes` has one. Rules:
 - `-demo` runs the PWA demo's day offline with a transport that acknowledges
   writes; `-uitest` never acknowledges; `-login` shows the sign-in screen.
 - With `-demo` or `-uitest`: `-coach-ask` starts with the coach notice not yet
-  answered; `-plan-draft` adds a running plan waiting to be checked; `-upload-offline`
+  answered; `-memory offline`, `readonly` or `empty` chooses how the coach's memory page
+  behaves; `-plan-draft` adds a running plan waiting to be checked; `-upload-offline`
   makes the first activity file find no connection (`DEMO_FILES` in the environment names the
   files "Choose files" takes); `-dark` and `-light` set the theme.
   `TEST_RUNNER_SCREENSHOT_DIR=<dir> xcodebuild … test` saves the walkthrough
