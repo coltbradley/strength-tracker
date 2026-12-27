@@ -420,7 +420,11 @@ struct PlanAddExerciseSheet: View {
                             .accessibilityIdentifier("add-save")
                     }
                 } else {
-                    if let account = model.account { ExercisePicker(account: account, fieldId: "add-search", pick: pick) }
+                    // A new picker for the superset's second exercise: SwiftUI
+                    // otherwise brings back the first one's search text.
+                    if let account = model.account {
+                        ExercisePicker(account: account, fieldId: "add-search", pick: pick).id(held?.0.id)
+                    }
                 }
             }
             .navigationTitle("Add exercise")
