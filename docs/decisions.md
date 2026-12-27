@@ -9460,3 +9460,23 @@ From a review of the map code, before the first region is published.
   new one has arrived, so an app update never takes a working map away.
 - **The pack is built by a job that can only read the repository.** It runs other
   people's tools; a second job, which runs none, publishes.
+
+## 2026-12-27: A running coach's plan on the iPhone (ST-53)
+
+Built from the approved frames P1 to P4. What they left open:
+
+- **Writes are online only**, through `apply_mutation` under an id derived from
+  the act and its content, so a retry reads the first result. The server also
+  remembers refusals; a remembered one is asked again under the act's next id,
+  because what blocked it may be gone. A write that landed changes the saved
+  plan's cache key, so an older answer is never served.
+- **A run is on hold only from the server's verdict** for the same account day:
+  bone stress, fever, or pain on the running side. The message to the coach states
+  the reading and its day, never "since".
+- **Steps are corrected field by field, not as text**, so targets and repeats are
+  never lost. "Add a run" and the screen that gives each workout file its day were
+  not drawn; they follow frame P1b.
+- **Days the plan does not mention are not called rest.** A total time shows only
+  when the plan gives one.
+- **There is no "Open run" button** until a planned run has a page. The Mac does
+  not read the plan yet.

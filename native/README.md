@@ -254,7 +254,7 @@ them, until `training_maxes` has one. Rules:
 - `-demo` runs the PWA demo's day offline with a transport that acknowledges
   writes; `-uitest` never acknowledges; `-login` shows the sign-in screen.
 - With `-demo` or `-uitest`: `-coach-ask` starts with the coach notice not yet
-  answered; `-dark` and `-light` set the theme.
+  answered; `-plan-draft` adds a running plan waiting to be checked; `-dark` and `-light` set the theme.
   `TEST_RUNNER_SCREENSHOT_DIR=<dir> xcodebuild … test` saves the walkthrough
   screenshots (light and dark) from `UITests/WalkthroughScreenshots.swift`.
 
@@ -346,6 +346,9 @@ StrengthUI/
     PostgRESTTrainingWeekReads.swift
                                     that function, then the week's planned days,
                                     sessions, activities, loads, counts and sums
+    RunningPlan.swift PostgRESTRunningPlanReads.swift FixtureRunningPlanReads.swift
+                                    a running coach's plan: the read, the five named
+                                    mutations, the workout-file upload (ST-53)
     FixtureReads.swift FixtureEnduranceReads.swift FixtureTrainingWeekReads.swift
                                     made-up data for previews and the shell
     TrainingTrendsReads.swift PostgRESTTrainingTrendsReads.swift
@@ -368,6 +371,7 @@ StrengthUI/
     AccountDay.swift                today and the windows around it, in the account's zone
     TrainingDays.swift Today.swift Week.swift
                                     lifts and runs per day, in the lead's order
+    PlanWeek.swift PlanImport.swift the plan on Program and Today, and its import
     TrendsPage.swift LoadTrend.swift LegsTrend.swift StrengthPanel.swift
     RunIntensityTrend.swift FeelTrend.swift
                                     the Trends cards, and their order from the block's lead
@@ -401,7 +405,17 @@ Rules this code is held to:
   is "unrated"; week totals are `v_weekly_endurance`, with what they leave out.
 - **Today and Week follow the server's day and lead** (`TrainingWeekReads`).
   The account's day is `as_of`, never the device's. The side that does not lead
-  still has its card. Planned runs have no table, so they are unknown, not none.
+  still has its card. The Mac's screens do not read a coach's running plan yet
+  and say so.
+- **A running coach's plan** (ST-53) is laid out in the iPhone app's
+  `RunningPlanViews.swift` and `PlanImport.swift`. Each screen reads it in a task
+  of its own, so lifting never waits for it. FIT and ZIP files also arrive from
+  Files or Mail and wait while a workout is on screen. Screens get the account's
+  reads from `RunReads.source(for:)`, never by opening the cache themselves:
+  opening it again ends every earlier reader.
+  `native/fixtures/running-plan-mutations.json` holds the mutation bodies: the
+  Swift tests check the app sends them and
+  `scripts/native-payload-replay.test.mjs` applies them to the real schema.
 - **A route is drawn as a plain line.** No map tiles are fetched: a tile
   request tells the map's provider where the athlete runs.
 - **Wellness signals stay apart**, each with its count. No composite, and no
