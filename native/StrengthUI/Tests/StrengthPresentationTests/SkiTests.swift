@@ -213,7 +213,7 @@ struct SkiNamesTests {
 @Suite("Skiing on the map")
 struct SkiStyleTests {
     static func shipped(_ look: MapLook, dark: Bool) throws -> [String: Any] {
-        let at = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../App/Map/\(look.file(phone: dark))").standardizedFileURL
+        let at = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../App/Map/\(look.file(phone: dark, flat: true))").standardizedFileURL
         return try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: at)) as? [String: Any])
     }
 

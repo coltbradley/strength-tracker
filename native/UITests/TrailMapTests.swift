@@ -45,6 +45,11 @@ final class TrailMapTests: XCTestCase {
         tapWhenReady(app.buttons["map-look"])
         tapWhenReady(app.buttons["map-look-\(theme == "dark" ? "ink" : "poster")"])
         shot(app, "trail-map-look", theme)
+        // Light on a dark phone too, and the picker says so.
+        for _ in 0..<3 where !app.buttons["map-look-sunlight"].isHittable { app.scrollViews["map-look-sheet"].swipeUp() }
+        tapWhenReady(app.buttons["map-look-sunlight"])
+        XCTAssertTrue(app.staticTexts["map-look-note"].waitForExistence(timeout: 5))
+        shot(app, "trail-map-sunlight", theme)
         let contours = app.switches["map-part-contours"].firstMatch
         // The sheet is swiped, not the map above it.
         let sheet = app.scrollViews["map-look-sheet"]

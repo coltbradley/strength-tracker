@@ -1,0 +1,1487 @@
+{
+ "version": 8,
+ "name": "Topo sunlight",
+ "glyphs": "FONTS/{fontstack}/{range}.pbf",
+ "sources": {
+  "streets": {
+   "type": "vector",
+   "url": "pmtiles://PACK/streets.pmtiles",
+   "attribution": "© OpenStreetMap contributors, Protomaps"
+  },
+  "terrain": {
+   "type": "raster-dem",
+   "url": "pmtiles://PACK/terrain.pmtiles",
+   "encoding": "terrarium",
+   "tileSize": 512,
+   "attribution": "© Mapterhorn"
+  },
+  "contours": {
+   "type": "vector",
+   "url": "pmtiles://PACK/contours.pmtiles"
+  },
+  "trails": {
+   "type": "vector",
+   "url": "pmtiles://PACK/trails.pmtiles"
+  },
+  "route": {
+   "type": "geojson",
+   "data": {
+    "type": "FeatureCollection",
+    "features": []
+   }
+  },
+  "km": {
+   "type": "geojson",
+   "data": {
+    "type": "FeatureCollection",
+    "features": []
+   }
+  },
+  "here": {
+   "type": "geojson",
+   "data": {
+    "type": "FeatureCollection",
+    "features": []
+   }
+  }
+ },
+ "layers": [
+  {
+   "id": "background",
+   "type": "background",
+   "paint": {
+    "background-color": "#b9def2"
+   }
+  },
+  {
+   "id": "land",
+   "type": "fill",
+   "source": "streets",
+   "source-layer": "earth",
+   "paint": {
+    "fill-color": "#ffffff"
+   }
+  },
+  {
+   "id": "water",
+   "type": "fill",
+   "source": "streets",
+   "source-layer": "water",
+   "filter": [
+    "==",
+    [
+     "geometry-type"
+    ],
+    "Polygon"
+   ],
+   "paint": {
+    "fill-color": "#b9def2"
+   }
+  },
+  {
+   "id": "stream",
+   "type": "line",
+   "source": "streets",
+   "source-layer": "water",
+   "filter": [
+    "==",
+    [
+     "geometry-type"
+    ],
+    "LineString"
+   ],
+   "layout": {
+    "line-cap": "round",
+    "line-join": "round"
+   },
+   "minzoom": 11,
+   "paint": {
+    "line-color": "#0a2540",
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      1.5
+     ],
+     [
+      "zoom"
+     ],
+     11,
+     0.5,
+     16,
+     2.4
+    ]
+   }
+  },
+  {
+   "id": "contour",
+   "type": "line",
+   "source": "contours",
+   "source-layer": "contour",
+   "minzoom": 11,
+   "filter": [
+    "==",
+    [
+     "to-number",
+     [
+      "get",
+      "major"
+     ]
+    ],
+    1
+   ],
+   "paint": {
+    "line-color": "#241a10",
+    "line-width": [
+     "case",
+     [
+      "==",
+      [
+       "to-number",
+       [
+        "get",
+        "major"
+       ]
+      ],
+      1
+     ],
+     1.2,
+     0.6
+    ],
+    "line-opacity": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     11,
+     [
+      "case",
+      [
+       "==",
+       [
+        "to-number",
+        [
+         "get",
+         "major"
+        ]
+       ],
+       1
+      ],
+      0.75,
+      0
+     ],
+     12.5,
+     [
+      "case",
+      [
+       "==",
+       [
+        "to-number",
+        [
+         "get",
+         "major"
+        ]
+       ],
+       1
+      ],
+      0.75,
+      0.11
+     ],
+     14,
+     [
+      "case",
+      [
+       "==",
+       [
+        "to-number",
+        [
+         "get",
+         "major"
+        ]
+       ],
+       1
+      ],
+      0.75,
+      0.6
+     ],
+     15.5,
+     [
+      "case",
+      [
+       "==",
+       [
+        "to-number",
+        [
+         "get",
+         "major"
+        ]
+       ],
+       1
+      ],
+      0.75,
+      0.75
+     ]
+    ]
+   },
+   "metadata": {
+    "parts": [
+     "contours"
+    ]
+   }
+  },
+  {
+   "id": "minor",
+   "type": "line",
+   "source": "streets",
+   "source-layer": "roads",
+   "filter": [
+    "in",
+    [
+     "get",
+     "kind"
+    ],
+    [
+     "literal",
+     [
+      "minor_road"
+     ]
+    ]
+   ],
+   "layout": {
+    "line-cap": "round",
+    "line-join": "round"
+   },
+   "minzoom": 13,
+   "paint": {
+    "line-color": "#d0d0d0",
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      1.5
+     ],
+     [
+      "zoom"
+     ],
+     13,
+     0.5,
+     15,
+     1.4,
+     17,
+     3.5
+    ]
+   }
+  },
+  {
+   "id": "major",
+   "type": "line",
+   "source": "streets",
+   "source-layer": "roads",
+   "filter": [
+    "in",
+    [
+     "get",
+     "kind"
+    ],
+    [
+     "literal",
+     [
+      "major_road"
+     ]
+    ]
+   ],
+   "layout": {
+    "line-cap": "round",
+    "line-join": "round"
+   },
+   "minzoom": 10,
+   "paint": {
+    "line-color": "#d0d0d0",
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      1.5
+     ],
+     [
+      "zoom"
+     ],
+     10,
+     0.5,
+     13,
+     1.4,
+     17,
+     5
+    ]
+   }
+  },
+  {
+   "id": "highway",
+   "type": "line",
+   "source": "streets",
+   "source-layer": "roads",
+   "filter": [
+    "in",
+    [
+     "get",
+     "kind"
+    ],
+    [
+     "literal",
+     [
+      "highway"
+     ]
+    ]
+   ],
+   "layout": {
+    "line-cap": "round",
+    "line-join": "round"
+   },
+   "paint": {
+    "line-color": "#d0d0d0",
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      1.5
+     ],
+     [
+      "zoom"
+     ],
+     7,
+     0.6,
+     12,
+     1.8,
+     17,
+     6
+    ]
+   }
+  },
+  {
+   "id": "trail-closed",
+   "type": "line",
+   "source": "trails",
+   "source-layer": "trail",
+   "filter": [
+    "==",
+    [
+     "get",
+     "closed"
+    ],
+    1
+   ],
+   "layout": {
+    "line-cap": "butt",
+    "line-join": "round"
+   },
+   "minzoom": 12,
+   "paint": {
+    "line-color": "#222222",
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      1.5
+     ],
+     [
+      "zoom"
+     ],
+     11,
+     0.6,
+     14,
+     2.56,
+     17,
+     5.44
+    ],
+    "line-dasharray": [
+     1,
+     1.6
+    ]
+   },
+   "metadata": {
+    "parts": [
+     "trails"
+    ]
+   }
+  },
+  {
+   "id": "trail-edge",
+   "type": "line",
+   "source": "trails",
+   "source-layer": "trail",
+   "filter": [
+    "all",
+    [
+     "!=",
+     [
+      "get",
+      "closed"
+     ],
+     1
+    ],
+    [
+     "!",
+     [
+      "in",
+      [
+       "get",
+       "kind"
+      ],
+      [
+       "literal",
+       [
+        "track"
+       ]
+      ]
+     ]
+    ]
+   ],
+   "layout": {
+    "line-cap": "round",
+    "line-join": "round"
+   },
+   "minzoom": 11,
+   "paint": {
+    "line-color": "#ffffff",
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      1.5
+     ],
+     [
+      "zoom"
+     ],
+     10,
+     1.6,
+     12,
+     3.4,
+     14,
+     8,
+     17,
+     12.8
+    ],
+    "line-opacity": 0.95
+   },
+   "metadata": {
+    "parts": [
+     "trails"
+    ]
+   }
+  },
+  {
+   "id": "track-edge",
+   "type": "line",
+   "source": "trails",
+   "source-layer": "trail",
+   "filter": [
+    "all",
+    [
+     "!=",
+     [
+      "get",
+      "closed"
+     ],
+     1
+    ],
+    [
+     "in",
+     [
+      "get",
+      "kind"
+     ],
+     [
+      "literal",
+      [
+       "track"
+      ]
+     ]
+    ]
+   ],
+   "layout": {
+    "line-cap": "round",
+    "line-join": "round"
+   },
+   "minzoom": 11,
+   "paint": {
+    "line-color": "#ffffff",
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      1.5
+     ],
+     [
+      "zoom"
+     ],
+     10,
+     1.6,
+     12,
+     3.4,
+     14,
+     8,
+     17,
+     12.8
+    ],
+    "line-opacity": 0.95
+   },
+   "metadata": {
+    "parts": [
+     "tracks"
+    ]
+   }
+  },
+  {
+   "id": "trail-track",
+   "type": "line",
+   "source": "trails",
+   "source-layer": "trail",
+   "filter": [
+    "all",
+    [
+     "!=",
+     [
+      "get",
+      "closed"
+     ],
+     1
+    ],
+    [
+     "in",
+     [
+      "get",
+      "kind"
+     ],
+     [
+      "literal",
+      [
+       "track"
+      ]
+     ]
+    ]
+   ],
+   "layout": {
+    "line-cap": "round",
+    "line-join": "round"
+   },
+   "paint": {
+    "line-color": "#000000",
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      1.5
+     ],
+     [
+      "zoom"
+     ],
+     10,
+     0.8,
+     12,
+     1.7,
+     14,
+     4.16,
+     17,
+     7.36
+    ]
+   },
+   "metadata": {
+    "parts": [
+     "tracks"
+    ]
+   }
+  },
+  {
+   "id": "trail-foot",
+   "type": "line",
+   "source": "trails",
+   "source-layer": "trail",
+   "filter": [
+    "all",
+    [
+     "!=",
+     [
+      "get",
+      "closed"
+     ],
+     1
+    ],
+    [
+     "in",
+     [
+      "get",
+      "kind"
+     ],
+     [
+      "literal",
+      [
+       "foot"
+      ]
+     ]
+    ]
+   ],
+   "layout": {
+    "line-cap": "butt",
+    "line-join": "round"
+   },
+   "minzoom": 12,
+   "paint": {
+    "line-color": "#000000",
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      1.5
+     ],
+     [
+      "zoom"
+     ],
+     12,
+     0.6,
+     14,
+     2.24,
+     17,
+     4.8
+    ],
+    "line-dasharray": [
+     1,
+     1
+    ]
+   },
+   "metadata": {
+    "parts": [
+     "trails"
+    ]
+   }
+  },
+  {
+   "id": "trail-path",
+   "type": "line",
+   "source": "trails",
+   "source-layer": "trail",
+   "filter": [
+    "all",
+    [
+     "!=",
+     [
+      "get",
+      "closed"
+     ],
+     1
+    ],
+    [
+     "in",
+     [
+      "get",
+      "kind"
+     ],
+     [
+      "literal",
+      [
+       "trail"
+      ]
+     ]
+    ]
+   ],
+   "layout": {
+    "line-cap": "butt",
+    "line-join": "round"
+   },
+   "paint": {
+    "line-color": "#000000",
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      1.5
+     ],
+     [
+      "zoom"
+     ],
+     10,
+     0.8,
+     12,
+     1.7,
+     14,
+     4,
+     17,
+     6.4
+    ],
+    "line-dasharray": [
+     3,
+     1.1
+    ]
+   },
+   "metadata": {
+    "parts": [
+     "trails"
+    ]
+   }
+  },
+  {
+   "id": "route-edge",
+   "type": "line",
+   "source": "route",
+   "layout": {
+    "line-cap": "round",
+    "line-join": "round"
+   },
+   "paint": {
+    "line-color": "#ffffff",
+    "line-width": 10
+   }
+  },
+  {
+   "id": "route",
+   "type": "line",
+   "source": "route",
+   "layout": {
+    "line-cap": "round",
+    "line-join": "round"
+   },
+   "paint": {
+    "line-color": "#e00048",
+    "line-width": 6
+   }
+  },
+  {
+   "id": "contour-height",
+   "type": "symbol",
+   "source": "contours",
+   "source-layer": "contour",
+   "minzoom": 13,
+   "filter": [
+    "==",
+    [
+     "to-number",
+     [
+      "get",
+      "major"
+     ]
+    ],
+    1
+   ],
+   "layout": {
+    "text-field": [
+     "to-string",
+     [
+      "get",
+      "ele"
+     ]
+    ],
+    "text-font": [
+     "Noto Sans Regular"
+    ],
+    "text-size": 12.5,
+    "symbol-placement": "line",
+    "symbol-spacing": 320
+   },
+   "paint": {
+    "text-color": "#241a10",
+    "text-halo-color": "#ffffff",
+    "text-halo-width": 3
+   },
+   "metadata": {
+    "parts": [
+     "contours"
+    ]
+   }
+  },
+  {
+   "id": "stream-name",
+   "type": "symbol",
+   "source": "streets",
+   "source-layer": "water",
+   "minzoom": 13,
+   "filter": [
+    "==",
+    [
+     "geometry-type"
+    ],
+    "LineString"
+   ],
+   "layout": {
+    "text-field": [
+     "coalesce",
+     [
+      "get",
+      "name:en"
+     ],
+     [
+      "get",
+      "name"
+     ]
+    ],
+    "text-font": [
+     "Noto Sans Italic"
+    ],
+    "text-size": 13.75,
+    "symbol-placement": "line"
+   },
+   "paint": {
+    "text-color": "#0b3a57",
+    "text-halo-color": "#ffffff",
+    "text-halo-width": 3
+   },
+   "metadata": {
+    "parts": [
+     "names"
+    ]
+   }
+  },
+  {
+   "id": "road-name",
+   "type": "symbol",
+   "source": "streets",
+   "source-layer": "roads",
+   "minzoom": 15,
+   "filter": [
+    "in",
+    [
+     "get",
+     "kind"
+    ],
+    [
+     "literal",
+     [
+      "highway",
+      "major_road",
+      "minor_road"
+     ]
+    ]
+   ],
+   "layout": {
+    "text-field": [
+     "coalesce",
+     [
+      "get",
+      "name:en"
+     ],
+     [
+      "get",
+      "name"
+     ]
+    ],
+    "text-font": [
+     "Noto Sans Regular"
+    ],
+    "text-size": 13.125,
+    "symbol-placement": "line"
+   },
+   "paint": {
+    "text-color": "#2e2e2e",
+    "text-halo-color": "#ffffff",
+    "text-halo-width": 3
+   },
+   "metadata": {
+    "parts": [
+     "names"
+    ]
+   }
+  },
+  {
+   "id": "track-name",
+   "type": "symbol",
+   "source": "trails",
+   "source-layer": "trail_name",
+   "minzoom": 12,
+   "filter": [
+    "in",
+    [
+     "get",
+     "kind"
+    ],
+    [
+     "literal",
+     [
+      "track"
+     ]
+    ]
+   ],
+   "layout": {
+    "text-field": [
+     "get",
+     "name"
+    ],
+    "text-font": [
+     "Noto Sans Medium"
+    ],
+    "text-size": [
+     "interpolate",
+     [
+      "exponential",
+      1.5
+     ],
+     [
+      "zoom"
+     ],
+     12,
+     13.13,
+     15,
+     16.25,
+     18,
+     20
+    ],
+    "symbol-placement": "line",
+    "symbol-spacing": 260,
+    "text-max-angle": 50,
+    "symbol-sort-key": [
+     "match",
+     [
+      "get",
+      "kind"
+     ],
+     "trail",
+     0,
+     "track",
+     1,
+     2
+    ]
+   },
+   "paint": {
+    "text-color": "#000000",
+    "text-halo-color": "#ffffff",
+    "text-halo-width": 3
+   },
+   "metadata": {
+    "parts": [
+     "tracks",
+     "names"
+    ]
+   }
+  },
+  {
+   "id": "trail-name",
+   "type": "symbol",
+   "source": "trails",
+   "source-layer": "trail_name",
+   "minzoom": 12,
+   "filter": [
+    "!",
+    [
+     "in",
+     [
+      "get",
+      "kind"
+     ],
+     [
+      "literal",
+      [
+       "track"
+      ]
+     ]
+    ]
+   ],
+   "layout": {
+    "text-field": [
+     "get",
+     "name"
+    ],
+    "text-font": [
+     "Noto Sans Medium"
+    ],
+    "text-size": [
+     "interpolate",
+     [
+      "exponential",
+      1.5
+     ],
+     [
+      "zoom"
+     ],
+     12,
+     13.13,
+     15,
+     16.25,
+     18,
+     20
+    ],
+    "symbol-placement": "line",
+    "symbol-spacing": 260,
+    "text-max-angle": 50,
+    "symbol-sort-key": [
+     "match",
+     [
+      "get",
+      "kind"
+     ],
+     "trail",
+     0,
+     "track",
+     1,
+     2
+    ]
+   },
+   "paint": {
+    "text-color": "#000000",
+    "text-halo-color": "#ffffff",
+    "text-halo-width": 3
+   },
+   "metadata": {
+    "parts": [
+     "trails",
+     "names"
+    ]
+   }
+  },
+  {
+   "id": "peak",
+   "type": "symbol",
+   "source": "streets",
+   "source-layer": "pois",
+   "minzoom": 11,
+   "filter": [
+    "all",
+    [
+     "in",
+     [
+      "get",
+      "kind"
+     ],
+     [
+      "literal",
+      [
+       "peak"
+      ]
+     ]
+    ],
+    [
+     "has",
+     "name"
+    ]
+   ],
+   "layout": {
+    "text-field": [
+     "concat",
+     "▲\n",
+     [
+      "coalesce",
+      [
+       "get",
+       "name:en"
+      ],
+      [
+       "get",
+       "name"
+      ]
+     ],
+     [
+      "case",
+      [
+       "has",
+       "elevation"
+      ],
+      [
+       "concat",
+       "\n",
+       [
+        "to-string",
+        [
+         "get",
+         "elevation"
+        ]
+       ],
+       " m"
+      ],
+      ""
+     ]
+    ],
+    "text-font": [
+     "Noto Sans Medium"
+    ],
+    "text-size": 15,
+    "text-max-width": 8
+   },
+   "paint": {
+    "text-color": "#000000",
+    "text-halo-color": "#ffffff",
+    "text-halo-width": 3
+   },
+   "metadata": {
+    "parts": [
+     "names"
+    ]
+   }
+  },
+  {
+   "id": "water-name",
+   "type": "symbol",
+   "source": "streets",
+   "source-layer": "water",
+   "filter": [
+    "==",
+    [
+     "geometry-type"
+    ],
+    "Point"
+   ],
+   "layout": {
+    "text-field": [
+     "coalesce",
+     [
+      "get",
+      "name:en"
+     ],
+     [
+      "get",
+      "name"
+     ]
+    ],
+    "text-font": [
+     "Noto Sans Italic"
+    ],
+    "text-size": 15,
+    "text-max-width": 7
+   },
+   "paint": {
+    "text-color": "#0b3a57",
+    "text-halo-color": "#ffffff",
+    "text-halo-width": 3
+   },
+   "metadata": {
+    "parts": [
+     "names"
+    ]
+   }
+  },
+  {
+   "id": "place",
+   "type": "symbol",
+   "source": "streets",
+   "source-layer": "places",
+   "filter": [
+    "in",
+    [
+     "get",
+     "kind"
+    ],
+    [
+     "literal",
+     [
+      "locality"
+     ]
+    ]
+   ],
+   "maxzoom": 14,
+   "layout": {
+    "text-field": [
+     "coalesce",
+     [
+      "get",
+      "name:en"
+     ],
+     [
+      "get",
+      "name"
+     ]
+    ],
+    "text-font": [
+     "Noto Sans Regular"
+    ],
+    "text-size": [
+     "interpolate",
+     [
+      "exponential",
+      1.5
+     ],
+     [
+      "zoom"
+     ],
+     8,
+     13.75,
+     13,
+     16.25
+    ],
+    "text-max-width": 8,
+    "symbol-sort-key": [
+     "coalesce",
+     [
+      "get",
+      "sort_rank"
+     ],
+     [
+      "get",
+      "min_zoom"
+     ],
+     0
+    ]
+   },
+   "paint": {
+    "text-color": "#2e2e2e",
+    "text-halo-color": "#ffffff",
+    "text-halo-width": 3
+   },
+   "metadata": {
+    "parts": [
+     "names"
+    ]
+   }
+  },
+  {
+   "id": "junction",
+   "type": "circle",
+   "source": "trails",
+   "source-layer": "junction",
+   "minzoom": 13.5,
+   "paint": {
+    "circle-radius": [
+     "interpolate",
+     [
+      "exponential",
+      1.5
+     ],
+     [
+      "zoom"
+     ],
+     13.5,
+     1.8,
+     17,
+     4.5
+    ],
+    "circle-color": "#ffffff",
+    "circle-stroke-color": "#000000",
+    "circle-stroke-width": 1.2
+   },
+   "metadata": {
+    "parts": [
+     "distances"
+    ]
+   }
+  },
+  {
+   "id": "leg",
+   "type": "symbol",
+   "source": "trails",
+   "source-layer": "leg",
+   "minzoom": 13.5,
+   "layout": {
+    "text-field": [
+     "concat",
+     [
+      "get",
+      "km"
+     ],
+     " km"
+    ],
+    "text-font": [
+     "Noto Sans Medium"
+    ],
+    "text-size": 13.75,
+    "symbol-placement": "line-center",
+    "text-max-angle": 60,
+    "text-offset": [
+     0,
+     0.9
+    ]
+   },
+   "paint": {
+    "text-color": "#000000",
+    "text-halo-color": "#ffffff",
+    "text-halo-width": 3
+   },
+   "metadata": {
+    "parts": [
+     "distances"
+    ]
+   }
+  },
+  {
+   "id": "trail-place",
+   "type": "symbol",
+   "source": "trails",
+   "source-layer": "place",
+   "minzoom": 12.5,
+   "filter": [
+    "in",
+    [
+     "get",
+     "kind"
+    ],
+    [
+     "literal",
+     [
+      "drinking_water",
+      "trailhead",
+      "parking"
+     ]
+    ]
+   ],
+   "layout": {
+    "text-field": [
+     "step",
+     [
+      "zoom"
+     ],
+     "",
+     15,
+     [
+      "coalesce",
+      [
+       "get",
+       "name"
+      ],
+      ""
+     ]
+    ],
+    "text-font": [
+     "Noto Sans Regular"
+    ],
+    "text-size": 13.75,
+    "icon-image": [
+     "get",
+     "kind"
+    ],
+    "text-optional": true,
+    "text-anchor": "top",
+    "text-offset": [
+     0,
+     0.9
+    ],
+    "text-max-width": 8,
+    "symbol-sort-key": [
+     "match",
+     [
+      "get",
+      "kind"
+     ],
+     "drinking_water",
+     0,
+     "trailhead",
+     1,
+     "toilets",
+     2,
+     3
+    ]
+   },
+   "paint": {
+    "text-color": "#000000",
+    "text-halo-color": "#ffffff",
+    "text-halo-width": 3
+   },
+   "metadata": {
+    "parts": [
+     "places"
+    ]
+   }
+  },
+  {
+   "id": "trail-place-near",
+   "type": "symbol",
+   "source": "trails",
+   "source-layer": "place",
+   "minzoom": 14,
+   "filter": [
+    "in",
+    [
+     "get",
+     "kind"
+    ],
+    [
+     "literal",
+     [
+      "spring"
+     ]
+    ]
+   ],
+   "layout": {
+    "text-field": [
+     "step",
+     [
+      "zoom"
+     ],
+     "",
+     15,
+     [
+      "coalesce",
+      [
+       "get",
+       "name"
+      ],
+      ""
+     ]
+    ],
+    "text-font": [
+     "Noto Sans Regular"
+    ],
+    "text-size": 13.75,
+    "icon-image": [
+     "get",
+     "kind"
+    ],
+    "text-optional": true,
+    "text-anchor": "top",
+    "text-offset": [
+     0,
+     0.9
+    ],
+    "text-max-width": 8,
+    "symbol-sort-key": [
+     "match",
+     [
+      "get",
+      "kind"
+     ],
+     "drinking_water",
+     0,
+     "trailhead",
+     1,
+     "toilets",
+     2,
+     3
+    ]
+   },
+   "paint": {
+    "text-color": "#000000",
+    "text-halo-color": "#ffffff",
+    "text-halo-width": 3
+   },
+   "metadata": {
+    "parts": [
+     "places"
+    ]
+   }
+  },
+  {
+   "id": "km",
+   "type": "symbol",
+   "source": "km",
+   "layout": {
+    "text-field": [
+     "to-string",
+     [
+      "get",
+      "km"
+     ]
+    ],
+    "text-font": [
+     "Noto Sans Medium"
+    ],
+    "text-size": 16.25,
+    "text-allow-overlap": true,
+    "text-offset": [
+     0,
+     -0.9
+    ]
+   },
+   "paint": {
+    "text-color": "#000000",
+    "text-halo-color": "#ffffff",
+    "text-halo-width": 3
+   }
+  },
+  {
+   "id": "here",
+   "type": "circle",
+   "source": "here",
+   "paint": {
+    "circle-radius": 8,
+    "circle-color": "#e00048",
+    "circle-stroke-color": "#ffffff",
+    "circle-stroke-width": 3
+   }
+  }
+ ]
+}

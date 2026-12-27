@@ -7,7 +7,7 @@ struct MapLookTests {
     static func layers(_ look: MapLook, dark: Bool) throws -> [[String: Any]] {
         var at = URL(fileURLWithPath: #filePath)
         for _ in 0..<4 { at.deleteLastPathComponent() }
-        at.appendPathComponent("App/Map/\(look.file(phone: dark))")
+        at.appendPathComponent("App/Map/\(look.file(phone: dark, flat: true))")
         let style = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: at)) as? [String: Any])
         return try #require(style["layers"] as? [[String: Any]])
     }
@@ -32,6 +32,32 @@ struct MapLookTests {
         #expect(!shown([.names]).contains("trail-name") && shown([.names]).contains("trail-path"))
         // The run and the water are the map; they have no switch.
         for id in ["route", "route-edge", "km", "water", "minor"] { #expect(MapPart.layers(all, off: [])[id] == nil, "\(id)") }
+    }
+
+    @Test("Sunlight is one light map, flat only: 3D uses Standard")
+    func sunlight() {
+        for phone in [true, false] {
+            #expect(MapLook.sunlight.file(phone: phone, flat: true) == "topo-sunlight.json" && !MapLook.sunlight.isDark(phone: phone, flat: true))
+            #expect(MapLook.sunlight.file(phone: phone) == MapLook.standard.file(phone: phone))
+            #expect(MapLook.sunlight.isDark(phone: phone) == phone)
+            for look in MapLook.allCases where look != .sunlight {
+                #expect(look.file(phone: phone) == look.file(phone: phone, flat: true) && look.isDark(phone: phone) == look.isDark(phone: phone, flat: true))
+            }
+        }
+        #expect(MapLook.allCases.filter { $0.note != nil } == [.sunlight])
+    }
+
+    @Test("in the sun the run shows on every lift and piste: its colour or its white edge does", arguments: SkiSigns.allCases)
+    func sunlightSkiing(signs: SkiSigns) throws {
+        let all = try Self.layers(.sunlight, dark: true)
+        func color(_ id: String) throws -> String {
+            try #require((all.first { $0["id"] as? String == id }?["paint"] as? [String: Any])?["line-color"] as? String)
+        }
+        let run = try color("route"), edge = try color("route-edge")
+        #expect(GradeTests.contrast(run, edge) >= 3)
+        for under in [SkiStyle.plain, SkiStyle.liftColour] + SkiDifficulty.allCases.compactMap({ signs.sign($0)?.hex }) {
+            #expect(max(GradeTests.contrast(run, under), GradeTests.contrast(edge, under)) >= 3, "\(under)")
+        }
     }
 
     @Test("the choice is saved as words, and an unknown one is dropped")

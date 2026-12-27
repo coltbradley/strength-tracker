@@ -154,7 +154,7 @@ struct GradeTests {
 
     @Test("colours: clear of the line's edge, unlike in lightness, and told apart from each other, the plain line and the trails by colour-blind eyes", arguments: MapLook.allCases, [true, false])
     func colours(look: MapLook, phone: Bool) throws {
-        let dark = look.isDark(phone: phone)
+        let dark = look.isDark(phone: phone, flat: true)
         let bands = GradeBand.allCases.map { $0.hex(dark: dark) }
         // The map's own colours, from the style the app ships.
         let layers = try MapLookTests.layers(look, dark: phone)

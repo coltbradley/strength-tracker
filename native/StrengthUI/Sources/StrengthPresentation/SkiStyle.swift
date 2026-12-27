@@ -120,7 +120,8 @@ public enum SkiStyle {
         }
         let runs: (inout [String: Any]) -> Void = { $0["filter"] = ["==", ["get", "leg"], "run"] as [Any] }
         let picked: (inout [String: Any]) -> Void = { $0["source"] = pick }
-        let over = [own(all[edge], "ski-day-edge", 7, runs), own(all[route], "ski-day", 4, runs),
+        func width(_ at: Int, _ usual: Double) -> Double { (all[at]["paint"] as? [String: Any])?["line-width"] as? Double ?? usual }
+        let over = [own(all[edge], "ski-day-edge", width(edge, 7), runs), own(all[route], "ski-day", width(route, 4), runs),
                     own(all[edge], "ski-pick-edge", 12, picked), own(all[route], "ski-pick", 7.5, picked)]
         all[edge] = own(all[edge], "route-edge", 3.4)
         all[route] = own(all[route], "route", 1.4)

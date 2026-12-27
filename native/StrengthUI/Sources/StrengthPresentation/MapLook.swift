@@ -5,7 +5,7 @@
 import Foundation
 
 public enum MapLook: String, CaseIterable, Sendable, Identifiable {
-    case standard, poster, ink
+    case standard, poster, ink, sunlight
 
     public var id: String { rawValue }
 
@@ -14,17 +14,28 @@ public enum MapLook: String, CaseIterable, Sendable, Identifiable {
         case .standard: "Standard"
         case .poster: "Park poster"
         case .ink: "Ink"
+        case .sunlight: "Sunlight"
         }
     }
 
+    /// One line under the pictures, for a look whose name does not say it all.
+    public var note: String? {
+        self == .sunlight ? "Sunlight has no hill shading and stays light in dark mode: it is for bright sun. 3D uses Standard." : nil
+    }
+
+    /// The look a map wears. Sunlight is a flat map's; the 3D view, which does
+    /// not ask for `flat`, uses Standard there.
+    private func worn(flat: Bool) -> MapLook { self == .sunlight && !flat ? .standard : self }
+
     /// Whether the map is a dark one: only the standard look follows the phone.
-    public func isDark(phone dark: Bool) -> Bool {
-        self == .standard && dark
+    public func isDark(phone dark: Bool, flat: Bool = false) -> Bool {
+        worn(flat: flat) == .standard && dark
     }
 
     /// The style's file among the app's map resources.
-    public func file(phone dark: Bool) -> String {
-        "topo-\(self == .standard ? (dark ? "dark" : "light") : rawValue).json"
+    public func file(phone dark: Bool, flat: Bool = false) -> String {
+        let look = worn(flat: flat)
+        return "topo-\(look == .standard ? (dark ? "dark" : "light") : look.rawValue).json"
     }
 
     /// Land, trail and route, for the picker's small picture.
@@ -33,6 +44,7 @@ public enum MapLook: String, CaseIterable, Sendable, Identifiable {
         case .standard: dark ? ("#1d201d", "#2f3a2c", "#ff8f66", "#f2c14e") : ("#f3f1ea", "#d9e4c8", "#9a1f0a", "#5b2bb0")
         case .poster: ("#f2d9a6", "#86ad7b", "#96140f", "#ffffff")
         case .ink: ("#f8f3e6", "#e6dfce", "#000000", "#c8102e")
+        case .sunlight: ("#ffffff", "#ffffff", "#000000", "#e00048")
         }
     }
 }

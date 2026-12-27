@@ -226,8 +226,8 @@ struct TopoMap: UIViewRepresentable {
     @AppStorage(MapChoice.look) private var look = MapLook.standard
     @AppStorage(MapChoice.off) private var off = ""
 
-    private var dark: Bool { look.isDark(phone: scheme == .dark) }
-    private var file: String { look.file(phone: scheme == .dark) }
+    private var dark: Bool { look.isDark(phone: scheme == .dark, flat: true) }
+    private var file: String { look.file(phone: scheme == .dark, flat: true) }
 
     func makeUIView(context: Context) -> MapBox {
         MapBox(style: style, file: file, dark: dark, off: MapPart.read(off), moves: moves, route: route, folder: folder, signs: signs, graded: graded, picked: picked, tools: tools)

@@ -113,12 +113,38 @@ async function elevation(terrain, zoom, bbox, work) {
   return { tif, tiles: found, missing: cols * rows - found };
 }
 
-async function contours(tif, bbox, out, work) {
+/**
+ * Cuts the height lines where OpenStreetMap has bare rock or lasting ice, and
+ * says which in `ground`, for the map to draw them as the Swiss maps do. A line
+ * without it lies on earth, or where nobody has drawn the ground.
+ */
+async function onGround(lines, streets, out) {
+  // Opened at its closest zoom, each tile clipped to itself so nothing comes twice.
+  await run("ogr2ogr", ["-q", "-update", lines, streets, "landuse", "-nln", "cover", "-nlt", "PROMOTE_TO_MULTI", "-where", "kind in ('bare_rock', 'glacier')"]);
+  // In the file's own SQL, which knows its spatial indexes. Ice wins where both are drawn.
+  const met = `met as (select l.fid as id, l.ele, l.geom as line, st_union(st_makevalid(c.geom)) as hard,
+      st_union(case when c.kind = 'glacier' then st_makevalid(c.geom) end) as ice
+    from contour l join rtree_contour_geom a on a.id = l.fid
+      join rtree_cover_geom b on a.minx <= b.maxx and a.maxx >= b.minx and a.miny <= b.maxy and a.maxy >= b.miny
+      join cover c on c.fid = b.id group by l.fid)`;
+  const piece = (ground, shape, where) => `select ele, ${ground} as ground, st_collectionextract(${shape}, 2) as geom from met where ${where}`;
+  await run("ogr2ogr", ["-q", "-f", "GPKG", out, lines, "-nln", "contour", "-nlt", "PROMOTE_TO_MULTI", "-a_srs", "EPSG:3857", "-sql", `with ${met}
+    select * from (select ele, null as ground, geom from contour where fid not in (select id from met)
+      union all ${piece("null", "st_difference(line, hard)", "1")}
+      union all ${piece("'rock'", "st_intersection(line, hard)", "ice is null")}
+      union all ${piece("'rock'", "st_difference(st_intersection(line, hard), ice)", "ice is not null")}
+      union all ${piece("'ice'", "st_intersection(line, ice)", "ice is not null")})
+    where geom is not null and not st_isempty(geom)`]);
+}
+
+async function contours(tif, bbox, streets, out, work) {
   const lines = join(work, "contours.gpkg");
   const every = join(work, "every.gpkg");
   await run("gdal_contour", ["-q", "-a", "ele", "-i", String(CONTOUR_STEP_M), "-nln", "contour", "-f", "GPKG", tif, every]);
   // A corner every few metres, that nobody can see, is half the file.
   await run("ogr2ogr", ["-q", "-simplify", String(CONTOUR_SLACK_M), "-f", "GPKG", lines, every, "contour"]);
+  const placed = join(work, "placed.gpkg");
+  await onGround(lines, streets, placed);
   // Zoomed out only the hundreds are drawn. Sea level is the coast, which the streets already draw.
   const conf = {
     far: { target_name: "contour", minzoom: 9, maxzoom: 11 },
@@ -126,9 +152,9 @@ async function contours(tif, bbox, out, work) {
     close: { target_name: "contour_close", minzoom: 14, maxzoom: 14 },
   };
   const layer = join(work, "layers.gpkg");
-  const pick = (name, where, extra) => run("ogr2ogr", ["-q", ...extra, "-f", "GPKG", layer, lines, "-nln", name, "-nlt", "MULTILINESTRING",
+  const pick = (name, where, extra) => run("ogr2ogr", ["-q", ...extra, "-f", "GPKG", layer, placed, "-nln", name, "-nlt", "MULTILINESTRING",
     "-t_srs", "EPSG:4326", "-clipdst", ...bbox.map(String), "-dialect", "SQLite",
-    "-sql", `select geom, cast(ele as integer) as ele, cast(ele as integer) % ${INDEX_STEP_M} = 0 as major from contour where ele > 0${where}`]);
+    "-sql", `select geom, cast(ele as integer) as ele, cast(ele as integer) % ${INDEX_STEP_M} = 0 as major, ground from contour where ele > 0${where}`]);
   await pick("far", ` and cast(ele as integer) % ${INDEX_STEP_M} = 0`, []);
   await pick("near", ` and cast(ele as integer) % ${2 * CONTOUR_STEP_M} = 0`, ["-update"]);
   await pick("close", ` and cast(ele as integer) % ${2 * CONTOUR_STEP_M} <> 0`, ["-update"]);
@@ -275,7 +301,7 @@ export async function build({ id, region, streets, terrain, fine = [], credits, 
     } else await copyFile(credits, at("terrain-credits.json"));
     JSON.parse(await readFile(at("terrain-credits.json"), "utf8"));
     const dem = await elevation(at("terrain.pmtiles"), fine.length ? FINE_ZOOM : TERRAIN_ZOOM, bbox, work);
-    await contours(dem.tif, bbox, at("contours.pmtiles"), work);
+    await contours(dem.tif, bbox, closest, at("contours.pmtiles"), work);
     await trails(closest, at("trails.pmtiles"), work);
     const files = await Promise.all(["streets.pmtiles", "terrain.pmtiles", "contours.pmtiles", "trails.pmtiles", "terrain-credits.json"].map((f) => describe(at(f), f)));
     const manifest = {
