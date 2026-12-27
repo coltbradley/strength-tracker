@@ -75,23 +75,32 @@ public enum SceneGround {
 
     // MARK: trees
 
-    /// Eight numbers a tree: where it stands and how large it is; how it is
-    /// turned, which green it has, and how white. They come in no order, so any
-    /// first part of them is a thinner wood.
-    public static func trees(_ model: TerrainModel, _ cover: LandCover, _ look: SceneLook, clear: SceneClearing, most: Int) -> [Float] {
+    /// Eight numbers a plant: where it stands and how large it is; how it is
+    /// turned, which colour it has, how white, and its shape. They come in no
+    /// order, so any first part of them is a thinner wood. `most` is the limit
+    /// for all shapes together.
+    public static func plants(_ model: TerrainModel, _ cover: LandCover, _ look: SceneLook, clear: SceneClearing, most: Int) -> [Float] {
         var dice = Dice(7), out: [Float] = []
-        let reach = cover.reach
+        let reach = cover.reach, plants = look.land.plants, edgeOfWoods = cover.topOfWoods(model)
         out.reserveCapacity(most * 8)
         for _ in 0..<(most * 6) where out.count < most * 8 {
             let x = (dice.next() * 2 - 1) * reach.x * 0.997, z = (dice.next() * 2 - 1) * reach.y * 0.997, at = cover.index(x, z)
-            let alone = dice.next(), size = dice.next(), turn = dice.next(), white = dice.next()
-            let wood = cover.wood.values[at], edge = max(abs(x) / reach.x, abs(z) / reach.y)
-            guard wood > 150 || wood < 60 && alone < look.land.plants.few, cover.water.values[at] < 60, clear.mask.values[at] == 0, edge <= 0.95,
-                  let y = model.height(x: x, z: z) else { continue }
-            let tall: Float = look.land.plants.size * (0.55 + 0.8 * size) * min(1, (0.96 - edge) * 14), green = Float(Int(turn * 97) % 4)
-            out += [x, y - 0.004, z, tall, turn * 6, green, white, 0]
+            let chance = dice.next(), size = dice.next(), turn = dice.next(), white = dice.next()
+            let edge = max(abs(x) / reach.x, abs(z) / reach.y)
+            guard cover.water.values[at] < 60, cover.snow.values[at] < 60, clear.mask.values[at] == 0, edge <= 0.95, let y = model.height(x: x, z: z),
+                  let plant = plants.plant(cover, at, chance: chance, pick: (turn * 31).truncatingRemainder(dividingBy: 1), isAboveWoods: y > edgeOfWoods) else { continue }
+            func put(_ p: Plant, _ x: Float, _ y: Float, _ z: Float, _ tall: Float) {
+                out += [x, y - 0.004, z, tall * p.size, turn * 6, Float(p.colour + Int(turn * 97) % p.colours), white, Float(p.shape.rawValue)]
+            }
+            let tall: Float = plants.size * (0.55 + 0.8 * size) * min(1, (0.96 - edge) * 14)
+            put(plant, x, y, z, tall)
+            guard plant == .saguaro, size > 0.3 else { continue }
+            // Its arms, against the stem and part of the way up.
+            let side = SIMD2(cosine(turn * 6), sine(turn * 6)) * tall * 0.23
+            put(.arm, x + side.x, y + tall * (0.6 + 0.2 * white), z + side.y, tall)
+            if size > 0.6 { put(.arm, x - side.x, y + tall * (0.85 - 0.2 * white), z - side.y, tall * 0.85) }
         }
-        return out
+        return Array(out.prefix(most * 8))
     }
 
     // MARK: grain

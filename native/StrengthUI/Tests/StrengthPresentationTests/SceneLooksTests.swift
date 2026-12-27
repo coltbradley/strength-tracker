@@ -31,18 +31,18 @@ struct SceneLooksTests {
         frame.names = [1]
         var out = Looks(order: [], shared: [:], looks: [:], lines: [:])
         for (look, dark, name) in [(MapLook.standard, false, "golden"), (.standard, true, "dusk"), (.poster, false, "poster"), (.ink, false, "ink")] {
-            for land in Scenery.all {
-                let light = SceneLook.of(look, dark: dark, land: land), fields = frame.fields(model, light)
+            for setting in Place.allCases.map({ Setting($0) }) {
+                let key = "\(setting.place.rawValue)\(setting.isPale ? " pale" : "") \(name)", light = SceneLook.of(look, dark: dark, setting), fields = frame.fields(model, light)
                 let steep = GradeBand.allCases.map { SceneLook.colour($0.hex(dark: SceneLook.gradesAreDark(look))) }
-                out.lines["\(land.name) \(name)"] = ([light.line] + steep).map { [$0.x, $0.y, $0.z] }
+                out.lines[key] = ([light.line] + steep).map { [$0.x, $0.y, $0.z] }
                 var own: [String: [Float]] = [:]
                 out.order = []
                 for (i, field) in fields.enumerated() {
-                    let key = field.0 == "clip" ? "clip\(i)" : field.0, v = field.1
-                    out.order.append(key)
-                    own[key] = [v.x, v.y, v.z, v.w].map { ($0 * 100_000).rounded() / 100_000 }
+                    let part = field.0 == "clip" ? "clip\(i)" : field.0, v = field.1
+                    out.order.append(part)
+                    own[part] = [v.x, v.y, v.z, v.w].map { ($0 * 100_000).rounded() / 100_000 }
                 }
-                out.looks["\(land.name) \(name)"] = own
+                out.looks[key] = own
             }
         }
         for key in out.order {

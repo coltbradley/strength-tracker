@@ -119,11 +119,15 @@ public struct SceneFrame: Sendable {
             ("grassA", of(look.ground.open[0])), ("grassB", of(look.ground.open[1])),
             ("forestA", of(look.ground.wood[0])), ("forestB", of(look.ground.wood[1])),
             ("rockA", of(look.ground.rock[0])), ("rockB", of(look.ground.rock[1])),
+            ("scrubA", of(look.ground.scrub[0])), ("scrubB", of(look.ground.scrub[1])),
+            ("sandA", of(look.ground.sand[0])), ("sandB", of(look.ground.sand[1])),
             ("water", of(look.ground.water)),
+            ("earth", SIMD4(look.ground.tint.x, look.ground.tint.y, look.land.layers, look.land.speckle)),
         ]
-        out += zip(["treeA", "treeB", "treeC", "treeD"], look.ground.plants).map { ($0, of($1)) }
+        out += look.ground.plants.enumerated().map { ("plants\($0)", of($1)) }
         let plant = look.land.plants
-        out += [("plantA", SIMD4(plant.lower.x, plant.upper.x, plant.lower.y, plant.upper.y)), ("plantB", SIMD4(plant.overlap, plant.stretch.x, plant.stretch.y, 0))]
+        out += [("plantA", SIMD4(plant.lower.x, plant.upper.x, plant.lower.y, plant.upper.y)), ("plantB", SIMD4(plant.overlap, plant.stretch.x, plant.stretch.y, look.land.air.billows))]
+        out += PlantShape.sides.enumerated().map { ("shapes\($0)", $1.1) }
         out += zip(look.back, SceneLook.heights).enumerated().map { ("back\($0)", of($1.0, $1.1)) }
         out += (0..<32).map { ("names\($0)", four($0 * 4)) }
         return out

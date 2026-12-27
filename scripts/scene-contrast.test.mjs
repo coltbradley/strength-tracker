@@ -16,8 +16,13 @@ import test from "node:test";
 const read = (path) => readFileSync(new URL(`../native/shaders/${path}`, import.meta.url), "utf8");
 const source = read("scene.wgsl"), looks = JSON.parse(read("looks.json"));
 
-/** What the block is covered with, west to east: the values of the shader's `coverT`. */
-const GROUNDS = { open: [0, 0, 0, 0], woods: [255, 0, 0, 0], rock: [0, 255, 0, 0], water: [0, 0, 255, 0], snow: [0, 0, 0, 255] };
+/** What the block is covered with, west to east: the values of the shader's
+ *  `coverT`, `moreT` and `tintT`. The tints are gypsum, red rock and lava as measured from space. */
+const GROUNDS = {
+  open: [[0, 0, 0, 0], [0, 0]], woods: [[255, 0, 0, 0], [0, 0]], rock: [[0, 255, 0, 0], [0, 0]], water: [[0, 0, 255, 0], [0, 0]], snow: [[0, 0, 0, 255], [0, 0]],
+  scrub: [[0, 0, 0, 0], [0, 255]], sand: [[0, 0, 0, 0], [255, 0]], gypsum: [[0, 0, 0, 0], [255, 0], [214, 208, 194, 255]], "red rock": [[0, 255, 0, 0], [0, 0], [142, 115, 97, 255]],
+  "red ground": [[0, 0, 0, 0], [0, 0], [142, 115, 97, 255]], lava: [[0, 255, 0, 0], [0, 0], [56, 53, 51, 255]],
+};
 
 async function browser() {
   const require = createRequire(new URL("../pwa/package.json", import.meta.url));
@@ -47,8 +52,10 @@ async function measure({ source, looks, grounds }) {
     return b;
   };
   const uniforms = d.createBuffer({ size: looks.order.length * 16, usage: B.UNIFORM | B.COPY_DST });
-  const kinds = Object.values(grounds), strip = 64;
-  const cover = texture(kinds.length * strip, 1, "rgba8unorm", new Uint8Array(kinds.flatMap((k) => Array(strip).fill(k)).flat()));
+  // A run keeps clear of the block's rim, where fog comes in: nothing is measured there.
+  const rim = 2, all = Object.values(grounds), kinds = [...Array(rim).fill(all[0]), ...all, ...Array(rim).fill(all[0])], strip = 64;
+  const picture = (part, format, none) => texture(kinds.length * strip, 1, format, new Uint8Array(kinds.flatMap((k) => Array(strip).fill(k[part] ?? none)).flat()));
+  const cover = picture(0, "rgba8unorm"), more = picture(1, "rg8unorm"), tint = picture(2, "rgba8unorm", [0, 0, 0, 0]);
   const side = 16, grain = new Uint8Array(side ** 3 * 2).map((_, i) => 90 + ((i * 7919) % 76));
   const noise = texture(side, side, "rg8unorm", grain, { depth: side });
   // Letters: the left half is a letter's fill, all of it its edge.
@@ -108,7 +115,7 @@ async function measure({ source, looks, grounds }) {
     d.queue.writeBuffer(uniforms, 0, new Float32Array(looks.order.flatMap((n) => field(look, n))));
     // Where the shadow ends, the height, and flat.
     const shade = texture(2, 2, "rgba16float", new Uint16Array(Array(4).fill([place === "sun" ? 0xc000 : 0x4400, 0, 0, 0]).flat()));
-    const res = { 0: { buffer: uniforms }, 1: shade, 2: noise, 3: cover, 4: t.colour, 5: t.light, 6: words, 7: t.solid, 8: t.near, 9: t.soft, 10: t.rays, 12: held, 13: tiled };
+    const res = { 0: { buffer: uniforms }, 1: shade, 2: noise, 3: cover, 4: t.colour, 5: t.light, 6: words, 7: t.solid, 8: t.near, 9: t.soft, 10: t.rays, 11: more, 14: tint, 12: held, 13: tiled };
     const q = d.createCommandEncoder();
     const run = (r, p, more = {}) => {
       r.setPipeline(p.made);
@@ -151,15 +158,15 @@ async function measure({ source, looks, grounds }) {
       return sum / 9;
     };
     Object.keys(grounds).forEach((kind, i) => {
-      const x = ((i + 0.5) / kinds.length * 2 - 1) * X;
+      const x = ((i + rim + 0.5) / kinds.length * 2 - 1) * X;
       for (const [what, z] of [...looks.lines[look].map((_, i) => [i ? `steepness ${i}` : "line", lineZ(i)]), ["name", nameZ]]) {
         const [cx, cy] = at(x, z);
         const column = Array.from({ length: 81 }, (_, k) => bright(cx, cy - 40 + k));
         const land = (bright(cx, cy - 40) + bright(cx, cy + 40)) / 2, middle = column[40];
         // What lies beside it, on the way out to the ground; the brightest and the darkest of all of it.
         const near = column.slice(41, 41 + 26), most = near.reduce((a, b) => (contrast(b, middle) > contrast(a, middle) ? b : a));
-        const all = [middle, ...near];
-        out.push({ look, place, kind, what, inside: contrast(middle, most), outside: Math.max(...all.map((v) => contrast(v, land))) });
+        const line = [middle, ...near];
+        out.push({ look, place, kind, what, inside: contrast(middle, most), outside: Math.max(...line.map((v) => contrast(v, land))) });
       }
     });
     back.destroy();

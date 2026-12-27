@@ -43,7 +43,7 @@ public struct SceneLook: Equatable, Sendable {
     /// Beside the line, and beside that. No one edge keeps 3 to 1 on every
     /// ground: these two are so far apart that one of them always does.
     var lineEdge = colour("#1c1410")
-    var lineRim = colour("#fff0d2")
+    var lineRim = colour("#fffaee")
     /// How strong the height lines are.
     var contours: Float = 1
 
@@ -51,15 +51,25 @@ public struct SceneLook: Equatable, Sendable {
     public static func gradesAreDark(_ look: MapLook) -> Bool { look != .ink }
 
     /// The look someone chose for their maps, as light on this land.
-    public static func of(_ look: MapLook, dark: Bool, land: Scenery = .forest) -> SceneLook {
+    public static func of(_ look: MapLook, dark: Bool, _ setting: Setting = Setting()) -> SceneLook {
         var out: SceneLook
         switch look {
         case .standard: out = dark ? dusk : golden
         case .poster: out = poster
         case .ink: out = ink
         }
+        let land = setting.place.scenery
         out.land = land
         out.ground = land.ground(look)
+        // Paper is lit alike everywhere.
+        guard look != .ink else { return out }
+        out.sun *= land.cast.sun
+        out.sky *= land.cast.sky
+        out.bounce *= land.cast.bounce
+        out.cool *= land.cast.cool
+        out.back = out.back.map { $0 * land.cast.back }
+        // A pale trail is lost on white ground.
+        if setting.isPale { (out.trail, out.trailEdge) = (colour("#7a5638"), SIMD4(colour("#fff4dc"), 0.45)) }
         return out
     }
 
@@ -121,13 +131,13 @@ public struct SceneLook: Equatable, Sendable {
         l.back = ["#b9b4a4", "#c6c0ae", "#d9d2bf", "#efe8d6", "#f8f3e6", "#f3ecdb", "#e2dccb", "#c9c6ba"].map(colour)
         l.trail = colour("#2a2823")
         l.trailEdge = SIMD4(colour("#f8f3e6"), 0.55)
-        l.nameInk = colour("#0f0e0c")
+        l.nameInk = colour("#060505")
         l.nameEdge = SIMD4(colour("#fffaf0"), 0.96)
         l.signInk = colour("#1c1b18")
         l.signEdge = SIMD4(colour("#f8f3e6"), 0.95)
         l.line = colour("#d8132f")
         l.lineEdge = colour("#fbf7ea")
-        l.lineRim = colour("#1c1b18")
+        l.lineRim = colour("#0a0908")
         l.contours = 2.2
         return l
     }()
@@ -141,6 +151,9 @@ public struct SceneLook: Equatable, Sendable {
         }
         return Colour(light(n >> 16), light(n >> 8 & 255), light(n & 255))
     }
+
+    /// Whether the ground's shadows are the same in both.
+    public func sharesShade(with other: SceneLook) -> Bool { sunward == other.sunward && land.plants.size == other.land.plants.size }
 
     static func toward(_ azimuth: Float, _ height: Float) -> SIMD3<Float> {
         let a = azimuth * .pi / 180, h = height * .pi / 180

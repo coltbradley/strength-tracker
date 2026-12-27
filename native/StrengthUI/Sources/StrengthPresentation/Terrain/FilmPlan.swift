@@ -12,12 +12,19 @@ public enum MapSource: String, CaseIterable, Sendable {
     case mapterhorn = "Mapterhorn"
     /// Only where a region's ski file is drawn.
     case overture = "Overture"
+    // Only where a region's ground file is drawn.
+    case worldCover = "ESA WorldCover project 2021"
+    case ecoregions = "RESOLVE Ecoregions 2017 (CC BY 4.0)"
 
     /// What every run's scene is drawn from.
     public static let ground: [MapSource] = [.openStreetMap, .protomaps, .mapterhorn]
 
-    public static func credit(_ sources: [MapSource]) -> String {
-        "Map © " + allCases.filter(sources.contains).map(\.rawValue).joined(separator: ", ")
+    /// Line by line, as each licence words it.
+    public static func credit(_ sources: [MapSource]) -> [String] {
+        func names(_ of: [MapSource]) -> String { of.filter(sources.contains).map(\.rawValue).joined(separator: ", ") }
+        let map = ["Map © " + names([.openStreetMap, .protomaps, .mapterhorn, .overture])]
+        guard sources.contains(.worldCover) else { return map }
+        return map + ["Ground © " + names([.worldCover, .ecoregions]), "Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium"]
     }
 }
 
@@ -87,7 +94,7 @@ public struct FilmPlan: Sendable {
         var day: String?
         var metres: Double?
         var climbed: Double?
-        var credit: String
+        var credit: [String]
     }
 
     public init(model: TerrainModel, line: SceneLine, card: RunCard, sources: [MapSource] = MapSource.ground, seconds: Float = FilmPlan.seconds) {
@@ -268,7 +275,8 @@ public struct FilmPlan: Sendable {
     static func credit(_ s: String) -> WordItem { WordItem(s, size: 32, weight: 700, edge: 6, soft: true) }
 
     static func items(_ t: Texts) -> [WordItem] {
-        var out = [title(t.title), credit(t.credit), small("km"), small("m up"), small("distance"), small("climbed")]
+        var out = [title(t.title), small("km"), small("m up"), small("distance"), small("climbed")]
+        out += t.credit.map(credit)
         if let day = t.day { out.append(small(day)) }
         out += "0123456789.,".flatMap { [big(String($0)), small(String($0)), total(String($0))] }
         return out + [total("km"), total("m")]
@@ -353,8 +361,10 @@ public struct FilmPlan: Sendable {
                 x = max(whole, write([Self.small(label)], x, 632, f.totals)) + 30
             }
         }
-        let credit = Self.credit(texts.credit), span = (words.places[credit]?.advance ?? 0) / Self.scale
-        _ = write([credit], left, 758, 1, shrink: min(1, (Self.width - left * 2) / max(span, 1)))
+        for (i, line) in texts.credit.enumerated() {
+            let credit = Self.credit(line), span = (words.places[credit]?.advance ?? 0) / Self.scale
+            _ = write([credit], left, 758 + Float(i) * 19, 1, shrink: min(1, (Self.width - left * 2) / max(span, 1)))
+        }
 
         // The heights of the run, coloured up to where it is.
         let low = heights.min()!, high = max(heights.max()!, low + 1e-4), across: Float = 410, foot: Float = 720, tall: Float = 56

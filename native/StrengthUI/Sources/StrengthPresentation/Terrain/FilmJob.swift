@@ -12,17 +12,20 @@ public struct FilmSpec: Codable, Equatable, Sendable {
     public var hidesEnds: Bool
     public var look: String
     public var isDark: Bool
+    /// The place someone picked for it; none is what the ground chooses.
+    public var place: String?
     public var frames: Int
     /// Changes with anything else the pictures show: the run's title and
     /// numbers, its line, the map it lies on.
     public var content: String
 
-    public init(activity: String, owner: String, hidesEnds: Bool, look: MapLook, isDark: Bool, frames: Int, content: [String]) {
+    public init(activity: String, owner: String, hidesEnds: Bool, look: MapLook, isDark: Bool, place: Place? = nil, frames: Int, content: [String]) {
         self.activity = activity
         self.owner = owner
         self.hidesEnds = hidesEnds
         self.look = look.rawValue
         self.isDark = isDark
+        self.place = place?.rawValue
         self.frames = frames
         self.content = Self.mark(content)
     }
@@ -31,8 +34,10 @@ public struct FilmSpec: Codable, Equatable, Sendable {
     static let version = 2
 
     public var hash: String {
-        Self.mark(["\(Self.version)", activity, owner, "\(hidesEnds)", look, "\(isDark)", "\(frames)", content])
+        Self.mark(["\(Self.version)", activity, owner, "\(hidesEnds)", look, "\(isDark)", place ?? "", "\(frames)", content])
     }
+
+    public var chosen: Place? { place.flatMap(Place.init) }
 
     /// The same for the same words after a restart, which `Hasher` is not.
     static func mark(_ words: [String]) -> String {

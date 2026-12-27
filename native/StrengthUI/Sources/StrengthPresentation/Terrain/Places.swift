@@ -1,0 +1,26 @@
+// The places themselves. Colours are chosen for this light, not measured; the
+// measured colour of bare ground is mixed into them (Ground.tint).
+
+import Foundation
+
+extension Scenery {
+    /// Paper is paper everywhere.
+    private static let paper = Ground(open: ["#ebe3cf", "#ded5be"], wood: ["#bdb9a2", "#aaa78f"], rock: ["#cfc6b3", "#a59c8a"], scrub: ["#d5d0ba", "#c8c3ab"],
+                                      sand: ["#f0e9d8", "#e6dec9"], water: "#a9c3c8",
+                                      plants: ["#8b8e7c", "#9a9c89", "#7d8170", "#a5a591", "#a3a48f", "#8f917d", "#b5ac9a", "#9a9180"], tint: SIMD2(0.1, 0))
+
+    /// Dry grass and dark firs: the hills most runs here are on.
+    static let forest = Scenery(
+        place: .forest,
+        grounds: [
+            .standard: Ground(open: ["#cba95e", "#ac9250"], wood: ["#5c6a3c", "#465734"], rock: ["#b49a80", "#8d7766"], scrub: ["#8f8650", "#757544"],
+                              sand: ["#d9c08c", "#c7ab78"], water: "#5e87a0",
+                              plants: ["#4a6b3c", "#6b8746", "#39583a", "#7d8a45", "#6f7a45", "#59683c", "#a08e7c", "#7f7266"], tint: SIMD2(0.45, 0)),
+            .poster: Ground(open: ["#ecc983", "#d9b46c"], wood: ["#6f9a66", "#5b8757"], rock: ["#cf8f5c", "#a96a45"], scrub: ["#b9b36a", "#9aa05e"],
+                            sand: ["#f2dca6", "#e6c98c"], water: "#2f7f8c",
+                            plants: ["#4f8157", "#6d9a5f", "#3f7153", "#86a865", "#7f9a58", "#668450", "#c98a5c", "#a06a48"], tint: SIMD2(0.3, 0)),
+            .ink: paper,
+        ],
+        plants: Plants(few: 0.02),
+        air: Air(clouds: 0.66, cloudUp: 1.2, fogTop: 0.16, haze: 0.42, shafts: 0.8))
+}

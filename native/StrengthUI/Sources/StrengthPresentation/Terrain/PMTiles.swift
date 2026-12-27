@@ -32,6 +32,7 @@ public final class PMTiles {
     private let tiles: UInt64
     private let zippedDirectories: Bool
     private let zippedTiles: Bool
+    private let about: (offset: UInt64, length: UInt64)
     private var seen: [UInt64: [Entry]] = [:]
 
     public convenience init(file: URL) throws {
@@ -51,10 +52,17 @@ public final class PMTiles {
         zippedDirectories = head[97] == 2
         zippedTiles = head[98] == 2
         maxZoom = Int(head[101])
+        about = (number(24), number(32))
         leaves = number(40)
         tiles = number(56)
         self.read = read
         root = try Self.directory(Self.bytes(read, number(8), number(16)), zipped: zippedDirectories)
+    }
+
+    /// What the file says about itself, as JSON.
+    public func metadata() throws -> Data {
+        let data = try Self.bytes(read, about.offset, about.length)
+        return zippedDirectories ? Data(try Inflate.gunzip(data)) : data
     }
 
     /// The tile's own bytes, or nil when the pack does not hold it.

@@ -102,14 +102,28 @@ public struct LandCover: Sendable {
     var bare: Mask
     var water: Mask
     var snow: Mask
+    var sand: Mask
+    var scrub: Mask
     public var trails: [Trail]
     let reach: SIMD2<Float>
+    /// What the region's ground file says, if there is one.
+    let ground: GroundData?
+    /// The colour of bare ground, three bytes and how sure: a quarter as fine.
+    let tint: Tint
 
-    public init(model: TerrainModel, streets: PMTiles?, trails pack: PMTiles?) throws {
+    struct Tint: Sendable {
+        var columns = 1
+        var rows = 1
+        /// The colour is already weighed by how sure it is.
+        var pixels: [UInt8] = [0, 0, 0, 0]
+    }
+
+    public init(model: TerrainModel, streets: PMTiles?, trails pack: PMTiles?, ground source: (any GroundSource)? = nil) throws {
         let reach = SIMD2(model.reach.x, model.reach.z), long = max(reach.x, reach.y)
         self.reach = reach
         let columns = max(2, Int((Float(Self.longSide) * reach.x / long).rounded())), rows = max(2, Int((Float(Self.longSide) * reach.y / long).rounded()))
-        var wood = Mask(columns, rows), bare = wood, water = wood, snow = wood
+        var wood = Mask(columns, rows), bare = wood, water = wood, snow = wood, sand = wood, scrub = wood
+        let ground = try source?.ground(model.box, columns: columns, rows: rows)
         func pixel(_ p: SIMD2<Double>) -> SIMD2<Float> { Self.pixel(model.spot(p.x, p.y), reach, wood) }
         func areas(_ layer: String, _ zooms: ClosedRange<Int>, _ each: (String, [[SIMD2<Float>]]) -> Void) throws {
             guard let streets else { return }
@@ -117,20 +131,42 @@ public struct LandCover: Sendable {
                 each(f.tags["kind"]?.text ?? "", f.lines.map { $0.map(pixel) })
             }
         }
-        // Coarse first, from space; then what people drew, which is finer.
-        try areas("landcover", 0...7) { kind, rings in
-            switch kind {
-            case "forest": wood.fill(rings, 255)
-            case "barren": bare.fill(rings, 255)
-            case "glacier": snow.fill(rings, 255)
-            default: break
+        // From space first; then what people drew, which wins.
+        if let ground {
+            for (i, seen) in ground.classes.enumerated() {
+                switch seen {
+                case CoverClass.trees, CoverClass.mangrove: wood.values[i] = 255
+                case CoverClass.scrub: scrub.values[i] = 255
+                case CoverClass.bare: bare.values[i] = 255
+                case CoverClass.snow: snow.values[i] = 255
+                // In dry country a shadow between two dunes looks like water.
+                case CoverClass.water: water.values[i] = ground.region(i)?.isDry == true ? 0 : 255
+                default: break
+                }
+            }
+            for (i, isSmooth) in Self.smooth(model, columns, rows).enumerated() where isSmooth && bare.values[i] > 0 && ground.region(i)?.isDry == true {
+                (bare.values[i], sand.values[i]) = (0, 255)
+            }
+        } else {
+            try areas("landcover", 0...7) { kind, rings in
+                switch kind {
+                case "forest": wood.fill(rings, 255)
+                case "barren": bare.fill(rings, 255)
+                case "glacier": snow.fill(rings, 255)
+                default: break
+                }
             }
         }
-        var open: [[[SIMD2<Float>]]] = [], woods = open
+        var open: [[[SIMD2<Float>]]] = [], woods = open, low = open, sands = open
         try areas("landuse", 0...14) { kind, rings in
             switch kind {
-            case "wood", "forest": woods.append(rings)
-            case "grassland", "grass", "meadow", "scrub", "farmland", "beach", "sand", "residential": open.append(rings)
+            // Many a "forest" is the outline of who looks after the land, rock
+            // and lakes and all: seen from space is better where there is that.
+            case "forest", "residential": if ground == nil { kind == "forest" ? woods.append(rings) : open.append(rings) }
+            case "wood": woods.append(rings)
+            case "grassland", "grass", "meadow", "farmland": open.append(rings)
+            case "scrub": low.append(rings)
+            case "beach", "sand": sands.append(rings)
             case "bare_rock", "scree", "rock": bare.fill(rings, 255)
             case "glacier": snow.fill(rings, 255)
             default: break
@@ -138,9 +174,25 @@ public struct LandCover: Sendable {
         }
         // A gap someone drew in a wood is a clearing, whatever it looks like from space.
         for hole in woods.joined() where Self.isHole(hole) { wood.fill([hole], 0) }
-        for rings in woods { wood.fill(rings, 255) }
-        for rings in open { wood.fill(rings, 0) }
+        func only(_ rings: [[SIMD2<Float>]], _ wooded: UInt8, _ low: UInt8, _ sandy: UInt8) {
+            wood.fill(rings, wooded)
+            scrub.fill(rings, low)
+            sand.fill(rings, sandy)
+        }
+        for rings in woods { only(rings, 255, 0, 0) }
+        for rings in open { only(rings, 0, 0, 0) }
+        for rings in low { only(rings, 0, 255, 0) }
+        for rings in sands { only(rings, 0, 0, 255) }
         try areas("water", 0...14) { _, rings in water.fill(rings, 255) }
+        if let ground {
+            for (i, seen) in ground.classes.enumerated() {
+                // No tree above the woods, however roughly someone drew them.
+                if [CoverClass.bare, CoverClass.moss, CoverClass.snow].contains(seen) { wood.values[i] = 0 }
+                // A wash or a pan in dry country is drawn as a lake by many, and is seldom one.
+                if water.values[i] > 0, seen != CoverClass.water, ground.region(i)?.isDry == true { water.values[i] = 0 }
+                if wood.values[i] > 0 || sand.values[i] > 0 || scrub.values[i] > 0 { bare.values[i] = 0 }
+            }
+        }
         for i in water.values.indices where water.values[i] > 0 { wood.values[i] = 0 }
 
         var trails: [Trail] = []
@@ -152,6 +204,57 @@ public struct LandCover: Sendable {
             }
         }
         (self.wood, self.bare, self.water, self.snow, self.trails) = (wood.softened(2), bare.softened(2), water.softened(1), snow.softened(2), trails)
+        (self.sand, self.scrub, self.ground) = (sand.softened(2), scrub.softened(2), ground)
+        tint = ground.map(Self.tint) ?? Tint()
+    }
+
+    /// Where no slope for half a kilometre around is steeper than sand can lie.
+    /// Bare ground there is dunes or flats; beside a cliff it is rock.
+    static func smooth(_ model: TerrainModel, _ columns: Int, _ rows: Int) -> [Bool] {
+        var steep = Mask(model.columns, model.rows)
+        // Heights are drawn taller than they are, and so are slopes.
+        let level = Float(1 / (1 + pow(Double(TerrainModel.exaggeration) * tan(30 * Double.pi / 180), 2)).squareRoot())
+        for i in steep.values.indices where model.ground.normals[i * 3 + 1] < level { steep.values[i] = 255 }
+        // Averaged twice, one steep place is felt this far away on each side.
+        let near = steep.softened(max(1, Int(250 * model.unitsPerMetre / model.unitsPerCell)))
+        var out: [Bool] = []
+        out.reserveCapacity(columns * rows)
+        for r in 0..<rows {
+            for c in 0..<columns { out.append(near.values[r * model.rows / rows * model.columns + c * model.columns / columns] < 3) }
+        }
+        return out
+    }
+
+    static func tint(_ ground: GroundData) -> Tint {
+        let columns = max(1, ground.columns / 4), rows = max(1, ground.rows / 4)
+        var parts = [Mask](repeating: Mask(columns, rows), count: 4)
+        for r in 0..<rows {
+            for c in 0..<columns {
+                let from = (r * ground.rows / rows * ground.columns + c * ground.columns / columns) * 3
+                let known = ground.tint[from] > 0 || ground.tint[from + 1] > 0 || ground.tint[from + 2] > 0
+                for k in 0..<3 { parts[k].values[r * columns + c] = ground.tint[from + k] }
+                parts[3].values[r * columns + c] = known ? 255 : 0
+            }
+        }
+        parts = parts.map { $0.softened(2) }
+        var out = Tint(columns: columns, rows: rows, pixels: [])
+        out.pixels.reserveCapacity(columns * rows * 4)
+        for i in 0..<(columns * rows) { for part in parts { out.pixels.append(part.values[i]) } }
+        return out
+    }
+
+    /// How high woods go here; above every hill where there are none to tell by.
+    func topOfWoods(_ model: TerrainModel) -> Float {
+        var heights: [Float] = []
+        for r in stride(from: 0, to: rows, by: 6) {
+            for c in stride(from: 0, to: columns, by: 6) where wood.values[r * columns + c] > 150 {
+                let x = ((Float(c) + 0.5) / Float(columns) * 2 - 1) * reach.x, z = ((Float(r) + 0.5) / Float(rows) * 2 - 1) * reach.y
+                if let y = model.height(x: x, z: z) { heights.append(y) }
+            }
+        }
+        guard heights.count > 40 else { return .infinity }
+        heights.sort()
+        return heights[heights.count * 99 / 100]
     }
 
     /// Vector tiles wind an area's holes the other way.
@@ -185,4 +288,17 @@ public struct LandCover: Sendable {
         }
         return out
     }
+
+    /// Sand and scrub, two bytes a pixel.
+    public var more: [UInt8] {
+        var out = [UInt8](repeating: 0, count: sand.values.count * 2)
+        for i in sand.values.indices {
+            out[i * 2] = sand.values[i]
+            out[i * 2 + 1] = scrub.values[i]
+        }
+        return out
+    }
+    public var tintPixels: [UInt8] { tint.pixels }
+    public var tintColumns: Int { tint.columns }
+    public var tintRows: Int { tint.rows }
 }

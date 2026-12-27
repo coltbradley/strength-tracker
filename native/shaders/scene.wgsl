@@ -38,13 +38,16 @@ struct Frame {
     forestB: vec4f,
     rockA: vec4f,
     rockB: vec4f,
+    scrubA: vec4f,
+    scrubB: vec4f,
+    sandA: vec4f,
+    sandB: vec4f,
     water: vec4f,
-    treeA: vec4f,
-    treeB: vec4f,
-    treeC: vec4f,
-    treeD: vec4f,
+    earth: vec4f,      // how much of the measured colour shows on bare and on open ground; rock's layers; scree's speckle
+    plants: array<vec4f, 8>, // four colours of trees, two of scrub, two of stones
     plantA: vec4f,     // half widths of the lower and upper cone, their heights
-    plantB: vec4f,     // where the upper one starts, how wide and how tall it all is
+    plantB: vec4f,     // where the upper one starts, how wide and how tall it all is; how much fog heaves
+    shapes: array<vec4f, 4>, // the other plants: half the width at the foot and higher up, how high that is, the top
     back0: vec4f,      // the sky from below the horizon to overhead: a colour, and how high it is
     back1: vec4f,
     back2: vec4f,
@@ -72,6 +75,9 @@ struct Frame {
 @group(0) @binding(8) var nearT: texture_2d<f32>;
 @group(0) @binding(9) var airT: texture_2d<f32>;
 @group(0) @binding(10) var rayT: texture_2d<f32>;
+// Sand, scrub.
+@group(0) @binding(11) var moreT: texture_2d<f32>;
+@group(0) @binding(14) var tintT: texture_2d<f32>;
 @group(0) @binding(12) var held: sampler;
 @group(0) @binding(13) var tiled: sampler;
 
@@ -162,6 +168,15 @@ struct Whole {
 
 fn ray(uv: vec2f) -> vec3f { return normalize(f.ahead.xyz + f.right.xyz * (uv.x * 2.0 - 1.0) + f.up.xyz * (1.0 - uv.y * 2.0)); }
 
+/// The measured colour of the bare ground here as paint, and how sure it is.
+fn measured(uv: vec2f) -> vec4f {
+    let t = textureSampleLevel(tintT, held, uv, 0.0);
+    // Satellites see it through air, duller and about half as bright as it is painted here.
+    let c = pow(t.rgb / max(t.a, 0.01), vec3f(2.2));
+    let most = max(max(c.r, c.g), max(c.b, 0.001));
+    return vec4f(pow(c / most, vec3f(1.8)) * min(most * 2.0, 0.86), smoothstep(0.05, 0.6, t.a));
+}
+
 // MARK: the ground, once
 
 struct Baked {
@@ -182,12 +197,28 @@ struct Baked {
     let big = rough(xz * 1.6);
     let mid = rough(xz * 14.0);
     let fine = rough(xz * vec2f(70.0, 55.0));
-    var a = mix(f.grassA.rgb, f.grassB.rgb, smoothstep(0.3, 0.75, big * 0.6 + mid * 0.4)) * (0.82 + 0.36 * fine);
+    let more = textureSampleLevel(moreT, held, v.uv + jitter, 0.0).rg * (1.0 - water);
+    let t = measured(v.uv);
+    let open = mix(f.grassA.rgb, f.grassB.rgb, smoothstep(0.3, 0.75, big * 0.6 + mid * 0.4));
+    var a = mix(open, t.rgb * (0.86 + 0.28 * mid), t.a * f.earth.y) * (0.82 + 0.36 * fine);
+    a = mix(a, mix(f.scrubA.rgb, f.scrubB.rgb, mid) * (0.78 + 0.44 * fine), smoothstep(0.25, 0.6, more.y) * (0.55 + 0.45 * smoothstep(0.35, 0.6, mid)) * (1.0 - 0.45 * f.earth.y));
     a = mix(a, mix(f.forestA.rgb, f.forestB.rgb, mid) * (0.85 + 0.3 * fine), smoothstep(0.25, 0.6, wood));
     let strata = grain(vec2f(s.y * 26.0 + mid * 3.0, big * 4.0));
-    let rock = mix(f.rockA.rgb, f.rockB.rgb, strata * 0.7 + fine * 0.3);
+    let parts = strata * 0.7 + fine * 0.3;
+    // Layers a few metres thick, thin ones between thick ones.
+    let layer = grain(vec2f(s.y * 60.0 + mid * 1.2, 3.0)) * 0.6 + grain(vec2f(s.y * 170.0 + mid * 2.0, 7.0)) * 0.4;
+    var rock = mix(mix(f.rockA.rgb, f.rockB.rgb, parts), t.rgb * mix(1.12, 0.74, parts), t.a * f.earth.x);
+    rock *= 1.0 + f.earth.z * (smoothstep(0.35, 0.65, layer) - 0.5) * 0.55;
+    // Loose stones, light and dark.
+    let stones = grain(xz * 190.0) * 0.6 + grain(xz * 410.0) * 0.4;
+    rock *= 1.0 + f.earth.w * (smoothstep(0.3, 0.7, stones) - 0.5) * 0.7;
     let steep = smoothstep(0.70, 0.5, n.y + (mid - 0.5) * 0.22);
     a = mix(a, rock, clamp(max(steep * (1.0 - 0.6 * wood), m.y * 0.85), 0.0, 1.0));
+    // Wind draws sand into ripples across it, that bend and run out.
+    let sand = smoothstep(0.3, 0.65, more.x) * (1.0 - steep);
+    let wave = dot(xz, vec2f(0.86, 0.5)) * 105.0 + (big - 0.5) * 34.0 + (mid - 0.5) * 5.0;
+    let blown = smoothstep(0.30, 0.55, rough(xz * 2.6 + 9.0));
+    a = mix(a, mix(mix(f.sandA.rgb, f.sandB.rgb, big), t.rgb * 1.06, t.a * f.earth.x) * (0.94 + 0.12 * fine) * (1.0 + 0.07 * sin(wave) * blown), sand);
     let snow = max(f.clouds.w, smoothstep(0.4, 0.6, m.w)) * smoothstep(0.34, 0.56, n.y + (mid - 0.5) * 0.25)
         * (1.0 - 0.35 * wood * smoothstep(0.45, 0.7, fine));
     a = mix(a, vec3f(0.84, 0.89, 0.97), snow);
@@ -195,7 +226,7 @@ struct Baked {
     let e = 0.004;
     let bump = vec3f(rough((xz + vec2f(e, 0.0)) * 22.0) - rough((xz - vec2f(e, 0.0)) * 22.0), 0.0,
                      rough((xz + vec2f(0.0, e)) * 22.0) - rough((xz - vec2f(0.0, e)) * 22.0));
-    n = normalize(n - bump * mix(1.0, 0.4, snow) * (1.0 - water));
+    n = normalize(n - bump * mix(1.0, 0.4, max(snow, sand)) * (1.0 - water) - vec3f(0.86, 0.0, 0.5) * cos(wave) * blown * 0.16 * sand);
     let reach = lit(vec3f(xz.x, s.y + 0.012, xz.y));
     // Without hill shading every slope is lit alike.
     let sun = mix(0.45, facing(n) * reach, f.paint.y);
@@ -260,24 +291,67 @@ struct Tree {
     @location(3) y: f32,
 }
 
-/// Two cones of six sides, made here: a tree is only its place, its size, how
-/// it is turned and which of four greens it has.
+/// Plants and stones, made here with six sides: each is only its place, its
+/// size, how it is turned, its colour and its shape. Shape 0 is two cones, 36
+/// corners; the others are a band and a lid, 54.
 @vertex fn tree_v(@builtin(vertex_index) i: u32, @location(0) place: vec4f, @location(1) kind: vec4f) -> Tree {
-    let upper = i >= 18u;
-    let side = (i % 18u) / 3u;
-    let corner = i % 3u;
-    let wide = select(f.plantA.x, f.plantA.y, upper);
-    let tall = select(f.plantA.z, f.plantA.w, upper);
-    let low = select(0.0, f.plantB.x, upper);
+    let shape = u32(kind.w + 0.5);
+    var low = 0.0;
+    var wide = 0.0;
+    var y = 0.0;
+    var lean = 0.3;
+    var side = 0u;
+    var corner = 0u;
+    var stretch = f.plantB.yzy;
+    if (shape == 0u) {
+        let upper = i >= 18u;
+        side = (i % 18u) / 3u;
+        corner = i % 3u;
+        wide = select(f.plantA.x, f.plantA.y, upper);
+        let tall = select(f.plantA.z, f.plantA.w, upper);
+        low = select(0.0, f.plantB.x, upper);
+        lean = wide / tall + 0.3;
+        y = select(low, low + tall, corner == 2u);
+        if (corner == 2u) { wide = 0.0; }
+        // The corners that only the others have lie in one point.
+        if (i >= 36u) { wide = 0.0; y = 0.0; }
+    } else {
+        let form = f.shapes[shape - 1u];
+        stretch = vec3f(1.0);
+        if (i < 36u) {
+            side = i / 6u;
+            let k = i % 6u;
+            let above = k == 2u || k == 4u || k == 5u;
+            corner = select(0u, 1u, k == 1u || k == 3u || k == 4u);
+            wide = select(form.x, form.y, above);
+            y = select(0.0, form.z, above);
+            lean = select(0.25, 0.8, above);
+        } else {
+            side = (i - 36u) / 3u;
+            corner = i % 3u;
+            wide = select(form.y, 0.0, corner == 2u);
+            y = select(form.z, form.w, corner == 2u);
+            lean = select(0.8, 9.0, corner == 2u);
+        }
+        // No two stones alike, and none quite round.
+        if (shape == 4u) {
+            let bend = hash(vec2f(f32((side + select(0u, 1u, corner == 1u)) % 6u) + 1.0, kind.x + 1.0));
+            wide *= 0.62 + 0.6 * bend;
+            y *= 0.8 + 0.4 * bend;
+        }
+    }
+    let tip = corner == 2u && wide == 0.0;
     let turn = f32(side + select(0u, 1u, corner == 1u)) * 1.0471976 + kind.x;
     let out = vec2f(cos(turn), -sin(turn));
-    let tip = corner == 2u;
-    let y = select(low, low + tall, tip);
-    let local = vec3f(select(out * wide, vec2f(0.0), tip), y).xzy;
-    let p = place.xyz + local * place.w * f.plantB.yzy;
+    let local = vec3f(out * wide, y).xzy;
+    let p = place.xyz + local * place.w * stretch;
     let half_side = f32(side) * 1.0471976 + 0.5235988 + kind.x;
-    let n = normalize(vec3f(select(out, vec2f(cos(half_side), -sin(half_side)), tip), wide / tall + 0.3).xzy);
-    let tint = array<vec3f, 4>(f.treeA.rgb, f.treeB.rgb, f.treeC.rgb, f.treeD.rgb)[u32(kind.y) & 3u];
+    let n = normalize(vec3f(select(out, vec2f(cos(half_side), -sin(half_side)), tip), lean).xzy);
+    var tint = f.plants[u32(kind.y) & 7u].rgb;
+    if (shape == 4u) {
+        let t = measured(place.xz / f.ground.xy * 0.5 + 0.5);
+        tint = mix(tint, t.rgb * 0.92, t.a * f.earth.x);
+    }
     let white = f.clouds.w * smoothstep(0.25, 0.8, kind.z * 0.7 + n.y * 0.6);
     let reach = mix(0.18, 1.0, lit(place.xyz + vec3f(0.0, y * place.w * 1.3 + 0.02, 0.0)));
     return Tree(f.clip * vec4f(p, 1.0), p, mix(tint, vec3f(0.88, 0.93, 1.0), white), light(n, reach * under(place.xyz)), y);
@@ -361,7 +435,7 @@ struct Letter {
     let l = light(vec3f(0.0, 1.0, 0.0), lit(v.p + vec3f(0.0, 0.012, 0.0)) * under(v.p));
     let a = max(w.x, w.y * f.nameEdge.w);
     // Full sun would wash out the dark of the two.
-    return solid(painted(mix(f.nameEdge.rgb, f.nameInk.rgb, w.x), min(l, vec3f(1.15))), a * v.strength, v.p);
+    return solid(painted(mix(f.nameEdge.rgb, f.nameInk.rgb, w.x), min(l, vec3f(1.3))), a * v.strength, v.p);
 }
 
 struct Line {
@@ -523,7 +597,7 @@ fn dither(p: vec2f) -> f32 {
             m.x = -9.0;
         } else if (p.y < f.cool.w + 0.95) {
             let q = vec3f(p.x + f.eye.w * 0.05, p.y * 1.3, p.z + f.eye.w * 0.02);
-            lid = f.cool.w + (noise(q * 0.16).x - 0.45) * 0.85 + (noise(q * 0.62 + vec3f(0.0, f.eye.w * 0.01, 0.0)).y - 0.5) * 0.22
+            lid = f.cool.w + ((noise(q * 0.16).x - 0.45) * 0.85 + (noise(q * 0.62 + vec3f(0.0, f.eye.w * 0.01, 0.0)).y - 0.5) * 0.22) * f.plantB.w
                 + smoothstep(-0.9, 0.5, out) * 0.30;
             fog = smoothstep(0.0, 0.16, lid - p.y);
             if (inside) { fog *= smoothstep(-0.9, 0.1, out) * 0.85 + 0.15 * smoothstep(0.35, 0.0, above); }

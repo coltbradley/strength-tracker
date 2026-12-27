@@ -1,44 +1,145 @@
 // Kinds of land, as data: what its ground is made of, what grows there and how
-// its air lies. A desert, an alpine valley or a coast is another value here.
-// The shader is told numbers and never which land it draws; the light and the
-// map's look are SceneLook's.
+// its light and air lie. The shader is told numbers and never which land it
+// draws; the map's look is SceneLook's. Each place is in Places.swift.
 
 import Foundation
+
+/// The places a run can be drawn as. The ground chooses, patch by patch, what
+/// is drawn; the place gives its colours, its light and its air.
+public enum Place: String, CaseIterable, Codable, Sendable, Identifiable {
+    case forest
+
+    public var id: String { rawValue }
+
+    public var label: String {
+        switch self {
+        case .forest: "Forest"
+        }
+    }
+
+    var scenery: Scenery {
+        switch self {
+        case .forest: .forest
+        }
+    }
+}
+
+/// One light and one air for a whole run.
+public struct Setting: Equatable, Sendable {
+    public var place: Place
+    /// The bare ground is nearly white, as gypsum is.
+    public var isPale: Bool
+
+    public init(_ place: Place = .forest, isPale: Bool = false) {
+        self.place = place
+        self.isPale = isPale
+    }
+}
+
+/// How a plant or a stone is made; the shader knows them by these numbers.
+enum PlantShape: Int {
+    /// Two cones, one standing in the other.
+    case cone = 0
+    /// Three with six sides: half the width at the foot and higher up, how high
+    /// that is, and the top.
+    case round, column, tuft, boulder
+
+    static let sides: [(PlantShape, SIMD4<Float>)] = [
+        (.round, SIMD4(0.40, 0.42, 0.52, 0.94)), (.column, SIMD4(0.075, 0.08, 0.93, 1)),
+        (.tuft, SIMD4(0.50, 0.36, 0.32, 0.48)), (.boulder, SIMD4(0.50, 0.38, 0.34, 0.46)),
+    ]
+}
+
+/// One kind of plant or stone.
+struct Plant: Equatable, Sendable {
+    var shape: PlantShape
+    /// Of the land's ordinary size.
+    var size: Float
+    /// Which of the ground's eight colours, from here on, and how many.
+    var colour = 0
+    var colours = 4
+
+    static let conifer = Plant(shape: .cone, size: 1), roundTree = Plant(shape: .round, size: 0.95), juniper = Plant(shape: .round, size: 0.62)
+    static let saguaro = Plant(shape: .column, size: 1.9, colour: 3, colours: 1), arm = Plant(shape: .column, size: 0.95, colour: 3, colours: 1)
+    static let scrub = Plant(shape: .tuft, size: 0.62, colour: 4, colours: 2), stone = Plant(shape: .boulder, size: 0.42, colour: 6, colours: 2)
+}
 
 public struct Scenery: Equatable, Sendable {
     public typealias Colour = SIMD3<Float>
 
-    /// Two colours of each kind of ground, mixed in patches, and four of what
-    /// grows on it.
+    /// Two colours of each kind of ground, mixed in patches, and those of what
+    /// stands on it.
     struct Ground: Equatable, Sendable {
         var open: [Colour]
         var wood: [Colour]
         var rock: [Colour]
+        var scrub: [Colour]
+        var sand: [Colour]
         var water: Colour
+        /// Four of trees, two of scrub, two of stones.
         var plants: [Colour]
+        /// How much of the measured colour of bare ground shows in rock, sand
+        /// and stones, and in open ground.
+        var tint: SIMD2<Float>
 
-        init(open: [String], wood: [String], rock: [String], water: String, plants: [String]) {
+        init(open: [String], wood: [String], rock: [String], scrub: [String], sand: [String], water: String, plants: [String], tint: SIMD2<Float>) {
             self.open = open.map(SceneLook.colour)
             self.wood = wood.map(SceneLook.colour)
             self.rock = rock.map(SceneLook.colour)
+            self.scrub = scrub.map(SceneLook.colour)
+            self.sand = sand.map(SceneLook.colour)
             self.water = SceneLook.colour(water)
             self.plants = plants.map(SceneLook.colour)
+            self.tint = tint
         }
     }
 
-    /// A plant is two cones, one standing in the other.
+    /// What stands on a patch. How much of a patch has something is said here;
+    /// which kind may stand there is also up to its ecoregion.
     struct Plants: Equatable, Sendable {
         /// On the model, for one of ordinary size.
-        var size: Float
-        /// Of the open ground, how much has one standing alone.
+        var size: Float = 0.062
+        /// Of open ground, how much has one standing alone, and what it is
+        /// where the ecoregion does not say.
         var few: Float
-        /// Half the width and the height of each cone, of the plant's size.
-        var lower: SIMD2<Float>
-        var upper: SIMD2<Float>
+        var single = Plant.conifer
+        /// Of a wood whose ecoregion is not known, how many are conifers.
+        var conifers: Float = 1
+        /// Of scrub, of bare ground and of sand.
+        var scrub: Float = 0.3
+        var stones: Float = 0.02
+        var sand: Float = 0.012
+
+        // The two cones. Half the width and the height of each, of the size.
+        var lower = SIMD2<Float>(0.46, 0.62)
+        var upper = SIMD2<Float>(0.32, 0.60)
         /// Where the upper one starts.
-        var overlap: Float
+        var overlap: Float = 0.4
         /// Narrower and taller than those say.
-        var stretch: SIMD2<Float>
+        var stretch = SIMD2<Float>(0.72, 1.3)
+
+        /// What stands at this pixel of the ground, if anything. `chance` and
+        /// `pick` are dice, 0 to 1: whether, and which.
+        func plant(_ cover: LandCover, _ at: Int, chance: Float, pick: Float, isAboveWoods: Bool) -> Plant? {
+            let wood = cover.wood.values[at], region = cover.ground?.region(at)
+            if wood > 150 {
+                if region?.isDry == true || region != nil && conifers == 0 { return .juniper }
+                guard pick >= region?.conifers ?? conifers else { return .conifer }
+                return region == nil && conifers == 0 ? .juniper : .roundTree
+            }
+            guard wood < 60 else { return nil }
+            if cover.sand.values[at] > 128 { return chance < sand ? .scrub : nil }
+            if cover.bare.values[at] > 128 { return chance < stones ? .stone : chance < stones * 1.4 ? .scrub : nil }
+            if cover.scrub.values[at] > 128 {
+                if region?.hasSaguaro == true, chance < 0.02 { return .saguaro }
+                return chance < scrub ? .scrub : nil
+            }
+            guard chance < few else { return nil }
+            var own = single
+            if let region { own = region.isDry ? .scrub : region.hasDrySummers ? Plant(shape: .round, size: 1.25) : single }
+            // Above the last woods nothing grows tall.
+            return isAboveWoods && [.cone, .round].contains(own.shape) ? nil : own
+        }
     }
 
     struct Air: Equatable, Sendable {
@@ -47,36 +148,39 @@ public struct Scenery: Equatable, Sendable {
         var cloudUp: Float
         /// How high fog fills the low places.
         var fogTop: Float
+        /// How much its top heaves; near 0 it is dust over a plain.
+        var billows: Float = 1
         var haze: Float
         /// How clearly the hills' shadows are seen in it.
         var shafts: Float
     }
 
-    var name: String
+    /// What this land does to the light of any look: 1 leaves a colour alone.
+    struct Cast: Equatable, Sendable {
+        var sun = Colour(1, 1, 1)
+        var sky = Colour(1, 1, 1)
+        var bounce = Colour(1, 1, 1)
+        /// The air in shadow.
+        var cool = Colour(1, 1, 1)
+        var back = Colour(1, 1, 1)
+    }
+
+    var place: Place
     /// For each of the map's looks; the standard one stands in for a look that
     /// this land has no colours for.
     var grounds: [MapLook: Ground]
     var plants: Plants
     var air: Air
-    /// 1 covers everything that is not steep.
-    var snow: Float
+    var cast = Cast()
+    /// How strongly rock shows its layers, by height, and scree its speckle.
+    var layers: Float = 0
+    var speckle: Float = 0
+    /// 1 covers everything that is not steep. No place has it: snow needs a
+    /// dated source or someone's choice.
+    var snow: Float = 0
 
     func ground(_ look: MapLook) -> Ground { grounds[look] ?? grounds[.standard]! }
 
-    /// Dry grass and dark firs: the hills most runs here are on.
-    public static let forest = Scenery(
-        name: "forest",
-        grounds: [
-            .standard: Ground(open: ["#cba95e", "#ac9250"], wood: ["#5c6a3c", "#465734"], rock: ["#b49a80", "#8d7766"], water: "#5e87a0",
-                              plants: ["#4a6b3c", "#6b8746", "#39583a", "#7d8a45"]),
-            .poster: Ground(open: ["#ecc983", "#d9b46c"], wood: ["#6f9a66", "#5b8757"], rock: ["#cf8f5c", "#a96a45"], water: "#2f7f8c",
-                            plants: ["#4f8157", "#6d9a5f", "#3f7153", "#86a865"]),
-            .ink: Ground(open: ["#ebe3cf", "#ded5be"], wood: ["#bdb9a2", "#aaa78f"], rock: ["#cfc6b3", "#a59c8a"], water: "#a9c3c8",
-                         plants: ["#8b8e7c", "#9a9c89", "#7d8170", "#a5a591"]),
-        ],
-        plants: Plants(size: 0.062, few: 0.02, lower: SIMD2(0.46, 0.62), upper: SIMD2(0.32, 0.60), overlap: 0.4, stretch: SIMD2(0.72, 1.3)),
-        air: Air(clouds: 0.66, cloudUp: 1.2, fogTop: 0.16, haze: 0.42, shafts: 0.8), snow: 0)
-
-    /// Every land there is, for a choice of one some day.
-    static let all = [forest]
+    /// Every land there is.
+    static var all: [Scenery] { Place.allCases.map(\.scenery) }
 }
