@@ -9568,3 +9568,7 @@ and that it not feel like a road map.
 - **A server without `v_ski_legs` reads as no legs,** so the page still opens.
 - **Finished runs and ski days show on Today** under the lifting, from a read of their
   own that lifting never waits for and that never marks a lifting day done.
+- **Trail signs follow the map's region** (`skiSigns`), never the phone; unsaid means
+  words, not a colour. Red carries a dot.
+- **Backcountry leads with climb.** Runs are "found", and top speed is only on its run.
+- **Away from every piste reads "Off the marked runs"**; two lifts that fit give no name.

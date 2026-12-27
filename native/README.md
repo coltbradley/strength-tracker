@@ -577,7 +577,8 @@ which will also need the `com.apple.security.device.usb` entitlement).
 Skiing: `SkiDay`, `SkiLegs`, `SkiNames`, `SkiDifficulty` and `SkiStyle` in
 StrengthPresentation decide everything; `App/Sources/SkiGround.swift` puts it on the
 map. `ski.pmtiles` is optional per region. `node scripts/map-pack/demo-ski.mjs`
-regenerates the made-up demo day and map.
+regenerates the made-up demo day and map. A region with
+`ski.pmtiles` needs `skiSigns` in `regions.json`. Ski data shows with `SkiCredit`.
 
 `StrengthPresentation/Terrain/` decides everything the 3D run view shows;
 `App/Sources/RunTerrain.swift` only hands it to SceneKit. The tests on real heights
