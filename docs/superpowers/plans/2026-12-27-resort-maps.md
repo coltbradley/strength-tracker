@@ -24,15 +24,30 @@ best for them (owner, 2026-12-27).
   not used.
 - Not tested: a real track, another resort, or fetching the page from a phone.
 
+## The better answer: our own, in the painted style
+
+The owner asked for the look of a classic resort map, the resort's picture only where it is
+good, hills that hide what is behind them, stylised rather than real, and air that fades the
+distance. `scripts/resort-map/` draws that from heights, lifts and runs in about 15 seconds a
+picture. A track lands on its run because both use one projection; no matching is needed, and
+it works for any resort with mapped runs.
+
+- Seen from the resort's foot, turned 15 degrees: from straight north, hills hid 62% of
+  Promised Land Express and 45% of Backside Express; turned, no lift is hidden. The angle is
+  chosen by counting what can be seen. What a hill does hide is not drawn.
+- Four styles from one scene: Painted, Golden hour, Poster, Frost. The owner picks.
+- Not tested: a resort other than Northstar, a real track, a phone's screen.
+
 ## Build
 
-1. [ ] The fit in Swift (StrengthPresentation), checked against the numbers above.
-2. [ ] A named run follows its painted line; the fit places only what has no name.
-3. [ ] The ski day page: "Trail map" beside the map and 3D, zoomable, offline once fetched.
-4. [ ] Live lifts and grooming with the time they were read; old news says so.
-5. [ ] "You are here", with a circle as wide as the fit's error there.
-6. [ ] Palisades, Heavenly, Kirkwood; then marking a new resort's lifts on the phone.
+1. [ ] The map pack draws each resort: the picture in tiles, how far each pixel is, and the
+       numbers that place a point on it.
+2. [ ] The ski day page: "Trail map" beside the map and 3D, zoomable, offline; the day drawn on
+       it, hidden where a hill hides it.
+3. [ ] Live lifts, waits and grooming with the time they were read; old news says so.
+4. [ ] "You are here".
+5. [ ] Palisades, Heavenly, Kirkwood.
+6. [ ] The resort's own picture as a second choice, only where the match is good.
 
-`scripts/resort-map/northstar.json` holds the marks, as fractions of the page. The picture
-itself is fetched by the phone and is not in this public repository. Tracks stay
-owner-only, as everywhere (ST-178).
+`northstar.json` holds the marks for that match, as fractions of the page. The resort's
+picture is not in this public repository. Tracks stay owner-only (ST-178).
