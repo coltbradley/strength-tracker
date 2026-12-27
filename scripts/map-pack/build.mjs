@@ -37,6 +37,8 @@ const FINE_ZOOM = 13;
 const FINE_FILE_ZOOM = 6;
 /** Every other line is drawn only close up. */
 export const CONTOUR_STEP_M = 10;
+/** Of Web Mercator, so a little less on the ground. */
+const CONTOUR_SLACK_M = 3;
 export const INDEX_STEP_M = 100;
 const NODATA = -32768;
 /** Half the width of the Web Mercator square, in metres. */
@@ -113,7 +115,10 @@ async function elevation(terrain, zoom, bbox, work) {
 
 async function contours(tif, bbox, out, work) {
   const lines = join(work, "contours.gpkg");
-  await run("gdal_contour", ["-q", "-a", "ele", "-i", String(CONTOUR_STEP_M), "-nln", "contour", "-f", "GPKG", tif, lines]);
+  const every = join(work, "every.gpkg");
+  await run("gdal_contour", ["-q", "-a", "ele", "-i", String(CONTOUR_STEP_M), "-nln", "contour", "-f", "GPKG", tif, every]);
+  // A corner every few metres, that nobody can see, is half the file.
+  await run("ogr2ogr", ["-q", "-simplify", String(CONTOUR_SLACK_M), "-f", "GPKG", lines, every, "contour"]);
   // Zoomed out only the hundreds are drawn. Sea level is the coast, which the streets already draw.
   const conf = {
     far: { target_name: "contour", minzoom: 9, maxzoom: 11 },
