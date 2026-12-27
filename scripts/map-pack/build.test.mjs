@@ -10,7 +10,7 @@ import { PARTS, style, THEMES } from "./style.mjs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { build, calm, checkBbox, CONTOUR_ZOOM, metres, network, tileRange } from "./build.mjs";
+import { build, calm, checkBbox, metres, network, TERRAIN_ZOOM, tileRange } from "./build.mjs";
 
 const PMTILES = process.env.PMTILES ?? "pmtiles";
 const has = (cmd, args) => spawnSync(cmd, args).status === 0;
@@ -56,7 +56,7 @@ test("a style reads only the addresses it was given", () => {
   }
 });
 
-test("text is readable in every look", () => {
+test("text, trails and their edges stand out in every look", () => {
   const y = (h) => [0.2126, 0.7152, 0.0722].reduce((sum, w, i) => {
     const v = parseInt(h.slice(1 + i * 2, 3 + i * 2), 16) / 255;
     return sum + w * (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
@@ -66,6 +66,15 @@ test("text is readable in every look", () => {
       const [a, b] = [y(c[t]), y(c.halo)];
       assert.ok((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) >= 4.5, `${name} ${t}`);
     }
+    // The hills darken and lighten the ground, so a trail also has an edge: it
+    // stands out from the trail everywhere, and from the ground where the trail does not.
+    const contrast = (a, b) => (Math.max(y(a), y(b)) + 0.05) / (Math.min(y(a), y(b)) + 0.05);
+    for (const ground of ["land", "wood", "grass", "park"]) {
+      for (const [l, least] of [["path", 3], ["track", 3], ["line", 2.4], ["contour", 2.4]]) {
+        assert.ok(contrast(c[l], c[ground]) >= least, `${name} ${l} on ${ground}: ${contrast(c[l], c[ground])}`);
+      }
+    }
+    for (const l of ["path", "track"]) assert.ok(contrast(c[l], c.halo) >= 6, `${name} ${l} on its edge`);
   }
 });
 
@@ -74,7 +83,7 @@ test("a pack holds unbroken contours, credits and matching hashes", { skip }, as
   try {
     const sh = (cmd, ...args) => execFileSync(cmd, args, { maxBuffer: 1 << 26, stdio: ["ignore", "pipe", "pipe"] });
     // A 510 m cone centred on the corner where four tiles meet.
-    const Z = CONTOUR_ZOOM, S = 256, X = 660, Y = 1580, n = 2 ** Z;
+    const Z = TERRAIN_ZOOM, S = 256, X = 660, Y = 1580, n = 2 ** Z;
     const lon = (x) => (x / n) * 360 - 180;
     const lat = (y) => (Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / n))) * 180) / Math.PI;
     const { DatabaseSync } = await import("node:sqlite");
@@ -131,6 +140,8 @@ test("a pack holds unbroken contours, credits and matching hashes", { skip }, as
     const heights = (fs) => [...new Set(fs.map((f) => f.properties.ele))].sort((a, b) => a - b);
     assert.deepEqual(heights(read(10)), [100, 200, 300, 400, 500]);
     assert.deepEqual(heights(read(13)), Array.from({ length: 25 }, (_, i) => (i + 1) * 20));
+    const close = JSON.parse(sh("ogr2ogr", "-f", "GeoJSON", "/vsistdout/", join(out, "contours.pmtiles"), "contour_close")).features;
+    assert.deepEqual(heights(close), Array.from({ length: 26 }, (_, i) => i * 20 + 10).filter((h) => h < 510));
     assert.ok(read(13).every((f) => Boolean(f.properties.major) === (f.properties.ele % 100 === 0)));
     // The 300 m ring lies 70 pixels from the top, on every side of the seam.
     const ring = read(13).filter((f) => f.properties.ele === 300).flatMap((f) => f.geometry.coordinates.flat(f.geometry.type === "LineString" ? 0 : 1));

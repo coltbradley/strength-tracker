@@ -7,7 +7,9 @@
 // contours.pmtiles (computed here from that elevation), trails.pmtiles (the
 // streets' own trails and trail places, for every zoom), terrain-credits.json
 // (Mapterhorn's own list) and manifest.json (sizes, hashes, credits).
-// --streets, --terrain and --terrain-credits also take a local file.
+// --streets, --terrain, --terrain-fine and --terrain-credits also take a local
+// file. Fine elevation exists for some countries only; `--terrain-fine none`
+// builds without it.
 //
 // Needs `pmtiles` (go install github.com/protomaps/go-pmtiles@latest; or set
 // PMTILES to its path) and the GDAL command-line tools with WEBP and PMTiles.
@@ -25,11 +27,16 @@ const run = promisify(execFile);
 const PMTILES = process.env.PMTILES ?? "pmtiles";
 const BIG = { maxBuffer: 64 * 1024 * 1024, encoding: "buffer" };
 
-const STREETS_ZOOM = 15;
-const TERRAIN_ZOOM = 12;
-/** About 15 m a pixel here. At zoom 11 the lines are visibly angular up close. */
-export const CONTOUR_ZOOM = 12;
-export const CONTOUR_STEP_M = 20;
+/** The closest streets hold the trails; the pack itself carries one zoom less, which is 140 MB smaller here. */
+const TRAILS_ZOOM = 15, STREETS_ZOOM = 14;
+/** About 15 m a pixel in the Bay Area. */
+export const TERRAIN_ZOOM = 12;
+/** Half that, where the source has it. */
+const FINE_ZOOM = 13;
+/** Mapterhorn cuts its fine elevation into the tiles of this zoom. */
+const FINE_FILE_ZOOM = 6;
+/** Every other line is drawn only close up. */
+export const CONTOUR_STEP_M = 10;
 export const INDEX_STEP_M = 100;
 const NODATA = -32768;
 /** Half the width of the Web Mercator square, in metres. */
@@ -58,15 +65,15 @@ export const metres = (r, g, b) => r * 256 + g + b / 256 - 32768;
 const source = (value, url) => (/^(https:|\/|\.)/.test(value) ? value : url(value));
 
 /** Elevation for the region as one GeoTIFF, so contours cross tile edges unbroken. */
-async function elevation(terrain, bbox, work) {
-  const { x0, x1, y0, y1 } = tileRange(bbox, CONTOUR_ZOOM);
+async function elevation(terrain, zoom, bbox, work) {
+  const { x0, x1, y0, y1 } = tileRange(bbox, zoom);
   const cols = x1 - x0 + 1, rows = y1 - y0 + 1;
   let size = 0, grid, found = 0;
   const jobs = [];
   for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) jobs.push([x, y]);
   const one = async ([x, y]) => {
     // A tile the source does not have comes back empty: it stays unknown, never sea level.
-    const { stdout } = await run(PMTILES, ["tile", terrain, String(CONTOUR_ZOOM), String(x), String(y)], BIG);
+    const { stdout } = await run(PMTILES, ["tile", terrain, String(zoom), String(x), String(y)], BIG);
     if (stdout.length === 0) return;
     const webp = join(work, `${x}-${y}.webp`), raw = join(work, `${x}-${y}.raw`);
     await writeFile(webp, stdout);
@@ -97,7 +104,7 @@ async function elevation(terrain, bbox, work) {
   await f.close();
   await writeFile(`${raw}.hdr`, `ENVI\nsamples = ${cols * size}\nlines = ${rows * size}\nbands = 1\nheader offset = 0\n` +
     `file type = ENVI Standard\ndata type = 4\ninterleave = bsq\nbyte order = 0\n`);
-  const tile = (2 * MERCATOR) / 2 ** CONTOUR_ZOOM;
+  const tile = (2 * MERCATOR) / 2 ** zoom;
   await run("gdal_translate", ["-q", "-a_srs", "EPSG:3857", "-a_nodata", String(NODATA), "-a_ullr",
     ...[x0 * tile - MERCATOR, MERCATOR - y0 * tile, (x1 + 1) * tile - MERCATOR, MERCATOR - (y1 + 1) * tile].map(String), raw, tif]);
   await rm(raw);
@@ -111,13 +118,15 @@ async function contours(tif, bbox, out, work) {
   const conf = {
     far: { target_name: "contour", minzoom: 9, maxzoom: 11 },
     near: { target_name: "contour", minzoom: 12, maxzoom: 14 },
+    close: { target_name: "contour_close", minzoom: 14, maxzoom: 14 },
   };
   const layer = join(work, "layers.gpkg");
   const pick = (name, where, extra) => run("ogr2ogr", ["-q", ...extra, "-f", "GPKG", layer, lines, "-nln", name, "-nlt", "MULTILINESTRING",
     "-t_srs", "EPSG:4326", "-clipdst", ...bbox.map(String), "-dialect", "SQLite",
     "-sql", `select geom, cast(ele as integer) as ele, cast(ele as integer) % ${INDEX_STEP_M} = 0 as major from contour where ele > 0${where}`]);
   await pick("far", ` and cast(ele as integer) % ${INDEX_STEP_M} = 0`, []);
-  await pick("near", "", ["-update"]);
+  await pick("near", ` and cast(ele as integer) % ${2 * CONTOUR_STEP_M} = 0`, ["-update"]);
+  await pick("close", ` and cast(ele as integer) % ${2 * CONTOUR_STEP_M} <> 0`, ["-update"]);
   await run("ogr2ogr", ["-q", "-f", "PMTiles", out, layer, "-dsco", "MINZOOM=9", "-dsco", "MAXZOOM=14",
     "-dsco", `CONF=${JSON.stringify(conf)}`, "-dsco", "NAME=contours"]);
 }
@@ -241,27 +250,32 @@ async function describe(path, file) {
   return { file, bytes: (await stat(path)).size, sha256: hash.digest("hex") };
 }
 
-export async function build({ id, region, streets, terrain, credits, out }) {
+export async function build({ id, region, streets, terrain, fine = [], credits, out }) {
   const bbox = checkBbox(region.bbox);
   await mkdir(out); // refuses a folder that exists, so an old pack is never half replaced
   const work = await mkdtemp(join(tmpdir(), "map-pack-"));
   try {
     const at = (f) => join(out, f);
     const cut = (from, to, zoom) => run(PMTILES, ["extract", from, to, `--bbox=${bbox.join(",")}`, `--maxzoom=${zoom}`, "--quiet"], BIG);
-    await Promise.all([cut(streets, at("streets.pmtiles"), STREETS_ZOOM), cut(terrain, at("terrain.pmtiles"), TERRAIN_ZOOM)]);
+    const closest = join(work, "streets.pmtiles"), coarse = join(work, "coarse.pmtiles");
+    const pieces = fine.map((_, i) => join(work, `fine-${i}.pmtiles`));
+    await Promise.all([cut(streets, closest, TRAILS_ZOOM), cut(terrain, coarse, TERRAIN_ZOOM), ...fine.map((f, i) => cut(f, pieces[i], FINE_ZOOM))]);
+    await cut(closest, at("streets.pmtiles"), STREETS_ZOOM);
+    if (fine.length) await run(PMTILES, ["merge", coarse, ...pieces, at("terrain.pmtiles"), "--quiet"], BIG);
+    else await copyFile(coarse, at("terrain.pmtiles"));
     if (credits.startsWith("https:")) {
       const res = await fetch(credits);
       if (!res.ok) throw new Error(`the terrain credits answered ${res.status}`);
       await writeFile(at("terrain-credits.json"), Buffer.from(await res.arrayBuffer()));
     } else await copyFile(credits, at("terrain-credits.json"));
     JSON.parse(await readFile(at("terrain-credits.json"), "utf8"));
-    const dem = await elevation(at("terrain.pmtiles"), bbox, work);
+    const dem = await elevation(at("terrain.pmtiles"), fine.length ? FINE_ZOOM : TERRAIN_ZOOM, bbox, work);
     await contours(dem.tif, bbox, at("contours.pmtiles"), work);
-    await trails(at("streets.pmtiles"), at("trails.pmtiles"), work);
+    await trails(closest, at("trails.pmtiles"), work);
     const files = await Promise.all(["streets.pmtiles", "terrain.pmtiles", "contours.pmtiles", "trails.pmtiles", "terrain-credits.json"].map((f) => describe(at(f), f)));
     const manifest = {
       format: 1, id, name: region.name, bbox, contour_step_m: CONTOUR_STEP_M,
-      sources: { streets, terrain }, elevation_tiles: { read: dem.tiles, missing: dem.missing },
+      sources: { streets, terrain, fine }, elevation_tiles: { read: dem.tiles, missing: dem.missing },
       credits: ["© OpenStreetMap contributors", "Protomaps", "Mapterhorn"], files,
     };
     await writeFile(at("manifest.json"), JSON.stringify(manifest, null, 2) + "\n");
@@ -278,6 +292,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const { values: v } = parseArgs({ options: {
     region: { type: "string" }, streets: { type: "string" }, out: { type: "string" },
     terrain: { type: "string", default: "https://download.mapterhorn.com/planet.pmtiles" },
+    "terrain-fine": { type: "string", default: "https://download.mapterhorn.com" },
     "terrain-credits": { type: "string", default: "https://download.mapterhorn.com/attribution.json" },
   } });
   const regions = JSON.parse(await readFile(new URL("regions.json", import.meta.url), "utf8"));
@@ -285,7 +300,10 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     console.error(`usage: build.mjs --region ${Object.keys(regions).join("|")} --streets <YYYYMMDD or file> --out <new folder>`);
     process.exit(2);
   }
-  const m = await build({ id: v.region, region: regions[v.region], out: v.out, terrain: v.terrain, credits: v["terrain-credits"],
+  const base = v["terrain-fine"], { x0, x1, y0, y1 } = tileRange(regions[v.region].bbox, FINE_FILE_ZOOM), fine = [];
+  if (base.endsWith(".pmtiles")) fine.push(base);
+  else if (base !== "none") for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) fine.push(`${base}/${FINE_FILE_ZOOM}-${x}-${y}.pmtiles`);
+  const m = await build({ id: v.region, fine, region: regions[v.region], out: v.out, terrain: v.terrain, credits: v["terrain-credits"],
     streets: source(v.streets, (day) => `https://build.protomaps.com/${day}.pmtiles`) });
   for (const f of m.files) console.log(`${(f.bytes / 1e6).toFixed(1).padStart(8)} MB  ${f.file}`);
   if (m.elevation_tiles.missing) console.log(`${m.elevation_tiles.missing} elevation tiles were not in the source; no contours are drawn there`);

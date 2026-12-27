@@ -30,8 +30,8 @@ public enum MapLook: String, CaseIterable, Sendable, Identifiable {
     /// Land, trail and route, for the picker's small picture.
     public func swatch(phone dark: Bool) -> (land: String, hill: String, trail: String, route: String) {
         switch self {
-        case .standard: dark ? ("#1d201d", "#2f3a2c", "#ff8f66", "#f2c14e") : ("#f3f1ea", "#d9e4c8", "#a3260f", "#5b2bb0")
-        case .poster: ("#f2d9a6", "#6f9a6a", "#a11d1d", "#ffffff")
+        case .standard: dark ? ("#1d201d", "#2f3a2c", "#ff8f66", "#f2c14e") : ("#f3f1ea", "#d9e4c8", "#9a1f0a", "#5b2bb0")
+        case .poster: ("#f2d9a6", "#86ad7b", "#96140f", "#ffffff")
         case .ink: ("#f8f3e6", "#e6dfce", "#000000", "#c8102e")
         }
     }

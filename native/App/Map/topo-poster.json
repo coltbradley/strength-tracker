@@ -75,15 +75,15 @@
       "kind"
      ],
      "forest",
-     "#6f9a6a",
+     "#86ad7b",
      [
       "grassland",
       "scrub",
       "farmland"
      ],
-     "#c9bd74",
+     "#d3c783",
      "barren",
-     "#d9a877",
+     "#dfb385",
      "#f2d9a6"
     ]
    }
@@ -113,7 +113,7 @@
     ]
    ],
    "paint": {
-    "fill-color": "#a9b76d"
+    "fill-color": "#b7c47d"
    }
   },
   {
@@ -142,7 +142,7 @@
     ]
    ],
    "paint": {
-    "fill-color": "#c9bd74"
+    "fill-color": "#d3c783"
    }
   },
   {
@@ -165,7 +165,7 @@
     ]
    ],
    "paint": {
-    "fill-color": "#6f9a6a"
+    "fill-color": "#86ad7b"
    }
   },
   {
@@ -196,10 +196,10 @@
    "type": "hillshade",
    "source": "terrain",
    "paint": {
-    "hillshade-shadow-color": "#1f3f4d",
+    "hillshade-shadow-color": "#47707a",
     "hillshade-highlight-color": "#ffe9b0",
-    "hillshade-accent-color": "#c56a3a",
-    "hillshade-exaggeration": 0.85
+    "hillshade-accent-color": "#c98a5a",
+    "hillshade-exaggeration": 0.65
    },
    "metadata": {
     "parts": [
@@ -241,7 +241,7 @@
    },
    "minzoom": 11,
    "paint": {
-    "line-color": "#2f7f8c",
+    "line-color": "#1f6873",
     "line-width": [
      "interpolate",
      [
@@ -265,7 +265,7 @@
    "source-layer": "contour",
    "minzoom": 11,
    "paint": {
-    "line-color": "#7d6a3c",
+    "line-color": "#6b5626",
     "line-width": [
      "case",
      [
@@ -279,8 +279,8 @@
       ],
       1
      ],
-     1.1,
-     0.5
+     1.2,
+     0.6
     ],
     "line-opacity": [
      "interpolate",
@@ -291,9 +291,181 @@
       "zoom"
      ],
      11,
-     0.2,
+     [
+      "case",
+      [
+       "==",
+       [
+        "to-number",
+        [
+         "get",
+         "major"
+        ]
+       ],
+       1
+      ],
+      0.4,
+      0
+     ],
+     12.5,
+     [
+      "case",
+      [
+       "==",
+       [
+        "to-number",
+        [
+         "get",
+         "major"
+        ]
+       ],
+       1
+      ],
+      0.4,
+      0.11
+     ],
      14,
-     0.35
+     [
+      "case",
+      [
+       "==",
+       [
+        "to-number",
+        [
+         "get",
+         "major"
+        ]
+       ],
+       1
+      ],
+      0.75,
+      0.6
+     ],
+     15.5,
+     [
+      "case",
+      [
+       "==",
+       [
+        "to-number",
+        [
+         "get",
+         "major"
+        ]
+       ],
+       1
+      ],
+      0.75,
+      0.75
+     ]
+    ]
+   },
+   "metadata": {
+    "parts": [
+     "contours"
+    ]
+   }
+  },
+  {
+   "id": "contour-close",
+   "type": "line",
+   "source": "contours",
+   "source-layer": "contour_close",
+   "minzoom": 15,
+   "paint": {
+    "line-color": "#6b5626",
+    "line-width": [
+     "case",
+     [
+      "==",
+      [
+       "to-number",
+       [
+        "get",
+        "major"
+       ]
+      ],
+      1
+     ],
+     1.2,
+     0.4
+    ],
+    "line-opacity": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     11,
+     [
+      "case",
+      [
+       "==",
+       [
+        "to-number",
+        [
+         "get",
+         "major"
+        ]
+       ],
+       1
+      ],
+      0.4,
+      0
+     ],
+     12.5,
+     [
+      "case",
+      [
+       "==",
+       [
+        "to-number",
+        [
+         "get",
+         "major"
+        ]
+       ],
+       1
+      ],
+      0.4,
+      0.11
+     ],
+     14,
+     [
+      "case",
+      [
+       "==",
+       [
+        "to-number",
+        [
+         "get",
+         "major"
+        ]
+       ],
+       1
+      ],
+      0.75,
+      0.6
+     ],
+     15.5,
+     [
+      "case",
+      [
+       "==",
+       [
+        "to-number",
+        [
+         "get",
+         "major"
+        ]
+       ],
+       1
+      ],
+      0.75,
+      0.75
+     ]
     ]
    },
    "metadata": {
@@ -449,7 +621,7 @@
    },
    "minzoom": 12,
    "paint": {
-    "line-color": "#7f6f4e",
+    "line-color": "#5d5238",
     "line-width": [
      "interpolate",
      [
@@ -534,7 +706,7 @@
      17,
      8
     ],
-    "line-opacity": 0.75
+    "line-opacity": 0.95
    },
    "metadata": {
     "parts": [
@@ -596,7 +768,7 @@
      17,
      8
     ],
-    "line-opacity": 0.75
+    "line-opacity": 0.95
    },
    "metadata": {
     "parts": [
@@ -638,7 +810,7 @@
     "line-join": "round"
    },
    "paint": {
-    "line-color": "#6b4a12",
+    "line-color": "#5f470c",
     "line-width": [
      "interpolate",
      [
@@ -649,11 +821,11 @@
       "zoom"
      ],
      10,
-     0.7,
+     0.8,
      12,
-     1.5,
+     1.7,
      14,
-     2.4,
+     2.6,
      17,
      4.6
     ]
@@ -699,7 +871,7 @@
    },
    "minzoom": 12,
    "paint": {
-    "line-color": "#a11d1d",
+    "line-color": "#96140f",
     "line-width": [
      "interpolate",
      [
@@ -761,7 +933,7 @@
     "line-join": "round"
    },
    "paint": {
-    "line-color": "#a11d1d",
+    "line-color": "#96140f",
     "line-width": [
      "interpolate",
      [
@@ -772,11 +944,11 @@
       "zoom"
      ],
      10,
-     0.7,
+     0.8,
      12,
-     1.5,
+     1.7,
      14,
-     2.3,
+     2.5,
      17,
      4
     ]
@@ -888,7 +1060,7 @@
     "symbol-placement": "line"
    },
    "paint": {
-    "text-color": "#1d4a52",
+    "text-color": "#17414a",
     "text-halo-color": "#fbeecb",
     "text-halo-width": 1.4
    },
@@ -987,7 +1159,9 @@
      12,
      10.5,
      15,
-     13
+     13,
+     18,
+     16
     ],
     "symbol-placement": "line",
     "symbol-spacing": 260,
@@ -1006,7 +1180,7 @@
     ]
    },
    "paint": {
-    "text-color": "#6b4a12",
+    "text-color": "#5f470c",
     "text-halo-color": "#fbeecb",
     "text-halo-width": 1.4
    },
@@ -1059,7 +1233,9 @@
      12,
      10.5,
      15,
-     13
+     13,
+     18,
+     16
     ],
     "symbol-placement": "line",
     "symbol-spacing": 260,
@@ -1199,7 +1375,7 @@
     "text-max-width": 7
    },
    "paint": {
-    "text-color": "#1d4a52",
+    "text-color": "#17414a",
     "text-halo-color": "#fbeecb",
     "text-halo-width": 1.4
    },
@@ -1329,9 +1505,9 @@
      " km"
     ],
     "text-font": [
-     "Noto Sans Regular"
+     "Noto Sans Medium"
     ],
-    "text-size": 10.5,
+    "text-size": 11,
     "symbol-placement": "line-center",
     "text-max-angle": 60,
     "text-offset": [
@@ -1340,7 +1516,7 @@
     ]
    },
    "paint": {
-    "text-color": "#4b4335",
+    "text-color": "#23303a",
     "text-halo-color": "#fbeecb",
     "text-halo-width": 1.4
    },

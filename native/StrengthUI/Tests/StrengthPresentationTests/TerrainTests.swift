@@ -63,7 +63,7 @@ struct PMTilesTests {
     @Test("the real pack gives its tiles, and nil for one it does not hold")
     func real() throws {
         let pack = try PMTiles(file: mapPack.appendingPathComponent("terrain.pmtiles"))
-        #expect(pack.maxZoom == 12)
+        #expect(pack.maxZoom == 13)
         let tile = try #require(try pack.tile(z: 12, x: 652, y: 1580))
         #expect(tile.count == 148_956)
         #expect(String(decoding: tile.prefix(4), as: UTF8.self) == "RIFF")
@@ -231,6 +231,21 @@ struct TerrainGridTests {
         let peak = try #require(model.labels.first { $0.kind == .summit })
         #expect(peak.text == "Mount Tamalpais East Peak\n784 m")
         #expect(abs(model.metres(peak.at.y) - 784) < 15)
+    }
+
+    @Test("a short run is read from the finer tiles, few of them", .enabled(if: decodesTiles))
+    func shortRun() throws {
+        let box = try #require(TerrainBox(south: 37.9285, west: -122.5785, north: 37.9300, east: -122.5770))
+        var tiles = 0
+        let grid = try TerrainGrid.load(box, from: PMTiles(file: mapPack.appendingPathComponent("terrain.pmtiles"))) { tile in
+            tiles += 1
+            return try pixels(tile)
+        }
+        // Zoom 13 is 7.5 m a pixel here, zoom 12 is 15 m.
+        #expect(box.cell * box.metres < 8.01 && box.columns <= 256 && box.rows <= 256)
+        #expect((1...4).contains(tiles))
+        #expect(!grid.heights.contains { $0.isNaN })
+        #expect((776...787).contains(try #require(grid.heights.max())))
     }
 }
 

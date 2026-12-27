@@ -34,7 +34,7 @@ public struct TerrainBox: Equatable, Sendable {
     static let smallestM = 1_500.0
     static let mostCorners = 256
     /// Finer cells than this only draw the elevation data's own steps.
-    static let smallestCellM = 12.0
+    static let smallestCellM = 8.0
 
     public init?(south: Double, west: Double, north: Double, east: Double) {
         guard south <= north, west <= east, north < 85, south > -85 else { return nil }
