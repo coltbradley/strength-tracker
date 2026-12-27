@@ -326,6 +326,7 @@ final class MapBox: UIView, MLNMapViewDelegate {
     }
 
     func mapView(_ mapView: MLNMapView, didFinishLoading style: MLNStyle) {
+        MapSymbols.add(to: style, dark: dark)
         draw(style)
         style.layer(withIdentifier: GradeLayer.id)?.isVisible = graded
     }
