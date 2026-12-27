@@ -365,10 +365,10 @@ enum SceneRenderer {
             e.setDepthStencilState(depth)
             e.setCullMode(cull)
         }
-        func fill(_ shape: SceneSet.Shape) {
+        func fill(_ shape: SceneSet.Shape, times: Int = 1) {
             guard shape.count > 0 else { return }
             e.setVertexBuffer(shape.corners, offset: 0, index: SceneShop.vertices)
-            e.drawIndexedPrimitives(type: .triangle, indexCount: shape.count, indexType: .uint32, indexBuffer: shape.triangles, indexBufferOffset: 0)
+            e.drawIndexedPrimitives(type: .triangle, indexCount: shape.count, indexType: .uint32, indexBuffer: shape.triangles, indexBufferOffset: 0, instanceCount: times)
         }
         begin("sky", shop.ignores)
         e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
@@ -393,7 +393,7 @@ enum SceneRenderer {
         begin("behind", shop.ignores)
         fill(now.band)
         begin("lineEdge", shop.reads)
-        fill(now.band)
+        fill(now.band, times: 2)
         begin("line", shop.writes)
         fill(now.band)
         if !now.signs.isEmpty {

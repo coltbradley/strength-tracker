@@ -97,7 +97,7 @@ struct FilmJobTests {
     func changes() {
         let all = [spec(), spec(owner: "you"), spec(hidesEnds: false), spec(look: .ink), spec(dark: true), spec(content: ["Long trail run", "24301"])]
         #expect(Set(all.map(\.hash)).count == all.count)
-        #expect(spec().hash == spec().hash && spec().hash == FilmSpec.mark(["1", "a-trail", "me", "true", "standard", "false", "570", FilmSpec.mark(["Long trail run", "24300"])]))
+        #expect(spec().hash == spec().hash && spec().hash == FilmSpec.mark(["\(FilmSpec.version)", "a-trail", "me", "true", "standard", "false", "570", FilmSpec.mark(["Long trail run", "24300"])]))
     }
 
     @Test("what is kept on the phone holds no place and no title")

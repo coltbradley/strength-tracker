@@ -111,6 +111,7 @@ public struct SceneFrame: Sendable {
             ("cool", of(look.cool, look.land.air.fogTop)),
             ("clouds", SIMD4(top + look.land.air.cloudUp, look.land.air.clouds, look.exposure, look.land.snow)),
             ("lineEdge", of(look.lineEdge)),
+            ("lineRim", of(look.lineRim)),
             ("trail", of(look.trail, 1)),
             ("trailEdge", look.trailEdge),
             ("nameInk", of(look.nameInk)),

@@ -26,7 +26,8 @@ struct Frame {
     bounce: vec4f,     // light from the ground; how much clouds shade the air
     cool: vec4f,       // the air in shadow; how high fog lies
     clouds: vec4f,     // how high they float; how many; exposure; snow, 0 or 1
-    lineEdge: vec4f,
+    lineEdge: vec4f,   // beside the line
+    lineRim: vec4f,    // and beside that
     trail: vec4f,
     trailEdge: vec4f,
     nameInk: vec4f,
@@ -359,7 +360,8 @@ struct Letter {
     let w = textureSample(wordsT, held, v.uv).rg;
     let l = light(vec3f(0.0, 1.0, 0.0), lit(v.p + vec3f(0.0, 0.012, 0.0)) * under(v.p));
     let a = max(w.x, w.y * f.nameEdge.w);
-    return solid(painted(mix(f.nameEdge.rgb, f.nameInk.rgb, w.x), l), a * v.strength, v.p);
+    // Full sun would wash out the dark of the two.
+    return solid(painted(mix(f.nameEdge.rgb, f.nameInk.rgb, w.x), min(l, vec3f(1.15))), a * v.strength, v.p);
 }
 
 struct Line {
@@ -383,8 +385,11 @@ fn band(a: vec4f, side: vec4f, up: vec4f, c: vec4f, more: f32, by: f32) -> Line 
 @vertex fn line_v(@location(0) a: vec4f, @location(1) side: vec4f, @location(2) up: vec4f, @location(3) c: vec4f) -> Line {
     return band(a, side, up, c, 1.0, 0.11);
 }
-@vertex fn line_edge_v(@location(0) a: vec4f, @location(1) side: vec4f, @location(2) up: vec4f, @location(3) c: vec4f) -> Line {
-    return band(a, side, up, c, 1.5, 0.05);
+/// Two edges, one dark and one light, so that some ground may match either but
+/// none matches both. Drawn twice: the outer one first, the inner one over it.
+@vertex fn line_edge_v(@builtin(instance_index) i: u32, @location(0) a: vec4f, @location(1) side: vec4f, @location(2) up: vec4f, @location(3) c: vec4f) -> Line {
+    let edge = select(f.lineRim.rgb, f.lineEdge.rgb, i == 1u);
+    return band(a, side, up, vec4f(edge, c.w), select(1.85, 1.5, i == 1u), 0.05);
 }
 
 @fragment fn line_f(v: Line) -> Solid {
@@ -399,7 +404,7 @@ fn band(a: vec4f, side: vec4f, up: vec4f, c: vec4f, more: f32, by: f32) -> Line 
 
 @fragment fn line_edge_f(v: Line) -> Solid {
     if (v.along > f.head.w) { discard; }
-    return solid(f.lineEdge.rgb, 0.85, v.p);
+    return solid(v.colour, 0.96, v.p);
 }
 
 /// Where a hill hides the line it still shows, faintly.

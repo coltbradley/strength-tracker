@@ -1,5 +1,5 @@
 // Written by native/scripts/shaders.sh from native/shaders/scene.wgsl. Do not edit.
-// source sha256 cab22300c172d27e2114dfedf2118e70b6e6693421ff74a4bd33f1ce2b23a9ef
+// source sha256 8960170e48e3a255e1ce700c6dff7731b86c86abc7ef37301a4cb32b1d8baa41
 // language: metal2.4
 #include <metal_stdlib>
 #include <simd/simd.h>
@@ -30,6 +30,7 @@ struct Frame {
     metal::float4 cool;
     metal::float4 clouds;
     metal::float4 lineEdge;
+    metal::float4 lineRim;
     metal::float4 trail;
     metal::float4 trailEdge;
     metal::float4 nameInk;
@@ -150,17 +151,17 @@ float grain(
     metal::float2 p_2
 ) {
     metal::float2 u = {};
-    metal::float2 i_4 = metal::floor(p_2);
+    metal::float2 i_5 = metal::floor(p_2);
     u = metal::fract(p_2);
     metal::float2 _e4 = u;
     metal::float2 _e5 = u;
     metal::float2 _e7 = u;
     u = (_e4 * _e5) * (metal::float2(3.0) - (2.0 * _e7));
-    float _e14 = hash(i_4);
-    float _e19 = hash(i_4 + metal::float2(1.0, 0.0));
+    float _e14 = hash(i_5);
+    float _e19 = hash(i_5 + metal::float2(1.0, 0.0));
     float _e21 = u.x;
-    float _e27 = hash(i_4 + metal::float2(0.0, 1.0));
-    float _e32 = hash(i_4 + metal::float2(1.0, 1.0));
+    float _e27 = hash(i_5 + metal::float2(0.0, 1.0));
+    float _e32 = hash(i_5 + metal::float2(1.0, 1.0));
     float _e34 = u.x;
     float _e37 = u.y;
     return metal::mix(metal::mix(_e14, _e19, _e21), metal::mix(_e27, _e32, _e34), _e37);
@@ -994,8 +995,8 @@ vertex letter_vOutput letter_v(
     const auto a_5 = varyings_13.a_5;
     const auto b_3 = varyings_13.b_3;
     metal::float3 p_15 = metal::float3(a_5.x, b_3.x, a_5.y);
-    uint i_5 = naga_f2u32(b_3.y + 0.5);
-    float s_3 = f.names.inner[naga_div(i_5, 4u)][naga_mod(i_5, 4u)];
+    uint i_6 = naga_f2u32(b_3.y + 0.5);
+    float s_3 = f.names.inner[naga_div(i_6, 4u)][naga_mod(i_6, 4u)];
     metal::float4 _e25 = closer(p_15, 0.12, f);
     metal::float4 at_8 = (s_3 > 0.0) ? _e25 : metal::float4(0.0, 0.0, -2.0, 1.0);
     const auto _tmp_13 = Letter {at_8, p_15, a_5.zw, s_3};
@@ -1032,9 +1033,9 @@ fragment letter_fOutput letter_f(
     float a_15 = metal::max(w_1.x, w_1.y * _e26);
     metal::float4 _e31 = f.nameEdge;
     metal::float4 _e35 = f.nameInk;
-    metal::float3 _e39 = painted(metal::mix(_e31.xyz, _e35.xyz, w_1.x), _e20, f);
-    Solid _e43 = solid(_e39, a_15 * v_7.strength, v_7.p, f);
-    const auto _tmp_14 = _e43;
+    metal::float3 _e42 = painted(metal::mix(_e31.xyz, _e35.xyz, w_1.x), metal::min(_e20, metal::float3(1.15)), f);
+    Solid _e46 = solid(_e42, a_15 * v_7.strength, v_7.p, f);
+    const auto _tmp_14 = _e46;
     return letter_fOutput { _tmp_14.colour, _tmp_14.near };
 }
 
@@ -1081,14 +1082,18 @@ struct line_edge_vOutput {
 };
 vertex line_edge_vOutput line_edge_v(
   line_edge_vInput varyings_16 [[stage_in]]
+, uint i_2 [[instance_id]]
 , constant Frame& f [[buffer(0)]]
 ) {
     const auto a_7 = varyings_16.a_7;
     const auto side_1 = varyings_16.side_1;
     const auto up_1 = varyings_16.up_1;
     const auto c_2 = varyings_16.c_2;
-    Line _e6 = band(a_7, side_1, up_1, c_2, 1.5, 0.05, f);
-    const auto _tmp_16 = _e6;
+    metal::float4 _e7 = f.lineRim;
+    metal::float4 _e11 = f.lineEdge;
+    metal::float3 edge_1 = (i_2 == 1u) ? _e11.xyz : _e7.xyz;
+    Line _e24 = band(a_7, side_1, up_1, metal::float4(edge_1, c_2.w), (i_2 == 1u) ? 1.5 : 1.85, 0.05, f);
+    const auto _tmp_16 = _e24;
     return line_edge_vOutput { _tmp_16.at, _tmp_16.p, _tmp_16.n, _tmp_16.colour, _tmp_16.along };
 }
 
@@ -1157,9 +1162,8 @@ fragment line_edge_fOutput line_edge_f(
     if (v_9.along > _e5) {
         metal::discard_fragment();
     }
-    metal::float4 _e9 = f.lineEdge;
-    Solid _e13 = solid(_e9.xyz, 0.85, v_9.p, f);
-    const auto _tmp_18 = _e13;
+    Solid _e10 = solid(v_9.colour, 0.96, v_9.p, f);
+    const auto _tmp_18 = _e10;
     return line_edge_fOutput { _tmp_18.colour, _tmp_18.near };
 }
 
@@ -1264,11 +1268,11 @@ struct spark_vOutput {
     metal::float2 uv [[user(loc0), center_perspective]];
 };
 vertex spark_vOutput spark_v(
-  uint i_2 [[vertex_id]]
+  uint i_3 [[vertex_id]]
 , constant Frame& f [[buffer(0)]]
 ) {
     metal::float4 c_5 = {};
-    metal::float2 q_8 = type_13 {{metal::float2(-1.0, -1.0), metal::float2(1.0, -1.0), metal::float2(-1.0, 1.0), metal::float2(1.0, 1.0)}}.inner[i_2 & 3u];
+    metal::float2 q_8 = type_13 {{metal::float2(-1.0, -1.0), metal::float2(1.0, -1.0), metal::float2(-1.0, 1.0), metal::float2(1.0, 1.0)}}.inner[i_3 & 3u];
     metal::float4 _e19 = f.head;
     metal::float4 _e27 = closer(_e19.xyz + metal::float3(0.0, 0.02, 0.0), 0.3, f);
     c_5 = _e27;
@@ -1394,8 +1398,8 @@ fragment air_fOutput air_f(
             metal::float2 o = metal::abs(p_16.xz) - _e159.xy;
             float out_1 = metal::max(o.x, o.y);
             bool inside = out_1 < 0.0;
-            float edge_1 = metal::smoothstep(7.0, 3.5, metal::length(metal::max(o, metal::float2(0.0))));
-            if (edge_1 <= 0.0) {
+            float edge_2 = metal::smoothstep(7.0, 3.5, metal::length(metal::max(o, metal::float2(0.0))));
+            if (edge_2 <= 0.0) {
                 continue;
             }
             m = metal::float2(-9.0, -0.35);
@@ -1438,7 +1442,7 @@ fragment air_fOutput air_f(
             float thin = _e288 * ((0.1 * metal::exp(-(metal::max(0.0, p_16.y)) * 1.1)) + 0.012);
             float _e302 = cumulus(p_16, true, f, noiseT, tiled);
             float _e303 = fog;
-            float density = (((_e303 * 3.4) + (_e302 * 3.6)) + thin) * edge_1;
+            float density = (((_e303 * 3.4) + (_e302 * 3.6)) + thin) * edge_2;
             if (density < 0.002) {
                 continue;
             }
@@ -1514,7 +1518,7 @@ fragment soft_fOutput soft_f(
     const Whole v_14 = { at_16, varyings_25.uv_2 };
     metal::float4 s = metal::float4(0.0);
     int j = 0;
-    int i_3 = {};
+    int i_4 = {};
     metal::float2 px = metal::float2(1.0) / static_cast<metal::float2>(metal::uint2(airT.get_width(), airT.get_height()));
     bool loop_init_2 = true;
     while(true) {
@@ -1529,25 +1533,25 @@ fragment soft_fOutput soft_f(
             break;
         }
         {
-            i_3 = 0;
+            i_4 = 0;
             bool loop_init_3 = true;
             while(true) {
                 if (!loop_init_3) {
-                    int _e58 = i_3;
-                    i_3 = as_type<int>(as_type<uint>(_e58) + as_type<uint>(1));
+                    int _e58 = i_4;
+                    i_4 = as_type<int>(as_type<uint>(_e58) + as_type<uint>(1));
                 }
                 loop_init_3 = false;
-                int _e17 = i_3;
+                int _e17 = i_4;
                 if (_e17 < 3) {
                 } else {
                     break;
                 }
                 {
                     metal::float4 _e20 = s;
-                    int _e24 = i_3;
+                    int _e24 = i_4;
                     int _e26 = j;
                     metal::float4 _e40 = airT.sample(held, (v_14.uv + (((metal::float2(static_cast<float>(_e24), static_cast<float>(_e26)) * 2.0) - metal::float2(2.0)) * px)) + (0.5 * px), metal::level(0.0));
-                    int _e41 = i_3;
+                    int _e41 = i_4;
                     int _e47 = j;
                     s = _e20 + (_e40 * static_cast<float>(as_type<int>(as_type<uint>(as_type<int>(as_type<uint>(2) - as_type<uint>(naga_abs(as_type<int>(as_type<uint>(_e41) - as_type<uint>(1)))))) * as_type<uint>(as_type<int>(as_type<uint>(2) - as_type<uint>(naga_abs(as_type<int>(as_type<uint>(_e47) - as_type<uint>(1)))))))));
                 }

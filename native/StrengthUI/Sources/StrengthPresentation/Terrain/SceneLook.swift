@@ -36,11 +36,14 @@ public struct SceneLook: Equatable, Sendable {
     var trail = colour("#e2c793")
     var trailEdge = SIMD4(colour("#3d2a18"), 0.35)
     var nameInk = colour("#fff4dc")
-    var nameEdge = SIMD4(colour("#301e10"), 0.9)
+    var nameEdge = SIMD4(colour("#140c06"), 0.96)
     var signInk = colour("#fffaf0")
     var signEdge = SIMD4(colour("#342216"), 0.92)
     public var line = colour("#ff5a1f")
-    var lineEdge = colour("#5a1804")
+    /// Beside the line, and beside that. No one edge keeps 3 to 1 on every
+    /// ground: these two are so far apart that one of them always does.
+    var lineEdge = colour("#1c1410")
+    var lineRim = colour("#fff0d2")
     /// How strong the height lines are.
     var contours: Float = 1
 
@@ -78,7 +81,7 @@ public struct SceneLook: Equatable, Sendable {
         l.back = ["#14182c", "#1d2140", "#3a3157", "#8a4d5c", "#d9785a", "#84527a", "#34376b", "#131a3a"].map(colour)
         l.trail = colour("#d8bf98")
         l.line = colour("#ffa42e")
-        l.lineEdge = colour("#3a1602")
+        l.lineEdge = colour("#1c1008")
         return l
     }()
 
@@ -98,7 +101,7 @@ public struct SceneLook: Equatable, Sendable {
         l.trail = colour("#fbeecb")
         l.trailEdge = SIMD4(colour("#7a3a1c"), 0.5)
         l.line = colour("#ffffff")
-        l.lineEdge = colour("#c22f1e")
+        l.lineEdge = colour("#5c1109")
         return l
     }()
 
@@ -118,12 +121,13 @@ public struct SceneLook: Equatable, Sendable {
         l.back = ["#b9b4a4", "#c6c0ae", "#d9d2bf", "#efe8d6", "#f8f3e6", "#f3ecdb", "#e2dccb", "#c9c6ba"].map(colour)
         l.trail = colour("#2a2823")
         l.trailEdge = SIMD4(colour("#f8f3e6"), 0.55)
-        l.nameInk = colour("#1c1b18")
-        l.nameEdge = SIMD4(colour("#f8f3e6"), 0.95)
+        l.nameInk = colour("#0f0e0c")
+        l.nameEdge = SIMD4(colour("#fffaf0"), 0.96)
         l.signInk = colour("#1c1b18")
         l.signEdge = SIMD4(colour("#f8f3e6"), 0.95)
         l.line = colour("#d8132f")
         l.lineEdge = colour("#fbf7ea")
+        l.lineRim = colour("#1c1b18")
         l.contours = 2.2
         return l
     }()
