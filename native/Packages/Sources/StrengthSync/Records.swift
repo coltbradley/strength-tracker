@@ -189,7 +189,8 @@ public enum Records {
     /// discarded here leaves before the server knows, and an unsent set moves
     /// its exercise up. No e1RM is worked out for an unsent set; a discarded
     /// session's e1RM is dropped and the next older row of the view shows.
-    public static func overlay(_ index: [RecordIndexEntry], log: [Mutation]) -> [RecordIndexEntry] {
+    /// `readAt`: when the index was read, as in `SessionHistory.merged`.
+    public static func overlay(_ index: [RecordIndexEntry], log: [Mutation], readAt: Date?) -> [RecordIndexEntry] {
         var voided = Set<String>(), discarded = Set<String>()
         for m in log {
             if m.name == .voidSet, let id = m.entityId { voided.insert(id) }
@@ -207,12 +208,12 @@ public enum Records {
             e.e1rms.removeAll { discarded.contains($0.sessionId) }
             by[id] = e
         }
-        for m in log where m.name == .logSet && m.state != .acked {
+        for m in log where m.name == .logSet && m.mayBeMissing(from: readAt) {
             guard let s = try? m.decodeArgs(SetRow.self), !voided.contains(s.id), !discarded.contains(s.sessionId) else { continue }
             var e = by[s.exerciseId] ?? RecordIndexEntry(exerciseId: s.exerciseId)
             // Sent, but its answer was lost: the server already counted it.
             if !e.setIds.contains(where: { $0.id == s.id }) { add(&e.sessions, s.sessionId, s.performedAt) }
-            e.onPhone = true
+            if m.state != .acked { e.onPhone = true }
             by[s.exerciseId] = e
         }
         return by.values.filter { !$0.sessions.isEmpty }.sorted { $0.exerciseId < $1.exerciseId }

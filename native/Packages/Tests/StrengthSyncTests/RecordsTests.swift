@@ -82,7 +82,21 @@ private func setRow(_ id: String, _ ex: String, _ s: String, _ at: String) -> Se
         try log.append([NewMutation(name: .patchSession, payload: SessionPatch(sessionId: "gone", discardedAt: "2026-03-02T10:00:00.000Z"),
                                     sessionId: "gone", entityId: "gone")])
         let server = [session("gone", "2026-03-03T10:00:00+00:00"), session("old", "2026-03-01T10:00:00+00:00")]
-        #expect(SessionHistory.merged(server, log: try log.all()).map(\.id) == ["mine", "old"])
+        #expect(SessionHistory.merged(server, log: try log.all(), readAt: Date()).map(\.id) == ["mine", "old"])
+    }
+
+    /// Finished and sent, then offline: the saved list predates the session.
+    @Test func aSessionSentAfterTheSavedListWasReadStaysInHistory() throws {
+        let log = try MutationLog.inMemory(ownerId: "o")
+        try SessionWrites.startSession(log, SessionInsert(id: "mine", plannedWorkoutId: nil, startedAt: "2026-03-02T10:00:00.000Z"))
+        let acked = Date()
+        for m in try log.all() { try log.markAcked(m.mutationId, now: acked) }
+        let server = [session("old", "2026-03-01T10:00:00+00:00")]
+        func ids(_ readAt: Date?) throws -> [String] { SessionHistory.merged(server, log: try log.all(), readAt: readAt).map(\.id) }
+        #expect(try ids(acked.addingTimeInterval(-3600)) == ["mine", "old"])
+        #expect(try ids(nil) == ["mine", "old"])
+        // A later read that lacks it is right: it was discarded somewhere else.
+        #expect(try ids(acked.addingTimeInterval(3600)) == ["old"])
     }
 
     @Test func noFreshAnswerIsNotAnEmptyPage() async throws {
@@ -140,13 +154,25 @@ private func setRow(_ id: String, _ ex: String, _ s: String, _ at: String) -> Se
                         NewMutation(name: .patchSession, payload: SessionPatch(sessionId: "B", discardedAt: "2026-12-08T00:00:00.000Z"),
                                     sessionId: "B", entityId: "B")])
         try SessionWrites.logSet(log, setRow("new", "row", "D", "2026-12-08T09:00:00.000Z"))
-        let out = Dictionary(uniqueKeysWithValues: Records.overlay(index(), log: try log.all()).map { ($0.exerciseId, $0) })
+        let out = Dictionary(uniqueKeysWithValues: Records.overlay(index(), log: try log.all(), readAt: now).map { ($0.exerciseId, $0) })
         #expect(out["bench"]?.sessions.map(\.id) == ["C"])
         #expect(out["squat"]?.sessions.map(\.id) == ["A"])
         #expect(out["squat"]?.e1rms.map(\.sessionId) == ["A"])
         #expect(out["row"]?.onPhone == true)
         // An unsent set never gets an e1RM worked out here.
         #expect(out["row"]?.e1rmKg == nil)
+    }
+
+    @Test func aSetSentAfterTheIndexWasReadStillMovesItsLift() throws {
+        let log = try MutationLog.inMemory(ownerId: "o")
+        try SessionWrites.logSet(log, setRow("new", "row", "D", "2026-12-08T09:00:00.000Z"))
+        for m in try log.all() { try log.markAcked(m.mutationId, now: now) }
+        func row(_ readAt: Date) throws -> RecordIndexEntry? {
+            Records.overlay(index(), log: try log.all(), readAt: readAt).first { $0.exerciseId == "row" }
+        }
+        #expect(try row(now.addingTimeInterval(-3600))?.sessions.map(\.id) == ["D"])
+        #expect(try row(now.addingTimeInterval(-3600))?.onPhone == false)
+        #expect(try row(now.addingTimeInterval(3600)) == nil)
     }
 
     @Test func theScanKeepsRowsTiedAtAPageEdge() async throws {
