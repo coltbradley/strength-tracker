@@ -12,7 +12,7 @@ extension FixtureReads: EnduranceReads {
 
     public func activity(id: String) async -> Cached<ActivityDetail>? {
         if id == skiEffort.id { return wrap(skiDetail) }
-        guard let a = Self.efforts.first(where: { $0.id == id }) else { return wrap(ActivityDetail(activity: nil)) }
+        guard let a = (Self.efforts + Self.routeEfforts).first(where: { $0.id == id }) else { return wrap(ActivityDetail(activity: nil)) }
         guard id == "a-trail" else {
             let indoor = a.sport == "treadmill_run"
             return wrap(ActivityDetail(

@@ -9724,3 +9724,18 @@ There is no proxy and no pretending to be another client.
 - **Signing out removes the key, bearer and token at once, offline too.** Telling the
   server follows if it can. Disconnect ends the connection itself, and needs the
   server; activities stay.
+
+## 2026-12-27: Every run on one map, a planned run's page, and a held run (ST-179, ST-53)
+
+- **"Everywhere you've run" counts runs, not passes, and draws shared ground once.** Two
+  recordings within 25 m going along the same line are one trail (12 m within one run,
+  so switchbacks stay apart). Trails closer than that side by side read as one.
+- **The phone reads `activity_routes` itself**, in pages under RLS, and fetches a line again only
+  when `derived_at` changed. It needed no new view or function. Lines stay in the account's
+  folder, which sign-out empties.
+- **Facts only:** runs, distance, and what is left out. No share of trails, no score. Hikes
+  and walks are not on it.
+- **A planned run's page is read-only** and names the run matched to it. A past run with
+  none is "not matched", never "missed".
+- **The phone holds a run only from `running_hold`.** Without the key, or without a fresh
+  "clear", it says it could not check. This replaces the fallback to the verdict.

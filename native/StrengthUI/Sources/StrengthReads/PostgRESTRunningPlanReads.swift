@@ -36,7 +36,7 @@ extension PostgRESTAnalysisReads: RunningPlanReads {
                   let sunday = Self.day(monday, plus: 6)
             else { throw ReadError.refused("unreadable day") }
             let inWeek = try await get([EffortRow].self, "v_external_plan_sessions", [
-                ("select", "planned_effort_id,source_label,position,planned_on,title,description,distance_km,duration_min,target,steps,source_labels"),
+                ("select", "planned_effort_id,source_label,revision,source_kind,confirmed_at,position,planned_on,title,description,distance_km,duration_min,target,steps,source_labels"),
                 ("modality", "eq.running"), ("planned_on", "gte.\(monday)"), ("planned_on", "lte.\(sunday)"),
                 ("order", "planned_on.asc,position.asc"),
             ])
@@ -104,8 +104,12 @@ private struct EffortRow: Decodable, Sendable {
     var sourceLabel: String?
     var position: Int
     var content: RunContent
+    var plan: PlannedRun.Origin?
 
-    enum CodingKeys: String, CodingKey { case id, position, plannedEffortId = "planned_effort_id", sourceLabel = "source_label" }
+    enum CodingKeys: String, CodingKey {
+        case id, position, revision
+        case plannedEffortId = "planned_effort_id", sourceLabel = "source_label", sourceKind = "source_kind", confirmedAt = "confirmed_at"
+    }
 
     init(from decoder: Decoder) throws {
         content = try RunContent(from: decoder)
@@ -117,10 +121,14 @@ private struct EffortRow: Decodable, Sendable {
         }
         sourceLabel = try c.decodeIfPresent(String.self, forKey: .sourceLabel)
         position = try c.decode(Int.self, forKey: .position)
+        if let revision = try c.decodeIfPresent(Int.self, forKey: .revision), let kind = try c.decodeIfPresent(String.self, forKey: .sourceKind),
+           let confirmed = try c.decodeIfPresent(String.self, forKey: .confirmedAt) {
+            plan = PlannedRun.Origin(revision: revision, sourceKind: kind, confirmedAt: confirmed)
+        }
     }
 
     func run(sourceLabel label: String?) -> PlannedRun {
-        PlannedRun(id: id, sourceLabel: label ?? sourceLabel ?? "", position: position, content: content)
+        PlannedRun(id: id, sourceLabel: label ?? sourceLabel ?? "", position: position, content: content, plan: plan)
     }
 }
 

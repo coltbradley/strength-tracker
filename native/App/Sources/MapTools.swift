@@ -312,9 +312,11 @@ enum GradeLayer {
 
 // MARK: - Without a run
 
-/// The way to the map from the Endurance list: the map of each region on this
+/// The way to the map of every run from the Endurance list: each region on this
 /// phone, or the offer to download it. Nothing when no region is listed.
 struct MapRows: View {
+    let reads: RunReads.Source
+    let timeZone: TimeZone
     @State private var packs = MapPacks.shared
     @State private var open: MapRegion?
 
@@ -329,7 +331,7 @@ struct MapRows: View {
             .padding(.horizontal, Theme.gutter)
             .padding(.vertical, Tokens.s4)
             .fullScreenCover(item: $open) { region in
-                if let folder = packs.folder(region) { FullMap(route: nil, folder: folder, region: region) }
+                if let folder = packs.folder(region) { AllRunsMap(reads: reads, timeZone: timeZone, folder: folder, region: region) }
             }
         }
     }
@@ -337,9 +339,11 @@ struct MapRows: View {
     private func row(_ region: MapRegion) -> some View {
         Button { open = region } label: {
             HStack {
-                Label("Map", systemImage: "map").font(Typeface.sans(17, .bold))
+                VStack(alignment: .leading, spacing: Tokens.s1) {
+                    Label("Everywhere you’ve run", systemImage: "map").font(Typeface.sans(17, .bold))
+                    Text(region.name).font(Typeface.sans(15)).foregroundStyle(Theme.textDim)
+                }
                 Spacer()
-                Text(region.name).font(Typeface.sans(15)).foregroundStyle(Theme.textDim)
                 Image(systemName: "chevron.right").foregroundStyle(Theme.textDim).accessibilityHidden(true)
             }
             .foregroundStyle(Theme.text)
