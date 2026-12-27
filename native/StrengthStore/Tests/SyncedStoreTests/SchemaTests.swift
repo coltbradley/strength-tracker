@@ -41,6 +41,19 @@ import Testing
         ])
     }
 
+    /// v3 adds what the device knows of its own writes, and nothing else.
+    @Test func versionThreeIsFrozen() throws {
+        let db = try DatabaseQueue()
+        func schema() throws -> [String] { try db.read { try String.fetchAll($0, sql: "SELECT sql FROM sqlite_master WHERE sql IS NOT NULL ORDER BY name") } }
+        try LocalStore.migrator.migrate(db, upTo: "v2")
+        let two = try schema()
+        try LocalStore.migrator.migrate(db, upTo: "v3")
+        #expect(try schema().filter { !two.contains($0) } == [
+            "CREATE TABLE behind (grp TEXT NOT NULL PRIMARY KEY, marks INTEGER NOT NULL)",
+            "CREATE TABLE settled (mutation_id TEXT NOT NULL PRIMARY KEY)",
+        ])
+    }
+
     /// An index the planner passes over is only a cost. What reads by session or
     /// by day must not read every set or prescription there is.
     @Test func theIndexesAreUsed() throws {

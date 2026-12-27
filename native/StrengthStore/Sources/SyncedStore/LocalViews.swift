@@ -51,6 +51,13 @@ struct LocalView: Sendable {
         \(liveSetRows)
         """)
 
+    /// `v_live_sets` again, as four plain columns: a list of every lift reads
+    /// every set there is, and an object for each is most of the cost.
+    static let liveSetRefs = """
+        SELECT s.k id, \(col("s.exercise_id")) exercise_id, \(col("s.session_id")) session_id, \(col("s.performed_at")) performed_at
+        \(liveSetRows)
+        """
+
     /// A session without live sets has no row, as on the server.
     static let sessionSetCounts = LocalView(name: "v_session_set_counts", sql: """
         SELECT json_object(\(keep("s", "user_id session_id")), 'total_sets', count(*),

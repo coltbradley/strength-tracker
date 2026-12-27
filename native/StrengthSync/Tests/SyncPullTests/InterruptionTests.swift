@@ -182,4 +182,26 @@ import FoundationNetworking
         #expect(second.isWhole)
         #expect(try store.row("client_mutations", "late") != nil && store.row("sets", "late") != nil)
     }
+
+    /// The app opens a workout in the middle of a pass: no further page is asked
+    /// for, the saved ones stay, and the next pull goes on from there.
+    @Test func aPassStopsBetweenPagesWhenToldAndGoesOnLater() async throws {
+        let server = Box(Self.filled()), asked = Box(0), free = Box(true)
+        let store = try folder.open()
+        let engine = PullEngine(store: store, config: config, accessToken: { token(for: alice) }, send: { r in
+            asked.with { $0 += 1 }
+            if asked.now == 3 { free.with { $0 = false } }
+            return server.with { $0.answer(r) }
+        }, pageLimit: 2, retryDelays: [], mayContinue: { free.now })
+        let result = await engine.pull()
+        #expect(asked.now == 3)
+        #expect(!result.isWhole && Array(result.failures.values) == [.paused])
+        let kept = try store.contents()
+        #expect(!kept.isEmpty)
+        #expect(await engine.pull().failures.values.first == .paused)
+        #expect(asked.now == 3)
+        free.with { $0 = true }
+        #expect(await engine.pull().isWhole)
+        expectSame(try store.contents(), server.now.contents, "after the pause")
+    }
 }

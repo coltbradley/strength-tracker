@@ -76,6 +76,7 @@ struct SessionDetailView: View {
         .background(Theme.paper)
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
+        .onChange(of: model.localRevision) { Task { await load() } }
     }
 
     var grouped: [(String, [LoggedSet])] {
@@ -90,6 +91,19 @@ struct SessionDetailView: View {
 
     func load() async {
         guard let account = model.account else { return }
+        // The synced rows (ST-167), with this phone's log already over them.
+        if let rows = await account.localRows(refreshing: false, online: model.isOnline),
+           let answer = await rows.session(summary.id, identityMatches: account.worker.identityMatches()) {
+            sets = answer.value.sets
+            notes = answer.value.notes
+            skips = answer.value.skips
+            stale = answer.stale == nil ? nil : Cached(value: [], fetchedAt: answer.fetchedAt, stale: answer.stale)
+            missing = []
+            names.merge(answer.value.names) { $1 }
+            await nameExercises(account)
+            read = true
+            return
+        }
         let server = await account.reads.sessionSets(sessionId: summary.id)
         sets = (try? SessionWrites.liveSets(account.log, sessionId: summary.id, serverSets: server?.value ?? [],
                                             identityMatches: account.worker.identityMatches())) ?? []
@@ -107,11 +121,14 @@ struct SessionDetailView: View {
         let known = savedSkips?.value ?? []
         skips = known + mine.filter { m in !known.contains { $0.id == m.id } }
 
-        let ids = Set(sets.map(\.row.exerciseId) + skips.map(\.exerciseId)).sorted()
-        if let ex = await account.reads.exercises(ids: ids) {
-            for e in ex.value { names[e.id] = e.name }
-        }
+        await nameExercises(account)
         read = true
+    }
+
+    private func nameExercises(_ account: Account) async {
+        let ids = Set(sets.map(\.row.exerciseId) + skips.map(\.exerciseId)).filter { names[$0] == nil }.sorted()
+        guard !ids.isEmpty, let ex = await account.reads.exercises(ids: ids) else { return }
+        for e in ex.value { names[e.id] = e.name }
     }
 }
 

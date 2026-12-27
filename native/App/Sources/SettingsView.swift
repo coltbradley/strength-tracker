@@ -136,10 +136,13 @@ struct SettingsView: View {
                 Toggle("Send through the mutation contract", isOn: Binding(
                     get: { model.settings.mutationsOn }, set: { model.settings.mutationsOn = $0 }))
                     .accessibilityIdentifier("settings-mutations")
+                Toggle("Keep my training on this phone (trial)", isOn: Binding(
+                    get: { model.settings.localStoreOn }, set: { model.settings.localStoreOn = $0 }))
+                    .accessibilityIdentifier("settings-local-store")
             } header: {
                 Text("Sync")
             } footer: {
-                Text("On unless support asks you to turn it off. Off sends this phone's writes the older direct way, which works until the server retires it.")
+                Text("On unless support asks you to turn it off. Off sends this phone's writes the older direct way, which works until the server retires it. The trial downloads your training and plan, so Today, Program and Record open from this phone and work offline. Turning it off deletes that copy, never a set you logged.")
             }
             Section {
                 LabeledContent("Version", value: Bundle.main.versionString)

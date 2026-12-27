@@ -159,10 +159,13 @@ struct TrainingMaxView: View {
     }
 
     func set(_ t: Target, kg: Double, today: String) async -> String? {
-        guard let tms = model.account?.trainingMaxes else { return "Not signed in." }
+        guard let account = model.account, let tms = account.trainingMaxes else { return "Not signed in." }
         let effective = effectiveText(today)
         do {
-            try await tms.set(exerciseId: t.exerciseId, valueKg: kg, effectiveDate: effective)
+            // The plan's % TM loads come from it.
+            try await account.local.write([.plan]) {
+                try await tms.set(exerciseId: t.exerciseId, valueKg: kg, effectiveDate: effective)
+            }
             message = "\(t.name) training max \(formatLoad(kg, unit)) \(unit.rawValue) from \(Self.dayText(effective))"
             await load()
             return nil
@@ -174,9 +177,9 @@ struct TrainingMaxView: View {
     }
 
     func remove(_ r: TrainingMaxRow) async {
-        guard let tms = model.account?.trainingMaxes else { return }
+        guard let account = model.account, let tms = account.trainingMaxes else { return }
         do {
-            try await tms.delete(id: r.id)
+            try await account.local.write([.plan]) { try await tms.delete(id: r.id) }
             armed = nil
             message = "Training max entry removed"
             await load()
