@@ -696,6 +696,10 @@ let vectorAdapters: [String: [String: Adapter]] = [
     "sessionOrder": sessionOrderAdapters,
     "loadStyle": loadStyleAdapters,
     "setReceipt": setReceiptAdapters,
+    "fuzzy": [
+        "score": { a in n(Double(Fuzzy.score(try a.arg(0).str(), try a.arg(1).str()))) },
+        "rank": { a in .array(Fuzzy.rank(try a.arg(0).arr().map { try $0.str() }, try a.arg(1).str()) { $0 }.map { s($0) }) },
+    ],
     "settings": ["read": { a in try readSetting(try a.arg(0).str(), a.arg(1)) }],
 ]
 

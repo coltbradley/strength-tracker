@@ -12,7 +12,7 @@ import Testing
 
 /// The modules the TypeScript registry covers (pwa/src/lib/vectors/registry.ts).
 let vectorModules = [
-    "corrections", "displayLoad", "e1rm", "entries", "format", "loadEntry", "loadStyle",
+    "corrections", "displayLoad", "e1rm", "entries", "format", "fuzzy", "loadEntry", "loadStyle",
     "plates", "rpe", "sections", "sessionFocus", "sessionOrder", "setLoad", "setReceipt", "settings", "units",
 ]
 

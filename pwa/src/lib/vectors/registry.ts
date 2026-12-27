@@ -22,6 +22,7 @@ import * as entries from "../entries";
 import * as sessionOrder from "../sessionOrder";
 import * as loadStyle from "../loadStyle";
 import * as setReceipt from "../setReceipt";
+import * as fuzzy from "../fuzzy";
 import { settingDef, type SettingKey } from "../settings";
 import type { ExerciseEntry } from "../entries";
 import type { SetReceiptInput } from "../setReceipt";
@@ -170,6 +171,10 @@ export const REGISTRY: Record<string, Record<string, Fn>> = {
       setReceipt.projectSetReceipt({ ...input, serverSetIds: new Set(input.serverSetIds), serverVoidIds: new Set(input.serverVoidIds) }),
     setQueueHeld: setReceipt.setQueueHeld,
     correctionWaiting: setReceipt.correctionWaiting,
+  },
+  fuzzy: {
+    score: fuzzy.score,
+    rank: (names: string[], query: string) => fuzzy.rank(names, query, (n) => n),
   },
   settings: {
     // getSetting without its storage: what the app uses for a stored value

@@ -122,12 +122,16 @@ final class AppModel {
     let client: SupabaseClient?
     /// Crash and error reporting (ST-159): Sentry when the build carries a DSN
     /// (Info.plist SentryDSN, from Secrets.xcconfig), nothing otherwise.
-    let reporter: ErrorReporter
+    var reporter: ErrorReporter { errors }
+    /// The same reports, the last few kept for "Report a problem".
+    let errors: RecentErrors
+    let openedAt = Date()
     let config: SupabaseConfig?
     /// The coach edge function (or the demo's), nil when unconfigured.
     private(set) var coach: CoachSource?
     private let pathMonitor = NWPathMonitor()
     private var authTask: Task<Void, Never>?
+    var isOnline: Bool { pathMonitor.currentPath.status == .satisfied }
 
     // The fixture modes exist in Debug builds only (ST-174, audit A-13): a
     // Release build has neither the launch arguments nor the fixtures.
@@ -150,9 +154,9 @@ final class AppModel {
     init() {
         let info = Bundle.main.infoDictionary ?? [:]
         #if DEBUG
-        reporter = AppModel.isFixture ? NoErrorReporter() : CrashReporting.start(dsn: info["SentryDSN"] as? String)
+        errors = RecentErrors(AppModel.isFixture ? NoErrorReporter() : CrashReporting.start(dsn: info["SentryDSN"] as? String))
         #else
-        reporter = CrashReporting.start(dsn: info["SentryDSN"] as? String)
+        errors = RecentErrors(CrashReporting.start(dsn: info["SentryDSN"] as? String))
         #endif
         let host = (info["SupabaseHost"] as? String) ?? ""
         let key = (info["SupabaseAnonKey"] as? String) ?? ""

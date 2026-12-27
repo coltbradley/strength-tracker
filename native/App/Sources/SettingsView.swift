@@ -133,6 +133,8 @@ struct SettingsView: View {
             }
             Section {
                 LabeledContent("Version", value: Bundle.main.versionString)
+                NavigationLink("Report a problem") { ReportProblemView(screen: "Settings") }
+                    .accessibilityIdentifier("settings-report")
                 Button("Reset settings", role: .destructive) { confirmReset = true }
                     .accessibilityIdentifier("settings-reset")
                     .confirmationDialog("Reset settings to defaults?", isPresented: $confirmReset, titleVisibility: .visible) {

@@ -86,6 +86,7 @@ export function vectorCases(): VectorCase[] {
   sessionOrderCases(add);
   setReceiptCases(add);
   settingsCases(add);
+  fuzzyCases(add);
   return out;
 }
 
@@ -1320,5 +1321,50 @@ function settingsCases(add: Add) {
     add(M, "read", "property", g.pick(LISTS), { kg: list(), lb: list() });
     const load = () => (g.rand() < 0.1 ? null : dp(g.rand() * 1100 - 20, g.int(0, 4)));
     add(M, "read", "property", g.pick(LOADS), { kg: load(), lb: load() });
+  }
+}
+
+// ---- fuzzy -------------------------------------------------------------------
+
+function fuzzyCases(add: Add) {
+  const M = "fuzzy";
+  const names = [
+    "Barbell Squat", "Romanian Deadlift", "Barbell Bulgarian Split Squat", "Barbell Bench Press - Medium Grip",
+    "Press", "Leg Press", "Side Lateral Raise", "Dumbbell Lateral Raise", "Half-Kneeling Cable Row", "Curl", "Crunch",
+    "Pull-Up", "Pullups", "90/90 Hamstring", "Clean and Jerk", "Farmer's Walk", "Élévation Latérale", "深蹲", "T-Bar Row", "Dips",
+  ];
+  const queries = [
+    "", " ", "rdl", "RDL", "bulg split", "split bulg", "bench pres", "bech press", "benhc", "press", " press ", "curl", "crl",
+    "pull up", "pullup", "pull-up", "pullups", "bbs", "bbss", "lat raise", "latral", "db row", "row", "90", "90/90", "farmers",
+    "farmer's", "élév", "ELEV", "深蹲", "深", "🔥", "???", "-", "t-bar", "tbar", "squats", "squatt", "sqaut", "dip", "dips", "dipss",
+    "clean jerk", "jerk and", "xyz", "a", "b", "medium grip bench", "\uFEFFcurl", "curl\n", "cu rl", "barbell squat",
+    "barbell squat rack", "hamstrng", "deadlfit", "deadlifts",
+  ];
+  for (const q of queries) {
+    for (const name of names) add(M, "score", "test", name, q);
+    add(M, "rank", "test", names, q);
+  }
+  add(M, "rank", "test", [], "squat");
+  add(M, "rank", "test", ["Row", "row", "ROW"], "row");
+
+  // Real names with a letter dropped, doubled, swapped or changed, or cut short.
+  const g = gen(20261226);
+  for (let i = 0; i < 400; i++) {
+    const words = g.pick(names).split(" ");
+    const from = g.int(0, words.length - 1);
+    let q = words.slice(from, from + g.int(1, 2)).join(" ");
+    for (let edits = g.int(0, 2); edits > 0 && q.length > 1; edits--) {
+      const at = g.int(0, q.length - 2);
+      const c = q[at]!;
+      q = g.pick([
+        q.slice(0, at) + q.slice(at + 1),
+        q.slice(0, at) + c + q.slice(at),
+        q.slice(0, at) + q[at + 1]! + c + q.slice(at + 2),
+        q.slice(0, at) + "e" + q.slice(at + 1),
+        q.slice(0, at + 1),
+      ]);
+    }
+    add(M, "score", "property", g.pick(names), q);
+    add(M, "rank", "property", names, q);
   }
 }

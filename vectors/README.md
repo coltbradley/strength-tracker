@@ -48,6 +48,7 @@ One file per module, `vectors/<module>.json`:
 | `sessionOrder.json` | `reconcileEntryOrder`, `sessionEntryMoveIndex`, `moveSessionEntry`, `orderedEntryBlocks`, `blockMoveIndex` (today's order: whole blocks move, separate runs never join) |
 | `loadStyle.json` | `offersLoadStyle`, `defaultLoadStyle`, `resolveLoadStyle`, `offersLoadStyleSwitch` (plates or pin stack, from equipment and name) |
 | `setReceipt.json` | `projectSetReceipt`, `setQueueHeld`, `correctionWaiting` (what a set's receipt may claim; the server id sets arrive as arrays) |
+| `fuzzy.json` | `score`, `rank` (exercise search and the duplicate check on a new exercise) |
 | `settings.json` | `read` (what each device setting means for a stored value: the registry's parser, else its default) |
 
 ## Format

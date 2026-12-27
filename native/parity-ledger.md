@@ -45,6 +45,7 @@ The first ten files (28,410 vectors) passed on Swift 6.0.3, Linux, 2026-12-07. S
 | `pwa/src/lib/sessionOrder.ts` | `SessionOrder.swift` | 6,450: moveSessionEntry 3,388, blockMoveIndex 1,788, sessionEntryMoveIndex 968, reconcileEntryOrder 204, orderedEntryBlocks 102 | `sessionOrder.test.ts` (16) | vectors pass | none |
 | `pwa/src/lib/loadStyle.ts` | `LoadStyle.swift` | 1,088: resolveLoadStyle 308, offersLoadStyleSwitch 308, offersLoadStyle 236, defaultLoadStyle 236 | `loadStyle.test.ts` (13) | vectors pass | The override round-trip through settings is not vectored (settings). |
 | `pwa/src/lib/settings.ts` | `DeviceSettings.swift` | 1,136: read 1136 | `settings.test.ts` | partial | Every device setting's default, parser and limits are vectored; the envelope, its v1 migration, bar repair and inventories are in `DeviceSettingsTests.swift`. Not ported: `exercisePrefs` (StrengthStore's `ExercisePrefStore`), the cross-tab and owner-held writes (one process here), `bugButtonPos`, `firstRunDismissed`. |
+| `pwa/src/lib/fuzzy.ts` | `Fuzzy.swift` | 1,978: score 1,520, rank 458 | `fuzzy.test.ts` | vectors pass | The exercise picker and the duplicate check on a new exercise (ST-156). |
 | `pwa/src/lib/setReceipt.ts` | `SetReceiptRules.swift` | 831: projectSetReceipt 412, setQueueHeld 410, correctionWaiting 9 | `setReceipt.test.ts` (17) | vectors pass | Named `SetReceiptRules` (StrengthStore on the iPhone branch has a `SetReceipt`). Takes the PWA outbox's view of a queued write (`ReceiptQueueEntry`); the iPhone's log-backed receipt is not yet built on it. |
 
 Approximate case counts are `it(`/`test(` lines and undercount `.each` tables.
@@ -78,7 +79,7 @@ StrengthCore yet; where the iPhone app carries its own version, the note says so
 | `finishedProof` | LAST SET receipts: the spec asks for these as session-state vectors. |
 | `prefill`, `templateLoads` | `prefill` without a planned load is `CoreBridge/Prefill.swift` (ST-157), tested there. Not vectored. |
 | `calendar`, `record` | `record`'s list order, search, log overlay and goal steps are in `StrengthSync/Records.swift` (ST-155), tested there. Not vectored. |
-| `setLine`, `prescriptionCopy`, `fuzzy`, `discardOutcome`, `skips`, `trainingScene`, `checkinWeek`, `review`, `planChanges`, `coachChanges` | |
+| `setLine`, `prescriptionCopy`, `discardOutcome`, `skips`, `trainingScene`, `checkinWeek`, `review`, `planChanges`, `coachChanges` | |
 | set-index allocation | Inline in `Session.tsx`; extract to a pure function, then vector it (vectors/README.md). |
 
 ## Open items

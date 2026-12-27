@@ -275,22 +275,17 @@ struct ExerciseSearchSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     let pick: (ExerciseInfo) -> Void
-    @State private var query = ""
-    @State private var results: [ExerciseInfo] = []
 
     var body: some View {
         NavigationStack {
             Form {
-                TextField("Search exercises", text: $query).accessibilityIdentifier("tm-search")
-                ForEach(results) { ex in Button(ex.name) { pick(ex) } }
+                if let account = model.account {
+                    ExercisePicker(account: account, fieldId: "tm-search", allowsNew: false, pick: pick)
+                }
             }
             .navigationTitle("Add a lift")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
-            .task(id: query) {
-                guard let reads = model.account?.reads, query.count >= 2 else { results = []; return }
-                results = await reads.searchExercises(query)
-            }
         }
     }
 }
