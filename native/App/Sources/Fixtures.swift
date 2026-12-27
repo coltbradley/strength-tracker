@@ -1,5 +1,6 @@
 // Offline fixture modes, never touching a server or an account:
 //   -uitest  the smoke test: a transport that never answers (receipts stay "On this phone")
+//   -coach-ask  with either: the coach notice is not answered yet (otherwise it is a yes)
 //   -demo    a walkthrough: the PWA demo's day, and a transport that acknowledges after a moment
 // Both run on a throwaway log in the temporary directory.
 // Debug builds only (ST-174); archive.sh refuses a Release app that holds them.
@@ -332,10 +333,25 @@ final class FixtureRecords: RecordSource, @unchecked Sendable {
     func removeGoal(exerciseId: String) async throws { lock.withLock { pinned.removeAll { $0.exerciseId == exerciseId } } }
 }
 
+/// The demo's answer to what the coach sends: already yes, or not asked yet with `-coach-ask`.
+final class FixtureConsent: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: CoachConsent = ProcessInfo.processInfo.arguments.contains("-coach-ask") ? .unanswered : .accepted
+
+    var answer: CoachConsent { lock.withLock { value } }
+    func save(_ accepted: Bool) { lock.withLock { value = accepted ? .accepted : .declined } }
+}
+
 /// The demo coach: one canned answer, streamed.
 struct FixtureCoach: CoachSource {
+    let given = FixtureConsent()
+
     func ask(_ turns: [CoachTurn], unit: String, weekStartsOn: Int, turnId: String,
              onEvent: @escaping @Sendable (CoachEvent) -> Void, onInterrupted: @escaping @Sendable () -> Void) async {
+        guard given.answer == .accepted else {
+            onEvent(.consentNeeded(given.answer))
+            return
+        }
         onEvent(.thinking)
         try? await Task.sleep(for: .milliseconds(300))
         onEvent(.tool("get_recent_sessions"))
@@ -369,5 +385,10 @@ struct FixtureCoach: CoachSource {
     }
     func recover(turnId: String) async -> String? { nil }
     func enabled(userId: String) async -> (enabled: Bool, reason: String?) { (true, nil) }
+    func consent(userId: String) async -> CoachConsent { given.answer }
+    func saveConsent(userId: String, accepted: Bool) async -> Bool {
+        given.save(accepted)
+        return true
+    }
 }
 #endif

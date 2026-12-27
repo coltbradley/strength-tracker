@@ -1,5 +1,8 @@
 import CoreBridge
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 import Testing
 import StrengthStore
 @testable import StrengthSync

@@ -37,8 +37,10 @@ export function registerGetRecentSessions(
         "followed a program, set counts (total and working), and every " +
         "exercise the lifter skipped that day with the reason they gave " +
         "(equipment taken, already warm, out of time, didn't feel right, or " +
-        "free text) — context for adapting the next session, never a " +
-        "completion score. Pass " +
+        "free text), and not_logged: lifts planned that day with no set and " +
+        "no skip. They may have been done and not logged, so say not logged, " +
+        "never missed. All of it is context for adapting the next session, " +
+        "never a completion score. Pass " +
         "include_sets to get the sets themselves — exercise, warmup vs " +
         "working, load, reps and the lifter's per-set note — which is what " +
         "reviewing a workout actually needs. load_kg is the total-system kg " +
@@ -141,6 +143,36 @@ export function registerGetRecentSessions(
           }
         }
 
+        // Planned that day, with no set and no skip (v_prescriptions_not_logged).
+        const notLoggedBySession = new Map<
+          string,
+          { exercise_id: string; exercise_name: string | null; planned_sets: number }[]
+        >();
+        if (sessions.length > 0) {
+          const rows = must(
+            await db.client
+              .from("v_prescriptions_not_logged")
+              .select("session_id, exercise_id, planned_sets")
+              .eq("user_id", db.ownerId)
+              .in("session_id", sessions.map((s) => s.id))
+              .order("position", { ascending: true }),
+            "planned, not logged",
+          ) as unknown as { session_id: string; exercise_id: string; planned_sets: number }[];
+          const names = await visibleExerciseNames(db, [...new Set(rows.map((r) => r.exercise_id))]);
+          for (const r of rows) {
+            const list = notLoggedBySession.get(r.session_id) ?? [];
+            const same = list.find((x) => x.exercise_id === r.exercise_id);
+            if (same === undefined) {
+              list.push({
+                exercise_id: r.exercise_id,
+                exercise_name: names.get(r.exercise_id) ?? null,
+                planned_sets: r.planned_sets,
+              });
+            } else same.planned_sets += r.planned_sets;
+            notLoggedBySession.set(r.session_id, list);
+          }
+        }
+
         // The actual work, when asked for. v_live_sets (not `sets`) so voided
         // sets and discarded sessions stay out, same as every other read.
         const setsBySession = new Map<string, unknown[]>();
@@ -224,6 +256,7 @@ export function registerGetRecentSessions(
             total_sets: counts.get(s.id)?.total ?? 0,
             working_sets: counts.get(s.id)?.working ?? 0,
             skips: skipsBySession.get(s.id) ?? [],
+            not_logged: notLoggedBySession.get(s.id) ?? [],
             ...(args.include_sets
               ? { sets: setsBySession.get(s.id) ?? [] }
               : {}),

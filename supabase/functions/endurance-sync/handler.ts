@@ -11,14 +11,24 @@
 //   POST /backfill  the same from a given date ({"since": "2026-01-01"}), at
 //                   most 400 days back; no `since` is those 400 days.
 //   POST /upload    the signed-in user's own FIT, GPX, TCX or ZIP of them.
+//   POST /plan-files  a running coach's FIT workouts, or a ZIP of them, read
+//                   and answered, never stored (plan_file.ts, ST-53).
+//   POST /connection  {"enabled": true|false}: the signed-in user pauses or
+//                   resumes their own connection.
+//   POST /disconnect  the signed-in user ends it: no pull, bearer or device
+//                   survives. Their activities stay.
+//   POST /phone     {"label", "token_sha256"}: the signed-in user makes this
+//                   iPhone the one device that pulls their Garmin.
 //   POST /mac, /mac/file
-//                   the owner's Mac pull (mac.ts): an ingest device token,
-//                   not a JWT, and only for a connection whose pull_mode is mac.
+//                   the owner's Mac or iPhone pull (mac.ts): an ingest device
+//                   token, not a JWT, and only for a connection whose pull_mode
+//                   names that kind of device.
 //
 // Any other path is 404, whatever the method; a known one with another method
 // is 405 (BE-078). GET /health is answered in index.ts.
 //
-// /poll, /backfill and /upload are charged against the athlete's daily budget
+// /connection and /disconnect are never budgeted: stopping must always work.
+// /poll, /backfill, /upload, /plan-files and /phone are charged against the athlete's daily budget
 // (budget.ts, ST-141) before a body is read, parsed or stored; over it is 429
 // with a Retry-After. /sweep and /mac are not athletes' requests and never
 // touch it. A /poll or /backfill body is then read to 4 KiB and validated
@@ -38,9 +48,13 @@ import {
   type Store,
   syncGarmin,
   UPLOAD_MAX_BYTES,
+  UPLOAD_MAX_FILES,
+  uploadedFiles,
 } from "./ingest.ts";
 import { ZipError } from "./zip.ts";
 import { json, readBounded } from "./http.ts";
+import { isFit } from "./parse.ts";
+import { readPlanFiles } from "./plan_file.ts";
 import { handleMac } from "./mac.ts";
 
 export { json };
@@ -81,11 +95,11 @@ export function secretsEqual(a: string, b: string): boolean {
   return diff === 0;
 }
 
-export type Route = "sweep" | "poll" | "backfill" | "upload" | "mac" | "mac/file";
+export type Route = "sweep" | "poll" | "backfill" | "upload" | "plan-files" | "connection" | "disconnect" | "phone" | "mac" | "mac/file";
 
 /** The route a path names, or null: these are the only ones (BE-078). */
 export function routeOf(path: string): Route | null {
-  const m = /\/(sweep|poll|backfill|upload|mac\/file|mac)\/?$/.exec(path);
+  const m = /\/(sweep|poll|backfill|upload|plan-files|connection|disconnect|phone|mac\/file|mac)\/?$/.exec(path);
   return m ? (m[1] as Route) : null;
 }
 
@@ -299,7 +313,7 @@ export async function handle(req: Request, deps: HandlerDeps): Promise<Response>
   if (mode === null) return json({ error: "Not found" }, 404);
   if (req.method !== "POST") return json({ error: "POST only" }, 405);
   const log = deps.log ?? ((f) => console.log(JSON.stringify({ fn: "endurance-sync", ...f })));
-  // The owner's Mac pull: its own credential (an ingest device token), never a user JWT.
+  // The owner's device pull: its own credential (an ingest device token), never a user JWT.
   if (mode === "mac" || mode === "mac/file") return await handleMac(req, path, deps.store, { log, capture: deps.capture });
   const started = Date.now();
 
@@ -320,6 +334,26 @@ export async function handle(req: Request, deps: HandlerDeps): Promise<Response>
   const userId = await deps.resolveUser(req);
   if (!userId) return json({ error: "Sign in first" }, 401);
 
+  if (mode === "connection" || mode === "disconnect") {
+    const body = await readOptions(req);
+    if (body instanceof Response) return body;
+    const none = () => json({ error: "Garmin is not connected for this account." }, 409);
+    if (mode === "disconnect") {
+      if (Object.keys(body).length > 0) return json({ error: `/disconnect takes no fields (got ${fieldList(Object.keys(body))}).` }, 400);
+      const done = await deps.store.disconnectGarmin(userId);
+      log({ mode, user_id: userId, ms: Date.now() - started, done });
+      return done ? json({ mode, disconnected: true, note: "Activities stay. The API key stays in Vault until the operator removes it." }) : none();
+    }
+    if (typeof body.enabled !== "boolean" || Object.keys(body).length !== 1) {
+      return json({ error: '/connection takes exactly {"enabled": true} or {"enabled": false}.' }, 400);
+    }
+    const set = await deps.store.setGarminEnabled(userId, body.enabled);
+    log({ mode, user_id: userId, ms: Date.now() - started, enabled: body.enabled, set });
+    if (set === "not_connected") return none();
+    if (set === "disconnected") return json({ error: "Garmin was disconnected. Connect it again to pull." }, 409);
+    return json({ mode, enabled: body.enabled });
+  }
+
   // The athlete's daily budget (ST-141): one request charged before any body
   // is read, parsed or stored. A store that cannot answer closes the route
   // (503, retryable), never opens it.
@@ -338,6 +372,44 @@ export async function handle(req: Request, deps: HandlerDeps): Promise<Response>
     gate = opened;
   } catch (e) {
     return await budgetDown(e);
+  }
+
+  if (mode === "phone") {
+    // The phone made the token and keeps it: only its hash comes here.
+    const body = await readOptions(req);
+    if (body instanceof Response) return body;
+    const { label, token_sha256: hash } = body;
+    if (
+      Object.keys(body).length !== 2 || typeof hash !== "string" || !/^[0-9a-f]{64}$/.test(hash) ||
+      typeof label !== "string" || !/^[A-Za-z0-9 ._-]{1,60}$/.test(label)
+    ) {
+      return json({ error: '/phone takes exactly {"label": "iPhone", "token_sha256": "<64 hex>"}.' }, 400);
+    }
+    const set = await deps.store.registerPhone(userId, label, hash);
+    log({ mode, user_id: userId, ms: Date.now() - started, set });
+    return set === "ok" ? json({ mode, registered: true }) : json({ error: "Garmin is not connected for this account." }, 409);
+  }
+
+  if (mode === "plan-files") {
+    const got = await readUpload(req, gate, budgetDown);
+    if (got instanceof Response) return got.status === 429 ? refusedByBudget(got) : got;
+    if (got.bytes.length === 0) return json({ error: "Empty upload." }, 400);
+    try {
+      const all = await uploadedFiles(got.name, got.bytes);
+      const fit = all.filter((f) => isFit(f.bytes));
+      if (fit.length === 0) return json({ error: "No FIT workout file found." }, 422);
+      if (fit.length > UPLOAD_MAX_FILES) return json({ error: `More than ${UPLOAD_MAX_FILES} workout files; split the archive.` }, 422);
+      const results = readPlanFiles(fit);
+      // Counts only: titles and notes are the coach's words.
+      const read = results.filter((r) => r.status === "read").length;
+      log({ mode, user_id: userId, ms: Date.now() - started, files: results.length, read });
+      const sha = new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(got.bytes)));
+      const source_ref = [...sha].map((b) => b.toString(16).padStart(2, "0")).join("");
+      return json({ mode, source_ref, results, skipped: all.length - fit.length }, read > 0 ? 200 : 422);
+    } catch (e) {
+      if (e instanceof ZipError) return json({ error: `Could not read the ZIP: ${e.message}` }, 422);
+      throw e;
+    }
   }
 
   if (mode === "upload") {
@@ -389,6 +461,13 @@ export async function handle(req: Request, deps: HandlerDeps): Promise<Response>
       mode,
       result,
       note: "This Garmin connection is pulled by the owner's Mac (Garmin refuses the key from Supabase). Its last run is in integration_status.",
+    });
+  }
+  if (result.status === "phone_pull") {
+    return json({
+      mode,
+      result,
+      note: "This Garmin connection is pulled by the owner's iPhone (Garmin refuses the key from Supabase). Its last run is in integration_status.",
     });
   }
   if (result.status === "not_connected" || result.status === "disabled") {

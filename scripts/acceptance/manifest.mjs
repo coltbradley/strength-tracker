@@ -213,6 +213,11 @@ export const PHONE = {
     do: ["In airplane mode, Fix last on a set.", "Swipe the app away and reopen it, still offline."],
     expect: "The old value never reappears and the set count is unchanged.",
   },
+  "SS-NEW-WRITE-ACCEPTANCE": {
+    station: "offline", integrity: true,
+    do: ["In airplane mode, log a set, then Fix last on it.", "Swipe the app away. Turn airplane mode off and reopen it.", "As soon as it starts syncing, swipe it away again, then reopen it.", "Open Record for that exercise on a second device."],
+    expect: "Nothing is left waiting or failed. The second device shows one set at that position with the corrected values, and no other copy of it.",
+  },
   "PLATFORM-SESSION-STALE-FALLBACK": {
     station: "offline", integrity: true,
     do: ["In airplane mode, reopen the open session (it is cached on this phone)."],
@@ -651,6 +656,7 @@ export const OPERATOR = {
   "PLATFORM-CONSENT-DISCLOSURE": "Connect a client through /oauth/consent and read the copy before Allow.",
   "PLATFORM-SENTRY-CONTEXT": "Trigger a reported error on the test account; read the Sentry event and confirm operation context without private text.",
   "BE-119": "Same Sentry readback as PLATFORM-SENTRY-CONTEXT.",
+  "BE-120": "Send one test report from the phone, then compare what Sentry received with what the sheet said it would.",
   "DOCS-CURRENT-CONTRACT-DRIFT": DOCS,
   "BE-085": DOCS,
   "BE-110": DOCS,
@@ -742,6 +748,7 @@ export const LAB = {
   "PLATFORM-SESSION-ZERO-UPDATE": "Needs the server to answer a session close with zero affected rows.",
   "PLATFORM-CACHE-POST-FETCH": STORAGE,
   "PLATFORM-ENQUEUE-POST-COMMIT": STORAGE,
+  "SS-NEW-WRITE-ACCEPTANCE": "Needs a fault at one chosen request (lost answer, 401, sign-out, IndexedDB abort); write-fault-matrix.test.mjs does it with the real queue and schema.",
   "PLATFORM-RECONCILE-DISCARD": RACE,
   "PLATFORM-OUTBOX-BACKOFF": "Needs a transient failure that recovers with no online event or new write.",
   "PLATFORM-BODYWEIGHT-CACHE-COMMIT": STORAGE,

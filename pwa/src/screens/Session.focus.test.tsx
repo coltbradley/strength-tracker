@@ -2269,6 +2269,29 @@ describe("Session per-set receipts", () => {
     expect(await screen.findByText(/Could not verify exact server receipt: read timed out/)).toBeTruthy();
   });
 
+  it("ST-113: a proof read cut off on resume is asked again when the app is visible, and the set reads Saved", async () => {
+    const set = receiptSet();
+    await seedReceiptSets(set);
+    vi.mocked(getExactSetReceiptIds).mockRejectedValue(new DOMException("Fetch is aborted", "AbortError"));
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    render(<MemoryRouter><Session /></MemoryRouter>);
+    await inList();
+    await screen.findByRole("button", { name: /Review sync status: Could not verify exact server receipt: .*Fetch is aborted/i });
+    const reports = () => logged.mock.calls.filter(([prefix]) => prefix === "[read exact set receipt evidence]").length;
+    expect(reports()).toBe(1);
+    const failed = vi.mocked(getExactSetReceiptIds).mock.calls.length;
+    fireEvent(document, new Event("visibilitychange"));
+    await viWaitFor(() => expect(vi.mocked(getExactSetReceiptIds).mock.calls.length).toBe(failed + 1));
+    vi.mocked(getExactSetReceiptIds).mockResolvedValue({ setIds: new Set([set.id]), voidIds: new Set() });
+    fireEvent(window, new Event("online"));
+    expect(await screen.findByRole("note", { name: R.synced })).toBeTruthy();
+    expect(reports()).toBe(1);
+    const proven = vi.mocked(getExactSetReceiptIds).mock.calls.length;
+    fireEvent(document, new Event("visibilitychange"));
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(vi.mocked(getExactSetReceiptIds).mock.calls.length).toBe(proven);
+  });
+
   it("keeps the dead-write reason visible when exact readback also fails", async () => {
     const set = receiptSet();
     await seedReceiptSets(set);

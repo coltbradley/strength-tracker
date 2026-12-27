@@ -1,5 +1,5 @@
 // A per-athlete daily budget for endurance-sync's user routes (ST-141, audit
-// D-5): /upload, /poll and /backfill.
+// D-5): /upload, /plan-files, /poll and /backfill.
 //
 // Any signed-in account can call them, and each costs storage, database rows
 // and parse CPU on the deployment's bill. So each athlete gets a daily
@@ -23,9 +23,9 @@
 import { json } from "./http.ts";
 
 export interface BudgetLimits {
-  /** Requests a day across /upload, /poll and /backfill. */
+  /** Requests a day across /upload, /plan-files, /poll and /backfill. */
   requests: number;
-  /** Bytes a day that /upload may receive (the request body as sent). */
+  /** Bytes a day that /upload and /plan-files may receive (the request body as sent). */
   bytes: number;
 }
 

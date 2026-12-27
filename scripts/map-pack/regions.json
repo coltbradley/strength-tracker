@@ -1,0 +1,6 @@
+{
+  "bay-area": { "name": "San Francisco Bay Area", "bbox": [-123.15, 36.9, -121.2, 38.45] },
+  "tahoe": { "name": "Lake Tahoe", "bbox": [-120.42, 38.6, -119.84, 39.38] },
+  "demo": { "name": "Mount Tamalpais demo", "bbox": [-122.63, 37.89, -122.57, 37.942] },
+  "ski-demo": { "name": "Northstar demo", "bbox": [-120.168, 39.232, -120.098, 39.286] }
+}

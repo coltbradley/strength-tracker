@@ -239,7 +239,7 @@ Evidence: pwa/src/lib/markdown.ts:65 inline italics match paired stars/underscor
 
 Acceptance assertions:
 
-- goblet_squat_set and3*5 and4*6 preserve their literal markers..
+- goblet_squat_set and 3*5 and 4*6 preserve their literal markers..
 - Existing standalone *italic*, _italic_, **bold**, code and unmatched markers retain supported behavior..
 
 Implementation boundary: Require valid opening/closing delimiter boundaries before creating inline emphasis, using a bounded parser rule suited to this deliberately small markdown subset. Underscores inside identifier words remain text; stars between numeric operands remain text. Add the two reproduced cases plus normal emphasis and adjacent punctuation cases. Continue rendering React elements only, never HTML.

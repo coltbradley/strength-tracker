@@ -1,0 +1,526 @@
+// Draws the 3D view of a run, on the screen or into a film's pictures. What is
+// drawn is decided in StrengthPresentation (Terrain/); the shaders are written
+// in native/shaders/scene.wgsl and shipped as Metal's own source, compiled the
+// first time they are needed.
+
+import CoreText
+import Metal
+import StrengthPresentation
+import UIKit
+
+enum SceneFailure: Error { case noMetal, noShaders, noMemory, stopped }
+
+/// What every scene shares: the graphics chip, the compiled shaders, the grain.
+/// Nothing in it changes once it is made, so any thread may use it.
+final class SceneShop: @unchecked Sendable {
+    static let solid = MTLPixelFormat.rgba16Float, near = MTLPixelFormat.r16Float, depth = MTLPixelFormat.depth32Float
+    static let shown = MTLPixelFormat.bgra8Unorm_srgb
+    /// Clear of the slot the shaders read the uniforms from.
+    static let vertices = 20
+
+    private static let lock = NSLock()
+    private static var made: SceneShop?
+
+    /// Compiles the shaders the first time, so never on the main thread.
+    static func open() throws -> SceneShop {
+        lock.lock()
+        defer { lock.unlock() }
+        if let made { return made }
+        let shop = try SceneShop()
+        made = shop
+        return shop
+    }
+
+    let device: MTLDevice
+    let queue: MTLCommandQueue
+    let grain: MTLTexture
+    let held: MTLSamplerState
+    let tiled: MTLSamplerState
+    let writes: MTLDepthStencilState
+    let reads: MTLDepthStencilState
+    let ignores: MTLDepthStencilState
+    private let pipelines: [String: MTLRenderPipelineState]
+
+    private init() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else { throw SceneFailure.noMetal }
+        guard let file = Bundle.main.url(forResource: "scene", withExtension: "metal", subdirectory: "Shaders") else { throw SceneFailure.noShaders }
+        let library = try device.makeLibrary(source: String(contentsOf: file, encoding: .utf8), options: nil)
+        self.device = device
+        self.queue = queue
+
+        let n = SceneGround.grainSide, shape = MTLTextureDescriptor()
+        shape.textureType = .type3D
+        shape.pixelFormat = .rg8Unorm
+        shape.width = n
+        shape.height = n
+        shape.depth = n
+        shape.usage = .shaderRead
+        guard let grain = device.makeTexture(descriptor: shape) else { throw SceneFailure.noMemory }
+        SceneGround.grain().withUnsafeBytes { bytes in
+            grain.replace(region: MTLRegionMake3D(0, 0, 0, n, n, n), mipmapLevel: 0, slice: 0, withBytes: bytes.baseAddress!,
+                          bytesPerRow: n * 2, bytesPerImage: n * n * 2)
+        }
+        self.grain = grain
+
+        func sampler(_ edge: MTLSamplerAddressMode) throws -> MTLSamplerState {
+            let d = MTLSamplerDescriptor()
+            d.minFilter = .linear
+            d.magFilter = .linear
+            d.mipFilter = .linear
+            d.maxAnisotropy = edge == .clampToEdge ? 8 : 1
+            d.sAddressMode = edge
+            d.tAddressMode = edge
+            d.rAddressMode = edge
+            guard let s = device.makeSamplerState(descriptor: d) else { throw SceneFailure.noMemory }
+            return s
+        }
+        held = try sampler(.clampToEdge)
+        tiled = try sampler(.repeat)
+
+        func depth(_ compare: MTLCompareFunction, _ writes: Bool) throws -> MTLDepthStencilState {
+            let d = MTLDepthStencilDescriptor()
+            d.depthCompareFunction = compare
+            d.isDepthWriteEnabled = writes
+            guard let s = device.makeDepthStencilState(descriptor: d) else { throw SceneFailure.noMemory }
+            return s
+        }
+        writes = try depth(.lessEqual, true)
+        reads = try depth(.lessEqual, false)
+        ignores = try depth(.always, false)
+
+        /// `floats` is how many numbers each of a corner's parts has.
+        func pipeline(_ vertex: String, _ fragment: String, _ floats: [Int] = [], each: MTLVertexStepFunction = .perVertex, solid: Bool = false,
+                      far: Bool = true, over: Bool = false, to formats: [MTLPixelFormat] = [SceneShop.solid]) throws -> MTLRenderPipelineState {
+            let d = MTLRenderPipelineDescriptor()
+            guard let v = library.makeFunction(name: vertex), let f = library.makeFunction(name: fragment) else { throw SceneFailure.noShaders }
+            d.vertexFunction = v
+            d.fragmentFunction = f
+            if !floats.isEmpty {
+                let layout = MTLVertexDescriptor(), kinds: [MTLVertexFormat] = [.float, .float2, .float3, .float4]
+                var at = 0
+                for (i, count) in floats.enumerated() {
+                    layout.attributes[i].format = kinds[count - 1]
+                    layout.attributes[i].offset = at
+                    layout.attributes[i].bufferIndex = SceneShop.vertices
+                    at += count * 4
+                }
+                layout.layouts[SceneShop.vertices].stride = at
+                layout.layouts[SceneShop.vertices].stepFunction = each
+                d.vertexDescriptor = layout
+            }
+            let formats = solid ? [SceneShop.solid, SceneShop.near] : formats
+            for (i, format) in formats.enumerated() {
+                let c: MTLRenderPipelineColorAttachmentDescriptor = d.colorAttachments[i]
+                c.pixelFormat = format
+                c.isBlendingEnabled = solid || over
+                c.sourceRGBBlendFactor = .sourceAlpha
+                c.destinationRGBBlendFactor = .oneMinusSourceAlpha
+                c.sourceAlphaBlendFactor = .one
+                c.destinationAlphaBlendFactor = .oneMinusSourceAlpha
+                if i == 1, !far { c.writeMask = [] }
+            }
+            if solid {
+                d.rasterSampleCount = 4
+                d.depthAttachmentPixelFormat = SceneShop.depth
+            }
+            return try device.makeRenderPipelineState(descriptor: d)
+        }
+        let strip = [4, 4], band = [4, 4, 4, 4]
+        pipelines = [
+            "bake": try pipeline("whole_v", "bake_f", to: [.rgba8Unorm_srgb, .rg8Unorm]),
+            "sky": try pipeline("whole_v", "sky_f", solid: true),
+            "ground": try pipeline("ground_v", "ground_f", [3], solid: true),
+            "tree": try pipeline("tree_v", "tree_f", strip, each: .perInstance, solid: true),
+            "trailEdge": try pipeline("trail_edge_v", "trail_edge_f", strip, solid: true),
+            "trail": try pipeline("trail_v", "trail_f", strip, solid: true),
+            "touch": try pipeline("touch_v", "touch_f", strip, solid: true),
+            "letter": try pipeline("letter_v", "letter_f", [4, 2], solid: true),
+            // Seen through a hill the line is no nearer than the hill is.
+            "behind": try pipeline("line_v", "line_behind_f", band, solid: true, far: false),
+            "lineEdge": try pipeline("line_edge_v", "line_edge_f", band, solid: true),
+            "line": try pipeline("line_v", "line_f", band, solid: true),
+            "sign": try pipeline("sign_v", "sign_f", band, solid: true),
+            "spark": try pipeline("spark_v", "spark_f", solid: true),
+            "air": try pipeline("whole_v", "air_f"),
+            "soft": try pipeline("whole_v", "soft_f"),
+            "rays": try pipeline("whole_v", "rays_f"),
+            "last": try pipeline("whole_v", "last_f", to: [SceneShop.shown]),
+            "card": try pipeline("card_v", "card_f", [4, 4, 2], over: true, to: [SceneShop.shown]),
+        ]
+    }
+
+    func pipeline(_ name: String) -> MTLRenderPipelineState { pipelines[name]! }
+
+    func buffer<T>(_ values: [T]) throws -> MTLBuffer {
+        guard !values.isEmpty else {
+            guard let none = device.makeBuffer(length: 16, options: .storageModeShared) else { throw SceneFailure.noMemory }
+            return none
+        }
+        let made = values.withUnsafeBytes { device.makeBuffer(bytes: $0.baseAddress!, length: $0.count, options: .storageModeShared) }
+        guard let made else { throw SceneFailure.noMemory }
+        return made
+    }
+
+    func texture(_ format: MTLPixelFormat, _ width: Int, _ height: Int, usage: MTLTextureUsage = .shaderRead, mips: Bool = false,
+                 samples: Int = 1, storage: MTLStorageMode = .shared) throws -> MTLTexture {
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: width, height: height, mipmapped: mips)
+        d.usage = usage
+        d.storageMode = storage
+        if samples > 1 {
+            d.textureType = .type2DMultisample
+            d.sampleCount = samples
+        }
+        guard let t = device.makeTexture(descriptor: d) else { throw SceneFailure.noMemory }
+        return t
+    }
+
+    func picture<T>(_ values: [T], _ format: MTLPixelFormat, _ width: Int, _ height: Int, mips: Bool = false) throws -> MTLTexture {
+        let t = try texture(format, width, height, usage: mips ? [.shaderRead, .renderTarget] : .shaderRead, mips: mips)
+        values.withUnsafeBytes { t.replace(region: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0, withBytes: $0.baseAddress!, bytesPerRow: $0.count / height) }
+        return t
+    }
+}
+
+/// The ground of a run in one look. The view and its film share it, so a film
+/// that is started from the open view has this part already.
+final class SceneBase: @unchecked Sendable {
+    let scene: RunScene
+    let look: SceneLook
+    fileprivate let ground: MTLBuffer
+    fileprivate let triangles: MTLBuffer
+    fileprivate let count: Int
+    fileprivate let shade: MTLTexture
+    fileprivate let cover: MTLTexture
+    fileprivate let colour: MTLTexture
+    fileprivate let light: MTLTexture
+
+    /// `other` is the same ground in another look.
+    init(_ shop: SceneShop, _ scene: RunScene, _ look: SceneLook, sharing other: SceneBase? = nil) throws {
+        self.scene = scene
+        self.look = look
+        let model = scene.model
+        ground = try other?.ground ?? shop.buffer(model.ground.positions)
+        triangles = try other?.triangles ?? shop.buffer(model.ground.triangles)
+        count = model.ground.triangles.count
+        shade = try other?.shade ?? shop.picture(SceneGround.shade(model, scene.cover, look), .rgba16Float, model.columns, model.rows)
+        cover = try other?.cover ?? shop.picture(scene.cover.pixels, .rgba8Unorm, scene.cover.columns, scene.cover.rows)
+        // The ground's colours, its rock, its grain and the sun on it are drawn
+        // once, not in every picture.
+        let long = 2_048, wide = model.columns >= model.rows
+        let width = wide ? long : long * model.columns / model.rows, height = wide ? long * model.rows / model.columns : long
+        colour = try shop.texture(.rgba8Unorm_srgb, width, height, usage: [.shaderRead, .renderTarget], mips: true, storage: .private)
+        light = try shop.texture(.rg8Unorm, width, height, usage: [.shaderRead, .renderTarget], mips: true, storage: .private)
+        let pass = MTLRenderPassDescriptor()
+        for (i, target) in [colour, light].enumerated() {
+            pass.colorAttachments[i].texture = target
+            pass.colorAttachments[i].loadAction = .dontCare
+            pass.colorAttachments[i].storeAction = .store
+        }
+        guard let commands = shop.queue.makeCommandBuffer(), let e = commands.makeRenderCommandEncoder(descriptor: pass) else { throw SceneFailure.noMemory }
+        let still = SceneFrame.baking(width: width, height: height)
+        var numbers = still.numbers(model, look)
+        e.setRenderPipelineState(shop.pipeline("bake"))
+        e.setFragmentBytes(&numbers, length: numbers.count * 16, index: 0)
+        e.setFragmentTexture(shade, index: 1)
+        e.setFragmentTexture(cover, index: 3)
+        e.setFragmentSamplerState(shop.held, index: 12)
+        e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        e.endEncoding()
+        if let blit = commands.makeBlitCommandEncoder() {
+            blit.generateMipmaps(for: colour)
+            blit.generateMipmaps(for: light)
+            blit.endEncoding()
+        }
+        commands.commit()
+    }
+}
+
+/// Everything that stands and lies on the ground, on the graphics chip.
+final class SceneSet: @unchecked Sendable {
+    let base: SceneBase
+    let dressing: SceneDressing
+    let words: SceneWords
+    let showsNames: Bool
+    let showsContours: Bool
+    let showsHills: Bool
+    fileprivate let wordsPicture: MTLTexture
+    fileprivate let trees: MTLBuffer
+    fileprivate let treeCount: Int
+    fileprivate let trails: Shape
+    fileprivate let touch: Shape
+
+    struct Shape {
+        let corners: MTLBuffer
+        let triangles: MTLBuffer
+        let count: Int
+    }
+
+    /// `items` are the words needed besides the names on the ground.
+    init(_ shop: SceneShop, _ base: SceneBase, _ dressing: SceneDressing, items: [WordItem], off: Set<MapPart> = []) throws {
+        self.base = base
+        showsNames = !off.contains(.names)
+        showsContours = !off.contains(.contours)
+        showsHills = !off.contains(.hills)
+        self.dressing = dressing
+        words = SceneWords(dressing.letters + items, advance: SceneType.advance)
+        wordsPicture = try SceneType.picture(words, shop)
+        trees = try shop.buffer(dressing.trees)
+        treeCount = dressing.trees.count / 8
+        trails = try Self.shape(shop, dressing.trails)
+        touch = try Self.shape(shop, dressing.line.touch)
+    }
+
+    static func shape(_ shop: SceneShop, _ s: (corners: [Float], triangles: [UInt32])) throws -> Shape {
+        Shape(corners: try shop.buffer(s.corners), triangles: try shop.buffer(s.triangles), count: s.triangles.count)
+    }
+}
+
+/// The pictures one frame is made in, on its way to the screen or a film.
+final class SceneTargets {
+    let width: Int
+    let height: Int
+    fileprivate let solidMany: MTLTexture
+    fileprivate let nearMany: MTLTexture
+    fileprivate let depth: MTLTexture
+    fileprivate let solid: MTLTexture
+    fileprivate let near: MTLTexture
+    fileprivate let air: MTLTexture
+    fileprivate let soft: MTLTexture
+    fileprivate let rays: MTLTexture
+
+    init(_ shop: SceneShop, width: Int, height: Int) throws {
+        self.width = width
+        self.height = height
+        // Never leaves the chip's own tiles, so it costs no memory.
+        #if targetEnvironment(simulator)
+        let passing = MTLStorageMode.private
+        #else
+        let passing = MTLStorageMode.memoryless
+        #endif
+        func many(_ f: MTLPixelFormat) throws -> MTLTexture { try shop.texture(f, width, height, usage: .renderTarget, samples: 4, storage: passing) }
+        func one(_ f: MTLPixelFormat, _ part: Int) throws -> MTLTexture {
+            try shop.texture(f, (width + part - 1) / part, (height + part - 1) / part, usage: [.renderTarget, .shaderRead], storage: .private)
+        }
+        solidMany = try many(SceneShop.solid)
+        nearMany = try many(SceneShop.near)
+        depth = try many(SceneShop.depth)
+        solid = try one(SceneShop.solid, 1)
+        near = try one(SceneShop.near, 1)
+        air = try one(SceneShop.solid, 2)
+        soft = try one(SceneShop.solid, 2)
+        rays = try one(SceneShop.solid, 2)
+    }
+}
+
+/// What changes from one picture to the next.
+struct SceneMoment {
+    var frame: SceneFrame
+    var band: SceneSet.Shape
+    var letters: MTLBuffer
+    var letterCount: Int
+    var signs: [Float]
+    var cards: [Float] = []
+    var hasSpark = false
+}
+
+enum SceneRenderer {
+    /// Everything that is solid first, near and far; then the air over all of
+    /// it, so clouds and fog lie over the line and the names too.
+    static func draw(_ now: SceneMoment, _ set: SceneSet, in t: SceneTargets, to picture: MTLTexture, _ commands: MTLCommandBuffer, _ shop: SceneShop) throws {
+        var numbers = now.frame.numbers(set.base.scene.model, set.base.look)
+        let size = numbers.count * MemoryLayout<SIMD4<Float>>.stride
+
+        func encoder(_ pass: MTLRenderPassDescriptor) throws -> MTLRenderCommandEncoder {
+            guard let e = commands.makeRenderCommandEncoder(descriptor: pass) else { throw SceneFailure.noMemory }
+            e.setVertexBytes(&numbers, length: size, index: 0)
+            e.setFragmentBytes(&numbers, length: size, index: 0)
+            for (i, texture) in [(1, set.base.shade), (2, shop.grain), (3, set.base.cover), (4, set.base.colour), (5, set.base.light), (6, set.wordsPicture)] {
+                e.setVertexTexture(texture, index: i)
+                e.setFragmentTexture(texture, index: i)
+            }
+            for (i, sampler) in [(12, shop.held), (13, shop.tiled)] {
+                e.setVertexSamplerState(sampler, index: i)
+                e.setFragmentSamplerState(sampler, index: i)
+            }
+            return e
+        }
+
+        let pass = MTLRenderPassDescriptor()
+        for (i, pair) in [(t.solidMany, t.solid), (t.nearMany, t.near)].enumerated() {
+            pass.colorAttachments[i].texture = pair.0
+            pass.colorAttachments[i].resolveTexture = pair.1
+            pass.colorAttachments[i].loadAction = .clear
+            pass.colorAttachments[i].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+            pass.colorAttachments[i].storeAction = .multisampleResolve
+        }
+        pass.depthAttachment.texture = t.depth
+        pass.depthAttachment.loadAction = .clear
+        pass.depthAttachment.clearDepth = 1
+        pass.depthAttachment.storeAction = .dontCare
+        let e = try encoder(pass)
+        e.setFrontFacing(.counterClockwise)
+
+        func begin(_ name: String, _ depth: MTLDepthStencilState, cull: MTLCullMode = .none) {
+            e.setRenderPipelineState(shop.pipeline(name))
+            e.setDepthStencilState(depth)
+            e.setCullMode(cull)
+        }
+        func fill(_ shape: SceneSet.Shape) {
+            guard shape.count > 0 else { return }
+            e.setVertexBuffer(shape.corners, offset: 0, index: SceneShop.vertices)
+            e.drawIndexedPrimitives(type: .triangle, indexCount: shape.count, indexType: .uint32, indexBuffer: shape.triangles, indexBufferOffset: 0)
+        }
+        begin("sky", shop.ignores)
+        e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        begin("ground", shop.writes, cull: .back)
+        fill(SceneSet.Shape(corners: set.base.ground, triangles: set.base.triangles, count: set.base.count))
+        if set.treeCount > 0 {
+            begin("tree", shop.writes, cull: .back)
+            e.setVertexBuffer(set.trees, offset: 0, index: SceneShop.vertices)
+            e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 36, instanceCount: set.treeCount)
+        }
+        begin("trailEdge", shop.reads)
+        fill(set.trails)
+        begin("trail", shop.reads)
+        fill(set.trails)
+        begin("touch", shop.reads)
+        fill(set.touch)
+        if now.letterCount > 0 {
+            begin("letter", shop.reads)
+            e.setVertexBuffer(now.letters, offset: 0, index: SceneShop.vertices)
+            e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: now.letterCount)
+        }
+        begin("behind", shop.ignores)
+        fill(now.band)
+        begin("lineEdge", shop.reads)
+        fill(now.band)
+        begin("line", shop.writes)
+        fill(now.band)
+        if !now.signs.isEmpty {
+            begin("sign", shop.ignores)
+            e.setVertexBuffer(try shop.buffer(now.signs), offset: 0, index: SceneShop.vertices)
+            e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: now.signs.count / 16)
+        }
+        if now.hasSpark {
+            begin("spark", shop.ignores)
+            e.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+        }
+        e.endEncoding()
+
+        func whole(_ name: String, to target: MTLTexture, _ reads: [(Int, MTLTexture)], then more: (MTLRenderCommandEncoder) throws -> Void = { _ in }) throws {
+            let pass = MTLRenderPassDescriptor()
+            pass.colorAttachments[0].texture = target
+            pass.colorAttachments[0].loadAction = .dontCare
+            pass.colorAttachments[0].storeAction = .store
+            let e = try encoder(pass)
+            for (i, texture) in reads { e.setFragmentTexture(texture, index: i) }
+            e.setRenderPipelineState(shop.pipeline(name))
+            e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+            try more(e)
+            e.endEncoding()
+        }
+        try whole("air", to: t.air, [(8, t.near)])
+        try whole("soft", to: t.soft, [(9, t.air)])
+        try whole("rays", to: t.rays, [(8, t.near), (9, t.soft)])
+        try whole("last", to: picture, [(7, t.solid), (8, t.near), (9, t.soft), (10, t.rays)]) { e in
+            guard !now.cards.isEmpty else { return }
+            e.setRenderPipelineState(shop.pipeline("card"))
+            e.setVertexBuffer(try shop.buffer(now.cards), offset: 0, index: SceneShop.vertices)
+            e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: now.cards.count / 10)
+        }
+    }
+}
+
+/// The app's own type, drawn once into the picture the scene's words are read from.
+enum SceneType {
+    private static func font(_ item: WordItem) -> CTFont {
+        let axis = 0x7767_6874 // 'wght'
+        let descriptor = CTFontDescriptorCreateWithAttributes([
+            kCTFontNameAttribute: "Chivo-Medium",
+            kCTFontVariationAttribute: [axis: item.weight],
+        ] as [CFString: Any] as CFDictionary)
+        return CTFontCreateWithFontDescriptor(descriptor, CGFloat(item.size), nil)
+    }
+
+    private static func line(_ item: WordItem) -> CTLine {
+        let text = NSAttributedString(string: item.text, attributes: [NSAttributedString.Key(kCTFontAttributeName as String): font(item)])
+        return CTLineCreateWithAttributedString(text)
+    }
+
+    static func advance(_ item: WordItem) -> Float { Float(CTLineGetTypographicBounds(line(item), nil, nil, nil)) }
+
+    /// Letters as shapes, so their dark edge is drawn from the very same ones.
+    private static func path(_ item: WordItem, at origin: CGPoint) -> CGPath {
+        let out = CGMutablePath()
+        guard let runs = CTLineGetGlyphRuns(line(item)) as? [CTRun] else { return out }
+        for run in runs {
+            let count = CTRunGetGlyphCount(run), attributes = CTRunGetAttributes(run) as NSDictionary
+            guard count > 0, let used = attributes[kCTFontAttributeName as String] else { continue }
+            let font = used as! CTFont
+            var glyphs = [CGGlyph](repeating: 0, count: count), places = [CGPoint](repeating: .zero, count: count)
+            CTRunGetGlyphs(run, CFRange(location: 0, length: 0), &glyphs)
+            CTRunGetPositions(run, CFRange(location: 0, length: 0), &places)
+            for (glyph, place) in zip(glyphs, places) {
+                guard let shape = CTFontCreatePathForGlyph(font, glyph, nil) else { continue }
+                // The picture's rows run down, a letter's points up.
+                out.addPath(shape, transform: CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: origin.x + place.x, ty: origin.y - place.y))
+            }
+        }
+        return out
+    }
+
+    /// Two bytes a pixel: the letters, and the dark behind them.
+    fileprivate static func picture(_ words: SceneWords, _ shop: SceneShop) throws -> MTLTexture {
+        let width = SceneWords.width, height = words.height
+        func drawn(_ draw: (CGContext, WordItem, SceneWords.Place, CGPath) -> Void) throws -> [UInt8] {
+            var bytes = [UInt8](repeating: 0, count: width * height)
+            try bytes.withUnsafeMutableBytes { raw in
+                guard let c = CGContext(data: raw.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width,
+                                        space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { throw SceneFailure.noMemory }
+                c.translateBy(x: 0, y: CGFloat(height))
+                c.scaleBy(x: 1, y: -1)
+                c.setFillColor(gray: 1, alpha: 1)
+                c.setStrokeColor(gray: 1, alpha: 1)
+                c.setLineJoin(.round)
+                for (item, place) in words.places {
+                    c.saveGState()
+                    c.clip(to: CGRect(x: CGFloat(place.x), y: CGFloat(place.y), width: CGFloat(place.width), height: CGFloat(place.height)))
+                    draw(c, item, place, path(item, at: CGPoint(x: CGFloat(place.x + item.pad), y: CGFloat(place.y + item.baseline))))
+                    c.restoreGState()
+                }
+            }
+            return bytes
+        }
+        let letters = try drawn { c, _, _, path in
+            c.addPath(path)
+            c.fillPath()
+        }
+        let dark = try drawn { c, item, place, path in
+            if item.plate {
+                let box = CGRect(x: CGFloat(place.x) + 2, y: CGFloat(place.y) + 2, width: CGFloat(place.width) - 4, height: CGFloat(place.height) - 4)
+                let round = min(box.width, box.height) / 2
+                c.addPath(CGPath(roundedRect: box, cornerWidth: round, cornerHeight: round, transform: nil))
+                c.fillPath()
+                return
+            }
+            if item.soft { c.setShadow(offset: .zero, blur: CGFloat(item.edge) * 1.5, color: CGColor(gray: 1, alpha: 1)) }
+            c.setLineWidth(CGFloat(item.edge) * (item.soft ? 1 : 2))
+            for _ in 0..<(item.soft ? 2 : 1) {
+                c.addPath(path)
+                c.strokePath()
+            }
+        }
+        var both = [UInt8](repeating: 0, count: width * height * 2)
+        for i in letters.indices {
+            both[i * 2] = letters[i]
+            both[i * 2 + 1] = dark[i]
+        }
+        let texture = try shop.picture(both, .rg8Unorm, width, height, mips: true)
+        if let commands = shop.queue.makeCommandBuffer(), let blit = commands.makeBlitCommandEncoder() {
+            blit.generateMipmaps(for: texture)
+            blit.endEncoding()
+            commands.commit()
+        }
+        return texture
+    }
+}

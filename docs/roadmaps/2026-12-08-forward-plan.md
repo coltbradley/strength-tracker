@@ -89,7 +89,7 @@ anyone thinking about it.
 | 1   | **ST-145** Run the current TestFlight build on the real account: a planned day, a correction, a superset with a skipped member, a note, Finish. | Merging the iPhone app (ST-149)      |
 | 2   | **ST-173** Turn off "Allow new users to sign up" in the Supabase dashboard; add people by invite from then on.                                  | Closes the open-signup risks         |
 | 3   | **ST-144** Garmin backfill on the Mac mini (`register.sh`, `install.sh`, `run.sh backfill`), then `supabase logout`. Best after ST-142.         | Real data in every endurance view    |
-| 4   | Pick the map under the route, and whether a human coach gets access: `docs/superpowers/specs/2026-12-22-topo-map-options.md`, `2026-12-22-human-coach-access-options.md`. | Maps; coach access                   |
+| 4   | Decide whether a human coach gets access: `docs/superpowers/specs/2026-12-22-human-coach-access-options.md`. (The map is decided: offline pack, Bay Area first.) | Coach access                         |
 | 5   | **ST-189** Check the Supabase backup schedule and whether point-in-time recovery is on; pick where the independent copy lives.                  | Backup and restore drill             |
 | 6   | **ST-175, ST-176** Review and approve the design frames once drafted.                                                                           | Every native endurance screen        |
 | 7   | **ST-181** Confirm the training-picture placeholder numbers and answer spec §10.                                                                | TP-1 catalogue values                |

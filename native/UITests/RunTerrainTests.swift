@@ -1,0 +1,128 @@
+// A run's map in 3D in -demo mode (ST-179): it is built from the small map pack
+// here, a finger turns it, steepness paints the run, another look redraws it,
+// and 2D goes back. Then a film of it, made while the app is left once and come
+// back to. Screenshots are attached. Made-up data only.
+import XCTest
+
+final class RunTerrainTests: XCTestCase {
+    override func setUp() { continueAfterFailure = false }
+
+    func testTerrainLight() { walk("light") }
+    func testTerrainDark() { walk("dark") }
+
+    /// Three seconds of film: the app is left while it is made, and it goes on
+    /// by itself when the app is back.
+    func testFilm() {
+        let app = open("light", ["-short-film"])
+        let terrain = solid(app)
+        waitUntilDrawn(terrain, app)
+        let ask = app.buttons["terrain-film"]
+        XCTAssertTrue(ask.waitForExistence(timeout: 8))
+        XCTAssertGreaterThanOrEqual(ask.frame.height, 44)
+        ask.tap()
+        let hides = app.switches["film-hide-ends"].firstMatch
+        XCTAssertTrue(hides.waitForExistence(timeout: 8))
+        XCTAssertEqual(hides.value as? String, "1", "the ends are hidden unless asked for")
+        shot(app, "film-sheet", "light")
+        tapWhenReady(app.buttons["film-make"])
+        XCTAssertTrue(app.buttons["film-cancel"].firstMatch.waitForExistence(timeout: 8))
+        tapWhenReady(app.buttons["film-close"])
+
+        // Outside the sheet, over the map.
+        let cancel = app.buttons["film-cancel"].firstMatch
+        XCTAssertTrue(cancel.waitForExistence(timeout: 8), "no chip: \(app.debugDescription)")
+        XCTAssertGreaterThanOrEqual(cancel.frame.height, 44)
+        shot(app, "film-chip", "light")
+
+        XCUIDevice.shared.press(.home)
+        Thread.sleep(forTimeInterval: 3)
+        app.activate()
+        let ready = app.buttons["film-ready"].firstMatch
+        XCTAssertTrue(ready.waitForExistence(timeout: 300), "no film: \(app.debugDescription)")
+        shot(app, "film-ready", "light")
+        app.terminate()
+    }
+
+    private func shot(_ app: XCUIApplication, _ name: String, _ theme: String) {
+        let a = XCTAttachment(screenshot: app.screenshot())
+        a.name = "\(name)-\(theme)"
+        a.lifetime = .keepAlways
+        add(a)
+    }
+
+    private func tapWhenReady(_ e: XCUIElement) {
+        XCTAssertTrue(e.waitForExistence(timeout: 8), "\(e) missing")
+        e.tap()
+    }
+
+    /// The view says when everything it shows is on the graphics chip.
+    private func waitUntilDrawn(_ terrain: XCUIElement, _ app: XCUIApplication) {
+        let drawn = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == 'Drawn'"), object: terrain)
+        XCTAssertEqual(XCTWaiter().wait(for: [drawn], timeout: 60), .completed, "not drawn: \(app.debugDescription)")
+        Thread.sleep(forTimeInterval: 3) // the opening move
+    }
+
+    private func open(_ theme: String, _ more: [String] = []) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = ["-demo", "-\(theme)"] + more
+        // As in WalkthroughScreenshots: the simulator reads this Mac's disk.
+        app.launchEnvironment["DEMO_MAP"] = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("MapPack", isDirectory: true).path
+        app.launch()
+        tapWhenReady(app.buttons["tab-record"])
+        tapWhenReady(app.buttons["Endurance"])
+        // Below the newer days, and a list makes a row only once it is near the screen.
+        let run = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Long trail run'")).firstMatch
+        for _ in 0..<6 where !(run.waitForExistence(timeout: 2) && run.isHittable) { app.swipeUp() }
+        tapWhenReady(run)
+        tapWhenReady(app.buttons["run-map"])
+        return app
+    }
+
+    private func solid(_ app: XCUIApplication) -> XCUIElement {
+        let solid = app.buttons["map-3d"]
+        XCTAssertTrue(solid.waitForExistence(timeout: 8))
+        XCTAssertGreaterThanOrEqual(solid.frame.height, 44)
+        solid.tap()
+        let terrain = app.descendants(matching: .any)["run-terrain"].firstMatch
+        XCTAssertTrue(terrain.waitForExistence(timeout: 60), "no 3D view: \(app.debugDescription)")
+        return terrain
+    }
+
+    private func walk(_ theme: String) {
+        let app = open(theme)
+        let terrain = solid(app)
+        waitUntilDrawn(terrain, app)
+        XCTAssertFalse(app.buttons["map-locate"].exists, "the 3D view cannot show the phone")
+        shot(app, "terrain", theme)
+
+        terrain.swipeLeft()
+        terrain.pinch(withScale: 2.5, velocity: 2)
+        Thread.sleep(forTimeInterval: 1)
+        shot(app, "terrain-turned", theme)
+
+        tapWhenReady(app.buttons["map-steepness"])
+        tapWhenReady(app.buttons["terrain-whole"])
+        Thread.sleep(forTimeInterval: 2)
+        shot(app, "terrain-steepness", theme)
+        app.buttons["map-steepness"].tap()
+
+        // Another look, drawn on the same ground.
+        tapWhenReady(app.buttons["map-look"])
+        tapWhenReady(app.buttons["map-look-\(theme == "dark" ? "ink" : "poster")"])
+        app.buttons["Close"].tap()
+        // The old look stays, still "Drawn", until the new one is ready.
+        Thread.sleep(forTimeInterval: 8)
+        waitUntilDrawn(terrain, app)
+        shot(app, "terrain-look", theme)
+        tapWhenReady(app.buttons["map-look"])
+        tapWhenReady(app.buttons["map-look-standard"])
+        app.buttons["Close"].tap()
+
+        app.buttons["map-2d"].tap()
+        XCTAssertTrue(terrain.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["map-locate"].waitForExistence(timeout: 5))
+        app.buttons["Done"].tap()
+        app.terminate()
+    }
+}

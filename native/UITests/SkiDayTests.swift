@@ -1,0 +1,104 @@
+// A made-up ski day in -demo mode (ST-179): on Today beside the lifting, in the
+// Endurance list, and on its own page with its runs, their names from the map on
+// the phone, and one run brought out. Light and dark; screenshots are attached.
+import XCTest
+
+final class SkiDayTests: XCTestCase {
+    override func setUp() { continueAfterFailure = false }
+
+    func testSkiDayLight() { walk("light") }
+    func testSkiDayDark() { walk("dark") }
+
+    private func shot(_ app: XCUIApplication, _ name: String, _ theme: String, after: TimeInterval = 1) {
+        Thread.sleep(forTimeInterval: after)
+        let a = XCTAttachment(screenshot: app.screenshot())
+        a.name = "\(name)-\(theme)"
+        a.lifetime = .keepAlways
+        add(a)
+    }
+
+    private func tapWhenReady(_ e: XCUIElement) {
+        XCTAssertTrue(e.waitForExistence(timeout: 8), "\(e) missing")
+        e.tap()
+    }
+
+    private func reach(_ e: XCUIElement, in app: XCUIApplication) {
+        for _ in 0..<8 where !(e.exists && e.isHittable) { app.swipeUp() }
+        XCTAssertTrue(e.exists && e.isHittable, "\(e) out of reach")
+    }
+
+    private func walk(_ theme: String) {
+        let app = XCUIApplication()
+        app.launchArguments = ["-demo", "-\(theme)"]
+        // As in TrailMapTests: the simulator reads this Mac's disk.
+        app.launchEnvironment["DEMO_MAP"] = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("MapPack", isDirectory: true).path
+        app.launch()
+
+        // Today: a line under the lifting, which opens the day.
+        let today = app.buttons["done-activity-a-ski"]
+        XCTAssertTrue(today.waitForExistence(timeout: 10))
+        reach(today, in: app)
+        XCTAssertGreaterThanOrEqual(today.frame.height, 44)
+        shot(app, "ski-today", theme)
+        today.tap()
+        let descent = app.descendants(matching: .any)["ski-descent"].firstMatch
+        XCTAssertTrue(descent.waitForExistence(timeout: 8))
+        XCTAssertTrue(descent.label.contains("2,280 m") && descent.label.contains("from the watch"), descent.label)
+        app.buttons["Done"].firstMatch.tap()
+        XCTAssertTrue(descent.waitForNonExistence(timeout: 5))
+
+        // The list, then the page.
+        tapWhenReady(app.buttons["tab-record"])
+        tapWhenReady(app.buttons["Endurance"])
+        let row = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Ski day' AND label CONTAINS '2,280 m'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 8))
+        shot(app, "ski-list", theme)
+        row.tap()
+        XCTAssertTrue(app.buttons["run-map"].waitForExistence(timeout: 8))
+        shot(app, "ski-page", theme, after: 4)
+
+        // A run named from the map, brought out and put back.
+        let run = app.buttons["ski-row-9"]
+        reach(run, in: app)
+        XCTAssertGreaterThanOrEqual(run.frame.height, 44)
+        let named = expectation(for: NSPredicate(format: "label CONTAINS 'Run 5' AND label CONTAINS 'Drop Stone' AND label CONTAINS 'expert'"), evaluatedWith: run)
+        wait(for: [named], timeout: 8)
+        XCTAssertTrue(app.buttons["ski-row-7"].label.contains("Off the marked runs"), "between the pistes it says so")
+        let climb = app.buttons["ski-row-8"]
+        XCTAssertTrue(climb.label.contains("Climb 1") && climb.label.contains("320 m up"), climb.label)
+        shot(app, "ski-runs", theme)
+        run.tap()
+        let whole = app.buttons["ski-whole-day"]
+        XCTAssertTrue(whole.waitForExistence(timeout: 5))
+        shot(app, "ski-run-picked", theme, after: 3)
+
+        // The credits open by themselves, not the map under them.
+        app.buttons["map-credits"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Open Database License'")).firstMatch.waitForExistence(timeout: 5))
+        shot(app, "ski-credits", theme)
+        app.buttons["Close"].firstMatch.tap()
+
+        // The full map, with a switch for skiing.
+        tapWhenReady(app.buttons["run-map"])
+        XCTAssertTrue(app.buttons["map-locate"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["map-steepness"].exists, "steepness is for a run on foot")
+        shot(app, "ski-map", theme, after: 4)
+        tapWhenReady(app.buttons["map-look"])
+        let part = app.switches["map-part-ski"].firstMatch
+        let sheet = app.scrollViews["map-look-sheet"]
+        XCTAssertTrue(sheet.waitForExistence(timeout: 5))
+        for _ in 0..<4 where !(part.exists && part.isHittable) { sheet.swipeUp() }
+        XCTAssertEqual(part.value as? String, "1")
+        part.switches.firstMatch.tap()
+        XCTAssertEqual(part.value as? String, "0")
+        part.switches.firstMatch.tap()
+        XCTAssertEqual(part.value as? String, "1")
+        app.buttons["Close"].tap()
+        app.buttons["Done"].tap()
+
+        tapWhenReady(whole)
+        XCTAssertTrue(whole.waitForNonExistence(timeout: 5))
+        app.terminate()
+    }
+}

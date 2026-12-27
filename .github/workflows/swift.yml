@@ -169,7 +169,8 @@ jobs:
     permissions:
       contents: read
     runs-on: macos-26
-    timeout-minutes: 45
+    # Every screen in light and dark: about 40 minutes, and only a hang takes longer.
+    timeout-minutes: 75
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
       XCODEGEN_VERSION: "2.49.0"
@@ -187,15 +188,49 @@ jobs:
           native/scripts/write-secrets.sh
           cd native
           "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
+      # A simulator is up to forty times slower for about two minutes, soon after
+      # it first starts, whatever is on screen: taps were lost and one innocent
+      # test kept failing (2026-12-27). So it starts before the build, and the
+      # tests wait until it has been up for five minutes.
+      - name: Start the simulator
+        run: |
+          id=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries | sort_by(.key) | reverse[] | .value[] | select(.name == "iPhone 17")][0].udid // empty')
+          if [[ -z "$id" ]]; then
+            echo "::error::no iPhone 17 simulator on this runner image"
+            exit 1
+          fi
+          echo "SIMULATOR=$id" >> "$GITHUB_ENV"
+          (xcrun simctl bootstatus "$id" -b && date +%s > "$RUNNER_TEMP/simulator-up") > "$RUNNER_TEMP/simulator.log" 2>&1 &
       - name: Build
         run: |
           cd native
           xcodebuild -project StrengthApp.xcodeproj -scheme StrengthApp \
-            -destination 'platform=iOS Simulator,name=iPhone 17' -derivedDataPath "$RUNNER_TEMP/ios" \
+            -destination "platform=iOS Simulator,id=$SIMULATOR" -derivedDataPath "$RUNNER_TEMP/ios" \
             CODE_SIGNING_ALLOWED=NO build-for-testing
+      - name: Let the simulator settle
+        run: |
+          xcrun simctl bootstatus "$SIMULATOR" -b
+          up=$(cat "$RUNNER_TEMP/simulator-up" 2>/dev/null || date +%s)
+          left=$((up + 300 - $(date +%s)))
+          echo "up for $(($(date +%s) - up)) s"
+          if ((left > 0)); then sleep "$left"; fi
       - name: UI tests
         run: |
           cd native
           xcodebuild -project StrengthApp.xcodeproj -scheme StrengthApp \
-            -destination 'platform=iOS Simulator,name=iPhone 17' -derivedDataPath "$RUNNER_TEMP/ios" \
+            -destination "platform=iOS Simulator,id=$SIMULATOR" -derivedDataPath "$RUNNER_TEMP/ios" \
             CODE_SIGNING_ALLOWED=NO test-without-building
+      # The walkthrough's pictures (made-up data only), so a session without a
+      # Mac can see the screens it changed.
+      - name: Collect the walkthrough screenshots
+        if: ${{ !cancelled() }}
+        run: |
+          result=$(ls -dt "$RUNNER_TEMP"/ios/Logs/Test/*.xcresult | head -1)
+          xcrun xcresulttool export attachments --path "$result" --output-path "$RUNNER_TEMP/screens"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: walkthrough-screenshots
+          path: ${{ runner.temp }}/screens
+          retention-days: 7
+          if-no-files-found: warn

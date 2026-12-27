@@ -1,0 +1,137 @@
+// A film goes on after the app was left, closed or used for something else,
+// and never becomes somebody else's or another film.
+
+import Foundation
+import Testing
+@testable import StrengthPresentation
+
+private let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+private func spec(owner: String = "me", hidesEnds: Bool = true, look: MapLook = .standard, dark: Bool = false, content: [String] = ["Long trail run", "24300"]) -> FilmSpec {
+    FilmSpec(activity: "a-trail", owner: owner, hidesEnds: hidesEnds, look: look, isDark: dark, frames: 570, content: content)
+}
+
+@Suite("Film job")
+struct FilmJobTests {
+    @Test("pieces of two seconds cover every picture once")
+    func pieces() {
+        let job = FilmJob(spec(), now: now)
+        #expect(job.pieces == 10)
+        #expect((0..<10).flatMap { Array(job.frames($0)) } == Array(0..<570))
+        #expect(job.frames(9).count == 30)
+    }
+
+    @Test("one after the other, then joined, then ready")
+    func through() {
+        var job = FilmJob(spec(), now: now)
+        for i in 0..<10 {
+            #expect(job.next(.init()) == .make(i))
+            job.made(i)
+        }
+        #expect(job.next(.init()) == .join && job.progress() == 0.99)
+        job.joined()
+        #expect(job.next(.init()) == .nothing && job.progress() == 1 && job.end == .ready)
+    }
+
+    @Test("left in the middle of a piece, that piece alone is made again")
+    func left() {
+        var job = FilmJob(spec(), now: now)
+        job.made(0)
+        job.made(1)
+        job.dropped(2)
+        #expect(job.next(.init(isAway: true)) == .wait(.away))
+        #expect(job.next(.init()) == .make(2))
+        #expect(abs(job.progress(30) - 150.0 / 570) < 1e-9)
+        #expect(FilmText.making(job.progress()) == "Making film 21%")
+    }
+
+    @Test("a film that was ready is still there after the app was closed, and made again when its file is not")
+    func kept() throws {
+        var job = FilmJob(spec(), now: now)
+        (0..<10).forEach { job.made($0) }
+        job.joined()
+        #expect(try #require(FilmJob(job.manifest, files: [], hasFilm: true, owner: "me", now: now)).end == .ready)
+        let lost = try #require(FilmJob(job.manifest, files: [], hasFilm: false, owner: "me", now: now))
+        #expect(lost.next(.init()) == .make(0) && lost.end == nil)
+    }
+
+    @Test("all pieces made, it may be joined while the app is away")
+    func joins() {
+        var job = FilmJob(spec(), now: now)
+        (0..<10).forEach { job.made($0) }
+        #expect(job.next(.init(isAway: true, isLifting: true, isHot: true)) == .join)
+    }
+
+    @Test("lifting and a hot phone come before the film")
+    func waits() {
+        let job = FilmJob(spec(), now: now)
+        #expect(job.next(.init(isLifting: true)) == .wait(.lifting))
+        #expect(job.next(.init(isHot: true)) == .wait(.hot))
+        #expect(job.next(.init(isAway: true, isLifting: true)) == .wait(.away))
+    }
+
+    @Test("closed and opened again it goes on with the pieces that are whole")
+    func relaunched() throws {
+        var job = FilmJob(spec(), now: now)
+        [0, 1, 3].forEach { job.made($0) }
+        let kept = try JSONDecoder().decode(FilmManifest.self, from: JSONEncoder().encode(job.manifest))
+        // Piece 3 was noted but its file is gone; piece 4 was being written, and 77 is not of this film.
+        let again = try #require(FilmJob(kept, files: [0, 1, 4, 77], owner: "me", now: now.addingTimeInterval(3_600)))
+        #expect(again.manifest.done == [0, 1] && again.next(.init()) == .make(2))
+    }
+
+    @Test("another person, another day or another version throws it away")
+    func stale() {
+        let left = FilmJob(spec(), now: now).manifest
+        #expect(FilmJob(left, files: [], owner: "someone else", now: now) == nil)
+        #expect(FilmJob(left, files: [], owner: nil, now: now) == nil)
+        #expect(FilmJob(left, files: [], owner: "me", now: now.addingTimeInterval(25 * 3_600)) == nil)
+        #expect(FilmJob(left, files: [], owner: "me", now: now.addingTimeInterval(-25 * 3_600)) == nil)
+        var old = left
+        old.hash = "0"
+        #expect(FilmJob(old, files: [], owner: "me", now: now) == nil)
+        #expect(FilmJob(left, files: [], owner: "me", now: now) != nil)
+    }
+
+    @Test("anything that changes the pictures is another film, hidden ends above all")
+    func changes() {
+        let all = [spec(), spec(owner: "you"), spec(hidesEnds: false), spec(look: .ink), spec(dark: true), spec(content: ["Long trail run", "24301"])]
+        #expect(Set(all.map(\.hash)).count == all.count)
+        #expect(spec().hash == spec().hash && spec().hash == FilmSpec.mark(["1", "a-trail", "me", "true", "standard", "false", "570", FilmSpec.mark(["Long trail run", "24300"])]))
+    }
+
+    @Test("what is kept on the phone holds no place and no title")
+    func quiet() throws {
+        let text = String(decoding: try JSONEncoder().encode(FilmJob(spec(), now: now).manifest), as: UTF8.self)
+        #expect(!text.contains("Long trail run") && !text.contains("lat") && !text.contains("lon"))
+        #expect(FilmText.paused == "Your film is paused. Open the app to finish it.")
+    }
+
+    @Test("it says once that it waits, only when it may")
+    func tells() {
+        var job = FilmJob(spec(), now: now)
+        func tell(_ around: FilmJob.Surroundings, _ may: Bool) -> Bool { job.shouldTell(around, mayNotify: may) }
+        #expect(!tell(.init(isAway: true), false))
+        #expect(!tell(.init(isLifting: true), true))
+        #expect(tell(.init(isAway: true), true))
+        #expect(!tell(.init(isAway: true), true))
+    }
+
+    @Test("three failures in a row end it; one alone does not")
+    func fails() {
+        var job = FilmJob(spec(), now: now)
+        job.failed()
+        job.failed()
+        #expect(job.next(.init()) == .make(0))
+        job.made(0)
+        job.failed()
+        job.failed()
+        #expect(job.end == nil)
+        job.failed()
+        #expect(job.end == .failed && job.next(.init()) == .nothing)
+        var other = FilmJob(spec(), now: now)
+        (0..<10).forEach { other.made($0) }
+        other.unjoined()
+        #expect(other.next(.init()) == .make(0))
+    }
+}

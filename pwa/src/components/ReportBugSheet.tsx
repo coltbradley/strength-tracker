@@ -143,6 +143,15 @@ export function ReportBugSheet({
         names and error messages may contain text you entered. Review these
         details before sending them with your report.
       </div>
+      {/* The Sentry mirror in sendBugReport carries more than the list: its
+          breadcrumbs, and the session replay when one is running (masked,
+          the SDK default). Change this if initSentry's collection changes. */}
+      <div className="microcopy">
+        A copy may also go to Sentry, the service that tracks this app's
+        errors. It adds a trail of recent taps, pages, requests and error
+        messages, and sometimes a recording of recent screens with the text
+        hidden.
+      </div>
       <dl className="bug-diag">
         {rows.map((r) => (
           <Fragment key={r.label}>

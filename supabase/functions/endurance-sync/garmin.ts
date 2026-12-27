@@ -26,9 +26,25 @@ const TIMEOUT_MS = 30_000;
 export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
 export class GarminError extends Error {
-  constructor(message: string, readonly status: number | null, readonly retryable: boolean) {
+  constructor(
+    message: string,
+    readonly status: number | null,
+    readonly retryable: boolean,
+    /** Seconds the provider asked to be left alone (Retry-After), or null. */
+    readonly retryAfterS: number | null = null,
+  ) {
     super(message);
   }
+}
+
+const MAX_RETRY_AFTER_S = 24 * 60 * 60;
+
+/** A Retry-After header (seconds, or an HTTP date) in seconds from now, at most a day; null when absent or unreadable. */
+export function retryAfterSeconds(header: string | null, nowMs = Date.now()): number | null {
+  const v = header?.trim() ?? "";
+  if (v === "") return null;
+  const s = /^\d+$/.test(v) ? Number(v) : Math.ceil((Date.parse(v) - nowMs) / 1000);
+  return s > 0 ? Math.min(s, MAX_RETRY_AFTER_S) : null;
 }
 
 /**
@@ -123,7 +139,7 @@ export async function rejectedKeyTag(key: string, base = BASE_URL): Promise<stri
   return (await sha256Hex(`credential-rejected\0${base}\0${key}`)).slice(0, 16);
 }
 
-function statusError(what: string, status: number): GarminError {
+function statusError(what: string, status: number, headers: Headers): GarminError {
   if (status === 401 || status === 403) {
     if (what === "token") {
       return new GarminKeyRejected(
@@ -135,7 +151,7 @@ function statusError(what: string, status: number): GarminError {
   }
   if (status === 404) return new GarminError(`Garmin has no ${what} (HTTP 404).`, status, false);
   const retryable = status === 429 || status >= 500;
-  return new GarminError(`Garmin ${what} failed (HTTP ${status}).`, status, retryable);
+  return new GarminError(`Garmin ${what} failed (HTTP ${status}).`, status, retryable, retryable ? retryAfterSeconds(headers.get("retry-after")) : null);
 }
 
 /**
@@ -168,7 +184,7 @@ export async function mintToken(key: string, fetchFn: Fetch, base = BASE_URL, de
   }
   if (!res.ok) {
     await res.body?.cancel();
-    throw statusError("token", res.status);
+    throw statusError("token", res.status, res.headers);
   }
   const token = (await readBody(() => res.text(), "token", deadline)).trim();
   const exp = jwtExp(token);
@@ -224,7 +240,7 @@ export class GarminClient {
       }
       if (!res.ok) {
         await res.body?.cancel();
-        throw statusError(what, res.status);
+        throw statusError(what, res.status, res.headers);
       }
       return res;
     }

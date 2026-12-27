@@ -412,6 +412,12 @@
     {
       "file": "supabase/functions/endurance-sync/store.ts",
       "kind": "delete",
+      "target": "activity_ski_legs",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/endurance-sync/store.ts",
+      "kind": "delete",
       "target": "integration_tokens",
       "count": 1
     },
@@ -442,6 +448,12 @@
     {
       "file": "supabase/functions/endurance-sync/store.ts",
       "kind": "rpc",
+      "target": "disconnect_integration",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/endurance-sync/store.ts",
+      "kind": "rpc",
       "target": "encrypt_integration_secret",
       "count": 1
     },
@@ -449,6 +461,12 @@
       "file": "supabase/functions/endurance-sync/store.ts",
       "kind": "rpc",
       "target": "integration_vault_secret",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/endurance-sync/store.ts",
+      "kind": "rpc",
+      "target": "register_phone_ingest",
       "count": 1
     },
     {
@@ -461,6 +479,12 @@
       "file": "supabase/functions/endurance-sync/store.ts",
       "kind": "update",
       "target": "ingest_devices",
+      "count": 2
+    },
+    {
+      "file": "supabase/functions/endurance-sync/store.ts",
+      "kind": "update",
+      "target": "integration_credentials",
       "count": 1
     },
     {
@@ -485,6 +509,12 @@
       "file": "supabase/functions/endurance-sync/store.ts",
       "kind": "upsert",
       "target": "activity_routes",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/endurance-sync/store.ts",
+      "kind": "upsert",
+      "target": "activity_ski_legs",
       "count": 1
     },
     {
@@ -572,6 +602,18 @@
       "count": 1
     },
     {
+      "file": "supabase/functions/mcp-server/tools/block_reviews.ts",
+      "kind": "rpc",
+      "target": "block_review_draft",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/mcp-server/tools/block_reviews.ts",
+      "kind": "rpc",
+      "target": "file_block_review",
+      "count": 1
+    },
+    {
       "file": "supabase/functions/mcp-server/tools/coach_observations.ts",
       "kind": "insert",
       "target": "coach_observations",
@@ -596,6 +638,12 @@
       "count": 1
     },
     {
+      "file": "supabase/functions/mcp-server/tools/cost_labels.ts",
+      "kind": "insert",
+      "target": "exercise_cost_labels",
+      "count": 1
+    },
+    {
       "file": "supabase/functions/mcp-server/tools/delete_program.ts",
       "kind": "update",
       "target": "programs",
@@ -611,6 +659,18 @@
       "file": "supabase/functions/mcp-server/tools/exercise_notes.ts",
       "kind": "upsert",
       "target": "exercise_notes",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/mcp-server/tools/external_plans.ts",
+      "kind": "rpc",
+      "target": "external_plan_warnings",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/mcp-server/tools/external_plans.ts",
+      "kind": "rpc",
+      "target": "write_external_plan",
       "count": 1
     },
     {
@@ -827,7 +887,7 @@
       "file": "supabase/functions/push-alerts/index.ts",
       "kind": "rpc",
       "target": "register_push_subscription",
-      "count": 1
+      "count": 2
     },
     {
       "file": "supabase/functions/push-alerts/index.ts",
@@ -845,7 +905,7 @@
       "file": "supabase/functions/push-alerts/index.ts",
       "kind": "update",
       "target": "push_subscriptions",
-      "count": 1
+      "count": 2
     },
     {
       "file": "supabase/functions/push-alerts/index.ts",

@@ -16,6 +16,12 @@ parse, validate and write.
 | `lock.ts` | One run at a time (below). `lock.test.ts` tests it, with real processes for crashes and signals. |
 | `keychain.ts` | Keychain reads through a pipe and writes through `security -i` on stdin. No secret ever goes in argv. |
 
+**An iPhone can do this instead** (decisions.md, 2026-12-28). One device pulls at a
+time: setting Garmin up in the iPhone app ends this Mac's token, and its hourly run
+then stops at our server with a 401, before it calls Garmin. Run `install.sh
+--uninstall` to stop it trying. Finish a long `backfill` here before setting up the
+phone. `register.sh` takes the pull back.
+
 ## Order
 
 1. The migration `20261207090000_garmin_mac_pull.sql` and the endurance-sync
@@ -133,7 +139,9 @@ LaunchAgent runs only in a logged-in session.
 The app's `v_integration_health` shows the Mac's last run, with
 `pulled_by = 'mac'`. `stale` means no successful pull for a day: check
 `~/Library/Logs/strength-tracker/garmin-pull.log` (a run of `skipped` lines
-means a live run holds the lock, see above) and
+means a live run holds the lock, see above; a `pull` line with status `skipped`
+means Garmin rejected this key or asked us to wait, and `run.sh --force` tries
+anyway) and
 `launchctl print gui/$(id -u)/productions.graphite.strength.garmin-pull`.
 `register.sh --status` shows the device, `pull_mode` and the last error,
 read-only.

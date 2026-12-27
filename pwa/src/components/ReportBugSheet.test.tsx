@@ -42,6 +42,14 @@ describe("ReportBugSheet", () => {
     expect(screen.getByText("person-1")).toBeTruthy();
   });
 
+  it("BE-120: names the second destination and what only it receives", () => {
+    render(<ReportBugSheet userId="person-1" route="/session" onClose={() => undefined} />);
+    const text = document.body.textContent ?? "";
+    expect(text).toMatch(/a copy may also go to Sentry/i);
+    expect(text).toMatch(/recent taps, pages, requests and error messages/i);
+    expect(text).toMatch(/recording of recent screens with the text hidden/i);
+  });
+
   it("UI-10: does not tell people to drag the header buttons", () => {
     render(<ReportBugSheet userId={null} route="/" onClose={() => undefined} />);
     expect(document.body.textContent ?? "").not.toMatch(/drag/i);

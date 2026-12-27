@@ -45,7 +45,8 @@ export function registerGetWeekSummary(
         "failure rather than as nothing having been asked. Say '3 of 4' or " +
         "'nothing was scheduled', never '0%'. Days with nothing programmed " +
         "into them are not counted as owed: an empty day is one nobody wrote, " +
-        "not a workout they skipped.\n\n" +
+        "not a workout they skipped. Days of a program still waiting for the " +
+        "athlete's confirmation are not counted either.\n\n" +
         "sessions counts only FINISHED sessions. An open one is someone " +
         "mid-workout or an abandoned start, and neither is training yet. " +
         "tonnage_kg is load x reps over working sets, and loads are totals " +

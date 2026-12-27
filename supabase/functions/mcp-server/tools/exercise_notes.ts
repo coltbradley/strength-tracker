@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { Db } from "../lib/db.ts";
 import { must, requireExercise } from "../lib/db.ts";
 import { guard, jsonResult, type RequestContext } from "../lib/errors.ts";
+import { COST_LABEL_NOTE, costLabels } from "./cost_labels.ts";
 
 /**
  * Notes that belong to a movement rather than to one day of it.
@@ -25,7 +26,8 @@ export function registerExerciseNotes(
         "apply every time that exercise comes up, as opposed to the notes on " +
         "one planned day or one logged set. Read these before writing a " +
         "program or advising on form — they are where 'my left shoulder does " +
-        "not like this angle' lives.",
+        "not like this angle' lives. Also returns cost_labels: what a movement " +
+        "costs this athlete, in the words they confirmed.",
       inputSchema: {
         exercise_id: z
           .string()
@@ -47,9 +49,10 @@ export function registerExerciseNotes(
           .order("updated_at", { ascending: false });
         if (args.exercise_id) q = q.eq("exercise_id", args.exercise_id);
         const rows = must(await q, "exercise notes");
+        const cost_labels = await costLabels(db, args.exercise_id ? [args.exercise_id] : undefined);
         return jsonResult({
-          data: { notes: rows },
-          metadata: { count: rows.length },
+          data: { notes: rows, cost_labels },
+          metadata: { count: rows.length, ...(cost_labels.length > 0 ? { cost_note: COST_LABEL_NOTE } : {}) },
         });
       }),
   );

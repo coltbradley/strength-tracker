@@ -4,6 +4,7 @@ import type { Db } from "../lib/db.ts";
 import { must, visibleExerciseIds } from "../lib/db.ts";
 import { guard, jsonResult, type RequestContext, ToolError } from "../lib/errors.ts";
 import { proposeTrim, type TrimRow } from "../lib/trimSession.ts";
+import { COST_LABEL_NOTE, costLabels } from "./cost_labels.ts";
 
 // One literal so scripts/check-selects.mjs checks every column against the view.
 const TRIM_COLUMNS =
@@ -107,18 +108,22 @@ export function registerSuggestTrim(
         const proposal = proposeTrim(rows, args.minutes, {
           keepPrehab: args.keep_prehab ?? false,
         });
+        // Words to mention beside the proposal. The drop order never reads them.
+        const cost_labels = await costLabels(db, [...visible]);
         return jsonResult({
           data: {
             planned_workout_id: days[0].id,
             label: days[0].label,
             scheduled_date: days[0].scheduled_date,
             ...proposal,
+            ...(cost_labels.length > 0 ? { cost_labels } : {}),
           },
           metadata: {
             note:
               "A proposal, not a change: nothing was written. Drop order is " +
               "optional, prehab, accessory; primary and unspecified entries " +
-              "are always kept. estimated_minutes is an estimate (see basis).",
+              "are always kept. estimated_minutes is an estimate (see basis)." +
+              (cost_labels.length > 0 ? ` ${COST_LABEL_NOTE}` : ""),
           },
         });
       }),

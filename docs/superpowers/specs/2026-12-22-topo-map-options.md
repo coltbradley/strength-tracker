@@ -5,8 +5,8 @@ status: active
 # Topographic map under the route: options for the owner
 
 - **Branch:** `claude/inspiring-fermat-t2vvdg`
-- **Status:** Proposal. The screens draw the route as a plain line until this
-  is decided (`docs/decisions.md`, 2026-12-22).
+- **Status:** Approved 2026-12-25: the offline region pack, Bay Area first
+  (`docs/decisions.md`). The screens draw a plain line until it is built.
 - **Question (owner, 2026-12-22):** are there open topo maps we can use?
 - **Differs from:** the forward plan, which said "MapKit route" (Lane C, 5).
   Any live map tells its provider roughly where the athlete runs, and ST-177
@@ -44,8 +44,49 @@ Order of work:
 3. **The map layer** behind the existing `RouteDrawing` line. No pack for a
    place means the plain line, as now.
 
-## Decisions needed
+## Built so far
 
-1. Offline pack (recommended), Apple Maps behind a switch, or stay with the
-   line?
-2. Which region first?
+- **Pack builder:** `scripts/map-pack/build.mjs`, regions in `regions.json`.
+  Its test builds a whole pack from a made-up hill. Contours every 20 m, the
+  hundreds marked; an elevation tile the source lacks is reported and left
+  without contours, never treated as sea level.
+- **The real Bay Area region, built 2026-12-25:** 344 MB (streets 231, contours
+  63, elevation 50), no elevation tile missing, about four minutes to build.
+  Mount Tamalpais and Mount Diablo show named trails, peaks with heights and
+  streams.
+- **The look:** `scripts/map-pack/style.mjs`, light and dark. Drawn in Chromium
+  at phone size over the real region, it asked for nothing outside its own
+  files.
+- **Publishing:** the `map-pack` workflow, run by hand, builds a region and
+  makes a release `map-<region>-<date>`.
+- **iPhone:** `RunMap.swift` draws the run on the map when the whole run lies in
+  a region on the phone, else the plain line with an offer to download it.
+- **Not yet:** seen on a real iPhone (hill shading, scrolling, a full download
+  with the app closed, and no network traffic while a map is open). The Mac
+  still draws the plain line.
+
+## Checked again, 2026-12-25
+
+From the projects' own repositories and docs. Nothing was built, and the sizes
+are estimates. This wins over the text above where they differ.
+
+- **iPhone: ready.** MapLibre Native reads a local PMTiles file since iOS 6.10.0;
+  use 7.1.0 (November 2026), which fixes hill shading over filled areas
+  ([changelog](https://github.com/maplibre/maplibre-native/blob/main/platform/ios/CHANGELOG.md),
+  [PMTiles guide](https://github.com/maplibre/maplibre-native/blob/main/platform/ios/MapLibre.docc/PMTiles.md)).
+- **Mac: a binary now exists** ([macos-v7.0.0](https://github.com/maplibre/maplibre-native/releases/tag/macos-v7.0.0)),
+  but its guide calls the AppKit part "not actively maintained". This is the
+  largest unknown; spike it early.
+- **MapKit with Apple's map switched off is out** as a privacy promise: Apple
+  calls that setting a
+  [hint](https://developer.apple.com/documentation/mapkit/mkoverlay/canreplacemapcontent()).
+- **Contours are not built in.** They are computed when the pack is made
+  (GDAL), and stored in the pack.
+- **Size for 100 x 100 km:** roughly 100 to 600 MB with trails, peaks and hill
+  shading, more where streets are dense.
+- **Hosting:** Supabase Storage on Pro can hold a pack. The app downloads it
+  whole: reading it in pieces would show the server which part was looked at.
+- **Style, fonts and icons ship with the app.** One remote address left in the
+  style would tell its server where the athlete runs.
+- **Needs a real iPhone:** no network requests while a map is open, smooth hill
+  shading, and a large download finishing in the background.

@@ -1,0 +1,247 @@
+// The region pack builder, end to end on a made-up hill (no downloads).
+//   node --test scripts/map-pack/build.test.mjs
+// Needs what build.mjs needs; without those tools the end-to-end case skips.
+
+import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
+import { execFileSync, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { BARE, PARTS, style, THEMES } from "./style.mjs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { build, calm, checkBbox, metres, network, TERRAIN_ZOOM, tileRange } from "./build.mjs";
+
+const PMTILES = process.env.PMTILES ?? "pmtiles";
+const has = (cmd, args) => spawnSync(cmd, args).status === 0;
+const skip = has(PMTILES, ["--help"]) && has("gdalinfo", ["--version"]) ? false : "needs pmtiles and the GDAL tools";
+
+test("the shipped regions are valid boxes", () => {
+  const regions = JSON.parse(readFileSync(new URL("regions.json", import.meta.url), "utf8"));
+  for (const r of Object.values(regions)) checkBbox(r.bbox);
+  assert.throws(() => checkBbox([-121, 36, -123, 38]));
+});
+
+test("tile numbers and elevation decoding match the published schemes", () => {
+  // Mount Diablo, 37.8816 N 121.9142 W.
+  assert.deepEqual(tileRange([-121.9142, 37.8816, -121.9142, 37.8816], 11), { x0: 330, x1: 330, y0: 790, y1: 790 });
+  assert.equal(metres(128, 0, 0), 0);
+  assert.equal(metres(132, 151, 128), 1175.5);
+});
+
+test("a trail's name gets a line without the switchbacks", () => {
+  const zigzag = Array.from({ length: 41 }, (_, i) => [i * 40, i % 2 ? 40 : 0]);
+  const line = calm(zigzag);
+  assert.ok(line.slice(8, -8).every(([, y]) => Math.abs(y - 20) < 4));
+  assert.deepEqual(line[0], [0, 0]);
+  for (let i = 1; i < line.length; i++) assert.ok(line[i][0] > line[i - 1][0]);
+});
+
+test("junctions and the ground between them", () => {
+  // A crossroads at the origin; its east arm is cut by a tile edge, 2 m apart.
+  const { junctions, legs } = network([[[0, 0], [500, 0]], [[502, 0], [1000, 0]], [[-700, 0], [0, 0]], [[0, 0], [0, 100]]]);
+  assert.deepEqual(junctions, [[0, 0]]);
+  assert.deepEqual(legs.map((l) => Math.round(l.length)).sort((a, b) => a - b), [700, 1000]);
+  // Two kilometres of Mercator at 38 degrees north are 1.58 on the ground.
+  assert.equal(Math.round(network([[[0, 4579425], [2000, 4579425]]]).legs[0].length), 1576);
+});
+
+test("a style reads only the addresses it was given", () => {
+  for (const theme of Object.keys(THEMES)) {
+    const s = style({ theme, base: "file:///pack", glyphs: "file:///fonts" });
+    assert.deepEqual(JSON.stringify(s).match(/[a-z]+:\/\/[^"]*/g).filter((u) => !/^(pmtiles|file):\/\/.*(\/pack\/|\/fonts\/)/.test(u)), []);
+    for (const l of s.layers) if (l.source) assert.ok(s.sources[l.source], l.id);
+    assert.equal(new Set(s.layers.map((l) => l.id)).size, s.layers.length);
+    for (const id of Object.values(PARTS).flat()) assert.equal(s.layers.some((l) => l.id === id), !(THEMES[theme].bare && BARE.includes(id)), id);
+  }
+});
+
+const y = (h) => [0.2126, 0.7152, 0.0722].reduce((sum, w, i) => {
+  const v = parseInt(h.slice(1 + i * 2, 3 + i * 2), 16) / 255;
+  return sum + w * (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+}, 0);
+const contrast = (a, b) => (Math.max(y(a), y(b)) + 0.05) / (Math.min(y(a), y(b)) + 0.05);
+
+test("height lines are brown on earth, dark on rock and blue on ice, and brown when nothing says", () => {
+  for (const theme of ["light", "dark"]) {
+    const c = THEMES[theme], line = style({ theme, base: "P", glyphs: "F" }).layers.find((l) => l.id === "contour");
+    assert.deepEqual(line.paint["line-color"], ["match", ["coalesce", ["get", "ground"], ""], "rock", c.contourOn.rock, "ice", c.contourOn.ice, c.contour]);
+    for (const on of Object.values(c.contourOn)) for (const ground of [c.land, c.rock]) assert.ok(contrast(on, ground) >= 3, `${theme} ${on} on ${ground}`);
+  }
+});
+
+test("in the sun the run stands out from all it crosses, and every word from what is under it", () => {
+  const c = THEMES.sunlight, s = style({ theme: "sunlight", base: "P", glyphs: "F" });
+  assert.ok(!s.layers.some((l) => l.type === "hillshade") && y(c.land) === 1);
+  // Every colour drawn under the run, read from the style itself.
+  const under = s.layers.slice(0, s.layers.findIndex((l) => l.id === "route")).map((l) => [l.id, l.paint["background-color"] ?? l.paint["fill-color"] ?? l.paint["line-color"]]);
+  assert.ok(under.length > 10);
+  for (const [id, color] of under) assert.ok(contrast(c.route, color) >= 3, `the run on ${id}: ${contrast(c.route, color)}`);
+  for (const l of s.layers.filter((l) => l.type === "symbol")) {
+    for (const ground of [c.land, c.water, c.halo, c.road]) assert.ok(contrast(l.paint["text-color"], ground) >= 4.5, `${l.id} on ${ground}`);
+  }
+  for (const l of s.layers.filter((l) => l["source-layer"]?.startsWith("contour"))) assert.deepEqual(l.filter, ["==", ["to-number", ["get", "major"]], 1], l.id);
+});
+
+test("text, trails and their edges stand out in every look", () => {
+  for (const [name, c] of Object.entries(THEMES)) {
+    for (const t of ["text", "dim", "pathText", "track", "contourText", "waterText"]) {
+      const [a, b] = [y(c[t]), y(c.halo)];
+      assert.ok((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) >= 4.5, `${name} ${t}`);
+    }
+    // The hills darken and lighten the ground, so a trail also has an edge: it
+    // stands out from the trail everywhere, and from the ground where the trail does not.
+    for (const ground of ["land", "wood", "grass", "park"].filter((g) => c[g])) {
+      for (const [l, least] of [["path", 3], ["track", 3], ["line", 2.4], ["contour", 2.4]]) {
+        assert.ok(contrast(c[l], c[ground]) >= least, `${name} ${l} on ${ground}: ${contrast(c[l], c[ground])}`);
+      }
+    }
+    for (const l of ["path", "track"]) assert.ok(contrast(c[l], c.halo) >= 6, `${name} ${l} on its edge`);
+  }
+});
+
+test("ski.py: only what can be skied, OpenStreetMap's own grade, and a name in Latin letters where there is one", () => {
+  const rows = {
+    lift: [["Old", { "abandoned": "yes" }], ["Off", { "disused:aerialway": "chair_lift" }], ["Soon", { "construction": "yes" }], ["Shut", { "status": "closed" }],
+      ["Open", { "disused": "no", "abandoned:highway": "track" }], ["第１ペア", {}, { ja: "第１ペア", en: "No1 Pair Lift" }], ["キング", {}], [null, {}]],
+    piste: [["Pié", { "piste:type": "downhill", "piste:difficulty": "novice", "piste:ref": "7a" }], ["Main Road", { "piste:type": "downhill;nordic", highway: "track", ref: "FS 4", "piste:difficulty": "double" }],
+      ["Dream", { "piste:type": "downhill", "proposed:piste:type": "downhill" }], ["Loop", { "piste:type": "nordic" }], ["Bowl", { "piste:type": "downhill", area: "yes" }]],
+  };
+  const script = `import json, sys
+sys.path.insert(0, sys.argv[1])
+import ski
+for kind, rows in json.loads(sys.argv[2]).items():
+    for name, tags, *names in rows:
+        out = getattr(ski, kind)({"class": "chair_lift", "names": {"primary": name, "common": list(names[0].items()) if names else None}, "source_tags": list(tags.items())})
+        if out: print("|".join(str(v if v is not None else "") for v in out.values()))`;
+  const got = execFileSync("python3", ["-B", "-c", script, fileURLToPath(new URL(".", import.meta.url)), JSON.stringify(rows)], { encoding: "utf8" });
+  assert.deepEqual(got.trim().split("\n"), ["lifts|Open||chair_lift", "lifts|No1 Pair Lift|第１ペア|chair_lift", "lifts|キング||chair_lift", "lifts|||chair_lift",
+    "pistes|Pié||7a|novice|", "pistes|||||"]);
+});
+
+test("a pack holds unbroken contours, credits and matching hashes", { skip }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), "map-pack-test-"));
+  try {
+    const sh = (cmd, ...args) => execFileSync(cmd, args, { maxBuffer: 1 << 26, stdio: ["ignore", "pipe", "pipe"] });
+    // A 510 m cone centred on the corner where four tiles meet.
+    const Z = TERRAIN_ZOOM, S = 256, X = 660, Y = 1580, n = 2 ** Z;
+    const lon = (x) => (x / n) * 360 - 180;
+    const lat = (y) => (Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / n))) * 180) / Math.PI;
+    const { DatabaseSync } = await import("node:sqlite");
+    const db = new DatabaseSync(join(dir, "t.mbtiles"));
+    db.exec("create table metadata (name text, value text); create table tiles (zoom_level int, tile_column int, tile_row int, tile_data blob); create unique index i on tiles (zoom_level, tile_column, tile_row)");
+    const meta = db.prepare("insert into metadata values (?, ?)");
+    for (const [k, v] of Object.entries({ name: "t", format: "webp", minzoom: String(Z), maxzoom: String(Z),
+      bounds: [lon(X), lat(Y + 2), lon(X + 2), lat(Y)].join(",") })) meta.run(k, v);
+    const put = db.prepare("insert into tiles values (?, ?, ?, ?)");
+    for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
+      const px = Buffer.alloc(S * S * 3);
+      for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) {
+        const h = Math.max(0, 510 - 3 * Math.hypot(dx * S + i + 0.5 - S, dy * S + j + 0.5 - S)) + 32768;
+        px.set([h >> 8, h & 255, Math.floor((h % 1) * 256)], (j * S + i) * 3);
+      }
+      const ppm = join(dir, "t.ppm"), webp = join(dir, "t.webp");
+      writeFileSync(ppm, Buffer.concat([Buffer.from(`P6\n${S} ${S}\n255\n`), px]));
+      sh("gdal_translate", "-q", "-of", "WEBP", "-co", "LOSSLESS=YES", ppm, webp);
+      put.run(Z, X + dx, n - 1 - (Y + dy), readFileSync(webp));
+    }
+    db.close();
+    sh(PMTILES, "convert", join(dir, "t.mbtiles"), join(dir, "t.pmtiles"));
+
+    const [cx, cy] = [lon(X + 1), lat(Y + 1)];
+    // One named trail over many tiles, a closed one, a nameless pavement, and three places.
+    const way = (props, dy) => ({ type: "Feature", properties: { kind: "path", access: null, name: null, "name:en": null, ...props },
+      geometry: { type: "LineString", coordinates: [[cx - 0.1, cy + dy], [cx + 0.1, cy + dy]] } });
+    const spot = (kind, dx) => ({ type: "Feature", properties: { kind, name: kind === "trailhead" ? "Made Up Gate" : null, "name:en": null },
+      geometry: { type: "Point", coordinates: [cx + dx, cy] } });
+    const layers = {
+      roads: [way({ kind_detail: "path", name: "Made Up Trail" }, 0.001), way({ kind_detail: "track", access: "private" }, 0.01), way({ kind_detail: "footway" }, 0.02)],
+      pois: [spot("drinking_water", 0.01), spot("trailhead", 0.02), spot("hairdresser", 0.03)],
+      // Rock over the cone's east side, ice over the south, and woods, which say nothing.
+      landuse: [["bare_rock", cx, cy - 0.05, cx + 0.05, cy + 0.05], ["glacier", cx - 0.05, cy - 0.05, cx + 0.05, cy], ["wood", cx - 0.05, cy, cx, cy + 0.05]].map(([kind, w, s, e, n]) => (
+        { type: "Feature", properties: { kind }, geometry: { type: "Polygon", coordinates: [[[w, s], [e, s], [e, n], [w, n], [w, s]]] } })),
+    };
+    for (const [name, features] of Object.entries(layers)) {
+      writeFileSync(join(dir, "s.geojson"), JSON.stringify({ type: "FeatureCollection", features }));
+      sh("ogr2ogr", "-q", ...(name === "roads" ? ["-f", "GPKG"] : ["-update"]), join(dir, "s.gpkg"), join(dir, "s.geojson"), "-nln", name);
+    }
+    sh("ogr2ogr", "-q", "-f", "PMTiles", join(dir, "s.pmtiles"), join(dir, "s.gpkg"), "-dsco", "MAXZOOM=12");
+    // Two pistes, one past the box and one without a grade, and a lift, as ski.py writes them.
+    const slope = (properties, dy, reach = 0.02) => ({ type: "Feature", properties, geometry: { type: "LineString", coordinates: [[cx - reach, cy + dy], [cx + reach, cy + dy]] } });
+    writeFileSync(join(dir, "ski.json"), JSON.stringify({ type: "FeatureCollection", release: "2026-01-01.0", features: [
+      slope({ layer: "pistes", name: "Made Up Bowl", name_local: "Erfundene Mulde", ref: "7", difficulty: "freeride", grooming: null }, 0.003, 0.2),
+      slope({ layer: "pistes", name: null, difficulty: null, grooming: "classic" }, 0.006), slope({ layer: "lifts", name: "Made Up Chair", kind: "chair_lift" }, 0.009)] }));
+    writeFileSync(join(dir, "bare.json"), JSON.stringify({ type: "FeatureCollection", release: "2026-01-01.0", features: [] }));
+    writeFileSync(join(dir, "credits.json"), '[{"source":"made up"}]');
+
+    const out = join(dir, "pack");
+    const args = { id: "test", region: { name: "Test", bbox: [cx - 0.06, cy - 0.05, cx + 0.06, cy + 0.05] },
+      streets: join(dir, "s.pmtiles"), terrain: join(dir, "t.pmtiles"), credits: join(dir, "credits.json"), ski: join(dir, "ski.json"), out };
+    const m = await build(args);
+
+    assert.deepEqual(m.elevation_tiles, { read: 4, missing: 0 });
+    for (const f of m.files) {
+      assert.equal(createHash("sha256").update(readFileSync(join(out, f.file))).digest("hex"), f.sha256, f.file);
+    }
+    assert.ok(m.credits.includes("© OpenStreetMap contributors"));
+
+    const read = (zoom) => JSON.parse(sh("ogr2ogr", "-f", "GeoJSON", "/vsistdout/", join(out, "contours.pmtiles"), "contour",
+      "-oo", `ZOOM_LEVEL=${zoom}`, "-t_srs", "EPSG:4326")).features;
+    const heights = (fs) => [...new Set(fs.map((f) => f.properties.ele))].sort((a, b) => a - b);
+    assert.deepEqual(heights(read(10)), [100, 200, 300, 400, 500]);
+    assert.deepEqual(heights(read(13)), Array.from({ length: 25 }, (_, i) => (i + 1) * 20));
+    const close = JSON.parse(sh("ogr2ogr", "-f", "GeoJSON", "/vsistdout/", join(out, "contours.pmtiles"), "contour_close")).features;
+    assert.deepEqual(heights(close), Array.from({ length: 26 }, (_, i) => i * 20 + 10).filter((h) => h < 510));
+    assert.ok(read(13).every((f) => Boolean(f.properties.major) === (f.properties.ele % 100 === 0)));
+    // The 300 m ring lies 70 pixels from the top, on every side of the seam.
+    const ring = read(13).filter((f) => f.properties.ele === 300).flatMap((f) => f.geometry.coordinates.flat(f.geometry.type === "LineString" ? 0 : 1));
+    const pixel = 360 / n / S;
+    for (const [side, reach] of [["east", Math.max(...ring.map((p) => p[0])) - cx], ["west", cx - Math.min(...ring.map((p) => p[0]))]]) {
+      assert.ok(Math.abs(reach / pixel - 70) < 1.5, `${side}: ${reach / pixel} pixels`);
+    }
+
+    // Ice wins over rock, and a line keeps its length: a quarter of the ring is earth, a quarter rock, half ice.
+    const share = {};
+    for (const f of read(13).filter((f) => f.properties.ele === 300)) {
+      const ground = f.properties.ground ?? "earth";
+      for (const l of f.geometry.type === "LineString" ? [f.geometry.coordinates] : f.geometry.coordinates) {
+        for (let i = 1; i < l.length; i++) {
+          const [x, y] = [(l[i][0] + l[i - 1][0]) / 2 - cx, (l[i][1] + l[i - 1][1]) / 2 - cy];
+          if (Math.min(Math.abs(x), Math.abs(y)) > pixel) assert.equal(ground, y < 0 ? "ice" : x > 0 ? "rock" : "earth");
+          share[ground] = (share[ground] ?? 0) + Math.hypot(l[i][0] - l[i - 1][0], (l[i][1] - l[i - 1][1]) / Math.cos((cy * Math.PI) / 180)) / (2 * Math.PI * 70 * pixel);
+        }
+      }
+    }
+    for (const [ground, of] of [["earth", 0.25], ["rock", 0.25], ["ice", 0.5]]) assert.ok(Math.abs(share[ground] - of) < 0.02, `${ground}: ${share[ground]}`);
+
+    const trails = (layer, zoom) => JSON.parse(sh("ogr2ogr", "-f", "GeoJSON", "/vsistdout/", join(out, "trails.pmtiles"), layer, "-oo", `ZOOM_LEVEL=${zoom}`)).features;
+    for (const zoom of [9, 12, 14]) {
+      const seen = new Set(trails("trail", zoom).map((f) => `${f.properties.kind} ${f.properties.closed} ${f.properties.name ?? ""}`));
+      assert.deepEqual([...seen].sort(), ["track 1 ", "trail 0 Made Up Trail"], `zoom ${zoom}`);
+    }
+    assert.deepEqual([...new Set(trails("trail_name", 13).map((f) => f.properties.name))], ["Made Up Trail"]);
+    assert.deepEqual([...new Set(trails("place", 13).map((f) => f.properties.kind))].sort(), ["drinking_water", "trailhead"]);
+
+    assert.deepEqual([m.sources.ski, m.credits.at(-1), m.files.map((f) => f.file).includes("ski.pmtiles")], ["2026-01-01.0", "Overture Maps Foundation", true]);
+    assert.deepEqual([m.licence.url, m.licence.files], ["https://opendatacommons.org/licenses/odbl/1-0/", ["streets.pmtiles", "trails.pmtiles", "ski.pmtiles"]]);
+    for (const zoom of [10, 14]) {
+      const skied = (layer) => JSON.parse(sh("ogr2ogr", "-f", "GeoJSON", "/vsistdout/", join(out, "ski.pmtiles"), layer, "-oo", `ZOOM_LEVEL=${zoom}`, "-t_srs", "EPSG:4326")).features;
+      const [pistes, lifts] = [skied("pistes"), skied("lifts")];
+      assert.deepEqual([...new Set(pistes.map((f) => `${f.properties.name ?? ""}|${f.properties.name_local ?? ""}|${f.properties.ref ?? ""}|${f.properties.difficulty ?? ""}|${f.properties.grooming ?? ""}`))].sort(), ["Made Up Bowl|Erfundene Mulde|7|freeride|", "||||classic"], `zoom ${zoom}`);
+      assert.deepEqual([...new Set(lifts.map((f) => `${f.properties.name}|${f.properties.kind}`))], ["Made Up Chair|chair_lift"]);
+      const east = Math.max(...pistes.flatMap((f) => f.geometry.coordinates.flat(Infinity).filter((_, i) => i % 2 === 0)));
+      assert.ok(east < cx + 0.061, "cut to the box");
+    }
+    const flat = await build({ ...args, out: join(dir, "flat"), ski: join(dir, "bare.json") });
+    assert.ok(!/ski|Overture/.test(JSON.stringify(flat.files) + flat.credits + Object.keys(flat.sources)), "nowhere to ski: no file, no credit");
+
+    await assert.rejects(build(args), /EEXIST/);
+    const broken = join(dir, "broken");
+    await assert.rejects(build({ ...args, out: broken, credits: join(dir, "none.json") }), /ENOENT/);
+    assert.equal(existsSync(broken), false, "a failed build leaves no folder");
+    assert.ok(existsSync(join(out, "manifest.json")), "the finished pack is untouched");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -93,6 +93,9 @@ import {
 import { registerCalculateZones, registerGetGuardrails } from "../tools/guardrails.ts";
 import { registerGetZoneSets, registerProposeZoneSet } from "../tools/zone_sets.ts";
 import { registerGetTrainingState } from "../tools/training_state.ts";
+import { registerGetBlockReview, registerReviewBlock } from "../tools/block_reviews.ts";
+import { registerGetExternalPlan, registerProposeExternalPlan } from "../tools/external_plans.ts";
+import { registerProposeCostLabel } from "../tools/cost_labels.ts";
 import { registerGetFuelling } from "../tools/fuelling.ts";
 import { registerUpdatePlannedWorkout } from "../tools/update_planned_workout.ts";
 import { registerUpsertProgram } from "../tools/upsert_program.ts";
@@ -211,6 +214,16 @@ function buildServer(ctx: RequestContext, userId: string): McpServer {
   // protein_target for db.ownerId, every one a model read). On for the in-app
   // coach: it writes nothing (reviewed against coach/lib/disabledTools.ts).
   registerGetFuelling(server, db, ctx);
+  // ST-52 block reviews. get_block_review reads; review_block files a frozen
+  // document that applies nothing, so both are on for the in-app coach. No
+  // confirm tool: only the athlete's session reads or dismisses one.
+  registerGetBlockReview(server, db, ctx);
+  registerReviewBlock(server, db, ctx);
+  // An unconfirmed exercise_cost_labels row; only the athlete's session confirms.
+  registerProposeCostLabel(server, db, ctx);
+  // A running coach's plan: read, and drafts only. Protected in the database.
+  registerGetExternalPlan(server, db, ctx);
+  registerProposeExternalPlan(server, db, ctx);
   return server;
 }
 

@@ -8,7 +8,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { BudgetStore } from "./budget.ts";
 import type { CachedToken, WeightSample } from "./garmin.ts";
-import { credentialRejectionOf, type RouteRow, type StatusPatch, type Store, type WellnessRow } from "./ingest.ts";
+import { credentialRejectionOf, type DeviceKind, type ScheduleHold, type RouteRow, type SkiLegRow, type StatusPatch, type Store, type WellnessRow } from "./ingest.ts";
 import { FIDELITY, type LapRow, measurementsOnly, type NormalizedActivity, type Source, type StreamRow } from "./normalize.ts";
 
 export const BUCKET = "activity-files";
@@ -166,7 +166,7 @@ export function supabaseStore(db: SupabaseClient): Store {
         vaultSecret: vaultSecretName(plain),
         enabled: data.enabled as boolean,
         keyExpiresAt: (data.key_expires_at as string | null) ?? null,
-        pullMode: data.pull_mode === "mac" ? "mac" : "server",
+        pullMode: data.pull_mode === "mac" || data.pull_mode === "phone" ? data.pull_mode : "server",
       };
     },
 
@@ -249,15 +249,35 @@ export function supabaseStore(db: SupabaseClient): Store {
       return { claimed: false, lastAttemptAt: (held?.last_attempt_at as string | null | undefined) ?? null };
     },
 
-    async credentialRejection(userId, provider) {
-      const { data, error } = await db.from("integration_status").select("last_result")
+    async scheduleHold(userId, provider) {
+      const { data, error } = await db.from("integration_status").select("last_result, retry_after")
         .eq("user_id", userId).eq("provider", provider).maybeSingle();
-      if (error) fail("credential rejection", error);
-      return credentialRejectionOf(data?.last_result ?? null);
+      if (error) fail("schedule hold", error);
+      return {
+        rejected: credentialRejectionOf(data?.last_result ?? null),
+        retry_after: (data?.retry_after as string | null | undefined) ?? null,
+      } satisfies ScheduleHold;
+    },
+
+    async setGarminEnabled(userId, enabled) {
+      const { data, error } = await db.from("integration_credentials").update({ enabled })
+        .eq("user_id", userId).eq("provider", "garmin").is("disconnected_at", null).select("user_id");
+      if (error) fail("set enabled", error);
+      if ((data ?? []).length > 0) return "ok";
+      const { data: row, error: readErr } = await db.from("integration_credentials").select("disconnected_at")
+        .eq("user_id", userId).eq("provider", "garmin").maybeSingle();
+      if (readErr) fail("set enabled (row)", readErr);
+      return row ? "disconnected" : "not_connected";
+    },
+
+    async disconnectGarmin(userId) {
+      const { data, error } = await db.rpc("disconnect_integration", { p_user_id: userId, p_provider: "garmin" });
+      if (error) fail("disconnect", error);
+      return data === true;
     },
 
     async readProgress(userId, provider) {
-      const { data, error } = await db.from("integration_status").select("wellness_through, weight_through, wellness_backfill_next, wellness_backfill_from, activities_pending_from, weight_pending_from")
+      const { data, error } = await db.from("integration_status").select("wellness_through, weight_through, wellness_backfill_next, wellness_backfill_from, activities_pending_from, weight_pending_from, activity_gaps")
         .eq("user_id", userId).eq("provider", provider).maybeSingle();
       if (error) fail("progress", error);
       return {
@@ -267,6 +287,7 @@ export function supabaseStore(db: SupabaseClient): Store {
         wellness_backfill_from: (data?.wellness_backfill_from as string | null | undefined) ?? null,
         activities_pending_from: (data?.activities_pending_from as string | null | undefined) ?? null,
         weight_pending_from: (data?.weight_pending_from as string | null | undefined) ?? null,
+        activity_gaps: (data?.activity_gaps as Record<string, string> | null | undefined) ?? {},
       };
     },
 
@@ -295,7 +316,7 @@ export function supabaseStore(db: SupabaseClient): Store {
     },
 
     async resolveIngestToken(tokenSha256) {
-      const { data, error } = await db.from("ingest_devices").select("id, user_id")
+      const { data, error } = await db.from("ingest_devices").select("id, user_id, kind")
         .eq("token_sha256", tokenSha256).eq("provider", "garmin").is("revoked_at", null)
         .gt("expires_at", new Date().toISOString()).maybeSingle();
       if (error) fail("ingest device", error);
@@ -310,7 +331,22 @@ export function supabaseStore(db: SupabaseClient): Store {
         // Reported, never fatal, and never the token or its hash.
         console.warn(JSON.stringify({ event: "ingest_device_stamp_failed", device_id: data.id, error: stampErr.message.slice(0, 200) }));
       }
-      return { deviceId: data.id as string, userId: data.user_id as string };
+      return { deviceId: data.id as string, userId: data.user_id as string, kind: data.kind as DeviceKind };
+    },
+
+    async registerPhone(userId, label, tokenSha256) {
+      const { data, error } = await db.rpc("register_phone_ingest", {
+        p_user_id: userId, p_label: label, p_token_sha256: tokenSha256,
+      });
+      if (error) fail("register phone", error);
+      if (data !== "ok" && data !== "not_connected") throw new Error("register phone: unexpected answer");
+      return data;
+    },
+
+    async revokeIngestDevice(userId, deviceId) {
+      const { error } = await db.from("ingest_devices").update({ revoked_at: new Date().toISOString() })
+        .eq("id", deviceId).eq("user_id", userId).is("revoked_at", null);
+      if (error) fail("revoke ingest device", error);
     },
 
     async routePrivacyRadius(userId) {
@@ -350,13 +386,39 @@ export function supabaseStore(db: SupabaseClient): Store {
       if (error) fail("remove route", error);
     },
 
+    async replaceSkiLegs(userId, activityId, legs: SkiLegRow[]) {
+      if (legs.length > 0) {
+        const { error } = await db.from("activity_ski_legs").upsert(
+          legs.map((l) => ({
+            activity_id: activityId,
+            user_id: userId,
+            leg_index: l.leg_index,
+            kind: l.kind,
+            started_at: l.started_at,
+            ended_at: l.ended_at,
+            vertical_m: l.vertical_m,
+            distance_m: l.distance_m,
+            max_speed_mps: l.max_speed_mps,
+            start_fraction: l.start_fraction,
+            end_fraction: l.end_fraction,
+          })),
+          { onConflict: "activity_id,leg_index" },
+        );
+        if (error) fail("store ski legs", error);
+      }
+      // What an earlier derivation had past the new last one.
+      const { error } = await db.from("activity_ski_legs").delete().eq("user_id", userId).eq("activity_id", activityId)
+        .gte("leg_index", legs.length);
+      if (error) fail("remove old ski legs", error);
+    },
+
     async routeCandidates(userId, after, limit) {
-      let q = db.from("activities").select("id, raw_file_path, raw_sha256")
+      let q = db.from("activities").select("id, sport, raw_file_path, raw_sha256")
         .eq("user_id", userId).is("duplicate_of", null).not("raw_file_path", "is", null);
       if (after !== null) q = q.gt("id", after);
       const { data, error } = await q.order("id", { ascending: true }).limit(limit);
       if (error) fail("route candidates", error);
-      const rows = (data ?? []) as { id: string; raw_file_path: string; raw_sha256: string | null }[];
+      const rows = (data ?? []) as { id: string; sport: string; raw_file_path: string; raw_sha256: string | null }[];
       if (rows.length === 0) return [];
       const { data: routes, error: routeErr } = await db.from("activity_routes")
         .select("activity_id, source_sha256, derivation_version, trim_radius_m")
@@ -367,6 +429,7 @@ export function supabaseStore(db: SupabaseClient): Store {
         const route = byId.get(r.id);
         return {
           id: r.id,
+          sport: r.sport,
           raw_file_path: r.raw_file_path,
           raw_sha256: r.raw_sha256 ?? null,
           route: route

@@ -12,6 +12,9 @@ protocol CoachSource: Sendable {
              onEvent: @escaping @Sendable (CoachEvent) -> Void, onInterrupted: @escaping @Sendable () -> Void) async
     func recover(turnId: String) async -> String?
     func enabled(userId: String) async -> (enabled: Bool, reason: String?)
+    /// This person's own answer to what the coach sends (ST-172).
+    func consent(userId: String) async -> CoachConsent
+    func saveConsent(userId: String, accepted: Bool) async -> Bool
 }
 
 extension CoachClient: CoachSource {}
@@ -36,46 +39,96 @@ struct CoachView: View {
     @State private var activity: String?
     @State private var error: String?
     @State private var access: (enabled: Bool, reason: String?) = (true, nil)
+    @State private var consent: CoachConsent = .checking
+    /// The person asked to read the notice again, from the thread or after a no.
+    @State private var reviewing = false
+    @State private var saving = false
+    @State private var noticeError: String?
     @State private var files: [CoachAttachment] = []
     @State private var photoItems: [PhotosPickerItem] = []
     @State private var importing = false
 
     static let maxTurns = 40
+    /// What a message with only files says.
+    static let filesOnly = "(see attached)"
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: Tokens.s6) {
-                            if messages.isEmpty {
-                                Text("Ask about today’s session, your progress, or send what your coach wrote.")
-                                    .font(Typeface.sans(16)).foregroundStyle(Theme.textDim).padding(.top, Tokens.s9)
-                            }
-                            ForEach(messages) { m in bubble(m).id(m.id) }
-                            if let activity {
-                                Text(activity).eyebrow(Theme.accent, size: 12, weight: .bold)
-                                    .accessibilityIdentifier("coach-activity")
-                            }
-                            if let error { Text(error).font(Typeface.sans(15)).foregroundStyle(Theme.danger) }
-                            Color.clear.frame(height: 1).id("end")
-                        }
-                        .padding(Theme.gutter)
-                    }
-                    .onChange(of: messages) { _, _ in withAnimation { proxy.scrollTo("end") } }
+                switch screen {
+                case .thread:
+                    thread
+                    composer
+                case .notice:
+                    CoachNoticeView(saving: saving, error: noticeError) { yes in Task { await answer(yes) } }
+                case .off:
+                    CoachOffView { review() }
                 }
-                composer
             }
             .background(Theme.paper.ignoresSafeArea())
             .navigationTitle("Coach")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
-                ToolbarItem(placement: .primaryAction) {
-                    Button("New") { messages = []; save() }.disabled(busy || messages.isEmpty)
+                ToolbarItem(placement: .cancellationAction) {
+                    if reviewing {
+                        Button("Back") { reviewing = false }.disabled(saving)
+                    } else {
+                        Button("Close") { dismiss() }
+                    }
+                }
+                ToolbarItemGroup(placement: .primaryAction) {
+                    if screen == .thread {
+                        if canAsk {
+                            Button { review() } label: { Image(systemName: "info.circle") }
+                                .disabled(busy)
+                                .accessibilityLabel("What the coach sends, and your answer")
+                                .accessibilityIdentifier("coach-about")
+                        }
+                        Button("New") { messages = []; save() }.disabled(busy || messages.isEmpty)
+                    }
                 }
             }
             .task { await open() }
+        }
+    }
+
+    /// Which screen the person's answer allows (ST-172).
+    var screen: CoachScreen { .of(accessEnabled: access.enabled, consent: consent, reviewing: reviewing) }
+    var canAsk: Bool { CoachScreen.canSend(accessEnabled: access.enabled, consent: consent) }
+
+    var thread: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: Tokens.s6) {
+                    if messages.isEmpty, canAsk {
+                        Text("Ask about today’s session, your progress, or send what your coach wrote.")
+                            .font(Typeface.sans(16)).foregroundStyle(Theme.textDim).padding(.top, Tokens.s9)
+                    }
+                    ForEach(messages) { m in bubble(m).id(m.id) }
+                    if let activity {
+                        Text(activity).eyebrow(Theme.accent, size: 12, weight: .bold)
+                            .accessibilityIdentifier("coach-activity")
+                    }
+                    if let error { Text(error).font(Typeface.sans(15)).foregroundStyle(Theme.danger) }
+                    Color.clear.frame(height: 1).id("end")
+                }
+                .padding(Theme.gutter)
+            }
+            .onChange(of: messages) { _, _ in withAnimation { proxy.scrollTo("end") } }
+        }
+    }
+
+    /// In place of the composer until there is a yes to send on.
+    @ViewBuilder
+    var consentPending: some View {
+        if consent == .failed {
+            Text(CoachNotice.notChecked).font(Typeface.sans(15)).foregroundStyle(Theme.text)
+                .accessibilityIdentifier("coach-not-checked")
+            Button("Try again") { Task { await check() } }
+                .buttonStyle(KeyButtonStyle())
+                .accessibilityIdentifier("coach-check-again")
+        } else {
+            Text(CoachNotice.checking).font(Typeface.sans(15)).foregroundStyle(Theme.textDim)
         }
     }
 
@@ -84,6 +137,8 @@ struct CoachView: View {
             if !access.enabled {
                 Text(access.reason ?? "The coach is switched off for your account.")
                     .font(Typeface.sans(15)).foregroundStyle(Theme.textDim)
+            } else if !canAsk {
+                consentPending
             } else {
                 if !files.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -216,9 +271,43 @@ struct CoachView: View {
 
     func open() async {
         messages = (try? model.account?.log.value([CoachMessage].self, for: "coach_thread")) ?? []
-        if let coach = model.coach, let owner = model.account?.ownerId {
-            access = await coach.enabled(userId: owner)
+        await check()
+    }
+
+    /// Asked of the server every time the coach opens: an answer remembered on
+    /// the phone could be one the person has since taken back elsewhere.
+    func check() async {
+        guard let coach = model.coach, let owner = model.account?.ownerId else {
+            consent = .failed
+            return
         }
+        consent = .checking
+        async let on = coach.enabled(userId: owner)
+        async let answer = coach.consent(userId: owner)
+        let (nowOn, nowAnswer) = await (on, answer)
+        guard model.account?.ownerId == owner else { return }
+        access = nowOn
+        consent = nowAnswer
+    }
+
+    func review() {
+        noticeError = nil
+        reviewing = true
+    }
+
+    /// Nothing changes on screen until the server has the answer.
+    func answer(_ accepted: Bool) async {
+        guard !saving, let coach = model.coach, let owner = model.account?.ownerId else { return }
+        saving = true
+        noticeError = nil
+        let saved = await coach.saveConsent(userId: owner, accepted: accepted)
+        saving = false
+        guard saved else {
+            noticeError = CoachNotice.notSaved
+            return
+        }
+        consent = accepted ? .accepted : .declined
+        reviewing = false
     }
 
     /// Files are not kept in the thread (coach.ts saveThread): names stay, data goes.
@@ -236,6 +325,7 @@ struct CoachView: View {
             error = "The coach isn’t available in this build."
             return
         }
+        guard canAsk else { return }
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty || !files.isEmpty else { return }
         if let refusal = CoachAttachment.check(files) {
@@ -248,7 +338,7 @@ struct CoachView: View {
         error = nil
         busy = true
         let turnId = UUID().uuidString.lowercased()
-        messages.append(CoachMessage(turn: CoachTurn(role: .user, text: text.isEmpty ? "(see attached)" : text,
+        messages.append(CoachMessage(turn: CoachTurn(role: .user, text: text.isEmpty ? Self.filesOnly : text,
                                                      attachments: sending.isEmpty ? nil : sending)))
         let turns = Array(messages.map(\.turn).suffix(Self.maxTurns))
         messages.append(CoachMessage(turn: CoachTurn(role: .assistant, text: ""), turnId: turnId))
@@ -287,7 +377,25 @@ struct CoachView: View {
             if messages[i].turn.text.isEmpty { messages.remove(at: i) }
             error = m
             save()
+        case .consentNeeded(let answer):
+            busy = false
+            activity = nil
+            messages.remove(at: i)
+            unsend()
+            consent = answer
+            noticeError = nil
+            save()
         }
+    }
+
+    /// Put the refused message back in the composer, so it can be sent after a yes.
+    func unsend() {
+        guard let last = messages.last, last.turn.role == .user else { return }
+        messages.removeLast()
+        let returned = last.turn.attachments ?? []
+        let text = !returned.isEmpty && last.turn.text == Self.filesOnly ? "" : last.turn.text
+        draft = [text, draft].filter { !$0.isEmpty }.joined(separator: "\n")
+        files = returned + files
     }
 
     func recover(_ id: UUID, _ turnId: String) async {

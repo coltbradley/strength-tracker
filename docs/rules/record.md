@@ -62,6 +62,9 @@ null` is false: without it, saving an unrated set unrated writes a void and a
   can say what changed and why, never to compute a ratio — the same rule
   `v_weekly_summary`'s two counts already enforce for planned days: a
   skip is context for the NEXT session, not a score on this one.
+- `v_prescriptions_not_logged` is the rest of a finished day: planned, with no
+  set and no skip. It may have been done, so it reads "not logged", never
+  "missed", and is never divided into a rate. Warmups are left out.
 
 ## Soft delete (sessions, programs, planned days)
 

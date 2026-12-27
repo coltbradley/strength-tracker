@@ -1,0 +1,187 @@
+// What the shader needs to know about the ground: where shadows end, how high
+// it is, which way it faces, where trees stand, and the grain that clouds and
+// earth are made of. Worked out once; the same ground is always the same.
+
+import Foundation
+
+/// Always the same numbers, so the same run is the same picture every time and
+/// a film's pieces fit each other.
+struct Dice {
+    private var state: UInt64
+
+    init(_ seed: UInt64) { state = seed }
+
+    /// 0 up to 1.
+    mutating func next() -> Float {
+        state = state * 16_807 % 2_147_483_647
+        return Float(Double(state) / 2_147_483_647)
+    }
+}
+
+public enum SceneGround {
+    /// A number in the two bytes a graphics chip can blend between.
+    static func half(_ v: Float) -> UInt16 {
+        let bits = v.bitPattern, sign = UInt16(truncatingIfNeeded: bits >> 16) & 0x8000
+        let exponent = Int(bits >> 23 & 0xff) - 112
+        guard exponent > 0 else { return sign } // Too small to matter here.
+        guard exponent < 31 else { return sign | 0x7bff }
+        let rounded = UInt32(exponent) << 10 + (bits & 0x7f_ffff + 0x1000) >> 13
+        return sign | UInt16(min(rounded, 0x7bff))
+    }
+
+    /// For every corner of the ground: how high its shadow reaches, its height,
+    /// and how far it leans east and south. Four halves each.
+    public static func shade(_ model: TerrainModel, _ cover: LandCover, _ look: SceneLook) -> [UInt16] {
+        let columns = model.box.columns, rows = model.box.rows, cell = model.unitsPerCell
+        let tops = model.tops.map { $0.isNaN ? 0 : $0 }, sun = look.sunward
+        let flat = (sun.x * sun.x + sun.z * sun.z).squareRoot(), dx = sun.x / flat / cell, dz = sun.z / flat / cell, rise = sun.y / flat
+        // Trees throw a little shade too.
+        var canopy = [Float](repeating: 0, count: tops.count)
+        for r in 0..<rows {
+            for c in 0..<columns {
+                let at = cover.index((Float(c) - Float(columns - 1) / 2) * cell, (Float(r) - Float(rows - 1) / 2) * cell)
+                canopy[r * columns + c] = tops[r * columns + c] + look.land.plants.size * 0.75 * Float(cover.wood.values[at]) / 255
+            }
+        }
+        var steps: [Float] = [], reach = cell * 1.2
+        let highest = tops.max() ?? 0
+        while reach < 9, reach * rise < highest + 0.2 {
+            steps.append(reach)
+            reach = reach * 1.05 + cell * 0.3
+        }
+        var out = [UInt16](repeating: 0, count: columns * rows * 4)
+        let wide = Float(columns - 1), deep = Float(rows - 1)
+        canopy.withUnsafeBufferPointer { h in
+            for r in 0..<rows {
+                for c in 0..<columns {
+                    var top: Float = 0
+                    for q in steps {
+                        let x = Float(c) + dx * q, y = Float(r) + dz * q
+                        if x < 0 || y < 0 || x >= wide || y >= deep { break }
+                        let i = Int(x), j = Int(y), u = x - Float(i), v = y - Float(j), k = j * columns + i
+                        let north = h[k] + (h[k + 1] - h[k]) * u, south = h[k + columns] + (h[k + columns + 1] - h[k + columns]) * u
+                        top = max(top, north + (south - north) * v - q * rise)
+                    }
+                    let k = r * columns + c
+                    out[k * 4] = half(top)
+                    out[k * 4 + 1] = half(tops[k])
+                    out[k * 4 + 2] = half(model.ground.normals[k * 3])
+                    out[k * 4 + 3] = half(model.ground.normals[k * 3 + 2])
+                }
+            }
+        }
+        return out
+    }
+
+    // MARK: trees
+
+    /// Eight numbers a tree: where it stands and how large it is; how it is
+    /// turned, which green it has, and how white. They come in no order, so any
+    /// first part of them is a thinner wood.
+    public static func trees(_ model: TerrainModel, _ cover: LandCover, _ look: SceneLook, clear: SceneClearing, most: Int) -> [Float] {
+        var dice = Dice(7), out: [Float] = []
+        let reach = cover.reach
+        out.reserveCapacity(most * 8)
+        for _ in 0..<(most * 6) where out.count < most * 8 {
+            let x = (dice.next() * 2 - 1) * reach.x * 0.997, z = (dice.next() * 2 - 1) * reach.y * 0.997, at = cover.index(x, z)
+            let alone = dice.next(), size = dice.next(), turn = dice.next(), white = dice.next()
+            let wood = cover.wood.values[at], edge = max(abs(x) / reach.x, abs(z) / reach.y)
+            guard wood > 150 || wood < 60 && alone < look.land.plants.few, cover.water.values[at] < 60, clear.mask.values[at] == 0, edge <= 0.95,
+                  let y = model.height(x: x, z: z) else { continue }
+            let tall: Float = look.land.plants.size * (0.55 + 0.8 * size) * min(1, (0.96 - edge) * 14), green = Float(Int(turn * 97) % 4)
+            out += [x, y - 0.004, z, tall, turn * 6, green, white, 0]
+        }
+        return out
+    }
+
+    // MARK: grain
+
+    public static let grainSide = 48
+
+    /// Two bytes a voxel that repeat without a seam: heaps for the clouds, and
+    /// something finer to fray them.
+    public static func grain() -> [UInt8] {
+        var dice = Dice(11)
+        let n = grainSide
+        func lattice(_ cells: Int) -> [Float] {
+            let v = (0..<(cells * cells * cells)).map { _ in dice.next() }
+            // Smooth between the lattice's points, one axis at a time.
+            var out = [Float](repeating: 0, count: n * n * n)
+            let steps = (0..<n).map { i -> (Int, Int, Float) in
+                let x = Float(i * cells) / Float(n), a = Int(x), f = x - Float(a)
+                return (a, (a + 1) % cells, f * f * (3 - 2 * f))
+            }
+            v.withUnsafeBufferPointer { v in
+                for k in 0..<n {
+                    let (k0, k1, w) = steps[k]
+                    for j in 0..<n {
+                        let (j0, j1, t) = steps[j]
+                        for i in 0..<n {
+                            let (i0, i1, u) = steps[i]
+                            func row(_ k: Int, _ j: Int) -> Float {
+                                let a = v[(k * cells + j) * cells + i0], b = v[(k * cells + j) * cells + i1]
+                                return a + (b - a) * u
+                            }
+                            let near = row(k0, j0) + (row(k0, j1) - row(k0, j0)) * t, far = row(k1, j0) + (row(k1, j1) - row(k1, j0)) * t
+                            out[(k * n + j) * n + i] = near + (far - near) * w
+                        }
+                    }
+                }
+            }
+            return out
+        }
+        /// How close the nearest of many scattered points is: 1 on it.
+        func heaps(_ cells: Int) -> [Float] {
+            let p = (0..<(cells * cells * cells)).map { _ in SIMD3(dice.next(), dice.next(), dice.next()) }
+            var out = [Float](repeating: 0, count: n * n * n)
+            p.withUnsafeBufferPointer { p in
+                for k in 0..<n {
+                    for j in 0..<n {
+                        for i in 0..<n {
+                            let at = SIMD3(Float(i), Float(j), Float(k)) * Float(cells) / Float(n)
+                            let c = (Int(at.x), Int(at.y), Int(at.z))
+                            var best: Float = 9
+                            for dz in -1...1 {
+                                for dy in -1...1 {
+                                    for dx in -1...1 {
+                                        let x = (c.0 + dx + cells) % cells, y = (c.1 + dy + cells) % cells, z = (c.2 + dz + cells) % cells
+                                        let q = p[(z * cells + y) * cells + x]
+                                        let d = SIMD3(Float(c.0 + dx), Float(c.1 + dy), Float(c.2 + dz)) + q - at
+                                        best = min(best, (d * d).sum())
+                                    }
+                                }
+                            }
+                            out[(k * n + j) * n + i] = 1 - min(1, best.squareRoot())
+                        }
+                    }
+                }
+            }
+            return out
+        }
+        let l1 = lattice(4), l2 = lattice(8), l3 = lattice(16), h1 = heaps(4), h2 = heaps(8), h3 = heaps(14)
+        var out = [UInt8](repeating: 0, count: n * n * n * 2)
+        for i in l1.indices {
+            let heap: Float = l1[i] * 0.35 + l2[i] * 0.15 + h1[i] * 0.32 + h2[i] * 0.18
+            let fine: Float = h2[i] * 0.5 + h3[i] * 0.3 + l3[i] * 0.2
+            out[i * 2] = UInt8(255 * heap)
+            out[i * 2 + 1] = UInt8(255 * fine)
+        }
+        return out
+    }
+}
+
+/// Where no tree may stand: on trails, on the run and under painted names.
+public struct SceneClearing: Sendable {
+    var mask: Mask
+
+    public init(_ cover: LandCover, line: SceneLine, names: [PaintedName], tracks: Bool = true) {
+        var mask = Mask(cover.wood.columns, cover.wood.rows)
+        let wide = Float(mask.columns) / (2 * cover.reach.x)
+        func pixels(_ p: SIMD2<Float>) -> SIMD2<Float> { LandCover.pixel(p, cover.reach, mask) }
+        for t in cover.trails { mask.stroke(t.line.map(pixels), 0.085 * wide, 255) }
+        for piece in line.pieces { mask.stroke(piece.map { pixels(SIMD2($0.x, $0.z)) }, 0.075 * wide, 255) }
+        // Larger ones are read from where trees are small beside them.
+        for name in names where name.size < 0.2 { mask.stroke(name.spine.map(pixels), name.size * 2 * wide, 255) }
+        self.mask = mask
+    }
+}

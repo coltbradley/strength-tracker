@@ -1,6 +1,7 @@
 // The owner's Garmin pull, run on the Mac mini (decisions.md 2026-12-07).
 //
 //   scripts/garmin-mac/run.sh                      hourly pull (launchd)
+//   scripts/garmin-mac/run.sh --force              the same, even if the last run was told to wait
 //   scripts/garmin-mac/run.sh backfill             all the history Garmin has
 //   scripts/garmin-mac/run.sh backfill --since 2019-01-01
 //   scripts/garmin-mac/run.sh routes               route geometry for every held activity (ST-178)
@@ -27,6 +28,7 @@ import {
   type GarminTarget,
   type RunLimits,
   runGarmin,
+  scheduledSkip,
 } from "../../supabase/functions/endurance-sync/ingest.ts";
 import { EARLIEST_DAY, INGEST_TOKEN_RE } from "../../supabase/functions/endurance-sync/mac.ts";
 import { type RouteBackfillTarget, remoteTarget } from "../../supabase/functions/endurance-sync/remote_target.ts";
@@ -82,6 +84,8 @@ interface Args {
   maxPasses: number;
   /** routes: resume after this activity id (a page's logged `next`). */
   after: string | null;
+  /** pull: ask Garmin even with a key it rejected or before its Retry-After. */
+  force: boolean;
 }
 
 const ACTIVITY_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -92,10 +96,11 @@ const ACTIVITY_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f
  * refused here rather than as a status write the server turns down (BE-079).
  */
 export function parseArgs(argv: string[], now = new Date()): Args {
-  const a: Args = { mode: "pull", since: null, maxPasses: 40, after: null };
+  const a: Args = { mode: "pull", since: null, maxPasses: 40, after: null, force: false };
   for (let i = 0; i < argv.length; i++) {
     const x = argv[i];
     if (x === "pull" || x === "backfill" || x === "routes") a.mode = x;
+    else if (x === "--force") a.force = true;
     else if (x === "--after") {
       const v = argv[++i];
       if (!ACTIVITY_ID_RE.test(v ?? "")) throw new Error("--after takes an activity id (a lowercase uuid, as a routes_page line logs it)");
@@ -263,6 +268,24 @@ export async function routeBackfill(
   return 1;
 }
 
+/**
+ * The hourly pull. Unless forced, it stops on the sweep's own rule first
+ * (scheduledSkip): the key Garmin last rejected is not sent again every hour,
+ * and a Retry-After is waited out. The server keeps the marks; the key is here.
+ */
+export async function hourlyPull(target: GarminTarget, deps: GarminDeps, force: boolean): Promise<GarminRunResult> {
+  if (!force) {
+    const conn = await target.connection();
+    // A server that predates `hold` sends none: pull as before.
+    if (conn?.enabled && conn.hold && conn.vaultSecret !== null) {
+      const name = conn.vaultSecret;
+      const skipped = await scheduledSkip(conn.hold, () => target.readSecret(name), deps.now(), deps.base);
+      if (skipped) return { status: "skipped", skipped, key_expires_at: conn.keyExpiresAt };
+    }
+  }
+  return await runGarmin(target, deps, { limits: PULL_LIMITS });
+}
+
 export async function main(argv: string[]): Promise<number> {
   const args = parseArgs(argv);
   const functionUrl = Deno.env.get("STRENGTH_FUNCTION_URL") ?? DEFAULT_FUNCTION_URL;
@@ -280,9 +303,9 @@ export async function main(argv: string[]): Promise<number> {
 
   const outcome = await withLock({ path: lockPath(), mode: args.mode, log }, async (lock) => {
     if (args.mode === "pull") {
-      const r = await runGarmin(target, deps, { limits: PULL_LIMITS });
+      const r = await hourlyPull(target, deps, args.force);
       log({ event: "pull", result: r });
-      return r.status === "ok" || r.status === "not_connected" || r.status === "disabled" ? 0 : 1;
+      return r.status === "ok" || r.status === "not_connected" || r.status === "disabled" || r.status === "skipped" ? 0 : 1;
     }
 
     let since = args.since;

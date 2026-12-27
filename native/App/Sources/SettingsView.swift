@@ -5,6 +5,7 @@
 // and order are the session's (SessionModel), never settings.
 
 import CoreBridge
+import StrengthPresentation
 import StrengthStore
 import StrengthSync
 import SwiftUI
@@ -118,6 +119,14 @@ struct SettingsView: View {
             } footer: {
                 Text("The number a “% TM” prescription resolves against.")
             }
+            Section {
+                NavigationLink { GarminSettingsView() } label: {
+                    LabeledContent("Garmin", value: model.garmin.summary)
+                }
+                .accessibilityIdentifier("settings-garmin")
+            } footer: {
+                Text("Runs, rides, ski days, sleep and weigh-ins from your watch.")
+            }
             Section("Account") {
                 if let email = model.account?.email { LabeledContent("Signed in", value: email) }
                 Button("Sign out", role: .destructive) { confirmSignOut = true }
@@ -163,10 +172,12 @@ struct SettingsView: View {
             Button("Sign out", role: .destructive) { Task { await model.signOut() } }
         } message: {
             let waiting = model.counts.pending + model.counts.dead + model.counts.held
+            let garmin = model.garmin.status.connected ? " Garmin sync stops here and its key is removed from this phone." : ""
+            let files = ActivityFileText.signOut(model.activityFiles.items)
             if waiting > 0 {
-                Text("\(waiting) changes have not reached the server yet. They stay on this device and send when you sign back in as \(model.account?.email ?? "this account"). Export them first if you are handing this device on.")
+                Text("\(waiting) changes have not reached the server yet. They stay on this device and send when you sign back in as \(model.account?.email ?? "this account"). Export them first if you are handing this device on.\(files)\(garmin)")
             } else {
-                Text("Everything on this phone has reached the server.")
+                Text((files.isEmpty ? "Everything on this phone has reached the server." : "Your workouts have reached the server.\(files)") + garmin)
             }
         }
     }

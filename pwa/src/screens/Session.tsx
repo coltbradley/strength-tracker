@@ -276,6 +276,9 @@ function bodyweightFallback(equipment: string | null) {
   return isBodyweightEquipment(equipment) ? { ...fallback, loadKg: 0 } : fallback;
 }
 
+/** Between tries of a failing proof read: longer than one try's own 8 s limit. */
+const RECEIPT_RETRY_MS = 15_000;
+
 export function Session() {
   const navigate = useNavigate();
   // The owner this workout was opened under (F-1). Bound to the first known
@@ -745,6 +748,8 @@ export function Session() {
     serverSetIds: new Set(), serverVoidIds: new Set(),
   });
   const receiptReadVersion = useRef(0);
+  // The exact read is failing: said once per streak, however often it is retried.
+  const receiptReadFailing = useRef(false);
   const receiptSessionRef = useRef(sessionId);
   receiptSessionRef.current = sessionId;
 
@@ -810,6 +815,7 @@ export function Session() {
       try {
         const exact = await getExactSetReceiptIds(requestedSession, ownerId, [...ids]);
         if (!isCurrent()) return;
+        receiptReadFailing.current = false;
         setReceiptSnapshot((previous) => {
           const sameScope = previous.sessionId === requestedSession && previous.ownerId === ownerId;
           return {
@@ -826,7 +832,8 @@ export function Session() {
         });
       } catch (error) {
         if (!isCurrent()) return;
-        reportError(error, "read exact set receipt evidence");
+        if (!receiptReadFailing.current) reportError(error, "read exact set receipt evidence");
+        receiptReadFailing.current = true;
         const readError = error instanceof Error ? error.message : String(error);
         setReceiptSnapshot((previous) => {
           const sameScope = previous.sessionId === requestedSession && previous.ownerId === ownerId;
@@ -932,6 +939,26 @@ export function Session() {
   useEffect(() => {
     if (setsLoaded) void refreshReceiptSnapshot();
   }, [sets, setsLoaded, refreshReceiptSnapshot]);
+
+  // A failed proof read is asked again (ST-113). A phone that locks mid-read
+  // comes back to an aborted request, and nothing else re-reads until the next
+  // set: a saved set would keep saying it needs review. Depends on the whole
+  // snapshot so each failure starts the next wait.
+  useEffect(() => {
+    if (receiptSnapshot.readError === null) return;
+    const retry = () => {
+      if (document.visibilityState === "hidden" || navigator.onLine === false) return;
+      void refreshReceiptSnapshot();
+    };
+    const timer = setInterval(retry, RECEIPT_RETRY_MS);
+    window.addEventListener("online", retry);
+    document.addEventListener("visibilitychange", retry);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("online", retry);
+      document.removeEventListener("visibilitychange", retry);
+    };
+  }, [receiptSnapshot, refreshReceiptSnapshot]);
 
   // Hold the screen awake for exactly as long as a session is open. A rest
   // interval outlasts every default auto-lock, so without this the strip

@@ -13,6 +13,7 @@ struct StrengthApp: App {
 
     init() {
         UNUserNotificationCenter.current().delegate = notificationDelegate
+        GarminSync.registerBackgroundTasks()
     }
 
     var body: some Scene {
@@ -21,9 +22,16 @@ struct StrengthApp: App {
                 .environment(model)
                 .environment(rest)
                 .tint(Theme.accent)
+                #if DEBUG
+                // The walkthrough asks for its theme: CI's simulator ignores the appearance setting.
+                .preferredColorScheme(AppModel.fixtureScheme)
+                #endif
                 .onChange(of: scenePhase) { _, phase in
                     if phase == .active { model.becameActive() }
+                    if phase == .background { model.garmin.schedule() }
                 }
+                // A run or ski day, or a coach's workout files (ST-53), shared from Files or Mail.
+                .onOpenURL { model.activityFiles.opened($0) }
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
                     model.becameActive()
                 }
@@ -81,8 +89,11 @@ enum MainTab: String, CaseIterable { case train, program, record }
 /// The PWA's shell: a header with the wordmark and the sync mark, the screen,
 /// and a bottom bar of mono tabs (TRAIN · RECORD) with a dot over the current.
 struct MainShell: View {
+    @Environment(AppModel.self) private var model
     @State private var tab: MainTab = .train
     @State private var showSettings = false
+    /// Bumped when an import from shared files changed the running plan.
+    @State private var planChanges = 0
 
     var body: some View {
         VStack(spacing: 0) {
@@ -90,15 +101,24 @@ struct MainShell: View {
             Group {
                 switch tab {
                 case .train: TodayView()
-                case .program: ProgramView()
-                case .record: RecordView()
+                case .program: ProgramView().id(planChanges)
+                case .record: RecordTab()
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            FilmChip()
             BottomTabs(tab: $tab)
         }
+        // A film goes on whatever screen is open, but never while lifting.
+        .task(id: model.account?.ownerId) { FilmExporter.shared.attach(model) }
+        .onChange(of: model.activeSession != nil) { _, isLifting in FilmExporter.shared.lifting(isLifting) }
         .background(Theme.paper.ignoresSafeArea())
         .sheet(isPresented: $showSettings) { NavigationStack { SettingsView() } }
+        .modifier(PlanFilesHandoff {
+            tab = .program
+            planChanges += 1
+        })
+        .modifier(ActivityFilesHandoff { tab = .record })
     }
 }
 

@@ -131,6 +131,9 @@ begin
                                km_markers, source_points, trim_radius_m, source_sha256, derivation_version)
     values (act, u, array['_p~iF~ps|U_ulLnnqC_mqNvxq`@'], 3, 38.5, 43.252, -126.453, -120.2, '[[1, 40.7, -120.95]]', 3, 200,
             encode(sha256(convert_to('fit-' || tag, 'UTF8')), 'hex'), 1);
+  -- One leg of a made-up ski day (the table does not ask the sport).
+  insert into activity_ski_legs (activity_id, user_id, leg_index, kind, started_at, ended_at, vertical_m)
+    values (act, u, 0, 'run', now() - interval '2 days', now() - interval '47 hours', 300);
   insert into gear (id, user_id, name) values (gr, u, 'Fixture shoe ' || tag);
   insert into activity_annotations (user_id, activity_id, gear_id, note) values (u, act, gr, 'hot day');
   insert into wellness_daily (user_id, day, source, origin, resting_hr) values (u, d, 'garmin', 'garmin_api', 50);
@@ -155,6 +158,14 @@ begin
     values (export_fixture.id(tag || 'notyet'), u, 'phase_advance', now(), 'in_app', now(), true, ph);
 
   -- coach
+  insert into block_reviews (user_id, window_from, window_to, evidence, missing, explanation, cited_evidence_ids)
+    values (u, d - 28, d - 1, jsonb_build_object('evidence_version', 1, 'window', jsonb_build_object('from', d - 28, 'to', d - 1),
+            'plan', '{}'::jsonb, 'missing', '[]'::jsonb), '[]', 'Trained every week', '{plan}');
+  insert into external_plans (id, user_id, source_kind, source_label, covers_from, covers_to, proposed_by)
+    values (export_fixture.id(tag || 'extplan'), u, 'coach_text', 'Coach', d, d + 6, 'coach');
+  insert into planned_efforts (user_id, external_plan_id, planned_on, position, title) values (u, export_fixture.id(tag || 'extplan'), d + 1, 0, 'Easy');
+  insert into effort_matches (user_id, planned_effort_id, decided_at) select u, e.id, now() from planned_efforts e where e.user_id = u;
+  insert into exercise_cost_labels (user_id, exercise_id, local_cost, note, proposed_by) values (u, ex, 'high', 'Sore for days', 'coach');
   insert into coach_consent (user_id, accepted, notice_version) values (u, true, 1);
   insert into coach_memory (user_id, kind, fact, source) values (u, 'context', 'Trains before work', 'coach');
   insert into coach_observations (user_id, topic, observation, evidence)

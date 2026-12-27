@@ -413,7 +413,7 @@ export function weekStrip(days) {
   return `<div class="wk" role="list">${days
     .map((x) => {
       const gl = [x.lift ? mk("lift", x.lift === "done") : "", x.run ? mk("run", x.run === "done") : ""].join("");
-      const empty = !x.lift && !x.run;
+      const empty = !x.lift && !x.run && !x.unread;
       return `<div class="c${x.today ? " today" : ""}"><span class="d">${x.d}</span><span class="gl">${gl || ""}</span><span class="n${empty ? " rest" : ""}">${empty ? "rest" : x.n}</span></div>`;
     })
     .join("")}</div>`;

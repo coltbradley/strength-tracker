@@ -5,6 +5,10 @@ ST-176 (Garmin views). They are a draft for owner approval. The rules, the
 owner decisions and the acceptance mapping are in
 [the spec](../../superpowers/specs/2026-12-08-native-focus-and-garmin-frames.md).
 
+`coach-plan.html` (ST-53, P1 to P4) was added on 2026-12-25 and approved
+by the owner the same day; its rules are in
+[its own spec](../../superpowers/specs/2026-12-09-protected-plan-and-cross-modality-dashboard.md) §3.5.
+
 - `sheets/*.png` are the contact sheets, one per board, in light and dark.
 - `*.html` are the boards. Each is self-contained: inline CSS, with tokens
   copied from `pwa/src/styles.css` at build time. Open `index.html` from a

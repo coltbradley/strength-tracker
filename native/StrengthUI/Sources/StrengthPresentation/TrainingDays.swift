@@ -44,6 +44,8 @@ public struct TrainingItem: Identifiable, Equatable, Sendable {
     public enum State: Equatable, Sendable { case done, open, planned, notDone, skipped, draft }
     public var id: String
     public var modality: Modality
+    /// What a voice calls it in the week strip: "lift", "run", "ski".
+    public var noun: String
     public var state: State
     public var stateText: String
     public var title: String
@@ -53,6 +55,19 @@ public struct TrainingItem: Identifiable, Equatable, Sendable {
     public var facts: String?
     /// "364 AU", "about 210 AU, estimated", or "load unknown".
     public var load: String?
+
+    init(id: String, modality: Modality, noun: String? = nil, state: State, stateText: String, title: String,
+         tag: String? = nil, facts: String? = nil, load: String? = nil) {
+        self.id = id
+        self.modality = modality
+        self.noun = noun ?? modality.rawValue
+        self.state = state
+        self.stateText = stateText
+        self.title = title
+        self.tag = tag
+        self.facts = facts
+        self.load = load
+    }
 
     /// Filled means done, an outline means planned (native-focus 3.3). A draft
     /// and a skipped day draw no mark in the week strip.
@@ -157,8 +172,8 @@ struct TrainingDays {
 
     // MARK: Runs
 
-    /// Everything a watch or file recorded that day. Walks and hikes sit on
-    /// the running side by name and are never counted as runs.
+    /// Everything a watch or file recorded that day. Walks, hikes
+    /// and ski days sit on the running side by name and are never counted as runs.
     func runs(on day: String) -> [TrainingItem] {
         week.activities.compactMap { a in
             guard let started = Dates.instant(a.startedAt), Dates.localDate(started, zone) == day else { return nil }
@@ -166,9 +181,9 @@ struct TrainingDays {
             let watchLift = a.sport == "strength"
             let hr = a.avgHr.map { "\(EnduranceText.whole($0)) bpm avg" } ?? "no heart rate"
             return TrainingItem(
-                id: a.id, modality: .run, state: .done, stateText: "Done \(EnduranceText.clock(started, zone))", title: row.title,
+                id: a.id, modality: .run, noun: watchLift ? nil : Sport.noun(a.sport), state: .done, stateText: "Done \(EnduranceText.clock(started, zone))", title: row.title,
                 tag: watchLift ? "Watch copy, not counted" : nil,
-                facts: [row.facts, hr, row.rating, row.source == "entered by you" ? row.source : "from \(row.source)"].joined(separator: " · "),
+                facts: [row.facts.isEmpty ? nil : row.facts, hr, row.rating, row.source == "entered by you" ? row.source : "from \(row.source)"].compactMap { $0 }.joined(separator: " · "),
                 load: watchLift ? nil : Self.load(loads[a.id])
             )
         }
@@ -217,10 +232,11 @@ struct TrainingDays {
         return FocusLine(title: lead.title, detail: parts.joined(separator: " · "))
     }
 
-    /// Planned runs have no table yet. The server says so, and so does this.
+    /// The server's picture leaves planned runs out, and these two screens do
+    /// not read a coach's plan yet (`RunningPlanReads`), so they say so.
     var plannedRuns: String {
         week.picture.unknown.contains("planned_runs")
-            ? "Planned runs are not stored yet, so none can be shown."
+            ? "Planned runs are not shown on this screen yet."
             : "This version of the app cannot show planned runs."
     }
 }
