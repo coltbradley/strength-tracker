@@ -33,7 +33,7 @@ how ski data is treated. Follows `2026-12-27-run-film.md`.
 
 ## Order
 
-1. [ ] Ground file in the pack, with credits and tests on known places.
+1. [x] Ground file in the pack, with credits and tests on known places.
 2. [ ] The line's second edge and the drawn-pixel contrast test.
 3. [ ] Round trees and Dry hills (Bay Area).
 4. [ ] High mountain, scree and boulders (Tahoe).

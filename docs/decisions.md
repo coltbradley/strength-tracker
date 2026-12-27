@@ -9557,3 +9557,21 @@ There is no proxy and no pretending to be another client.
 - **Signing out removes the key, bearer and token at once, offline too.** Telling the
   server follows if it can. Disconnect ends the connection itself, and needs the
   server; activities stay.
+
+## 2026-12-27: A pack can say what the ground is
+
+- **`ground.pmtiles` holds what covers the ground, bare ground's own colour and the
+  ecoregion**, from ESA WorldCover 2021, its Sentinel-2 picture and RESOLVE Ecoregions
+  2017. All are CC BY 4.0, so it is a file of its own beside the ODbL ones, with its own
+  licence, credit and list of ecoregions in the manifest and in the file.
+- **512-pixel lossless WebP, like the elevation**, so the phone needs no new decoder.
+  Zoom 12 is class (red) and ecoregion number (green) on the elevation's own grid; zoom
+  10 is colour. The two never share a picture. Bay Area: 7.7 MB, 5.7 of it classes.
+- **Classes are ESA's numbers, untouched.** Snow and ice is where 2021 had it, never a
+  claim about a day, and no place name decides anything.
+- **Colour comes only from ground that is bare all through**, not under snow or in blue
+  shade, and spreads 2 to 4 km so that thin soil under scrub has one. Black is unknown.
+  The snow mark, 0.25, rests on White Sands, Handies Peak and the Mer de Glace.
+- **A source that does not answer fails the build**, before the long steps. Only
+  `--ground none`, a choice in the workflow, leaves the file out; the app then draws as
+  before.
