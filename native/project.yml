@@ -80,6 +80,11 @@ targets:
         # iOS silently delivers it at the normal level and a Focus mode can
         # swallow it (ST-160, audit A-11).
         com.apple.developer.usernotifications.time-sensitive: true
+        # Saving workouts to Apple Health, and push alerts (ST-162). Both must be
+        # enabled on the App ID, or a device build will not sign. Exporting for
+        # TestFlight changes "development" to "production".
+        com.apple.developer.healthkit: true
+        aps-environment: development
     info:
       path: App/Info.plist
       properties:
