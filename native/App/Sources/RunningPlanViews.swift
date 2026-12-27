@@ -42,10 +42,10 @@ final class RunningPlanSide {
         asked = true
         if zone == nil { zone = AccountDay.zone(await source.accountTimeZone()) }
         guard verdict, let today = today(device: app.localDate), !today.runs.isEmpty else { return }
-        let new = await Self.picture(source, day: day(device: app.localDate))
+        let fresh = await Self.picture(source, day: day(device: app.localDate))
         guard !Task.isCancelled else { return }
         // What was held stays held when nothing answered.
-        picture = new ?? picture
+        picture = fresh ?? picture
         askedHold = true
     }
 
