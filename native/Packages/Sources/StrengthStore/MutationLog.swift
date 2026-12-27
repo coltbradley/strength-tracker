@@ -56,6 +56,8 @@ public enum MutationName: String, Codable, Sendable, CaseIterable {
     case editBodyweight = "edit_bodyweight"
     /// `bodyweight_log` delete (the one body table with a delete policy).
     case deleteBodyweight = "delete_bodyweight"
+    /// `feedback` upsert on id, ignore duplicates (a problem report, BugReport.swift).
+    case sendFeedback = "send_feedback"
 
     /// An online plan edit, which has no direct-write path at all.
     public var isPlanEdit: Bool {

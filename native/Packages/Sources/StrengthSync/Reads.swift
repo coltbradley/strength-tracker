@@ -149,7 +149,11 @@ public protocol StrengthSync: Sendable {
     func week(from: String, to: String) async -> Cached<TodayPlan>?
     func prescriptions(plannedWorkoutId: String) async -> Cached<[ResolvedPrescription]>?
     func exercises(ids: [String]) async -> Cached<[ExerciseInfo]>?
-    func searchExercises(_ query: String) async -> [ExerciseInfo]
+    /// Every exercise this account can see, for search (ExerciseLibrary.swift).
+    func exerciseLibrary() async -> Cached<[ExerciseInfo]>?
+    func exerciseDemo(id: String) async -> Cached<ExerciseDemo>?
+    /// Add a private exercise. Online only: the server makes its id.
+    func addExercise(_ new: NewExercise, ownerId: String) async throws -> ExerciseInfo
     func sessionSets(sessionId: String) async -> Cached<[SetRow]>?
     func recentSessions() async -> Cached<[SessionSummary]>?
     func plannedWorkouts(ids: [String]) async -> Cached<[PlannedWorkout]>?
@@ -325,17 +329,6 @@ public final class SupabaseReads: StrengthSync, @unchecked Sendable {
                 ("order", "measured_at.desc"), ("limit", "\(Bodyweight.window)"),
             ]))
         }
-    }
-
-    public func searchExercises(_ query: String) async -> [ExerciseInfo] {
-        let q = query.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "*", with: "")
-            .replacingOccurrences(of: ",", with: " ").replacingOccurrences(of: "(", with: " ").replacingOccurrences(of: ")", with: " ")
-        guard q.count >= 2,
-              let data = try? await get("exercises", [
-                  ("select", "id,name,equipment"), ("name", "ilike.*\(q)*"), ("order", "name"), ("limit", "30"),
-              ])
-        else { return [] }
-        return (try? decode([ExerciseInfo].self, data)) ?? []
     }
 
     public func sessionSets(sessionId: String) async -> Cached<[SetRow]>? {

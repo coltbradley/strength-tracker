@@ -26,7 +26,7 @@ struct DayEditorView: View {
     @State private var templateName = ""
     @State private var removing: ResolvedPrescription?
 
-    var unit: LoadUnit { LoadUnit(rawValue: model.settings.unit) ?? .kg }
+    var unit: LoadUnit { model.settings.unit }
     var blocks: [PlanBlock<ResolvedPrescription>] { Sections.planBlocks(rows) }
     var named: Bool { blocks.contains { $0.section != nil } }
     var canEdit: Bool { locked != true && !busy }
@@ -375,8 +375,6 @@ struct PlanAddExerciseSheet: View {
     let dayId: String
     let insert: (_ make: ([ResolvedPrescription]) throws -> [PrescriptionInsert]) async -> Void
 
-    @State private var query = ""
-    @State private var results: [ExerciseInfo] = []
     @State private var picked: ExerciseInfo?
     @State private var held: (ExerciseInfo, [SetGroup])?
     @State private var sets = 3
@@ -422,21 +420,16 @@ struct PlanAddExerciseSheet: View {
                             .accessibilityIdentifier("add-save")
                     }
                 } else {
-                    Section {
-                        TextField("Search exercises", text: $query).accessibilityIdentifier("add-search")
-                        ForEach(results) { ex in
-                            Button(ex.name) { pick(ex) }.accessibilityIdentifier("add-pick-\(ex.id)")
-                        }
+                    // A new picker for the superset's second exercise: SwiftUI
+                    // otherwise brings back the first one's search text.
+                    if let account = model.account {
+                        ExercisePicker(account: account, fieldId: "add-search", pick: pick).id(held?.0.id)
                     }
                 }
             }
             .navigationTitle("Add exercise")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
-            .task(id: query) {
-                guard let reads = model.account?.reads, query.count >= 2 else { results = []; return }
-                results = await reads.searchExercises(query)
-            }
         }
     }
 
@@ -475,7 +468,6 @@ struct PlanAddExerciseSheet: View {
             if let g = group, !openGroups.contains(g) {
                 held = (picked, gs)
                 self.picked = nil
-                query = ""
                 return
             }
             await insert { rows in
