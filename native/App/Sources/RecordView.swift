@@ -103,15 +103,15 @@ struct RecordView: View {
     }
 
     static let liftsShown = 6
-    var unit: LoadUnit { LoadUnit(rawValue: model.settings.unit) ?? .kg }
+    var unit: LoadUnit { model.settings.unit }
 
     var body: some View {
         // Read here so a change to this phone's log redraws the overlay.
         let _ = model.logRevision
         let log = (try? model.account?.log.all()) ?? []
-        let lists = Records.lists(Records.overlay(index?.value.entries ?? [], log: log), goals: board.goals, names: names,
+        let lists = Records.lists(Records.overlay(index?.value.entries ?? [], log: log, readAt: index?.fetchedAt), goals: board.goals, names: names,
                                   search: search)
-        let sessions = SessionHistory.merged(history.sessions, log: log)
+        let sessions = SessionHistory.merged(history.sessions, log: log, readAt: newest?.fetchedAt)
         NavigationStack {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: Tokens.s6) {
@@ -271,7 +271,7 @@ struct RecordView: View {
         newest = page
         history.refresh(page.value)
         olderFailed = false
-        await label(SessionHistory.merged(page.value, log: (try? account.log.all()) ?? []), account)
+        await label(SessionHistory.merged(page.value, log: (try? account.log.all()) ?? [], readAt: page.fetchedAt), account)
     }
 
     private func loadOlder() async {
@@ -297,7 +297,7 @@ struct RecordView: View {
         async let goalsDone: Void = board.load(account.records)
         if let i = await account.records.recordIndex() { index = i }
         await goalsDone
-        let local = Records.overlay(index?.value.entries ?? [], log: (try? account.log.all()) ?? [])
+        let local = Records.overlay(index?.value.entries ?? [], log: (try? account.log.all()) ?? [], readAt: index?.fetchedAt)
         let ids = Set(local.map(\.exerciseId) + board.goals.map(\.exerciseId)).filter { names[$0] == nil }.sorted()
         // In pieces a URL can hold.
         for start in stride(from: 0, to: ids.count, by: 80) {
@@ -317,7 +317,7 @@ struct LiftView: View {
     @State private var read = false
     @State private var confirmUnpin = false
 
-    var unit: LoadUnit { LoadUnit(rawValue: model.settings.unit) ?? .kg }
+    var unit: LoadUnit { model.settings.unit }
 
     var body: some View {
         ScrollView {

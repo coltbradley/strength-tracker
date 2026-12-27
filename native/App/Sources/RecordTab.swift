@@ -111,7 +111,7 @@ struct RecordTab: View {
         let day = AccountDay(now, zone)
         // Twenty-eight days ending today; a day early on the instant, so no
         // zone's first day is cut.
-        return WellnessScreen(reads: reads, timeZone: zone, unit: LoadUnit(rawValue: model.settings.unit) ?? .kg,
+        return WellnessScreen(reads: reads, timeZone: zone, unit: model.settings.unit,
                               today: day.today, since: day.adding(-27),
                               weighedSince: now.addingTimeInterval(-29 * 86_400).ISO8601Format(), reload: reload)
     }

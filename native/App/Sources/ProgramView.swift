@@ -19,7 +19,7 @@ struct ProgramView: View {
     @State private var planError: String?
     @State private var running = RunningPlanSide()
 
-    var week: [String] { TodayView.weekDates(model.localDate) }
+    var week: [String] { TodayView.weekDates(model.localDate, startsOn: model.settings[SettingKeys.weekStartsOn]) }
 
     var body: some View {
         ScrollView {
@@ -168,7 +168,7 @@ struct ProgramView: View {
     func dayCard(_ w: PlannedWorkout) -> some View {
         let list = (rx[w.id] ?? []).sorted { $0.position < $1.position }
         let entries = buildEntries(list, equipment: [:])
-        let unit = LoadUnit(rawValue: model.settings.unit) ?? .kg
+        let unit = model.settings.unit
         let isToday = w.scheduledDate == model.localDate
         return VStack(alignment: .leading, spacing: Tokens.s6) {
             HStack(alignment: .firstTextBaseline) {
