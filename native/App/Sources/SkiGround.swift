@@ -16,8 +16,8 @@ enum SkiGround {
 
     /// The same for the map that holds a whole route, with its signs.
     @MainActor static func pack(for route: RouteDrawing) -> SkiPack? {
-        let (southWest, northEast) = route.corners, packs = MapPacks.shared
-        guard let region = packs.region(south: southWest.lat, west: southWest.lon, north: northEast.lat, east: northEast.lon),
+        let packs = MapPacks.shared
+        guard let region = packs.region(for: route),
               let folder = packs.folder(region) else { return nil }
         return file(in: folder).map { SkiPack(file: $0, signs: SkiSigns(region: region.skiSigns)) }
     }

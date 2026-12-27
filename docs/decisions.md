@@ -9870,3 +9870,27 @@ top speed with its day, the runs skied most often, and every day.
   store: its bootstrap is still the server's answer, and a failed one still disables LOG.
 - **e1RMs, goals and a lift's records are still fetched and cached.** No metric is worked
   out on the phone.
+
+## 2026-12-27: The map comes with the run, anywhere in the world (ST-179)
+
+The owner: "it needs to work wherever in the world I run or ski without a setting change".
+This replaces picking and downloading a published region as the way a map gets on the phone.
+
+- **Opening a run or ski day fetches the map around it**, 5 to 10 MB in some seconds, once.
+  Later runs inside it use the same one. A published region still works and wins if present.
+- **The phone makes it itself, in a region's own file format** (`StrengthPresentation/Area`):
+  streets from Protomaps' newest daily build, heights from Mapterhorn, height lines and
+  joined trails worked out here, lifts and pistes from OpenStreetMap's Overpass servers. So
+  the flat looks, 3D and films need no second path. The rules are `scripts/map-pack`'s.
+- **What this tells others:** the map servers see a block of 3 to 5 km tiles and the phone's
+  address, never the line, a time or an account. Fetching a whole region told them less; one
+  or two people using it chose this. The line still never leaves for a map.
+- **Over 5G too, but never in Low Data Mode.** At most 1.5 GB is kept, out of the backup, the
+  longest unused going first. A map its owner removes stays gone until asked for.
+- **A very long run gets less detail, in up to three steps**; past that, the plain line.
+- **Lifts and pistes are asked for on ski days only**: volunteers run those servers. If none
+  answers there is still a map, and the next launch asks again.
+- **Trail signs go by where the place is.** Where that is not known, the level is in words.
+- Not in it yet: the satellite ground colours, so 3D does not choose Desert by itself here.
+- Protomaps asks apps with many users not to read its builds directly. For the two or three
+  people here it is what the files are for; a wider release would need its own copy.

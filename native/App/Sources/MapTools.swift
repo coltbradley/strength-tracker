@@ -320,15 +320,19 @@ struct MapRows: View {
     let reads: RunReads.Source
     let timeZone: TimeZone
     @State private var packs = MapPacks.shared
+    @State private var areas = MapAreas.shared
     @State private var open: MapRegion?
 
     var body: some View {
-        if !packs.regions.isEmpty {
+        // Every map made around a run would be a long list; the last used are enough.
+        let here = Array(areas.regions.prefix(4))
+        if !packs.regions.isEmpty || !here.isEmpty {
             VStack(alignment: .leading, spacing: Tokens.s4) {
                 ForEach(packs.regions) { region in
                     if packs.folder(region) != nil { row(region) }
                     MapOffer(region: region)
                 }
+                ForEach(here) { row($0) }
             }
             .padding(.horizontal, Theme.gutter)
             .padding(.vertical, Tokens.s4)

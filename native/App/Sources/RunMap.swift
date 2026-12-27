@@ -18,19 +18,19 @@ struct RunMap: View {
     @State private var open = false
 
     var body: some View {
-        let (southWest, northEast) = route.corners
-        let region = packs.region(south: southWest.lat, west: southWest.lon, north: northEast.lat, east: northEast.lon)
+        let region = packs.region(for: route)
         VStack(alignment: .leading, spacing: 8) {
             if let region, let folder = packs.folder(region) {
                 map(folder, SkiSigns(region: region.skiSigns))
                     .fullScreenCover(isPresented: $open) { FullMap(route: route, folder: folder, region: region, picked: picked) }
                 // An earlier version is showing: the new one is offered under it.
-                MapOffer(region: region)
+                if !region.isHere { MapOffer(region: region) }
             } else {
                 RouteView(route: route, here: here, picked: picked).frame(maxWidth: .infinity).frame(height: 260)
-                if let region { MapOffer(region: region) }
+                AreaOffer(route: route)
             }
         }
+        .task(id: "\(MapArea(around: route)?.id ?? "") \(route.legs.isEmpty)") { MapAreas.shared.want(route) }
     }
 
     /// Still on the page, so the page scrolls; a tap opens it to move around.
@@ -126,6 +126,33 @@ struct FullMap: View {
         } else {
             TopoMap(route: route, here: nil, folder: folder, signs: SkiSigns(region: region.skiSigns), moves: true, graded: tools.graded, picked: picked, tools: tools)
                 .accessibilityIdentifier("full-map")
+        }
+    }
+}
+
+/// Under the plain line while its map is on its way, or when it could not come.
+private struct AreaOffer: View {
+    let route: RouteDrawing
+    @State private var areas = MapAreas.shared
+
+    var body: some View {
+        switch areas.state(for: route) {
+        case .making(let done):
+            ProgressView(value: done) { Text("Getting the map").font(.callout) }
+                .accessibilityIdentifier("map-coming")
+        case .failed(let why): button("Get the map again", why)
+        case .removed: button("Get the map", nil)
+        case nil: EmptyView()
+        }
+    }
+
+    private func button(_ title: LocalizedStringKey, _ why: String?) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Button { areas.want(route, again: true) } label: {
+                Label(title, systemImage: "arrow.down.circle").frame(minHeight: Theme.minTarget)
+            }
+            .accessibilityIdentifier("get-map")
+            if let why { Text(why).font(.callout).foregroundStyle(Theme.textDim) }
         }
     }
 }

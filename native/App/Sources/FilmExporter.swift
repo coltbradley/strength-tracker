@@ -177,8 +177,8 @@ final class FilmExporter {
     }
 
     private static func map(_ route: RouteDrawing) -> URL? {
-        let (southWest, northEast) = route.corners, packs = MapPacks.shared
-        return packs.region(south: southWest.lat, west: southWest.lon, north: northEast.lat, east: northEast.lon).flatMap { packs.folder($0) }
+        let packs = MapPacks.shared
+        return packs.region(for: route).flatMap { packs.folder($0) }
     }
 
     // MARK: what goes on around it
