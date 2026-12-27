@@ -231,6 +231,11 @@
     "hillshade-highlight-color": "#5a604f",
     "hillshade-accent-color": "#000000",
     "hillshade-exaggeration": 0.5
+   },
+   "metadata": {
+    "parts": [
+     "hills"
+    ]
    }
   },
   {
@@ -320,6 +325,11 @@
      0.3,
      14,
      0.6
+    ]
+   },
+   "metadata": {
+    "parts": [
+     "contours"
     ]
    }
   },
@@ -677,6 +687,11 @@
      17,
      2
     ]
+   },
+   "metadata": {
+    "parts": [
+     "trails"
+    ]
    }
   },
   {
@@ -719,6 +734,11 @@
      1,
      1.6
     ]
+   },
+   "metadata": {
+    "parts": [
+     "trails"
+    ]
    }
   },
   {
@@ -727,12 +747,31 @@
    "source": "trails",
    "source-layer": "trail",
    "filter": [
-    "!=",
+    "all",
     [
-     "get",
-     "closed"
+     "!=",
+     [
+      "get",
+      "closed"
+     ],
+     1
     ],
-    1
+    [
+     "!",
+     [
+      "in",
+      [
+       "get",
+       "kind"
+      ],
+      [
+       "literal",
+       [
+        "track"
+       ]
+      ]
+     ]
+    ]
    ],
    "layout": {
     "line-cap": "round",
@@ -760,6 +799,73 @@
      8
     ],
     "line-opacity": 0.75
+   },
+   "metadata": {
+    "parts": [
+     "trails"
+    ]
+   }
+  },
+  {
+   "id": "track-edge",
+   "type": "line",
+   "source": "trails",
+   "source-layer": "trail",
+   "filter": [
+    "all",
+    [
+     "!=",
+     [
+      "get",
+      "closed"
+     ],
+     1
+    ],
+    [
+     "in",
+     [
+      "get",
+      "kind"
+     ],
+     [
+      "literal",
+      [
+       "track"
+      ]
+     ]
+    ]
+   ],
+   "layout": {
+    "line-cap": "round",
+    "line-join": "round"
+   },
+   "minzoom": 11,
+   "paint": {
+    "line-color": "#151715",
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      1.5
+     ],
+     [
+      "zoom"
+     ],
+     10,
+     1.6,
+     12,
+     3.4,
+     14,
+     5,
+     17,
+     8
+    ],
+    "line-opacity": 0.75
+   },
+   "metadata": {
+    "parts": [
+     "tracks"
+    ]
    }
   },
   {
@@ -814,6 +920,11 @@
      2.4,
      17,
      4.6
+    ]
+   },
+   "metadata": {
+    "parts": [
+     "tracks"
     ]
    }
   },
@@ -873,6 +984,11 @@
      1,
      1
     ]
+   },
+   "metadata": {
+    "parts": [
+     "trails"
+    ]
    }
   },
   {
@@ -931,6 +1047,11 @@
     "line-dasharray": [
      3,
      1.1
+    ]
+   },
+   "metadata": {
+    "parts": [
+     "trails"
     ]
    }
   },
@@ -996,6 +1117,11 @@
     "text-color": "#b4966a",
     "text-halo-color": "#151715",
     "text-halo-width": 1.4
+   },
+   "metadata": {
+    "parts": [
+     "contours"
+    ]
    }
   },
   {
@@ -1033,6 +1159,11 @@
     "text-color": "#8fbdd6",
     "text-halo-color": "#151715",
     "text-halo-width": 1.4
+   },
+   "metadata": {
+    "parts": [
+     "names"
+    ]
    }
   },
   {
@@ -1079,6 +1210,80 @@
     "text-color": "#b3b0a8",
     "text-halo-color": "#151715",
     "text-halo-width": 1.4
+   },
+   "metadata": {
+    "parts": [
+     "names"
+    ]
+   }
+  },
+  {
+   "id": "track-name",
+   "type": "symbol",
+   "source": "trails",
+   "source-layer": "trail_name",
+   "minzoom": 12,
+   "filter": [
+    "in",
+    [
+     "get",
+     "kind"
+    ],
+    [
+     "literal",
+     [
+      "track"
+     ]
+    ]
+   ],
+   "layout": {
+    "text-field": [
+     "get",
+     "name"
+    ],
+    "text-font": [
+     "Noto Sans Medium"
+    ],
+    "text-size": [
+     "interpolate",
+     [
+      "exponential",
+      1.5
+     ],
+     [
+      "zoom"
+     ],
+     12,
+     10.5,
+     15,
+     13
+    ],
+    "symbol-placement": "line",
+    "symbol-spacing": 260,
+    "text-max-angle": 50,
+    "symbol-sort-key": [
+     "match",
+     [
+      "get",
+      "kind"
+     ],
+     "trail",
+     0,
+     "track",
+     1,
+     2
+    ]
+   },
+   "paint": {
+    "text-color": "#d1a366",
+    "text-halo-color": "#151715",
+    "text-halo-width": 1.4
+   },
+   "metadata": {
+    "parts": [
+     "tracks",
+     "names"
+    ]
    }
   },
   {
@@ -1087,6 +1292,22 @@
    "source": "trails",
    "source-layer": "trail_name",
    "minzoom": 12,
+   "filter": [
+    "!",
+    [
+     "in",
+     [
+      "get",
+      "kind"
+     ],
+     [
+      "literal",
+      [
+       "track"
+      ]
+     ]
+    ]
+   ],
    "layout": {
     "text-field": [
      "get",
@@ -1129,6 +1350,12 @@
     "text-color": "#ffb79c",
     "text-halo-color": "#151715",
     "text-halo-width": 1.4
+   },
+   "metadata": {
+    "parts": [
+     "trails",
+     "names"
+    ]
    }
   },
   {
@@ -1203,6 +1430,11 @@
     "text-color": "#ecebe6",
     "text-halo-color": "#151715",
     "text-halo-width": 1.4
+   },
+   "metadata": {
+    "parts": [
+     "names"
+    ]
    }
   },
   {
@@ -1239,6 +1471,11 @@
     "text-color": "#8fbdd6",
     "text-halo-color": "#151715",
     "text-halo-width": 1.4
+   },
+   "metadata": {
+    "parts": [
+     "names"
+    ]
    }
   },
   {
@@ -1306,6 +1543,11 @@
     "text-color": "#ecebe6",
     "text-halo-color": "#151715",
     "text-halo-width": 1.4
+   },
+   "metadata": {
+    "parts": [
+     "names"
+    ]
    }
   },
   {
@@ -1381,6 +1623,11 @@
     "text-color": "#ecebe6",
     "text-halo-color": "#151715",
     "text-halo-width": 1.4
+   },
+   "metadata": {
+    "parts": [
+     "places"
+    ]
    }
   },
   {
@@ -1456,6 +1703,11 @@
     "text-color": "#ecebe6",
     "text-halo-color": "#151715",
     "text-halo-width": 1.4
+   },
+   "metadata": {
+    "parts": [
+     "places"
+    ]
    }
   },
   {

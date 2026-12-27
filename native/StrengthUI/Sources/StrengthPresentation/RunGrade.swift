@@ -42,6 +42,9 @@ public enum GradeBand: String, CaseIterable, Sendable, Identifiable {
         }
     }
 
+    /// The bands' own edge: a look may give the plain route one they do not show on.
+    public static func edge(dark: Bool) -> String { dark ? "#0d0f0d" : "#ffffff" }
+
     /// The line's colour on the light or the dark map. Blue is down and warm
     /// is up, which colour-blind eyes tell apart, no two are equally light, and
     /// none is taken for a trail or a fire road under it (GradeTests).

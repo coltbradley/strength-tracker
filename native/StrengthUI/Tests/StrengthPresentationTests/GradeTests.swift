@@ -152,19 +152,17 @@ struct GradeTests {
         [[0.367322, 0.860646, -0.227968], [0.280085, 0.672501, 0.047413], [-0.01182, 0.04294, 0.968881]],
     ]
 
-    @Test("colours: clear of the line's edge, unlike in lightness, and told apart from each other, the plain line and the trails by colour-blind eyes", arguments: [true, false])
-    func colours(dark: Bool) throws {
+    @Test("colours: clear of the line's edge, unlike in lightness, and told apart from each other, the plain line and the trails by colour-blind eyes", arguments: MapLook.allCases, [true, false])
+    func colours(look: MapLook, phone: Bool) throws {
+        let dark = look.isDark(phone: phone)
         let bands = GradeBand.allCases.map { $0.hex(dark: dark) }
         // The map's own colours, from the style the app ships.
-        let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .deletingLastPathComponent().appendingPathComponent("App/Map/topo-\(dark ? "dark" : "light").json")
-        let style = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
-        let layers = try #require(style["layers"] as? [[String: Any]])
+        let layers = try MapLookTests.layers(look, dark: phone)
         func color(_ id: String) throws -> String {
             let paint = layers.first { $0["id"] as? String == id }?["paint"] as? [String: Any]
             return try #require(paint?["line-color"] as? String, "\(id)")
         }
-        let edge = try color("route-edge")
+        let edge = GradeBand.edge(dark: dark)
         let under = try ["route", "trail-path", "trail-foot", "trail-track"].map(color)
         for b in bands { #expect(Self.contrast(b, edge) >= 3, "\(b)") }
         for (i, a) in bands.enumerated() {

@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { style, THEMES } from "./style.mjs";
+import { PARTS, style, THEMES } from "./style.mjs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -43,6 +43,20 @@ test("a style reads only the addresses it was given", () => {
     assert.deepEqual(JSON.stringify(s).match(/[a-z]+:\/\/[^"]*/g).filter((u) => !/^(pmtiles|file):\/\/.*(\/pack\/|\/fonts\/)/.test(u)), []);
     for (const l of s.layers) if (l.source) assert.ok(s.sources[l.source], l.id);
     assert.equal(new Set(s.layers.map((l) => l.id)).size, s.layers.length);
+    for (const id of Object.values(PARTS).flat()) assert.ok(s.layers.some((l) => l.id === id), id);
+  }
+});
+
+test("text is readable in every look", () => {
+  const y = (h) => [0.2126, 0.7152, 0.0722].reduce((sum, w, i) => {
+    const v = parseInt(h.slice(1 + i * 2, 3 + i * 2), 16) / 255;
+    return sum + w * (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+  }, 0);
+  for (const [name, c] of Object.entries(THEMES)) {
+    for (const t of ["text", "dim", "pathText", "track", "contourText", "waterText"]) {
+      const [a, b] = [y(c[t]), y(c.halo)];
+      assert.ok((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) >= 4.5, `${name} ${t}`);
+    }
   }
 });
 

@@ -40,6 +40,20 @@ final class TrailMapTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(locate.frame.height, 44)
         XCTAssertFalse(app.buttons["map-steepness"].exists)
         shot(app, "trail-map", theme)
+
+        // Another look, and a part turned off and on again.
+        tapWhenReady(app.buttons["map-look"])
+        tapWhenReady(app.buttons["map-look-\(theme == "dark" ? "night" : "poster")"])
+        shot(app, "trail-map-look", theme)
+        let contours = app.switches["map-part-contours"].firstMatch
+        for _ in 0..<3 where !contours.isHittable { app.swipeUp() }
+        XCTAssertEqual(contours.value as? String, "1")
+        contours.switches.firstMatch.tap()
+        XCTAssertEqual(contours.value as? String, "0")
+        contours.switches.firstMatch.tap()
+        for _ in 0..<3 where !app.buttons["map-look-standard"].isHittable { app.swipeDown() }
+        tapWhenReady(app.buttons["map-look-standard"])
+        app.buttons["Close"].tap()
         app.buttons["Done"].tap()
         XCTAssertTrue(locate.waitForNonExistence(timeout: 5))
 

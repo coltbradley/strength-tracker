@@ -9516,3 +9516,19 @@ so a whole run on one screen had fire roads and no trails.
 - **The map without a run opens where it was left.** The place is not saved when
   the map had moved to the phone's position, never for a run's own map, and is
   cleared at sign-out.
+
+## 2026-12-27: Four looks for the map, and parts that turn off (ST-179)
+
+The owner asked for a more stylized map with parts that can be turned on and off.
+
+- **Standard follows the phone's light and dark. Park poster, Ink and Night** are
+  the same map drawn three other ways, by the same `scripts/map-pack/style.mjs`,
+  over the same downloaded files. The owner saw all three; all three ship.
+- **Six switches:** trails, fire roads, names, contour lines, hill shading, and
+  water, toilets and trailheads. The run, the roads and the water have none: they
+  are what makes it a map of the run. A trail's name goes with its trail.
+- **The style names each layer's parts** in its metadata, so a new layer needs no
+  change in the app.
+- **Steepness keeps its own colours and its own edge on every look.** Tests hold
+  each look's trails apart from them, and its text to a contrast of 4.5.
+- **The choice stays on the phone**, like other presentation settings.

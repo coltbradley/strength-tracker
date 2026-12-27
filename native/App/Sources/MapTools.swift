@@ -226,6 +226,7 @@ struct MapNote: View {
 struct GradeLegend: View {
     let notes: [String]
     @Environment(\.colorScheme) private var scheme
+    @AppStorage(MapChoice.look) private var look = MapLook.standard
 
     var body: some View {
         VStack(alignment: .leading, spacing: Tokens.s4) {
@@ -263,11 +264,11 @@ struct GradeLegend: View {
     }
 
     private func swatch(_ band: GradeBand) -> some View {
-        Capsule().fill(Color(mapHex: band.hex(dark: scheme == .dark)))
+        Capsule().fill(Color(mapHex: band.hex(dark: look.isDark(phone: scheme == .dark))))
     }
 }
 
-private extension Color {
+extension Color {
     /// "#0a2a66", as the map's style writes a colour.
     init(mapHex: String) {
         let v = Int(mapHex.dropFirst(), radix: 16) ?? 0
@@ -277,9 +278,9 @@ private extension Color {
 
 /// The route's bands as features and a layer of the map's style.
 enum GradeLayer {
-    static let id = "route-grade"
+    static let id = "route-grade", edge = "route-grade-edge", ids = [edge, id]
 
-    /// The style's layers with one more right over the plain route.
+    /// The style's layers with two more, the bands and their edge, right over the plain route.
     static func added(to layers: [[String: Any]], dark: Bool, shown: Bool) -> [[String: Any]] {
         guard let at = layers.firstIndex(where: { $0["id"] as? String == "route" }) else { return layers }
         var layer = layers[at], paint = layer["paint"] as? [String: Any] ?? [:], layout = layer["layout"] as? [String: Any] ?? [:]
@@ -293,8 +294,13 @@ enum GradeLayer {
         layer["filter"] = ["has", "band"]
         layer["paint"] = paint
         layer["layout"] = layout
+        var under = layer
+        under["id"] = edge
+        paint["line-color"] = GradeBand.edge(dark: dark)
+        paint["line-width"] = 8
+        under["paint"] = paint
         var out = layers
-        out.insert(layer, at: at + 1)
+        out.insert(contentsOf: [under, layer], at: at + 1)
         return out
     }
 }
@@ -338,5 +344,92 @@ struct MapRows: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("open-map")
+    }
+}
+
+// MARK: - How it looks
+
+/// The look and the parts turned off, kept on this phone and used by every map.
+enum MapChoice {
+    static let look = "map-look", off = "map-parts-off"
+}
+
+/// Pick a look; turn the parts of the map on and off. Half the screen, so the
+/// map changes in sight.
+struct MapLookSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var type
+    @AppStorage(MapChoice.look) private var look = MapLook.standard
+    @AppStorage(MapChoice.off) private var off = ""
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: Tokens.s8) {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Tokens.s8), count: type.isAccessibilitySize ? 1 : 2), spacing: Tokens.s8) {
+                        ForEach(MapLook.allCases) { card($0) }
+                    }
+                    VStack(spacing: 0) {
+                        ForEach(MapPart.allCases) { part in
+                            Toggle(part.label, isOn: shown(part))
+                                .frame(minHeight: Theme.minTarget)
+                                .accessibilityIdentifier("map-part-\(part.rawValue)")
+                        }
+                    }
+                    .cardStyle()
+                }
+                .font(Typeface.sans(16))
+                .foregroundStyle(Theme.text)
+                .padding(Theme.gutter)
+            }
+            .background(Theme.paper)
+            .navigationTitle("Map look")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Close") { dismiss() } } }
+        }
+        .presentationDetents([.medium, .large])
+        .presentationBackgroundInteraction(.enabled(upThrough: .medium))
+    }
+
+    private func shown(_ part: MapPart) -> Binding<Bool> {
+        Binding(get: { !MapPart.read(off).contains(part) }, set: { on in
+            var now = MapPart.read(off)
+            if on { now.remove(part) } else { now.insert(part) }
+            off = MapPart.write(now)
+        })
+    }
+
+    private func card(_ choice: MapLook) -> some View {
+        Button { look = choice } label: {
+            VStack(alignment: .leading, spacing: Tokens.s4) {
+                picture(choice).frame(height: 48).clipShape(RoundedRectangle(cornerRadius: 6))
+                Text(choice.label).fontWeight(look == choice ? .bold : .regular)
+            }
+            .padding(Tokens.s4)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.raised, in: RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).stroke(look == choice ? Theme.accent : Theme.rule, lineWidth: look == choice ? 3 : 1))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(choice.label)
+        .accessibilityAddTraits(look == choice ? .isSelected : [])
+        .accessibilityIdentifier("map-look-\(choice.rawValue)")
+    }
+
+    /// A hill, a trail and a run in the look's own colours.
+    private func picture(_ choice: MapLook) -> some View {
+        let c = choice.swatch(phone: scheme == .dark)
+        return Canvas { g, size in
+            func line(_ points: [(Double, Double)]) -> Path {
+                Path { p in p.addLines(points.map { CGPoint(x: $0.0 * size.width, y: $0.1 * size.height) }) }
+            }
+            g.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Color(mapHex: c.land)))
+            g.fill(line([(0, 1), (0.35, 0.3), (0.55, 0.65), (0.75, 0.4), (1, 1)]), with: .color(Color(mapHex: c.hill)))
+            g.stroke(line([(0, 0.6), (0.3, 0.75), (0.6, 0.5), (1, 0.7)]), with: .color(Color(mapHex: c.trail)), lineWidth: 2)
+            g.stroke(line([(0.05, 0.9), (0.35, 0.5), (0.65, 0.8), (0.95, 0.25)]), with: .color(Color(mapHex: c.route)),
+                     style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round))
+        }
+        .accessibilityHidden(true)
     }
 }
