@@ -432,7 +432,7 @@ are stored as decisions, with their inputs.
 
 | Table or column | Notes |
 | --- | --- |
-| `activities.sport` | **A canonical enum mapped at ingest:** run, trail_run, treadmill_run, track, walk, hike, strength, other. The raw source value is kept. **Everything is ingested**; cycling and others are excluded in views, so cross-training still counts as session-RPE load. |
+| `activities.sport` | **A canonical enum mapped at ingest:** run, trail_run, treadmill_run, track, walk, hike, ski, strength, other. The raw source value is kept. **Everything is ingested**; cycling and others are excluded in views, so cross-training still counts as session-RPE load. |
 | `activities.source` CHECK | Widened to `garmin` and `archive`. |
 | `activities.origin`, `source_device`, `power_source` | Power is never mixed across sources. |
 | **Dedupe** | Matched on the canonical sport. Uploads use a content hash as `external_id`, so a re-upload is idempotent. The canonical row is chosen by **fidelity rank** (FIT > Garmin API > intervals > summary), not arrival order. Laps and samples attach to the canonical row. AI eligibility is the most restrictive origin among the duplicates. |

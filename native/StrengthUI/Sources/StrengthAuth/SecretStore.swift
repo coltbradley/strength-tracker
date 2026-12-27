@@ -24,8 +24,17 @@ public struct SecretStoreError: Error, Equatable, Sendable {
 /// Never synchronized to iCloud: an item is only when it asks to be.
 public struct KeychainStore: SecretStore {
     let service: String
+    let label: String
+    let thisDeviceOnly: Bool
 
-    public init(service: String) { self.service = service }
+    /// `thisDeviceOnly` (iPhone): readable after the first unlock since a
+    /// restart, so background work can use it, and never in a backup that
+    /// another device can restore.
+    public init(service: String, label: String = "Strength sign-in", thisDeviceOnly: Bool = false) {
+        self.service = service
+        self.label = label
+        self.thisDeviceOnly = thisDeviceOnly
+    }
 
     private var item: [CFString: Any] {
         [kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: "session"]
@@ -47,7 +56,8 @@ public struct KeychainStore: SecretStore {
         guard status == errSecItemNotFound else { return try check(status) }
         var new = item
         new[kSecValueData] = data
-        new[kSecAttrLabel] = "Strength sign-in"
+        new[kSecAttrLabel] = label
+        if thisDeviceOnly { new[kSecAttrAccessible] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly }
         try check(SecItemAdd(new as CFDictionary, nil))
     }
 

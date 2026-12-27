@@ -177,8 +177,9 @@ final class WalkthroughScreenshots: XCTestCase {
         // Runs and body signals, from made-up reads (ST-179).
         tapWhenReady(app.buttons["Endurance"])
         let run = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Long trail run'")).firstMatch
-        XCTAssertTrue(run.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["add-activity"].waitForExistence(timeout: 5))
         shot(app, "17-runs", mode)
+        for _ in 0..<6 where !(run.waitForExistence(timeout: 2) && run.isHittable) { app.swipeUp() }
         run.tap()
         let map = app.buttons["run-map"]
         XCTAssertTrue(map.waitForExistence(timeout: 5), "no map on the run: \(app.debugDescription)")

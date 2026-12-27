@@ -57,31 +57,6 @@ public struct TerrainBox: Equatable, Sendable {
 
     var width: Double { cell * Double(columns - 1) }
     var height: Double { cell * Double(rows - 1) }
-
-    /// The picture of the map that covers the box: its middle, its size in
-    /// points and the map's zoom, so that one side fits exactly. The other side
-    /// may be up to a point longer than the box (`TerrainModel` allows for it).
-    public struct Picture: Equatable, Sendable {
-        public var lat: Double
-        public var lon: Double
-        public var zoom: Double
-        public var width: Int
-        public var height: Int
-        public var scale: Double
-    }
-
-    /// Lines are drawn in points and seen on a phone about 400 points wide, so a
-    /// picture much wider than that makes paths too thin to see.
-    public func picture(pixels: Double = 3_072) -> Picture {
-        // The zoom where paths and contours are drawn, as long as the picture can hold it.
-        let wanted = width * 512 * pow(2, 13.6)
-        let points = max(700, min(1_400, wanted.rounded()))
-        let wide = Int(points)
-        let high = Int((points * height / width - 1e-6).rounded(.up))
-        return Picture(lat: Mercator.lat(north + height / 2), lon: Mercator.lon(west + width / 2),
-                       zoom: log2(points / (width * 512)), width: wide, height: high,
-                       scale: max(1, pixels / Double(max(wide, high))))
-    }
 }
 
 /// One tile of the elevation layer as plain pixels, four bytes each.

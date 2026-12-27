@@ -1,6 +1,6 @@
-// The 3D model of the ground around a run: the surface, the sides that close it
-// into a block, the run's line on it, and what is named. Pure shapes in the
-// model's own units; the phone only hands them to the graphics chip.
+// The 3D model of the ground around a run: the surface, the run's line on it,
+// and what is named. Pure shapes in the model's own units; the phone only hands
+// them to the graphics chip.
 //
 // x is east, y up, z south. The longer side of the block is `size` wide and
 // its middle is the origin.
@@ -11,8 +11,6 @@ public struct TerrainMesh: Equatable, Sendable {
     /// Three numbers a corner.
     public var positions: [Float] = []
     public var normals: [Float] = []
-    /// Two numbers a corner, 0 to 1 from the picture's top left. Empty without a picture.
-    public var texture: [Float] = []
     /// Three corners a triangle, anticlockwise seen from outside.
     public var triangles: [UInt32] = []
 
@@ -30,7 +28,6 @@ public struct TerrainLabel: Equatable, Sendable, Identifiable {
         case end
         case kilometre
         case summit
-        case trail
         case north
     }
 
@@ -47,7 +44,6 @@ public struct TerrainModel: Sendable {
     public static let exaggeration: Float = 1.3
 
     public let ground: TerrainMesh
-    public let sides: TerrainMesh
     /// The line on the ground, one run of points per unbroken piece.
     public let line: [[SIMD3<Float>]]
     /// The same ground by how steep the run was; empty where that is not known.
@@ -60,14 +56,18 @@ public struct TerrainModel: Sendable {
         public var line: [[SIMD3<Float>]]
     }
 
-    private let box: TerrainBox
+    let box: TerrainBox
     /// Heights in the model's units; NaN in a gap.
-    private let tops: [Float]
-    private let lowest: Float
-    private let unitsPerMetre: Float
-    private let unitsPerCell: Float
+    let tops: [Float]
+    let lowest: Float
+    public var columns: Int { box.columns }
+    public var rows: Int { box.rows }
+    /// The top of the highest ground, in the model's units.
+    let highest: Float
+    let unitsPerMetre: Float
+    let unitsPerCell: Float
 
-    public init?(route: RouteDrawing, grid: TerrainGrid, peaks: [Peak] = [], trails: [FollowedTrail] = [], picture: TerrainBox.Picture) {
+    public init?(route: RouteDrawing, grid: TerrainGrid, peaks: [Peak] = []) {
         let box = grid.box
         let known = grid.heights.filter { !$0.isNaN }
         guard let low = known.min() else { return nil }
@@ -78,9 +78,9 @@ public struct TerrainModel: Sendable {
         unitsPerMetre = Self.size / Float(long * box.cell * box.metres)
         let up = unitsPerMetre * Self.exaggeration
         tops = grid.heights.map { ($0 - low) * up }
+        highest = tops.reduce(0) { $1.isNaN ? $0 : max($0, $1) }
         let surface = Surface(box: box, tops: tops, cell: unitsPerCell)
-        ground = Self.ground(surface, picture)
-        sides = Self.sides(surface)
+        ground = Self.ground(surface)
 
         func laid(_ points: [RouteDrawing.Point]) -> [[SIMD3<Float>]] {
             Self.laid(points.map { p in
@@ -115,13 +115,18 @@ public struct TerrainModel: Sendable {
             let place = route.place(marker.at)
             label(.kilometre, "\(marker.km)", Mercator.x(place.lon), Mercator.y(place.lat))
         }
-        for trail in trails { label(.trail, trail.name, trail.x, trail.y) }
         self.labels = labels
     }
 
     /// The height of the model's ground, or nil off its edge and in a gap.
     public func height(x: Float, z: Float) -> Float? {
         Surface(box: box, tops: tops, cell: unitsPerCell).height(x, z)
+    }
+
+    /// Where a place in `Mercator` units is on the model, east and south.
+    func spot(_ x: Double, _ y: Double) -> SIMD2<Float> {
+        let at = Surface(box: box, tops: [], cell: unitsPerCell).spot(x, y)
+        return SIMD2(at.0, at.1)
     }
 
     /// Metres above the sea at a height of the model.
@@ -201,17 +206,12 @@ public struct TerrainModel: Sendable {
         SIMD3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x)
     }
 
-    private static func ground(_ s: Surface, _ picture: TerrainBox.Picture) -> TerrainMesh {
+    private static func ground(_ s: Surface) -> TerrainMesh {
         let box = s.box
-        // Where the box lies in the picture, from the picture's own middle and zoom.
-        let world = 512 * pow(2, picture.zoom)
-        let left = Mercator.x(picture.lon) - Double(picture.width) / 2 / world
-        let top = Mercator.y(picture.lat) - Double(picture.height) / 2 / world
         var mesh = TerrainMesh()
         let count = box.columns * box.rows
         mesh.positions.reserveCapacity(count * 3)
         mesh.normals.reserveCapacity(count * 3)
-        mesh.texture.reserveCapacity(count * 2)
         mesh.triangles.reserveCapacity(count * 6)
         for row in 0..<box.rows {
             for column in 0..<box.columns {
@@ -221,35 +221,12 @@ public struct TerrainModel: Sendable {
                 let known = !p.y.isNaN
                 if !known { p.y = 0 }
                 mesh.add(p, known ? s.normal(column, row) : SIMD3(0, 1, 0))
-                mesh.texture.append(Float((box.west + box.cell * Double(column) - left) * world / Double(picture.width)))
-                mesh.texture.append(Float((box.north + box.cell * Double(row) - top) * world / Double(picture.height)))
             }
         }
         for row in 0..<(box.rows - 1) {
             for column in 0..<(box.columns - 1) where s.has(column, row) {
                 let nw = UInt32(row * box.columns + column), sw = nw + UInt32(box.columns)
                 mesh.triangles += [nw, sw, sw + 1, nw, sw + 1, nw + 1]
-            }
-        }
-        return mesh
-    }
-
-    /// A wall wherever a drawn cell has no drawn neighbour: around the block,
-    /// and around a gap in the data.
-    private static func sides(_ s: Surface) -> TerrainMesh {
-        var mesh = TerrainMesh()
-        let foot = -size * 0.05
-        func wall(_ a: (Int, Int), _ b: (Int, Int), _ out: SIMD3<Float>) {
-            let from = s.corner(a.0, a.1), to = s.corner(b.0, b.1), first = UInt32(mesh.count)
-            for p in [from, SIMD3(from.x, foot, from.z), SIMD3(to.x, foot, to.z), to] { mesh.add(p, out) }
-            mesh.triangles += [first, first + 1, first + 2, first, first + 2, first + 3]
-        }
-        for r in 0..<(s.box.rows - 1) {
-            for c in 0..<(s.box.columns - 1) where s.has(c, r) {
-                if !s.has(c, r + 1) { wall((c, r + 1), (c + 1, r + 1), SIMD3(0, 0, 1)) }
-                if !s.has(c + 1, r) { wall((c + 1, r + 1), (c + 1, r), SIMD3(1, 0, 0)) }
-                if !s.has(c, r - 1) { wall((c + 1, r), (c, r), SIMD3(0, 0, -1)) }
-                if !s.has(c - 1, r) { wall((c, r), (c, r + 1), SIMD3(-1, 0, 0)) }
             }
         }
         return mesh
@@ -280,45 +257,6 @@ public struct TerrainModel: Sendable {
         }
         return out.filter { $0.count > 1 }
     }
-
-    /// The run as a tube resting on the ground. Its thickness follows the
-    /// camera, so it is made again as the view closes in; `rise` lifts its
-    /// middle off the ground.
-    public static func tube(_ line: [[SIMD3<Float>]], radius: Float, rise: Float) -> TerrainMesh {
-        let around = 8
-        var mesh = TerrainMesh()
-        for points in line where points.count > 1 {
-            let first = UInt32(mesh.count)
-            for (i, p) in points.enumerated() {
-                let along = Self.unit(points[min(i + 1, points.count - 1)] - points[max(i - 1, 0)])
-                // A turn straight back leaves no direction along; any will do.
-                var side = Self.cross(along, SIMD3(0, 1, 0))
-                side = (side * side).sum() > 1e-6 ? Self.unit(side) : SIMD3(1, 0, 0)
-                let up = Self.unit(Self.cross(side, along))
-                for k in 0..<around {
-                    let a = 2 * Float.pi * Float(k) / Float(around)
-                    let out = side * Float(cos(Double(a))) + up * Float(sin(Double(a)))
-                    mesh.add(SIMD3(p.x, p.y + rise, p.z) + out * radius, out)
-                }
-            }
-            for i in 0..<UInt32(points.count - 1) {
-                for k in 0..<UInt32(around) {
-                    let a = first + i * UInt32(around) + k, b = first + i * UInt32(around) + (k + 1) % UInt32(around)
-                    let c = a + UInt32(around), d = b + UInt32(around)
-                    mesh.triangles += [a, d, b, a, c, d]
-                }
-            }
-            // Closed at both ends.
-            let last = points.count - 1
-            for (end, near, ring) in [(points[0], points[1], first), (points[last], points[last - 1], first + UInt32(last * around))] {
-                let middle = UInt32(mesh.count), out = Self.unit(end - near)
-                mesh.add(SIMD3(end.x, end.y + rise, end.z), out)
-                for k in 0..<UInt32(around) {
-                    let a = ring + k, b = ring + (k + 1) % UInt32(around)
-                    mesh.triangles += ring == first ? [middle, a, b] : [middle, b, a]
-                }
-            }
-        }
-        return mesh
-    }
 }
+
+func flatLength(_ v: SIMD2<Float>) -> Float { (v * v).sum().squareRoot() }

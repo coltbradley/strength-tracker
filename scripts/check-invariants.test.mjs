@@ -192,11 +192,13 @@ test("routes: an MCP tool or the coach naming activity_routes fires; endurance-s
     { path: "supabase/functions/mcp-server/tools/endurance.ts", text: `await db.client.from("activity_routes").select("segments")` },
     { path: "supabase/functions/coach/context.ts", text: "const sql = `select * from public.activity_routes`;" },
     { path: "supabase/functions/push-alerts/index.ts", text: `\n\nrpc("x", { t: "activity_routes" })` },
+    { path: "supabase/functions/mcp-server/tools/endurance.ts", text: `from("v_ski_legs"), from("v_ski_days"), from("activity_ski_legs")` },
   ]);
   assert.deepEqual(bad, [
     "supabase/functions/mcp-server/tools/endurance.ts:1 activity_routes",
     "supabase/functions/coach/context.ts:1 activity_routes",
     "supabase/functions/push-alerts/index.ts:3 activity_routes",
+    ...["v_ski_legs", "v_ski_days", "activity_ski_legs"].map((t) => `supabase/functions/mcp-server/tools/endurance.ts:1 ${t}`),
   ]);
   assert.deepEqual(routeTableReads([
     { path: "supabase/functions/endurance-sync/store.ts", text: `await db.from("activity_routes").upsert(row)` },

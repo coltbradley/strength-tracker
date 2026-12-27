@@ -630,8 +630,10 @@ Unset or not a whole number means the default; `0` closes the routes for
 everyone until it is raised. Each request is charged before its body is read,
 and an upload's bytes before any parser runs; over either limit is **429**
 with `Retry-After` (seconds to the athlete's midnight), and one upload larger
-than a whole day's bytes is **413**. `/sweep` and `/mac` (the cron and the
-owner's Mac pull) are never charged. The counter is `endurance_sync_usage`
+than a whole day's bytes is **413**. `/phone` (an iPhone registering to pull) is
+charged like `/poll`. `/sweep` and `/mac` (the cron and the pull of the owner's
+Mac or iPhone) are never charged. `/phone` needs migration `20261228000000`
+pushed before the function. The counter is `endurance_sync_usage`
 (migration `20261209110000`, service role only, five weeks kept), written only
 by `charge_endurance_sync_budget`, so that migration must be pushed before the
 function that calls it: without it every user route answers 503. Not secrets,
@@ -656,14 +658,15 @@ so a run resumed from a later cursor skips it. After a resumed run, or once the
 cause of a failure is fixed, run it again from the start; routes already
 current are skipped without reading their files.
 Run it again after a change to the derivation version or to
-`user_config.route_privacy_radius_m`.
+`user_config.route_privacy_radius_m`, and once after `20261227130000_ski_days.sql`:
+ski days already held get their runs and lifts then, and no other route is read.
 
 What the routes answer besides that (ST-43 to ST-46,
 `docs/superpowers/plans/2026-12-09-endurance-sync-hardening.md`), with no
 setting to change:
 
-- Any path but `/sweep`, `/poll`, `/backfill`, `/upload`, `/plan-files`, `/mac` and
-  `/mac/file` is **404** (a POST to the function root used to run a poll).
+- Any path but `/sweep`, `/poll`, `/backfill`, `/upload`, `/plan-files`,
+  `/connection`, `/disconnect`, `/phone`, `/mac` and `/mac/file` is **404** (a POST to the function root used to run a poll).
 - A `/poll` or `/backfill` body over 4 KiB is **413**; one that is not empty or
   a JSON object, a field `/poll` does not take, or a `/backfill` field other
   than `since` is **400**. A `since` outside 400 days back through tomorrow is

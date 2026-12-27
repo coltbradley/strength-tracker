@@ -13,6 +13,7 @@ struct StrengthApp: App {
 
     init() {
         UNUserNotificationCenter.current().delegate = notificationDelegate
+        GarminSync.registerBackgroundTasks()
     }
 
     var body: some Scene {
@@ -27,9 +28,10 @@ struct StrengthApp: App {
                 #endif
                 .onChange(of: scenePhase) { _, phase in
                     if phase == .active { model.becameActive() }
+                    if phase == .background { model.garmin.schedule() }
                 }
-                // A coach's workout files, shared from Files or Mail (ST-53).
-                .onOpenURL { model.openPlanFile($0) }
+                // A run or ski day, or a coach's workout files (ST-53), shared from Files or Mail.
+                .onOpenURL { model.activityFiles.opened($0) }
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
                     model.becameActive()
                 }
@@ -87,6 +89,7 @@ enum MainTab: String, CaseIterable { case train, program, record }
 /// The PWA's shell: a header with the wordmark and the sync mark, the screen,
 /// and a bottom bar of mono tabs (TRAIN · RECORD) with a dot over the current.
 struct MainShell: View {
+    @Environment(AppModel.self) private var model
     @State private var tab: MainTab = .train
     @State private var showSettings = false
     /// Bumped when an import from shared files changed the running plan.
@@ -103,14 +106,19 @@ struct MainShell: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            FilmChip()
             BottomTabs(tab: $tab)
         }
+        // A film goes on whatever screen is open, but never while lifting.
+        .task(id: model.account?.ownerId) { FilmExporter.shared.attach(model) }
+        .onChange(of: model.activeSession != nil) { _, isLifting in FilmExporter.shared.lifting(isLifting) }
         .background(Theme.paper.ignoresSafeArea())
         .sheet(isPresented: $showSettings) { NavigationStack { SettingsView() } }
         .modifier(PlanFilesHandoff {
             tab = .program
             planChanges += 1
         })
+        .modifier(ActivityFilesHandoff { tab = .record })
     }
 }
 

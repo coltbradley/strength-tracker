@@ -1,11 +1,11 @@
 // How the trail map looks and which parts of it show. Both are kept on this
 // phone only. The looks and the parts are drawn by scripts/map-pack/style.mjs,
-// which writes each layer's parts into its metadata.
+// which writes each layer's parts into its metadata; skiing's are in SkiStyle.swift.
 
 import Foundation
 
 public enum MapLook: String, CaseIterable, Sendable, Identifiable {
-    case standard, poster, ink
+    case standard, poster, ink, sunlight
 
     public var id: String { rawValue }
 
@@ -14,10 +14,19 @@ public enum MapLook: String, CaseIterable, Sendable, Identifiable {
         case .standard: "Standard"
         case .poster: "Park poster"
         case .ink: "Ink"
+        case .sunlight: "Sunlight"
         }
     }
 
-    /// Whether the map is a dark one: only the standard look follows the phone.
+    /// Lines are thicker and never see-through: pale ones vanish in the sun.
+    public var isBold: Bool { self == .sunlight }
+
+    /// One line under the pictures, for a look whose name does not say it all.
+    public var note: String? {
+        self == .sunlight ? "Sunlight has no hill shading and stays light in dark mode: it is for bright sun. 3D uses Standard." : nil
+    }
+
+    /// Whether the flat map is a dark one (the 3D view has `SceneLook`): only the standard look follows the phone.
     public func isDark(phone dark: Bool) -> Bool {
         self == .standard && dark
     }
@@ -33,13 +42,14 @@ public enum MapLook: String, CaseIterable, Sendable, Identifiable {
         case .standard: dark ? ("#1d201d", "#2f3a2c", "#ff8f66", "#f2c14e") : ("#f3f1ea", "#d9e4c8", "#9a1f0a", "#5b2bb0")
         case .poster: ("#f2d9a6", "#86ad7b", "#96140f", "#ffffff")
         case .ink: ("#f8f3e6", "#e6dfce", "#000000", "#c8102e")
+        case .sunlight: ("#ffffff", "#ffffff", "#000000", "#e00048")
         }
     }
 }
 
 /// A part of the map that can be turned off.
 public enum MapPart: String, CaseIterable, Sendable, Identifiable {
-    case trails, tracks, distances, names, contours, hills, places
+    case trails, tracks, distances, names, contours, hills, places, ski
 
     public var id: String { rawValue }
 
@@ -52,8 +62,12 @@ public enum MapPart: String, CaseIterable, Sendable, Identifiable {
         case .contours: "Contour lines"
         case .hills: "Hill shading"
         case .places: "Water, toilets and trailheads"
+        case .ski: "Ski runs and lifts"
         }
     }
+
+    /// The switches for a map. Skiing has one only where the region has the file.
+    public static func offered(ski: Bool) -> [MapPart] { allCases.filter { $0 != .ski || ski } }
 
     /// The saved form, "names,hills". A part this build does not know is dropped.
     public static func read(_ saved: String) -> Set<MapPart> {

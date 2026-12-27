@@ -265,7 +265,22 @@
    "source-layer": "contour",
    "minzoom": 11,
    "paint": {
-    "line-color": "#8a6a40",
+    "line-color": [
+     "match",
+     [
+      "coalesce",
+      [
+       "get",
+       "ground"
+      ],
+      ""
+     ],
+     "rock",
+     "#4a4a48",
+     "ice",
+     "#2877a8",
+     "#8a6a40"
+    ],
     "line-width": [
      "case",
      [
@@ -373,7 +388,22 @@
    "source-layer": "contour_close",
    "minzoom": 15,
    "paint": {
-    "line-color": "#8a6a40",
+    "line-color": [
+     "match",
+     [
+      "coalesce",
+      [
+       "get",
+       "ground"
+      ],
+      ""
+     ],
+     "rock",
+     "#4a4a48",
+     "ice",
+     "#2877a8",
+     "#8a6a40"
+    ],
     "line-width": [
      "case",
      [

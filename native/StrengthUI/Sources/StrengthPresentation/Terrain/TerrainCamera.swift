@@ -41,10 +41,6 @@ public struct TerrainCamera: Equatable, Sendable {
     /// How long one point of the screen is at a distance.
     public static func pointSize(at depth: Float, height: Float) -> Float { 2 * depth * tangent(view / 2) / max(1, height) }
 
-    /// The run's line keeps its width on the screen. In steps, so that it is not
-    /// made again for every small movement.
-    public var lineRadius: Float { Float(0.0034 * pow(1.12, (log(Double(distance)) / log(1.12)).rounded())) }
-
     // MARK: fingers, in points of the screen
 
     public mutating func drag(x: Float, y: Float) {
@@ -107,7 +103,7 @@ public struct TerrainCamera: Equatable, Sendable {
         let slope = model.fall
         var best: (camera: TerrainCamera, score: Float)?
         for degrees in stride(from: Float(-60), through: 60, by: 15) {
-            var camera = TerrainCamera(target: target, turn: degrees * .pi / 180, tilt: 46 * .pi / 180, distance: 60)
+            var camera = TerrainCamera(target: target, turn: degrees * .pi / 180, tilt: 36 * .pi / 180, distance: 60)
             var near: Float = 2, far: Float = 60
             for _ in 0..<16 {
                 camera.distance = (near + far) / 2
@@ -119,9 +115,10 @@ public struct TerrainCamera: Equatable, Sendable {
                 if fits { far = camera.distance } else { near = camera.distance }
             }
             camera.distance = far
-            // Straight on is the flattest of the views.
+            // Straight on is the flattest of the views, and the low sun hangs
+            // in the north-west.
             let front = SIMD3<Float>(sine(camera.turn), 0, cosine(camera.turn))
-            let score = far * (1 - 0.15 * (slope * front).sum()) * (abs(degrees) < 20 ? 1.1 : 1)
+            let score = far * (1 - 0.15 * (slope * front).sum()) * (abs(degrees) < 20 ? 1.1 : 1) * (1.2 - 0.2 * cosine(camera.turn - 0.7))
             if best == nil || score < best!.score { best = (camera, score) }
         }
         return (best?.camera ?? TerrainCamera(target: target, turn: 0.5, tilt: 0.8, distance: 25)).above(model)
@@ -155,9 +152,9 @@ extension TerrainModel {
     }
 }
 
-private func sine(_ a: Float) -> Float { Float(sin(Double(a))) }
-private func cosine(_ a: Float) -> Float { Float(cos(Double(a))) }
-private func tangent(_ a: Float) -> Float { Float(tan(Double(a))) }
+func sine(_ a: Float) -> Float { Float(sin(Double(a))) }
+func cosine(_ a: Float) -> Float { Float(cos(Double(a))) }
+func tangent(_ a: Float) -> Float { Float(tan(Double(a))) }
 
 /// What the 3D view says.
 public enum TerrainText {

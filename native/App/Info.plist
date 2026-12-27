@@ -2,6 +2,11 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>productions.graphite.strength.garmin.refresh</string>
+		<string>productions.graphite.strength.garmin.catchup</string>
+	</array>
 	<key>BuildDate</key>
 	<string>$(BUILD_DATE)</string>
 	<key>CFBundleDevelopmentRegion</key>
@@ -12,7 +17,7 @@
 	<array>
 		<dict>
 			<key>CFBundleTypeName</key>
-			<string>Workout files</string>
+			<string>Activities and workout files</string>
 			<key>CFBundleTypeRole</key>
 			<string>Viewer</string>
 			<key>LSHandlerRank</key>
@@ -20,6 +25,8 @@
 			<key>LSItemContentTypes</key>
 			<array>
 				<string>com.garmin.fit</string>
+				<string>com.topografix.gpx</string>
+				<string>com.garmin.tcx</string>
 				<string>public.zip-archive</string>
 			</array>
 		</dict>
@@ -44,6 +51,8 @@
 	<false/>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Shows where you are on the map. Your position stays on this phone and is not kept.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Saves the film you made of a run to your photos.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>SentryDSN</key>
@@ -56,6 +65,11 @@
 	<array>
 		<string>chivo-latin.ttf</string>
 		<string>chivo-mono-latin.ttf</string>
+	</array>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>fetch</string>
+		<string>processing</string>
 	</array>
 	<key>UILaunchScreen</key>
 	<dict>
@@ -86,6 +100,48 @@
 				<key>public.mime-type</key>
 				<array>
 					<string>application/vnd.ant.fit</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.xml</string>
+			</array>
+			<key>UTTypeDescription</key>
+			<string>GPX file</string>
+			<key>UTTypeIdentifier</key>
+			<string>com.topografix.gpx</string>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>gpx</string>
+				</array>
+				<key>public.mime-type</key>
+				<array>
+					<string>application/gpx+xml</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.xml</string>
+			</array>
+			<key>UTTypeDescription</key>
+			<string>TCX file</string>
+			<key>UTTypeIdentifier</key>
+			<string>com.garmin.tcx</string>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>tcx</string>
+				</array>
+				<key>public.mime-type</key>
+				<array>
+					<string>application/vnd.garmin.tcx+xml</string>
 				</array>
 			</dict>
 		</dict>

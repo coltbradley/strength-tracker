@@ -17,7 +17,7 @@ Branch of origin: `feat/strengthcore-swift`.
 | `Packages/Sources/CoreBridge/` | `CoreBridge` | Re-exports StrengthCore to the app, plus the superset-round feed (`SupersetRounds`) and the session screen's load presentation (`LoadPresentation`: the PWA's `viewFor` and `loadPicture.ts` words). | Built |
 | `StrengthStore/` | `StrengthStore` | `SyncedStore`: the account's synced rows and cursors in SQLite (GRDB), one file per account, and the local views screens read. Later: mutation log, overlay projection, export and repair. | Built: the store and its views. The iPhone app reads it behind a switch, off by default |
 | `StrengthSync/` | `StrengthSync` | `SyncPull`: the pull engine over `sync_pull`. Later: the Realtime ping and the upload worker. | Built: the pull. The iPhone app runs it behind the same switch |
-| `StrengthUI/` | `StrengthUI` | The read contract (`StrengthReads`), sign-in (`StrengthAuth`), pure view models (`StrengthPresentation`), the Garmin delivery seam (`GarminDelivery`) and SwiftUI screens (`StrengthUI`). | Started: Mac analysis screens |
+| `StrengthUI/` | `StrengthUI` | The read contract (`StrengthReads`), sign-in (`StrengthAuth`), pure view models (`StrengthPresentation`), the Garmin delivery seam (`GarminDelivery`), the iPhone's own Garmin sync (`GarminPull`) and SwiftUI screens (`StrengthUI`). | Started: Mac analysis screens |
 | `Mac/` | | The macOS app target (XcodeGen, SwiftUI, no Catalyst). | Read-only on the signed-in account: today, week, history, endurance, zones, body, trends, season; Garmin placeholder |
 | `fixtures/` | | `sync-pull.json`, the real `sync_pull`'s recorded answers, and `local-views.json`, the real views' (both generated, never edited). | |
 | app targets | | iPhone app, widgets, controls, Live Activity. | iPhone v0 built (`project.yml`, `App/`, `Widgets/`); TestFlight build 13 (ST-145), which predates the latest code here |
@@ -254,7 +254,9 @@ them, until `training_maxes` has one. Rules:
 - `-demo` runs the PWA demo's day offline with a transport that acknowledges
   writes; `-uitest` never acknowledges; `-login` shows the sign-in screen.
 - With `-demo` or `-uitest`: `-coach-ask` starts with the coach notice not yet
-  answered; `-plan-draft` adds a running plan waiting to be checked; `-dark` and `-light` set the theme.
+  answered; `-plan-draft` adds a running plan waiting to be checked; `-upload-offline`
+  makes the first activity file find no connection (`DEMO_FILES` in the environment names the
+  files "Choose files" takes); `-dark` and `-light` set the theme.
   `TEST_RUNNER_SCREENSHOT_DIR=<dir> xcodebuild … test` saves the walkthrough
   screenshots (light and dark) from `UITests/WalkthroughScreenshots.swift`.
 
@@ -390,6 +392,7 @@ StrengthUI/
                                     each phase, its conditions in words, moves, proposals
     RunningZones.swift              thresholds, the zones they give, waiting proposals
   Sources/GarminDelivery/           the USB delivery seam (contract only)
+  Sources/GarminPull/               the iPhone's Garmin sync, held to runGarmin by fixtures/garmin-pull.json
   Sources/StrengthUI/               SwiftUI screens (#if canImport(SwiftUI))
 Mac/
   project.yml                       XcodeGen: macOS 14 app, sandboxed, unsigned by default
@@ -420,17 +423,25 @@ Rules this code is held to:
   and say so.
 - **A running coach's plan** (ST-53) is laid out in the iPhone app's
   `RunningPlanViews.swift` and `PlanImport.swift`. Each screen reads it in a task
-  of its own, so lifting never waits for it. FIT and ZIP files also arrive from
+  of its own, so lifting never waits for it. Its FIT and ZIP files also arrive from
   Files or Mail and wait while a workout is on screen. Screens get the account's
   reads from `RunReads.source(for:)`, never by opening the cache themselves:
   opening it again ends every earlier reader.
   `native/fixtures/running-plan-mutations.json` holds the mutation bodies: the
   Swift tests check the app sends them and
   `scripts/native-payload-replay.test.mjs` applies them to the real schema.
+- **A run or ski day from a file** (`App/Sources/ActivityFiles.swift`): picked on
+  Endurance or shared to the app. `IncomingFile` tells it from a coach's planned
+  workout by its contents, never its name alone. `ActivityUploads` keeps it in a
+  folder of the account that added it until endurance-sync's `/upload` has
+  answered, and sends it only with that account's token. It shares nothing with the
+  workout log: queued sets go first, and nothing is sent while a workout is running.
 - **The iPhone's offline trail map** opens from a run or by itself from Endurance
   when a region is listed (`App/Sources/RunMap.swift`, `MapTools.swift`). It can
   colour a run by steepness (`StrengthPresentation/RunGrade.swift`) and show where
-  the phone is.
+  the phone is. From Endurance it shows every run on one map
+  (`App/Sources/AllRunsMap.swift`), softer where run once; shared ground is counted
+  in `StrengthPresentation/TrailUse.swift`.
 - **Elsewhere a route is a plain line.** No map tiles are fetched: a tile
   request tells the map's provider where the athlete runs.
 - **Wellness signals stay apart**, each with its count. No composite, and no
@@ -585,6 +596,21 @@ What is not built yet: confirming or declining a proposal, planned runs, planned
 now), and Garmin delivery itself (a Swift port of `fit-workout.mjs` plus MTP,
 which will also need the `com.apple.security.device.usb` entitlement).
 
-`StrengthPresentation/Terrain/` decides everything the 3D run view shows;
-`App/Sources/RunTerrain.swift` only hands it to SceneKit. The tests on real heights
-run on a Mac; on Linux set `TERRAIN_RGBA` to a folder of unpacked tiles.
+Skiing: `SkiDay`, `SkiLegs`, `SkiNames`, `SkiDifficulty` and `SkiStyle` in
+StrengthPresentation decide everything; `App/Sources/SkiGround.swift` puts it on the
+map. `ski.pmtiles` is optional per region. `node scripts/map-pack/demo-ski.mjs`
+regenerates the made-up demo day and map. A region with
+`ski.pmtiles` needs `skiSigns` in `regions.json`. Ski data shows with `SkiCredit`.
+The day's figures are `v_ski_days` (`SkiTotals`); a server without it gets the app's own sums.
+
+Map looks: Standard, Park poster, Ink and Sunlight (`MapLook`), generated by
+`scripts/map-pack/style.mjs` into `App/Map/topo-*.json`. `MapLook.file` and `isDark` are the
+flat map's; the 3D view and its film use `SceneLook`, where Sunlight is Standard.
+
+`StrengthPresentation/Terrain/` decides everything the 3D run view and its film show;
+`App/Sources/SceneRenderer.swift` draws it with Metal and `FilmExporter.swift` makes the
+film. After changing `native/shaders/scene.wgsl`, run `native/scripts/shaders.sh`;
+`node --test scripts/scene-shaders.test.mjs` checks the result. The Metal source ships
+in `App/Shaders` and is compiled on first use. `-short-film` (debug builds) makes a 3 s
+film for the UI test. The tests on real heights run on a Mac; on Linux set
+`TERRAIN_RGBA` to a folder of unpacked tiles.

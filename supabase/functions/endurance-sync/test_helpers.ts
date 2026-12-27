@@ -5,10 +5,10 @@
 import { Encoder, Profile } from "@garmin/fitsdk";
 import type { BudgetLimits, BudgetStore, BudgetUsage, SyncBudget } from "./budget.ts";
 import type { CachedToken, WeightSample } from "./garmin.ts";
-import { credentialRejectionOf, type ScheduleHold, type GarminConnection, type RouteRow, type StatusPatch, type Store, type WellnessRow } from "./ingest.ts";
+import { credentialRejectionOf, type DeviceKind, type ScheduleHold, type GarminConnection, type RouteRow, type SkiLegRow, type StatusPatch, type Store, type WellnessRow } from "./ingest.ts";
 import { heldFlags } from "./store.ts";
 import type { LapRow, NormalizedActivity, Source, StreamRow } from "./normalize.ts";
-import { haversine } from "./parse.ts";
+import { canonicalSport, haversine } from "./parse.ts";
 import type { TrackPoint } from "./route.ts";
 
 export function assertEquals(actual: unknown, expected: unknown, what?: string): void {
@@ -155,7 +155,7 @@ export class FakeStore implements Store {
   bodyweight: (WeightSample & { user_id: string })[] = [];
   connections = new Map<string, GarminConnection>();
   /** token sha256 -> device */
-  devices = new Map<string, { deviceId: string; userId: string; revoked?: boolean; expiresAt?: string }>();
+  devices = new Map<string, { deviceId: string; userId: string; kind?: DeviceKind; revoked?: boolean; expiresAt?: string }>();
   vault = new Map<string, string>();
   tokens = new Map<string, CachedToken>();
   status = new Map<string, StatusPatch>();
@@ -348,7 +348,21 @@ export class FakeStore implements Store {
   resolveIngestToken(sha: string) {
     const d = this.devices.get(sha);
     const live = d && !d.revoked && (!d.expiresAt || Date.parse(d.expiresAt) > Date.now());
-    return Promise.resolve(live ? { deviceId: d!.deviceId, userId: d!.userId } : null);
+    return Promise.resolve(live ? { deviceId: d!.deviceId, userId: d!.userId, kind: d!.kind ?? "mac" } : null);
+  }
+  /** register_phone_ingest's rule; the SQL itself is validate-db's. */
+  registerPhone(userId: string, _label: string, sha: string) {
+    const c = this.connections.get(userId);
+    if (!c) return Promise.resolve("not_connected" as const);
+    for (const d of this.devices.values()) if (d.userId === userId) d.revoked = true;
+    this.devices.set(sha, { deviceId: `phone-${this.devices.size}`, userId, kind: "phone" });
+    this.disconnected.delete(userId);
+    Object.assign(c, { pullMode: "phone", enabled: true });
+    return Promise.resolve("ok" as const);
+  }
+  revokeIngestDevice(userId: string, deviceId: string) {
+    for (const d of this.devices.values()) if (d.userId === userId && d.deviceId === deviceId) d.revoked = true;
+    return Promise.resolve();
   }
 
   // ST-178 routes: activity id -> row (with its owner); user -> privacy radius.
@@ -371,6 +385,13 @@ export class FakeStore implements Store {
     if (this.routes.get(activityId)?.user_id === userId) this.routes.delete(activityId);
     return Promise.resolve();
   }
+  skiLegs = new Map<string, SkiLegRow[]>();
+  replaceSkiLegs(_userId: string, activityId: string, legs: SkiLegRow[]) {
+    this.skiLegs.set(activityId, legs);
+    return Promise.resolve();
+  }
+  /** Sports the owner corrected; every other row has the one its source gave it. */
+  corrected = new Map<string, string>();
   routeCandidates(userId: string, after: string | null, limit: number) {
     return Promise.resolve(
       this.activities
@@ -381,6 +402,7 @@ export class FakeStore implements Store {
           const r = this.routes.get(a.id);
           return {
             id: a.id,
+            sport: this.corrected.get(a.id) ?? canonicalSport(a.sport_raw),
             raw_file_path: a.raw_file_path!,
             raw_sha256: a.raw_sha256,
             route: r ? { source_sha256: r.source_sha256, derivation_version: r.derivation_version, trim_radius_m: r.trim_radius_m } : null,
@@ -602,3 +624,79 @@ export function gpsFit(track: TrackPoint[], o: { distance?: (i: number) => numbe
   return enc.close();
 }
 
+
+// --------------------------------------------------- a synthetic ski day
+
+/** One stretch of a made-up day, in seconds and metres. Skiing swings either side of the line. */
+export type SkiPhase =
+  | { do: "wait"; s: number }
+  | { do: "lift" | "ski" | "walk"; s: number; north: number; east: number; up: number };
+
+/** One record a second through the phases, from `ele` metres at ORIGIN. */
+export function skiDay(phases: SkiPhase[], ele = 1900): { t: number; north: number; east: number; ele: number; speed: number; dist: number; phase: number }[] {
+  const out = [];
+  let [north, east, up, dist, t] = [0, 0, ele, 0, 0];
+  let last = { north, east };
+  for (const [phase, p] of phases.entries()) {
+    const [n0, e0, u0] = [north, east, up];
+    for (let i = 1; i <= p.s; i++, t++) {
+      if (p.do !== "wait") {
+        const f = i / p.s;
+        const side = p.do === "ski" ? 18 * Math.sin((2 * Math.PI * i) / 14) * Math.min(1, i / 14, (p.s - i) / 14) : 0;
+        const length = Math.hypot(p.north, p.east) || 1;
+        north = n0 + p.north * f - (side * p.east) / length;
+        east = e0 + p.east * f + (side * p.north) / length;
+        up = u0 + p.up * f;
+      }
+      const speed = Math.hypot(north - last.north, east - last.east);
+      dist += speed;
+      last = { north, east };
+      // A barometer wanders by a metre.
+      out.push({ t, north, east, ele: up + Math.sin(t / 9) + 0.4 * Math.sin(t * 1.7), speed, dist, phase });
+    }
+  }
+  return out;
+}
+
+/** The day as a Garmin FIT would hold it. `splits` are the watch's own legs, `laps` automatic ones. */
+export function skiFit(day: ReturnType<typeof skiDay>, o: {
+  subSport?: string;
+  descent?: number;
+  gps?: boolean;
+  serial?: number;
+  splits?: { type: "skiRunSplit" | "skiLiftSplit" | "descentSplit"; from: number; to: number; descent?: number; ascent?: number; distance?: number; top?: number }[];
+  lapEvery?: number;
+} = {}): Uint8Array {
+  const M = Profile.MesgNum;
+  const start = new Date("2026-02-01T17:00:00Z");
+  const t = (s: number) => new Date(start.getTime() + s * 1000);
+  const semi = (deg: number) => Math.round((deg * 2 ** 31) / 180);
+  const enc = new Encoder();
+  const on = (n: number, msg: Record<string, unknown>) => (enc.onMesg as (n: number, m: unknown) => void).call(enc, n, msg);
+  on(M.FILE_ID, { type: "activity", manufacturer: "development", product: 1, serialNumber: o.serial ?? 88, timeCreated: start });
+  for (const s of day) {
+    const p = at(s.north, s.east);
+    on(M.RECORD, {
+      timestamp: t(s.t), distance: s.dist, enhancedSpeed: s.speed, enhancedAltitude: s.ele,
+      ...(o.gps === false ? {} : { positionLat: semi(p.lat), positionLong: semi(p.lon) }),
+    });
+  }
+  const end = day[day.length - 1];
+  const lap = o.lapEvery ?? day.length;
+  for (let i = 0; i * lap < day.length; i++) {
+    const [a, b] = [day[i * lap], day[Math.min(day.length, (i + 1) * lap) - 1]];
+    on(M.LAP, { messageIndex: i, timestamp: t(b.t), startTime: t(a.t), totalElapsedTime: b.t - a.t, totalTimerTime: b.t - a.t, totalDistance: b.dist - a.dist });
+  }
+  for (const [i, s] of (o.splits ?? []).entries()) {
+    on(M.SPLIT, {
+      messageIndex: i, splitType: s.type, startTime: t(s.from), endTime: t(s.to), totalElapsedTime: s.to - s.from,
+      ...(s.descent === undefined ? {} : { totalDescent: s.descent }), ...(s.ascent === undefined ? {} : { totalAscent: s.ascent }),
+      ...(s.distance === undefined ? {} : { totalDistance: s.distance }), ...(s.top === undefined ? {} : { maxSpeed: s.top }),
+    });
+  }
+  on(M.SESSION, {
+    timestamp: t(end.t), startTime: start, totalElapsedTime: end.t, totalTimerTime: end.t, totalDistance: end.dist,
+    ...(o.descent === undefined ? {} : { totalDescent: o.descent }), sport: "alpineSkiing", subSport: o.subSport ?? "resort",
+  });
+  return enc.close();
+}

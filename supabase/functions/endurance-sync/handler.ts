@@ -17,15 +17,18 @@
 //                   resumes their own connection.
 //   POST /disconnect  the signed-in user ends it: no pull, bearer or device
 //                   survives. Their activities stay.
+//   POST /phone     {"label", "token_sha256"}: the signed-in user makes this
+//                   iPhone the one device that pulls their Garmin.
 //   POST /mac, /mac/file
-//                   the owner's Mac pull (mac.ts): an ingest device token,
-//                   not a JWT, and only for a connection whose pull_mode is mac.
+//                   the owner's Mac or iPhone pull (mac.ts): an ingest device
+//                   token, not a JWT, and only for a connection whose pull_mode
+//                   names that kind of device.
 //
 // Any other path is 404, whatever the method; a known one with another method
 // is 405 (BE-078). GET /health is answered in index.ts.
 //
 // /connection and /disconnect are never budgeted: stopping must always work.
-// /poll, /backfill, /upload and /plan-files are charged against the athlete's daily budget
+// /poll, /backfill, /upload, /plan-files and /phone are charged against the athlete's daily budget
 // (budget.ts, ST-141) before a body is read, parsed or stored; over it is 429
 // with a Retry-After. /sweep and /mac are not athletes' requests and never
 // touch it. A /poll or /backfill body is then read to 4 KiB and validated
@@ -92,11 +95,11 @@ export function secretsEqual(a: string, b: string): boolean {
   return diff === 0;
 }
 
-export type Route = "sweep" | "poll" | "backfill" | "upload" | "plan-files" | "connection" | "disconnect" | "mac" | "mac/file";
+export type Route = "sweep" | "poll" | "backfill" | "upload" | "plan-files" | "connection" | "disconnect" | "phone" | "mac" | "mac/file";
 
 /** The route a path names, or null: these are the only ones (BE-078). */
 export function routeOf(path: string): Route | null {
-  const m = /\/(sweep|poll|backfill|upload|plan-files|connection|disconnect|mac\/file|mac)\/?$/.exec(path);
+  const m = /\/(sweep|poll|backfill|upload|plan-files|connection|disconnect|phone|mac\/file|mac)\/?$/.exec(path);
   return m ? (m[1] as Route) : null;
 }
 
@@ -310,7 +313,7 @@ export async function handle(req: Request, deps: HandlerDeps): Promise<Response>
   if (mode === null) return json({ error: "Not found" }, 404);
   if (req.method !== "POST") return json({ error: "POST only" }, 405);
   const log = deps.log ?? ((f) => console.log(JSON.stringify({ fn: "endurance-sync", ...f })));
-  // The owner's Mac pull: its own credential (an ingest device token), never a user JWT.
+  // The owner's device pull: its own credential (an ingest device token), never a user JWT.
   if (mode === "mac" || mode === "mac/file") return await handleMac(req, path, deps.store, { log, capture: deps.capture });
   const started = Date.now();
 
@@ -369,6 +372,22 @@ export async function handle(req: Request, deps: HandlerDeps): Promise<Response>
     gate = opened;
   } catch (e) {
     return await budgetDown(e);
+  }
+
+  if (mode === "phone") {
+    // The phone made the token and keeps it: only its hash comes here.
+    const body = await readOptions(req);
+    if (body instanceof Response) return body;
+    const { label, token_sha256: hash } = body;
+    if (
+      Object.keys(body).length !== 2 || typeof hash !== "string" || !/^[0-9a-f]{64}$/.test(hash) ||
+      typeof label !== "string" || !/^[A-Za-z0-9 ._-]{1,60}$/.test(label)
+    ) {
+      return json({ error: '/phone takes exactly {"label": "iPhone", "token_sha256": "<64 hex>"}.' }, 400);
+    }
+    const set = await deps.store.registerPhone(userId, label, hash);
+    log({ mode, user_id: userId, ms: Date.now() - started, set });
+    return set === "ok" ? json({ mode, registered: true }) : json({ error: "Garmin is not connected for this account." }, 409);
   }
 
   if (mode === "plan-files") {
@@ -442,6 +461,13 @@ export async function handle(req: Request, deps: HandlerDeps): Promise<Response>
       mode,
       result,
       note: "This Garmin connection is pulled by the owner's Mac (Garmin refuses the key from Supabase). Its last run is in integration_status.",
+    });
+  }
+  if (result.status === "phone_pull") {
+    return json({
+      mode,
+      result,
+      note: "This Garmin connection is pulled by the owner's iPhone (Garmin refuses the key from Supabase). Its last run is in integration_status.",
     });
   }
   if (result.status === "not_connected" || result.status === "disabled") {

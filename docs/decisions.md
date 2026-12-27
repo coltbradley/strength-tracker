@@ -9517,6 +9517,37 @@ so a whole run on one screen had fire roads and no trails.
   the map had moved to the phone's position, never for a run's own map, and is
   cleared at sign-out.
 
+## 2026-12-27: Today's answer says when running is held (ST-53)
+
+The verdict names one row, so a phone had to guess from it whether pain or fever
+was also holding running. `training_picture_today` now carries `running_hold`.
+
+- **It is present exactly when `blocks_running` is true**, from the same rules and
+  the same order as the verdict. `today_version` stays 1: the key is an addition.
+- **A missing key means unknown**, as an older answer has none. The phone then
+  falls back to reading the verdict.
+
+## 2026-12-27: MCP sign-in tokens must name an audience we accept (ST-36, BE-012)
+
+- **`aud` must be `authenticated` or this server's own URL.** `authenticated` is
+  what Supabase issues today; the URL is what it would issue if it honoured RFC
+  8707.
+- **Binding a token to this server waits for Supabase**, which drops the
+  `resource` parameter and has no custom scopes. Until then a client the lifter
+  allows gets the whole tool surface. Issuer is not checked separately: the
+  signature check already proves it.
+- **Revisit when** Supabase puts the resource in `aud`. BE-012 is deferred on that.
+
+## 2026-12-27: iPhones receive alerts through Apple's push service (ST-162)
+
+- **An iPhone is a `push_subscriptions` row** with `platform = 'apns'`, not a second
+  table, so claims, leases, receipts and the ten-device limit are shared.
+- **The signing key is three function secrets.** Without them iPhones are skipped
+  and web push is unchanged, so this ships before the key exists.
+- **Apple can read an alert's text**, unlike web push. It carries the alert's own
+  words and nothing else about the training.
+- **The iPhone's own rest alert stays local**: the app never schedules a server one.
+
 ## 2026-12-27: A map of ground, in three looks, with parts that turn off (ST-179)
 
 The owner asked for a more stylized map, with parts that can be turned on and off,
@@ -9558,6 +9589,195 @@ and that it not feel like a road map.
   gap, never a guessed height.
 - **Nothing leaves the phone.** MapLibre takes a style for a picture only as an address,
   so the style is a file for a moment; the run is not in it.
+
+## 2026-12-27: Ski days on the phone
+
+- **A ski day has its own page, led by descent,** and never counts as running. Its map
+  fades the day behind the one run picked from the list.
+- **Run names are matched on the phone** against the downloaded map, never sent. A name
+  needs half the run clearly nearest one piste; two pistes too close leave it blank.
+- **A server without `v_ski_legs` reads as no legs,** so the page still opens.
+- **Finished runs and ski days show on Today** under the lifting, from a read of their
+  own that lifting never waits for and that never marks a lifting day done.
+- **Trail signs follow the map's region** (`skiSigns`), never the phone; unsaid means
+  words, not a colour. Red carries a dot.
+- **Backcountry leads with climb.** Runs are "found", and top speed is only on its run.
+- **Away from every piste reads "Off the marked runs"**; two lifts that fit give no name.
+
+## 2026-12-27: The run view draws its own light, and films are made on the phone
+
+- **The 3D run view has its own Metal renderer, not SceneKit,** so cloud and fog cover
+  the line and the names. Shaders are written once (`native/shaders/scene.wgsl`) and
+  converted by `native/scripts/shaders.sh`; both are checked in and a test compares them.
+- **Trail names lie on an even sheet just above the ground,** and one shows only when
+  the whole name can be read. Following each fold of the ground broke the letters.
+- **Films are drawn on the phone in 2 s pieces,** because no iPhone allows graphics work
+  in the background: leaving pauses, returning resumes. It never draws during lifting.
+- **A film hides the start and finish by default.** Its manifest holds no coordinates.
+- **The map credit is on every picture,** as the licences require.
+- **Scenery is data** (`Scenery.swift`): colours, plants, air and ground per kind of
+  land. Only forest exists yet.
+
+## 2026-12-27: Edge Functions stay on Sentry 10 (ST-67)
+
+- **`@sentry/deno` 11 needs Deno 2.8.3, and Supabase's runtime is 2.1.4.** Run in
+  that runtime's own image, 11.16 and later fail to start and report nothing. CI
+  uses a newer Deno, so its tests stay green. Dependabot no longer offers 11.
+- **Try again when Supabase's runtime reaches Deno 2.8.3**, with `dataCollection`
+  set to off by name: 11 collects request bodies and AI text unless told not to.
+
+## 2026-12-27: A new write survives every fault we can inject (ST-29)
+
+`scripts/write-fault-matrix.test.mjs` runs the PWA's real queue against the real
+schema with a fault at each request, and reads back by exact UUID. It found no
+lost, doubled or misfiled set. An IndexedDB abort no longer raises a second
+"unhandled rejection" toast. Acceptance on a phone stays open.
+
+## 2026-12-27: A ski day is an activity, told by its descent
+
+The owner skis with a Garmin watch and wants a ski day to appear by itself, with
+its descent, its runs and lifts, and a map.
+
+- **`ski` is a canonical sport.** Downhill skiing and snowboarding, at a resort or
+  in the backcountry: the days whose work is the way down. Cross-country and
+  skate skiing stay `other`, as cycling does, because descent would misreport
+  them; `sport_raw` keeps the label if they ever get a screen. Rows already held
+  are re-mapped in the migration, except where the owner chose the sport.
+- **No running rule sees it.** Descending on skis loads the legs too, but nothing
+  here can say how much against a downhill run, so `v_legs_weekly` still says what
+  it counts: runs. Revisit only with evidence.
+- **Runs, lifts and climbs are a table, not laps.** `activity_laps` syncs and
+  reaches the coach, and holds what the watch lapped. Garmin's format has a
+  `split` message for each ski run and lift; those are used first, so the app
+  counts the runs the watch counted. Some firmware is reported to have called
+  lifts runs, so a split the height disagrees with is dropped and the height
+  decides there, as it does in a file without splits. Laps are not used: an
+  automatic lap on a long run looks like a run.
+- **A climb is a leg.** On a touring day the way up is most of the work. It is
+  told from a lift by its speed only, so a very slow drag or carpet can be taken
+  for one. A touring day gets its ascent and its climbs and nothing more for now.
+- **The watch's top speed for a run is not used.** It is one number that no filter
+  can check; ours is the middle of three records.
+- **A ski route keeps up to 3,000 points, not 500**, still inside the 20 kB the
+  segments may take, and each leg's two ends are always kept. A made-up day of
+  twenty runs (22,800 records) comes to 2,660 points and 7 kB.
+- **Legs are as private as the route** and join it in `sync.never_sync`. The new
+  views go to the athlete's session only, so the service role cannot read them.
+- **Two descents are shown as two.** The watch's figure leads; the runs' sum and a
+  flag go with it.
+- **The ski map comes from Overture Maps.** The Protomaps build keeps cable cars
+  and drops chair lifts and pistes. Overture's base theme is OpenStreetMap too
+  (ODbL), so the credit gains one name and no second set of facts. It needs a
+  Python with pyarrow in `scripts/map-pack/ski.py`; `--ski none` builds without.
+  A region with no lifts or pistes gets no `ski.pmtiles`.
+- **The pack holds OpenStreetMap's own grade**, from novice to extreme, because
+  its colour depends on the country: easy is green in California and blue in
+  France. The phone picks colour and shape by region.
+- **Abandoned, disused, closed, planned and unbuilt lifts and pistes are left
+  out.** Tahoe had six such lifts, drawn as open.
+- **Names are in Latin letters where the map has one**, with the original beside
+  it as `name_local`; without one, the original stays the name.
+- **The licence goes with the data.** The manifest and the release notes name the
+  Open Database License and its address, as it asks of a database made from one.
+- **Later:** pistes mapped as areas (36 at Tahoe), connections between pistes, and
+  cross-country tracks. **Not planned:** live lift status, slope shading and
+  avalanche ratings, which an offline map cannot keep true.
+- **The pistes and lifts are drawn by the app, not `style.mjs`.** Most regions have
+  no ski file and a map may not name one that is missing, so `SkiStyle.swift` adds
+  the layers when the file is on the phone. `style.mjs` stays silent about skiing.
+- **Unproven until a real day arrives:** the thresholds in `ski.ts`, and which
+  watches write ski splits. They were set on made-up days; no real track was used.
+
+## 2026-12-28: The owner's iPhone can run the Garmin pull (ST-96)
+
+Garmin refuses the owner's valid key from Supabase and accepts it from their Mac,
+so the pull needed a Mac that is always on. The iPhone app can now do it, with the
+owner's own key from the owner's own device. Whether Garmin accepts a mobile
+network is not known. If it refuses, the app says so and suggests home Wi-Fi.
+There is no proxy and no pretending to be another client.
+
+- **The server's `/mac` routes serve the phone unchanged in what they trust.** Same
+  validation, dedupe, fidelity and health. `ingest_devices.kind` says which device a
+  token is, and it writes only while `pull_mode` names that kind.
+- **`POST /phone` registers it, as the signed-in person.** The phone makes the token
+  and sends the SHA-256. The user comes from the verified session, the kind from the
+  SQL function, and an account without a connection row, which only the operator
+  makes, is refused. No `supabase login`, no project access.
+- **One device at a time, and the last one set up wins.** Two would ask Garmin twice
+  for the same thing, though ingest is idempotent and no row would double. The other
+  device's token is revoked, so its next run ends at our server before it calls
+  Garmin. The phone asks Garmin about the key before it registers: a refused key or
+  network leaves a working Mac as it was.
+- **The run is ported to Swift, and held to the original by a transcript.**
+  `phone_vectors.ts` records every request `runGarmin` makes in 19 situations; the
+  Swift run must make the same ones in the same order. Running the TypeScript in the
+  app would have meant a JavaScript engine around the key.
+- **The phone sends Garmin's ZIP as it came and the server opens it.** No archive or
+  FIT code on the phone, and one parser. An original that is not a FIT comes back as
+  422 with its extension, and the phone sends the summary instead.
+- **When it runs:** on opening the app, at most every 15 minutes; from
+  `BGAppRefreshTask`, with a few downloads; and from `BGProcessingTask` while there is
+  more to fetch. iOS decides about the last two, and Settings says that. A run cut
+  short records nothing and the next one goes on from the saved checkpoints. Runs that
+  Garmin turns away wait 15 minutes, doubling to 6 hours, or as long as Garmin asked.
+  A refused key is not sent again until someone taps.
+- **No background `URLSession`.** Each file is small, each step needs the answer to the
+  one before, and iOS would keep the requests, bearer included, on disk.
+- **Signing out removes the key, bearer and token at once, offline too.** Telling the
+  server follows if it can. Disconnect ends the connection itself, and needs the
+  server; activities stay.
+
+## 2026-12-27: Every run on one map, a planned run's page, and a held run (ST-179, ST-53)
+
+- **"Everywhere you've run" counts runs, not passes, and draws shared ground once.** Two
+  recordings within 25 m going along the same line are one trail (12 m within one run,
+  so switchbacks stay apart). Trails closer than that side by side read as one.
+- **The phone reads `activity_routes` itself**, in pages under RLS, and fetches a line again only
+  when `derived_at` changed. It needed no new view or function. Lines stay in the account's
+  folder, which sign-out empties.
+- **Facts only:** runs, distance, and what is left out. No share of trails, no score. Hikes
+  and walks are not on it.
+- **A planned run's page is read-only** and names the run matched to it. A past run with
+  none is "not matched", never "missed".
+- **The phone holds a run only from `running_hold`.** Without the key, or without a fresh
+  "clear", it says it could not check. This replaces the fallback to the verdict.
+
+## 2026-12-27: A run or ski day from a file, on the iPhone
+
+So that a failed Garmin sync never leaves the owner stuck: `Export Original` from Garmin
+Connect, shared to the app or picked from Files (FIT, GPX, TCX or a ZIP of them).
+
+- **The app reads what a file is, not what it holds.** A FIT's `file_id` type sends a
+  planned workout to the plan import and an activity to `/upload`. A ZIP with both, a
+  route, a password or damage is explained and not sent. The server still decides.
+- **Files wait in their own folder per account, not in the strength outbox.** A set is the
+  only copy of itself; a file can be exported again. A file goes only with the token of the
+  account that added it, and is removed once the server has answered for it.
+- **Lifting first.** Queued sets go before a file, and nothing is sent during a workout.
+- **The file's name stays on the phone.** The request says `activity.fit`: a name can hold
+  a place, and request addresses are logged.
+- **No server change.** Whether Garmin's copy was joined is read from `duplicate_of`.
+
+## 2026-12-27: A map for bright sun, height lines by ground, and climbs on a ski day (ST-179)
+
+- **Sunlight is a fourth flat look, always light.** Dark on light reads best in bright
+  light, so it ignores dark mode and the picker says so. White ground, no hill shading,
+  near-black trails, only the hundred-metre lines, water and the ways out. Everything under
+  the run is near black or near white, so one crimson clears 3 to 1 against all of it
+  (`build.test.mjs`). Over a ski area the run's white edge does it. Nobody has tried it
+  outside yet.
+- **3D has no Sunlight.** There the light is the point, so it uses Standard.
+- **On the all-runs map Sunlight tells use by width alone.** A see-through line fades in the sun.
+- **Standard's height lines are brown on earth, grey on rock, blue on lasting ice**, as on
+  Swiss maps. A style cannot cut a line by a polygon, so `build.mjs` does it from
+  OpenStreetMap's `bare_rock` and `glacier` and writes `ground`. Brown also means nobody
+  has drawn the ground; it is not a claim that there is no ice. A pack built before this
+  is brown everywhere.
+- **A climb on a ski day is its own kind of leg**, dashed on the map and never named after
+  a piste or a lift.
+- **The day's figures come from `v_ski_days`, with their source in words.** Its climb never
+  includes a lift; the activity's own does, so that one stands in only for an older server.
+  Climbs and no lift is laid out as a tour, whatever the watch called it.
 
 ## 2026-12-27: The iPhone app reads the local store, behind a switch (ST-167)
 

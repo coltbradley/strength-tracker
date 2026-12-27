@@ -36,6 +36,7 @@
 //     land and why they land there.
 import type Anthropic from "@anthropic-ai/sdk";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { reportableError } from "./lib/provider.ts";
 import { captureError } from "./sentry.ts";
 
 // The service-role client index.ts builds. Untyped schema, like every other
@@ -1073,7 +1074,7 @@ export async function extractMemory(a: {
         error: e instanceof Error ? e.message : String(e),
       }),
     );
-    await captureError(e, {
+    await captureError(reportableError(e), {
       stage: "memory_extract",
       user_id: a.userId,
       turn_id: a.turnId ?? undefined,

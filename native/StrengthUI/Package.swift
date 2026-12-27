@@ -12,6 +12,9 @@
 //                         timeline, day state. Loads print through StrengthCore.
 //   GarminDelivery        the seam for sending a run workout to a Garmin over
 //                         USB. Defines the contract; does not implement it.
+//   GarminPull            the iPhone's own Garmin pull: the Swift port of
+//                         endurance-sync's runGarmin, its schedule and what
+//                         Settings says about it. Foundation only.
 //   StrengthUI            SwiftUI screens. Compiled only where SwiftUI exists.
 //
 // See ../README.md ("StrengthUI and the Mac app").
@@ -26,6 +29,7 @@ let package = Package(
         .library(name: "StrengthAuth", targets: ["StrengthAuth"]),
         .library(name: "StrengthPresentation", targets: ["StrengthPresentation"]),
         .library(name: "GarminDelivery", targets: ["GarminDelivery"]),
+        .library(name: "GarminPull", targets: ["GarminPull"]),
         .library(name: "StrengthUI", targets: ["StrengthUI"]),
         .library(name: "ErrorReports", targets: ["ErrorReports"]),
     ],
@@ -43,6 +47,7 @@ let package = Package(
             dependencies: ["StrengthReads", .product(name: "StrengthCore", package: "StrengthCore")]
         ),
         .target(name: "GarminDelivery"),
+        .target(name: "GarminPull", dependencies: ["StrengthAuth"]),
         .target(
             name: "StrengthUI",
             dependencies: [
@@ -57,6 +62,7 @@ let package = Package(
             dependencies: ["StrengthPresentation", "StrengthReads", .product(name: "StrengthCore", package: "StrengthCore")]
         ),
         .testTarget(name: "GarminDeliveryTests", dependencies: ["GarminDelivery"]),
+        .testTarget(name: "GarminPullTests", dependencies: ["GarminPull", "StrengthAuth"]),
         .testTarget(name: "ErrorReportsTests", dependencies: ["ErrorReports"]),
     ]
 )

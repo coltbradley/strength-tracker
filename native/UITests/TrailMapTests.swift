@@ -45,10 +45,16 @@ final class TrailMapTests: XCTestCase {
         tapWhenReady(app.buttons["map-look"])
         tapWhenReady(app.buttons["map-look-\(theme == "dark" ? "ink" : "poster")"])
         shot(app, "trail-map-look", theme)
+        // Light on a dark phone too, and the picker says so.
+        for _ in 0..<3 where !app.buttons["map-look-sunlight"].isHittable { app.scrollViews["map-look-sheet"].swipeUp() }
+        tapWhenReady(app.buttons["map-look-sunlight"])
+        XCTAssertTrue(app.staticTexts["map-look-note"].waitForExistence(timeout: 5))
+        shot(app, "trail-map-sunlight", theme)
         let contours = app.switches["map-part-contours"].firstMatch
         // The sheet is swiped, not the map above it.
         let sheet = app.scrollViews["map-look-sheet"]
-        for _ in 0..<3 where !contours.isHittable { sheet.swipeUp() }
+        // All of the switch: one cut off by the screen's edge counts as hittable, and the tap misses.
+        for _ in 0..<3 where !(contours.isHittable && contours.frame.maxY < app.frame.maxY - 40) { sheet.swipeUp() }
         XCTAssertEqual(contours.value as? String, "1")
         contours.switches.firstMatch.tap()
         XCTAssertEqual(contours.value as? String, "0")
@@ -61,6 +67,7 @@ final class TrailMapTests: XCTestCase {
 
         // A run: its climbs in words, then its map by steepness and back.
         let run = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Long trail run'")).firstMatch
+        for _ in 0..<6 where !(run.waitForExistence(timeout: 2) && run.isHittable) { app.swipeUp() }
         tapWhenReady(run)
         let map = app.buttons["run-map"]
         XCTAssertTrue(map.waitForExistence(timeout: 8))

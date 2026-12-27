@@ -219,6 +219,15 @@ enum Inflate {
         }
     }
 
+    /// A ZIP entry's bytes, which have no header of their own. Stops once
+    /// `limit` bytes are out (a few more may come), so its start can be read alone.
+    static func raw(_ data: Data, limit: Int) throws -> [UInt8] {
+        try [UInt8](data).withUnsafeBufferPointer { buffer in
+            var stream = Stream(bytes: buffer, at: 0, limit: limit)
+            return try stream.run()
+        }
+    }
+
     /// A Huffman code by the number of codes of each length and the symbols in order.
     private struct Code {
         var counts = [Int](repeating: 0, count: 16)
@@ -240,9 +249,12 @@ enum Inflate {
         var bits = 0
         var out: [UInt8] = []
 
-        init(bytes: UnsafeBufferPointer<UInt8>, at: Int) {
+        let limit: Int
+
+        init(bytes: UnsafeBufferPointer<UInt8>, at: Int, limit: Int = .max) {
             self.bytes = bytes
             self.at = at
+            self.limit = limit
         }
 
         static let lengthBase = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258]
@@ -281,7 +293,7 @@ enum Inflate {
 
         mutating func run() throws -> [UInt8] {
             var last = false
-            while !last {
+            while !last && out.count < limit {
                 last = try take(1) == 1
                 switch try take(2) {
                 case 0: try stored()
@@ -330,7 +342,7 @@ enum Inflate {
         }
 
         private mutating func copy(_ literals: Code, _ distances: Code) throws {
-            while true {
+            while out.count < limit {
                 let s = try symbol(literals)
                 if s == 256 { return }
                 if s < 256 {

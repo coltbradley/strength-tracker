@@ -35,11 +35,23 @@
 // pasted anywhere. Nothing in a log line is ever an endpoint or a key: an
 // endpoint is a capability URL (whoever holds it can push to that phone), and
 // the logs are readable by whoever runs the deployment.
+//
+// IPHONES (ST-162). The app registers its APNs device token (register-device)
+// and is then one more address in the same fanout, claims, retries and
+// revocations. The signing key is three function secrets, APNS_AUTH_KEY,
+// APNS_KEY_ID and APNS_TEAM_ID; without all three an iPhone is skipped and
+// browsers are served as before.
 import { captureError, pgCodeOf, withRequestScope } from "./lib/sentry.ts";
 import { createClient } from "@supabase/supabase-js";
 import { isAllowedPushEndpoint } from "./lib/endpoint.ts";
 import { processDue, sendStamp } from "./lib/sweep.ts";
 import { postToPushEndpoint } from "./lib/push-to-endpoint.ts";
+import {
+  apnsConfig,
+  apnsEndpoint,
+  type ApnsResult,
+  sendApns,
+} from "./lib/apns.ts";
 import {
   planRetry,
   remainingDeliveryTtl,
@@ -301,6 +313,70 @@ export async function subscribe(
   return json({ ok: true });
 }
 
+function deviceAddress(body: Record<string, unknown> | null): string | null {
+  return body ? apnsEndpoint(body.token, body.environment) : null;
+}
+
+/** This iPhone, for whoever is signed in on it now. Repeated at every launch,
+ *  so it also revives an address revoked by mistake. */
+export async function registerDevice(
+  req: Request,
+  db: Db,
+  userId: string,
+): Promise<Response> {
+  const body = await readBody(req);
+  const endpoint = deviceAddress(body);
+  if (!endpoint || typeof body?.alerts_allowed !== "boolean") {
+    return json({ error: "That is not a device registration." }, 400);
+  }
+  const { data, error } = await db.rpc("register_push_subscription", {
+    p_user_id: userId,
+    p_endpoint: endpoint,
+    p_p256dh: null,
+    p_auth: null,
+    p_user_agent: req.headers.get("user-agent")?.slice(0, 512) ?? null,
+    p_platform: "apns",
+    p_alerts_allowed: body.alerts_allowed,
+  });
+  if (error) throw new Error(`register-device: ${error.message}`);
+  if (data === "capacity") {
+    return json({
+      error:
+        `This account already has ${MAX_ACTIVE_SUBSCRIPTIONS} active push devices. Remove one before adding another.`,
+    }, 409);
+  }
+  if (data !== "registered") {
+    throw new Error("register-device: unexpected registration result");
+  }
+  log("push_device_registered", {
+    user_id: userId,
+    alerts_allowed: body.alerts_allowed,
+  });
+  return json({ ok: true });
+}
+
+/** Signing out on an iPhone. Only this phone stops: alerts already armed still
+ *  go to the person's other devices. */
+export async function revokeDevice(
+  req: Request,
+  db: Db,
+  userId: string,
+): Promise<Response> {
+  const endpoint = deviceAddress(await readBody(req));
+  if (!endpoint) {
+    return json({ error: "That is not a device registration." }, 400);
+  }
+  const { error } = await db
+    .from("push_subscriptions")
+    .update({ revoked_at: new Date().toISOString() })
+    .eq("user_id", userId)
+    .eq("endpoint", endpoint)
+    .is("revoked_at", null);
+  if (error) throw new Error(`revoke-device: ${error.message}`);
+  log("push_device_revoked", { user_id: userId });
+  return json({ ok: true });
+}
+
 async function unsubscribe(
   req: Request,
   db: Db,
@@ -559,6 +635,9 @@ async function attemptClaimedAlert(
     badge: 1,
   }));
   const vapid = await loadVapid(db);
+  const apns = apnsConfig((name) => Deno.env.get(name));
+  const deadline = Date.parse(claim.fire_at) +
+    (claim.kind === "rest" ? TTL_SECONDS * 1000 : 6 * 60 * 60 * 1000);
   let sent = 0;
   let nextAttemptAt: number | null = null;
   const batch = await runLimitedBatch(
@@ -595,12 +674,23 @@ async function attemptClaimedAlert(
           p256dh?: string;
           auth?: string;
           attempt?: number;
+          platform?: string;
+          alerts_allowed?: boolean;
         }
       >(startedData);
-      if (
-        !started || started.status !== "started" || !started.endpoint ||
-        !started.p256dh || !started.auth
-      ) return "skipped";
+      if (!started || started.status !== "started" || !started.endpoint) {
+        return "skipped";
+      }
+      const iphone = started.platform === "apns";
+      if (!iphone && (!started.p256dh || !started.auth)) return "skipped";
+      // An address nothing can be sent to is finished, not left waiting.
+      const unsendable = !iphone
+        ? null
+        : !apns
+        ? "apns_not_configured"
+        : started.alerts_allowed === false
+        ? "alerts_not_allowed"
+        : null;
       budget.remaining--;
 
       const remainingTtl = remainingDeliveryTtl(
@@ -609,16 +699,26 @@ async function attemptClaimedAlert(
         Date.now(),
         TTL_SECONDS,
       );
-      const result = remainingTtl === 0
+      const result: ApnsResult = remainingTtl === 0 || unsendable
         ? {
-          ok: false as const,
+          ok: false,
           status: 0,
           ambiguous: false,
           retryAfterMs: null,
         }
+        : iphone
+        ? await sendApns({
+          config: apns!,
+          endpoint: started.endpoint,
+          kind: claim.kind,
+          title: claim.kind === "rest" ? "Rest over" : copy.title,
+          body: claim.label || copy.body,
+          alertId: claim.alert_id,
+          expiresAtMs: deadline,
+        })
         : await postToPushEndpoint({
           endpoint: started.endpoint,
-          subscription: { p256dh: started.p256dh, auth: started.auth },
+          subscription: { p256dh: started.p256dh!, auth: started.auth! },
           payload,
           vapid,
           subject: VAPID_SUBJECT,
@@ -629,14 +729,30 @@ async function attemptClaimedAlert(
       let status: "sent" | "retryable" | "permanent" | "ambiguous";
       let retryAt: number | null = null;
       let errorCode: string | null = null;
+      // Apple's 404 is a bad path, never a dead phone; it says which it is.
+      const gone = iphone
+        ? result.gone && 410
+        : (result.status === 404 || result.status === 410) && result.status;
+      if (iphone && !result.ok && result.reason) {
+        logError("apns_refused", {
+          user_id: claim.user_id,
+          alert_id: claim.alert_id,
+          subscription_id: recipient.subscription_id,
+          status: result.status,
+          reason: result.reason,
+        });
+      }
       if (result.ok) {
         status = "sent";
         sent++;
-      } else if (result.status === 404 || result.status === 410) {
+      } else if (unsendable) {
+        status = "permanent";
+        errorCode = unsendable;
+      } else if (gone) {
         await recordExpiredSubscription(db, {
           subscriptionId: recipient.subscription_id,
           userId: claim.user_id,
-          status: result.status,
+          status: gone,
         }, claim.alert_id);
         status = "permanent";
         errorCode = `http_${result.status}`;
@@ -644,8 +760,6 @@ async function attemptClaimedAlert(
         status = "ambiguous";
         errorCode = "provider_timeout";
       } else {
-        const deadline = Date.parse(claim.fire_at) +
-          (claim.kind === "rest" ? TTL_SECONDS * 1000 : 6 * 60 * 60 * 1000);
         const retry = planRetry({
           status: result.status,
           attempt: started.attempt ?? recipient.attempt_count + 1,
@@ -660,7 +774,9 @@ async function attemptClaimedAlert(
             ? retryAt
             : Math.min(nextAttemptAt, retryAt);
         }
-        errorCode = result.status > 0
+        errorCode = result.reason
+          ? `apns_${result.reason}`.slice(0, 32)
+          : result.status > 0
           ? `http_${result.status}`
           : "provider_rejected";
       }
@@ -979,12 +1095,14 @@ async function schedule(
   // believes this device is subscribed, so a mismatch is worth knowing about.
   const { data: subs, error: subErr } = await db
     .from("push_subscriptions")
-    .select("id")
+    .select("id, platform, alerts_allowed")
     .eq("user_id", userId)
-    .is("revoked_at", null)
-    .limit(1);
+    .is("revoked_at", null);
   if (subErr) throw new Error(`subscription check: ${subErr.message}`);
-  if (!subs || subs.length === 0) {
+  const apns = apnsConfig((name) => Deno.env.get(name)) !== null;
+  if (
+    !subs?.some((s) => s.platform !== "apns" || (apns && s.alerts_allowed))
+  ) {
     return json({ error: "No push subscription for this account." }, 409);
   }
 
@@ -1067,7 +1185,7 @@ async function test(req: Request, db: Db, userId: string): Promise<Response> {
   }
 
   const sub = (await activeSubscriptions(db, userId)).find((row) =>
-    row.endpoint === endpoint
+    row.endpoint === endpoint && row.p256dh && row.auth
   );
   if (!sub) {
     return json(
@@ -1258,6 +1376,10 @@ async function handleScoped(req: Request, requestId: string): Promise<Response> 
         return await subscribe(req, db, userId);
       case "POST unsubscribe":
         return await unsubscribe(req, db, userId);
+      case "POST register-device":
+        return await registerDevice(req, db, userId);
+      case "POST revoke-device":
+        return await revokeDevice(req, db, userId);
       case "POST arm":
         return await arm(req, db, userId);
       case "POST schedule":

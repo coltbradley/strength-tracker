@@ -102,8 +102,15 @@ final class AppModel {
 
     var phase: Phase = .loading
     private(set) var account: Account?
-    /// No pull runs while there is one (LocalKeeper).
-    var activeSession: ActiveSession? { didSet { keeper?.live = activeSession != nil } }
+    var activeSession: ActiveSession? {
+        // Nothing syncs from Garmin, and no pull runs (LocalKeeper), while a session is running.
+        didSet {
+            keeper?.live = activeSession != nil
+            if activeSession == nil { if oldValue != nil { garmin.opened() } } else { garmin.stop() }
+        }
+    }
+    /// This phone's own Garmin sync (GarminSync.swift).
+    private(set) var garmin = GarminSync()
     /// The session screen, shown over everything while open.
     var presentedSession: ActiveSession?
     /// Open the presented session straight on its End screen (the orphan card's Finish).
@@ -114,6 +121,8 @@ final class AppModel {
     var notice: String?
     /// Workout files the app was opened with, until the plan import is closed (ST-53).
     private(set) var openedPlanFiles: [URL] = []
+    /// Runs and ski days from files (ActivityFiles.swift). Never the workout log.
+    let activityFiles = ActivityFiles()
     /// When the overnight sweep may run (Today.tsx's re-run rule).
     private var sweepGate = SweepGate()
     var uploadStatus = UploadStatus(state: .idle, known: false, lastError: nil, lastSyncedAt: nil)
@@ -218,11 +227,13 @@ final class AppModel {
         keeper = LocalKeeper(directory: AppModel.dataDirectory.appendingPathComponent("synced", isDirectory: true), config: config,
                              token: { try await RunReads.token(for: $0, auth) }, reporter: errors,
                              onChange: { [weak self] in Task { @MainActor in self?.localRevision += 1 } })
+        garmin = GarminSync(model: self, config: config, auth: client.auth)
         watchAuth()
         pathMonitor.pathUpdateHandler = { [weak self] path in
             guard path.status == .satisfied else { return }
             Task { @MainActor in
                 self?.flush()
+                self?.activityFiles.send()
                 await self?.account?.local.sync?.pull()
             }
         }
@@ -272,6 +283,7 @@ final class AppModel {
                         self.keepLocalStore() // What a sign-out cut short left.
                     }
                 case .signedOut:
+                    await self.garmin.end()
                     self.close()
                     self.forgetRuns()
                     self.phase = .signedOut
@@ -351,6 +363,8 @@ final class AppModel {
         phase = .signedIn
         flush()
         syncPrefs(force: true)
+        garmin.opened()
+        activityFiles.open(for: self)
         keepLocalStore()
     }
 
@@ -371,6 +385,7 @@ final class AppModel {
 
     private func close() {
         if let worker = account?.worker { Task { await worker.stop() } }
+        activityFiles.close()
         account = nil
         keepLocalStore()
         activeSession = nil
@@ -427,6 +442,8 @@ final class AppModel {
         flush()
         syncPrefs()
         if let sync = account?.local.sync { Task { await sync.pull(ifOlderThan: 10) } }
+        garmin.opened()
+        activityFiles.send()
     }
 
     // MARK: auth
@@ -452,6 +469,7 @@ final class AppModel {
 
     /// Never deletes the log: unsent changes stay on this device for this account.
     func signOut() async {
+        await garmin.end()
         try? await client?.auth.signOut(scope: .local)
         close()
         forgetRuns()
@@ -460,6 +478,7 @@ final class AppModel {
 
     /// The routes, heart rate and sleep saved for offline reading go at sign-out.
     private func forgetRuns() {
+        activityFiles.forgetEarly()
         do { try RunReads.forget() } catch {
             // Another account's sign-in empties the folder again before using it.
             reporter.report(ErrorEvents.failedRead(read: "clear_saved_runs", status: nil, code: nil))
@@ -568,6 +587,7 @@ final class AppModel {
     func setActive(_ s: ActiveSession?) {
         try? account?.log.setValue(s, for: "active_session")
         activeSession = s
+        activityFiles.send()
     }
 
     #if DEBUG
