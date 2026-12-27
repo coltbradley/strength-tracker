@@ -182,14 +182,14 @@ public struct LocalReads {
 
     // MARK: -
 
-    private func decode<T: Decodable>(_ sql: String, _ arguments: StatementArguments = StatementArguments()) throws -> [T] {
+    func decode<T: Decodable>(_ sql: String, _ arguments: StatementArguments = StatementArguments()) throws -> [T] {
         let decoder = JSONDecoder()
         return try String.fetchAll(db, sql: sql, arguments: arguments).map { try decoder.decode(T.self, from: Data($0.utf8)) }
     }
 
     private static func oldest(_ alias: String) -> String { " ORDER BY json_extract(\(alias).r, '$.created_at'), \(alias).k" }
 
-    private static func list(_ ids: [String]) -> String { String(decoding: try! JSONEncoder().encode(ids), as: UTF8.self) }
+    static func list(_ ids: [String]) -> String { String(decoding: try! JSONEncoder().encode(ids), as: UTF8.self) }
 
     /// A moment as Postgres prints it, so the two compare as text: UTC, and a
     /// fraction only when there is one, without trailing zeros.

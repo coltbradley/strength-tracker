@@ -84,6 +84,17 @@ public final class LocalStore: Sendable {
         return (id, directory.appendingPathComponent("synced-\(id).sqlite"))
     }
 
+    /// Deletes every account's file but `owner`'s: what a sign-out that was cut
+    /// short, or a build that was switched off, left behind.
+    public static func eraseAll(directory: URL, except owner: String?) throws {
+        let kept = try owner.map { try file(directory, $0).1.lastPathComponent }
+        guard FileManager.default.fileExists(atPath: directory.path) else { return }
+        for name in try FileManager.default.contentsOfDirectory(atPath: directory.path)
+        where name.hasPrefix("synced-") && name.contains(".sqlite") && !(kept.map(name.hasPrefix) ?? false) {
+            try FileManager.default.removeItem(at: directory.appendingPathComponent(name))
+        }
+    }
+
     private static func delete(_ file: URL) throws {
         for path in [file.path, file.path + "-wal", file.path + "-shm"] where FileManager.default.fileExists(atPath: path) {
             try FileManager.default.removeItem(atPath: path)
@@ -143,6 +154,13 @@ public final class LocalStore: Sendable {
         m.registerMigration("v2") { db in
             try db.execute(sql: """
                 CREATE INDEX prescriptions_by_day ON synced_rows (json_extract(r, '$.planned_workout_id')) WHERE tbl = 'prescriptions';
+                """)
+        }
+        // What this device knows of its own writes (OwnWrites.swift).
+        m.registerMigration("v3") { db in
+            try db.execute(sql: """
+                CREATE TABLE settled (mutation_id TEXT NOT NULL PRIMARY KEY);
+                CREATE TABLE behind (grp TEXT NOT NULL PRIMARY KEY, marks INTEGER NOT NULL);
                 """)
         }
         return m
