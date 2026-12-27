@@ -1,46 +1,7 @@
-// What the 3D view takes from the flat map: its style without everything that
-// cannot lie on a slope, and the names of peaks and trails, which the slope
-// then lacks.
+// What the 3D view reads from the region's vector tiles: the names of peaks and
+// of the trails the run followed.
 
 import Foundation
-
-public enum TerrainStyle {
-    /// Words smear when draped over a hill, the scene lights the hills itself,
-    /// and the run is drawn as a real line on top. So only the pack's own flat
-    /// layers stay, and nothing about the run is left in the style. `lacking`
-    /// names sources whose file this pack does not have, as one from before a
-    /// file was added; `off` the parts of the map someone turned off.
-    public static func draped(_ style: [String: Any], lacking: Set<String> = [], off: Set<MapPart> = []) -> [String: Any] {
-        var out = style
-        let all = style["layers"] as? [[String: Any]] ?? [], shown = MapPart.layers(all, off: off)
-        let sources = (style["sources"] as? [String: [String: Any]] ?? [:]).filter {
-            ["vector", "raster"].contains($0.value["type"] as? String) && !lacking.contains($0.key)
-        }
-        out["sources"] = sources
-        out["layers"] = all.filter { layer in
-            guard let type = layer["type"] as? String, !["symbol", "circle", "hillshade"].contains(type),
-                  // Ground and trails: from the side, roads only add clutter.
-                  layer["source-layer"] as? String != "roads",
-                  (layer["id"] as? String).flatMap({ shown[$0] }) != false else { return false }
-            guard let source = layer["source"] as? String else { return type == "background" }
-            return sources[source] != nil
-        }
-        return out
-    }
-
-    /// The plain colour a line layer is drawn in, red, green and blue from 0 to
-    /// 1, so the run has one colour on both maps. nil for anything cleverer.
-    public static func lineColour(_ layer: String, in style: [String: Any]) -> SIMD3<Double>? {
-        let found = (style["layers"] as? [[String: Any]])?.first { $0["id"] as? String == layer }
-        return ((found?["paint"] as? [String: Any])?["line-color"] as? String).flatMap(colour)
-    }
-
-    /// "#0a2a66", as the map's style writes a colour.
-    public static func colour(_ hex: String) -> SIMD3<Double>? {
-        guard hex.count == 7, hex.hasPrefix("#"), let n = Int(hex.dropFirst(), radix: 16) else { return nil }
-        return SIMD3(Double(n >> 16), Double(n >> 8 & 255), Double(n & 255)) / 255
-    }
-}
 
 public struct Peak: Equatable, Sendable {
     public var name: String
@@ -72,9 +33,6 @@ public struct FollowedTrail: Equatable, Sendable {
     public var name: String
     /// How much of the trail lies along the run.
     public var metres: Double
-    /// A point on the trail and the run, near the middle of what they share.
-    var x: Double
-    var y: Double
 
     static let most = 6
     /// Less than this is a crossing or a corner cut.
@@ -115,10 +73,7 @@ public struct FollowedTrail: Equatable, Sendable {
         return shared.compactMap { name, points -> FollowedTrail? in
             let metres = Double(points.count) * step * box.metres
             guard metres >= shortestM else { return nil }
-            let middle = points.reduce(SIMD2(0, 0), +) / Double(points.count)
-            func off(_ p: SIMD2<Double>) -> Double { hypot(p.x - middle.x, p.y - middle.y) }
-            guard let at = points.min(by: { off($0) < off($1) }) else { return nil }
-            return FollowedTrail(name: name, metres: metres, x: at.x, y: at.y)
+            return FollowedTrail(name: name, metres: metres)
         }
         .sorted { ($0.metres, $1.name) > ($1.metres, $0.name) }
         .prefix(most).map { $0 }
@@ -145,6 +100,8 @@ enum VectorTile {
         var tags: [String: Value]
         /// A point is a line of one.
         var lines: [[SIMD2<Double>]]
+        /// Its lines are the edges of an area.
+        var isArea: Bool
         /// The tile it came from, without its overlap.
         var west, north, side: Double
 
@@ -195,9 +152,12 @@ enum VectorTile {
             }
             guard name == wanted else { return }
             for feature in features {
-                var tags: [String: Value] = [:], lines: [[SIMD2<Double>]] = []
-                try fields(feature) { field, _, part in
-                    guard var part else { return }
+                var tags: [String: Value] = [:], lines: [[SIMD2<Double>]] = [], shape: UInt64 = 0
+                try fields(feature) { field, number, part in
+                    guard var part else {
+                        if field == 3 { shape = number }
+                        return
+                    }
                     if field == 2 {
                         while !part.isAtEnd {
                             let key = try part.varint(), value = try part.varint()
@@ -205,17 +165,17 @@ enum VectorTile {
                             tags[keys[Int(key)]] = values[Int(value)]
                         }
                     } else if field == 4 {
-                        lines = try shape(part).map { $0.map { SIMD2(west + $0.x / extent * side, north + $0.y / extent * side) } }
+                        lines = try points(part).map { $0.map { SIMD2(west + $0.x / extent * side, north + $0.y / extent * side) } }
                     }
                 }
-                out.append(Feature(tags: tags, lines: lines, west: west, north: north, side: side))
+                out.append(Feature(tags: tags, lines: lines, isArea: shape == 3, west: west, north: north, side: side))
             }
         }
         return out
     }
 
     /// Commands and steps from the point before, as the format writes them.
-    private static func shape(_ bytes: ByteReader) throws -> [[SIMD2<Double>]] {
+    private static func points(_ bytes: ByteReader) throws -> [[SIMD2<Double>]] {
         var bytes = bytes, at = SIMD2<Double>(0, 0), lines: [[SIMD2<Double>]] = []
         while !bytes.isAtEnd {
             let command = try bytes.varint()

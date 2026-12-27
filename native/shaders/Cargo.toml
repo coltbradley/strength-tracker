@@ -1,0 +1,9 @@
+# Writes native/App/Shaders/scene.metal from scene.wgsl (native/scripts/shaders.sh).
+[package]
+name = "shaders"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+naga = { version = "=31.0.1", features = ["wgsl-in", "msl-out"] }
