@@ -27,6 +27,8 @@ struct StrengthApp: App {
                 .onChange(of: scenePhase) { _, phase in
                     if phase == .active { model.becameActive() }
                 }
+                // A coach's workout files, shared from Files or Mail (ST-53).
+                .onOpenURL { model.openPlanFile($0) }
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
                     model.becameActive()
                 }
@@ -84,6 +86,8 @@ enum MainTab: String, CaseIterable { case train, program, record }
 struct MainShell: View {
     @State private var tab: MainTab = .train
     @State private var showSettings = false
+    /// Bumped when an import from shared files changed the running plan.
+    @State private var planChanges = 0
 
     var body: some View {
         VStack(spacing: 0) {
@@ -91,7 +95,7 @@ struct MainShell: View {
             Group {
                 switch tab {
                 case .train: TodayView()
-                case .program: ProgramView()
+                case .program: ProgramView().id(planChanges)
                 case .record: RecordTab()
                 }
             }
@@ -100,6 +104,10 @@ struct MainShell: View {
         }
         .background(Theme.paper.ignoresSafeArea())
         .sheet(isPresented: $showSettings) { NavigationStack { SettingsView() } }
+        .modifier(PlanFilesHandoff {
+            tab = .program
+            planChanges += 1
+        })
     }
 }
 
