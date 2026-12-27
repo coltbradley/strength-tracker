@@ -6,8 +6,16 @@ import XCTest
 final class TrainingScreensTests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
-    func testTrainingScreensLight() { walk("light") }
-    func testTrainingScreensDark() { walk("dark") }
+    func testWeekLight() { week("light") }
+    func testWeekDark() { week("dark") }
+    func testSeasonLight() { season("light") }
+    func testSeasonDark() { season("dark") }
+    func testLiftsLight() { lifts("light") }
+    func testLiftsDark() { lifts("dark") }
+    func testZonesLight() { zones("light") }
+    func testZonesDark() { zones("dark") }
+    func testBodyLight() { body("light") }
+    func testBodyDark() { body("dark") }
 
     private func shot(_ app: XCUIApplication, _ name: String, _ theme: String) {
         Thread.sleep(forTimeInterval: 1)
@@ -49,13 +57,27 @@ final class TrainingScreensTests: XCTestCase {
         XCTAssertLessThanOrEqual(e.frame.maxX, app.frame.maxX, "\(e)")
     }
 
-    private func walk(_ theme: String) {
+    private func launch(_ theme: String) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-demo", "-\(theme)"]
         app.launch()
-
-        // Program: the week, the one before it, and back to this one.
         XCTAssertTrue(app.buttons["tab-program"].waitForExistence(timeout: 10))
+        return app
+    }
+
+    /// Trends, with load first and inside the screen.
+    private func trends(_ theme: String) -> XCUIApplication {
+        let app = launch(theme)
+        app.buttons["tab-trends"].tap()
+        let load = app.staticTexts["Load"].firstMatch
+        XCTAssertTrue(load.waitForExistence(timeout: 10))
+        fits(load, app)
+        return app
+    }
+
+    /// Program: the week, the one before it, and back to this one.
+    private func week(_ theme: String) {
+        let app = launch(theme)
         app.buttons["tab-program"].tap()
         press(app.buttons["open-training-week"], app)
         let earlier = app.buttons["Earlier week"]
@@ -70,12 +92,10 @@ final class TrainingScreensTests: XCTestCase {
         press(app.buttons["This week"], app, swipes: 0)
         app.buttons["Done"].tap()
         XCTAssertTrue(earlier.waitForNonExistence(timeout: 5))
+    }
 
-        // Trends: load first, and each screen behind it and back.
-        app.buttons["tab-trends"].tap()
-        let load = app.staticTexts["Load"].firstMatch
-        XCTAssertTrue(load.waitForExistence(timeout: 10))
-        fits(load, app)
+    private func season(_ theme: String) {
+        let app = trends(theme)
         shot(app, "trends", theme)
         press(app.buttons["open-season"], app)
         XCTAssertTrue(app.staticTexts["Phases"].waitForExistence(timeout: 8))
@@ -86,19 +106,23 @@ final class TrainingScreensTests: XCTestCase {
         app.swipeUp()
         shot(app, "season-days", theme)
         back(app)
+        XCTAssertTrue(app.navigationBars["Trends"].waitForExistence(timeout: 5))
+    }
 
-        // The cards' order follows the season's lead, so look for each from the top.
-        for (name, title) in [("open-lift-trends", "Lift trends"), ("open-zones", "Zones"), ("open-body", "Body")] {
-            app.buttons["tab-record"].tap()
-            app.buttons["tab-trends"].tap()
-            XCTAssertTrue(load.waitForExistence(timeout: 8))
-            let link = app.buttons[name]
-            reveal(link, app)
-            shot(app, "trends-\(name)", theme)
-            press(link, app)
-            XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 8), "\(name) did not open \(title)")
-            shot(app, name, theme)
-        }
-        app.terminate()
+    private func lifts(_ theme: String) { behind("open-lift-trends", "Lift trends", theme) }
+    private func zones(_ theme: String) { behind("open-zones", "Zones", theme) }
+    private func body(_ theme: String) { behind("open-body", "Body", theme) }
+
+    /// A screen behind a card, and back.
+    private func behind(_ name: String, _ title: String, _ theme: String) {
+        let app = trends(theme)
+        let link = app.buttons[name]
+        reveal(link, app)
+        shot(app, "trends-\(name)", theme)
+        press(link, app)
+        XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 8), "\(name) did not open \(title)")
+        shot(app, name, theme)
+        back(app)
+        XCTAssertTrue(app.navigationBars["Trends"].waitForExistence(timeout: 5))
     }
 }
