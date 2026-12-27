@@ -17,7 +17,7 @@ Branch of origin: `feat/strengthcore-swift`.
 | `Packages/Sources/CoreBridge/` | `CoreBridge` | Re-exports StrengthCore to the app, plus the superset-round feed (`SupersetRounds`) and the session screen's load presentation (`LoadPresentation`: the PWA's `viewFor` and `loadPicture.ts` words). | Built |
 | `StrengthStore/` | `StrengthStore` | `SyncedStore`: the account's synced rows and cursors in SQLite (GRDB), one file per account, and the local views screens read. Later: mutation log, overlay projection, export and repair. | Started: the store and its views, not used by an app yet |
 | `StrengthSync/` | `StrengthSync` | `SyncPull`: the pull engine over `sync_pull`. Later: the Realtime ping and the upload worker. | Started: the pull, not used by an app yet |
-| `StrengthUI/` | `StrengthUI` | The read contract (`StrengthReads`), sign-in (`StrengthAuth`), pure view models (`StrengthPresentation`), the Garmin delivery seam (`GarminDelivery`) and SwiftUI screens (`StrengthUI`). | Started: Mac analysis screens |
+| `StrengthUI/` | `StrengthUI` | The read contract (`StrengthReads`), sign-in (`StrengthAuth`), pure view models (`StrengthPresentation`), the Garmin delivery seam (`GarminDelivery`), the iPhone's own Garmin sync (`GarminPull`) and SwiftUI screens (`StrengthUI`). | Started: Mac analysis screens |
 | `Mac/` | | The macOS app target (XcodeGen, SwiftUI, no Catalyst). | Read-only on the signed-in account: today, week, history, endurance, zones, body, trends, season; Garmin placeholder |
 | `fixtures/` | | `sync-pull.json`, the real `sync_pull`'s recorded answers, and `local-views.json`, the real views' (both generated, never edited). | |
 | app targets | | iPhone app, widgets, controls, Live Activity. | iPhone v0 built (`project.yml`, `App/`, `Widgets/`); TestFlight build 13 (ST-145), which predates the latest code here |
@@ -379,6 +379,7 @@ StrengthUI/
                                     each phase, its conditions in words, moves, proposals
     RunningZones.swift              thresholds, the zones they give, waiting proposals
   Sources/GarminDelivery/           the USB delivery seam (contract only)
+  Sources/GarminPull/               the iPhone's Garmin sync, held to runGarmin by fixtures/garmin-pull.json
   Sources/StrengthUI/               SwiftUI screens (#if canImport(SwiftUI))
 Mac/
   project.yml                       XcodeGen: macOS 14 app, sandboxed, unsigned by default

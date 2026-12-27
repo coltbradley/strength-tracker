@@ -92,7 +92,12 @@ final class AppModel {
 
     var phase: Phase = .loading
     private(set) var account: Account?
-    var activeSession: ActiveSession?
+    var activeSession: ActiveSession? {
+        // Nothing syncs from Garmin while a session is running.
+        didSet { if activeSession == nil { if oldValue != nil { garmin.opened() } } else { garmin.stop() } }
+    }
+    /// This phone's own Garmin sync (GarminSync.swift).
+    private(set) var garmin = GarminSync()
     /// The session screen, shown over everything while open.
     var presentedSession: ActiveSession?
     /// Open the presented session straight on its End screen (the orphan card's Finish).
@@ -195,6 +200,7 @@ final class AppModel {
             options: SupabaseClientOptions(auth: .init(emitLocalSessionAsInitialSession: true)))
         self.client = client
         coach = CoachClient(config: config, auth: client.auth)
+        garmin = GarminSync(model: self, config: config, auth: client.auth)
         watchAuth()
         pathMonitor.pathUpdateHandler = { [weak self] path in
             guard path.status == .satisfied else { return }
@@ -245,6 +251,7 @@ final class AppModel {
                         self.phase = .signedOut
                     }
                 case .signedOut:
+                    await self.garmin.end()
                     self.close()
                     self.forgetRuns()
                     self.phase = .signedOut
@@ -320,6 +327,7 @@ final class AppModel {
         phase = .signedIn
         flush()
         syncPrefs(force: true)
+        garmin.opened()
     }
 
     /// Pull the lifter's exercise prefs and queue what the server is behind
@@ -388,6 +396,7 @@ final class AppModel {
         }
         flush()
         syncPrefs()
+        garmin.opened()
     }
 
     // MARK: auth
@@ -413,6 +422,7 @@ final class AppModel {
 
     /// Never deletes the log: unsent changes stay on this device for this account.
     func signOut() async {
+        await garmin.end()
         try? await client?.auth.signOut(scope: .local)
         close()
         forgetRuns()

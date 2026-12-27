@@ -2,6 +2,11 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>productions.graphite.strength.garmin.refresh</string>
+		<string>productions.graphite.strength.garmin.catchup</string>
+	</array>
 	<key>BuildDate</key>
 	<string>$(BUILD_DATE)</string>
 	<key>CFBundleDevelopmentRegion</key>
@@ -56,6 +61,11 @@
 	<array>
 		<string>chivo-latin.ttf</string>
 		<string>chivo-mono-latin.ttf</string>
+	</array>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>fetch</string>
+		<string>processing</string>
 	</array>
 	<key>UILaunchScreen</key>
 	<dict>

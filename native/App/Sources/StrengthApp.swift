@@ -13,6 +13,7 @@ struct StrengthApp: App {
 
     init() {
         UNUserNotificationCenter.current().delegate = notificationDelegate
+        GarminSync.registerBackgroundTasks()
     }
 
     var body: some Scene {
@@ -27,6 +28,7 @@ struct StrengthApp: App {
                 #endif
                 .onChange(of: scenePhase) { _, phase in
                     if phase == .active { model.becameActive() }
+                    if phase == .background { model.garmin.schedule() }
                 }
                 // A coach's workout files, shared from Files or Mail (ST-53).
                 .onOpenURL { model.openPlanFile($0) }

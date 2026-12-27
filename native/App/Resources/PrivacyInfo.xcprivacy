@@ -4,11 +4,13 @@
 <!--
   The app's privacy manifest (ST-170, audit A-2). Declare only what the code does.
   Required-reason APIs: UserDefaults.standard (device settings, the rest timer,
-  plan-edit operation ids), read and written by this app only: CA92.1. Nothing
+  plan-edit operation ids, when Garmin last synced), read and written by this app only: CA92.1. Nothing
   else in App/, Shared/ or the packages calls a listed API; GRDB and swift-crypto
   ship their own manifests.
   Collected (sent to the app's own server; the coach forwards a turn to its model
-  provider): email and user id for sign-in, the training log (fitness), check-ins
+  provider): email and user id for sign-in, the training log (fitness), the
+  Garmin activities, sleep, heart rate and weight this phone fetches for its
+  owner (fitness, health; the Garmin key never leaves the phone), check-ins
   with pain and injury history (health), notes and coach messages (other user
   content), photos attached to a coach message. All linked to the account, all
   for app functionality, none used for tracking.
