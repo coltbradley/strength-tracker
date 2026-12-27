@@ -656,7 +656,8 @@ so a run resumed from a later cursor skips it. After a resumed run, or once the
 cause of a failure is fixed, run it again from the start; routes already
 current are skipped without reading their files.
 Run it again after a change to the derivation version or to
-`user_config.route_privacy_radius_m`.
+`user_config.route_privacy_radius_m`, and once after `20261227130000_ski_days.sql`:
+ski days already held get their runs and lifts then, and no other route is read.
 
 What the routes answer besides that (ST-43 to ST-46,
 `docs/superpowers/plans/2026-12-09-endurance-sync-hardening.md`), with no

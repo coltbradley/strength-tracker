@@ -99,6 +99,32 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   reader (a view, a tool, a stream, the coach's context) is a privacy decision
   that reopens ST-177; it is not a refactor.
 
+## Ski days
+
+- `ski` (20261227130000) is skiing or snowboarding DOWN, resort or backcountry.
+  Cross-country, skate, roller, water and indoor skiing stay `other`.
+  `canonicalSport` (parse.ts) and SQL `canonical_sport()` match line for line; the
+  two tests hold the same list of labels.
+- Never add `ski` to a list of running or on-foot sports. A ski day is in no
+  running volume, ramp, plan match or hold (validate-db). Its session load counts
+  as any other sport's does, from the athlete's own RPE.
+- `activity_ski_legs` holds the day's runs and lifts, derived by `ski.ts` from the
+  raw file in the same step as the route, legs first: a route that then fails is
+  derived again with its legs. The watch's own ski runs win when the file has
+  them (`split` messages); else a leg is a climb or a drop in its elevation.
+  Skinning or walking up is no leg.
+- A leg lies on the STORED route by `start_fraction` and `end_fraction`, along
+  the drawn length of its segments, gaps counting nothing. A ski route is derived
+  at `SKI_ROUTE_VERSION`, any other at `ROUTE_VERSION`, and the two never share a
+  number: that is how a corrected sport re-derives.
+- Legs are private exactly as routes are: owner-only, `sync.never_sync`, named by
+  no Edge Function but endurance-sync (check 7). `v_ski_legs` and `v_ski_days` are
+  granted to the athlete's session and NOT to the service role, unlike the other
+  activity views. No lift or run name is stored; the phone has the map.
+- `v_ski_days.descent_m` is the watch's own figure when it has one. The runs'
+  sum stands beside it, never in its place, and `descent_disagrees` says when the
+  two are over 15% (and 100 m) apart.
+
 ## Annotations, gear, continuity and debriefs
 
 - `activity_annotations`, `gear` and `race_debriefs` (20261207100100,

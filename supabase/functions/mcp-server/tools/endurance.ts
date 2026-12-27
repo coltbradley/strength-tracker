@@ -101,7 +101,7 @@ export function registerGetActivities(server: McpServer, db: Db, ctx: RequestCon
       inputSchema: {
         from: z.string().regex(ISO_DATE).optional().describe("First local date, YYYY-MM-DD."),
         to: z.string().regex(ISO_DATE).optional().describe("Last local date, YYYY-MM-DD."),
-        sport: z.enum(["run", "trail_run", "treadmill_run", "track", "walk", "hike", "strength", "other"])
+        sport: z.enum(["run", "trail_run", "treadmill_run", "track", "walk", "hike", "ski", "strength", "other"])
           .optional().describe("Only this canonical sport."),
         limit: z.number().int().min(1).max(100).optional().describe("At most this many (default 30)."),
       },

@@ -40,8 +40,17 @@ import {
   type StreamRow,
   whenUtc,
 } from "./normalize.ts";
-import { detectFormat, ParseError, parseActivityFile } from "./parse.ts";
-import { DEFAULT_PRIVACY_RADIUS_M, deriveRoute, ROUTE_VERSION, type RouteGeometry, trackFromFile } from "./route.ts";
+import { canonicalSport, detectFormat, isFit, ParseError, parseActivityFile } from "./parse.ts";
+import {
+  DEFAULT_PRIVACY_RADIUS_M,
+  deriveRoute,
+  deriveSkiRoute,
+  ROUTE_VERSION,
+  type RouteGeometry,
+  SKI_ROUTE_VERSION,
+  trackFromFile,
+} from "./route.ts";
+import { deriveLegs, skiDayFromFit, skiTrack } from "./ski.ts";
 import { isZip, unzip, type ZipBudget, ZipError } from "./zip.ts";
 
 export interface WellnessRow {
@@ -182,6 +191,8 @@ export interface Store {
   upsertRoute(userId: string, row: RouteRow): Promise<void>;
   /** Remove the activity's route: a re-derivation that left nothing to draw. */
   deleteRoute(userId: string, activityId: string): Promise<void>;
+  /** Make these the activity's runs and lifts (activity_ski_legs), in place of any it has. */
+  replaceSkiLegs(userId: string, activityId: string, legs: SkiLegRow[]): Promise<void>;
   /**
    * Up to `limit` of this user's canonical activities with a raw file, by id
    * after `after` (null: from the first), each with its route's provenance.
@@ -196,9 +207,24 @@ export interface RouteRow extends RouteGeometry {
   derived_at: string;
 }
 
+/** An activity_ski_legs row, less its activity and owner. */
+export interface SkiLegRow {
+  leg_index: number;
+  kind: "run" | "lift";
+  started_at: string;
+  ended_at: string;
+  vertical_m: number;
+  distance_m: number | null;
+  max_speed_mps: number | null;
+  start_fraction: number | null;
+  end_fraction: number | null;
+}
+
 /** A canonical activity with a raw file, and what its route (if any) was derived from. */
 export interface RouteCandidate {
   id: string;
+  /** The row's sport, so a correction to or from skiing re-derives. */
+  sport: string;
   raw_file_path: string;
   raw_sha256: string | null;
   route: { source_sha256: string; derivation_version: number; trim_radius_m: number } | null;
@@ -316,17 +342,40 @@ export type RouteStatus = "stored" | "none" | "failed";
  * file's, not ours, so not captured) and returned. `replace`: a row this
  * re-derivation leaves with nothing to draw loses its old route, which may
  * show more than the athlete's radius now allows.
+ *
+ * A ski day's runs and lifts are derived with it and stored first: a route
+ * that then fails is derived again by the backfill, with its legs, while legs
+ * that failed after their route would look finished.
  */
 export async function writeRoute(
   store: Store,
   userId: string,
   activityId: string,
   file: { name: string; bytes: Uint8Array; sha256: string },
-  opts: { replace: boolean; capture?: GarminDeps["capture"] },
+  opts: { sport: string; replace: boolean; capture?: GarminDeps["capture"] },
 ): Promise<{ route: RouteStatus; route_error?: string }> {
   try {
     const radius = (await store.routePrivacyRadius(userId)) ?? DEFAULT_PRIVACY_RADIUS_M;
-    const geometry = deriveRoute(trackFromFile(file.name, file.bytes), radius);
+    let geometry: RouteGeometry | null;
+    if (opts.sport !== "ski") geometry = deriveRoute(trackFromFile(file.name, file.bytes), radius);
+    else if (!isFit(file.bytes)) geometry = deriveSkiRoute(trackFromFile(file.name, file.bytes), radius, []).route;
+    else {
+      const day = skiDayFromFit(file.bytes);
+      const legs = deriveLegs(day);
+      const { route, placed } = deriveSkiRoute(skiTrack(day), radius, legs.map((l) => [l.from, l.to]));
+      await store.replaceSkiLegs(userId, activityId, legs.map((l, i) => ({
+        leg_index: i,
+        kind: l.kind,
+        started_at: new Date(l.from).toISOString(),
+        ended_at: new Date(l.to).toISOString(),
+        vertical_m: l.vertical_m,
+        distance_m: l.distance_m,
+        max_speed_mps: l.max_speed_mps,
+        start_fraction: placed[i]?.start ?? null,
+        end_fraction: placed[i]?.end ?? null,
+      })));
+      geometry = route;
+    }
     if (geometry === null) {
       if (opts.replace) await store.deleteRoute(userId, activityId);
       return { route: "none" };
@@ -396,8 +445,8 @@ export async function ingestParsed(
     laps: parsed.laps.length, streams: parsed.streams.length,
   });
   /** The route, from the file the row's details came from, after them. */
-  const route = (id: string, file: { name: string; bytes: Uint8Array; sha256: string }, replace: boolean) =>
-    writeRoute(store, userId, id, file, { replace, capture: opts.capture });
+  const route = (id: string, file: { name: string; bytes: Uint8Array; sha256: string }, replace: boolean, from = parsed) =>
+    writeRoute(store, userId, id, file, { sport: canonicalSport(from.activity.sport_raw), replace, capture: opts.capture });
   const thisFile = { name: fileName, bytes, sha256: sha };
 
   let held = await store.findActivity(userId, opts.source, externalId);
@@ -443,7 +492,7 @@ export async function ingestParsed(
     return {
       name: fileName, status: "repaired", activity_id: held.id, duplicate_of: null, format: details.format,
       laps: details.laps.length, streams: details.streams.length,
-      ...await route(held.id, routeFile, true),
+      ...await route(held.id, routeFile, true, details),
     };
   }
 
@@ -949,12 +998,13 @@ export async function repairPendingDetails(
         out.errors.push({ message: `activity ${p.id}: stored file ${p.raw_file_path} is missing`, status: null, retryable: false });
         continue;
       }
-      await writeDetails(store, userId, p.id, parseActivityFile(p.raw_file_path, bytes));
+      const parsed = parseActivityFile(p.raw_file_path, bytes);
+      await writeDetails(store, userId, p.id, parsed);
       out.repaired++;
       // Its route too (ST-178), from the same file; a failure is reported by
       // writeRoute and never costs the repair.
       await writeRoute(store, userId, p.id, { name: p.raw_file_path, bytes, sha256: await sha256Hex(bytes) }, {
-        replace: true, capture,
+        sport: canonicalSport(parsed.activity.sport_raw), replace: true, capture,
       });
     } catch (e) {
       if (e instanceof ParseError || e instanceof ZipError) {
@@ -991,7 +1041,7 @@ export interface RouteBackfillPage {
 /**
  * Derive missing or stale routes for one user's canonical activities with a
  * raw file, a page at a time by id (ST-178). Idempotent: a current route (the
- * same file, ROUTE_VERSION and privacy radius) is skipped without reading the
+ * same file, its sport's version and the privacy radius) is skipped without reading the
  * file, a stale one is replaced, and one a re-derivation leaves empty is
  * removed. Resumable: `next` is where the following page starts, and a re-run
  * from the start redoes only what is not current. Stops early, after at
@@ -1016,7 +1066,7 @@ export async function backfillRoutes(
     }
     out.checked++;
     const r = c.route;
-    if (r && c.raw_sha256 !== null && r.source_sha256 === c.raw_sha256 && r.derivation_version === ROUTE_VERSION &&
+    if (r && c.raw_sha256 !== null && r.source_sha256 === c.raw_sha256 && r.derivation_version === (c.sport === "ski" ? SKI_ROUTE_VERSION : ROUTE_VERSION) &&
       r.trim_radius_m === radius) {
       out.unchanged++;
       continue;
@@ -1029,7 +1079,7 @@ export async function backfillRoutes(
       }
       const sha = c.raw_sha256 ?? await sha256Hex(bytes);
       const w = await writeRoute(store, userId, c.id, { name: c.raw_file_path, bytes, sha256: sha }, {
-        replace: true, capture: o.capture,
+        sport: c.sport, replace: true, capture: o.capture,
       });
       if (w.route === "stored") out.stored++;
       else if (w.route === "none") out.none++;

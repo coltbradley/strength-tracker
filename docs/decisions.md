@@ -9463,3 +9463,41 @@ and that it not feel like a road map.
 schema with a fault at each request, and reads back by exact UUID. It found no
 lost, doubled or misfiled set. An IndexedDB abort no longer raises a second
 "unhandled rejection" toast. Acceptance on a phone stays open.
+
+## 2026-12-27: A ski day is an activity, told by its descent
+
+The owner skis with a Garmin watch and wants a ski day to appear by itself, with
+its descent, its runs and lifts, and a map.
+
+- **`ski` is a canonical sport.** Downhill skiing and snowboarding, at a resort or
+  in the backcountry: the days whose work is the way down. Cross-country and
+  skate skiing stay `other`, as cycling does, because descent would misreport
+  them; `sport_raw` keeps the label if they ever get a screen. Rows already held
+  are re-mapped in the migration, except where the owner chose the sport.
+- **No running rule sees it.** Descending on skis loads the legs too, but nothing
+  here can say how much against a downhill run, so `v_legs_weekly` still says what
+  it counts: runs. Revisit only with evidence.
+- **Runs and lifts are a table, not laps.** `activity_laps` syncs and reaches the
+  coach, and holds what the watch lapped. Recent Garmin watches write each ski run
+  and lift as a `split` message; those are used first, so the app counts the runs
+  the watch counted. Without them, elevation decides. Laps are not used: an
+  automatic lap on a long run looks like a run.
+- **A ski route keeps up to 3,000 points, not 500**, still inside the 20 kB the
+  segments may take, and each leg's two ends are always kept. A made-up day of
+  twenty runs (22,800 records) comes to 2,660 points and 7 kB.
+- **Legs are as private as the route** and join it in `sync.never_sync`. The new
+  views go to the athlete's session only, so the service role cannot read them.
+- **Two descents are shown as two.** The watch's figure leads; the runs' sum and a
+  flag go with it.
+- **The ski map comes from Overture Maps.** The Protomaps build keeps cable cars
+  and drops chair lifts and pistes. Overture's base theme is OpenStreetMap too
+  (ODbL), so the credit gains one name and no second set of facts. It needs a
+  Python with pyarrow in `scripts/map-pack/ski.py`; `--ski none` builds without.
+  A region with no lifts or pistes gets no `ski.pmtiles`.
+- **OpenStreetMap's six grades become the four on a North American sign**: novice
+  is easy, extreme and freeride are expert.
+- **The pistes and lifts are drawn by the app, not `style.mjs`.** Most regions have
+  no ski file and a map may not name one that is missing, so `SkiStyle.swift` adds
+  the layers when the file is on the phone. `style.mjs` stays silent about skiing.
+- **Unproven until a real day arrives:** the thresholds in `ski.ts`, and which
+  watches write ski splits. They were set on made-up days; no real track was used.

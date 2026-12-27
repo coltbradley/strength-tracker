@@ -27,13 +27,19 @@
 // 1e-5 degree steps, about a metre), the bounding box of the stored points,
 // and where each whole kilometre from the TRUE start falls (the file's own
 // distance when every point has one, else summed along the track), kept only
-// on a stretch that is drawn. No row (null) when the file has no GPS or
+// on a stretch that is drawn. A ski day keeps more points and its legs' ends
+// (deriveSkiRoute, ski.ts). No row (null) when the file has no GPS or
 // nothing is left after the trim: an empty route is never stored.
 import { Decoder, Stream } from "@garmin/fitsdk";
 import { attr, blocks, detectFormat, haversine, ParseError, tag } from "./parse.ts";
 
-/** Bump when the derivation changes; the backfill re-derives every older row. */
+/**
+ * Bump when the derivation changes; the backfill re-derives every row that is
+ * not at its sport's version. The two never share a number, so a sport the
+ * owner corrects to or from skiing re-derives too.
+ */
 export const ROUTE_VERSION = 1;
+export const SKI_ROUTE_VERSION = 2;
 /** user_config.route_privacy_radius_m's default (20261209270000). */
 export const DEFAULT_PRIVACY_RADIUS_M = 200;
 /** user_config.route_privacy_radius_m and activity_routes.trim_radius_m bounds. */
@@ -41,6 +47,12 @@ export const MIN_PRIVACY_RADIUS_M = 100;
 export const MAX_PRIVACY_RADIUS_M = 2000;
 /** "A few hundred points": what a phone-width map can show, across every segment. */
 export const MAX_ROUTE_POINTS = 500;
+/**
+ * A ski day: twenty runs over the same slopes, looked at one at a time. A point
+ * costs at most six characters until two of them are 18 km apart, so this many
+ * fit activity_routes.segments' 20 kB (its point_count bound is the same).
+ */
+export const MAX_SKI_ROUTE_POINTS = 3_000;
 /** activity_routes.segments' cardinality bound. */
 export const MAX_SEGMENTS = 50;
 /** A point that moves the line by less than this is GPS noise, not shape. */
@@ -54,6 +66,8 @@ export const MIN_SEGMENT_M = 50;
  * the file: 5,000 points is a 25 m spacing on a 100 km ultra, for a 500-point line.
  */
 export const MAX_DP_INPUT = 5_000;
+/** A ski day's: seven hours at one point a second. Ranked leg by leg, each within MAX_DP_INPUT. */
+const MAX_SKI_DP_INPUT = 40_000;
 /**
  * A file's own distance past this (10,000 km) is damage, not an activity: the
  * track is measured instead. Kilometre markers are never looked for past it,
@@ -75,6 +89,8 @@ export interface TrackPoint {
    * there and the gap is never measured. FIT and TCX have none.
    */
   seg?: number;
+  /** When, in ms. Only a ski day's track has it: its legs are placed by time. */
+  t?: number;
 }
 
 /** What activity_routes stores, less the activity, its owner and the file's hash. */
@@ -112,7 +128,10 @@ function xmlNumber(s: string | null): number | null {
 /** Semicircles (FIT's sint32 angle) to degrees. */
 const SEMICIRCLE_DEG = 180 / 2 ** 31;
 
-function fitTrack(bytes: Uint8Array): TrackPoint[] {
+export type RawMessages = Record<string, Record<string, unknown>[] | undefined>;
+
+/** A FIT file's messages with scales applied and nothing else: dates and type names stay numbers. */
+export function rawFit(bytes: Uint8Array): RawMessages {
   const whole = bytes.buffer instanceof ArrayBuffer && bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength;
   const stream = Stream.fromArrayBuffer(whole ? bytes.buffer as ArrayBuffer : bytes.slice().buffer);
   if (!Decoder.isFIT(stream)) throw new ParseError("not a FIT file");
@@ -129,12 +148,20 @@ function fitTrack(bytes: Uint8Array): TrackPoint[] {
     mergeHeartRates: false,
   });
   if (errors.length > 0) throw new ParseError(`FIT decode: ${String((errors[0] as Error)?.message ?? errors[0])}`);
-  const records = ((messages as Record<string, Record<string, unknown>[] | undefined>).recordMesgs ?? []);
+  return messages as RawMessages;
+}
+
+/** Where a FIT record was taken, or null. */
+export function fitPosition(r: Record<string, unknown>): { lat: number; lon: number } | null {
+  const lat = typeof r.positionLat === "number" ? r.positionLat * SEMICIRCLE_DEG : null;
+  const lon = typeof r.positionLong === "number" ? r.positionLong * SEMICIRCLE_DEG : null;
+  return position(lat, lon);
+}
+
+function fitTrack(bytes: Uint8Array): TrackPoint[] {
   const out: TrackPoint[] = [];
-  for (const r of records) {
-    const lat = typeof r.positionLat === "number" ? r.positionLat * SEMICIRCLE_DEG : null;
-    const lon = typeof r.positionLong === "number" ? r.positionLong * SEMICIRCLE_DEG : null;
-    const p = position(lat, lon);
+  for (const r of rawFit(bytes).recordMesgs ?? []) {
+    const p = fitPosition(r);
     if (!p) continue;
     const d = typeof r.distance === "number" && Number.isFinite(r.distance) && r.distance >= 0 ? r.distance : null;
     out.push({ ...p, dist: d });
@@ -296,11 +323,42 @@ function cumulative(track: TrackPoint[]): number[] {
  * GPS, or every point hidden). A radius outside the column's bounds throws.
  */
 export function deriveRoute(track: TrackPoint[], radiusM: number): RouteGeometry | null {
+  return derive(track, radiusM, { points: MAX_ROUTE_POINTS, input: MAX_DP_INPUT, version: ROUTE_VERSION }, []).route;
+}
+
+/** A stretch of the stored route, 0 to 1 along the length of its segments (gaps between them count nothing). */
+export interface Placed {
+  start: number;
+  end: number;
+}
+
+/**
+ * A ski day's route, and where on it each leg lies. `legs` are [from, to] in
+ * ms, in order and apart; the track's points carry `t`. A leg's first and last
+ * DRAWN points are always kept, so its ends survive simplifying, and each leg
+ * is ranked by itself, so a straight lift never costs a run its turns. A leg
+ * none of which is drawn is null. The trim is the same as for every route.
+ */
+export function deriveSkiRoute(
+  track: TrackPoint[],
+  radiusM: number,
+  legs: [number, number][],
+): { route: RouteGeometry | null; placed: (Placed | null)[] } {
+  return derive(track, radiusM, { points: MAX_SKI_ROUTE_POINTS, input: MAX_SKI_DP_INPUT, version: SKI_ROUTE_VERSION }, legs);
+}
+
+function derive(
+  track: TrackPoint[],
+  radiusM: number,
+  max: { points: number; input: number; version: number },
+  legs: [number, number][],
+): { route: RouteGeometry | null; placed: (Placed | null)[] } {
+  const nothing = { route: null, placed: legs.map(() => null) };
   if (!Number.isInteger(radiusM) || radiusM < MIN_PRIVACY_RADIUS_M || radiusM > MAX_PRIVACY_RADIUS_M) {
     throw new RangeError(`privacy radius ${radiusM} m is outside ${MIN_PRIVACY_RADIUS_M}..${MAX_PRIVACY_RADIUS_M} m`);
   }
   const pts = track.filter((p) => position(p.lat, p.lon) !== null);
-  if (pts.length < 2) return null;
+  if (pts.length < 2) return nothing;
   const first = pts[0];
   const last = pts[pts.length - 1];
   // Rounding to 1e-5 degrees moves a point by under a metre, so the circles
@@ -330,11 +388,28 @@ export function deriveRoute(track: TrackPoint[], radiusM: number): RouteGeometry
     const keep = new Set([...runs].sort((a, b) => b.length - a.length || a.from - b.from).slice(0, MAX_SEGMENTS));
     runs = runs.filter((r) => keep.has(r));
   }
-  if (runs.length === 0) return null;
+  if (runs.length === 0) return nothing;
 
-  // 2. Rank, on a local metric projection, after thinning to MAX_DP_INPUT.
+  // Each leg's first and last point on a stretch that is kept.
+  const ends: ([number, number] | null)[] = legs.map(([from, to]) => {
+    let a = -1;
+    let b = -1;
+    for (const r of runs) {
+      for (let i = r.from; i <= r.to; i++) {
+        const t = pts[i].t;
+        if (t === undefined || t < from || t > to) continue;
+        if (a < 0) a = i;
+        b = i;
+      }
+    }
+    return a < b ? [a, b] : null;
+  });
+  const cuts = new Set(ends.flatMap((e) => e ?? []));
+
+  // 2. Rank, on a local metric projection, after thinning. A run
+  // of points is cut at the legs' ends, and every piece keeps both of its own.
   const total = runs.reduce((n, r) => n + r.to - r.from + 1, 0);
-  const stride = Math.max(1, Math.ceil(total / MAX_DP_INPUT));
+  const stride = Math.max(1, Math.ceil(total / max.input));
   let latSum = 0;
   for (const r of runs) for (let i = r.from; i <= r.to; i++) latSum += pts[i].lat;
   const cosLat = Math.cos(((latSum / total) * Math.PI) / 180);
@@ -342,37 +417,54 @@ export function deriveRoute(track: TrackPoint[], radiusM: number): RouteGeometry
   const toRad = Math.PI / 180;
   const ranked: { seg: number; idx: number; rank: number }[] = [];
   runs.forEach((r, seg) => {
-    const idx: number[] = [];
-    for (let i = r.from; i <= r.to; i++) if ((i - r.from) % stride === 0 || i === r.to) idx.push(i);
-    const xs = idx.map((i) => R * pts[i].lon * toRad * cosLat);
-    const ys = idx.map((i) => R * pts[i].lat * toRad);
-    const rank = dpRanks(xs, ys);
-    idx.forEach((i, k) => ranked.push({ seg, idx: i, rank: rank[k] }));
+    let from = r.from;
+    for (let to = r.from + 1; to <= r.to; to++) {
+      if (to !== r.to && !cuts.has(to)) continue;
+      const step = Math.max(stride, Math.ceil((to - from + 1) / MAX_DP_INPUT));
+      const idx: number[] = [];
+      for (let i = from; i <= to; i++) if ((i - from) % step === 0 || i === to) idx.push(i);
+      const xs = idx.map((i) => R * pts[i].lon * toRad * cosLat);
+      const ys = idx.map((i) => R * pts[i].lat * toRad);
+      const rank = dpRanks(xs, ys);
+      // The point two pieces share is ranked once.
+      idx.forEach((i, k) => (k > 0 || from === r.from) && ranked.push({ seg, idx: i, rank: rank[k] }));
+      from = to;
+    }
   });
 
   // 3. Keep every segment's ends, then the most significant points.
-  const ends = ranked.filter((p) => p.rank === Infinity);
+  const always = ranked.filter((p) => p.rank === Infinity);
   const rest = ranked.filter((p) => p.rank !== Infinity && p.rank >= MIN_TOLERANCE_M)
     .sort((a, b) => b.rank - a.rank || a.seg - b.seg || a.idx - b.idx)
-    .slice(0, Math.max(0, MAX_ROUTE_POINTS - ends.length));
-  const kept = [...ends, ...rest].sort((a, b) => a.seg - b.seg || a.idx - b.idx);
+    .slice(0, Math.max(0, max.points - always.length));
+  const kept = [...always, ...rest].sort((a, b) => a.seg - b.seg || a.idx - b.idx);
 
   // 4. Round, drop a point that rounds onto the one before it, encode.
   const segments: string[] = [];
   /** The runs that became a segment: markers go only where a line is drawn. */
   const drawnRuns: number[] = [];
   let pointCount = 0;
+  /** Metres along the stored line, and where each kept point falls on it. */
+  let drawnM = 0;
+  const along = new Map<number, number>();
   let minLat = Infinity, maxLat = -Infinity, minLon = Infinity, maxLon = -Infinity;
   for (let seg = 0; seg < runs.length; seg++) {
     const line: { lat: number; lon: number }[] = [];
+    let length = 0;
+    const here: [number, number][] = [];
     for (const k of kept) {
       if (k.seg !== seg) continue;
       const p = { lat: round5(pts[k.idx].lat), lon: round5(pts[k.idx].lon) };
       const prev = line[line.length - 1];
+      const moved = prev ? haversine([prev.lat, prev.lon], [p.lat, p.lon]) : 0;
+      length += moved;
+      here.push([k.idx, drawnM + length]);
       if (prev && prev.lat === p.lat && prev.lon === p.lon) continue;
       line.push(p);
     }
     if (line.length < 2) continue;
+    drawnM += length;
+    for (const [idx, m] of here) along.set(idx, m);
     drawnRuns.push(seg);
     segments.push(encodePolyline(line));
     pointCount += line.length;
@@ -383,7 +475,13 @@ export function deriveRoute(track: TrackPoint[], radiusM: number): RouteGeometry
       maxLon = Math.max(maxLon, p.lon);
     }
   }
-  if (segments.length === 0) return null;
+  if (segments.length === 0) return nothing;
+  const fraction = (idx: number) => Math.round((along.get(idx)! / drawnM) * 1e6) / 1e6;
+  const placed = ends.map((e) => {
+    if (e === null || !along.has(e[0]) || !along.has(e[1])) return null;
+    const [start, end] = [fraction(e[0]), fraction(e[1])];
+    return start < end ? { start, end } : null;
+  });
 
   // 5. Kilometre markers, from the true start, only on a drawn stretch.
   const cum = cumulative(pts);
@@ -408,7 +506,7 @@ export function deriveRoute(track: TrackPoint[], radiusM: number): RouteGeometry
     markers.push([km, round5(p.lat), round5(p.lon)]);
   }
 
-  return {
+  const route = {
     segments,
     point_count: pointCount,
     min_lat: minLat,
@@ -418,6 +516,7 @@ export function deriveRoute(track: TrackPoint[], radiusM: number): RouteGeometry
     km_markers: markers,
     source_points: pts.length,
     trim_radius_m: radiusM,
-    derivation_version: ROUTE_VERSION,
+    derivation_version: max.version,
   };
+  return { route, placed };
 }

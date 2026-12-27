@@ -8,7 +8,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { BudgetStore } from "./budget.ts";
 import type { CachedToken, WeightSample } from "./garmin.ts";
-import { credentialRejectionOf, type ScheduleHold, type RouteRow, type StatusPatch, type Store, type WellnessRow } from "./ingest.ts";
+import { credentialRejectionOf, type ScheduleHold, type RouteRow, type SkiLegRow, type StatusPatch, type Store, type WellnessRow } from "./ingest.ts";
 import { FIDELITY, type LapRow, measurementsOnly, type NormalizedActivity, type Source, type StreamRow } from "./normalize.ts";
 
 export const BUCKET = "activity-files";
@@ -371,13 +371,39 @@ export function supabaseStore(db: SupabaseClient): Store {
       if (error) fail("remove route", error);
     },
 
+    async replaceSkiLegs(userId, activityId, legs: SkiLegRow[]) {
+      if (legs.length > 0) {
+        const { error } = await db.from("activity_ski_legs").upsert(
+          legs.map((l) => ({
+            activity_id: activityId,
+            user_id: userId,
+            leg_index: l.leg_index,
+            kind: l.kind,
+            started_at: l.started_at,
+            ended_at: l.ended_at,
+            vertical_m: l.vertical_m,
+            distance_m: l.distance_m,
+            max_speed_mps: l.max_speed_mps,
+            start_fraction: l.start_fraction,
+            end_fraction: l.end_fraction,
+          })),
+          { onConflict: "activity_id,leg_index" },
+        );
+        if (error) fail("store ski legs", error);
+      }
+      // What an earlier derivation had past the new last one.
+      const { error } = await db.from("activity_ski_legs").delete().eq("user_id", userId).eq("activity_id", activityId)
+        .gte("leg_index", legs.length);
+      if (error) fail("remove old ski legs", error);
+    },
+
     async routeCandidates(userId, after, limit) {
-      let q = db.from("activities").select("id, raw_file_path, raw_sha256")
+      let q = db.from("activities").select("id, sport, raw_file_path, raw_sha256")
         .eq("user_id", userId).is("duplicate_of", null).not("raw_file_path", "is", null);
       if (after !== null) q = q.gt("id", after);
       const { data, error } = await q.order("id", { ascending: true }).limit(limit);
       if (error) fail("route candidates", error);
-      const rows = (data ?? []) as { id: string; raw_file_path: string; raw_sha256: string | null }[];
+      const rows = (data ?? []) as { id: string; sport: string; raw_file_path: string; raw_sha256: string | null }[];
       if (rows.length === 0) return [];
       const { data: routes, error: routeErr } = await db.from("activity_routes")
         .select("activity_id, source_sha256, derivation_version, trim_radius_m")
@@ -388,6 +414,7 @@ export function supabaseStore(db: SupabaseClient): Store {
         const route = byId.get(r.id);
         return {
           id: r.id,
+          sport: r.sport,
           raw_file_path: r.raw_file_path,
           raw_sha256: r.raw_sha256 ?? null,
           route: route
