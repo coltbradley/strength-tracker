@@ -113,6 +113,7 @@ public struct ActivityScreen: View {
     let id: String
     let timeZone: TimeZone
     let reload: Int
+    @Environment(\.screenColors) private var colors
 
     public init(reads: any EnduranceReads, id: String, timeZone: TimeZone, reload: Int) {
         self.reads = reads
@@ -136,6 +137,11 @@ public struct ActivityScreen: View {
                                        description: Text("This activity was removed, or another copy of it now counts."))
             }
         }
+        #if os(iOS)
+        // Without its own ground the back button lies on top of what scrolls under it.
+        .toolbarBackground(colors.map { AnyShapeStyle($0.page) } ?? AnyShapeStyle(.background), for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
+        #endif
     }
 }
 

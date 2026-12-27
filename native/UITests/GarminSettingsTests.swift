@@ -31,7 +31,10 @@ final class GarminSettingsTests: XCTestCase {
 
     func testOnSaysWhatCameInAndAsksBeforeDisconnecting() {
         let app = openGarmin(["-garmin-connected", "YES"])
-        XCTAssertTrue(app.staticTexts["2 new activities, 1 weigh-in"].exists)
+        // A labelled row reads as one element, "Came in" with the rest of it.
+        let said = "2 new activities, 1 weigh-in"
+        let row = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", said, said))
+        XCTAssertTrue(row.firstMatch.waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["garmin-sync"].isEnabled)
         let disconnect = app.buttons["garmin-disconnect"]
         for _ in 0..<3 where !(disconnect.exists && disconnect.isHittable) { app.swipeUp() }
