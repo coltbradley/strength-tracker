@@ -5,6 +5,7 @@
 // and order are the session's (SessionModel), never settings.
 
 import CoreBridge
+import StrengthPresentation
 import StrengthStore
 import StrengthSync
 import SwiftUI
@@ -172,10 +173,11 @@ struct SettingsView: View {
         } message: {
             let waiting = model.counts.pending + model.counts.dead + model.counts.held
             let garmin = model.garmin.status.connected ? " Garmin sync stops here and its key is removed from this phone." : ""
+            let files = ActivityFileText.signOut(model.activityFiles.items)
             if waiting > 0 {
-                Text("\(waiting) changes have not reached the server yet. They stay on this device and send when you sign back in as \(model.account?.email ?? "this account"). Export them first if you are handing this device on.\(garmin)")
+                Text("\(waiting) changes have not reached the server yet. They stay on this device and send when you sign back in as \(model.account?.email ?? "this account"). Export them first if you are handing this device on.\(files)\(garmin)")
             } else {
-                Text("Everything on this phone has reached the server.\(garmin)")
+                Text((files.isEmpty ? "Everything on this phone has reached the server." : "Your workouts have reached the server.\(files)") + garmin)
             }
         }
     }

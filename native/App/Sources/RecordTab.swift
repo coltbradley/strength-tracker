@@ -90,8 +90,9 @@ struct RecordTab: View {
             case .strength: RecordView()
             case .endurance: RunReadsView { reads, zone, reload in
                 VStack(spacing: 0) {
+                    AddActivityRow()
                     MapRows(reads: reads, timeZone: zone)
-                    EnduranceScreen(reads: reads, timeZone: zone, reload: reload)
+                    EnduranceScreen(reads: reads, timeZone: zone, reload: reload + model.activityFiles.changes, opening: opening)
                 }
             }
             .routeMaps()
@@ -102,9 +103,14 @@ struct RecordTab: View {
         }
         .background(Theme.paper)
         .environment(\.screenColors, ScreenColors(page: Theme.paper, card: Theme.card))
+        .onChange(of: model.activityFiles.opening, initial: true) { _, id in if id != nil { segment = .endurance } }
     }
 
     @Environment(AppModel.self) private var model
+
+    private var opening: Binding<String?> {
+        Binding(get: { model.activityFiles.opening }, set: { model.activityFiles.opening = $0 })
+    }
 
     private func bodySignals(_ reads: RunReads.Source, _ zone: TimeZone, _ reload: Int) -> some View {
         let now = Date()

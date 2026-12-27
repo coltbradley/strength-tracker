@@ -14,6 +14,8 @@
   with pain and injury history (health), notes and coach messages (other user
   content), photos attached to a coach message. All linked to the account, all
   for app functionality, none used for tracking.
+  A run or ski day the owner adds from a file holds its GPS track (precise
+  location) and heart rate. The phone's own position is never sent.
   Crash and error reporting (ST-159, Sentry): crash reports, and our own
   diagnostic events (a dead write's name, code and status; a refused read's
   name, status and code). NOT linked to the account (no user is ever set) and
@@ -114,6 +116,18 @@
 		<dict>
 			<key>NSPrivacyCollectedDataType</key>
 			<string>NSPrivacyCollectedDataTypePhotosorVideos</string>
+			<key>NSPrivacyCollectedDataTypeLinked</key>
+			<true/>
+			<key>NSPrivacyCollectedDataTypeTracking</key>
+			<false/>
+			<key>NSPrivacyCollectedDataTypePurposes</key>
+			<array>
+				<string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
+			</array>
+		</dict>
+		<dict>
+			<key>NSPrivacyCollectedDataType</key>
+			<string>NSPrivacyCollectedDataTypePreciseLocation</string>
 			<key>NSPrivacyCollectedDataTypeLinked</key>
 			<true/>
 			<key>NSPrivacyCollectedDataTypeTracking</key>

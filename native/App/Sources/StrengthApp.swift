@@ -30,8 +30,8 @@ struct StrengthApp: App {
                     if phase == .active { model.becameActive() }
                     if phase == .background { model.garmin.schedule() }
                 }
-                // A coach's workout files, shared from Files or Mail (ST-53).
-                .onOpenURL { model.openPlanFile($0) }
+                // A run or ski day, or a coach's workout files (ST-53), shared from Files or Mail.
+                .onOpenURL { model.activityFiles.opened($0) }
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
                     model.becameActive()
                 }
@@ -118,6 +118,7 @@ struct MainShell: View {
             tab = .program
             planChanges += 1
         })
+        .modifier(ActivityFilesHandoff { tab = .record })
     }
 }
 

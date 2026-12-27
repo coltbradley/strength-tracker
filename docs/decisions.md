@@ -9741,3 +9741,19 @@ There is no proxy and no pretending to be another client.
   none is "not matched", never "missed".
 - **The phone holds a run only from `running_hold`.** Without the key, or without a fresh
   "clear", it says it could not check. This replaces the fallback to the verdict.
+
+## 2026-12-27: A run or ski day from a file, on the iPhone
+
+So that a failed Garmin sync never leaves the owner stuck: `Export Original` from Garmin
+Connect, shared to the app or picked from Files (FIT, GPX, TCX or a ZIP of them).
+
+- **The app reads what a file is, not what it holds.** A FIT's `file_id` type sends a
+  planned workout to the plan import and an activity to `/upload`. A ZIP with both, a
+  route, a password or damage is explained and not sent. The server still decides.
+- **Files wait in their own folder per account, not in the strength outbox.** A set is the
+  only copy of itself; a file can be exported again. A file goes only with the token of the
+  account that added it, and is removed once the server has answered for it.
+- **Lifting first.** Queued sets go before a file, and nothing is sent during a workout.
+- **The file's name stays on the phone.** The request says `activity.fit`: a name can hold
+  a place, and request addresses are logged.
+- **No server change.** Whether Garmin's copy was joined is read from `duplicate_of`.
