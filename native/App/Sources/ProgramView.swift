@@ -14,6 +14,11 @@ struct ProgramView: View {
     @State private var plan: Cached<TodayPlan>?
     @State private var selected: String = AppModel.today()
     @State private var rx: [String: [ResolvedPrescription]] = [:]
+    /// `rx` is the synced rows' (ST-167): all of the week, and not to be kept
+    /// beside days read from the server.
+    @State private var rxIsLocal = false
+    /// The last load to start, so an earlier one's answer is not shown over it.
+    @State private var latest = 0
     @State private var editingDay: PlannedWorkout?
     @State private var pickingTemplate = false
     @State private var planError: String?
@@ -64,13 +69,19 @@ struct ProgramView: View {
         .refreshable {
             // Its own task: the lifting is refreshed when the lifting is.
             Task { await running.load(model) }
-            await load()
+            await load(refreshing: true)
         }
         .task(id: model.localDate) {
             selected = model.localDate
             await load()
         }
         .task(id: selected) { await loadRx() }
+        .onChange(of: model.localRevision) {
+            Task {
+                await loadWeek()
+                await loadRx()
+            }
+        }
         .task(id: "\(model.account?.ownerId ?? "")|\(model.localDate)") { await running.load(model) }
         .modifier(RunningPlanSheets(running: running))
         .sheet(item: $editingDay) { w in
@@ -122,11 +133,35 @@ struct ProgramView: View {
         return "\(done) done · \(toGo) to go · \(missed) missed · \(skipped) skipped"
     }
 
-    func load() async {
+    func load(refreshing: Bool = false) async {
         guard let account = model.account else { return }
-        plan = await account.reads.week(from: week.first!, to: week.last!)
+        await loadWeek(refreshing: refreshing)
         drafts = (try? await account.drafts.drafts(ownerId: account.ownerId, today: model.localDate)) ?? []
         await loadRx()
+    }
+
+    /// The week from the synced rows when they answer, or from the server.
+    private func loadWeek(refreshing: Bool = false) async {
+        guard let account = model.account else { return }
+        latest += 1
+        let mine = latest, week = self.week
+        if let rows = await account.localRows(refreshing: refreshing, online: model.isOnline),
+           let answer = await rows.week(from: week.first!, to: week.last!, saving: account.cache) {
+            guard mine == latest else { return }
+            plan = Cached(value: answer.value.plan, fetchedAt: answer.fetchedAt, stale: answer.stale)
+            rx = answer.value.prescriptions
+            rxIsLocal = true
+            return
+        }
+        guard mine == latest else { return }
+        let read = await account.reads.week(from: week.first!, to: week.last!)
+        guard mine == latest else { return }
+        plan = read
+        if rxIsLocal {
+            rx = [:]
+            rxIsLocal = false
+            await loadRx()
+        }
     }
 
     func loadRx() async {
