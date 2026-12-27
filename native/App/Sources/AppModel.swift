@@ -359,7 +359,7 @@ final class AppModel {
 
     /// The routes, heart rate and sleep saved for offline reading go at sign-out.
     private func forgetRuns() {
-        do { try RunReads.cache.clear() } catch {
+        do { try RunReads.forget() } catch {
             // Another account's sign-in empties the folder again before using it.
             reporter.report(ErrorEvents.failedRead(read: "clear_saved_runs", status: nil, code: nil))
         }

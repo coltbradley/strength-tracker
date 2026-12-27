@@ -15,12 +15,34 @@ import Supabase
 import SwiftUI
 
 enum RunReads {
-    typealias Source = any EnduranceReads & AccountReads
+    typealias Source = any EnduranceReads & AccountReads & TrainingWeekReads & RunningPlanReads & RunningPlanWrites
 
     static let cache = AccountCache(directory: AppModel.dataDirectory.appendingPathComponent("run-reads", isDirectory: true))
 
+    /// Opening the folder again ends every reader opened before it, so every
+    /// screen shares the one that is open for the signed-in account.
+    @MainActor private static var opened: (owner: String, source: Source)?
+
+    /// The signed-in account's reads (the demo's in fixture mode), or nil.
+    @MainActor static func source(for model: AppModel) -> Source? {
+        #if DEBUG
+        if AppModel.isFixture { return FixtureReads() }
+        #endif
+        guard let owner = model.account?.ownerId, let config = model.config, let client = model.client else { return nil }
+        if let opened, opened.owner == owner { return opened.source }
+        guard let source = open(owner: owner, config: config, auth: client.auth, reporter: model.reporter) else { return nil }
+        opened = (owner, source)
+        return source
+    }
+
+    /// Sign-out: everything saved goes, and the next sign-in opens its own.
+    @MainActor static func forget() throws {
+        opened = nil
+        try cache.clear()
+    }
+
     /// The reads for `owner`, or nil when this phone has nowhere private to keep them.
-    static func open(owner: String, config: SupabaseConfig, auth: AuthClient, reporter: ErrorReporter) -> Source? {
+    private static func open(owner: String, config: SupabaseConfig, auth: AuthClient, reporter: ErrorReporter) -> Source? {
         do {
             return PostgRESTAnalysisReads(
                 config: PostgRESTConfig(url: config.url, anonKey: config.anonKey),
@@ -127,20 +149,12 @@ struct RunReadsView<Content: View>: View {
         // Another day, or the app coming back on one: read again.
         .onChange(of: model.localDate) { reload += 1 }
         .task(id: reload) {
-            if reads == nil { reads = source() }
+            if reads == nil { reads = RunReads.source(for: model) }
             guard zone == nil else { return }
             let answer = AccountDay.zone(await reads?.accountTimeZone())
             guard !Task.isCancelled else { return }
             zone = answer
             asked = true
         }
-    }
-
-    private func source() -> RunReads.Source? {
-        #if DEBUG
-        if AppModel.isFixture { return FixtureReads() }
-        #endif
-        guard let owner = model.account?.ownerId, let config = model.config, let client = model.client else { return nil }
-        return RunReads.open(owner: owner, config: config, auth: client.auth, reporter: model.reporter)
     }
 }
