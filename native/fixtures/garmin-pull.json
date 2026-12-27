@@ -1,0 +1,8081 @@
+{
+ "format": 1,
+ "now": "2026-01-16T12:00:00.000Z",
+ "key": "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk",
+ "parse": {
+  "hrv": [
+   {
+    "input": null,
+    "output": {}
+   },
+   {
+    "input": {},
+    "output": {}
+   },
+   {
+    "input": {
+     "hrvSummaries": null
+    },
+    "output": {}
+   },
+   {
+    "input": {
+     "hrvSummaries": [
+      {
+       "calendarDate": "2026-01-15",
+       "lastNightAvg": 52.34
+      },
+      {
+       "calendarDate": "2026-01-15",
+       "lastNightAvg": null
+      }
+     ]
+    },
+    "output": {
+     "2026-01-15": 52.3
+    }
+   },
+   {
+    "input": {
+     "hrvSummaries": [
+      {
+       "calendarDate": "2026-01-15",
+       "lastNightAvg": 0
+      }
+     ]
+    },
+    "output": {}
+   },
+   {
+    "input": {
+     "hrvSummaries": [
+      {
+       "calendarDate": "2026-01-15",
+       "lastNightAvg": 999.96
+      }
+     ]
+    },
+    "output": {}
+   },
+   {
+    "input": {
+     "hrvSummaries": [
+      {
+       "calendarDate": "2026-01-15",
+       "lastNightAvg": 52.25
+      },
+      {
+       "calendarDate": 5,
+       "lastNightAvg": 40
+      },
+      3
+     ]
+    },
+    "output": {
+     "2026-01-15": 52.3
+    }
+   },
+   {
+    "input": {
+     "hrvSummaries": [
+      {
+       "calendarDate": "2026-01-15",
+       "lastNightAvg": "52"
+      }
+     ]
+    },
+    "output": {}
+   },
+   {
+    "input": {
+     "hrvSummaries": [
+      {
+       "calendarDate": "2026-01-15",
+       "lastNightAvg": true
+      }
+     ]
+    },
+    "output": {}
+   }
+  ],
+  "resting_hr": [
+   {
+    "input": null,
+    "output": null
+   },
+   {
+    "input": [],
+    "output": null
+   },
+   {
+    "input": {
+     "restingHeartRate": 48
+    },
+    "output": 48
+   },
+   {
+    "input": {
+     "restingHeartRate": 48.5
+    },
+    "output": 49
+   },
+   {
+    "input": {
+     "restingHeartRate": null
+    },
+    "output": null
+   },
+   {
+    "input": {
+     "restingHeartRate": 19
+    },
+    "output": null
+   },
+   {
+    "input": {
+     "restingHeartRate": 251
+    },
+    "output": null
+   },
+   {
+    "input": {
+     "restingHeartRate": "48"
+    },
+    "output": null
+   },
+   {
+    "input": {
+     "heartRateDTO": {
+      "restingHeartRate": 51
+     }
+    },
+    "output": 51
+   },
+   {
+    "input": {
+     "restingHeartRate": null,
+     "heartRateDTO": {
+      "restingHeartRate": 51
+     }
+    },
+    "output": 51
+   },
+   {
+    "input": {
+     "restingHeartRate": true
+    },
+    "output": null
+   }
+  ],
+  "sleep_s": [
+   {
+    "input": null,
+    "output": null
+   },
+   {
+    "input": {
+     "dailySleepDTO": {
+      "sleepTimeSeconds": 27000
+     }
+    },
+    "output": 27000
+   },
+   {
+    "input": {
+     "sleepTimeSeconds": 100.5
+    },
+    "output": 101
+   },
+   {
+    "input": {
+     "dailySleepDTO": {
+      "sleepTimeSeconds": null
+     }
+    },
+    "output": null
+   },
+   {
+    "input": {
+     "dailySleepDTO": {
+      "sleepTimeSeconds": 86401
+     }
+    },
+    "output": null
+   },
+   {
+    "input": {
+     "dailySleepDTO": {
+      "sleepTimeSeconds": 0
+     }
+    },
+    "output": 0
+   },
+   {
+    "input": {
+     "dailySleepDTO": null,
+     "sleepTimeSeconds": 5
+    },
+    "output": 5
+   }
+  ],
+  "weights": [
+   {
+    "input": null,
+    "output": {
+     "samples": [],
+     "skippedNoUtcTime": 0
+    }
+   },
+   {
+    "input": {},
+    "output": {
+     "samples": [],
+     "skippedNoUtcTime": 0
+    }
+   },
+   {
+    "input": {
+     "dailyWeightSummaries": [
+      {
+       "allWeightMetrics": [
+        {
+         "samplePk": 9,
+         "timestampGMT": 1768458600250,
+         "weight": 72345,
+         "sourceType": "INDEX_SCALE"
+        }
+       ]
+      }
+     ]
+    },
+    "output": {
+     "samples": [
+      {
+       "external_id": "9",
+       "measured_at": "2026-01-15T06:30:00.250Z",
+       "weight_kg": 72.35,
+       "source_device": "INDEX_SCALE"
+      }
+     ],
+     "skippedNoUtcTime": 0
+    }
+   },
+   {
+    "input": {
+     "dailyWeightSummaries": [
+      {
+       "allWeightMetrics": [
+        {
+         "samplePK": "a1",
+         "timestampGMT": 1768458600250,
+         "weight": 72344.9
+        }
+       ]
+      }
+     ]
+    },
+    "output": {
+     "samples": [
+      {
+       "external_id": "a1",
+       "measured_at": "2026-01-15T06:30:00.250Z",
+       "weight_kg": 72.34,
+       "source_device": null
+      }
+     ],
+     "skippedNoUtcTime": 0
+    }
+   },
+   {
+    "input": {
+     "dailyWeightSummaries": [
+      {
+       "allWeightMetrics": [
+        {
+         "samplePk": 9,
+         "date": 1768458600250,
+         "weight": 72345
+        }
+       ]
+      }
+     ]
+    },
+    "output": {
+     "samples": [],
+     "skippedNoUtcTime": 1
+    }
+   },
+   {
+    "input": {
+     "dailyWeightSummaries": [
+      {
+       "allWeightMetrics": [
+        {
+         "samplePk": 9,
+         "timestampGMT": 1768458600250
+        }
+       ]
+      }
+     ]
+    },
+    "output": {
+     "samples": [],
+     "skippedNoUtcTime": 0
+    }
+   },
+   {
+    "input": {
+     "dailyWeightSummaries": [
+      {
+       "allWeightMetrics": [
+        {
+         "samplePk": 9,
+         "timestampGMT": 1768458600250,
+         "weight": 0
+        }
+       ]
+      }
+     ]
+    },
+    "output": {
+     "samples": [],
+     "skippedNoUtcTime": 0
+    }
+   },
+   {
+    "input": {
+     "dateWeightList": [
+      {
+       "samplePk": 1,
+       "timestampGMT": 1768458600250,
+       "weight": 70000
+      },
+      {
+       "samplePk": 1,
+       "timestampGMT": 1768458600250,
+       "weight": 71000
+      },
+      {
+       "samplePk": 2,
+       "date": 1768458600250,
+       "weight": 70000
+      },
+      {
+       "samplePk": 2,
+       "timestampGMT": 1768458600250,
+       "weight": 70000
+      }
+     ]
+    },
+    "output": {
+     "samples": [
+      {
+       "external_id": "1",
+       "measured_at": "2026-01-15T06:30:00.250Z",
+       "weight_kg": 70,
+       "source_device": null
+      },
+      {
+       "external_id": "2",
+       "measured_at": "2026-01-15T06:30:00.250Z",
+       "weight_kg": 70,
+       "source_device": null
+      }
+     ],
+     "skippedNoUtcTime": 0
+    }
+   },
+   {
+    "input": {
+     "dailyWeightSummaries": [
+      {
+       "allWeightMetrics": [
+        {
+         "samplePk": 1768458600123,
+         "timestampGMT": 1768458600250,
+         "weight": 70005
+        }
+       ]
+      }
+     ]
+    },
+    "output": {
+     "samples": [
+      {
+       "external_id": "1768458600123",
+       "measured_at": "2026-01-15T06:30:00.250Z",
+       "weight_kg": 70.01,
+       "source_device": null
+      }
+     ],
+     "skippedNoUtcTime": 0
+    }
+   }
+  ],
+  "retry_after": [
+   {
+    "input": null,
+    "output": null
+   },
+   {
+    "input": "",
+    "output": null
+   },
+   {
+    "input": "0",
+    "output": null
+   },
+   {
+    "input": "120",
+    "output": 120
+   },
+   {
+    "input": "999999",
+    "output": 86400
+   },
+   {
+    "input": "soon",
+    "output": null
+   },
+   {
+    "input": "Fri, 16 Jan 2026 12:30:00 GMT",
+    "output": 1800
+   },
+   {
+    "input": "Fri, 16 Jan 2026 11:00:00 GMT",
+    "output": null
+   }
+  ],
+  "jwt_exp": [
+   {
+    "input": "eyJhbGciOiJub25lIn0.eyJleHAiOjE3Njg2NTEyMDAsInN1YiI6InRlc3QifQ.sig",
+    "output": 1768651200
+   },
+   {
+    "input": "nonsense",
+    "output": null
+   },
+   {
+    "input": "a.b.c",
+    "output": null
+   },
+   {
+    "input": "",
+    "output": null
+   },
+   {
+    "input": "x.eyJzdWIiOiJ0ZXN0In0.y",
+    "output": null
+   }
+  ],
+  "key": [
+   {
+    "input": "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk",
+    "tag": "0a07c4d50d5e661e",
+    "fingerprint": "eafe9f2b69bf1b53ef8437c47dcf3ea4e2b30b0a2e36f00fad9cb09bea009eb6"
+   }
+  ]
+ },
+ "runs": [
+  {
+   "name": "first run",
+   "limits": {
+    "wellnessDaysPerRun": 8
+   },
+   "cached_bearer": null,
+   "expect": {
+    "status": "ok",
+    "retryable": null,
+    "activities": {
+     "listed": 1,
+     "list_pages": 1,
+     "list_capped": false,
+     "inserted": 1,
+     "duplicates": 0,
+     "already_held": 0,
+     "repaired": 0,
+     "upgraded": 0,
+     "summary_only": 0,
+     "no_file": 0,
+     "non_fit_file": 0,
+     "deferred": 0
+    },
+    "wellness_days": 8,
+    "weights_inserted": 1
+   },
+   "calls": [
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "connection"
+     },
+     "status": 200,
+     "answer": {
+      "connection": {
+       "enabled": true,
+       "key_expires_at": "2026-12-01T00:00:00Z",
+       "pull_mode": "phone",
+       "hold": {
+        "rejected": null,
+        "retry_after": null
+       }
+      }
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "last_attempt_at": "2026-01-16T12:00:00.000Z",
+       "key_expires_at": "2026-12-01T00:00:00Z"
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "POST",
+     "path": "/personalapitoken-service/personal-api/personal-api-key/token",
+     "status": 200,
+     "answer": "eyJhbGciOiJub25lIn0.eyJleHAiOjE3Njg2NTEyMDAsInN1YiI6InRlc3QifQ.sig"
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "progress"
+     },
+     "status": 200,
+     "answer": {
+      "progress": {
+       "wellness_through": null,
+       "weight_through": null,
+       "wellness_backfill_next": null,
+       "wellness_backfill_from": null,
+       "activities_pending_from": null,
+       "weight_pending_from": null,
+       "activity_gaps": {}
+      }
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "repair",
+      "limit": 25
+     },
+     "status": 200,
+     "answer": {
+      "repaired": 0,
+      "errors": []
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "newest"
+     },
+     "status": 200,
+     "answer": {
+      "started_at": null
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/activitylist-service/activities/search/activities?start=0&limit=100&startDate=2025-12-17&endDate=2026-01-17",
+     "status": 200,
+     "answer": [
+      {
+       "activityId": 101,
+       "activityName": "Run 101",
+       "startTimeGMT": "2026-01-15 07:00:00",
+       "activityType": {
+        "typeKey": "trail_running"
+       },
+       "duration": 1200,
+       "distance": 3570,
+       "elevationGain": 60,
+       "elevationLoss": 65
+      }
+     ]
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "find",
+      "id": "101"
+     },
+     "status": 200,
+     "answer": {
+      "held": null
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/download-service/files/activity/101",
+     "status": 200
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac/file?id=101&name=Run+101",
+     "status": 200,
+     "answer": {
+      "result": {
+       "status": "inserted"
+      }
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "wellness_backfill_next": "2025-12-18",
+       "wellness_backfill_from": "2025-12-18"
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/hrv-service/hrv/daily/2026-01-16/2026-01-16",
+     "status": 200,
+     "answer": {
+      "hrvSummaries": [
+       {
+        "calendarDate": "2026-01-15",
+        "lastNightAvg": 52.34
+       }
+      ]
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/wellness-service/wellness/dailyHeartRate?date=2026-01-16",
+     "status": 200,
+     "answer": {
+      "restingHeartRate": 48
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/sleep-service/sleep/dailySleep?date=2026-01-16",
+     "status": 200,
+     "answer": {
+      "dailySleepDTO": {
+       "sleepTimeSeconds": 27000
+      }
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "wellness",
+      "rows": [
+       {
+        "day": "2026-01-16",
+        "source": "garmin",
+        "origin": "garmin_api",
+        "resting_hr": 48,
+        "hrv_overnight_ms": null,
+        "sleep_s": 27000
+       }
+      ]
+     },
+     "status": 200,
+     "answer": {
+      "upserted": 1
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "wellness_through": "2026-01-16"
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/hrv-service/hrv/daily/2025-12-18/2025-12-24",
+     "status": 200,
+     "answer": {
+      "hrvSummaries": [
+       {
+        "calendarDate": "2026-01-15",
+        "lastNightAvg": 52.34
+       }
+      ]
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/wellness-service/wellness/dailyHeartRate?date=2025-12-18",
+     "status": 200,
+     "answer": {
+      "restingHeartRate": 48
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/sleep-service/sleep/dailySleep?date=2025-12-18",
+     "status": 200,
+     "answer": {
+      "dailySleepDTO": {
+       "sleepTimeSeconds": 27000
+      }
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/wellness-service/wellness/dailyHeartRate?date=2025-12-19",
+     "status": 200,
+     "answer": {
+      "restingHeartRate": 48
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/sleep-service/sleep/dailySleep?date=2025-12-19",
+     "status": 200,
+     "answer": {
+      "dailySleepDTO": {
+       "sleepTimeSeconds": 27000
+      }
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/wellness-service/wellness/dailyHeartRate?date=2025-12-20",
+     "status": 200,
+     "answer": {
+      "restingHeartRate": 48
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/sleep-service/sleep/dailySleep?date=2025-12-20",
+     "status": 200,
+     "answer": {
+      "dailySleepDTO": {
+       "sleepTimeSeconds": 27000
+      }
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/wellness-service/wellness/dailyHeartRate?date=2025-12-21",
+     "status": 200,
+     "answer": {
+      "restingHeartRate": 48
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/sleep-service/sleep/dailySleep?date=2025-12-21",
+     "status": 200,
+     "answer": {
+      "dailySleepDTO": {
+       "sleepTimeSeconds": 27000
+      }
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/wellness-service/wellness/dailyHeartRate?date=2025-12-22",
+     "status": 200,
+     "answer": {
+      "restingHeartRate": 48
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/sleep-service/sleep/dailySleep?date=2025-12-22",
+     "status": 200,
+     "answer": {
+      "dailySleepDTO": {
+       "sleepTimeSeconds": 27000
+      }
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/wellness-service/wellness/dailyHeartRate?date=2025-12-23",
+     "status": 200,
+     "answer": {
+      "restingHeartRate": 48
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/sleep-service/sleep/dailySleep?date=2025-12-23",
+     "status": 200,
+     "answer": {
+      "dailySleepDTO": {
+       "sleepTimeSeconds": 27000
+      }
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/wellness-service/wellness/dailyHeartRate?date=2025-12-24",
+     "status": 200,
+     "answer": {
+      "restingHeartRate": 48
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/sleep-service/sleep/dailySleep?date=2025-12-24",
+     "status": 200,
+     "answer": {
+      "dailySleepDTO": {
+       "sleepTimeSeconds": 27000
+      }
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "wellness",
+      "rows": [
+       {
+        "day": "2025-12-18",
+        "source": "garmin",
+        "origin": "garmin_api",
+        "resting_hr": 48,
+        "hrv_overnight_ms": null,
+        "sleep_s": 27000
+       },
+       {
+        "day": "2025-12-19",
+        "source": "garmin",
+        "origin": "garmin_api",
+        "resting_hr": 48,
+        "hrv_overnight_ms": null,
+        "sleep_s": 27000
+       },
+       {
+        "day": "2025-12-20",
+        "source": "garmin",
+        "origin": "garmin_api",
+        "resting_hr": 48,
+        "hrv_overnight_ms": null,
+        "sleep_s": 27000
+       },
+       {
+        "day": "2025-12-21",
+        "source": "garmin",
+        "origin": "garmin_api",
+        "resting_hr": 48,
+        "hrv_overnight_ms": null,
+        "sleep_s": 27000
+       },
+       {
+        "day": "2025-12-22",
+        "source": "garmin",
+        "origin": "garmin_api",
+        "resting_hr": 48,
+        "hrv_overnight_ms": null,
+        "sleep_s": 27000
+       },
+       {
+        "day": "2025-12-23",
+        "source": "garmin",
+        "origin": "garmin_api",
+        "resting_hr": 48,
+        "hrv_overnight_ms": null,
+        "sleep_s": 27000
+       },
+       {
+        "day": "2025-12-24",
+        "source": "garmin",
+        "origin": "garmin_api",
+        "resting_hr": 48,
+        "hrv_overnight_ms": null,
+        "sleep_s": 27000
+       }
+      ]
+     },
+     "status": 200,
+     "answer": {
+      "upserted": 7
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "wellness_backfill_next": "2025-12-25"
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "weight_pending_from": "2025-12-18"
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/weight-service/weight/range/2025-12-18/2026-01-16?includeAll=true",
+     "status": 200,
+     "answer": {
+      "dailyWeightSummaries": [
+       {
+        "allWeightMetrics": [
+         {
+          "samplePk": 9,
+          "timestampGMT": 1768458600000,
+          "weight": 72345,
+          "sourceType": "INDEX_SCALE"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "weight",
+      "samples": [
+       {
+        "external_id": "9",
+        "measured_at": "2026-01-15T06:30:00.000Z",
+        "weight_kg": 72.35,
+        "source_device": "INDEX_SCALE"
+       }
+      ]
+     },
+     "status": 200,
+     "answer": {
+      "inserted": 1
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "weight_pending_from": null,
+       "weight_through": "2026-01-16"
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "last_success_at": "2026-01-16T12:00:00.000Z",
+       "last_error": null,
+       "last_error_at": null,
+       "last_error_retryable": null,
+       "last_result": {
+        "activities": {
+         "listed": 1,
+         "list_pages": 1,
+         "list_capped": false,
+         "inserted": 1,
+         "duplicates": 0,
+         "already_held": 0,
+         "repaired": 0,
+         "upgraded": 0,
+         "summary_only": 0,
+         "no_file": 0,
+         "non_fit_file": 0,
+         "deferred": 0
+        },
+        "wellness_days": 8,
+        "weights_inserted": 1
+       },
+       "retry_after": null
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    }
+   ]
+  },
+  {
+   "name": "routine run, cached bearer",
+   "limits": {},
+   "cached_bearer": "eyJhbGciOiJub25lIn0.eyJleHAiOjE3Njg2NTEyMDAsInN1YiI6InRlc3QifQ.sig",
+   "expect": {
+    "status": "ok",
+    "retryable": null,
+    "activities": {
+     "listed": 1,
+     "list_pages": 1,
+     "list_capped": false,
+     "inserted": 1,
+     "duplicates": 0,
+     "already_held": 0,
+     "repaired": 0,
+     "upgraded": 0,
+     "summary_only": 0,
+     "no_file": 0,
+     "non_fit_file": 0,
+     "deferred": 0
+    },
+    "wellness_days": 4,
+    "weights_inserted": 1
+   },
+   "calls": [
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "connection"
+     },
+     "status": 200,
+     "answer": {
+      "connection": {
+       "enabled": true,
+       "key_expires_at": "2026-12-01T00:00:00Z",
+       "pull_mode": "phone",
+       "hold": {
+        "rejected": null,
+        "retry_after": null
+       }
+      }
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "last_attempt_at": "2026-01-16T12:00:00.000Z",
+       "key_expires_at": "2026-12-01T00:00:00Z"
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "progress"
+     },
+     "status": 200,
+     "answer": {
+      "progress": {
+       "wellness_through": "2026-01-15",
+       "weight_through": "2026-01-15",
+       "wellness_backfill_next": null,
+       "wellness_backfill_from": null,
+       "activities_pending_from": null,
+       "weight_pending_from": null,
+       "activity_gaps": {}
+      }
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "repair",
+      "limit": 25
+     },
+     "status": 200,
+     "answer": {
+      "repaired": 0,
+      "errors": []
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "newest"
+     },
+     "status": 200,
+     "answer": {
+      "started_at": null
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/activitylist-service/activities/search/activities?start=0&limit=100&startDate=2025-12-17&endDate=2026-01-17",
+     "status": 200,
+     "answer": [
+      {
+       "activityId": 101,
+       "activityName": "Run 101",
+       "startTimeGMT": "2026-01-15 07:00:00",
+       "activityType": {
+        "typeKey": "trail_running"
+       },
+       "duration": 1200,
+       "distance": 3570,
+       "elevationGain": 60,
+       "elevationLoss": 65
+      }
+     ]
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "find",
+      "id": "101"
+     },
+     "status": 200,
+     "answer": {
+      "held": null
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/download-service/files/activity/101",
+     "status": 200
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac/file?id=101&name=Run+101",
+     "status": 200,
+     "answer": {
+      "result": {
+       "status": "inserted"
+      }
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/hrv-service/hrv/daily/2026-01-13/2026-01-16",
+     "status": 200,
+     "answer": {
+      "hrvSummaries": [
+       {
+        "calendarDate": "2026-01-15",
+        "lastNightAvg": 52.34
+       }
+      ]
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/wellness-service/wellness/dailyHeartRate?date=2026-01-13",
+     "status": 200,
+     "answer": {
+      "restingHeartRate": 48
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/sleep-service/sleep/dailySleep?date=2026-01-13",
+     "status": 200,
+     "answer": {
+      "dailySleepDTO": {
+       "sleepTimeSeconds": 27000
+      }
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/wellness-service/wellness/dailyHeartRate?date=2026-01-14",
+     "status": 200,
+     "answer": {
+      "restingHeartRate": 48
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/sleep-service/sleep/dailySleep?date=2026-01-14",
+     "status": 200,
+     "answer": {
+      "dailySleepDTO": {
+       "sleepTimeSeconds": 27000
+      }
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/wellness-service/wellness/dailyHeartRate?date=2026-01-15",
+     "status": 200,
+     "answer": {
+      "restingHeartRate": 48
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/sleep-service/sleep/dailySleep?date=2026-01-15",
+     "status": 200,
+     "answer": {
+      "dailySleepDTO": {
+       "sleepTimeSeconds": 27000
+      }
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/wellness-service/wellness/dailyHeartRate?date=2026-01-16",
+     "status": 200,
+     "answer": {
+      "restingHeartRate": 48
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/sleep-service/sleep/dailySleep?date=2026-01-16",
+     "status": 200,
+     "answer": {
+      "dailySleepDTO": {
+       "sleepTimeSeconds": 27000
+      }
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "wellness",
+      "rows": [
+       {
+        "day": "2026-01-13",
+        "source": "garmin",
+        "origin": "garmin_api",
+        "resting_hr": 48,
+        "hrv_overnight_ms": null,
+        "sleep_s": 27000
+       },
+       {
+        "day": "2026-01-14",
+        "source": "garmin",
+        "origin": "garmin_api",
+        "resting_hr": 48,
+        "hrv_overnight_ms": null,
+        "sleep_s": 27000
+       },
+       {
+        "day": "2026-01-15",
+        "source": "garmin",
+        "origin": "garmin_api",
+        "resting_hr": 48,
+        "hrv_overnight_ms": 52.3,
+        "sleep_s": 27000
+       },
+       {
+        "day": "2026-01-16",
+        "source": "garmin",
+        "origin": "garmin_api",
+        "resting_hr": 48,
+        "hrv_overnight_ms": null,
+        "sleep_s": 27000
+       }
+      ]
+     },
+     "status": 200,
+     "answer": {
+      "upserted": 4
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "wellness_through": "2026-01-16"
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "weight_pending_from": "2026-01-13"
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/weight-service/weight/range/2026-01-13/2026-01-16?includeAll=true",
+     "status": 200,
+     "answer": {
+      "dailyWeightSummaries": [
+       {
+        "allWeightMetrics": [
+         {
+          "samplePk": 9,
+          "timestampGMT": 1768458600000,
+          "weight": 72345,
+          "sourceType": "INDEX_SCALE"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "weight",
+      "samples": [
+       {
+        "external_id": "9",
+        "measured_at": "2026-01-15T06:30:00.000Z",
+        "weight_kg": 72.35,
+        "source_device": "INDEX_SCALE"
+       }
+      ]
+     },
+     "status": 200,
+     "answer": {
+      "inserted": 1
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "weight_pending_from": null,
+       "weight_through": "2026-01-16"
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "last_success_at": "2026-01-16T12:00:00.000Z",
+       "last_error": null,
+       "last_error_at": null,
+       "last_error_retryable": null,
+       "last_result": {
+        "activities": {
+         "listed": 1,
+         "list_pages": 1,
+         "list_capped": false,
+         "inserted": 1,
+         "duplicates": 0,
+         "already_held": 0,
+         "repaired": 0,
+         "upgraded": 0,
+         "summary_only": 0,
+         "no_file": 0,
+         "non_fit_file": 0,
+         "deferred": 0
+        },
+        "wellness_days": 4,
+        "weights_inserted": 1
+       },
+       "retry_after": null
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    }
+   ]
+  },
+  {
+   "name": "download cap leaves the rest pending",
+   "limits": {
+    "maxDownloads": 1
+   },
+   "cached_bearer": null,
+   "expect": {
+    "status": "ok",
+    "retryable": null,
+    "activities": {
+     "listed": 3,
+     "list_pages": 1,
+     "list_capped": false,
+     "inserted": 1,
+     "duplicates": 0,
+     "already_held": 0,
+     "repaired": 0,
+     "upgraded": 0,
+     "summary_only": 0,
+     "no_file": 0,
+     "non_fit_file": 0,
+     "deferred": 2
+    },
+    "wellness_days": 0,
+    "weights_inserted": 0
+   },
+   "calls": [
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "connection"
+     },
+     "status": 200,
+     "answer": {
+      "connection": {
+       "enabled": true,
+       "key_expires_at": "2026-12-01T00:00:00Z",
+       "pull_mode": "phone",
+       "hold": {
+        "rejected": null,
+        "retry_after": null
+       }
+      }
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "last_attempt_at": "2026-01-16T12:00:00.000Z",
+       "key_expires_at": "2026-12-01T00:00:00Z"
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "POST",
+     "path": "/personalapitoken-service/personal-api/personal-api-key/token",
+     "status": 200,
+     "answer": "eyJhbGciOiJub25lIn0.eyJleHAiOjE3Njg2NTEyMDAsInN1YiI6InRlc3QifQ.sig"
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "progress"
+     },
+     "status": 200,
+     "answer": {
+      "progress": {
+       "wellness_through": "2026-01-15",
+       "weight_through": "2026-01-15",
+       "wellness_backfill_next": null,
+       "wellness_backfill_from": null,
+       "activities_pending_from": null,
+       "weight_pending_from": null,
+       "activity_gaps": {}
+      }
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "repair",
+      "limit": 1
+     },
+     "status": 200,
+     "answer": {
+      "repaired": 0,
+      "errors": []
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "newest"
+     },
+     "status": 200,
+     "answer": {
+      "started_at": null
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/activitylist-service/activities/search/activities?start=0&limit=100&startDate=2025-12-17&endDate=2026-01-17",
+     "status": 200,
+     "answer": [
+      {
+       "activityId": 103,
+       "activityName": "Run 103",
+       "startTimeGMT": "2026-01-15 07:00:00",
+       "activityType": {
+        "typeKey": "trail_running"
+       },
+       "duration": 1200,
+       "distance": 3570,
+       "elevationGain": 60,
+       "elevationLoss": 65
+      },
+      {
+       "activityId": 102,
+       "activityName": "Run 102",
+       "startTimeGMT": "2026-01-14 07:00:00",
+       "activityType": {
+        "typeKey": "trail_running"
+       },
+       "duration": 1200,
+       "distance": 3570,
+       "elevationGain": 60,
+       "elevationLoss": 65
+      },
+      {
+       "activityId": 101,
+       "activityName": "Run 101",
+       "startTimeGMT": "2026-01-13 07:00:00",
+       "activityType": {
+        "typeKey": "trail_running"
+       },
+       "duration": 1200,
+       "distance": 3570,
+       "elevationGain": 60,
+       "elevationLoss": 65
+      }
+     ]
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "find",
+      "id": "101"
+     },
+     "status": 200,
+     "answer": {
+      "held": null
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/download-service/files/activity/101",
+     "status": 200
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac/file?id=101&name=Run+101",
+     "status": 200,
+     "answer": {
+      "result": {
+       "status": "inserted"
+      }
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "find",
+      "id": "102"
+     },
+     "status": 200,
+     "answer": {
+      "held": null
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "find",
+      "id": "103"
+     },
+     "status": 200,
+     "answer": {
+      "held": null
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "activities_pending_from": "2026-01-14T07:00:00.000Z"
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/hrv-service/hrv/daily/2026-01-13/2026-01-16",
+     "status": 200,
+     "answer": {
+      "hrvSummaries": []
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/wellness-service/wellness/dailyHeartRate?date=2026-01-13",
+     "status": 200,
+     "answer": {
+      "restingHeartRate": null
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/sleep-service/sleep/dailySleep?date=2026-01-13",
+     "status": 200,
+     "answer": {
+      "dailySleepDTO": {
+       "sleepTimeSeconds": null
+      }
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/wellness-service/wellness/dailyHeartRate?date=2026-01-14",
+     "status": 200,
+     "answer": {
+      "restingHeartRate": null
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/sleep-service/sleep/dailySleep?date=2026-01-14",
+     "status": 200,
+     "answer": {
+      "dailySleepDTO": {
+       "sleepTimeSeconds": null
+      }
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/wellness-service/wellness/dailyHeartRate?date=2026-01-15",
+     "status": 200,
+     "answer": {
+      "restingHeartRate": null
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/sleep-service/sleep/dailySleep?date=2026-01-15",
+     "status": 200,
+     "answer": {
+      "dailySleepDTO": {
+       "sleepTimeSeconds": null
+      }
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/wellness-service/wellness/dailyHeartRate?date=2026-01-16",
+     "status": 200,
+     "answer": {
+      "restingHeartRate": null
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/sleep-service/sleep/dailySleep?date=2026-01-16",
+     "status": 200,
+     "answer": {
+      "dailySleepDTO": {
+       "sleepTimeSeconds": null
+      }
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "wellness_through": "2026-01-16"
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "weight_pending_from": "2026-01-13"
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/weight-service/weight/range/2026-01-13/2026-01-16?includeAll=true",
+     "status": 200,
+     "answer": {}
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "weight_pending_from": null,
+       "weight_through": "2026-01-16"
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "last_success_at": "2026-01-16T12:00:00.000Z",
+       "last_error": null,
+       "last_error_at": null,
+       "last_error_retryable": null,
+       "last_result": {
+        "activities": {
+         "listed": 3,
+         "list_pages": 1,
+         "list_capped": false,
+         "inserted": 1,
+         "duplicates": 0,
+         "already_held": 0,
+         "repaired": 0,
+         "upgraded": 0,
+         "summary_only": 0,
+         "no_file": 0,
+         "non_fit_file": 0,
+         "deferred": 2
+        },
+        "wellness_days": 0,
+        "weights_inserted": 0
+       },
+       "retry_after": null
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    }
+   ]
+  },
+  {
+   "name": "an old backfill resumes a window at a time and is capped",
+   "limits": {
+    "maxListPages": 1,
+    "floorDays": 400
+   },
+   "cached_bearer": null,
+   "expect": {
+    "status": "ok",
+    "retryable": null,
+    "activities": {
+     "listed": 0,
+     "list_pages": 1,
+     "list_capped": true,
+     "inserted": 0,
+     "duplicates": 0,
+     "already_held": 0,
+     "repaired": 0,
+     "upgraded": 0,
+     "summary_only": 0,
+     "no_file": 0,
+     "non_fit_file": 0,
+     "deferred": 0
+    },
+    "wellness_days": 0,
+    "weights_inserted": 0
+   },
+   "calls": [
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "connection"
+     },
+     "status": 200,
+     "answer": {
+      "connection": {
+       "enabled": true,
+       "key_expires_at": "2026-12-01T00:00:00Z",
+       "pull_mode": "phone",
+       "hold": {
+        "rejected": null,
+        "retry_after": null
+       }
+      }
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "last_attempt_at": "2026-01-16T12:00:00.000Z",
+       "key_expires_at": "2026-12-01T00:00:00Z"
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "POST",
+     "path": "/personalapitoken-service/personal-api/personal-api-key/token",
+     "status": 200,
+     "answer": "eyJhbGciOiJub25lIn0.eyJleHAiOjE3Njg2NTEyMDAsInN1YiI6InRlc3QifQ.sig"
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "progress"
+     },
+     "status": 200,
+     "answer": {
+      "progress": {
+       "wellness_through": "2026-01-15",
+       "weight_through": "2026-01-15",
+       "wellness_backfill_next": null,
+       "wellness_backfill_from": null,
+       "activities_pending_from": "2025-06-01T00:00:00.000Z",
+       "weight_pending_from": null,
+       "activity_gaps": {}
+      }
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "repair",
+      "limit": 25
+     },
+     "status": 200,
+     "answer": {
+      "repaired": 0,
+      "errors": []
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "newest"
+     },
+     "status": 200,
+     "answer": {
+      "started_at": null
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/activitylist-service/activities/search/activities?start=0&limit=100&startDate=2025-06-01&endDate=2025-08-29",
+     "status": 200,
+     "answer": []
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "activities_pending_from": "2025-08-30T00:00:00.000Z"
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/hrv-service/hrv/daily/2026-01-13/2026-01-16",
+     "status": 200,
+     "answer": {
+      "hrvSummaries": []
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/wellness-service/wellness/dailyHeartRate?date=2026-01-13",
+     "status": 200,
+     "answer": {
+      "restingHeartRate": null
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/sleep-service/sleep/dailySleep?date=2026-01-13",
+     "status": 200,
+     "answer": {
+      "dailySleepDTO": {
+       "sleepTimeSeconds": null
+      }
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/wellness-service/wellness/dailyHeartRate?date=2026-01-14",
+     "status": 200,
+     "answer": {
+      "restingHeartRate": null
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/sleep-service/sleep/dailySleep?date=2026-01-14",
+     "status": 200,
+     "answer": {
+      "dailySleepDTO": {
+       "sleepTimeSeconds": null
+      }
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/wellness-service/wellness/dailyHeartRate?date=2026-01-15",
+     "status": 200,
+     "answer": {
+      "restingHeartRate": null
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/sleep-service/sleep/dailySleep?date=2026-01-15",
+     "status": 200,
+     "answer": {
+      "dailySleepDTO": {
+       "sleepTimeSeconds": null
+      }
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/wellness-service/wellness/dailyHeartRate?date=2026-01-16",
+     "status": 200,
+     "answer": {
+      "restingHeartRate": null
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/sleep-service/sleep/dailySleep?date=2026-01-16",
+     "status": 200,
+     "answer": {
+      "dailySleepDTO": {
+       "sleepTimeSeconds": null
+      }
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "wellness_through": "2026-01-16"
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "weight_pending_from": "2026-01-13"
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/weight-service/weight/range/2026-01-13/2026-01-16?includeAll=true",
+     "status": 200,
+     "answer": {}
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "weight_pending_from": null,
+       "weight_through": "2026-01-16"
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "last_success_at": "2026-01-16T12:00:00.000Z",
+       "last_error": null,
+       "last_error_at": null,
+       "last_error_retryable": null,
+       "last_result": {
+        "activities": {
+         "listed": 0,
+         "list_pages": 1,
+         "list_capped": true,
+         "inserted": 0,
+         "duplicates": 0,
+         "already_held": 0,
+         "repaired": 0,
+         "upgraded": 0,
+         "summary_only": 0,
+         "no_file": 0,
+         "non_fit_file": 0,
+         "deferred": 0
+        },
+        "wellness_days": 0,
+        "weights_inserted": 0
+       },
+       "retry_after": null
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    }
+   ]
+  },
+  {
+   "name": "wellness backfill in flight",
+   "limits": {
+    "wellnessDaysPerRun": 12
+   },
+   "cached_bearer": null,
+   "expect": {
+    "status": "ok",
+    "retryable": null,
+    "activities": {
+     "listed": 1,
+     "list_pages": 1,
+     "list_capped": false,
+     "inserted": 1,
+     "duplicates": 0,
+     "already_held": 0,
+     "repaired": 0,
+     "upgraded": 0,
+     "summary_only": 0,
+     "no_file": 0,
+     "non_fit_file": 0,
+     "deferred": 0
+    },
+    "wellness_days": 12,
+    "weights_inserted": 1
+   },
+   "calls": [
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "connection"
+     },
+     "status": 200,
+     "answer": {
+      "connection": {
+       "enabled": true,
+       "key_expires_at": "2026-12-01T00:00:00Z",
+       "pull_mode": "phone",
+       "hold": {
+        "rejected": null,
+        "retry_after": null
+       }
+      }
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "last_attempt_at": "2026-01-16T12:00:00.000Z",
+       "key_expires_at": "2026-12-01T00:00:00Z"
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "POST",
+     "path": "/personalapitoken-service/personal-api/personal-api-key/token",
+     "status": 200,
+     "answer": "eyJhbGciOiJub25lIn0.eyJleHAiOjE3Njg2NTEyMDAsInN1YiI6InRlc3QifQ.sig"
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "progress"
+     },
+     "status": 200,
+     "answer": {
+      "progress": {
+       "wellness_through": "2026-01-15",
+       "weight_through": "2026-01-15",
+       "wellness_backfill_next": "2025-12-01",
+       "wellness_backfill_from": "2025-11-01",
+       "activities_pending_from": null,
+       "weight_pending_from": "2025-12-20",
+       "activity_gaps": {}
+      }
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "repair",
+      "limit": 25
+     },
+     "status": 200,
+     "answer": {
+      "repaired": 0,
+      "errors": []
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "newest"
+     },
+     "status": 200,
+     "answer": {
+      "started_at": null
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/activitylist-service/activities/search/activities?start=0&limit=100&startDate=2025-12-17&endDate=2026-01-17",
+     "status": 200,
+     "answer": [
+      {
+       "activityId": 101,
+       "activityName": "Run 101",
+       "startTimeGMT": "2026-01-15 07:00:00",
+       "activityType": {
+        "typeKey": "trail_running"
+       },
+       "duration": 1200,
+       "distance": 3570,
+       "elevationGain": 60,
+       "elevationLoss": 65
+      }
+     ]
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "find",
+      "id": "101"
+     },
+     "status": 200,
+     "answer": {
+      "held": null
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/download-service/files/activity/101",
+     "status": 200
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac/file?id=101&name=Run+101",
+     "status": 200,
+     "answer": {
+      "result": {
+       "status": "inserted"
+      }
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/hrv-service/hrv/daily/2026-01-13/2026-01-16",
+     "status": 200,
+     "answer": {
+      "hrvSummaries": [
+       {
+        "calendarDate": "2026-01-15",
+        "lastNightAvg": 52.34
+       }
+      ]
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/wellness-service/wellness/dailyHeartRate?date=2026-01-13",
+     "status": 200,
+     "answer": {
+      "restingHeartRate": 48
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/sleep-service/sleep/dailySleep?date=2026-01-13",
+     "status": 200,
+     "answer": {
+      "dailySleepDTO": {
+       "sleepTimeSeconds": 27000
+      }
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/wellness-service/wellness/dailyHeartRate?date=2026-01-14",
+     "status": 200,
+     "answer": {
+      "restingHeartRate": 48
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/sleep-service/sleep/dailySleep?date=2026-01-14",
+     "status": 200,
+     "answer": {
+      "dailySleepDTO": {
+       "sleepTimeSeconds": 27000
+      }
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/wellness-service/wellness/dailyHeartRate?date=2026-01-15",
+     "status": 200,
+     "answer": {
+      "restingHeartRate": 48
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/sleep-service/sleep/dailySleep?date=2026-01-15",
+     "status": 200,
+     "answer": {
+      "dailySleepDTO": {
+       "sleepTimeSeconds": 27000
+      }
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/wellness-service/wellness/dailyHeartRate?date=2026-01-16",
+     "status": 200,
+     "answer": {
+      "restingHeartRate": 48
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/sleep-service/sleep/dailySleep?date=2026-01-16",
+     "status": 200,
+     "answer": {
+      "dailySleepDTO": {
+       "sleepTimeSeconds": 27000
+      }
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "wellness",
+      "rows": [
+       {
+        "day": "2026-01-13",
+        "source": "garmin",
+        "origin": "garmin_api",
+        "resting_hr": 48,
+        "hrv_overnight_ms": null,
+        "sleep_s": 27000
+       },
+       {
+        "day": "2026-01-14",
+        "source": "garmin",
+        "origin": "garmin_api",
+        "resting_hr": 48,
+        "hrv_overnight_ms": null,
+        "sleep_s": 27000
+       },
+       {
+        "day": "2026-01-15",
+        "source": "garmin",
+        "origin": "garmin_api",
+        "resting_hr": 48,
+        "hrv_overnight_ms": 52.3,
+        "sleep_s": 27000
+       },
+       {
+        "day": "2026-01-16",
+        "source": "garmin",
+        "origin": "garmin_api",
+        "resting_hr": 48,
+        "hrv_overnight_ms": null,
+        "sleep_s": 27000
+       }
+      ]
+     },
+     "status": 200,
+     "answer": {
+      "upserted": 4
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "wellness_through": "2026-01-16"
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/hrv-service/hrv/daily/2025-12-01/2025-12-07",
+     "status": 200,
+     "answer": {
+      "hrvSummaries": [
+       {
+        "calendarDate": "2026-01-15",
+        "lastNightAvg": 52.34
+       }
+      ]
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/wellness-service/wellness/dailyHeartRate?date=2025-12-01",
+     "status": 200,
+     "answer": {
+      "restingHeartRate": 48
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/sleep-service/sleep/dailySleep?date=2025-12-01",
+     "status": 200,
+     "answer": {
+      "dailySleepDTO": {
+       "sleepTimeSeconds": 27000
+      }
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/wellness-service/wellness/dailyHeartRate?date=2025-12-02",
+     "status": 200,
+     "answer": {
+      "restingHeartRate": 48
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/sleep-service/sleep/dailySleep?date=2025-12-02",
+     "status": 200,
+     "answer": {
+      "dailySleepDTO": {
+       "sleepTimeSeconds": 27000
+      }
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/wellness-service/wellness/dailyHeartRate?date=2025-12-03",
+     "status": 200,
+     "answer": {
+      "restingHeartRate": 48
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/sleep-service/sleep/dailySleep?date=2025-12-03",
+     "status": 200,
+     "answer": {
+      "dailySleepDTO": {
+       "sleepTimeSeconds": 27000
+      }
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/wellness-service/wellness/dailyHeartRate?date=2025-12-04",
+     "status": 200,
+     "answer": {
+      "restingHeartRate": 48
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/sleep-service/sleep/dailySleep?date=2025-12-04",
+     "status": 200,
+     "answer": {
+      "dailySleepDTO": {
+       "sleepTimeSeconds": 27000
+      }
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/wellness-service/wellness/dailyHeartRate?date=2025-12-05",
+     "status": 200,
+     "answer": {
+      "restingHeartRate": 48
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/sleep-service/sleep/dailySleep?date=2025-12-05",
+     "status": 200,
+     "answer": {
+      "dailySleepDTO": {
+       "sleepTimeSeconds": 27000
+      }
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/wellness-service/wellness/dailyHeartRate?date=2025-12-06",
+     "status": 200,
+     "answer": {
+      "restingHeartRate": 48
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/sleep-service/sleep/dailySleep?date=2025-12-06",
+     "status": 200,
+     "answer": {
+      "dailySleepDTO": {
+       "sleepTimeSeconds": 27000
+      }
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/wellness-service/wellness/dailyHeartRate?date=2025-12-07",
+     "status": 200,
+     "answer": {
+      "restingHeartRate": 48
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/sleep-service/sleep/dailySleep?date=2025-12-07",
+     "status": 200,
+     "answer": {
+      "dailySleepDTO": {
+       "sleepTimeSeconds": 27000
+      }
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "wellness",
+      "rows": [
+       {
+        "day": "2025-12-01",
+        "source": "garmin",
+        "origin": "garmin_api",
+        "resting_hr": 48,
+        "hrv_overnight_ms": null,
+        "sleep_s": 27000
+       },
+       {
+        "day": "2025-12-02",
+        "source": "garmin",
+        "origin": "garmin_api",
+        "resting_hr": 48,
+        "hrv_overnight_ms": null,
+        "sleep_s": 27000
+       },
+       {
+        "day": "2025-12-03",
+        "source": "garmin",
+        "origin": "garmin_api",
+        "resting_hr": 48,
+        "hrv_overnight_ms": null,
+        "sleep_s": 27000
+       },
+       {
+        "day": "2025-12-04",
+        "source": "garmin",
+        "origin": "garmin_api",
+        "resting_hr": 48,
+        "hrv_overnight_ms": null,
+        "sleep_s": 27000
+       },
+       {
+        "day": "2025-12-05",
+        "source": "garmin",
+        "origin": "garmin_api",
+        "resting_hr": 48,
+        "hrv_overnight_ms": null,
+        "sleep_s": 27000
+       },
+       {
+        "day": "2025-12-06",
+        "source": "garmin",
+        "origin": "garmin_api",
+        "resting_hr": 48,
+        "hrv_overnight_ms": null,
+        "sleep_s": 27000
+       },
+       {
+        "day": "2025-12-07",
+        "source": "garmin",
+        "origin": "garmin_api",
+        "resting_hr": 48,
+        "hrv_overnight_ms": null,
+        "sleep_s": 27000
+       }
+      ]
+     },
+     "status": 200,
+     "answer": {
+      "upserted": 7
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "wellness_backfill_next": "2025-12-08"
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/hrv-service/hrv/daily/2025-12-08/2025-12-08",
+     "status": 200,
+     "answer": {
+      "hrvSummaries": [
+       {
+        "calendarDate": "2026-01-15",
+        "lastNightAvg": 52.34
+       }
+      ]
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/wellness-service/wellness/dailyHeartRate?date=2025-12-08",
+     "status": 200,
+     "answer": {
+      "restingHeartRate": 48
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/sleep-service/sleep/dailySleep?date=2025-12-08",
+     "status": 200,
+     "answer": {
+      "dailySleepDTO": {
+       "sleepTimeSeconds": 27000
+      }
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "wellness",
+      "rows": [
+       {
+        "day": "2025-12-08",
+        "source": "garmin",
+        "origin": "garmin_api",
+        "resting_hr": 48,
+        "hrv_overnight_ms": null,
+        "sleep_s": 27000
+       }
+      ]
+     },
+     "status": 200,
+     "answer": {
+      "upserted": 1
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "wellness_backfill_next": "2025-12-09"
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/weight-service/weight/range/2025-12-20/2026-01-16?includeAll=true",
+     "status": 200,
+     "answer": {
+      "dailyWeightSummaries": [
+       {
+        "allWeightMetrics": [
+         {
+          "samplePk": 9,
+          "timestampGMT": 1768458600000,
+          "weight": 72345,
+          "sourceType": "INDEX_SCALE"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "weight",
+      "samples": [
+       {
+        "external_id": "9",
+        "measured_at": "2026-01-15T06:30:00.000Z",
+        "weight_kg": 72.35,
+        "source_device": "INDEX_SCALE"
+       }
+      ]
+     },
+     "status": 200,
+     "answer": {
+      "inserted": 1
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "weight_pending_from": null,
+       "weight_through": "2026-01-16"
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "last_success_at": "2026-01-16T12:00:00.000Z",
+       "last_error": null,
+       "last_error_at": null,
+       "last_error_retryable": null,
+       "last_result": {
+        "activities": {
+         "listed": 1,
+         "list_pages": 1,
+         "list_capped": false,
+         "inserted": 1,
+         "duplicates": 0,
+         "already_held": 0,
+         "repaired": 0,
+         "upgraded": 0,
+         "summary_only": 0,
+         "no_file": 0,
+         "non_fit_file": 0,
+         "deferred": 0
+        },
+        "wellness_days": 12,
+        "weights_inserted": 1
+       },
+       "retry_after": null
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    }
+   ]
+  },
+  {
+   "name": "weight in chunks",
+   "limits": {
+    "weightChunkDays": 10
+   },
+   "cached_bearer": null,
+   "expect": {
+    "status": "ok",
+    "retryable": null,
+    "activities": {
+     "listed": 1,
+     "list_pages": 1,
+     "list_capped": false,
+     "inserted": 1,
+     "duplicates": 0,
+     "already_held": 0,
+     "repaired": 0,
+     "upgraded": 0,
+     "summary_only": 0,
+     "no_file": 0,
+     "non_fit_file": 0,
+     "deferred": 0
+    },
+    "wellness_days": 4,
+    "weights_inserted": 1
+   },
+   "calls": [
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "connection"
+     },
+     "status": 200,
+     "answer": {
+      "connection": {
+       "enabled": true,
+       "key_expires_at": "2026-12-01T00:00:00Z",
+       "pull_mode": "phone",
+       "hold": {
+        "rejected": null,
+        "retry_after": null
+       }
+      }
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "last_attempt_at": "2026-01-16T12:00:00.000Z",
+       "key_expires_at": "2026-12-01T00:00:00Z"
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "POST",
+     "path": "/personalapitoken-service/personal-api/personal-api-key/token",
+     "status": 200,
+     "answer": "eyJhbGciOiJub25lIn0.eyJleHAiOjE3Njg2NTEyMDAsInN1YiI6InRlc3QifQ.sig"
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "progress"
+     },
+     "status": 200,
+     "answer": {
+      "progress": {
+       "wellness_through": "2026-01-15",
+       "weight_through": "2026-01-15",
+       "wellness_backfill_next": null,
+       "wellness_backfill_from": null,
+       "activities_pending_from": null,
+       "weight_pending_from": "2025-12-20",
+       "activity_gaps": {}
+      }
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "repair",
+      "limit": 25
+     },
+     "status": 200,
+     "answer": {
+      "repaired": 0,
+      "errors": []
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "newest"
+     },
+     "status": 200,
+     "answer": {
+      "started_at": null
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/activitylist-service/activities/search/activities?start=0&limit=100&startDate=2025-12-17&endDate=2026-01-17",
+     "status": 200,
+     "answer": [
+      {
+       "activityId": 101,
+       "activityName": "Run 101",
+       "startTimeGMT": "2026-01-15 07:00:00",
+       "activityType": {
+        "typeKey": "trail_running"
+       },
+       "duration": 1200,
+       "distance": 3570,
+       "elevationGain": 60,
+       "elevationLoss": 65
+      }
+     ]
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "find",
+      "id": "101"
+     },
+     "status": 200,
+     "answer": {
+      "held": null
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/download-service/files/activity/101",
+     "status": 200
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac/file?id=101&name=Run+101",
+     "status": 200,
+     "answer": {
+      "result": {
+       "status": "inserted"
+      }
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/hrv-service/hrv/daily/2026-01-13/2026-01-16",
+     "status": 200,
+     "answer": {
+      "hrvSummaries": [
+       {
+        "calendarDate": "2026-01-15",
+        "lastNightAvg": 52.34
+       }
+      ]
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/wellness-service/wellness/dailyHeartRate?date=2026-01-13",
+     "status": 200,
+     "answer": {
+      "restingHeartRate": 48
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/sleep-service/sleep/dailySleep?date=2026-01-13",
+     "status": 200,
+     "answer": {
+      "dailySleepDTO": {
+       "sleepTimeSeconds": 27000
+      }
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/wellness-service/wellness/dailyHeartRate?date=2026-01-14",
+     "status": 200,
+     "answer": {
+      "restingHeartRate": 48
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/sleep-service/sleep/dailySleep?date=2026-01-14",
+     "status": 200,
+     "answer": {
+      "dailySleepDTO": {
+       "sleepTimeSeconds": 27000
+      }
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/wellness-service/wellness/dailyHeartRate?date=2026-01-15",
+     "status": 200,
+     "answer": {
+      "restingHeartRate": 48
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/sleep-service/sleep/dailySleep?date=2026-01-15",
+     "status": 200,
+     "answer": {
+      "dailySleepDTO": {
+       "sleepTimeSeconds": 27000
+      }
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/wellness-service/wellness/dailyHeartRate?date=2026-01-16",
+     "status": 200,
+     "answer": {
+      "restingHeartRate": 48
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/sleep-service/sleep/dailySleep?date=2026-01-16",
+     "status": 200,
+     "answer": {
+      "dailySleepDTO": {
+       "sleepTimeSeconds": 27000
+      }
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "wellness",
+      "rows": [
+       {
+        "day": "2026-01-13",
+        "source": "garmin",
+        "origin": "garmin_api",
+        "resting_hr": 48,
+        "hrv_overnight_ms": null,
+        "sleep_s": 27000
+       },
+       {
+        "day": "2026-01-14",
+        "source": "garmin",
+        "origin": "garmin_api",
+        "resting_hr": 48,
+        "hrv_overnight_ms": null,
+        "sleep_s": 27000
+       },
+       {
+        "day": "2026-01-15",
+        "source": "garmin",
+        "origin": "garmin_api",
+        "resting_hr": 48,
+        "hrv_overnight_ms": 52.3,
+        "sleep_s": 27000
+       },
+       {
+        "day": "2026-01-16",
+        "source": "garmin",
+        "origin": "garmin_api",
+        "resting_hr": 48,
+        "hrv_overnight_ms": null,
+        "sleep_s": 27000
+       }
+      ]
+     },
+     "status": 200,
+     "answer": {
+      "upserted": 4
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "wellness_through": "2026-01-16"
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/weight-service/weight/range/2025-12-20/2025-12-29?includeAll=true",
+     "status": 200,
+     "answer": {
+      "dailyWeightSummaries": [
+       {
+        "allWeightMetrics": [
+         {
+          "samplePk": 9,
+          "timestampGMT": 1768458600000,
+          "weight": 72345,
+          "sourceType": "INDEX_SCALE"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "weight",
+      "samples": [
+       {
+        "external_id": "9",
+        "measured_at": "2026-01-15T06:30:00.000Z",
+        "weight_kg": 72.35,
+        "source_device": "INDEX_SCALE"
+       }
+      ]
+     },
+     "status": 200,
+     "answer": {
+      "inserted": 1
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "weight_pending_from": "2025-12-30"
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/weight-service/weight/range/2025-12-30/2026-01-08?includeAll=true",
+     "status": 200,
+     "answer": {
+      "dailyWeightSummaries": [
+       {
+        "allWeightMetrics": [
+         {
+          "samplePk": 9,
+          "timestampGMT": 1768458600000,
+          "weight": 72345,
+          "sourceType": "INDEX_SCALE"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "weight",
+      "samples": [
+       {
+        "external_id": "9",
+        "measured_at": "2026-01-15T06:30:00.000Z",
+        "weight_kg": 72.35,
+        "source_device": "INDEX_SCALE"
+       }
+      ]
+     },
+     "status": 200,
+     "answer": {
+      "inserted": 0
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "weight_pending_from": "2026-01-09"
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/weight-service/weight/range/2026-01-09/2026-01-16?includeAll=true",
+     "status": 200,
+     "answer": {
+      "dailyWeightSummaries": [
+       {
+        "allWeightMetrics": [
+         {
+          "samplePk": 9,
+          "timestampGMT": 1768458600000,
+          "weight": 72345,
+          "sourceType": "INDEX_SCALE"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "weight",
+      "samples": [
+       {
+        "external_id": "9",
+        "measured_at": "2026-01-15T06:30:00.000Z",
+        "weight_kg": 72.35,
+        "source_device": "INDEX_SCALE"
+       }
+      ]
+     },
+     "status": 200,
+     "answer": {
+      "inserted": 0
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "weight_pending_from": null,
+       "weight_through": "2026-01-16"
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "last_success_at": "2026-01-16T12:00:00.000Z",
+       "last_error": null,
+       "last_error_at": null,
+       "last_error_retryable": null,
+       "last_result": {
+        "activities": {
+         "listed": 1,
+         "list_pages": 1,
+         "list_capped": false,
+         "inserted": 1,
+         "duplicates": 0,
+         "already_held": 0,
+         "repaired": 0,
+         "upgraded": 0,
+         "summary_only": 0,
+         "no_file": 0,
+         "non_fit_file": 0,
+         "deferred": 0
+        },
+        "wellness_days": 4,
+        "weights_inserted": 1
+       },
+       "retry_after": null
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    }
+   ]
+  },
+  {
+   "name": "Garmin asks to be left alone",
+   "limits": {},
+   "cached_bearer": null,
+   "expect": {
+    "status": "failed",
+    "retryable": true,
+    "activities": {
+     "listed": 1,
+     "list_pages": 1,
+     "list_capped": false,
+     "inserted": 0,
+     "duplicates": 0,
+     "already_held": 0,
+     "repaired": 0,
+     "upgraded": 0,
+     "summary_only": 0,
+     "no_file": 0,
+     "non_fit_file": 0,
+     "deferred": 0
+    },
+    "wellness_days": 4,
+    "weights_inserted": 1
+   },
+   "calls": [
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "connection"
+     },
+     "status": 200,
+     "answer": {
+      "connection": {
+       "enabled": true,
+       "key_expires_at": "2026-12-01T00:00:00Z",
+       "pull_mode": "phone",
+       "hold": {
+        "rejected": null,
+        "retry_after": null
+       }
+      }
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "last_attempt_at": "2026-01-16T12:00:00.000Z",
+       "key_expires_at": "2026-12-01T00:00:00Z"
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "POST",
+     "path": "/personalapitoken-service/personal-api/personal-api-key/token",
+     "status": 200,
+     "answer": "eyJhbGciOiJub25lIn0.eyJleHAiOjE3Njg2NTEyMDAsInN1YiI6InRlc3QifQ.sig"
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "progress"
+     },
+     "status": 200,
+     "answer": {
+      "progress": {
+       "wellness_through": "2026-01-15",
+       "weight_through": "2026-01-15",
+       "wellness_backfill_next": null,
+       "wellness_backfill_from": null,
+       "activities_pending_from": null,
+       "weight_pending_from": null,
+       "activity_gaps": {}
+      }
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "repair",
+      "limit": 25
+     },
+     "status": 200,
+     "answer": {
+      "repaired": 0,
+      "errors": []
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "newest"
+     },
+     "status": 200,
+     "answer": {
+      "started_at": null
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/activitylist-service/activities/search/activities?start=0&limit=100&startDate=2025-12-17&endDate=2026-01-17",
+     "status": 200,
+     "answer": [
+      {
+       "activityId": 101,
+       "activityName": "Run 101",
+       "startTimeGMT": "2026-01-15 07:00:00",
+       "activityType": {
+        "typeKey": "trail_running"
+       },
+       "duration": 1200,
+       "distance": 3570,
+       "elevationGain": 60,
+       "elevationLoss": 65
+      }
+     ]
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "find",
+      "id": "101"
+     },
+     "status": 200,
+     "answer": {
+      "held": null
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/download-service/files/activity/101",
+     "status": 429,
+     "retry_after": "3600"
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "activities_pending_from": "2026-01-15T07:00:00.000Z"
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/hrv-service/hrv/daily/2026-01-13/2026-01-16",
+     "status": 200,
+     "answer": {
+      "hrvSummaries": [
+       {
+        "calendarDate": "2026-01-15",
+        "lastNightAvg": 52.34
+       }
+      ]
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/wellness-service/wellness/dailyHeartRate?date=2026-01-13",
+     "status": 200,
+     "answer": {
+      "restingHeartRate": 48
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/sleep-service/sleep/dailySleep?date=2026-01-13",
+     "status": 200,
+     "answer": {
+      "dailySleepDTO": {
+       "sleepTimeSeconds": 27000
+      }
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/wellness-service/wellness/dailyHeartRate?date=2026-01-14",
+     "status": 200,
+     "answer": {
+      "restingHeartRate": 48
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/sleep-service/sleep/dailySleep?date=2026-01-14",
+     "status": 200,
+     "answer": {
+      "dailySleepDTO": {
+       "sleepTimeSeconds": 27000
+      }
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/wellness-service/wellness/dailyHeartRate?date=2026-01-15",
+     "status": 200,
+     "answer": {
+      "restingHeartRate": 48
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/sleep-service/sleep/dailySleep?date=2026-01-15",
+     "status": 200,
+     "answer": {
+      "dailySleepDTO": {
+       "sleepTimeSeconds": 27000
+      }
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/wellness-service/wellness/dailyHeartRate?date=2026-01-16",
+     "status": 200,
+     "answer": {
+      "restingHeartRate": 48
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/sleep-service/sleep/dailySleep?date=2026-01-16",
+     "status": 200,
+     "answer": {
+      "dailySleepDTO": {
+       "sleepTimeSeconds": 27000
+      }
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "wellness",
+      "rows": [
+       {
+        "day": "2026-01-13",
+        "source": "garmin",
+        "origin": "garmin_api",
+        "resting_hr": 48,
+        "hrv_overnight_ms": null,
+        "sleep_s": 27000
+       },
+       {
+        "day": "2026-01-14",
+        "source": "garmin",
+        "origin": "garmin_api",
+        "resting_hr": 48,
+        "hrv_overnight_ms": null,
+        "sleep_s": 27000
+       },
+       {
+        "day": "2026-01-15",
+        "source": "garmin",
+        "origin": "garmin_api",
+        "resting_hr": 48,
+        "hrv_overnight_ms": 52.3,
+        "sleep_s": 27000
+       },
+       {
+        "day": "2026-01-16",
+        "source": "garmin",
+        "origin": "garmin_api",
+        "resting_hr": 48,
+        "hrv_overnight_ms": null,
+        "sleep_s": 27000
+       }
+      ]
+     },
+     "status": 200,
+     "answer": {
+      "upserted": 4
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "wellness_through": "2026-01-16"
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "weight_pending_from": "2026-01-13"
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/weight-service/weight/range/2026-01-13/2026-01-16?includeAll=true",
+     "status": 200,
+     "answer": {
+      "dailyWeightSummaries": [
+       {
+        "allWeightMetrics": [
+         {
+          "samplePk": 9,
+          "timestampGMT": 1768458600000,
+          "weight": 72345,
+          "sourceType": "INDEX_SCALE"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "weight",
+      "samples": [
+       {
+        "external_id": "9",
+        "measured_at": "2026-01-15T06:30:00.000Z",
+        "weight_kg": 72.35,
+        "source_device": "INDEX_SCALE"
+       }
+      ]
+     },
+     "status": 200,
+     "answer": {
+      "inserted": 1
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "weight_pending_from": null,
+       "weight_through": "2026-01-16"
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "last_error": "Garmin activity 101 file failed (HTTP 429).",
+       "last_error_at": "2026-01-16T12:00:00.000Z",
+       "last_error_retryable": true,
+       "last_result": {
+        "activities": {
+         "listed": 1,
+         "list_pages": 1,
+         "list_capped": false,
+         "inserted": 0,
+         "duplicates": 0,
+         "already_held": 0,
+         "repaired": 0,
+         "upgraded": 0,
+         "summary_only": 0,
+         "no_file": 0,
+         "non_fit_file": 0,
+         "deferred": 0
+        },
+        "wellness_days": 4,
+        "weights_inserted": 1
+       },
+       "retry_after": "2026-01-16T13:00:00.000Z"
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    }
+   ]
+  },
+  {
+   "name": "an expired bearer is renewed once",
+   "limits": {},
+   "cached_bearer": "eyJhbGciOiJub25lIn0.eyJleHAiOjE3Njg2NTEyMDAsInN1YiI6InRlc3QifQ.sig",
+   "expect": {
+    "status": "ok",
+    "retryable": null,
+    "activities": {
+     "listed": 1,
+     "list_pages": 1,
+     "list_capped": false,
+     "inserted": 1,
+     "duplicates": 0,
+     "already_held": 0,
+     "repaired": 0,
+     "upgraded": 0,
+     "summary_only": 0,
+     "no_file": 0,
+     "non_fit_file": 0,
+     "deferred": 0
+    },
+    "wellness_days": 4,
+    "weights_inserted": 1
+   },
+   "calls": [
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "connection"
+     },
+     "status": 200,
+     "answer": {
+      "connection": {
+       "enabled": true,
+       "key_expires_at": "2026-12-01T00:00:00Z",
+       "pull_mode": "phone",
+       "hold": {
+        "rejected": null,
+        "retry_after": null
+       }
+      }
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "last_attempt_at": "2026-01-16T12:00:00.000Z",
+       "key_expires_at": "2026-12-01T00:00:00Z"
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "progress"
+     },
+     "status": 200,
+     "answer": {
+      "progress": {
+       "wellness_through": "2026-01-15",
+       "weight_through": "2026-01-15",
+       "wellness_backfill_next": null,
+       "wellness_backfill_from": null,
+       "activities_pending_from": null,
+       "weight_pending_from": null,
+       "activity_gaps": {}
+      }
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "repair",
+      "limit": 25
+     },
+     "status": 200,
+     "answer": {
+      "repaired": 0,
+      "errors": []
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "newest"
+     },
+     "status": 200,
+     "answer": {
+      "started_at": null
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/activitylist-service/activities/search/activities?start=0&limit=100&startDate=2025-12-17&endDate=2026-01-17",
+     "status": 401,
+     "answer": "expired"
+    },
+    {
+     "to": "garmin",
+     "method": "POST",
+     "path": "/personalapitoken-service/personal-api/personal-api-key/token",
+     "status": 200,
+     "answer": "eyJhbGciOiJub25lIn0.eyJleHAiOjE3Njg2NTEyMDAsInN1YiI6InRlc3QifQ.sig"
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/activitylist-service/activities/search/activities?start=0&limit=100&startDate=2025-12-17&endDate=2026-01-17",
+     "status": 200,
+     "answer": [
+      {
+       "activityId": 101,
+       "activityName": "Run 101",
+       "startTimeGMT": "2026-01-15 07:00:00",
+       "activityType": {
+        "typeKey": "trail_running"
+       },
+       "duration": 1200,
+       "distance": 3570,
+       "elevationGain": 60,
+       "elevationLoss": 65
+      }
+     ]
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "find",
+      "id": "101"
+     },
+     "status": 200,
+     "answer": {
+      "held": null
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/download-service/files/activity/101",
+     "status": 200
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac/file?id=101&name=Run+101",
+     "status": 200,
+     "answer": {
+      "result": {
+       "status": "inserted"
+      }
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/hrv-service/hrv/daily/2026-01-13/2026-01-16",
+     "status": 200,
+     "answer": {
+      "hrvSummaries": [
+       {
+        "calendarDate": "2026-01-15",
+        "lastNightAvg": 52.34
+       }
+      ]
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/wellness-service/wellness/dailyHeartRate?date=2026-01-13",
+     "status": 200,
+     "answer": {
+      "restingHeartRate": 48
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/sleep-service/sleep/dailySleep?date=2026-01-13",
+     "status": 200,
+     "answer": {
+      "dailySleepDTO": {
+       "sleepTimeSeconds": 27000
+      }
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/wellness-service/wellness/dailyHeartRate?date=2026-01-14",
+     "status": 200,
+     "answer": {
+      "restingHeartRate": 48
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/sleep-service/sleep/dailySleep?date=2026-01-14",
+     "status": 200,
+     "answer": {
+      "dailySleepDTO": {
+       "sleepTimeSeconds": 27000
+      }
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/wellness-service/wellness/dailyHeartRate?date=2026-01-15",
+     "status": 200,
+     "answer": {
+      "restingHeartRate": 48
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/sleep-service/sleep/dailySleep?date=2026-01-15",
+     "status": 200,
+     "answer": {
+      "dailySleepDTO": {
+       "sleepTimeSeconds": 27000
+      }
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/wellness-service/wellness/dailyHeartRate?date=2026-01-16",
+     "status": 200,
+     "answer": {
+      "restingHeartRate": 48
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/sleep-service/sleep/dailySleep?date=2026-01-16",
+     "status": 200,
+     "answer": {
+      "dailySleepDTO": {
+       "sleepTimeSeconds": 27000
+      }
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "wellness",
+      "rows": [
+       {
+        "day": "2026-01-13",
+        "source": "garmin",
+        "origin": "garmin_api",
+        "resting_hr": 48,
+        "hrv_overnight_ms": null,
+        "sleep_s": 27000
+       },
+       {
+        "day": "2026-01-14",
+        "source": "garmin",
+        "origin": "garmin_api",
+        "resting_hr": 48,
+        "hrv_overnight_ms": null,
+        "sleep_s": 27000
+       },
+       {
+        "day": "2026-01-15",
+        "source": "garmin",
+        "origin": "garmin_api",
+        "resting_hr": 48,
+        "hrv_overnight_ms": 52.3,
+        "sleep_s": 27000
+       },
+       {
+        "day": "2026-01-16",
+        "source": "garmin",
+        "origin": "garmin_api",
+        "resting_hr": 48,
+        "hrv_overnight_ms": null,
+        "sleep_s": 27000
+       }
+      ]
+     },
+     "status": 200,
+     "answer": {
+      "upserted": 4
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "wellness_through": "2026-01-16"
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "weight_pending_from": "2026-01-13"
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/weight-service/weight/range/2026-01-13/2026-01-16?includeAll=true",
+     "status": 200,
+     "answer": {
+      "dailyWeightSummaries": [
+       {
+        "allWeightMetrics": [
+         {
+          "samplePk": 9,
+          "timestampGMT": 1768458600000,
+          "weight": 72345,
+          "sourceType": "INDEX_SCALE"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "weight",
+      "samples": [
+       {
+        "external_id": "9",
+        "measured_at": "2026-01-15T06:30:00.000Z",
+        "weight_kg": 72.35,
+        "source_device": "INDEX_SCALE"
+       }
+      ]
+     },
+     "status": 200,
+     "answer": {
+      "inserted": 1
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "weight_pending_from": null,
+       "weight_through": "2026-01-16"
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "last_success_at": "2026-01-16T12:00:00.000Z",
+       "last_error": null,
+       "last_error_at": null,
+       "last_error_retryable": null,
+       "last_result": {
+        "activities": {
+         "listed": 1,
+         "list_pages": 1,
+         "list_capped": false,
+         "inserted": 1,
+         "duplicates": 0,
+         "already_held": 0,
+         "repaired": 0,
+         "upgraded": 0,
+         "summary_only": 0,
+         "no_file": 0,
+         "non_fit_file": 0,
+         "deferred": 0
+        },
+        "wellness_days": 4,
+        "weights_inserted": 1
+       },
+       "retry_after": null
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    }
+   ]
+  },
+  {
+   "name": "the key is refused",
+   "limits": {},
+   "cached_bearer": null,
+   "expect": {
+    "status": "failed",
+    "retryable": false,
+    "activities": null,
+    "wellness_days": null,
+    "weights_inserted": null
+   },
+   "calls": [
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "connection"
+     },
+     "status": 200,
+     "answer": {
+      "connection": {
+       "enabled": true,
+       "key_expires_at": "2026-12-01T00:00:00Z",
+       "pull_mode": "phone",
+       "hold": {
+        "rejected": null,
+        "retry_after": null
+       }
+      }
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "last_attempt_at": "2026-01-16T12:00:00.000Z",
+       "key_expires_at": "2026-12-01T00:00:00Z"
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "POST",
+     "path": "/personalapitoken-service/personal-api/personal-api-key/token",
+     "status": 401,
+     "answer": "no"
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "last_error": "Garmin rejected the Personal API key (HTTP 401). Check the key in Vault: it is 133 characters, and a hidden password prompt can truncate it to 128.",
+       "last_error_at": "2026-01-16T12:00:00.000Z",
+       "last_error_retryable": false,
+       "retry_after": null,
+       "last_result": {
+        "credential_rejected": {
+         "at": "2026-01-16T12:00:00.000Z",
+         "http_status": 401,
+         "key_tag": "0a07c4d50d5e661e",
+         "note": "Garmin rejected this key. The hourly sweep skips this connection until the key changes, and so does the Mac's hourly pull; a pull you ask for still tries it."
+        }
+       }
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    }
+   ]
+  },
+  {
+   "name": "Garmin turns the token request away",
+   "limits": {},
+   "cached_bearer": null,
+   "expect": {
+    "status": "failed",
+    "retryable": true,
+    "activities": null,
+    "wellness_days": null,
+    "weights_inserted": null
+   },
+   "calls": [
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "connection"
+     },
+     "status": 200,
+     "answer": {
+      "connection": {
+       "enabled": true,
+       "key_expires_at": "2026-12-01T00:00:00Z",
+       "pull_mode": "phone",
+       "hold": {
+        "rejected": null,
+        "retry_after": null
+       }
+      }
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "last_attempt_at": "2026-01-16T12:00:00.000Z",
+       "key_expires_at": "2026-12-01T00:00:00Z"
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "POST",
+     "path": "/personalapitoken-service/personal-api/personal-api-key/token",
+     "status": 500,
+     "answer": "no"
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "last_error": "Garmin token failed (HTTP 500).",
+       "last_error_at": "2026-01-16T12:00:00.000Z",
+       "last_error_retryable": true,
+       "retry_after": null
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    }
+   ]
+  },
+  {
+   "name": "Garmin refuses the bearer everywhere",
+   "limits": {},
+   "cached_bearer": null,
+   "expect": {
+    "status": "failed",
+    "retryable": false,
+    "activities": {
+     "listed": 0,
+     "list_pages": 0,
+     "list_capped": false,
+     "inserted": 0,
+     "duplicates": 0,
+     "already_held": 0,
+     "repaired": 0,
+     "upgraded": 0,
+     "summary_only": 0,
+     "no_file": 0,
+     "non_fit_file": 0,
+     "deferred": 0
+    },
+    "wellness_days": 0,
+    "weights_inserted": 0
+   },
+   "calls": [
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "connection"
+     },
+     "status": 200,
+     "answer": {
+      "connection": {
+       "enabled": true,
+       "key_expires_at": "2026-12-01T00:00:00Z",
+       "pull_mode": "phone",
+       "hold": {
+        "rejected": null,
+        "retry_after": null
+       }
+      }
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "last_attempt_at": "2026-01-16T12:00:00.000Z",
+       "key_expires_at": "2026-12-01T00:00:00Z"
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "POST",
+     "path": "/personalapitoken-service/personal-api/personal-api-key/token",
+     "status": 200,
+     "answer": "eyJhbGciOiJub25lIn0.eyJleHAiOjE3Njg2NTEyMDAsInN1YiI6InRlc3QifQ.sig"
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "progress"
+     },
+     "status": 200,
+     "answer": {
+      "progress": {
+       "wellness_through": "2026-01-15",
+       "weight_through": "2026-01-15",
+       "wellness_backfill_next": null,
+       "wellness_backfill_from": null,
+       "activities_pending_from": null,
+       "weight_pending_from": null,
+       "activity_gaps": {}
+      }
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "repair",
+      "limit": 25
+     },
+     "status": 200,
+     "answer": {
+      "repaired": 0,
+      "errors": []
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "newest"
+     },
+     "status": 200,
+     "answer": {
+      "started_at": null
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/activitylist-service/activities/search/activities?start=0&limit=100&startDate=2025-12-17&endDate=2026-01-17",
+     "status": 401,
+     "answer": "expired"
+    },
+    {
+     "to": "garmin",
+     "method": "POST",
+     "path": "/personalapitoken-service/personal-api/personal-api-key/token",
+     "status": 200,
+     "answer": "eyJhbGciOiJub25lIn0.eyJleHAiOjE3Njg2NTEyMDAsInN1YiI6InRlc3QifQ.sig"
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/activitylist-service/activities/search/activities?start=0&limit=100&startDate=2025-12-17&endDate=2026-01-17",
+     "status": 401,
+     "answer": "expired"
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "activities_pending_from": "2025-12-17T12:00:00.000Z"
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/hrv-service/hrv/daily/2026-01-13/2026-01-16",
+     "status": 401,
+     "answer": "expired"
+    },
+    {
+     "to": "garmin",
+     "method": "POST",
+     "path": "/personalapitoken-service/personal-api/personal-api-key/token",
+     "status": 200,
+     "answer": "eyJhbGciOiJub25lIn0.eyJleHAiOjE3Njg2NTEyMDAsInN1YiI6InRlc3QifQ.sig"
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/hrv-service/hrv/daily/2026-01-13/2026-01-16",
+     "status": 401,
+     "answer": "expired"
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "weight_pending_from": "2026-01-13"
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/weight-service/weight/range/2026-01-13/2026-01-16?includeAll=true",
+     "status": 401,
+     "answer": "expired"
+    },
+    {
+     "to": "garmin",
+     "method": "POST",
+     "path": "/personalapitoken-service/personal-api/personal-api-key/token",
+     "status": 200,
+     "answer": "eyJhbGciOiJub25lIn0.eyJleHAiOjE3Njg2NTEyMDAsInN1YiI6InRlc3QifQ.sig"
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/weight-service/weight/range/2026-01-13/2026-01-16?includeAll=true",
+     "status": 401,
+     "answer": "expired"
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "last_error": "Garmin refused the bearer token for activity list (HTTP 401). | Garmin refused the bearer token for HRV (HTTP 401). | Garmin refused the bearer token for weight (HTTP 401).",
+       "last_error_at": "2026-01-16T12:00:00.000Z",
+       "last_error_retryable": false,
+       "last_result": {
+        "activities": {
+         "listed": 0,
+         "list_pages": 0,
+         "list_capped": false,
+         "inserted": 0,
+         "duplicates": 0,
+         "already_held": 0,
+         "repaired": 0,
+         "upgraded": 0,
+         "summary_only": 0,
+         "no_file": 0,
+         "non_fit_file": 0,
+         "deferred": 0
+        },
+        "wellness_days": 0,
+        "weights_inserted": 0
+       },
+       "retry_after": null
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    }
+   ]
+  },
+  {
+   "name": "no original file",
+   "limits": {},
+   "cached_bearer": null,
+   "expect": {
+    "status": "ok",
+    "retryable": null,
+    "activities": {
+     "listed": 1,
+     "list_pages": 1,
+     "list_capped": false,
+     "inserted": 0,
+     "duplicates": 0,
+     "already_held": 0,
+     "repaired": 0,
+     "upgraded": 0,
+     "summary_only": 1,
+     "no_file": 1,
+     "non_fit_file": 0,
+     "deferred": 0
+    },
+    "wellness_days": 4,
+    "weights_inserted": 1
+   },
+   "calls": [
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "connection"
+     },
+     "status": 200,
+     "answer": {
+      "connection": {
+       "enabled": true,
+       "key_expires_at": "2026-12-01T00:00:00Z",
+       "pull_mode": "phone",
+       "hold": {
+        "rejected": null,
+        "retry_after": null
+       }
+      }
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "last_attempt_at": "2026-01-16T12:00:00.000Z",
+       "key_expires_at": "2026-12-01T00:00:00Z"
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "POST",
+     "path": "/personalapitoken-service/personal-api/personal-api-key/token",
+     "status": 200,
+     "answer": "eyJhbGciOiJub25lIn0.eyJleHAiOjE3Njg2NTEyMDAsInN1YiI6InRlc3QifQ.sig"
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "progress"
+     },
+     "status": 200,
+     "answer": {
+      "progress": {
+       "wellness_through": "2026-01-15",
+       "weight_through": "2026-01-15",
+       "wellness_backfill_next": null,
+       "wellness_backfill_from": null,
+       "activities_pending_from": null,
+       "weight_pending_from": null,
+       "activity_gaps": {}
+      }
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "repair",
+      "limit": 25
+     },
+     "status": 200,
+     "answer": {
+      "repaired": 0,
+      "errors": []
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "newest"
+     },
+     "status": 200,
+     "answer": {
+      "started_at": null
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/activitylist-service/activities/search/activities?start=0&limit=100&startDate=2025-12-17&endDate=2026-01-17",
+     "status": 200,
+     "answer": [
+      {
+       "activityId": 101,
+       "activityName": "Run 101",
+       "startTimeGMT": "2026-01-15 07:00:00",
+       "activityType": {
+        "typeKey": "trail_running"
+       },
+       "duration": 1200,
+       "distance": 3570,
+       "elevationGain": 60,
+       "elevationLoss": 65
+      }
+     ]
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "find",
+      "id": "101"
+     },
+     "status": 200,
+     "answer": {
+      "held": null
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/download-service/files/activity/101",
+     "status": 404
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "summary",
+      "summary": {
+       "activityId": 101,
+       "activityName": "Run 101",
+       "startTimeGMT": "2026-01-15 07:00:00",
+       "activityType": {
+        "typeKey": "trail_running"
+       },
+       "duration": 1200,
+       "distance": 3570,
+       "elevationGain": 60,
+       "elevationLoss": 65
+      }
+     },
+     "status": 200,
+     "answer": {
+      "held": true
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/hrv-service/hrv/daily/2026-01-13/2026-01-16",
+     "status": 200,
+     "answer": {
+      "hrvSummaries": [
+       {
+        "calendarDate": "2026-01-15",
+        "lastNightAvg": 52.34
+       }
+      ]
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/wellness-service/wellness/dailyHeartRate?date=2026-01-13",
+     "status": 200,
+     "answer": {
+      "restingHeartRate": 48
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/sleep-service/sleep/dailySleep?date=2026-01-13",
+     "status": 200,
+     "answer": {
+      "dailySleepDTO": {
+       "sleepTimeSeconds": 27000
+      }
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/wellness-service/wellness/dailyHeartRate?date=2026-01-14",
+     "status": 200,
+     "answer": {
+      "restingHeartRate": 48
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/sleep-service/sleep/dailySleep?date=2026-01-14",
+     "status": 200,
+     "answer": {
+      "dailySleepDTO": {
+       "sleepTimeSeconds": 27000
+      }
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/wellness-service/wellness/dailyHeartRate?date=2026-01-15",
+     "status": 200,
+     "answer": {
+      "restingHeartRate": 48
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/sleep-service/sleep/dailySleep?date=2026-01-15",
+     "status": 200,
+     "answer": {
+      "dailySleepDTO": {
+       "sleepTimeSeconds": 27000
+      }
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/wellness-service/wellness/dailyHeartRate?date=2026-01-16",
+     "status": 200,
+     "answer": {
+      "restingHeartRate": 48
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/sleep-service/sleep/dailySleep?date=2026-01-16",
+     "status": 200,
+     "answer": {
+      "dailySleepDTO": {
+       "sleepTimeSeconds": 27000
+      }
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "wellness",
+      "rows": [
+       {
+        "day": "2026-01-13",
+        "source": "garmin",
+        "origin": "garmin_api",
+        "resting_hr": 48,
+        "hrv_overnight_ms": null,
+        "sleep_s": 27000
+       },
+       {
+        "day": "2026-01-14",
+        "source": "garmin",
+        "origin": "garmin_api",
+        "resting_hr": 48,
+        "hrv_overnight_ms": null,
+        "sleep_s": 27000
+       },
+       {
+        "day": "2026-01-15",
+        "source": "garmin",
+        "origin": "garmin_api",
+        "resting_hr": 48,
+        "hrv_overnight_ms": 52.3,
+        "sleep_s": 27000
+       },
+       {
+        "day": "2026-01-16",
+        "source": "garmin",
+        "origin": "garmin_api",
+        "resting_hr": 48,
+        "hrv_overnight_ms": null,
+        "sleep_s": 27000
+       }
+      ]
+     },
+     "status": 200,
+     "answer": {
+      "upserted": 4
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "wellness_through": "2026-01-16"
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "weight_pending_from": "2026-01-13"
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/weight-service/weight/range/2026-01-13/2026-01-16?includeAll=true",
+     "status": 200,
+     "answer": {
+      "dailyWeightSummaries": [
+       {
+        "allWeightMetrics": [
+         {
+          "samplePk": 9,
+          "timestampGMT": 1768458600000,
+          "weight": 72345,
+          "sourceType": "INDEX_SCALE"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "weight",
+      "samples": [
+       {
+        "external_id": "9",
+        "measured_at": "2026-01-15T06:30:00.000Z",
+        "weight_kg": 72.35,
+        "source_device": "INDEX_SCALE"
+       }
+      ]
+     },
+     "status": 200,
+     "answer": {
+      "inserted": 1
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "weight_pending_from": null,
+       "weight_through": "2026-01-16"
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "last_success_at": "2026-01-16T12:00:00.000Z",
+       "last_error": null,
+       "last_error_at": null,
+       "last_error_retryable": null,
+       "last_result": {
+        "activities": {
+         "listed": 1,
+         "list_pages": 1,
+         "list_capped": false,
+         "inserted": 0,
+         "duplicates": 0,
+         "already_held": 0,
+         "repaired": 0,
+         "upgraded": 0,
+         "summary_only": 1,
+         "no_file": 1,
+         "non_fit_file": 0,
+         "deferred": 0
+        },
+        "wellness_days": 4,
+        "weights_inserted": 1
+       },
+       "retry_after": null
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    }
+   ]
+  },
+  {
+   "name": "wellness down, the rest lands",
+   "limits": {},
+   "cached_bearer": null,
+   "expect": {
+    "status": "failed",
+    "retryable": true,
+    "activities": {
+     "listed": 1,
+     "list_pages": 1,
+     "list_capped": false,
+     "inserted": 1,
+     "duplicates": 0,
+     "already_held": 0,
+     "repaired": 0,
+     "upgraded": 0,
+     "summary_only": 0,
+     "no_file": 0,
+     "non_fit_file": 0,
+     "deferred": 0
+    },
+    "wellness_days": 0,
+    "weights_inserted": 1
+   },
+   "calls": [
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "connection"
+     },
+     "status": 200,
+     "answer": {
+      "connection": {
+       "enabled": true,
+       "key_expires_at": "2026-12-01T00:00:00Z",
+       "pull_mode": "phone",
+       "hold": {
+        "rejected": null,
+        "retry_after": null
+       }
+      }
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "last_attempt_at": "2026-01-16T12:00:00.000Z",
+       "key_expires_at": "2026-12-01T00:00:00Z"
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "POST",
+     "path": "/personalapitoken-service/personal-api/personal-api-key/token",
+     "status": 200,
+     "answer": "eyJhbGciOiJub25lIn0.eyJleHAiOjE3Njg2NTEyMDAsInN1YiI6InRlc3QifQ.sig"
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "progress"
+     },
+     "status": 200,
+     "answer": {
+      "progress": {
+       "wellness_through": "2026-01-15",
+       "weight_through": "2026-01-15",
+       "wellness_backfill_next": null,
+       "wellness_backfill_from": null,
+       "activities_pending_from": null,
+       "weight_pending_from": null,
+       "activity_gaps": {}
+      }
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "repair",
+      "limit": 25
+     },
+     "status": 200,
+     "answer": {
+      "repaired": 0,
+      "errors": []
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "newest"
+     },
+     "status": 200,
+     "answer": {
+      "started_at": null
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/activitylist-service/activities/search/activities?start=0&limit=100&startDate=2025-12-17&endDate=2026-01-17",
+     "status": 200,
+     "answer": [
+      {
+       "activityId": 101,
+       "activityName": "Run 101",
+       "startTimeGMT": "2026-01-15 07:00:00",
+       "activityType": {
+        "typeKey": "trail_running"
+       },
+       "duration": 1200,
+       "distance": 3570,
+       "elevationGain": 60,
+       "elevationLoss": 65
+      }
+     ]
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "find",
+      "id": "101"
+     },
+     "status": 200,
+     "answer": {
+      "held": null
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/download-service/files/activity/101",
+     "status": 200
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac/file?id=101&name=Run+101",
+     "status": 200,
+     "answer": {
+      "result": {
+       "status": "inserted"
+      }
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/hrv-service/hrv/daily/2026-01-13/2026-01-16",
+     "status": 200,
+     "answer": {
+      "hrvSummaries": [
+       {
+        "calendarDate": "2026-01-15",
+        "lastNightAvg": 52.34
+       }
+      ]
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/wellness-service/wellness/dailyHeartRate?date=2026-01-13",
+     "status": 503,
+     "answer": "fail"
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "weight_pending_from": "2026-01-13"
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/weight-service/weight/range/2026-01-13/2026-01-16?includeAll=true",
+     "status": 200,
+     "answer": {
+      "dailyWeightSummaries": [
+       {
+        "allWeightMetrics": [
+         {
+          "samplePk": 9,
+          "timestampGMT": 1768458600000,
+          "weight": 72345,
+          "sourceType": "INDEX_SCALE"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "weight",
+      "samples": [
+       {
+        "external_id": "9",
+        "measured_at": "2026-01-15T06:30:00.000Z",
+        "weight_kg": 72.35,
+        "source_device": "INDEX_SCALE"
+       }
+      ]
+     },
+     "status": 200,
+     "answer": {
+      "inserted": 1
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "weight_pending_from": null,
+       "weight_through": "2026-01-16"
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "last_error": "Garmin daily heart rate failed (HTTP 503).",
+       "last_error_at": "2026-01-16T12:00:00.000Z",
+       "last_error_retryable": true,
+       "last_result": {
+        "activities": {
+         "listed": 1,
+         "list_pages": 1,
+         "list_capped": false,
+         "inserted": 1,
+         "duplicates": 0,
+         "already_held": 0,
+         "repaired": 0,
+         "upgraded": 0,
+         "summary_only": 0,
+         "no_file": 0,
+         "non_fit_file": 0,
+         "deferred": 0
+        },
+        "wellness_days": 0,
+        "weights_inserted": 1
+       },
+       "retry_after": null
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    }
+   ]
+  },
+  {
+   "name": "our server down for the file",
+   "limits": {},
+   "cached_bearer": null,
+   "expect": {
+    "status": "failed",
+    "retryable": true,
+    "activities": {
+     "listed": 1,
+     "list_pages": 1,
+     "list_capped": false,
+     "inserted": 0,
+     "duplicates": 0,
+     "already_held": 0,
+     "repaired": 0,
+     "upgraded": 0,
+     "summary_only": 0,
+     "no_file": 0,
+     "non_fit_file": 0,
+     "deferred": 0
+    },
+    "wellness_days": 4,
+    "weights_inserted": 1
+   },
+   "calls": [
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "connection"
+     },
+     "status": 200,
+     "answer": {
+      "connection": {
+       "enabled": true,
+       "key_expires_at": "2026-12-01T00:00:00Z",
+       "pull_mode": "phone",
+       "hold": {
+        "rejected": null,
+        "retry_after": null
+       }
+      }
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "last_attempt_at": "2026-01-16T12:00:00.000Z",
+       "key_expires_at": "2026-12-01T00:00:00Z"
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "POST",
+     "path": "/personalapitoken-service/personal-api/personal-api-key/token",
+     "status": 200,
+     "answer": "eyJhbGciOiJub25lIn0.eyJleHAiOjE3Njg2NTEyMDAsInN1YiI6InRlc3QifQ.sig"
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "progress"
+     },
+     "status": 200,
+     "answer": {
+      "progress": {
+       "wellness_through": "2026-01-15",
+       "weight_through": "2026-01-15",
+       "wellness_backfill_next": null,
+       "wellness_backfill_from": null,
+       "activities_pending_from": null,
+       "weight_pending_from": null,
+       "activity_gaps": {}
+      }
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "repair",
+      "limit": 25
+     },
+     "status": 200,
+     "answer": {
+      "repaired": 0,
+      "errors": []
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "newest"
+     },
+     "status": 200,
+     "answer": {
+      "started_at": null
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/activitylist-service/activities/search/activities?start=0&limit=100&startDate=2025-12-17&endDate=2026-01-17",
+     "status": 200,
+     "answer": [
+      {
+       "activityId": 101,
+       "activityName": "Run 101",
+       "startTimeGMT": "2026-01-15 07:00:00",
+       "activityType": {
+        "typeKey": "trail_running"
+       },
+       "duration": 1200,
+       "distance": 3570,
+       "elevationGain": 60,
+       "elevationLoss": 65
+      }
+     ]
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "find",
+      "id": "101"
+     },
+     "status": 200,
+     "answer": {
+      "held": null
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/download-service/files/activity/101",
+     "status": 200
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac/file?id=101&name=Run+101",
+     "status": 502,
+     "answer": "bad gateway"
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "activities_pending_from": "2026-01-15T07:00:00.000Z"
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/hrv-service/hrv/daily/2026-01-13/2026-01-16",
+     "status": 200,
+     "answer": {
+      "hrvSummaries": [
+       {
+        "calendarDate": "2026-01-15",
+        "lastNightAvg": 52.34
+       }
+      ]
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/wellness-service/wellness/dailyHeartRate?date=2026-01-13",
+     "status": 200,
+     "answer": {
+      "restingHeartRate": 48
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/sleep-service/sleep/dailySleep?date=2026-01-13",
+     "status": 200,
+     "answer": {
+      "dailySleepDTO": {
+       "sleepTimeSeconds": 27000
+      }
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/wellness-service/wellness/dailyHeartRate?date=2026-01-14",
+     "status": 200,
+     "answer": {
+      "restingHeartRate": 48
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/sleep-service/sleep/dailySleep?date=2026-01-14",
+     "status": 200,
+     "answer": {
+      "dailySleepDTO": {
+       "sleepTimeSeconds": 27000
+      }
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/wellness-service/wellness/dailyHeartRate?date=2026-01-15",
+     "status": 200,
+     "answer": {
+      "restingHeartRate": 48
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/sleep-service/sleep/dailySleep?date=2026-01-15",
+     "status": 200,
+     "answer": {
+      "dailySleepDTO": {
+       "sleepTimeSeconds": 27000
+      }
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/wellness-service/wellness/dailyHeartRate?date=2026-01-16",
+     "status": 200,
+     "answer": {
+      "restingHeartRate": 48
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/sleep-service/sleep/dailySleep?date=2026-01-16",
+     "status": 200,
+     "answer": {
+      "dailySleepDTO": {
+       "sleepTimeSeconds": 27000
+      }
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "wellness",
+      "rows": [
+       {
+        "day": "2026-01-13",
+        "source": "garmin",
+        "origin": "garmin_api",
+        "resting_hr": 48,
+        "hrv_overnight_ms": null,
+        "sleep_s": 27000
+       },
+       {
+        "day": "2026-01-14",
+        "source": "garmin",
+        "origin": "garmin_api",
+        "resting_hr": 48,
+        "hrv_overnight_ms": null,
+        "sleep_s": 27000
+       },
+       {
+        "day": "2026-01-15",
+        "source": "garmin",
+        "origin": "garmin_api",
+        "resting_hr": 48,
+        "hrv_overnight_ms": 52.3,
+        "sleep_s": 27000
+       },
+       {
+        "day": "2026-01-16",
+        "source": "garmin",
+        "origin": "garmin_api",
+        "resting_hr": 48,
+        "hrv_overnight_ms": null,
+        "sleep_s": 27000
+       }
+      ]
+     },
+     "status": 200,
+     "answer": {
+      "upserted": 4
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "wellness_through": "2026-01-16"
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "weight_pending_from": "2026-01-13"
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/weight-service/weight/range/2026-01-13/2026-01-16?includeAll=true",
+     "status": 200,
+     "answer": {
+      "dailyWeightSummaries": [
+       {
+        "allWeightMetrics": [
+         {
+          "samplePk": 9,
+          "timestampGMT": 1768458600000,
+          "weight": 72345,
+          "sourceType": "INDEX_SCALE"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "weight",
+      "samples": [
+       {
+        "external_id": "9",
+        "measured_at": "2026-01-15T06:30:00.000Z",
+        "weight_kg": 72.35,
+        "source_device": "INDEX_SCALE"
+       }
+      ]
+     },
+     "status": 200,
+     "answer": {
+      "inserted": 1
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "weight_pending_from": null,
+       "weight_through": "2026-01-16"
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "last_error": "endurance-sync activity 101 file failed (HTTP 502): HTTP 502",
+       "last_error_at": "2026-01-16T12:00:00.000Z",
+       "last_error_retryable": true,
+       "last_result": {
+        "activities": {
+         "listed": 1,
+         "list_pages": 1,
+         "list_capped": false,
+         "inserted": 0,
+         "duplicates": 0,
+         "already_held": 0,
+         "repaired": 0,
+         "upgraded": 0,
+         "summary_only": 0,
+         "no_file": 0,
+         "non_fit_file": 0,
+         "deferred": 0
+        },
+        "wellness_days": 4,
+        "weights_inserted": 1
+       },
+       "retry_after": null
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    }
+   ]
+  },
+  {
+   "name": "our server refuses one file",
+   "limits": {},
+   "cached_bearer": null,
+   "expect": {
+    "status": "failed",
+    "retryable": false,
+    "activities": {
+     "listed": 3,
+     "list_pages": 1,
+     "list_capped": false,
+     "inserted": 2,
+     "duplicates": 0,
+     "already_held": 0,
+     "repaired": 0,
+     "upgraded": 0,
+     "summary_only": 0,
+     "no_file": 0,
+     "non_fit_file": 0,
+     "deferred": 0
+    },
+    "wellness_days": 0,
+    "weights_inserted": 0
+   },
+   "calls": [
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "connection"
+     },
+     "status": 200,
+     "answer": {
+      "connection": {
+       "enabled": true,
+       "key_expires_at": "2026-12-01T00:00:00Z",
+       "pull_mode": "phone",
+       "hold": {
+        "rejected": null,
+        "retry_after": null
+       }
+      }
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "last_attempt_at": "2026-01-16T12:00:00.000Z",
+       "key_expires_at": "2026-12-01T00:00:00Z"
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "POST",
+     "path": "/personalapitoken-service/personal-api/personal-api-key/token",
+     "status": 200,
+     "answer": "eyJhbGciOiJub25lIn0.eyJleHAiOjE3Njg2NTEyMDAsInN1YiI6InRlc3QifQ.sig"
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "progress"
+     },
+     "status": 200,
+     "answer": {
+      "progress": {
+       "wellness_through": "2026-01-15",
+       "weight_through": "2026-01-15",
+       "wellness_backfill_next": null,
+       "wellness_backfill_from": null,
+       "activities_pending_from": null,
+       "weight_pending_from": null,
+       "activity_gaps": {}
+      }
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "repair",
+      "limit": 25
+     },
+     "status": 200,
+     "answer": {
+      "repaired": 0,
+      "errors": []
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "newest"
+     },
+     "status": 200,
+     "answer": {
+      "started_at": null
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/activitylist-service/activities/search/activities?start=0&limit=100&startDate=2025-12-17&endDate=2026-01-17",
+     "status": 200,
+     "answer": [
+      {
+       "activityId": 103,
+       "activityName": "Run 103",
+       "startTimeGMT": "2026-01-15 07:00:00",
+       "activityType": {
+        "typeKey": "trail_running"
+       },
+       "duration": 1200,
+       "distance": 3570,
+       "elevationGain": 60,
+       "elevationLoss": 65
+      },
+      {
+       "activityId": 102,
+       "activityName": "Run 102",
+       "startTimeGMT": "2026-01-14 07:00:00",
+       "activityType": {
+        "typeKey": "trail_running"
+       },
+       "duration": 1200,
+       "distance": 3570,
+       "elevationGain": 60,
+       "elevationLoss": 65
+      },
+      {
+       "activityId": 101,
+       "activityName": "Run 101",
+       "startTimeGMT": "2026-01-13 07:00:00",
+       "activityType": {
+        "typeKey": "trail_running"
+       },
+       "duration": 1200,
+       "distance": 3570,
+       "elevationGain": 60,
+       "elevationLoss": 65
+      }
+     ]
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "find",
+      "id": "101"
+     },
+     "status": 200,
+     "answer": {
+      "held": null
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/download-service/files/activity/101",
+     "status": 200
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac/file?id=101&name=Run+101",
+     "status": 413,
+     "answer": {
+      "error": "too big"
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "find",
+      "id": "102"
+     },
+     "status": 200,
+     "answer": {
+      "held": null
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/download-service/files/activity/102",
+     "status": 200
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac/file?id=102&name=Run+102",
+     "status": 200,
+     "answer": {
+      "result": {
+       "status": "inserted"
+      }
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "find",
+      "id": "103"
+     },
+     "status": 200,
+     "answer": {
+      "held": null
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/download-service/files/activity/103",
+     "status": 200
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac/file?id=103&name=Run+103",
+     "status": 200,
+     "answer": {
+      "result": {
+       "status": "inserted"
+      }
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "activity_gaps": {
+        "101": "2026-01-13T07:00:00.000Z"
+       }
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/hrv-service/hrv/daily/2026-01-13/2026-01-16",
+     "status": 200,
+     "answer": {
+      "hrvSummaries": []
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/wellness-service/wellness/dailyHeartRate?date=2026-01-13",
+     "status": 200,
+     "answer": {
+      "restingHeartRate": null
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/sleep-service/sleep/dailySleep?date=2026-01-13",
+     "status": 200,
+     "answer": {
+      "dailySleepDTO": {
+       "sleepTimeSeconds": null
+      }
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/wellness-service/wellness/dailyHeartRate?date=2026-01-14",
+     "status": 200,
+     "answer": {
+      "restingHeartRate": null
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/sleep-service/sleep/dailySleep?date=2026-01-14",
+     "status": 200,
+     "answer": {
+      "dailySleepDTO": {
+       "sleepTimeSeconds": null
+      }
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/wellness-service/wellness/dailyHeartRate?date=2026-01-15",
+     "status": 200,
+     "answer": {
+      "restingHeartRate": null
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/sleep-service/sleep/dailySleep?date=2026-01-15",
+     "status": 200,
+     "answer": {
+      "dailySleepDTO": {
+       "sleepTimeSeconds": null
+      }
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/wellness-service/wellness/dailyHeartRate?date=2026-01-16",
+     "status": 200,
+     "answer": {
+      "restingHeartRate": null
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/sleep-service/sleep/dailySleep?date=2026-01-16",
+     "status": 200,
+     "answer": {
+      "dailySleepDTO": {
+       "sleepTimeSeconds": null
+      }
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "wellness_through": "2026-01-16"
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "weight_pending_from": "2026-01-13"
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/weight-service/weight/range/2026-01-13/2026-01-16?includeAll=true",
+     "status": 200,
+     "answer": {}
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "weight_pending_from": null,
+       "weight_through": "2026-01-16"
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "last_error": "activity 101: endurance-sync activity 101 file failed (HTTP 413): too big",
+       "last_error_at": "2026-01-16T12:00:00.000Z",
+       "last_error_retryable": false,
+       "last_result": {
+        "activities": {
+         "listed": 3,
+         "list_pages": 1,
+         "list_capped": false,
+         "inserted": 2,
+         "duplicates": 0,
+         "already_held": 0,
+         "repaired": 0,
+         "upgraded": 0,
+         "summary_only": 0,
+         "no_file": 0,
+         "non_fit_file": 0,
+         "deferred": 0
+        },
+        "wellness_days": 0,
+        "weights_inserted": 0
+       },
+       "retry_after": null
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    }
+   ]
+  },
+  {
+   "name": "a gap closes when its activity lands",
+   "limits": {},
+   "cached_bearer": null,
+   "expect": {
+    "status": "ok",
+    "retryable": null,
+    "activities": {
+     "listed": 1,
+     "list_pages": 1,
+     "list_capped": false,
+     "inserted": 1,
+     "duplicates": 0,
+     "already_held": 0,
+     "repaired": 0,
+     "upgraded": 0,
+     "summary_only": 0,
+     "no_file": 0,
+     "non_fit_file": 0,
+     "deferred": 0
+    },
+    "wellness_days": 4,
+    "weights_inserted": 1
+   },
+   "calls": [
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "connection"
+     },
+     "status": 200,
+     "answer": {
+      "connection": {
+       "enabled": true,
+       "key_expires_at": "2026-12-01T00:00:00Z",
+       "pull_mode": "phone",
+       "hold": {
+        "rejected": null,
+        "retry_after": null
+       }
+      }
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "last_attempt_at": "2026-01-16T12:00:00.000Z",
+       "key_expires_at": "2026-12-01T00:00:00Z"
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "POST",
+     "path": "/personalapitoken-service/personal-api/personal-api-key/token",
+     "status": 200,
+     "answer": "eyJhbGciOiJub25lIn0.eyJleHAiOjE3Njg2NTEyMDAsInN1YiI6InRlc3QifQ.sig"
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "progress"
+     },
+     "status": 200,
+     "answer": {
+      "progress": {
+       "wellness_through": "2026-01-15",
+       "weight_through": "2026-01-15",
+       "wellness_backfill_next": null,
+       "wellness_backfill_from": null,
+       "activities_pending_from": null,
+       "weight_pending_from": null,
+       "activity_gaps": {
+        "55": "2025-11-01T07:00:00.000Z",
+        "101": "2026-01-15T07:00:00.000Z"
+       }
+      }
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "repair",
+      "limit": 25
+     },
+     "status": 200,
+     "answer": {
+      "repaired": 0,
+      "errors": []
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "newest"
+     },
+     "status": 200,
+     "answer": {
+      "started_at": null
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/activitylist-service/activities/search/activities?start=0&limit=100&startDate=2025-12-17&endDate=2026-01-17",
+     "status": 200,
+     "answer": [
+      {
+       "activityId": 101,
+       "activityName": "Run 101",
+       "startTimeGMT": "2026-01-15 07:00:00",
+       "activityType": {
+        "typeKey": "trail_running"
+       },
+       "duration": 1200,
+       "distance": 3570,
+       "elevationGain": 60,
+       "elevationLoss": 65
+      }
+     ]
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "find",
+      "id": "101"
+     },
+     "status": 200,
+     "answer": {
+      "held": null
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/download-service/files/activity/101",
+     "status": 200
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac/file?id=101&name=Run+101",
+     "status": 200,
+     "answer": {
+      "result": {
+       "status": "inserted"
+      }
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "activity_gaps": {
+        "55": "2025-11-01T07:00:00.000Z"
+       }
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/hrv-service/hrv/daily/2026-01-13/2026-01-16",
+     "status": 200,
+     "answer": {
+      "hrvSummaries": [
+       {
+        "calendarDate": "2026-01-15",
+        "lastNightAvg": 52.34
+       }
+      ]
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/wellness-service/wellness/dailyHeartRate?date=2026-01-13",
+     "status": 200,
+     "answer": {
+      "restingHeartRate": 48
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/sleep-service/sleep/dailySleep?date=2026-01-13",
+     "status": 200,
+     "answer": {
+      "dailySleepDTO": {
+       "sleepTimeSeconds": 27000
+      }
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/wellness-service/wellness/dailyHeartRate?date=2026-01-14",
+     "status": 200,
+     "answer": {
+      "restingHeartRate": 48
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/sleep-service/sleep/dailySleep?date=2026-01-14",
+     "status": 200,
+     "answer": {
+      "dailySleepDTO": {
+       "sleepTimeSeconds": 27000
+      }
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/wellness-service/wellness/dailyHeartRate?date=2026-01-15",
+     "status": 200,
+     "answer": {
+      "restingHeartRate": 48
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/sleep-service/sleep/dailySleep?date=2026-01-15",
+     "status": 200,
+     "answer": {
+      "dailySleepDTO": {
+       "sleepTimeSeconds": 27000
+      }
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/wellness-service/wellness/dailyHeartRate?date=2026-01-16",
+     "status": 200,
+     "answer": {
+      "restingHeartRate": 48
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/sleep-service/sleep/dailySleep?date=2026-01-16",
+     "status": 200,
+     "answer": {
+      "dailySleepDTO": {
+       "sleepTimeSeconds": 27000
+      }
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "wellness",
+      "rows": [
+       {
+        "day": "2026-01-13",
+        "source": "garmin",
+        "origin": "garmin_api",
+        "resting_hr": 48,
+        "hrv_overnight_ms": null,
+        "sleep_s": 27000
+       },
+       {
+        "day": "2026-01-14",
+        "source": "garmin",
+        "origin": "garmin_api",
+        "resting_hr": 48,
+        "hrv_overnight_ms": null,
+        "sleep_s": 27000
+       },
+       {
+        "day": "2026-01-15",
+        "source": "garmin",
+        "origin": "garmin_api",
+        "resting_hr": 48,
+        "hrv_overnight_ms": 52.3,
+        "sleep_s": 27000
+       },
+       {
+        "day": "2026-01-16",
+        "source": "garmin",
+        "origin": "garmin_api",
+        "resting_hr": 48,
+        "hrv_overnight_ms": null,
+        "sleep_s": 27000
+       }
+      ]
+     },
+     "status": 200,
+     "answer": {
+      "upserted": 4
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "wellness_through": "2026-01-16"
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "weight_pending_from": "2026-01-13"
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/weight-service/weight/range/2026-01-13/2026-01-16?includeAll=true",
+     "status": 200,
+     "answer": {
+      "dailyWeightSummaries": [
+       {
+        "allWeightMetrics": [
+         {
+          "samplePk": 9,
+          "timestampGMT": 1768458600000,
+          "weight": 72345,
+          "sourceType": "INDEX_SCALE"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "weight",
+      "samples": [
+       {
+        "external_id": "9",
+        "measured_at": "2026-01-15T06:30:00.000Z",
+        "weight_kg": 72.35,
+        "source_device": "INDEX_SCALE"
+       }
+      ]
+     },
+     "status": 200,
+     "answer": {
+      "inserted": 1
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "weight_pending_from": null,
+       "weight_through": "2026-01-16"
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "last_success_at": "2026-01-16T12:00:00.000Z",
+       "last_error": null,
+       "last_error_at": null,
+       "last_error_retryable": null,
+       "last_result": {
+        "activities": {
+         "listed": 1,
+         "list_pages": 1,
+         "list_capped": false,
+         "inserted": 1,
+         "duplicates": 0,
+         "already_held": 0,
+         "repaired": 0,
+         "upgraded": 0,
+         "summary_only": 0,
+         "no_file": 0,
+         "non_fit_file": 0,
+         "deferred": 0
+        },
+        "wellness_days": 4,
+        "weights_inserted": 1
+       },
+       "retry_after": null
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    }
+   ]
+  },
+  {
+   "name": "a checkpoint write fails and the outcome repairs it",
+   "limits": {},
+   "cached_bearer": null,
+   "expect": {
+    "status": "partial",
+    "retryable": true,
+    "activities": {
+     "listed": 1,
+     "list_pages": 1,
+     "list_capped": false,
+     "inserted": 1,
+     "duplicates": 0,
+     "already_held": 0,
+     "repaired": 0,
+     "upgraded": 0,
+     "summary_only": 0,
+     "no_file": 0,
+     "non_fit_file": 0,
+     "deferred": 0
+    },
+    "wellness_days": 4,
+    "weights_inserted": 1
+   },
+   "calls": [
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "connection"
+     },
+     "status": 200,
+     "answer": {
+      "connection": {
+       "enabled": true,
+       "key_expires_at": "2026-12-01T00:00:00Z",
+       "pull_mode": "phone",
+       "hold": {
+        "rejected": null,
+        "retry_after": null
+       }
+      }
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "last_attempt_at": "2026-01-16T12:00:00.000Z",
+       "key_expires_at": "2026-12-01T00:00:00Z"
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "POST",
+     "path": "/personalapitoken-service/personal-api/personal-api-key/token",
+     "status": 200,
+     "answer": "eyJhbGciOiJub25lIn0.eyJleHAiOjE3Njg2NTEyMDAsInN1YiI6InRlc3QifQ.sig"
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "progress"
+     },
+     "status": 200,
+     "answer": {
+      "progress": {
+       "wellness_through": "2026-01-15",
+       "weight_through": "2026-01-15",
+       "wellness_backfill_next": null,
+       "wellness_backfill_from": null,
+       "activities_pending_from": null,
+       "weight_pending_from": null,
+       "activity_gaps": {}
+      }
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "repair",
+      "limit": 25
+     },
+     "status": 200,
+     "answer": {
+      "repaired": 0,
+      "errors": []
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "newest"
+     },
+     "status": 200,
+     "answer": {
+      "started_at": null
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/activitylist-service/activities/search/activities?start=0&limit=100&startDate=2025-12-17&endDate=2026-01-17",
+     "status": 200,
+     "answer": [
+      {
+       "activityId": 101,
+       "activityName": "Run 101",
+       "startTimeGMT": "2026-01-15 07:00:00",
+       "activityType": {
+        "typeKey": "trail_running"
+       },
+       "duration": 1200,
+       "distance": 3570,
+       "elevationGain": 60,
+       "elevationLoss": 65
+      }
+     ]
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "find",
+      "id": "101"
+     },
+     "status": 200,
+     "answer": {
+      "held": null
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/download-service/files/activity/101",
+     "status": 200
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac/file?id=101&name=Run+101",
+     "status": 200,
+     "answer": {
+      "result": {
+       "status": "inserted"
+      }
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/hrv-service/hrv/daily/2026-01-13/2026-01-16",
+     "status": 200,
+     "answer": {
+      "hrvSummaries": [
+       {
+        "calendarDate": "2026-01-15",
+        "lastNightAvg": 52.34
+       }
+      ]
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/wellness-service/wellness/dailyHeartRate?date=2026-01-13",
+     "status": 200,
+     "answer": {
+      "restingHeartRate": 48
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/sleep-service/sleep/dailySleep?date=2026-01-13",
+     "status": 200,
+     "answer": {
+      "dailySleepDTO": {
+       "sleepTimeSeconds": 27000
+      }
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/wellness-service/wellness/dailyHeartRate?date=2026-01-14",
+     "status": 200,
+     "answer": {
+      "restingHeartRate": 48
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/sleep-service/sleep/dailySleep?date=2026-01-14",
+     "status": 200,
+     "answer": {
+      "dailySleepDTO": {
+       "sleepTimeSeconds": 27000
+      }
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/wellness-service/wellness/dailyHeartRate?date=2026-01-15",
+     "status": 200,
+     "answer": {
+      "restingHeartRate": 48
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/sleep-service/sleep/dailySleep?date=2026-01-15",
+     "status": 200,
+     "answer": {
+      "dailySleepDTO": {
+       "sleepTimeSeconds": 27000
+      }
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/wellness-service/wellness/dailyHeartRate?date=2026-01-16",
+     "status": 200,
+     "answer": {
+      "restingHeartRate": 48
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/sleep-service/sleep/dailySleep?date=2026-01-16",
+     "status": 200,
+     "answer": {
+      "dailySleepDTO": {
+       "sleepTimeSeconds": 27000
+      }
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "wellness",
+      "rows": [
+       {
+        "day": "2026-01-13",
+        "source": "garmin",
+        "origin": "garmin_api",
+        "resting_hr": 48,
+        "hrv_overnight_ms": null,
+        "sleep_s": 27000
+       },
+       {
+        "day": "2026-01-14",
+        "source": "garmin",
+        "origin": "garmin_api",
+        "resting_hr": 48,
+        "hrv_overnight_ms": null,
+        "sleep_s": 27000
+       },
+       {
+        "day": "2026-01-15",
+        "source": "garmin",
+        "origin": "garmin_api",
+        "resting_hr": 48,
+        "hrv_overnight_ms": 52.3,
+        "sleep_s": 27000
+       },
+       {
+        "day": "2026-01-16",
+        "source": "garmin",
+        "origin": "garmin_api",
+        "resting_hr": 48,
+        "hrv_overnight_ms": null,
+        "sleep_s": 27000
+       }
+      ]
+     },
+     "status": 200,
+     "answer": {
+      "upserted": 4
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "wellness_through": "2026-01-16"
+      }
+     },
+     "status": 500,
+     "answer": {
+      "error": "Endurance sync failed"
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "weight_pending_from": "2026-01-13"
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/weight-service/weight/range/2026-01-13/2026-01-16?includeAll=true",
+     "status": 200,
+     "answer": {
+      "dailyWeightSummaries": [
+       {
+        "allWeightMetrics": [
+         {
+          "samplePk": 9,
+          "timestampGMT": 1768458600000,
+          "weight": 72345,
+          "sourceType": "INDEX_SCALE"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "weight",
+      "samples": [
+       {
+        "external_id": "9",
+        "measured_at": "2026-01-15T06:30:00.000Z",
+        "weight_kg": 72.35,
+        "source_device": "INDEX_SCALE"
+       }
+      ]
+     },
+     "status": 200,
+     "answer": {
+      "inserted": 1
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "weight_pending_from": null,
+       "weight_through": "2026-01-16"
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "wellness_through": "2026-01-16",
+       "last_error": "Status bookkeeping failed (status (wellness_through): endurance-sync status failed (HTTP 500): Endurance sync failed); the data this run fetched is saved, and the next run repeats the bookkeeping.",
+       "last_error_at": "2026-01-16T12:00:00.000Z",
+       "last_error_retryable": true,
+       "last_result": {
+        "activities": {
+         "listed": 1,
+         "list_pages": 1,
+         "list_capped": false,
+         "inserted": 1,
+         "duplicates": 0,
+         "already_held": 0,
+         "repaired": 0,
+         "upgraded": 0,
+         "summary_only": 0,
+         "no_file": 0,
+         "non_fit_file": 0,
+         "deferred": 0
+        },
+        "wellness_days": 4,
+        "weights_inserted": 1,
+        "bookkeeping_errors": [
+         "status (wellness_through): endurance-sync status failed (HTTP 500): Endurance sync failed"
+        ]
+       },
+       "retry_after": null
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    }
+   ]
+  },
+  {
+   "name": "the activity list is not a list",
+   "limits": {},
+   "cached_bearer": null,
+   "expect": {
+    "status": "failed",
+    "retryable": true,
+    "activities": {
+     "listed": 0,
+     "list_pages": 0,
+     "list_capped": false,
+     "inserted": 0,
+     "duplicates": 0,
+     "already_held": 0,
+     "repaired": 0,
+     "upgraded": 0,
+     "summary_only": 0,
+     "no_file": 0,
+     "non_fit_file": 0,
+     "deferred": 0
+    },
+    "wellness_days": 4,
+    "weights_inserted": 1
+   },
+   "calls": [
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "connection"
+     },
+     "status": 200,
+     "answer": {
+      "connection": {
+       "enabled": true,
+       "key_expires_at": "2026-12-01T00:00:00Z",
+       "pull_mode": "phone",
+       "hold": {
+        "rejected": null,
+        "retry_after": null
+       }
+      }
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "last_attempt_at": "2026-01-16T12:00:00.000Z",
+       "key_expires_at": "2026-12-01T00:00:00Z"
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "POST",
+     "path": "/personalapitoken-service/personal-api/personal-api-key/token",
+     "status": 200,
+     "answer": "eyJhbGciOiJub25lIn0.eyJleHAiOjE3Njg2NTEyMDAsInN1YiI6InRlc3QifQ.sig"
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "progress"
+     },
+     "status": 200,
+     "answer": {
+      "progress": {
+       "wellness_through": "2026-01-15",
+       "weight_through": "2026-01-15",
+       "wellness_backfill_next": null,
+       "wellness_backfill_from": null,
+       "activities_pending_from": null,
+       "weight_pending_from": null,
+       "activity_gaps": {}
+      }
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "repair",
+      "limit": 25
+     },
+     "status": 200,
+     "answer": {
+      "repaired": 0,
+      "errors": []
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "newest"
+     },
+     "status": 200,
+     "answer": {
+      "started_at": null
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/activitylist-service/activities/search/activities?start=0&limit=100&startDate=2025-12-17&endDate=2026-01-17",
+     "status": 200,
+     "answer": {
+      "message": "maintenance"
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "activities_pending_from": "2025-12-17T12:00:00.000Z"
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/hrv-service/hrv/daily/2026-01-13/2026-01-16",
+     "status": 200,
+     "answer": {
+      "hrvSummaries": [
+       {
+        "calendarDate": "2026-01-15",
+        "lastNightAvg": 52.34
+       }
+      ]
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/wellness-service/wellness/dailyHeartRate?date=2026-01-13",
+     "status": 200,
+     "answer": {
+      "restingHeartRate": 48
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/sleep-service/sleep/dailySleep?date=2026-01-13",
+     "status": 200,
+     "answer": {
+      "dailySleepDTO": {
+       "sleepTimeSeconds": 27000
+      }
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/wellness-service/wellness/dailyHeartRate?date=2026-01-14",
+     "status": 200,
+     "answer": {
+      "restingHeartRate": 48
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/sleep-service/sleep/dailySleep?date=2026-01-14",
+     "status": 200,
+     "answer": {
+      "dailySleepDTO": {
+       "sleepTimeSeconds": 27000
+      }
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/wellness-service/wellness/dailyHeartRate?date=2026-01-15",
+     "status": 200,
+     "answer": {
+      "restingHeartRate": 48
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/sleep-service/sleep/dailySleep?date=2026-01-15",
+     "status": 200,
+     "answer": {
+      "dailySleepDTO": {
+       "sleepTimeSeconds": 27000
+      }
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/wellness-service/wellness/dailyHeartRate?date=2026-01-16",
+     "status": 200,
+     "answer": {
+      "restingHeartRate": 48
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/sleep-service/sleep/dailySleep?date=2026-01-16",
+     "status": 200,
+     "answer": {
+      "dailySleepDTO": {
+       "sleepTimeSeconds": 27000
+      }
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "wellness",
+      "rows": [
+       {
+        "day": "2026-01-13",
+        "source": "garmin",
+        "origin": "garmin_api",
+        "resting_hr": 48,
+        "hrv_overnight_ms": null,
+        "sleep_s": 27000
+       },
+       {
+        "day": "2026-01-14",
+        "source": "garmin",
+        "origin": "garmin_api",
+        "resting_hr": 48,
+        "hrv_overnight_ms": null,
+        "sleep_s": 27000
+       },
+       {
+        "day": "2026-01-15",
+        "source": "garmin",
+        "origin": "garmin_api",
+        "resting_hr": 48,
+        "hrv_overnight_ms": 52.3,
+        "sleep_s": 27000
+       },
+       {
+        "day": "2026-01-16",
+        "source": "garmin",
+        "origin": "garmin_api",
+        "resting_hr": 48,
+        "hrv_overnight_ms": null,
+        "sleep_s": 27000
+       }
+      ]
+     },
+     "status": 200,
+     "answer": {
+      "upserted": 4
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "wellness_through": "2026-01-16"
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "weight_pending_from": "2026-01-13"
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/weight-service/weight/range/2026-01-13/2026-01-16?includeAll=true",
+     "status": 200,
+     "answer": {
+      "dailyWeightSummaries": [
+       {
+        "allWeightMetrics": [
+         {
+          "samplePk": 9,
+          "timestampGMT": 1768458600000,
+          "weight": 72345,
+          "sourceType": "INDEX_SCALE"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "weight",
+      "samples": [
+       {
+        "external_id": "9",
+        "measured_at": "2026-01-15T06:30:00.000Z",
+        "weight_kg": 72.35,
+        "source_device": "INDEX_SCALE"
+       }
+      ]
+     },
+     "status": 200,
+     "answer": {
+      "inserted": 1
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "weight_pending_from": null,
+       "weight_through": "2026-01-16"
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "last_error": "Garmin activity list (2025-12-17 to 2026-01-17, from row 0) answered HTTP 200 with an object with 1 key, not a list of activities.",
+       "last_error_at": "2026-01-16T12:00:00.000Z",
+       "last_error_retryable": true,
+       "last_result": {
+        "activities": {
+         "listed": 0,
+         "list_pages": 0,
+         "list_capped": false,
+         "inserted": 0,
+         "duplicates": 0,
+         "already_held": 0,
+         "repaired": 0,
+         "upgraded": 0,
+         "summary_only": 0,
+         "no_file": 0,
+         "non_fit_file": 0,
+         "deferred": 0
+        },
+        "wellness_days": 4,
+        "weights_inserted": 1
+       },
+       "retry_after": null
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    }
+   ]
+  },
+  {
+   "name": "already held",
+   "limits": {},
+   "cached_bearer": null,
+   "expect": {
+    "status": "ok",
+    "retryable": null,
+    "activities": {
+     "listed": 1,
+     "list_pages": 1,
+     "list_capped": false,
+     "inserted": 0,
+     "duplicates": 0,
+     "already_held": 1,
+     "repaired": 0,
+     "upgraded": 0,
+     "summary_only": 0,
+     "no_file": 0,
+     "non_fit_file": 0,
+     "deferred": 0
+    },
+    "wellness_days": 4,
+    "weights_inserted": 1
+   },
+   "calls": [
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "connection"
+     },
+     "status": 200,
+     "answer": {
+      "connection": {
+       "enabled": true,
+       "key_expires_at": "2026-12-01T00:00:00Z",
+       "pull_mode": "phone",
+       "hold": {
+        "rejected": null,
+        "retry_after": null
+       }
+      }
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "last_attempt_at": "2026-01-16T12:00:00.000Z",
+       "key_expires_at": "2026-12-01T00:00:00Z"
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "POST",
+     "path": "/personalapitoken-service/personal-api/personal-api-key/token",
+     "status": 200,
+     "answer": "eyJhbGciOiJub25lIn0.eyJleHAiOjE3Njg2NTEyMDAsInN1YiI6InRlc3QifQ.sig"
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "progress"
+     },
+     "status": 200,
+     "answer": {
+      "progress": {
+       "wellness_through": "2026-01-15",
+       "weight_through": "2026-01-15",
+       "wellness_backfill_next": null,
+       "wellness_backfill_from": null,
+       "activities_pending_from": null,
+       "weight_pending_from": null,
+       "activity_gaps": {}
+      }
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "repair",
+      "limit": 25
+     },
+     "status": 200,
+     "answer": {
+      "repaired": 0,
+      "errors": []
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "newest"
+     },
+     "status": 200,
+     "answer": {
+      "started_at": "2026-01-15T07:00:00+00:00"
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/activitylist-service/activities/search/activities?start=0&limit=100&startDate=2026-01-13&endDate=2026-01-17",
+     "status": 200,
+     "answer": [
+      {
+       "activityId": 101,
+       "activityName": "Run 101",
+       "startTimeGMT": "2026-01-15 07:00:00",
+       "activityType": {
+        "typeKey": "trail_running"
+       },
+       "duration": 1200,
+       "distance": 3570,
+       "elevationGain": 60,
+       "elevationLoss": 65
+      }
+     ]
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "find",
+      "id": "101"
+     },
+     "status": 200,
+     "answer": {
+      "held": {
+       "id": "00000000-0000-4000-8000-000000000001",
+       "duplicate_of": null,
+       "details_pending": false,
+       "raw_sha256": null,
+       "raw_file_path": null,
+       "needs_file": false
+      }
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/hrv-service/hrv/daily/2026-01-13/2026-01-16",
+     "status": 200,
+     "answer": {
+      "hrvSummaries": [
+       {
+        "calendarDate": "2026-01-15",
+        "lastNightAvg": 52.34
+       }
+      ]
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/wellness-service/wellness/dailyHeartRate?date=2026-01-13",
+     "status": 200,
+     "answer": {
+      "restingHeartRate": 48
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/sleep-service/sleep/dailySleep?date=2026-01-13",
+     "status": 200,
+     "answer": {
+      "dailySleepDTO": {
+       "sleepTimeSeconds": 27000
+      }
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/wellness-service/wellness/dailyHeartRate?date=2026-01-14",
+     "status": 200,
+     "answer": {
+      "restingHeartRate": 48
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/sleep-service/sleep/dailySleep?date=2026-01-14",
+     "status": 200,
+     "answer": {
+      "dailySleepDTO": {
+       "sleepTimeSeconds": 27000
+      }
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/wellness-service/wellness/dailyHeartRate?date=2026-01-15",
+     "status": 200,
+     "answer": {
+      "restingHeartRate": 48
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/sleep-service/sleep/dailySleep?date=2026-01-15",
+     "status": 200,
+     "answer": {
+      "dailySleepDTO": {
+       "sleepTimeSeconds": 27000
+      }
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/wellness-service/wellness/dailyHeartRate?date=2026-01-16",
+     "status": 200,
+     "answer": {
+      "restingHeartRate": 48
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/sleep-service/sleep/dailySleep?date=2026-01-16",
+     "status": 200,
+     "answer": {
+      "dailySleepDTO": {
+       "sleepTimeSeconds": 27000
+      }
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "wellness",
+      "rows": [
+       {
+        "day": "2026-01-13",
+        "source": "garmin",
+        "origin": "garmin_api",
+        "resting_hr": 48,
+        "hrv_overnight_ms": null,
+        "sleep_s": 27000
+       },
+       {
+        "day": "2026-01-14",
+        "source": "garmin",
+        "origin": "garmin_api",
+        "resting_hr": 48,
+        "hrv_overnight_ms": null,
+        "sleep_s": 27000
+       },
+       {
+        "day": "2026-01-15",
+        "source": "garmin",
+        "origin": "garmin_api",
+        "resting_hr": 48,
+        "hrv_overnight_ms": 52.3,
+        "sleep_s": 27000
+       },
+       {
+        "day": "2026-01-16",
+        "source": "garmin",
+        "origin": "garmin_api",
+        "resting_hr": 48,
+        "hrv_overnight_ms": null,
+        "sleep_s": 27000
+       }
+      ]
+     },
+     "status": 200,
+     "answer": {
+      "upserted": 4
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "wellness_through": "2026-01-16"
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "weight_pending_from": "2026-01-13"
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    },
+    {
+     "to": "garmin",
+     "method": "GET",
+     "path": "/weight-service/weight/range/2026-01-13/2026-01-16?includeAll=true",
+     "status": 200,
+     "answer": {
+      "dailyWeightSummaries": [
+       {
+        "allWeightMetrics": [
+         {
+          "samplePk": 9,
+          "timestampGMT": 1768458600000,
+          "weight": 72345,
+          "sourceType": "INDEX_SCALE"
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "weight",
+      "samples": [
+       {
+        "external_id": "9",
+        "measured_at": "2026-01-15T06:30:00.000Z",
+        "weight_kg": 72.35,
+        "source_device": "INDEX_SCALE"
+       }
+      ]
+     },
+     "status": 200,
+     "answer": {
+      "inserted": 1
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "weight_pending_from": null,
+       "weight_through": "2026-01-16"
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    },
+    {
+     "to": "server",
+     "method": "POST",
+     "path": "/mac",
+     "body": {
+      "op": "status",
+      "patch": {
+       "last_success_at": "2026-01-16T12:00:00.000Z",
+       "last_error": null,
+       "last_error_at": null,
+       "last_error_retryable": null,
+       "last_result": {
+        "activities": {
+         "listed": 1,
+         "list_pages": 1,
+         "list_capped": false,
+         "inserted": 0,
+         "duplicates": 0,
+         "already_held": 1,
+         "repaired": 0,
+         "upgraded": 0,
+         "summary_only": 0,
+         "no_file": 0,
+         "non_fit_file": 0,
+         "deferred": 0
+        },
+        "wellness_days": 4,
+        "weights_inserted": 1
+       },
+       "retry_after": null
+      }
+     },
+     "status": 200,
+     "answer": {
+      "ok": true
+     }
+    }
+   ]
+  }
+ ]
+}
