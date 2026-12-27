@@ -17,10 +17,26 @@ final class TrainingScreensTests: XCTestCase {
         add(a)
     }
 
+    /// In sight. One scrolled behind the title bar still counts as hittable, and
+    /// the bar takes the tap.
+    private func clear(_ e: XCUIElement, _ app: XCUIApplication) -> Bool {
+        guard e.exists, e.isHittable else { return false }
+        let bar = app.navigationBars.firstMatch
+        return !bar.exists || e.frame.midY < bar.frame.minY || e.frame.minY >= bar.frame.maxY || bar.frame.contains(e.frame)
+    }
+
+    private func reveal(_ e: XCUIElement, _ app: XCUIApplication, swipes: Int = 25) {
+        _ = e.waitForExistence(timeout: 1)
+        for _ in 0..<swipes where !clear(e, app) {
+            let bar = app.navigationBars.firstMatch
+            if e.exists, bar.exists, e.frame.minY < bar.frame.maxY { app.swipeDown(velocity: .slow) } else { app.swipeUp() }
+        }
+    }
+
     /// Down the page until `e` can be pressed; it must be a finger's height.
     private func press(_ e: XCUIElement, _ app: XCUIApplication, swipes: Int = 25) {
-        for _ in 0..<swipes where !(e.waitForExistence(timeout: 1) && e.isHittable) { app.swipeUp() }
-        XCTAssertTrue(e.exists && e.isHittable, "\(e) out of reach")
+        reveal(e, app, swipes: swipes)
+        XCTAssertTrue(clear(e, app), "\(e) out of reach")
         XCTAssertGreaterThanOrEqual(e.frame.height, 43.9, "\(e)")
         e.tap()
     }
@@ -77,7 +93,7 @@ final class TrainingScreensTests: XCTestCase {
             app.buttons["tab-trends"].tap()
             XCTAssertTrue(load.waitForExistence(timeout: 8))
             let link = app.buttons[name]
-            for _ in 0..<25 where !(link.exists && link.isHittable) { app.swipeUp() }
+            reveal(link, app)
             shot(app, "trends-\(name)", theme)
             press(link, app)
             XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 8), "\(name) did not open \(title)")
