@@ -76,6 +76,22 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   again with a key Garmin rejected, not before its Retry-After. A pull a person
   asks for always tries. The coach reads the same through `coach_state.sources`, and
   may not say "no runs" where a field is `possibly_incomplete`. `/disconnect` is one transaction and is never budgeted.
+- **One device pulls Garmin at a time, the last one set up (2026-12-28).** A Mac
+  (`register.sh`) or an iPhone (`POST /phone`, `register_phone_ingest`) makes its
+  token itself and registers only the SHA-256, which revokes every other device.
+  A device writes only while `integration_credentials.pull_mode` names its own
+  `kind`. The server fixes the kind, `pulled_by`, source, origin and fidelity;
+  a device never states them. `/phone` acts for the verified session's user and
+  connects nobody who has no connection row.
+- **The Garmin key goes to Garmin and nowhere else.** Never to our server, a log,
+  a report or a proxy, and no request is dressed up as another client. A refusal
+  is said plainly. On the iPhone the key, bearer and token are one this-device-only
+  Keychain item, gone at sign-out, on another account and on Disconnect, also
+  offline.
+- **The iPhone's run is a port, and `runGarmin` is the original.** A change to what
+  `runGarmin` asks for or writes regenerates `native/fixtures/garmin-pull.json`
+  (`phone_vectors.ts`) and changes `native/StrengthUI/Sources/GarminPull` with it.
+  It never starts during a lifting session, and one that starts cancels it.
 
 ## GPS routes (ST-178)
 

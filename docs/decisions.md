@@ -9518,3 +9518,42 @@ its descent, its runs and lifts, and a map.
   the layers when the file is on the phone. `style.mjs` stays silent about skiing.
 - **Unproven until a real day arrives:** the thresholds in `ski.ts`, and which
   watches write ski splits. They were set on made-up days; no real track was used.
+
+## 2026-12-28: The owner's iPhone can run the Garmin pull (ST-96)
+
+Garmin refuses the owner's valid key from Supabase and accepts it from their Mac,
+so the pull needed a Mac that is always on. The iPhone app can now do it, with the
+owner's own key from the owner's own device. Whether Garmin accepts a mobile
+network is not known. If it refuses, the app says so and suggests home Wi-Fi.
+There is no proxy and no pretending to be another client.
+
+- **The server's `/mac` routes serve the phone unchanged in what they trust.** Same
+  validation, dedupe, fidelity and health. `ingest_devices.kind` says which device a
+  token is, and it writes only while `pull_mode` names that kind.
+- **`POST /phone` registers it, as the signed-in person.** The phone makes the token
+  and sends the SHA-256. The user comes from the verified session, the kind from the
+  SQL function, and an account without a connection row, which only the operator
+  makes, is refused. No `supabase login`, no project access.
+- **One device at a time, and the last one set up wins.** Two would ask Garmin twice
+  for the same thing, though ingest is idempotent and no row would double. The other
+  device's token is revoked, so its next run ends at our server before it calls
+  Garmin. The phone asks Garmin about the key before it registers: a refused key or
+  network leaves a working Mac as it was.
+- **The run is ported to Swift, and held to the original by a transcript.**
+  `phone_vectors.ts` records every request `runGarmin` makes in 19 situations; the
+  Swift run must make the same ones in the same order. Running the TypeScript in the
+  app would have meant a JavaScript engine around the key.
+- **The phone sends Garmin's ZIP as it came and the server opens it.** No archive or
+  FIT code on the phone, and one parser. An original that is not a FIT comes back as
+  422 with its extension, and the phone sends the summary instead.
+- **When it runs:** on opening the app, at most every 15 minutes; from
+  `BGAppRefreshTask`, with a few downloads; and from `BGProcessingTask` while there is
+  more to fetch. iOS decides about the last two, and Settings says that. A run cut
+  short records nothing and the next one goes on from the saved checkpoints. Runs that
+  Garmin turns away wait 15 minutes, doubling to 6 hours, or as long as Garmin asked.
+  A refused key is not sent again until someone taps.
+- **No background `URLSession`.** Each file is small, each step needs the answer to the
+  one before, and iOS would keep the requests, bearer included, on disk.
+- **Signing out removes the key, bearer and token at once, offline too.** Telling the
+  server follows if it can. Disconnect ends the connection itself, and needs the
+  server; activities stay.

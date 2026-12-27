@@ -5,7 +5,7 @@
 import { Encoder, Profile } from "@garmin/fitsdk";
 import type { BudgetLimits, BudgetStore, BudgetUsage, SyncBudget } from "./budget.ts";
 import type { CachedToken, WeightSample } from "./garmin.ts";
-import { credentialRejectionOf, type ScheduleHold, type GarminConnection, type RouteRow, type SkiLegRow, type StatusPatch, type Store, type WellnessRow } from "./ingest.ts";
+import { credentialRejectionOf, type DeviceKind, type ScheduleHold, type GarminConnection, type RouteRow, type SkiLegRow, type StatusPatch, type Store, type WellnessRow } from "./ingest.ts";
 import { heldFlags } from "./store.ts";
 import type { LapRow, NormalizedActivity, Source, StreamRow } from "./normalize.ts";
 import { canonicalSport, haversine } from "./parse.ts";
@@ -155,7 +155,7 @@ export class FakeStore implements Store {
   bodyweight: (WeightSample & { user_id: string })[] = [];
   connections = new Map<string, GarminConnection>();
   /** token sha256 -> device */
-  devices = new Map<string, { deviceId: string; userId: string; revoked?: boolean; expiresAt?: string }>();
+  devices = new Map<string, { deviceId: string; userId: string; kind?: DeviceKind; revoked?: boolean; expiresAt?: string }>();
   vault = new Map<string, string>();
   tokens = new Map<string, CachedToken>();
   status = new Map<string, StatusPatch>();
@@ -348,7 +348,21 @@ export class FakeStore implements Store {
   resolveIngestToken(sha: string) {
     const d = this.devices.get(sha);
     const live = d && !d.revoked && (!d.expiresAt || Date.parse(d.expiresAt) > Date.now());
-    return Promise.resolve(live ? { deviceId: d!.deviceId, userId: d!.userId } : null);
+    return Promise.resolve(live ? { deviceId: d!.deviceId, userId: d!.userId, kind: d!.kind ?? "mac" } : null);
+  }
+  /** register_phone_ingest's rule; the SQL itself is validate-db's. */
+  registerPhone(userId: string, _label: string, sha: string) {
+    const c = this.connections.get(userId);
+    if (!c) return Promise.resolve("not_connected" as const);
+    for (const d of this.devices.values()) if (d.userId === userId) d.revoked = true;
+    this.devices.set(sha, { deviceId: `phone-${this.devices.size}`, userId, kind: "phone" });
+    this.disconnected.delete(userId);
+    Object.assign(c, { pullMode: "phone", enabled: true });
+    return Promise.resolve("ok" as const);
+  }
+  revokeIngestDevice(userId: string, deviceId: string) {
+    for (const d of this.devices.values()) if (d.userId === userId && d.deviceId === deviceId) d.revoked = true;
+    return Promise.resolve();
   }
 
   // ST-178 routes: activity id -> row (with its owner); user -> privacy radius.
