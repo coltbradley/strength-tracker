@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
+import { validateStyleMin } from "@maplibre/maplibre-gl-style-spec";
 import { PLACES } from "./build.mjs";
 import { pack, swift, SWIFT } from "./demo-ski.mjs";
 import { style, THEMES } from "./style.mjs";
@@ -13,6 +14,7 @@ test("the iPhone app ships the current style and the fonts it names", () => {
     const s = read(`topo-${theme}.json`);
     assert.deepEqual(s, JSON.parse(JSON.stringify(style({ theme, base: "PACK", glyphs: "FONTS" }))),
       `run: node scripts/map-pack/style.mjs --theme ${theme} --base PACK --glyphs FONTS > native/App/Map/topo-${theme}.json`);
+    assert.deepEqual(validateStyleMin(style({ theme, base: "file:///pack", glyphs: "file:///fonts" })).map((e) => e.message), [], theme);
     for (const [font] of s.layers.map((l) => l.layout?.["text-font"]).filter(Boolean)) {
       assert.ok(existsSync(new URL(`fonts/${encodeURIComponent(font)}/0-255.pbf`, app)), font);
     }

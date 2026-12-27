@@ -229,7 +229,7 @@ private struct UseLegend: View {
     private func entries(_ color: Color) -> some View {
         ForEach(bands) { band in
             HStack(spacing: Tokens.s2) {
-                Capsule().fill(color.opacity(band.opacity)).frame(width: 18, height: band.width)
+                Capsule().fill(color.opacity(band.opacity(bold: look.isBold))).frame(width: 18, height: band.width(bold: look.isBold))
                     // The poster's route is white.
                     .overlay(Capsule().stroke(Theme.rule, lineWidth: 0.5))
                 Text(band.label).fixedSize()
@@ -308,7 +308,7 @@ private struct AllRunsGround: UIViewRepresentable {
 
     func updateUIView(_ view: AllRunsBox, context: Context) {
         view.tapped = tapped
-        view.wear(file: look.file(phone: scheme == .dark), dark: look.isDark(phone: scheme == .dark), folder: folder, signs: signs)
+        view.wear(file: look.file(phone: scheme == .dark), dark: look.isDark(phone: scheme == .dark), bold: look.isBold, folder: folder, signs: signs)
         view.show(off: MapPart.read(off))
         view.draw(shown, mark: mark)
     }
@@ -392,7 +392,7 @@ private final class AllRunsBox: UIView, MLNMapViewDelegate {
 
     // MARK: how it looks
 
-    func wear(file look: String, dark now: Bool, folder pack: URL, signs marks: SkiSigns) {
+    func wear(file look: String, dark now: Bool, bold: Bool, folder pack: URL, signs marks: SkiSigns) {
         guard look != file || pack != folder else { return }
         file = look
         dark = now
@@ -401,7 +401,7 @@ private final class AllRunsBox: UIView, MLNMapViewDelegate {
         var shipped = TopoMap.shipped(file: look, folder: pack)
         if let style = shipped, let ski = SkiGround.file(in: pack) { shipped = SkiStyle.withRegion(style, address: ski.absoluteString, signs: marks) }
         layers = shipped?["layers"] as? [[String: Any]] ?? []
-        guard let shipped, let data = try? JSONSerialization.data(withJSONObject: AllRuns.style(shipped)) else {
+        guard let shipped, let data = try? JSONSerialization.data(withJSONObject: AllRuns.style(shipped, bold: bold)) else {
             map.styleJSON = TopoMap.blank
             return
         }

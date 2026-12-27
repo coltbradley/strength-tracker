@@ -199,10 +199,10 @@ struct AllRunsTests {
     @Test("every look can take the lines, in its own route colour, and asks for nothing from the web")
     func styles() throws {
         let map = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../App/Map").standardized
-        for name in ["light", "dark", "poster", "ink"] {
-            let data = try Data(contentsOf: map.appendingPathComponent("topo-\(name).json"))
+        for (look, phone) in MapLook.allCases.flatMap({ [($0, false), ($0, true)] }) {
+            let data = try Data(contentsOf: map.appendingPathComponent(look.file(phone: phone)))
             let shipped = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
-            let style = AllRuns.style(shipped)
+            let style = AllRuns.style(shipped, bold: look.isBold)
             let layers = try #require(style["layers"] as? [[String: Any]])
             let ids = layers.compactMap { $0["id"] as? String }
             let at = try #require(ids.firstIndex(of: "all-runs"))
@@ -210,6 +210,11 @@ struct AllRunsTests {
             let own = layers[at]["paint"] as? [String: Any], run = layers[at - 2]["paint"] as? [String: Any]
             #expect(own?["line-color"] as? String == run?["line-color"] as? String)
             #expect((style["sources"] as? [String: Any])?.keys.contains("all-runs") == true)
+            // The rest of the map is as shipped, height lines by their ground included.
+            let rest = layers.filter { ($0["source"] as? String) != "all-runs" }
+            let before = try #require(shipped["layers"] as? [[String: Any]])
+            #expect(NSArray(array: rest).isEqual(to: before))
+            #expect(ids.contains("contour"))
             #expect(!String(decoding: try JSONSerialization.data(withJSONObject: style, options: .withoutEscapingSlashes), as: UTF8.self).contains("http"))
         }
     }
@@ -217,7 +222,10 @@ struct AllRunsTests {
     @Test("stronger is wider and less see-through")
     func bands() {
         #expect([1, 2, 4, 5, 9, 10, 300].map { UseBand($0) } == [.once, .few, .few, .often, .often, .most, .most])
-        for (a, b) in zip(UseBand.allCases, UseBand.allCases.dropFirst()) { #expect(a.width < b.width && a.opacity < b.opacity) }
+        for (a, b) in zip(UseBand.allCases, UseBand.allCases.dropFirst()) {
+            #expect(a.width(bold: false) < b.width(bold: false) && a.opacity(bold: false) < b.opacity(bold: false))
+            #expect(a.width(bold: true) < b.width(bold: true) && a.opacity(bold: true) == 1, "in the sun nothing is see-through")
+        }
     }
 
     @Test("the demo has ground run once and ground run often, and one run elsewhere")

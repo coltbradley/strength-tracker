@@ -55,8 +55,9 @@ public enum UseBand: Int, CaseIterable, Sendable, Identifiable {
         }
     }
 
-    public var width: Double { [2, 3, 4.5, 6][rawValue] }
-    public var opacity: Double { [0.6, 0.78, 0.9, 1][rawValue] }
+    /// `bold` for a look whose lines are (`MapLook.isBold`): width alone tells them apart.
+    public func width(bold: Bool) -> Double { (bold ? [3, 4.5, 6.5, 9] : [2, 3, 4.5, 6])[rawValue] }
+    public func opacity(bold: Bool) -> Double { bold ? 1 : [0.6, 0.78, 0.9, 1][rawValue] }
 }
 
 /// A box on the earth, in degrees.
@@ -237,7 +238,7 @@ public struct AllRuns: Sendable {
 
     /// The map's style with a place for these lines, in the look's own route
     /// colours: softer where run once, stronger where repeated.
-    public static func style(_ style: [String: Any]) -> [String: Any] {
+    public static func style(_ style: [String: Any], bold: Bool) -> [String: Any] {
         guard var layers = style["layers"] as? [[String: Any]], let at = layers.firstIndex(where: { $0["id"] as? String == "route" }) else { return style }
         func layer(_ id: String, from: [String: Any], _ value: (UseBand) -> Double, opacity: (UseBand) -> Double) -> [String: Any] {
             func each(_ value: (UseBand) -> Double) -> [Any] {
@@ -257,8 +258,8 @@ public struct AllRuns: Sendable {
             return out
         }
         let edge = layers.first { $0["id"] as? String == "route-edge" }
-        var mine = [layer(source, from: layers[at], \.width, opacity: \.opacity)]
-        if let edge { mine.insert(layer("\(source)-edge", from: edge, { $0.width + 2.5 }, opacity: \.opacity), at: 0) }
+        var mine = [layer(source, from: layers[at], { $0.width(bold: bold) }, opacity: { $0.opacity(bold: bold) })]
+        if let edge { mine.insert(layer("\(source)-edge", from: edge, { $0.width(bold: bold) + 2.5 }, opacity: { $0.opacity(bold: bold) }), at: 0) }
         layers.insert(contentsOf: mine, at: at + 1)
         var out = style, sources = style["sources"] as? [String: Any] ?? [:]
         sources[source] = ["type": "geojson", "data": ["type": "FeatureCollection", "features": [Any]()] as [String: Any]]

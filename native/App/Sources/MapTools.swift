@@ -293,7 +293,9 @@ enum GradeLayer {
         for band in GradeBand.allCases { color += [band.rawValue, band.hex(dark: dark)] as [Any] }
         color.append(GradeBand.flat.hex(dark: dark)) // never used: the filter wants a band
         paint["line-color"] = color
-        paint["line-width"] = 5
+        // A little wider than the plain line, which a look may make thicker.
+        let width = paint["line-width"] as? Double ?? 4
+        paint["line-width"] = width + 1
         layout["visibility"] = shown ? "visible" : "none"
         layer["id"] = id
         layer["filter"] = ["has", "band"]
@@ -302,7 +304,7 @@ enum GradeLayer {
         var under = layer
         under["id"] = edge
         paint["line-color"] = GradeBand.edge(dark: dark)
-        paint["line-width"] = 8
+        paint["line-width"] = width + 4
         under["paint"] = paint
         var out = layers
         out.insert(contentsOf: [under, layer], at: at + 1)
@@ -380,6 +382,10 @@ struct MapLookSheet: View {
                 VStack(alignment: .leading, spacing: Tokens.s8) {
                     let row = type.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: Tokens.s8)) : AnyLayout(HStackLayout(spacing: Tokens.s8))
                     row { ForEach(MapLook.allCases) { card($0) } }
+                    if let note = look.note {
+                        Text(note).font(Typeface.sans(13, relativeTo: .footnote)).foregroundStyle(Theme.textDim)
+                            .accessibilityIdentifier("map-look-note")
+                    }
                     VStack(spacing: 0) {
                         ForEach(MapPart.offered(ski: ski)) { part in
                             Toggle(part.label, isOn: shown(part))

@@ -34,6 +34,29 @@ struct MapLookTests {
         for id in ["route", "route-edge", "km", "water", "minor"] { #expect(MapPart.layers(all, off: [])[id] == nil, "\(id)") }
     }
 
+    @Test("Sunlight is one light map on any phone, and 3D uses Standard for it")
+    func sunlight() {
+        for phone in [true, false] {
+            #expect(MapLook.sunlight.file(phone: phone) == "topo-sunlight.json" && !MapLook.sunlight.isDark(phone: phone))
+            #expect(SceneLook.of(.sunlight, dark: phone) == SceneLook.of(.standard, dark: phone))
+        }
+        #expect(SceneLook.gradesAreDark(.sunlight) == SceneLook.gradesAreDark(.standard))
+        #expect(MapLook.allCases.filter { $0.note != nil } == [.sunlight])
+    }
+
+    @Test("in the sun the run shows on every lift and piste: its colour or its white edge does", arguments: SkiSigns.allCases)
+    func sunlightSkiing(signs: SkiSigns) throws {
+        let all = try Self.layers(.sunlight, dark: true)
+        func color(_ id: String) throws -> String {
+            try #require((all.first { $0["id"] as? String == id }?["paint"] as? [String: Any])?["line-color"] as? String)
+        }
+        let run = try color("route"), edge = try color("route-edge")
+        #expect(GradeTests.contrast(run, edge) >= 3)
+        for under in [SkiStyle.plain, SkiStyle.liftColour] + SkiDifficulty.allCases.compactMap({ signs.sign($0)?.hex }) {
+            #expect(max(GradeTests.contrast(run, under), GradeTests.contrast(edge, under)) >= 3, "\(under)")
+        }
+    }
+
     @Test("the choice is saved as words, and an unknown one is dropped")
     func saved() {
         #expect(MapPart.write([.hills, .names]) == "names,hills")
