@@ -9778,3 +9778,21 @@ Connect, shared to the app or picked from Files (FIT, GPX, TCX or a ZIP of them)
 - **The day's figures come from `v_ski_days`, with their source in words.** Its climb never
   includes a lift; the activity's own does, so that one stands in only for an older server.
   Climbs and no lift is laid out as a tour, whatever the watch called it.
+
+## 2026-12-27: The person corrects what the coach remembers, on the iPhone (#94, ST-79)
+
+- **It is the person's screen, not a coach change.** It reads, updates and deletes
+  `coach_memory` under the owner policies that were already there. No migration, and
+  `forget` and `update_memory` stay off for the coach (ST-140).
+- **Online only.** A correction queued offline could land hours later on top of a newer one.
+  Nothing is saved on the phone either, so an old copy cannot show a deleted injury.
+- **A write names the version that was on screen** (`updated_at`). If Claude Desktop or
+  another phone changed it since, nothing is written and the new wording is shown.
+  When an answer is lost, trying again finds the change already made and says it is saved.
+- **`source` is shown and never changed.** A corrected fact still says where it first came
+  from; the change shows as its date.
+- **A deleted fact can come back** if the person says it again: the extraction pass keeps no
+  list of what was deleted, because that list would itself be memory.
+- **"Connect an assistant" shows the address from the build's own configuration** and the
+  steps. No token is shown or made: the assistant opens the sign-in page. Disconnecting is
+  still on the web app, and the page says so.
