@@ -101,6 +101,8 @@ final class AppModel {
     var orphan: OpenSessionRow?
     /// A one-line outcome for Today ("Session discarded", the sweep's result).
     var notice: String?
+    /// Workout files the app was opened with, until the plan import is closed (ST-53).
+    private(set) var openedPlanFiles: [URL] = []
     /// When the overnight sweep may run (Today.tsx's re-run rule).
     private var sweepGate = SweepGate()
     var uploadStatus = UploadStatus(state: .idle, known: false, lastError: nil, lastSyncedAt: nil)
@@ -315,6 +317,19 @@ final class AppModel {
 
     func flush() {
         account?.flushSoon()
+    }
+
+    func openPlanFile(_ url: URL) {
+        guard url.isFileURL, !openedPlanFiles.contains(url) else { return }
+        openedPlanFiles.append(url)
+    }
+
+    /// iOS copies a shared file into the app's Inbox and leaves it there.
+    func forgetPlanFiles() {
+        let done = openedPlanFiles.filter { $0.deletingLastPathComponent().lastPathComponent == "Inbox" }
+        openedPlanFiles = []
+        // One that stays costs a few kilobytes and is never read again.
+        for url in done { try? FileManager.default.removeItem(at: url) }
     }
 
     func becameActive() {
