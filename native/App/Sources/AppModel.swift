@@ -92,7 +92,12 @@ final class AppModel {
 
     var phase: Phase = .loading
     private(set) var account: Account?
-    var activeSession: ActiveSession?
+    var activeSession: ActiveSession? {
+        // Nothing syncs from Garmin while a session is running.
+        didSet { if activeSession == nil { if oldValue != nil { garmin.opened() } } else { garmin.stop() } }
+    }
+    /// This phone's own Garmin sync (GarminSync.swift).
+    private(set) var garmin = GarminSync()
     /// The session screen, shown over everything while open.
     var presentedSession: ActiveSession?
     /// Open the presented session straight on its End screen (the orphan card's Finish).
@@ -103,6 +108,8 @@ final class AppModel {
     var notice: String?
     /// Workout files the app was opened with, until the plan import is closed (ST-53).
     private(set) var openedPlanFiles: [URL] = []
+    /// Runs and ski days from files (ActivityFiles.swift). Never the workout log.
+    let activityFiles = ActivityFiles()
     /// When the overnight sweep may run (Today.tsx's re-run rule).
     private var sweepGate = SweepGate()
     var uploadStatus = UploadStatus(state: .idle, known: false, lastError: nil, lastSyncedAt: nil)
@@ -195,10 +202,14 @@ final class AppModel {
             options: SupabaseClientOptions(auth: .init(emitLocalSessionAsInitialSession: true)))
         self.client = client
         coach = CoachClient(config: config, auth: client.auth)
+        garmin = GarminSync(model: self, config: config, auth: client.auth)
         watchAuth()
         pathMonitor.pathUpdateHandler = { [weak self] path in
             guard path.status == .satisfied else { return }
-            Task { @MainActor in self?.flush() }
+            Task { @MainActor in
+                self?.flush()
+                self?.activityFiles.send()
+            }
         }
         pathMonitor.start(queue: DispatchQueue(label: "net"))
     }
@@ -245,6 +256,7 @@ final class AppModel {
                         self.phase = .signedOut
                     }
                 case .signedOut:
+                    await self.garmin.end()
                     self.close()
                     self.forgetRuns()
                     self.phase = .signedOut
@@ -320,6 +332,8 @@ final class AppModel {
         phase = .signedIn
         flush()
         syncPrefs(force: true)
+        garmin.opened()
+        activityFiles.open(for: self)
     }
 
     /// Pull the lifter's exercise prefs and queue what the server is behind
@@ -334,6 +348,7 @@ final class AppModel {
 
     private func close() {
         if let worker = account?.worker { Task { await worker.stop() } }
+        activityFiles.close()
         account = nil
         activeSession = nil
         // A server-side sign-out (revoked or deleted session) arrives while a
@@ -388,6 +403,8 @@ final class AppModel {
         }
         flush()
         syncPrefs()
+        garmin.opened()
+        activityFiles.send()
     }
 
     // MARK: auth
@@ -413,6 +430,7 @@ final class AppModel {
 
     /// Never deletes the log: unsent changes stay on this device for this account.
     func signOut() async {
+        await garmin.end()
         try? await client?.auth.signOut(scope: .local)
         close()
         forgetRuns()
@@ -421,6 +439,7 @@ final class AppModel {
 
     /// The routes, heart rate and sleep saved for offline reading go at sign-out.
     private func forgetRuns() {
+        activityFiles.forgetEarly()
         do { try RunReads.forget() } catch {
             // Another account's sign-in empties the folder again before using it.
             reporter.report(ErrorEvents.failedRead(read: "clear_saved_runs", status: nil, code: nil))
@@ -529,6 +548,7 @@ final class AppModel {
     func setActive(_ s: ActiveSession?) {
         try? account?.log.setValue(s, for: "active_session")
         activeSession = s
+        activityFiles.send()
     }
 
     #if DEBUG

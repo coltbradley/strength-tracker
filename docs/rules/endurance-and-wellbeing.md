@@ -76,6 +76,22 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   again with a key Garmin rejected, not before its Retry-After. A pull a person
   asks for always tries. The coach reads the same through `coach_state.sources`, and
   may not say "no runs" where a field is `possibly_incomplete`. `/disconnect` is one transaction and is never budgeted.
+- **One device pulls Garmin at a time, the last one set up (2026-12-28).** A Mac
+  (`register.sh`) or an iPhone (`POST /phone`, `register_phone_ingest`) makes its
+  token itself and registers only the SHA-256, which revokes every other device.
+  A device writes only while `integration_credentials.pull_mode` names its own
+  `kind`. The server fixes the kind, `pulled_by`, source, origin and fidelity;
+  a device never states them. `/phone` acts for the verified session's user and
+  connects nobody who has no connection row.
+- **The Garmin key goes to Garmin and nowhere else.** Never to our server, a log,
+  a report or a proxy, and no request is dressed up as another client. A refusal
+  is said plainly. On the iPhone the key, bearer and token are one this-device-only
+  Keychain item, gone at sign-out, on another account and on Disconnect, also
+  offline.
+- **The iPhone's run is a port, and `runGarmin` is the original.** A change to what
+  `runGarmin` asks for or writes regenerates `native/fixtures/garmin-pull.json`
+  (`phone_vectors.ts`) and changes `native/StrengthUI/Sources/GarminPull` with it.
+  It never starts during a lifting session, and one that starts cancels it.
 
 ## GPS routes (ST-178)
 
@@ -95,9 +111,40 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
 - Never exposed beyond its owner: no view and no SQL function but
   `export_catalogue()` reads it (validate-db), no Edge Function but
   endurance-sync names it (`scripts/check-invariants.mjs` check 7), and it is
-  in `sync.never_sync` (activity detail fetches it on demand under RLS). A new
+  in `sync.never_sync` (activity detail, and the iPhone's map of every run,
+  fetch it on demand under RLS into the account's own cache). A new
   reader (a view, a tool, a stream, the coach's context) is a privacy decision
   that reopens ST-177; it is not a refactor.
+
+## Ski days
+
+- `ski` (20261227130000) is skiing or snowboarding DOWN, resort or backcountry.
+  Cross-country, skate, roller, water and indoor skiing stay `other`.
+  `canonicalSport` (parse.ts) and SQL `canonical_sport()` match line for line; the
+  two tests hold the same list of labels.
+- Never add `ski` to a list of running or on-foot sports. A ski day is in no
+  running volume, ramp, plan match or hold (validate-db). Its session load counts
+  as any other sport's does, from the athlete's own RPE.
+- `activity_ski_legs` holds the day's runs, lifts and climbs, derived by `ski.ts` from the
+  raw file in the same step as the route, legs first: a route that then fails is
+  derived again with its legs. The watch's own ski runs win when the file has
+  them (`split` messages) AND the height agrees: at least 30 m its own way, never
+  30 m the other. Everywhere else a leg is a rise or a drop in the elevation. A
+  rise slower than a lift is a `climb`. Top speed is ours, the middle of three
+  records, never the watch's own.
+- A leg lies on the STORED route by `start_fraction` and `end_fraction`, along
+  the drawn length of its segments, gaps counting nothing. A ski route is derived
+  at `SKI_ROUTE_VERSION`, any other at `ROUTE_VERSION`, and the two never share a
+  number: that is how a corrected sport re-derives.
+- Legs are private exactly as routes are: owner-only, `sync.never_sync`, named by
+  no Edge Function but endurance-sync (check 7). `v_ski_legs` and `v_ski_days` are
+  granted to the athlete's session and NOT to the service role, unlike the other
+  activity views. No lift or run name is stored; the phone has the map.
+- `v_ski_days.descent_m` is the watch's own figure when it has one. The runs'
+  sum stands beside it, never in its place, and `descent_disagrees` says when the
+  two are over 15% (and 100 m) apart. `ascent_m` is what was climbed, never
+  ridden: the watch's figure only on a backcountry or touring day without a lift,
+  else the climbs' sum; null is unknown or none found.
 
 ## Annotations, gear, continuity and debriefs
 
@@ -215,6 +262,11 @@ about, never refused, edited or moved.
 - Its text is another person's: one line, length-capped, shown as text.
 
 (Decisions 2026-12-25; validate-db ST-53.)
+- **`running_hold` in `training_picture_today` is the one answer to "is running
+  held today"**: the verdict's own shape plus a `reason`, or null. The verdict
+  names one row, so a hold can sit under another. A rule added to
+  `blocks_running` is added there too. A missing key (an older answer) is
+  unknown, not clear. (validate-db; decisions 2026-12-27.)
 
 ## Subjective capture
 

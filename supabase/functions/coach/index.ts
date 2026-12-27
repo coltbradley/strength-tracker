@@ -43,7 +43,6 @@
 //  6. Uploaded files are untrusted. A coach's screenshot is a picture of text,
 //     not an instruction, and the system prompt says so explicitly because
 //     this agent has write tools.
-import Anthropic from "@anthropic-ai/sdk";
 import { createClient } from "@supabase/supabase-js";
 import { PROMPT_VERSION, systemPrompt } from "./prompt.ts";
 import { captureError, pgCodeOf, withRequestScope } from "./sentry.ts";
@@ -64,6 +63,7 @@ import { lastClientUserTurn, threadForModel } from "./lib/thread.ts";
 import { buildCoachContextWithin, wrapCoachContext } from "./context.ts";
 import { stripLegacyContext } from "./lib/legacyContext.ts";
 import { coachToolset } from "./lib/disabledTools.ts";
+import { anthropicClient, reportableError } from "./lib/provider.ts";
 import { failedTurnAccounting } from "./usage.ts";
 import {
   readBoundedJson,
@@ -813,7 +813,7 @@ async function handleCheckinMemory(req: Request): Promise<Response> {
   }
 
   const since = new Date(Date.now() - CHECKIN_MEMORY_WINDOW_DAYS * 86_400_000).toISOString();
-  const anthropic = new Anthropic({ apiKey });
+  const anthropic = anthropicClient(apiKey);
   let processed = 0;
   let written = 0;
   let retryable = false;
@@ -884,7 +884,7 @@ async function handleCheckinMemory(req: Request): Promise<Response> {
           blockedReason = "extraction_failed";
           // A provider call may have started and its spend may be unknown. Keep
           // this lease until it expires; the generating reservation is retained.
-          await captureError(e, { stage: `${source.table}_memory_extract`, user_id: userId });
+          await captureError(reportableError(e), { stage: `${source.table}_memory_extract`, user_id: userId });
         }
         break;
       }
@@ -1155,7 +1155,7 @@ async function handleCoachRequestScoped(req: Request): Promise<Response> {
 
   // Built before the token exists (audit D-13): from the mint on, nothing that
   // can throw runs outside a block that revokes the token on the way out.
-  const anthropic = new Anthropic({ apiKey });
+  const anthropic = anthropicClient(apiKey);
 
   let mcpToken: string;
   let mcpTokenDigest: string;
@@ -1398,7 +1398,7 @@ async function handleCoachRequestScoped(req: Request): Promise<Response> {
         // giving up — and it was previously visible only as one `error` field
         // on a coach_turn log line nobody was watching. The exception and the
         // stage go up; the conversation never does (see sentry.ts).
-        await captureError(e, {
+        await captureError(reportableError(e), {
           stage: "generate",
           user_id: userId,
           turn_id: turnId ?? undefined,

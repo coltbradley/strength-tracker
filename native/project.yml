@@ -64,6 +64,9 @@ targets:
         product: StrengthSync
       - package: StrengthUI
         product: ErrorReports
+      # This phone's own Garmin sync.
+      - package: StrengthUI
+        product: GarminPull
       # Record's Endurance and Body segments (ST-179).
       - package: StrengthUI
         product: StrengthReads
@@ -100,17 +103,23 @@ targets:
         # The dot on the offline map (App/Sources/MapTools.swift). Asked at the
         # first tap on the locate button; never stored or sent.
         NSLocationWhenInUseUsageDescription: Shows where you are on the map. Your position stays on this phone and is not kept.
+        # The Garmin sync's background runs (App/Sources/GarminSync.swift).
+        UIBackgroundModes: [fetch, processing]
+        BGTaskSchedulerPermittedIdentifiers:
+          - productions.graphite.strength.garmin.refresh
+          - productions.graphite.strength.garmin.catchup
         # "Save Video" in the share sheet of a run's film.
         NSPhotoLibraryAddUsageDescription: Saves the film you made of a run to your photos.
         ITSAppUsesNonExemptEncryption: false
-        # A running coach's workout files, opened from Files or Mail (ST-53).
+        # A run or ski day (ActivityFiles.swift), or a running coach's workout
+        # files (ST-53), opened from Files or Mail and told apart by their contents.
         # iOS copies them in; nothing is edited where it lies.
         LSSupportsOpeningDocumentsInPlace: false
         CFBundleDocumentTypes:
-          - CFBundleTypeName: Workout files
+          - CFBundleTypeName: Activities and workout files
             CFBundleTypeRole: Viewer
             LSHandlerRank: Alternate
-            LSItemContentTypes: [com.garmin.fit, public.zip-archive]
+            LSItemContentTypes: [com.garmin.fit, com.topografix.gpx, com.garmin.tcx, public.zip-archive]
         UTImportedTypeDeclarations:
           - UTTypeIdentifier: com.garmin.fit
             UTTypeDescription: FIT file
@@ -118,6 +127,18 @@ targets:
             UTTypeTagSpecification:
               public.filename-extension: [fit]
               public.mime-type: [application/vnd.ant.fit]
+          - UTTypeIdentifier: com.topografix.gpx
+            UTTypeDescription: GPX file
+            UTTypeConformsTo: [public.xml]
+            UTTypeTagSpecification:
+              public.filename-extension: [gpx]
+              public.mime-type: [application/gpx+xml]
+          - UTTypeIdentifier: com.garmin.tcx
+            UTTypeDescription: TCX file
+            UTTypeConformsTo: [public.xml]
+            UTTypeTagSpecification:
+              public.filename-extension: [tcx]
+              public.mime-type: [application/vnd.garmin.tcx+xml]
         UIAppFonts: [chivo-latin.ttf, chivo-mono-latin.ttf]
         SupabaseHost: $(SUPABASE_HOST)
         SupabaseAnonKey: $(SUPABASE_ANON_KEY)

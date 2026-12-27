@@ -40,8 +40,17 @@ import {
   type StreamRow,
   whenUtc,
 } from "./normalize.ts";
-import { detectFormat, ParseError, parseActivityFile } from "./parse.ts";
-import { DEFAULT_PRIVACY_RADIUS_M, deriveRoute, ROUTE_VERSION, type RouteGeometry, trackFromFile } from "./route.ts";
+import { canonicalSport, detectFormat, isFit, ParseError, parseActivityFile } from "./parse.ts";
+import {
+  DEFAULT_PRIVACY_RADIUS_M,
+  deriveRoute,
+  deriveSkiRoute,
+  ROUTE_VERSION,
+  type RouteGeometry,
+  SKI_ROUTE_VERSION,
+  trackFromFile,
+} from "./route.ts";
+import { deriveLegs, skiDayFromFit, skiTrack } from "./ski.ts";
 import { isZip, unzip, type ZipBudget, ZipError } from "./zip.ts";
 
 export interface WellnessRow {
@@ -77,16 +86,18 @@ export interface StatusPatch {
   retry_after?: string | null;
   /** Activities that failed and are held in no form: Garmin id -> start. */
   activity_gaps?: Record<string, string>;
-  /** Which side ran the pull that wrote this: Supabase ("server") or the owner's Mac ("mac"). */
+  /** Which side ran the pull that wrote this: Supabase ("server") or the owner's own device. */
   pulled_by?: PullMode;
 }
 
 /**
  * Where a connection's Garmin pull runs (decisions.md 2026-12-07). Garmin
  * refuses a valid Personal API key from Supabase's egress, so the owner's runs
- * on their Mac mini and the cloud sweep leaves that connection alone.
+ * on their own Mac or iPhone and the cloud sweep leaves that connection alone.
  */
-export type PullMode = "server" | "mac";
+export type PullMode = "server" | DeviceKind;
+/** A device of the owner's that runs the pull and writes through /mac. */
+export type DeviceKind = "mac" | "phone";
 
 export interface Progress {
   wellness_through: string | null;
@@ -172,16 +183,22 @@ export interface Store {
   newestStartedAt(userId: string, source: Source): Promise<string | null>;
   /** Canonical rows of this source whose laps and streams never landed, oldest first. */
   pendingDetails(userId: string, source: Source, limit: number): Promise<{ id: string; raw_file_path: string }[]>;
-  /** Enabled Garmin connections the SERVER pulls (pull_mode 'server'); the Mac's are not swept. */
+  /** Enabled Garmin connections the SERVER pulls (pull_mode 'server'); a device's are not swept. */
   garminUsers(): Promise<string[]>;
   /** A live (unrevoked, unexpired) Garmin ingest device by its token's sha256, or null. */
-  resolveIngestToken(tokenSha256: string): Promise<{ deviceId: string; userId: string } | null>;
+  resolveIngestToken(tokenSha256: string): Promise<{ deviceId: string; userId: string; kind: DeviceKind } | null>;
+  /** Make a phone the one device that pulls this user's Garmin, by its token's sha256 (register_phone_ingest). */
+  registerPhone(userId: string, label: string, tokenSha256: string): Promise<"ok" | "not_connected">;
+  /** End one device's token. The connection and its pull_mode stay as they are. */
+  revokeIngestDevice(userId: string, deviceId: string): Promise<void>;
   /** user_config.route_privacy_radius_m, or null when the user has no user_config row (the default applies). */
   routePrivacyRadius(userId: string): Promise<number | null>;
   /** Insert or replace the activity's route (activity_routes, one row per activity). */
   upsertRoute(userId: string, row: RouteRow): Promise<void>;
   /** Remove the activity's route: a re-derivation that left nothing to draw. */
   deleteRoute(userId: string, activityId: string): Promise<void>;
+  /** Make these the activity's runs and lifts (activity_ski_legs), in place of any it has. */
+  replaceSkiLegs(userId: string, activityId: string, legs: SkiLegRow[]): Promise<void>;
   /**
    * Up to `limit` of this user's canonical activities with a raw file, by id
    * after `after` (null: from the first), each with its route's provenance.
@@ -196,9 +213,24 @@ export interface RouteRow extends RouteGeometry {
   derived_at: string;
 }
 
+/** An activity_ski_legs row, less its activity and owner. */
+export interface SkiLegRow {
+  leg_index: number;
+  kind: "run" | "lift" | "climb";
+  started_at: string;
+  ended_at: string;
+  vertical_m: number;
+  distance_m: number | null;
+  max_speed_mps: number | null;
+  start_fraction: number | null;
+  end_fraction: number | null;
+}
+
 /** A canonical activity with a raw file, and what its route (if any) was derived from. */
 export interface RouteCandidate {
   id: string;
+  /** The row's sport, so a correction to or from skiing re-derives. */
+  sport: string;
   raw_file_path: string;
   raw_sha256: string | null;
   route: { source_sha256: string; derivation_version: number; trim_radius_m: number } | null;
@@ -316,17 +348,40 @@ export type RouteStatus = "stored" | "none" | "failed";
  * file's, not ours, so not captured) and returned. `replace`: a row this
  * re-derivation leaves with nothing to draw loses its old route, which may
  * show more than the athlete's radius now allows.
+ *
+ * A ski day's runs and lifts are derived with it and stored first: a route
+ * that then fails is derived again by the backfill, with its legs, while legs
+ * that failed after their route would look finished.
  */
 export async function writeRoute(
   store: Store,
   userId: string,
   activityId: string,
   file: { name: string; bytes: Uint8Array; sha256: string },
-  opts: { replace: boolean; capture?: GarminDeps["capture"] },
+  opts: { sport: string; replace: boolean; capture?: GarminDeps["capture"] },
 ): Promise<{ route: RouteStatus; route_error?: string }> {
   try {
     const radius = (await store.routePrivacyRadius(userId)) ?? DEFAULT_PRIVACY_RADIUS_M;
-    const geometry = deriveRoute(trackFromFile(file.name, file.bytes), radius);
+    let geometry: RouteGeometry | null;
+    if (opts.sport !== "ski") geometry = deriveRoute(trackFromFile(file.name, file.bytes), radius);
+    else if (!isFit(file.bytes)) geometry = deriveSkiRoute(trackFromFile(file.name, file.bytes), radius, []).route;
+    else {
+      const day = skiDayFromFit(file.bytes);
+      const legs = deriveLegs(day);
+      const { route, placed } = deriveSkiRoute(skiTrack(day), radius, legs.map((l) => [l.from, l.to]));
+      await store.replaceSkiLegs(userId, activityId, legs.map((l, i) => ({
+        leg_index: i,
+        kind: l.kind,
+        started_at: new Date(l.from).toISOString(),
+        ended_at: new Date(l.to).toISOString(),
+        vertical_m: l.vertical_m,
+        distance_m: l.distance_m,
+        max_speed_mps: l.max_speed_mps,
+        start_fraction: placed[i]?.start ?? null,
+        end_fraction: placed[i]?.end ?? null,
+      })));
+      geometry = route;
+    }
     if (geometry === null) {
       if (opts.replace) await store.deleteRoute(userId, activityId);
       return { route: "none" };
@@ -396,8 +451,8 @@ export async function ingestParsed(
     laps: parsed.laps.length, streams: parsed.streams.length,
   });
   /** The route, from the file the row's details came from, after them. */
-  const route = (id: string, file: { name: string; bytes: Uint8Array; sha256: string }, replace: boolean) =>
-    writeRoute(store, userId, id, file, { replace, capture: opts.capture });
+  const route = (id: string, file: { name: string; bytes: Uint8Array; sha256: string }, replace: boolean, from = parsed) =>
+    writeRoute(store, userId, id, file, { sport: canonicalSport(from.activity.sport_raw), replace, capture: opts.capture });
   const thisFile = { name: fileName, bytes, sha256: sha };
 
   let held = await store.findActivity(userId, opts.source, externalId);
@@ -443,7 +498,7 @@ export async function ingestParsed(
     return {
       name: fileName, status: "repaired", activity_id: held.id, duplicate_of: null, format: details.format,
       laps: details.laps.length, streams: details.streams.length,
-      ...await route(held.id, routeFile, true),
+      ...await route(held.id, routeFile, true, details),
     };
   }
 
@@ -563,7 +618,7 @@ export interface GarminRunResult {
    * server run holds this athlete's slot, so this one called no one.
    * `skipped`: a scheduled pull left the connection alone (scheduledSkip).
    */
-  status: "not_connected" | "disabled" | "mac_pull" | "ok" | "partial" | "failed" | "busy" | "skipped";
+  status: "not_connected" | "disabled" | "mac_pull" | "phone_pull" | "ok" | "partial" | "failed" | "busy" | "skipped";
   activities?: {
     /** Activities read from list windows listed to their end. */
     listed: number;
@@ -949,12 +1004,13 @@ export async function repairPendingDetails(
         out.errors.push({ message: `activity ${p.id}: stored file ${p.raw_file_path} is missing`, status: null, retryable: false });
         continue;
       }
-      await writeDetails(store, userId, p.id, parseActivityFile(p.raw_file_path, bytes));
+      const parsed = parseActivityFile(p.raw_file_path, bytes);
+      await writeDetails(store, userId, p.id, parsed);
       out.repaired++;
       // Its route too (ST-178), from the same file; a failure is reported by
       // writeRoute and never costs the repair.
       await writeRoute(store, userId, p.id, { name: p.raw_file_path, bytes, sha256: await sha256Hex(bytes) }, {
-        replace: true, capture,
+        sport: canonicalSport(parsed.activity.sport_raw), replace: true, capture,
       });
     } catch (e) {
       if (e instanceof ParseError || e instanceof ZipError) {
@@ -991,7 +1047,7 @@ export interface RouteBackfillPage {
 /**
  * Derive missing or stale routes for one user's canonical activities with a
  * raw file, a page at a time by id (ST-178). Idempotent: a current route (the
- * same file, ROUTE_VERSION and privacy radius) is skipped without reading the
+ * same file, its sport's version and the privacy radius) is skipped without reading the
  * file, a stale one is replaced, and one a re-derivation leaves empty is
  * removed. Resumable: `next` is where the following page starts, and a re-run
  * from the start redoes only what is not current. Stops early, after at
@@ -1016,7 +1072,7 @@ export async function backfillRoutes(
     }
     out.checked++;
     const r = c.route;
-    if (r && c.raw_sha256 !== null && r.source_sha256 === c.raw_sha256 && r.derivation_version === ROUTE_VERSION &&
+    if (r && c.raw_sha256 !== null && r.source_sha256 === c.raw_sha256 && r.derivation_version === (c.sport === "ski" ? SKI_ROUTE_VERSION : ROUTE_VERSION) &&
       r.trim_radius_m === radius) {
       out.unchanged++;
       continue;
@@ -1029,7 +1085,7 @@ export async function backfillRoutes(
       }
       const sha = c.raw_sha256 ?? await sha256Hex(bytes);
       const w = await writeRoute(store, userId, c.id, { name: c.raw_file_path, bytes, sha256: sha }, {
-        replace: true, capture: o.capture,
+        sport: c.sport, replace: true, capture: o.capture,
       });
       if (w.route === "stored") out.stored++;
       else if (w.route === "none") out.none++;
@@ -1076,8 +1132,8 @@ export function storeTarget(store: Store, userId: string, capture?: GarminDeps["
 
 /**
  * The server's pull for one user (/sweep, /poll, /backfill). A connection the
- * owner's Mac pulls is left alone: Garmin refuses the key from here, and a run
- * that can only fail would overwrite the Mac's honest status with an error.
+ * owner's Mac or iPhone pulls is left alone: Garmin refuses the key from here, and a run
+ * that can only fail would overwrite the device's honest status with an error.
  *
  * With `claimLeaseMs` (the handler's runs), the run first takes the athlete's
  * slot (BE-079): of several requests at once exactly one runs, and the rest
@@ -1097,8 +1153,8 @@ export async function syncGarmin(
   opts: { since?: Date; limits?: RunLimits; claimLeaseMs?: number; scheduled?: boolean } = {},
 ): Promise<GarminRunResult> {
   const conn = await store.garminConnection(userId);
-  if (conn?.pullMode === "mac") {
-    return { status: "mac_pull", key_expires_at: conn.keyExpiresAt };
+  if (conn?.pullMode === "mac" || conn?.pullMode === "phone") {
+    return { status: conn.pullMode === "mac" ? "mac_pull" : "phone_pull", key_expires_at: conn.keyExpiresAt };
   }
   if (opts.scheduled && conn?.enabled && conn.vaultSecret !== null) {
     const hold = await store.scheduleHold(userId, "garmin");

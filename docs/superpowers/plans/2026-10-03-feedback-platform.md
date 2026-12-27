@@ -659,7 +659,7 @@ Acceptance assertions:
 
 Activation gate: Existing roadmap/feature gate or bounded later hardening scope, see cited evidence and current roadmap.
 
-Proposed work: Preserve Phase5 gate and one canonical prompt flow covering creation, delivery, answer/skip denominator and readback; coordinate push operations owner.
+Proposed work: Preserve Phase 5 gate and one canonical prompt flow covering creation, delivery, answer/skip denominator and readback; coordinate push operations owner.
 
 - [ ] Record a scoped spec for the acceptance assertions above, including all missing-data, ownership and failure behavior.
 - [ ] Verify the cited roadmap/activation gate before scheduling product implementation. Keep this item in the register so it is not rediscovered as a missing capability.
@@ -916,7 +916,7 @@ Evidence: pwa/src/lib/checkins.ts:180 opens/matches injury episode; :218 closes 
 
 Acceptance assertions:
 
-- When Phase5 authorized: full intended instruments reachable, linked, reviewed and delivered with real user/device acceptance..
+- When Phase 5 authorized: full intended instruments reachable, linked, reviewed and delivered with real user/device acceptance..
 
 Activation gate: Existing roadmap/feature gate or bounded later hardening scope, see cited evidence and current roadmap.
 

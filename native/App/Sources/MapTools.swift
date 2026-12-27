@@ -293,7 +293,9 @@ enum GradeLayer {
         for band in GradeBand.allCases { color += [band.rawValue, band.hex(dark: dark)] as [Any] }
         color.append(GradeBand.flat.hex(dark: dark)) // never used: the filter wants a band
         paint["line-color"] = color
-        paint["line-width"] = 5
+        // A little wider than the plain line, which a look may make thicker.
+        let width = paint["line-width"] as? Double ?? 4
+        paint["line-width"] = width + 1
         layout["visibility"] = shown ? "visible" : "none"
         layer["id"] = id
         layer["filter"] = ["has", "band"]
@@ -302,7 +304,7 @@ enum GradeLayer {
         var under = layer
         under["id"] = edge
         paint["line-color"] = GradeBand.edge(dark: dark)
-        paint["line-width"] = 8
+        paint["line-width"] = width + 4
         under["paint"] = paint
         var out = layers
         out.insert(contentsOf: [under, layer], at: at + 1)
@@ -312,9 +314,11 @@ enum GradeLayer {
 
 // MARK: - Without a run
 
-/// The way to the map from the Endurance list: the map of each region on this
+/// The way to the map of every run from the Endurance list: each region on this
 /// phone, or the offer to download it. Nothing when no region is listed.
 struct MapRows: View {
+    let reads: RunReads.Source
+    let timeZone: TimeZone
     @State private var packs = MapPacks.shared
     @State private var open: MapRegion?
 
@@ -329,7 +333,7 @@ struct MapRows: View {
             .padding(.horizontal, Theme.gutter)
             .padding(.vertical, Tokens.s4)
             .fullScreenCover(item: $open) { region in
-                if let folder = packs.folder(region) { FullMap(route: nil, folder: folder, region: region) }
+                if let folder = packs.folder(region) { AllRunsMap(reads: reads, timeZone: timeZone, folder: folder, region: region) }
             }
         }
     }
@@ -337,9 +341,11 @@ struct MapRows: View {
     private func row(_ region: MapRegion) -> some View {
         Button { open = region } label: {
             HStack {
-                Label("Map", systemImage: "map").font(Typeface.sans(17, .bold))
+                VStack(alignment: .leading, spacing: Tokens.s1) {
+                    Label("Everywhere you’ve run", systemImage: "map").font(Typeface.sans(17, .bold))
+                    Text(region.name).font(Typeface.sans(15)).foregroundStyle(Theme.textDim)
+                }
                 Spacer()
-                Text(region.name).font(Typeface.sans(15)).foregroundStyle(Theme.textDim)
                 Image(systemName: "chevron.right").foregroundStyle(Theme.textDim).accessibilityHidden(true)
             }
             .foregroundStyle(Theme.text)
@@ -362,6 +368,8 @@ enum MapChoice {
 /// Pick a look; turn the parts of the map on and off. Half the screen, so the
 /// map changes in sight.
 struct MapLookSheet: View {
+    /// The region has a ski file.
+    let ski: Bool
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var type
@@ -374,8 +382,12 @@ struct MapLookSheet: View {
                 VStack(alignment: .leading, spacing: Tokens.s8) {
                     let row = type.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: Tokens.s8)) : AnyLayout(HStackLayout(spacing: Tokens.s8))
                     row { ForEach(MapLook.allCases) { card($0) } }
+                    if let note = look.note {
+                        Text(note).font(Typeface.sans(13, relativeTo: .footnote)).foregroundStyle(Theme.textDim)
+                            .accessibilityIdentifier("map-look-note")
+                    }
                     VStack(spacing: 0) {
-                        ForEach(MapPart.allCases) { part in
+                        ForEach(MapPart.offered(ski: ski)) { part in
                             Toggle(part.label, isOn: shown(part))
                                 .frame(minHeight: Theme.minTarget)
                                 .accessibilityIdentifier("map-part-\(part.rawValue)")
@@ -410,6 +422,7 @@ struct MapLookSheet: View {
             VStack(alignment: .leading, spacing: Tokens.s4) {
                 picture(choice).frame(height: 48).clipShape(RoundedRectangle(cornerRadius: 6))
                 Text(choice.label).fontWeight(look == choice ? .bold : .regular)
+                    .lineLimit(1).minimumScaleFactor(0.7)
             }
             .padding(Tokens.s4)
             .frame(maxWidth: .infinity, alignment: .leading)

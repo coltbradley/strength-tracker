@@ -35,7 +35,7 @@ extension FixtureReads: TrainingWeekReads {
             strength: StrengthLine(lift: "Barbell Squat", medianE1rmKg: 153.75, medianPoints: 3, status: "steady"),
             feel: FeelLine(bucket: "morning", energy: EnergyMean(mean: 3.6, n: 5))
         ),
-        unknown: ["planned_runs", "deliveries"]
+        unknown: ["planned_runs", "deliveries"], runningHold: .clear
     )
 
     static let trainingWeek = TrainingWeek(

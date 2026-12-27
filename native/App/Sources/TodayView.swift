@@ -5,7 +5,8 @@ import SwiftUI
 
 /// TRAIN: the date, the week strip, today's day and its first exercise, Go.
 /// Mirrors pwa/src/screens/Today.tsx. A coach's planned run sits under the
-/// lifting (RunningPlanViews.swift), which never waits for it.
+/// lifting (RunningPlanViews.swift), and what a watch recorded under that
+/// (DoneActivityViews.swift). Lifting never waits for either.
 struct TodayView: View {
     @Environment(AppModel.self) private var model
     @State private var plan: Cached<TodayPlan>?
@@ -15,6 +16,7 @@ struct TodayView: View {
     /// The orphan card's Discard is two taps: the first arms it.
     @State private var orphanArmed: String?
     @State private var running = RunningPlanSide()
+    @State private var done = DoneActivitySide()
 
     var week: [String] { Self.weekDates(model.localDate, startsOn: model.settings[SettingKeys.weekStartsOn]) }
 
@@ -30,7 +32,7 @@ struct TodayView: View {
                 }
                 .padding(.top, Tokens.s9)
                 WeekStrip(dates: week, today: model.localDate, plan: plan?.value,
-                          finishedHere: finishedOnThisPhone, runs: running.strip(device: model.localDate))
+                          finishedHere: finishedOnThisPhone, runs: running.strip(device: model.localDate), done: done.days)
                 if let stale = plan?.stale, let at = plan?.fetchedAt { StaleNote(stale: stale, asOf: at) }
                 if let hold = run?.hold { RunHoldLine(hold: hold) }
                 if let warning = model.expiry?.warning(unsent: model.counts.pending + model.counts.dead + model.counts.held) {
@@ -51,6 +53,7 @@ struct TodayView: View {
                     ForEach(todays) { w in dayBlock(w) }
                 }
                 if let run { RunningTodayCard(today: run) }
+                DoneActivityRows(done: done, day: model.localDate)
                 // A weigh-in on any day, mostly the ones with no session (BodyweightRow).
                 if model.activeSession == nil { BodyweightCard() }
             }
@@ -59,11 +62,13 @@ struct TodayView: View {
         }
         .refreshable {
             Task { await running.load(model, verdict: true) }
+            Task { await done.load(model) }
             await load()
         }
         .sheet(isPresented: $checkingIn) { CheckInSheet() }
         .task(id: "\(model.localDate)|\(model.activeSession?.id ?? "")") { await load() }
         .task(id: "\(model.account?.ownerId ?? "")|\(model.localDate)|run") { await running.load(model, verdict: true) }
+        .task(id: "\(model.account?.ownerId ?? "")|\(model.localDate)|done") { await done.load(model) }
         // The overnight sweep: on open, and again when the day changes (it
         // stands down then while a live session is held; AppModel.reconcile).
         // Not on every start or finish: that is not what it is for.
@@ -295,6 +300,8 @@ struct WeekStrip: View {
     let finishedHere: Set<String>
     /// What a coach's plan says on a day with no lifting ("RUN", "UNREAD"), so it is not called rest.
     var runs: [String: String] = [:]
+    /// The runs and ski days recorded, which leave the lifting's own state alone.
+    var done: DoneActivitySide.Days = [:]
 
     enum DayState { case done, missed, skip, rest, today, draft, planned }
 
@@ -315,13 +322,33 @@ struct WeekStrip: View {
                 VStack(spacing: Tokens.s4) {
                     Text(Self.letter(d)).font(Typeface.mono(13)).foregroundStyle(Theme.textDim)
                     mark(st).frame(height: 22)
-                    Text(st == .rest ? runs[d] ?? label(st) : label(st)).font(Typeface.mono(11, .bold)).foregroundStyle(color(st))
+                    // A day with no lifting says what was done, else what was planned.
+                    Text(st == .rest ? done[d]?.last?.word ?? runs[d] ?? label(st) : label(st)).font(Typeface.mono(11, .bold)).foregroundStyle(color(st))
+                    recorded(d)
                 }
                 .frame(maxWidth: .infinity, minHeight: 60)
                 .padding(.vertical, Tokens.s4)
                 .background(d == today ? Theme.key : .clear, in: RoundedRectangle(cornerRadius: 4))
                 .accessibilityElement(children: .combine)
             }
+        }
+    }
+
+    /// The sport's symbols, one of each. The line is kept on every day once any
+    /// day has one, so the days stay level.
+    @ViewBuilder
+    func recorded(_ date: String) -> some View {
+        if dates.contains(where: { done[$0] != nil }) {
+            let items = done[date] ?? []
+            HStack(spacing: Tokens.s1) {
+                ForEach(Array(Set(items.map(\.symbol))).sorted().prefix(2), id: \.self) {
+                    Image(systemName: $0).font(.system(size: 12)).foregroundStyle(Theme.textDim)
+                }
+            }
+            .frame(height: 14)
+            .accessibilityElement()
+            .accessibilityLabel(items.map(\.spoken).joined(separator: ", "))
+            .accessibilityHidden(items.isEmpty)
         }
     }
 

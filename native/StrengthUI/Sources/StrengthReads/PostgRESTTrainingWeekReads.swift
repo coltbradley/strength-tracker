@@ -29,7 +29,7 @@ extension PostgRESTAnalysisReads: TrainingWeekReads {
             ("select", "id,planned_workout_id,started_at,ended_at,session_rpe"), ("discarded_at", "is.null"),
         ] + window + [("order", "started_at.asc,id.asc")])
         async let activities = get([Activity].self, "v_live_activities", [
-            ("select", "id,sport,name,started_at,elapsed_s,moving_s,distance_m,ascent_m,descent_m,avg_hr,max_hr,avg_power_w,power_source,perceived_rpe,rpe_recorded_at,source,origin,source_device"),
+            ("select", "id,sport,sport_raw,name,started_at,elapsed_s,moving_s,distance_m,ascent_m,descent_m,avg_hr,max_hr,avg_power_w,power_source,perceived_rpe,rpe_recorded_at,source,origin,source_device"),
         ] + window + [("order", "started_at.asc,id.asc")])
         async let lifting = get([SessionLoad].self, "v_strength_session_load", [
             ("select", "source_id,duration_min,duration_over_4h,load_au,load_au_est"),
@@ -71,9 +71,10 @@ extension PostgRESTAnalysisReads: TrainingWeekReads {
         let names = try await getByIds(Set(lifts.map(\.exerciseId)).sorted()) { ids in
             try await self.get([ExerciseName].self, "exercises", [("select", "id,name"), ("id", ids)])
         }
+        let done = try await withSkiDays(try await activities)
         return try await TrainingWeek(
             picture: picture, seasonConfirmed: confirmed, weekStart: monday, days: planned, otherDays: otherDays, sessions: sessions,
-            setCounts: setCounts, activities: activities, loads: lifting + endurance, lifts: lifts, exercises: names,
+            setCounts: setCounts, activities: done, loads: lifting + endurance, lifts: lifts, exercises: names,
             counts: counts.first, totals: totals
         )
     }

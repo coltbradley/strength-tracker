@@ -29,15 +29,15 @@ private func state(live: RunningPlan? = plan(unreadable: [.init(item: "cut off i
     RunningPlanState(today: tuesday, weekStart: "2026-12-07", live: live, runs: runs)
 }
 
-private func picture(_ v: Verdict, on day: String = tuesday) -> TrainingPicture {
+private func picture(_ hold: RunningHold, on day: String = tuesday) -> TrainingPicture {
     var p = FixtureReads.picture
     p.asOf = day
-    p.verdict = v
+    p.runningHold = hold
     return p
 }
 
 private func hold(_ v: Verdict, on day: String = tuesday, _ s: RunningPlanState = state()) -> PlanHold? {
-    PlanToday.build(s, day: tuesday, picture: picture(v, on: day))?.hold
+    PlanToday.build(s, day: tuesday, picture: picture(.held(v), on: day))?.hold
 }
 
 @Suite("A coach's plan in the week")
@@ -161,17 +161,58 @@ struct PlanTodayTests {
         #expect(bone.message == "My training app says to stop running and see a clinician: pain hopping. Can we talk about Tuesday’s run, Hill repeats?")
         let fever = try #require(hold(Verdict(row: 3, sentence: "Rest today: fever since yesterday.", params: VerdictFacts(day: "2026-12-07"))))
         #expect(fever.message.hasPrefix("I have been ill since Monday, with a fever."))
-        #expect(hold(Verdict(row: 2, sentence: "Worth a word with a sports physician: low energy.", rows: [2, 3])) != nil)
+        let new = try #require(hold(Verdict(row: 40, sentence: "Hold running: heat.")))
+        #expect(new.sentence.hasPrefix("Hold running: heat. Talk to") && new.message.hasPrefix("My training app says to hold running."))
     }
 
-    @Test("lifting pain, a quiet day, another day's picture and a rest day hold nothing")
+    @Test("only the server's own hold holds a run: never the verdict beside it, another day's picture or a rest day")
     func noHold() {
-        #expect(hold(Verdict(row: 4, sentence: "Hold lifting: right elbow 6/10.", side: "lifting", params: VerdictFacts(site: "right elbow", nrs: 6))) == nil)
-        #expect(hold(Verdict(row: 2, sentence: "Worth a word with a sports physician: low energy.", rows: [2, 4])) == nil)
-        #expect(hold(Verdict(row: 9, sentence: "On plan. Nothing flagged.")) == nil)
         let v = Verdict(row: 4, sentence: "Hold running.", side: "running")
+        var p = picture(.clear)
+        p.verdict = v
+        #expect(PlanToday.build(state(), day: tuesday, picture: p)?.hold == nil)
         #expect(hold(v, on: "2026-12-07") == nil)
         #expect(hold(v, state(runs: [])) == nil)
+    }
+
+    @Test("a server that does not say is unknown, and that is said once it was asked")
+    func unknownHold() {
+        func said(_ p: TrainingPicture?, asked: Bool = true, _ s: RunningPlanState = state()) -> String? {
+            PlanToday.build(s, day: tuesday, picture: p, asked: asked)?.holdUnknown
+        }
+        #expect(said(nil) == PlanHold.unknown && said(picture(.unknown)) == PlanHold.unknown)
+        #expect(said(picture(.clear, on: "2026-12-07")) == PlanHold.unknown)
+        #expect(said(picture(.clear)) == nil && said(picture(.held(Verdict(row: 3, sentence: "Rest.")))) == nil)
+        #expect(said(nil, asked: false) == nil)
+        #expect(said(nil, state(live: nil, runs: [run("m", "2026-12-07", "Easy")])) == nil)
+    }
+
+    @Test("a saved answer still holds, but its clear is no longer known")
+    func savedHold() {
+        func saved(_ h: RunningHold, _ stale: StaleReason?) -> RunningHold? {
+            PlanToday.picture(Cached(value: TrainingWeek(picture: picture(h), seasonConfirmed: true, weekStart: "2026-12-07", totals: WeekTotals()),
+                                     fetchedAt: Date(), stale: stale))?.runningHold
+        }
+        let held = RunningHold.held(Verdict(row: 4, sentence: "Hold running."))
+        #expect(saved(.clear, nil) == .clear && saved(.clear, .offline) == .unknown && saved(held, .offline) == held)
+        #expect(PlanToday.picture(nil) == nil)
+    }
+
+    @Test("the hold decodes as held, clear or not said, and is saved as it came")
+    func holdDecodes() throws {
+        let sent = #"{"row":4,"key":"pain","also":0,"rows":[4],"rule":"pain.other","side":"running","points_at":"feel","sentence":"Hold running.","reason":"r","params":{"site":"left shin","nrs":4}}"#
+        let bare = String(decoding: try JSONEncoder().encode(picture(.unknown)), as: UTF8.self)
+        #expect(!bare.contains("running_hold"))
+        func read(_ hold: String?) throws -> TrainingPicture {
+            try JSONDecoder().decode(TrainingPicture.self, from: Data((hold.map { bare.dropLast() + ",\"running_hold\":\($0)}" } ?? bare).utf8))
+        }
+        #expect(try read(nil).runningHold == .unknown)
+        #expect(try read("null").runningHold == .clear)
+        guard case .held(let v) = try read(sent).runningHold else { Issue.record("not held"); return }
+        #expect(v.sentence == "Hold running." && v.params?.site == "left shin")
+        for h in [RunningHold.unknown, .clear, .held(v)] {
+            #expect(try JSONDecoder().decode(TrainingPicture.self, from: JSONEncoder().encode(picture(h))) == picture(h))
+        }
     }
 
     @Test("a verdict decodes with its facts, and an odd fact never fails the read")

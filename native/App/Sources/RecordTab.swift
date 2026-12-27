@@ -15,7 +15,7 @@ import Supabase
 import SwiftUI
 
 enum RunReads {
-    typealias Source = any EnduranceReads & AccountReads & TrainingWeekReads & RunningPlanReads & RunningPlanWrites
+    typealias Source = any EnduranceReads & AccountReads & TrainingWeekReads & RunningPlanReads & RunningPlanWrites & PlannedRunReads & RouteMapReads
 
     static let cache = AccountCache(directory: AppModel.dataDirectory.appendingPathComponent("run-reads", isDirectory: true))
 
@@ -26,7 +26,7 @@ enum RunReads {
     /// The signed-in account's reads (the demo's in fixture mode), or nil.
     @MainActor static func source(for model: AppModel) -> Source? {
         #if DEBUG
-        if AppModel.isFixture { return FixtureReads() }
+        if AppModel.isFixture { return FixtureReads(skiDay: AppModel.today()) }
         #endif
         guard let owner = model.account?.ownerId, let config = model.config, let client = model.client else { return nil }
         if let opened, opened.owner == owner { return opened.source }
@@ -90,12 +90,12 @@ struct RecordTab: View {
             case .strength: RecordView()
             case .endurance: RunReadsView { reads, zone, reload in
                 VStack(spacing: 0) {
-                    MapRows()
-                    EnduranceScreen(reads: reads, timeZone: zone, reload: reload)
+                    AddActivityRow()
+                    MapRows(reads: reads, timeZone: zone)
+                    EnduranceScreen(reads: reads, timeZone: zone, reload: reload + model.activityFiles.changes, opening: opening)
                 }
             }
-            // Outside the navigation stack: a pushed run does not see what is set inside it.
-            .environment(\.routeMap) { route, here in AnyView(RunMap(route: route, here: here)) }
+            .routeMaps()
             case .body: RunReadsView { reads, zone, reload in
                 bodySignals(reads, zone, reload)
             }
@@ -103,9 +103,14 @@ struct RecordTab: View {
         }
         .background(Theme.paper)
         .environment(\.screenColors, ScreenColors(page: Theme.paper, card: Theme.card))
+        .onChange(of: model.activityFiles.opening, initial: true) { _, id in if id != nil { segment = .endurance } }
     }
 
     @Environment(AppModel.self) private var model
+
+    private var opening: Binding<String?> {
+        Binding(get: { model.activityFiles.opening }, set: { model.activityFiles.opening = $0 })
+    }
 
     private func bodySignals(_ reads: RunReads.Source, _ zone: TimeZone, _ reload: Int) -> some View {
         let now = Date()

@@ -71,7 +71,10 @@ final class RunTerrainTests: XCTestCase {
         app.launch()
         tapWhenReady(app.buttons["tab-record"])
         tapWhenReady(app.buttons["Endurance"])
-        tapWhenReady(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Long trail run'")).firstMatch)
+        // Below the newer days, and a list makes a row only once it is near the screen.
+        let run = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Long trail run'")).firstMatch
+        for _ in 0..<6 where !(run.waitForExistence(timeout: 2) && run.isHittable) { app.swipeUp() }
+        tapWhenReady(run)
         tapWhenReady(app.buttons["run-map"])
         return app
     }

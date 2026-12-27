@@ -18,17 +18,63 @@ public struct TrainingPicture: Codable, Sendable, Equatable {
     public var lines: PictureLines
     /// What the server says it cannot answer yet, such as `planned_runs`.
     public var unknown: [String]
+    /// Whether running is held today, whichever row the verdict named.
+    public var runningHold: RunningHold
 
-    public init(asOf: String, tz: String, verdict: Verdict, season: PictureSeason?, lines: PictureLines, unknown: [String]) {
+    public init(asOf: String, tz: String, verdict: Verdict, season: PictureSeason?, lines: PictureLines, unknown: [String],
+                runningHold: RunningHold = .unknown) {
         self.asOf = asOf
         self.tz = tz
         self.verdict = verdict
         self.season = season
         self.lines = lines
         self.unknown = unknown
+        self.runningHold = runningHold
     }
 
-    enum CodingKeys: String, CodingKey { case tz, verdict, season, lines, unknown, asOf = "as_of" }
+    enum CodingKeys: String, CodingKey { case tz, verdict, season, lines, unknown, asOf = "as_of", runningHold = "running_hold" }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        asOf = try c.decode(String.self, forKey: .asOf)
+        tz = try c.decode(String.self, forKey: .tz)
+        verdict = try c.decode(Verdict.self, forKey: .verdict)
+        season = try c.decodeIfPresent(PictureSeason.self, forKey: .season)
+        lines = try c.decode(PictureLines.self, forKey: .lines)
+        unknown = try c.decode([String].self, forKey: .unknown)
+        // null says nothing holds running; no key at all says nothing.
+        if !c.contains(.runningHold) {
+            runningHold = .unknown
+        } else if try c.decodeNil(forKey: .runningHold) {
+            runningHold = .clear
+        } else {
+            runningHold = .held(try c.decode(Verdict.self, forKey: .runningHold))
+        }
+    }
+
+    /// As the server writes it, so a saved answer reads back the same.
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(asOf, forKey: .asOf)
+        try c.encode(tz, forKey: .tz)
+        try c.encode(verdict, forKey: .verdict)
+        try c.encodeIfPresent(season, forKey: .season)
+        try c.encode(lines, forKey: .lines)
+        try c.encode(unknown, forKey: .unknown)
+        switch runningHold {
+        case .unknown: break
+        case .clear: try c.encodeNil(forKey: .runningHold)
+        case .held(let why): try c.encode(why, forKey: .runningHold)
+        }
+    }
+}
+
+public enum RunningHold: Sendable, Equatable {
+    /// The server did not say: an older one, or an answer saved from one.
+    case unknown
+    case clear
+    /// Why, in the verdict's own shape.
+    case held(Verdict)
 }
 
 public struct Verdict: Codable, Sendable, Equatable {
