@@ -370,6 +370,8 @@ enum MapChoice {
 struct MapLookSheet: View {
     /// The region has a ski file.
     let ski: Bool
+    /// The 3D view is open.
+    var solid = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var type
@@ -387,7 +389,7 @@ struct MapLookSheet: View {
                             .accessibilityIdentifier("map-look-note")
                     }
                     VStack(spacing: 0) {
-                        ForEach(MapPart.offered(ski: ski)) { part in
+                        ForEach(MapPart.offered(ski: ski, solid: solid)) { part in
                             Toggle(part.label, isOn: shown(part))
                                 .frame(minHeight: Theme.minTarget)
                                 .accessibilityIdentifier("map-part-\(part.rawValue)")

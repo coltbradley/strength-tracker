@@ -19,6 +19,7 @@ public struct RunScene: Sendable {
     let followed: [String]
     /// The place its ground chooses.
     public let automatic: Setting
+    private let isSnowy: Bool
     /// Whose data it is made of, for the credit on its pictures.
     public let sources: [MapSource]
 
@@ -39,7 +40,10 @@ public struct RunScene: Sendable {
         let ground = try? pack("ground").map { try GroundPack($0, decode: decode) }
         let cover = try (try? LandCover(model: model, streets: streets, trails: trails, ground: ground)) ?? LandCover(model: model, streets: streets, trails: trails)
         self.cover = cover
-        automatic = cover.ground.map { PlaceNearby($0, model).setting } ?? Setting()
+        isSnowy = !route.legs.isEmpty
+        var found = cover.ground.map { PlaceNearby($0, model).setting } ?? Setting()
+        found.isSnowy = isSnowy
+        automatic = found
         sources = MapSource.ground + (cover.ground == nil ? [] : [.worldCover, .ecoregions])
         followed = try trails.map { try FollowedTrail.along(route, in: box, trails: $0).map(\.name) } ?? []
     }
@@ -47,7 +51,7 @@ public struct RunScene: Sendable {
     /// `chosen` is a place someone picked for this run. It changes light, plants
     /// and colours; what lies on the ground stays what the map says.
     public func setting(_ chosen: Place?) -> Setting {
-        chosen.map { Setting($0, isPale: $0 == automatic.place && automatic.isPale) } ?? automatic
+        chosen.map { Setting($0, isPale: $0 == automatic.place && automatic.isPale, isSnowy: isSnowy) } ?? automatic
     }
 
     /// Changes when the pictures of this run would: put into a film's mark, so

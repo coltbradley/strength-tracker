@@ -92,6 +92,18 @@ struct PlacesTests {
         #expect(near(trees: 0.12, scrub: 0.80, grass: 0.06, region: sonoran, redness: 1.72, brightness: 0.21) == Setting(.desert), "McDowell Sonoran Preserve")
     }
 
+    @Test("a ski day has snow on the ground and in the air, paper has neither, and a frame can leave it out")
+    func skiSnow() throws {
+        let look = SceneLook.of(.standard, dark: false, Setting(.forest, isSnowy: true))
+        #expect(look.land.snow == 1 && look.flakes == .snow)
+        #expect(SceneLook.of(.standard, dark: false, Setting(.desert)).flakes == .dust)
+        let paper = SceneLook.of(.ink, dark: false, Setting(.forest, isSnowy: true))
+        #expect(paper.land.snow == 0 && paper.flakes.much == 0)
+        var frame = SceneFrame.baking(width: 10, height: 10)
+        frame.flakes = false
+        #expect(frame.fields(try model(rolling), look).first { $0.0 == "flakes" }?.1.x == 0)
+    }
+
     @Test("what lies beside the run is counted, and a town by a lake says nothing")
     func beside() throws {
         let m = try model(rolling)

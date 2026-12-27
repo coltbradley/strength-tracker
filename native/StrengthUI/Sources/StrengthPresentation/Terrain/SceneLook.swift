@@ -47,6 +47,9 @@ public struct SceneLook: Equatable, Sendable {
     /// How strong the height lines are.
     var contours: Float = 1
 
+    /// Falling snow over snow, and the land's own over anything else. Paper has none.
+    public var flakes = Scenery.Flakes.none
+
     /// The colours of steepness that read on this ground: only paper is light.
     public static func gradesAreDark(_ look: MapLook) -> Bool { look != .ink }
 
@@ -59,11 +62,14 @@ public struct SceneLook: Equatable, Sendable {
         case .poster: out = poster
         case .ink: out = ink
         }
-        let land = setting.place.scenery
+        var land = setting.place.scenery
+        // Paper is white as it is.
+        if setting.isSnowy, look != .ink { land.snow = 1 }
         out.land = land
         out.ground = land.ground(look)
         // Paper is lit alike everywhere.
         guard look != .ink else { return out }
+        out.flakes = land.snow > 0 ? .snow : land.air.flakes
         out.sun *= land.cast.sun
         out.sky *= land.cast.sky
         out.bounce *= land.cast.bounce

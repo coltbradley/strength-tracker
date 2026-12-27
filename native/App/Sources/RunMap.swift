@@ -108,7 +108,7 @@ struct FullMap: View {
                     }
                     ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } }
                 }
-                .sheet(isPresented: $choosing) { MapLookSheet(ski: SkiGround.file(in: folder) != nil) }
+                .sheet(isPresented: $choosing) { MapLookSheet(ski: SkiGround.file(in: folder) != nil, solid: solid) }
                 .confirmationDialog("Remove the \(region.name) map from this phone?", isPresented: $removing, titleVisibility: .visible) {
                     Button("Remove map", role: .destructive) {
                         dismiss()

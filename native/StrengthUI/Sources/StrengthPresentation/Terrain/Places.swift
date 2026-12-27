@@ -53,7 +53,7 @@ extension Scenery {
             .ink: paper,
         ],
         plants: Plants(few: 0.05, single: .scrub, conifers: 0, scrub: 0.22, stones: 0.03),
-        air: Air(clouds: 0.26, cloudUp: 1.8, fogTop: -0.12, billows: 0.12, haze: 0.2, shafts: 0.6),
+        air: Air(clouds: 0.26, cloudUp: 1.8, fogTop: -0.12, billows: 0.12, haze: 0.2, shafts: 0.6, flakes: .dust),
         cast: Cast(bounce: Colour(1.25, 0.95, 0.78), cool: Colour(1.12, 0.96, 0.84), back: Colour(0.94, 1.26, 1.12)),
         layers: 0.8, speckle: 0.15)
 
@@ -70,7 +70,7 @@ extension Scenery {
             .ink: paper,
         ],
         plants: Plants(few: 0.02, single: .stone, scrub: 0.2, stones: 0.09),
-        air: Air(clouds: 0.5, cloudUp: 0.8, fogTop: 0.34, haze: 0.2, shafts: 0.9),
+        air: Air(clouds: 0.5, cloudUp: 0.8, fogTop: 0.34, haze: 0.2, shafts: 0.9, flakes: .flurry),
         cast: Cast(sun: Colour(0.98, 1, 1.06), sky: Colour(0.86, 1, 1.2), bounce: Colour(0.9, 1, 1.15), cool: Colour(0.76, 0.92, 1.16), back: Colour(0.68, 0.98, 1.2)),
         layers: 0.25, speckle: 0.6)
 }

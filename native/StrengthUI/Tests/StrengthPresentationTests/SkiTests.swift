@@ -284,7 +284,8 @@ struct SkiStyleTests {
 
     @Test("skiing has one switch, only where the region has the file")
     func part() {
-        #expect(!MapPart.offered(ski: false).contains(.ski) && MapPart.offered(ski: true) == MapPart.allCases)
+        #expect(!MapPart.offered(ski: false).contains(.ski) && MapPart.offered(ski: true, solid: true) == MapPart.allCases)
+        #expect(!MapPart.offered(ski: true).contains(.flakes))
         #expect(MapPart.layers(SkiStyle.layers, off: [.ski]).values.allSatisfy { !$0 })
         let named = MapPart.layers(SkiStyle.layers, off: [.names])
         #expect(named["ski-piste"] == true && named["ski-piste-name"] == false && named["ski-mark"] == true)

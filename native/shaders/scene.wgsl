@@ -26,6 +26,8 @@ struct Frame {
     bounce: vec4f,     // light from the ground; how much clouds shade the air
     cool: vec4f,       // the air in shadow; how high fog lies
     clouds: vec4f,     // how high they float; how many; exposure; snow, 0 or 1
+    flakes: vec4f,     // snow, dust or pollen in the air: how much; how fast it sinks and drifts; its size
+    flakeC: vec4f,     // its colour; how much of the sun it scatters
     lineEdge: vec4f,   // beside the line
     lineRim: vec4f,    // and beside that
     trail: vec4f,
@@ -682,6 +684,53 @@ fn sky_seen(uv: vec2f) -> f32 {
     c *= 1.0 - dot(q, q) * 0.22;
     c += (hash(v.at.xy + fract(f.eye.w) * 31.0) - 0.5) * 0.012;
     return vec4f(max(c, vec3f(0.0)), 1.0);
+}
+
+// MARK: snow, dust and pollen in the air
+
+struct Flake {
+    @builtin(position) at: vec4f,
+    @location(0) q: vec2f,
+    @location(1) colour: vec4f,
+    @location(2) far: f32,
+}
+
+/// A box of air in front of the camera, full of specks that stay where they are
+/// in the scene when the camera moves: one that leaves on one side comes in on
+/// the other. Each is a pure function of its number and the time, so a film's
+/// pictures can be made in any order.
+@vertex fn flake_v(@builtin(vertex_index) i: u32, @builtin(instance_index) n: u32) -> Flake {
+    let k = f32(n);
+    // Evenly spread by golden steps, so none clump, then shaken a little.
+    let r = fract(vec4f(0.8566749, 0.7338919, 0.6287067, 0.5385972) * k + 0.13 * sin(vec4f(12.9, 78.2, 37.7, 93.1) * k));
+    let box = clamp(f.look.w * 0.9, 3.0, 9.0);
+    let middle = f.eye.xyz + normalize(f.ahead.xyz) * box * 0.5;
+    let t = f.eye.w;
+    let sway = vec3f(sin(t * (0.5 + r.w) + k), 0.0, cos(t * (0.4 + r.x) + k * 1.3)) * 0.05;
+    let gone = vec3f(f.flakes.z, -f.flakes.y, f.flakes.z * 0.4) * t * (0.7 + 0.6 * r.w) + sway;
+    let o = fract(r.xyz + (gone - middle) / box) - 0.5;
+    let p = middle + o * box;
+    let far = dot(p - f.eye.xyz, normalize(f.ahead.xyz));
+    let q = array<vec2f, 4>(vec2f(-1.0, -1.0), vec2f(1.0, -1.0), vec2f(-1.0, 1.0), vec2f(1.0, 1.0))[i & 3u];
+    var c = f.clip * vec4f(p, 1.0);
+    // In pixels: a near one is soft and wide, a far one never smaller than it can be drawn.
+    let wide = f.flakes.w * (0.6 + 0.8 * r.w) / max(far, 0.2) / f.size.w;
+    let shown = clamp(wide, 0.9, 7.0 * f.paint.w);
+    let rim = 1.0 - smoothstep(0.36, 0.5, max(abs(o.x), max(abs(o.y), abs(o.z))));
+    let d = normalize(p - f.eye.xyz);
+    let glow = pow(max(0.0, dot(d, f.disc.xyz)), 5.0) * f.flakeC.w;
+    var a = f.flakes.x * rim * smoothstep(0.25, 0.9, far) * min(1.0, wide / 0.9) * mix(1.0, 0.45, smoothstep(2.5, 7.0, shown / f.paint.w));
+    a *= mix(0.55, 1.0, lit(p)) * (0.75 + glow);
+    if (far < 0.2 || a < 0.01) { c = vec4f(2.0, 2.0, 2.0, 1.0); }
+    c = vec4f(c.xy + q * shown * 2.0 / f.size.xy * c.w, c.zw);
+    return Flake(c, q, vec4f(mix(f.flakeC.rgb * 0.8, f.flakeC.rgb * (1.0 + 0.5 * glow), lit(p)), min(a, 0.95)), length(p - f.eye.xyz));
+}
+
+@fragment fn flake_f(v: Flake) -> @location(0) vec4f {
+    let near = textureSampleLevel(nearT, held, v.at.xy / f.size.xy, 0.0).x;
+    // Behind a hill, a tree or the line.
+    let clear = smoothstep(-0.02, 0.10, 1.0 / max(near, 1e-4) - v.far);
+    return vec4f(v.colour.rgb, v.colour.a * clear * smoothstep(1.0, 0.35, length(v.q)));
 }
 
 // MARK: words and numbers over a film

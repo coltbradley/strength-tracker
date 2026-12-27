@@ -35,10 +35,13 @@ public struct Setting: Equatable, Sendable {
     public var place: Place
     /// The bare ground is nearly white, as gypsum is.
     public var isPale: Bool
+    /// Snow lies on it, and falls: someone skied here that day.
+    public var isSnowy: Bool
 
-    public init(_ place: Place = .forest, isPale: Bool = false) {
+    public init(_ place: Place = .forest, isPale: Bool = false, isSnowy: Bool = false) {
         self.place = place
         self.isPale = isPale
+        self.isSnowy = isSnowy
     }
 }
 
@@ -148,6 +151,26 @@ public struct Scenery: Equatable, Sendable {
         }
     }
 
+    /// What floats in the air. Model units, and seconds.
+    public struct Flakes: Equatable, Sendable {
+        /// How many are drawn in each picture.
+        public var count = 900
+        /// 0 none, 1 plain to see.
+        public var much: Float = 0
+        var falls: Float = 0
+        var drifts: Float = 0
+        var size: Float = 0
+        var colour = Colour(1, 1, 1)
+        /// How much brighter it is towards the sun.
+        var glow: Float = 0
+
+        static let none = Flakes()
+        static let snow = Flakes(count: 2_400, much: 0.95, falls: 0.20, drifts: 0.08, size: 0.0125, colour: Colour(1, 0.99, 0.97), glow: 0.5)
+        static let flurry = Flakes(count: 1_300, much: 0.7, falls: 0.12, drifts: 0.13, size: 0.0085, colour: Colour(1, 0.99, 0.97), glow: 0.6)
+        static let pollen = Flakes(much: 0.42, falls: 0.012, drifts: 0.035, size: 0.0055, colour: SceneLook.colour("#ffe3a0"), glow: 1.6)
+        static let dust = Flakes(much: 0.34, falls: 0.006, drifts: 0.11, size: 0.0048, colour: SceneLook.colour("#ffd2a0"), glow: 1.3)
+    }
+
     struct Air: Equatable, Sendable {
         var clouds: Float
         /// How far over the highest ground they float.
@@ -159,6 +182,7 @@ public struct Scenery: Equatable, Sendable {
         var haze: Float
         /// How clearly the hills' shadows are seen in it.
         var shafts: Float
+        var flakes = Flakes.pollen
     }
 
     /// What this land does to the light of any look: 1 leaves a colour alone.
@@ -182,7 +206,7 @@ public struct Scenery: Equatable, Sendable {
     var layers: Float = 0
     var speckle: Float = 0
     /// 1 covers everything that is not steep. No place has it: snow needs a
-    /// dated source or someone's choice.
+    /// dated source, as a ski day is (`Setting.isSnowy`).
     var snow: Float = 0
 
     func ground(_ look: MapLook) -> Ground { grounds[look] ?? grounds[.standard]! }

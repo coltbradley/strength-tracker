@@ -9778,3 +9778,17 @@ Connect, shared to the app or picked from Files (FIT, GPX, TCX or a ZIP of them)
 - **The day's figures come from `v_ski_days`, with their source in words.** Its climb never
   includes a lift; the activity's own does, so that one stands in only for an older server.
   Climbs and no lift is laid out as a tour, whatever the watch called it.
+
+## 2026-12-27: Snow, dust and pollen in the 3D view (ST-179)
+
+The owner asked for snow and particles.
+
+- **A ski day is snowy in 3D.** Someone skied there, which is the dated source that snow on
+  the ground was waiting for. No other run is given snow because of its place or month.
+- **What floats follows the land:** falling snow on a ski day, a flurry on High mountain,
+  dust in the Desert, pollen elsewhere. Paper has none, and no snow: it is white already.
+- **Specks hang in the scene, not on the screen.** Hills, trees and the line hide those
+  behind them. Each is a function of its number and the time, so film pictures can be made in
+  any order. They stand still where the clouds do (Reduce Motion, Low Power Mode, a hot phone).
+- **"Snow and dust in the air" switches them off**, offered only while the 3D view is open.
+- Not yet run on an iPhone.

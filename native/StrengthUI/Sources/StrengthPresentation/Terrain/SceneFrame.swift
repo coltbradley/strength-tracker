@@ -69,6 +69,8 @@ public struct SceneFrame: Sendable {
     public var raySteps = 20
     public var contours = true
     public var hills = true
+    /// Snow, dust or pollen in the air.
+    public var flakes = true
 
     public init(view: SceneView, width: Float, height: Float, pixelsPerPoint: Float) {
         self.view = view
@@ -110,6 +112,8 @@ public struct SceneFrame: Sendable {
             ("bounce", of(look.bounce, look.land.air.shafts)),
             ("cool", of(look.cool, look.land.air.fogTop)),
             ("clouds", SIMD4(top + look.land.air.cloudUp, look.land.air.clouds, look.exposure, look.land.snow)),
+            ("flakes", SIMD4(flakes ? look.flakes.much : 0, look.flakes.falls, look.flakes.drifts, look.flakes.size)),
+            ("flakeC", of(look.flakes.colour, look.flakes.glow)),
             ("lineEdge", of(look.lineEdge)),
             ("lineRim", of(look.lineRim)),
             ("trail", of(look.trail, 1)),

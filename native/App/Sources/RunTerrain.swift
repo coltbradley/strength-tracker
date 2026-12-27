@@ -298,6 +298,7 @@ private final class TerrainStage: UIView, UIGestureRecognizerDelegate, MTKViewDe
         frame.names = names.shown
         frame.contours = worn.showsContours
         frame.hills = worn.showsHills
+        frame.flakes = worn.showsFlakes
         return SceneMoment(frame: frame, band: band!, letters: letters!.buffer, letterCount: letters!.count, signs: signs)
     }
 

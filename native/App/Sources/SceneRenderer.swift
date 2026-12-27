@@ -145,6 +145,7 @@ final class SceneShop: @unchecked Sendable {
             "soft": try pipeline("whole_v", "soft_f"),
             "rays": try pipeline("whole_v", "rays_f"),
             "last": try pipeline("whole_v", "last_f", to: [SceneShop.shown]),
+            "flake": try pipeline("flake_v", "flake_f", over: true, to: [SceneShop.shown]),
             "card": try pipeline("card_v", "card_f", [4, 4, 2], over: true, to: [SceneShop.shown]),
         ]
     }
@@ -251,6 +252,7 @@ final class SceneSet: @unchecked Sendable {
     let showsNames: Bool
     let showsContours: Bool
     let showsHills: Bool
+    let showsFlakes: Bool
     fileprivate let wordsPicture: MTLTexture
     fileprivate let plants: MTLBuffer
     fileprivate let plantCount: Int
@@ -270,6 +272,7 @@ final class SceneSet: @unchecked Sendable {
         showsNames = !off.contains(.names)
         showsContours = !off.contains(.contours)
         showsHills = !off.contains(.hills)
+        showsFlakes = !off.contains(.flakes)
         self.dressing = dressing
         words = SceneWords(dressing.letters + items, advance: SceneType.advance)
         wordsPicture = try SceneType.picture(words, shop)
@@ -433,6 +436,10 @@ enum SceneRenderer {
         try whole("soft", to: t.soft, [(9, t.air)])
         try whole("rays", to: t.rays, [(8, t.near), (9, t.soft)])
         try whole("last", to: picture, [(7, t.solid), (8, t.near), (9, t.soft), (10, t.rays)]) { e in
+            if now.frame.flakes, set.base.look.flakes.much > 0 {
+                e.setRenderPipelineState(shop.pipeline("flake"))
+                e.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: set.base.look.flakes.count)
+            }
             guard !now.cards.isEmpty else { return }
             e.setRenderPipelineState(shop.pipeline("card"))
             e.setVertexBuffer(try shop.buffer(now.cards), offset: 0, index: SceneShop.vertices)
