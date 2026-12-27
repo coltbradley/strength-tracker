@@ -9505,8 +9505,9 @@ so a whole run on one screen had fire roads and no trails.
   plain line, never flat. On ground run twice the later pass shows, and the legend
   says so.
 - **The band colours live in `GradeBand`, not in the theme tokens**, because they
-  belong to the map. A test holds them to contrast, unequal lightness and
-  red-green colour blindness.
+  belong to the map. A test reads the shipped map styles and holds the bands
+  apart from each other, the plain route, the trails and the fire roads, for
+  red-green colour-blind eyes too.
 - **A climb** gains at least 30 m at 3% or more, and goes on over a dip of 15 m or
   a tenth of what was climbed.
 - **The phone's position only draws the dot.** It is never stored, logged, sent or
