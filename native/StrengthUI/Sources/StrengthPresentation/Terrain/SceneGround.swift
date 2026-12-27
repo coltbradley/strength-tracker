@@ -87,7 +87,7 @@ public enum SceneGround {
             let x = (dice.next() * 2 - 1) * reach.x * 0.997, z = (dice.next() * 2 - 1) * reach.y * 0.997, at = cover.index(x, z)
             let chance = dice.next(), size = dice.next(), turn = dice.next(), white = dice.next()
             let edge = max(abs(x) / reach.x, abs(z) / reach.y)
-            guard cover.water.values[at] < 60, cover.snow.values[at] < 60, clear.mask.values[at] == 0, edge <= 0.95, let y = model.height(x: x, z: z),
+            guard cover.water.values[at] < 60, cover.snow.values[at] < 60, clear.mask.values[at] == 0, edge <= 0.95, look.land.snow == 0 || cover.wood.values[at] > 170, let y = model.height(x: x, z: z),
                   let plant = plants.plant(cover, at, chance: chance, pick: (turn * 31).truncatingRemainder(dividingBy: 1), isAboveWoods: y > edgeOfWoods) else { continue }
             func put(_ p: Plant, _ x: Float, _ y: Float, _ z: Float, _ tall: Float) {
                 out += [x, y - 0.004, z, tall * p.size, turn * 6, Float(p.colour + Int(turn * 97) % p.colours), white, Float(p.shape.rawValue)]

@@ -118,7 +118,7 @@ public struct LandCover: Sendable {
         var pixels: [UInt8] = [0, 0, 0, 0]
     }
 
-    public init(model: TerrainModel, streets: PMTiles?, trails pack: PMTiles?, ground source: (any GroundSource)? = nil) throws {
+    public init(model: TerrainModel, streets: PMTiles?, trails pack: PMTiles?, ground source: (any GroundSource)? = nil, ski: PMTiles? = nil) throws {
         let reach = SIMD2(model.reach.x, model.reach.z), long = max(reach.x, reach.y)
         self.reach = reach
         let columns = max(2, Int((Float(Self.longSide) * reach.x / long).rounded())), rows = max(2, Int((Float(Self.longSide) * reach.y / long).rounded()))
@@ -194,9 +194,12 @@ public struct LandCover: Sendable {
             }
         }
         for i in water.values.indices where water.values[i] > 0 { wood.values[i] = 0 }
+        let pistes = try ski.map { try Self.pistes(model, $0, wood: &wood, scrub: &scrub, reach) }
 
         var trails: [Trail] = []
-        if let pack {
+        if let pistes {
+            trails = pistes
+        } else if let pack {
             for f in try VectorTile.features("trail", in: model.box, of: pack, zooms: 0...14) where !f.isArea && f.tags["closed"]?.number != 1 {
                 for line in f.lines where line.count > 1 {
                     trails.append(Trail(isTrack: f.tags["kind"]?.text == "track", name: f.name, line: line.map { model.spot($0.x, $0.y) }))
@@ -206,6 +209,29 @@ public struct LandCover: Sendable {
         (self.wood, self.bare, self.water, self.snow, self.trails) = (wood.softened(2), bare.softened(2), water.softened(1), snow.softened(2), trails)
         (self.sand, self.scrub, self.ground) = (sand.softened(2), scrub.softened(2), ground)
         tint = ground.map(Self.tint) ?? Tint()
+    }
+
+    /// A ski day's ground: every piste and lift is cut out of the woods, and the
+    /// pistes are the lines and the names on it. Summer's trails lie under snow.
+    static func pistes(_ model: TerrainModel, _ ski: PMTiles, wood: inout Mask, scrub: inout Mask, _ reach: SIMD2<Float>) throws -> [Trail] {
+        let wide = Float(model.unitsPerMetre) * Float(wood.columns) / (2 * reach.x)
+        var out: [Trail] = []
+        for (layer, metres) in [("lifts", Float(14)), ("pistes", 46)] {
+            for f in try VectorTile.features(layer, in: model.box, of: ski, zooms: 11...14) where !f.isArea {
+                // Skiing between the trees is just that.
+                let isGlade = f.name?.localizedCaseInsensitiveContains("glade") == true
+                for line in f.lines where line.count > 1 {
+                    let on = line.map { model.spot($0.x, $0.y) }
+                    if !isGlade {
+                        let cut = on.map { pixel($0, reach, wood) }
+                        wood.stroke(cut, metres * wide, 0)
+                        scrub.stroke(cut, metres * wide, 0)
+                    }
+                    if layer == "pistes" { out.append(Trail(isTrack: false, name: f.name, line: on)) }
+                }
+            }
+        }
+        return out
     }
 
     /// Where no slope for half a kilometre around is steeper than sand can lie.

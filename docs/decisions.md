@@ -9792,3 +9792,14 @@ The owner asked for snow and particles.
   any order. They stand still where the clouds do (Reduce Motion, Low Power Mode, a hot phone).
 - **"Snow and dust in the air" switches them off**, offered only while the 3D view is open.
 - Not yet run on an iPhone.
+
+## 2026-12-27: Pistes, dark woods and water in the 3D view (ST-179)
+
+- **On a ski day the pistes and lifts are cut out of the woods**, from the region's own
+  `ski.pmtiles`, 46 m and 14 m wide: the file has lines, not edges, so these are drawing
+  widths and no claim about a piste. A glade stays wooded.
+- **Woods are dark under their trees, and trees are only lightly snowed.** White is kept for
+  where people ski. Pistes replace summer's trails, and only woods have plants.
+- **Water has depth, the sky and the sun in it.** Depth is told by how much water lies
+  around, so it is a look and not a sounding. Paper keeps its flat water.
+- Lifts are not yet drawn as lines in 3D.

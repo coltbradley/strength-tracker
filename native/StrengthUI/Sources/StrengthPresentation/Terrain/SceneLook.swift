@@ -78,6 +78,11 @@ public struct SceneLook: Equatable, Sendable {
         if look == .standard, let (trail, edge) = setting.place.trail { (out.trail, out.trailEdge) = (trail, edge) }
         // A pale trail is lost on white ground.
         if setting.isPale { (out.trail, out.trailEdge) = (colour("#7a5638"), SIMD4(colour("#fff4dc"), 0.45)) }
+        if setting.isSnowy {
+            // Groomed snow, and names as dark as on a resort's own map.
+            (out.trail, out.trailEdge) = (colour("#ffffff"), SIMD4(colour("#7fa3d0"), 0.55))
+            out.contours = 0.5
+        }
         return out
     }
 

@@ -222,8 +222,10 @@ struct Baked {
     let blown = smoothstep(0.30, 0.55, rough(xz * 2.6 + 9.0));
     a = mix(a, mix(mix(f.sandA.rgb, f.sandB.rgb, big), t.rgb * 1.06, t.a * f.earth.x) * (0.94 + 0.12 * fine) * (1.0 + 0.07 * sin(wave) * blown), sand);
     let snow = max(f.clouds.w, smoothstep(0.4, 0.6, m.w)) * smoothstep(0.34, 0.56, n.y + (mid - 0.5) * 0.25)
-        * (1.0 - 0.35 * wood * smoothstep(0.45, 0.7, fine));
-    a = mix(a, vec3f(0.84, 0.89, 0.97), snow);
+        * (1.0 - wood * mix(0.35 * smoothstep(0.45, 0.7, fine), 0.90, f.clouds.w));
+    // On a ski day the woods are dark under their trees, so the pistes stand out.
+    a = mix(a, vec3f(0.035, 0.085, 0.085), f.clouds.w * smoothstep(0.25, 0.75, wood) * 0.85);
+    a = mix(a, mix(vec3f(0.84, 0.89, 0.97), vec3f(0.95, 0.97, 1.0), f.clouds.w), snow);
     a = mix(a, f.water.rgb * (0.9 + 0.2 * fine), water);
     let e = 0.004;
     let bump = vec3f(rough((xz + vec2f(e, 0.0)) * 22.0) - rough((xz - vec2f(e, 0.0)) * 22.0), 0.0,
@@ -265,6 +267,36 @@ struct Ground {
 
 @vertex fn ground_v(@location(0) p: vec3f) -> Ground { return Ground(f.clip * vec4f(p, 1.0), p); }
 
+/// Water: clear at the edge, deep in the middle, with the sky in it and the sun
+/// on its ripples.
+fn lake(p: vec3f, uv: vec2f, sun: f32) -> vec3f {
+    let d = normalize(p - f.eye.xyz);
+    // How much water lies around: little by the shore.
+    var deep = 0.0;
+    for (var k = 0; k < 8; k++) {
+        let t = f32(k) * 0.7853982 + 0.3;
+        let far = 0.035 + 0.045 * f32(k & 1);
+        deep += textureSampleLevel(coverT, held, uv + vec2f(cos(t), sin(t)) * far / f.ground.xy, 0.0).z;
+    }
+    deep = smoothstep(0.55, 1.0, deep / 8.0);
+    let t = f.eye.w * 0.03;
+    let a = noise(vec3f(p.x * 1.9 + t, 0.31, p.z * 1.9)).xy;
+    let b = noise(vec3f(p.x * 7.0 - t * 2.0, 0.77, p.z * 7.0 + t)).xy;
+    let n = normalize(vec3f((a.x - 0.5) * 0.10 + (b.x - 0.5) * 0.16, 1.0, (a.y - 0.5) * 0.10 + (b.y - 0.5) * 0.16));
+    let back = reflect(d, n);
+    let sky = mix(f.back4.rgb, f.back6.rgb, smoothstep(0.0, 0.65, back.y));
+    let see = 0.20 + 0.70 * pow(1.0 - max(0.0, -dot(d, n)), 3.0);
+    let bed = mix(f.water.rgb * vec3f(0.80, 0.78, 0.60) + vec3f(0.035, 0.045, 0.03), f.water.rgb * vec3f(0.30, 0.40, 0.52), deep);
+    var c = tone(bed * (f.sunC.rgb * f.sun.w * sun * 0.55 + around(1.0)));
+    c = mix(c, sky, see);
+    // Sparks where a ripple turns the sun to the eye, in flecks with an edge.
+    let hit = max(0.0, dot(normalize(back + vec3f(0.0, 0.10, 0.0)), normalize(f.disc.xyz + vec3f(0.0, 0.22, 0.0))));
+    let fleck = smoothstep(0.55, 0.62, b.y * 0.65 + a.y * 0.35 + 0.16 * pow(hit, 10.0));
+    c += f.sunC.rgb * fleck * (0.06 + 0.75 * pow(hit, 10.0)) * mix(0.25, 1.0, sun);
+    // A thin light edge where it meets the land.
+    return c * mix(1.10, 1.0, deep);
+}
+
 @fragment fn ground_f(v: Ground) -> Solid {
     let uv = v.p.xz / f.ground.xy * 0.5 + 0.5;
     var a = textureSample(colourT, held, uv).rgb;
@@ -279,7 +311,11 @@ struct Ground {
     let minor = 1.0 - smoothstep(0.0, 1.3, q.x / max(slope, 1e-5));
     let major = 1.0 - smoothstep(0.0, 1.6, q.y / max(slope * 0.2, 1e-5));
     a *= 1.0 - f.paint.x * max(minor * 0.16 * smoothstep(0.35, 0.1, slope), major * 0.34 * smoothstep(1.6, 0.4, slope));
-    let c = tone(a * (f.sunC.rgb * f.sun.w * l.x * under(v.p) + around(l.y)));
+    let sun = l.x * under(v.p);
+    var c = tone(a * (f.sunC.rgb * f.sun.w * sun + around(l.y)));
+    let wet = smoothstep(0.35, 0.65, textureSampleLevel(coverT, held, uv, 0.0).z);
+    // Not on paper, the one look with height lines this strong.
+    if (wet > 0.0 && f.paint.x < 2.0) { c = mix(c, lake(v.p, uv, sun), wet); }
     let e = abs(v.p.xz) / f.ground.xy;
     let gone = smoothstep(0.90, 1.0, max(e.x, e.y) + (grain(v.p.xz * 3.0) - 0.5) * 0.07);
     return solid(c, 1.0 - gone, v.p);
@@ -354,7 +390,9 @@ struct Tree {
         let t = measured(place.xz / f.ground.xy * 0.5 + 0.5);
         tint = mix(tint, t.rgb * 0.92, t.a * f.earth.x);
     }
-    let white = f.clouds.w * smoothstep(0.25, 0.8, kind.z * 0.7 + n.y * 0.6);
+    // Snow on the upper side only: a wood stays darker than a piste.
+    let white = f.clouds.w * 0.62 * smoothstep(0.55, 1.05, kind.z * 0.55 + n.y * 0.7);
+    tint = mix(tint, tint * vec3f(0.42, 0.62, 0.86), f.clouds.w);
     let reach = mix(0.18, 1.0, lit(place.xyz + vec3f(0.0, y * place.w * 1.3 + 0.02, 0.0)));
     return Tree(f.clip * vec4f(p, 1.0), p, mix(tint, vec3f(0.88, 0.93, 1.0), white), light(n, reach * under(place.xyz)), y);
 }

@@ -38,9 +38,11 @@ public struct RunScene: Sendable {
         // Older regions have no ground file, and one that cannot be read is no
         // reason to show nothing: the streets' own areas are there either way.
         let ground = try? pack("ground").map { try GroundPack($0, decode: decode) }
-        let cover = try (try? LandCover(model: model, streets: streets, trails: trails, ground: ground)) ?? LandCover(model: model, streets: streets, trails: trails)
-        self.cover = cover
         isSnowy = !route.legs.isEmpty
+        // The pistes of a region that has them; without the file it is snow and woods.
+        let ski = isSnowy ? try? pack("ski") : nil
+        let cover = try (try? LandCover(model: model, streets: streets, trails: trails, ground: ground, ski: ski)) ?? LandCover(model: model, streets: streets, trails: trails)
+        self.cover = cover
         var found = cover.ground.map { PlaceNearby($0, model).setting } ?? Setting()
         found.isSnowy = isSnowy
         automatic = found
