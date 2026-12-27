@@ -267,7 +267,7 @@ final class MapBox: UIView, MLNMapViewDelegate {
         map.logoView.isHidden = true
         // MapCredits says it, in sight at all times.
         map.attributionButton.isHidden = true
-        map.maximumZoomLevel = 17
+        map.maximumZoomLevel = 18.5
         // The phone's own dot, apart from the run's line and its marker.
         map.tintColor = .systemBlue
         addSubview(map)

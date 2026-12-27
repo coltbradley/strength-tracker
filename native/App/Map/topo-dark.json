@@ -199,7 +199,7 @@
     "hillshade-shadow-color": "#000000",
     "hillshade-highlight-color": "#5a604f",
     "hillshade-accent-color": "#000000",
-    "hillshade-exaggeration": 0.65
+    "hillshade-exaggeration": 0.6
    },
    "metadata": {
     "parts": [
@@ -241,7 +241,7 @@
    },
    "minzoom": 11,
    "paint": {
-    "line-color": "#17303f",
+    "line-color": "#4d8fb5",
     "line-width": [
      "interpolate",
      [
@@ -265,7 +265,7 @@
    "source-layer": "contour",
    "minzoom": 11,
    "paint": {
-    "line-color": "#6b5637",
+    "line-color": "#94774a",
     "line-width": [
      "case",
      [
@@ -279,8 +279,8 @@
       ],
       1
      ],
-     1.1,
-     0.5
+     1.2,
+     0.6
     ],
     "line-opacity": [
      "interpolate",
@@ -291,9 +291,181 @@
       "zoom"
      ],
      11,
-     0.3,
+     [
+      "case",
+      [
+       "==",
+       [
+        "to-number",
+        [
+         "get",
+         "major"
+        ]
+       ],
+       1
+      ],
+      0.4,
+      0
+     ],
+     12.5,
+     [
+      "case",
+      [
+       "==",
+       [
+        "to-number",
+        [
+         "get",
+         "major"
+        ]
+       ],
+       1
+      ],
+      0.4,
+      0.11
+     ],
      14,
-     0.6
+     [
+      "case",
+      [
+       "==",
+       [
+        "to-number",
+        [
+         "get",
+         "major"
+        ]
+       ],
+       1
+      ],
+      0.75,
+      0.6
+     ],
+     15.5,
+     [
+      "case",
+      [
+       "==",
+       [
+        "to-number",
+        [
+         "get",
+         "major"
+        ]
+       ],
+       1
+      ],
+      0.75,
+      0.75
+     ]
+    ]
+   },
+   "metadata": {
+    "parts": [
+     "contours"
+    ]
+   }
+  },
+  {
+   "id": "contour-close",
+   "type": "line",
+   "source": "contours",
+   "source-layer": "contour_close",
+   "minzoom": 15,
+   "paint": {
+    "line-color": "#94774a",
+    "line-width": [
+     "case",
+     [
+      "==",
+      [
+       "to-number",
+       [
+        "get",
+        "major"
+       ]
+      ],
+      1
+     ],
+     1.2,
+     0.4
+    ],
+    "line-opacity": [
+     "interpolate",
+     [
+      "linear"
+     ],
+     [
+      "zoom"
+     ],
+     11,
+     [
+      "case",
+      [
+       "==",
+       [
+        "to-number",
+        [
+         "get",
+         "major"
+        ]
+       ],
+       1
+      ],
+      0.4,
+      0
+     ],
+     12.5,
+     [
+      "case",
+      [
+       "==",
+       [
+        "to-number",
+        [
+         "get",
+         "major"
+        ]
+       ],
+       1
+      ],
+      0.4,
+      0.11
+     ],
+     14,
+     [
+      "case",
+      [
+       "==",
+       [
+        "to-number",
+        [
+         "get",
+         "major"
+        ]
+       ],
+       1
+      ],
+      0.75,
+      0.6
+     ],
+     15.5,
+     [
+      "case",
+      [
+       "==",
+       [
+        "to-number",
+        [
+         "get",
+         "major"
+        ]
+       ],
+       1
+      ],
+      0.75,
+      0.75
+     ]
     ]
    },
    "metadata": {
@@ -326,7 +498,7 @@
    },
    "minzoom": 13,
    "paint": {
-    "line-color": "#4a4c49",
+    "line-color": "#565955",
     "line-width": [
      "interpolate",
      [
@@ -369,7 +541,7 @@
    },
    "minzoom": 10,
    "paint": {
-    "line-color": "#4a4c49",
+    "line-color": "#565955",
     "line-width": [
      "interpolate",
      [
@@ -411,7 +583,7 @@
     "line-join": "round"
    },
    "paint": {
-    "line-color": "#4a4c49",
+    "line-color": "#565955",
     "line-width": [
      "interpolate",
      [
@@ -449,7 +621,7 @@
    },
    "minzoom": 12,
    "paint": {
-    "line-color": "#6d6b66",
+    "line-color": "#9b988f",
     "line-width": [
      "interpolate",
      [
@@ -534,7 +706,7 @@
      17,
      8
     ],
-    "line-opacity": 0.75
+    "line-opacity": 0.95
    },
    "metadata": {
     "parts": [
@@ -596,7 +768,7 @@
      17,
      8
     ],
-    "line-opacity": 0.75
+    "line-opacity": 0.95
    },
    "metadata": {
     "parts": [
@@ -649,11 +821,11 @@
       "zoom"
      ],
      10,
-     0.7,
+     0.8,
      12,
-     1.5,
+     1.7,
      14,
-     2.4,
+     2.6,
      17,
      4.6
     ]
@@ -772,11 +944,11 @@
       "zoom"
      ],
      10,
-     0.7,
+     0.8,
      12,
-     1.5,
+     1.7,
      14,
-     2.3,
+     2.5,
      17,
      4
     ],
@@ -850,7 +1022,7 @@
     "symbol-spacing": 320
    },
    "paint": {
-    "text-color": "#b4966a",
+    "text-color": "#c9aa7c",
     "text-halo-color": "#151715",
     "text-halo-width": 1.4
    },
@@ -991,7 +1163,9 @@
      12,
      10.5,
      15,
-     13
+     13,
+     18,
+     16
     ],
     "symbol-placement": "line",
     "symbol-spacing": 260,
@@ -1063,7 +1237,9 @@
      12,
      10.5,
      15,
-     13
+     13,
+     18,
+     16
     ],
     "symbol-placement": "line",
     "symbol-spacing": 260,
@@ -1333,9 +1509,9 @@
      " km"
     ],
     "text-font": [
-     "Noto Sans Regular"
+     "Noto Sans Medium"
     ],
-    "text-size": 10.5,
+    "text-size": 11,
     "symbol-placement": "line-center",
     "text-max-angle": 60,
     "text-offset": [
@@ -1344,7 +1520,7 @@
     ]
    },
    "paint": {
-    "text-color": "#b3b0a8",
+    "text-color": "#ecebe6",
     "text-halo-color": "#151715",
     "text-halo-width": 1.4
    },
