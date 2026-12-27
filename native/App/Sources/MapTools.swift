@@ -137,6 +137,8 @@ struct MapControls: View {
     let grades: RouteGrades?
     /// The 3D view has no dot for the phone.
     var locates = true
+    /// The 3D view's ground is dark under a light phone too.
+    var solid = false
 
     var body: some View {
         VStack(alignment: .trailing, spacing: Tokens.s4) {
@@ -146,7 +148,7 @@ struct MapControls: View {
                 Spacer(minLength: 0)
                 if locates { locate }
             }
-            if tools.graded, let grades { GradeLegend(notes: grades.notes) }
+            if tools.graded, let grades { GradeLegend(notes: grades.notes, solid: solid) }
         }
         .padding(Theme.gutter)
     }
@@ -227,6 +229,7 @@ struct MapNote: View {
 /// words fit, one under the other when the type is large.
 struct GradeLegend: View {
     let notes: [String]
+    var solid = false
     @Environment(\.colorScheme) private var scheme
     @AppStorage(MapChoice.look) private var look = MapLook.standard
 
@@ -266,7 +269,7 @@ struct GradeLegend: View {
     }
 
     private func swatch(_ band: GradeBand) -> some View {
-        Capsule().fill(Color(mapHex: band.hex(dark: look.isDark(phone: scheme == .dark))))
+        Capsule().fill(Color(mapHex: band.hex(dark: solid ? SceneLook.gradesAreDark(look) : look.isDark(phone: scheme == .dark))))
     }
 }
 

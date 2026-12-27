@@ -1,0 +1,368 @@
+// The 3D view's scene and the film made of it, on the demo run over made-up
+// hills: what is asserted is what a person would see go wrong.
+
+import Foundation
+import Testing
+@testable import StrengthPresentation
+@testable import StrengthReads
+
+private let mapPack = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+    .appendingPathComponent("../../../UITests/MapPack").standardizedFileURL
+
+private func advance(_ i: WordItem) -> Float { Float(i.text.count) * i.size * 0.6 }
+
+private struct Scene {
+    var model: TerrainModel
+    var cover: LandCover
+    var line: SceneLine
+
+    init(_ height: (Double, Double) -> Float = { x, y in Float(400 + 250 * sin(x * 5) * cos(y * 4)) }, hideEnds: Bool = false) throws {
+        let route = try #require(RouteDrawing(ActivityRoute(segments: [FixtureReads.demoRun], kmMarkers: FixtureReads.demoKm, trimRadiusM: 200)))
+        let (sw, ne) = route.corners, box = try #require(TerrainBox(south: sw.lat, west: sw.lon, north: ne.lat, east: ne.lon))
+        var heights: [Float] = []
+        for r in 0..<box.rows { for c in 0..<box.columns { heights.append(height(Double(c) / Double(box.columns - 1), Double(r) / Double(box.rows - 1))) } }
+        model = try #require(TerrainModel(route: route, grid: TerrainGrid(box: box, heights: heights)))
+        cover = try LandCover(model: model, streets: PMTiles(file: mapPack.appendingPathComponent("streets.pmtiles")),
+                              trails: PMTiles(file: mapPack.appendingPathComponent("trails.pmtiles")))
+        line = try #require(SceneLine(model, hideEnds: hideEnds))
+    }
+
+    func film(_ seconds: Float = FilmPlan.seconds) -> FilmPlan {
+        FilmPlan(model: model, line: line, card: RunCard(activity: "a", title: "Long trail run", day: "Sat 5 Dec", metres: 24_300, climbed: 1_221), seconds: seconds)
+    }
+}
+
+private func length(_ v: SIMD3<Float>) -> Float { (v * v).sum().squareRoot() }
+
+@Suite("Land cover")
+struct LandCoverTests {
+    @Test("an area is filled inside its edges and not in its holes")
+    func fill() {
+        var m = Mask(20, 20)
+        func square(_ a: Float, _ b: Float) -> [SIMD2<Float>] { [SIMD2(a, a), SIMD2(b, a), SIMD2(b, b), SIMD2(a, b)] }
+        m.fill([square(2, 18), square(8, 12)], 255)
+        let filled = m.values.filter { $0 > 0 }.count
+        #expect(filled == 240)
+        #expect(m.values[0] == 0 && m.values[3 * 20 + 3] == 255 && m.values[10 * 20 + 10] == 0)
+        // Wholly beside the picture is no reason to stop.
+        m.fill([square(-50, -20)], 9)
+        m.stroke([SIMD2(-50, -50), SIMD2(-20, -30)], 4, 9)
+        #expect(!m.values.contains(9))
+        #expect(LandCover.isHole(square(0, 1).reversed()) && !LandCover.isHole(square(0, 1)))
+    }
+
+    @Test("a line is as wide as asked")
+    func stroke() {
+        var m = Mask(40, 40)
+        m.stroke([SIMD2(20, -5), SIMD2(20, 45)], 6, 1)
+        for r in 0..<40 {
+            let wide = m.values[(r * 40)..<(r * 40 + 40)].filter { $0 > 0 }.count
+            #expect(wide == 6)
+        }
+        #expect(m.softened(1).values.count == 1_600)
+    }
+
+    @Test("the real map has woods, clearings and named trails, and none that is closed")
+    func real() throws {
+        let c = try Scene().cover
+        let wooded = Double(c.wood.values.filter { $0 > 150 }.count) / Double(c.wood.values.count)
+        #expect(wooded > 0.3 && wooded < 0.98)
+        #expect(c.trails.contains { $0.name == "Bootjack Trail" } && c.trails.contains(where: \.isTrack))
+        #expect(c.pixels.count == c.columns * c.rows * 4 && max(c.columns, c.rows) == LandCover.longSide)
+    }
+
+    @Test("without the map's files there is still ground to draw")
+    func bare() throws {
+        let s = try Scene(), none = try LandCover(model: s.model, streets: nil, trails: nil)
+        #expect(none.trails.isEmpty && !none.wood.values.contains { $0 > 0 })
+    }
+}
+
+@Suite("Scene ground")
+struct SceneGroundTests {
+    @Test("numbers survive being cut to two bytes")
+    func halves() {
+        #expect(SceneGround.half(0) == 0 && SceneGround.half(1) == 0x3c00 && SceneGround.half(-2) == 0xc000 && SceneGround.half(0.5) == 0x3800)
+        #expect(SceneGround.half(1e9) == 0x7bff && SceneGround.half(1e-9) == 0)
+        #expect(SceneGround.half(1.99999) == 0x4000)
+    }
+
+    @Test("a ridge throws its shadow away from the sun, not toward it")
+    func shade() throws {
+        // A wall from north to south down the middle; the sun is in the north-west.
+        let s = try Scene { x, y in abs(x - 0.5) < 0.03 ? 900 : Float(100 + 100 * y) }
+        let none = try LandCover(model: s.model, streets: nil, trails: nil)
+        let out = SceneGround.shade(s.model, none, .golden), columns = s.model.box.columns, row = s.model.box.rows / 2
+        func at(_ share: Double) -> Int { (row * columns + Int(share * Double(columns - 1))) * 4 }
+        #expect(out[at(0.6)] > out[at(0.6) + 1], "east of the wall lies in its shadow")
+        #expect(out[at(0.4)] < out[at(0.4) + 1], "west of it is lit")
+        #expect(out.count == columns * s.model.box.rows * 4)
+    }
+
+    @Test("no tree stands on a trail, on the run or in water, and the same wood grows every time")
+    func trees() throws {
+        let s = try Scene(), names = PaintedName.choose(s.cover, s.model, followed: [], line: s.line, paths: true, tracks: true, advance: advance)
+        let clear = SceneClearing(s.cover, line: s.line, names: names)
+        let trees = SceneGround.trees(s.model, s.cover, .golden, clear: clear, most: 4_000)
+        #expect(trees.count == 4_000 * 8 && !trees.contains { $0.isNaN })
+        #expect(trees == SceneGround.trees(s.model, s.cover, .golden, clear: clear, most: 4_000))
+        // Fewer trees are the first of the many: the live view's wood is the film's.
+        #expect(Array(trees.prefix(800)) == SceneGround.trees(s.model, s.cover, .golden, clear: clear, most: 100))
+        let run = s.line.pieces.flatMap { $0 }
+        for i in stride(from: 0, to: trees.count, by: 8 * 40) {
+            let near = run.map { TerrainModel.flat($0, SIMD3(trees[i], 0, trees[i + 2])) }.min()!
+            #expect(near > 0.03)
+            #expect(s.cover.water.values[s.cover.index(trees[i], trees[i + 2])] < 60)
+        }
+    }
+
+    @Test("the grain repeats without a seam and is not flat")
+    func grain() {
+        let g = SceneGround.grain(), n = SceneGround.grainSide
+        #expect(g.count == n * n * n * 2)
+        func at(_ i: Int, _ j: Int, _ k: Int) -> Int { Int(g[((k * n + j) * n + i) * 2]) }
+        var seam = 0, inside = 0
+        for k in 0..<n { for j in 0..<n {
+            seam += abs(at(n - 1, j, k) - at(0, j, k))
+            inside += abs(at(n / 2, j, k) - at(n / 2 + 1, j, k))
+        } }
+        #expect(Double(seam) < Double(inside) * 1.5)
+        #expect(Int(g.max()!) - Int(g.min()!) > 100)
+    }
+}
+
+@Suite("Scene line and names")
+struct SceneLineTests {
+    @Test("the band lies on the ground and faces outward")
+    func band() throws {
+        let s = try Scene()
+        for p in s.line.pieces.flatMap({ $0 }) { #expect(abs((s.model.height(x: p.x, z: p.z) ?? -9) - p.y) < 1e-3) }
+        let b = s.line.band(SIMD3(1, 0, 0))
+        #expect(b.corners.count % 16 == 0 && !b.corners.contains { $0.isNaN })
+        #expect(b.triangles.max()! < UInt32(b.corners.count / 16))
+        // Blown up to a real thickness, each triangle looks away from the middle.
+        func corner(_ i: UInt32) -> (SIMD3<Float>, SIMD3<Float>) {
+            let c = Array(b.corners[(Int(i) * 16)..<(Int(i) * 16 + 16)]), middle = SIMD3(c[0], c[1], c[2])
+            let out = SIMD3(c[4], c[5], c[6]) * c[7] + SIMD3(c[8], c[9], c[10]) * c[11]
+            return (middle + out * (0.004 * min(1, c[15])), out)
+        }
+        var wrong = 0, seen = 0
+        for i in stride(from: 0, to: b.triangles.count, by: 3) {
+            let v = (0..<3).map { corner(b.triangles[i + $0]) }, n = TerrainModel.cross(v[1].0 - v[0].0, v[2].0 - v[0].0)
+            guard length(n) > 1e-7 else { continue }
+            seen += 1
+            if (n * (v[0].1 + v[1].1 + v[2].1)).sum() < 0 { wrong += 1 }
+        }
+        #expect(seen > 10_000 && Double(wrong) < Double(seen) * 0.02)
+    }
+
+    @Test("a film leaves more of both ends off, but never most of the run")
+    func ends() throws {
+        let whole = try Scene(), cut = try Scene(hideEnds: true), hidden = SceneLine.hiddenM * whole.model.unitsPerMetre
+        let start = whole.line.pieces[0][0], finish = whole.line.pieces.last!.last!
+        #expect(TerrainModel.flat(cut.line.pieces[0][0], start) >= hidden * 0.99)
+        #expect(TerrainModel.flat(cut.line.pieces.last!.last!, finish) >= hidden * 0.99)
+        #expect(cut.line.metres < whole.line.metres - 800 && cut.line.metres > whole.line.metres * 0.5)
+        // A lap of a small field never gets far from its start.
+        let lap = (0...100).map { i -> SIMD3<Float> in
+            let a = Double(i) / 100 * 2 * .pi
+            return SIMD3(Float(cos(a)) * 0.02, 0, Float(sin(a)) * 0.02)
+        }
+        let small = SceneLine(pieces: [lap], unitsPerMetre: whole.model.unitsPerMetre), less = small.withoutEnds(whole.model)
+        #expect(abs(less.metres / small.metres - Double(SceneLine.leastShare)) < 0.05)
+    }
+
+    @Test("names lie along trails, each once, apart, and never upside down")
+    func names() throws {
+        let s = try Scene { _, _ in 100 }
+        let names = PaintedName.choose(s.cover, s.model, followed: ["Bootjack Trail"], line: s.line, paths: true, tracks: true, advance: advance)
+        #expect(names.first?.text == "Bootjack Trail")
+        #expect(names.count > 2 && names.count <= PaintedName.most && Set(names.map(\.text)).count == names.count)
+        #expect(PaintedName.choose(s.cover, s.model, followed: [], line: s.line, paths: false, tracks: false, advance: advance).isEmpty)
+        let words = SceneWords(names.flatMap { $0.text.map(PaintedName.letter) }, advance: advance)
+        for turn in stride(from: Float(0), to: 6.2, by: 0.7) {
+            let c = PaintedName.letters([names[0]], words: words, face: turn)
+            #expect(c.count % 4 == 0 && c.count > 0)
+            // Its first letter is on the left as the camera sees it.
+            let first = SIMD2(c[0], c[1]), last = SIMD2(c[c.count - 4], c[c.count - 3]), d = last - first
+            let right = d.x * Float(cos(Double(turn))) - d.y * Float(sin(Double(turn)))
+            #expect(right > -0.1)
+        }
+    }
+
+    @Test("no two words share a place in the picture of words")
+    func words() {
+        let items = (0..<200).map { WordItem("word \($0)", size: Float(20 + $0 % 7 * 18), weight: 700, edge: 5) }
+        let w = SceneWords(items + items, advance: advance), places = Array(w.places.values)
+        #expect(places.count == 200)
+        for (i, a) in places.enumerated() {
+            #expect(a.x >= 0 && a.x + a.width <= Float(SceneWords.width) && a.y + a.height <= Float(w.height))
+            for b in places[(i + 1)...] {
+                #expect(a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y)
+            }
+        }
+    }
+}
+
+@Suite("Scene picture")
+struct SceneFrameTests {
+    @Test("the shader's camera agrees with the one the labels are placed by")
+    func camera() throws {
+        let c = TerrainCamera(target: SIMD3(0.4, 0.2, -1), turn: 0.8, tilt: 0.7, distance: 14), view = SceneView(c)
+        for p in [SIMD3<Float>(0, 0, 0), SIMD3(3, 1, -2), SIMD3(-4, 0, 3)] {
+            let a = try #require(c.screen(p, width: 390, height: 700)), b = try #require(view.place(p, 390 / 700))
+            #expect(abs(a.x - b.x * 390) < 0.05 && abs(a.y - b.y * 700) < 0.05)
+        }
+        // Depth runs from 0 near to 1 far.
+        let m = view.clip(1), ahead = TerrainModel.unit(view.target - view.eye)
+        for (d, z) in [(SceneView.near, Float(0)), (SceneView.far, 1)] {
+            let p = view.eye + ahead * d, q = m[0] * p.x + m[1] * p.y + m[2] * p.z + m[3]
+            #expect(abs(q.z / q.w - z) < 1e-3)
+        }
+    }
+
+    @Test("the line keeps its width on the screen, near and far")
+    func thickness() throws {
+        let s = try Scene()
+        for distance in stride(from: Float(4), to: 60, by: 3) {
+            let f = SceneFrame(view: SceneView(TerrainCamera(target: SIMD3(0, 0, 0), turn: 0, tilt: 1, distance: distance)), width: 1_179, height: 2_100, pixelsPerPoint: 3)
+            let size = f.fields(s.model, .golden).first { $0.0 == "size" }!.1
+            #expect(abs(size.z * 2 / (distance * size.w) / 3 - f.linePoints) < 0.01)
+        }
+    }
+
+    @Test("every look of the map has a light of its own, whole colours, and a line that stands out")
+    func looks() {
+        let all = [SceneLook.of(.standard, dark: false), .of(.standard, dark: true), .of(.poster, dark: false), .of(.ink, dark: false)]
+        for (i, look) in all.enumerated() {
+            #expect(look.back.count == SceneLook.heights.count)
+            #expect(!all[(i + 1)...].contains(look))
+            func bright(_ c: SceneLook.Colour) -> Float { c.x * 0.2126 + c.y * 0.7152 + c.z * 0.0722 }
+            let a = bright(look.line) + 0.05, b = bright(look.lineEdge) + 0.05
+            #expect(max(a, b) / min(a, b) > 3)
+        }
+        #expect(SceneLook.heights == SceneLook.heights.sorted())
+        for land in Scenery.all {
+            for ground in [land.ground(.standard), land.ground(.poster), land.ground(.ink)] {
+                #expect(ground.open.count == 2 && ground.wood.count == 2 && ground.rock.count == 2 && ground.plants.count == 4)
+                // A colour that could not be read shows as pink.
+                #expect(!(ground.open + ground.wood + ground.rock + ground.plants + [ground.water]).contains(SIMD3(1, 0, 1)))
+            }
+        }
+        #expect(SceneLook.colour("#ffffff") == SIMD3(1, 1, 1) && SceneLook.colour("#000000") == SIMD3(0, 0, 0))
+    }
+}
+
+@Suite("Film")
+struct FilmTests {
+    @Test("nineteen seconds that open and close on the whole line and its numbers")
+    func story() throws {
+        let film = try Scene().film()
+        #expect(film.frames.count == 570)
+        let first = film.frames[0], last = film.frames[569]
+        #expect(first.drawn == 1 && first.totals == 1 && first.title == 1 && first.running == 0)
+        #expect(last.drawn == 1 && last.totals == 1 && last.running == 0 && last.head == nil)
+        let middle = film.frames[250]
+        #expect(middle.drawn > 0.2 && middle.drawn < 0.8 && middle.running == 1 && middle.totals == 0 && middle.head != nil)
+        // Once it draws itself it never goes back.
+        let drawn = film.frames.dropFirst(70).map(\.drawn)
+        #expect(zip(drawn, drawn.dropFirst()).allSatisfy { $0 <= $1 })
+        for w in zip(drawn, drawn.dropFirst()) { #expect(w.1 - w.0 < 0.006) }
+    }
+
+    @Test("the camera never jerks, never dives into a hill, and shows the whole line at both ends")
+    func calm() throws {
+        for ground in [{ x, y in Float(400 + 250 * sin(x * 5) * cos(y * 4)) }, { x, y in Float(500 + 400 * sin(x * 17) * sin(y * 13)) }] as [(Double, Double) -> Float] {
+            let s = try Scene(ground), film = s.film(), eyes = film.frames.map(\.view.eye), looks = film.frames.map(\.view.target)
+            for v in [eyes, looks] {
+                for i in 2..<v.count {
+                    let step = length(v[i] - v[i - 1]), turn = length(v[i] - v[i - 1] * 2 + v[i - 2])
+                    #expect(step < 0.25 && turn < 0.004, "picture \(i)")
+                }
+            }
+            for eye in eyes { if let h = s.model.height(x: eye.x, z: eye.z) { #expect(eye.y > h + 0.1) } }
+            for f in [film.frames[0], film.frames[569]] {
+                for p in s.line.pieces.flatMap({ $0 }) {
+                    let at = try #require(f.view.place(p, FilmPlan.width / FilmPlan.height))
+                    #expect(at.x > 0 && at.x < 1 && at.y > 0.15 && at.y < 0.68)
+                }
+            }
+        }
+    }
+
+    @Test("the end of the line stays in sight while it is drawn")
+    func head() throws {
+        let film = try Scene().film()
+        for (k, f) in film.frames.enumerated().dropFirst(90).prefix(350) {
+            guard let head = f.head else { continue }
+            let at = try #require(f.view.place(head, FilmPlan.width / FilmPlan.height))
+            #expect(at.x > 0.02 && at.x < 0.98 && at.y > 0.02 && at.y < 0.98, "picture \(k): \(at)")
+        }
+    }
+
+    @Test("a short film tells the same story, and any picture can be made on its own")
+    func short() throws {
+        let s = try Scene(), film = s.film(3)
+        #expect(film.frames.count == 90 && film.frames[0].drawn == 1 && film.frames[89].totals == 1)
+        #expect(film.frames.contains { $0.running == 1 })
+        let again = s.film(3)
+        #expect(again.frames == film.frames)
+        let words = SceneWords(film.items, advance: advance)
+        #expect(film.cards(40, words: words, look: .golden) == again.cards(40, words: words, look: .golden))
+        #expect(film.cards(40, words: words, look: .golden).count % 10 == 0)
+    }
+
+    @Test("the film names its map's makers, and every word it writes has a place")
+    func words() throws {
+        let film = try Scene().film(3)
+        let credit = FilmPlan.credit("Map © OpenStreetMap contributors (ODbL), Protomaps, Mapterhorn")
+        #expect(film.items.contains(credit))
+        #expect(MapSource.credit(MapSource.ground + [.overture]) == credit.text + ", Overture")
+        // On every picture, at full strength and inside it.
+        let words = SceneWords(film.items, advance: advance), place = try #require(words.places[credit])
+        for k in film.frames.indices {
+            let cards = film.cards(k, words: words, look: .golden)
+            // Six corners a piece; its first is the top left one.
+            let own = stride(from: 0, to: cards.count, by: 60).filter { i in
+                cards[i + 8] == 0 && abs(cards[i + 2] * Float(SceneWords.width) - place.x) < 0.01 && abs(cards[i + 3] * Float(words.height) - place.y) < 0.01
+            }
+            #expect(own.count == 1, "picture \(k)")
+            for i in own { #expect(cards[i + 7] == 1 && cards[i] >= 0 && cards[i + 20] <= FilmPlan.width && cards[i + 20] - cards[i] > 300) }
+        }
+        #expect(FilmPlan.kilometres(24_349) == "24.3" && FilmPlan.kilometres(960) == "1.0")
+        #expect(FilmPlan.metres(1_221.4) == "1,221" && FilmPlan.metres(1_005) == "1,005" && FilmPlan.metres(87) == "87")
+        for c in "24.3" + "1,221" { #expect(film.items.contains(FilmPlan.big(String(c))) && film.items.contains(FilmPlan.total(String(c)))) }
+    }
+
+    @Test("a run without a climb or a distance still makes a film")
+    func unknown() throws {
+        let s = try Scene(), film = FilmPlan(model: s.model, line: s.line, card: RunCard(activity: "a", title: "Run", day: nil, metres: nil, climbed: nil), seconds: 2)
+        let words = SceneWords(film.items, advance: advance)
+        for k in [0, 30, 59] { #expect(!film.cards(k, words: words, look: .golden).contains { $0.isNaN }) }
+    }
+}
+
+@Suite("Run scene")
+struct RunSceneTests {
+    @Test("a map without heights has no 3D view, and says so", arguments: ["nowhere"])
+    func noGround(folder: String) throws {
+        let route = try #require(RouteDrawing(ActivityRoute(segments: [FixtureReads.demoRun], kmMarkers: [], trimRadiusM: 200)))
+        #expect(throws: RunScene.Failure.self) {
+            _ = try RunScene(route, folder: URL(fileURLWithPath: "/\(folder)")) { _ in TilePixels(side: 0, rgba: []) }
+        }
+    }
+
+    @Test("parts turned off are not drawn, and the run's facts mark its film")
+    func parts() async throws {
+        let detail = try #require(await FixtureReads().activity(id: "a-trail")?.value)
+        let route = try #require(ActivityDetailModel.build(detail, timeZone: .gmt)?.route), card = try #require(route.card)
+        #expect(card.activity == "a-trail" && card.title == "Long trail run" && card.metres != nil && card.day != nil)
+        var other = route
+        other.card?.title = "Another name"
+        #expect(RunScene.content(route, map: "a") != RunScene.content(other, map: "a"))
+        #expect(RunScene.content(route, map: "a") != RunScene.content(route, map: "b"))
+        let s = try Scene()
+        #expect(SceneStrip.trails(s.cover, paths: false, tracks: false).triangles.isEmpty)
+        #expect(SceneStrip.trails(s.cover, paths: true, tracks: false).triangles.count < SceneStrip.trails(s.cover, paths: true, tracks: true).triangles.count)
+    }
+}

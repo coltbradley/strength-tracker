@@ -1,0 +1,166 @@
+// Asking for a film of a run, and what is seen of it while it is made.
+
+import StrengthPresentation
+import SwiftUI
+import UIKit
+
+struct FilmSheet: View {
+    let route: RouteDrawing
+    let folder: URL
+    let base: SceneBase?
+    let look: MapLook
+    let isDark: Bool
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var film = FilmExporter.shared
+    /// On each time: leaving the ends in is a choice for one film.
+    @State private var hidesEnds = true
+
+    private var isThisRun: Bool { film.activity == route.card?.activity }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: Tokens.s9) {
+                    switch film.stage {
+                    case .none, .failed:
+                        ask
+                    default:
+                        if !isThisRun { Text(FilmText.other) }
+                        FilmProgress()
+                        if isThisRun, film.stage != .joining, !isReady { Text(FilmText.goOn).foregroundStyle(Theme.textDim) }
+                    }
+                }
+                .font(Typeface.sans(16))
+                .foregroundStyle(Theme.text)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(Theme.gutter)
+            }
+            .background(Theme.paper)
+            .navigationTitle(FilmText.share)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Close") { dismiss() }.accessibilityIdentifier("film-close") } }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private var isReady: Bool {
+        if case .ready = film.stage { return true }
+        return false
+    }
+
+    @ViewBuilder private var ask: some View {
+        Text(FilmText.about)
+        VStack(alignment: .leading, spacing: Tokens.s4) {
+            Toggle(FilmText.hide, isOn: $hidesEnds)
+                .font(Typeface.sans(16, .bold))
+                .frame(minHeight: Theme.minTarget)
+                .tint(Theme.accent)
+                .accessibilityIdentifier("film-hide-ends")
+            Text(FilmText.hideMore).foregroundStyle(Theme.textDim)
+        }
+        if film.stage == .failed { Text(FilmText.failed).foregroundStyle(Theme.danger) }
+        Button(FilmText.make) {
+            film.start(route, folder: folder, base: base, look: look, isDark: isDark, hidesEnds: hidesEnds)
+        }
+        .buttonStyle(PrimaryButtonStyle())
+        .accessibilityIdentifier("film-make")
+    }
+}
+
+/// How far the film is, a way to stop it, and the film once it is there. The
+/// same in the sheet and, small, over the rest of the app.
+struct FilmProgress: View {
+    @State private var film = FilmExporter.shared
+    @State private var sharing: SharedFilm?
+
+    private struct SharedFilm: Identifiable {
+        let url: URL
+        var id: URL { url }
+    }
+
+    var body: some View {
+        HStack(spacing: Tokens.s4) {
+            if case .ready(let url) = film.stage {
+                Button { sharing = SharedFilm(url: url) } label: {
+                    Label(FilmText.ready, systemImage: "square.and.arrow.up")
+                        .font(Typeface.sans(16, .bold))
+                        .padding(.horizontal, Tokens.s4)
+                        .frame(minHeight: Theme.minTarget)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("film-ready")
+            } else {
+                if film.isDrawing || film.stage == .joining { ProgressView() }
+                Text(words)
+                    .font(Typeface.sans(16, .bold))
+                    .monospacedDigit()
+                    .frame(minHeight: Theme.minTarget)
+                    .accessibilityIdentifier("film-progress")
+            }
+            Button { film.clear() } label: {
+                Image(systemName: "xmark")
+                    .frame(width: Theme.minTarget, height: Theme.minTarget)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(isReady ? FilmText.delete : "Cancel film")
+            .accessibilityIdentifier("film-cancel")
+        }
+        .foregroundStyle(Theme.text)
+        .sheet(item: $sharing) { shared in
+            ShareFilm(url: shared.url) { done in
+                sharing = nil
+                // Sent or saved: the copy here has done its work.
+                if done { film.clear() }
+            }
+            .presentationDetents([.medium, .large])
+        }
+    }
+
+    private var isReady: Bool {
+        if case .ready = film.stage { return true }
+        return false
+    }
+
+    private var words: String {
+        switch film.stage {
+        case .making(let share): FilmText.making(share)
+        case .waiting(let why): FilmText.waiting(why)
+        case .joining: FilmText.joining
+        case .failed: FilmText.failed
+        case .none, .ready: ""
+        }
+    }
+}
+
+/// Over the app's screens while there is a film.
+struct FilmChip: View {
+    @State private var film = FilmExporter.shared
+
+    var body: some View {
+        if film.stage != .none, film.stage != .failed {
+            FilmProgress()
+                .padding(.leading, Tokens.s8)
+                .background(Theme.raised, in: Capsule())
+                .overlay(Capsule().stroke(Theme.rule, lineWidth: 1))
+                .padding(Tokens.s4)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("film-chip")
+        }
+    }
+}
+
+private struct ShareFilm: UIViewControllerRepresentable {
+    let url: URL
+    let finished: (Bool) -> Void
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        let sheet = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+        sheet.completionWithItemsHandler = { _, completed, _, _ in finished(completed) }
+        return sheet
+    }
+
+    func updateUIViewController(_ sheet: UIActivityViewController, context: Context) {}
+}

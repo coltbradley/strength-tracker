@@ -352,6 +352,11 @@ public struct ActivityDetailModel: Equatable, Sendable {
                 route?.grades = RouteGrades.build(line, profile)
             }
         }
+        // A film counts up distance and climb, which on a ski day are partly lifts.
+        if !skis {
+            route?.card = RunCard(activity: a.id, title: ActivityListModel.title(a), day: Dates.instant(a.startedAt).map { Dates.shortDay(Dates.localDate($0, timeZone)) },
+                                  metres: a.distanceM, climbed: a.ascentM)
+        }
         var model = ActivityDetailModel(
             title: ActivityListModel.title(a), subtitle: subtitle(a, timeZone),
             origin: "From \(Origin.line(a, d.copies))", rating: rating(a, timeZone),
@@ -661,6 +666,8 @@ public struct RouteDrawing: Equatable, Sendable {
     public internal(set) var grades: RouteGrades?
     /// A ski day's runs and lifts, those that can be placed; empty otherwise.
     public internal(set) var legs: [RouteLeg] = []
+    /// What a film of this run says about it.
+    public internal(set) var card: RunCard?
     /// Metres in one unit of the square.
     var metresPerUnit: Double
     /// Every kilometre marker found on the line, in order: metres run, which

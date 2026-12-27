@@ -82,7 +82,7 @@ enum SkiGround {
     }
 
     private static func color(_ hex: String) -> UIColor {
-        let c = TerrainStyle.colour(hex) ?? .zero
+        let c = SkiSign.colour(hex) ?? .zero
         return UIColor(red: c.x, green: c.y, blue: c.z, alpha: 1)
     }
 }

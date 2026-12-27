@@ -43,7 +43,7 @@ private func madeUp(_ box: TerrainBox, _ height: (Double, Double) -> Float) -> T
 
 private func model(_ height: (Double, Double) -> Float) throws -> TerrainModel {
     let route = try demoRoute(), box = try box(route)
-    return try #require(TerrainModel(route: route, grid: madeUp(box, height), picture: box.picture()))
+    return try #require(TerrainModel(route: route, grid: madeUp(box, height)))
 }
 
 @Suite("Map pack files")
@@ -136,17 +136,6 @@ struct TerrainGridTests {
         #expect(TerrainBox(south: 1, west: 5, north: 0, east: 6) == nil)
     }
 
-    @Test("the picture of the map covers the box exactly across, and no less down")
-    func picture() throws {
-        for (south, west, north, east) in [(37.9, -122.63, 37.94, -122.58), (37.9, -122.6, 37.901, -122.599), (37.0, -122.9, 38.0, -122.6)] {
-            let box = try #require(TerrainBox(south: south, west: west, north: north, east: east))
-            let p = box.picture(), world = 512 * pow(2, p.zoom)
-            #expect(abs(box.width * world - Double(p.width)) < 1e-6)
-            #expect(Double(p.height) >= box.height * world - 1e-3 && Double(p.height) < box.height * world + 1)
-            #expect(Double(max(p.width, p.height)) * p.scale < 3_073)
-        }
-    }
-
     /// A flat pack whose tiles say their own height, and one tile missing.
     @Test("heights run on across tiles, and a missing tile is a gap, never a spike")
     func seams() throws {
@@ -180,7 +169,7 @@ struct TerrainGridTests {
         }
         #expect(pixel > 1 && gaps > 1_000)
         let route = try demoRoute()
-        let model = try #require(TerrainModel(route: route, grid: grid, picture: box.picture()))
+        let model = try #require(TerrainModel(route: route, grid: grid))
         #expect(!model.ground.positions.contains { $0.isNaN } && !model.ground.normals.contains { $0.isNaN })
         #expect(model.ground.triangles.count / 6 < (box.columns - 1) * (box.rows - 1) - gaps / 2)
     }
@@ -227,7 +216,7 @@ struct TerrainGridTests {
         // The grid's corners fall beside the very top, never above it.
         let top = try #require(grid.heights.max())
         #expect(top > 770 && top < 786)
-        let model = try #require(TerrainModel(route: demoRoute(), grid: grid, peaks: Peak.inside(box, streets: PMTiles(file: mapPack.appendingPathComponent("streets.pmtiles"))), picture: box.picture()))
+        let model = try #require(TerrainModel(route: demoRoute(), grid: grid, peaks: Peak.inside(box, streets: PMTiles(file: mapPack.appendingPathComponent("streets.pmtiles")))))
         let peak = try #require(model.labels.first { $0.kind == .summit })
         #expect(peak.text == "Mount Tamalpais East Peak\n784 m")
         #expect(abs(model.metres(peak.at.y) - 784) < 15)
@@ -271,31 +260,6 @@ struct TerrainMapTests {
         // A pack without the names says so by having none.
         #expect(try FollowedTrail.along(route, in: box(route), trails: PMTiles(file: mapPack.appendingPathComponent("streets.pmtiles"))).isEmpty)
     }
-
-    @Test("the draped style keeps the trails and drops words, shading and the run")
-    func style() throws {
-        for theme in ["light", "dark", "poster", "ink"] {
-            let url = mapPack.appendingPathComponent("../../App/Map/topo-\(theme).json").standardizedFileURL
-            let style = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
-            let draped = TerrainStyle.draped(style)
-            let layers = try #require(draped["layers"] as? [[String: Any]])
-            let ids = layers.compactMap { $0["id"] as? String }
-            #expect(Set(["background", "water", "contour", "trail-path", "trail-track"]).isSubset(of: ids))
-            #expect(!layers.contains { ["symbol", "hillshade"].contains($0["type"] as? String) })
-            #expect(!ids.contains { $0.hasPrefix("route") || $0 == "km" || $0 == "here" })
-            let sources = try #require(draped["sources"] as? [String: Any])
-            #expect(Set(sources.keys) == ["streets", "contours", "trails"])
-            #expect(!layers.contains { $0["source-layer"] as? String == "roads" || $0["type"] as? String == "circle" }, "\(theme)")
-            for line in ["route", "route-edge", "trail-path"] { #expect(TerrainStyle.lineColour(line, in: style) != nil, "\(theme) \(line)") }
-            let fewer = TerrainStyle.draped(style, off: [.trails, .contours])["layers"] as? [[String: Any]] ?? []
-            #expect(!fewer.contains { ["trail-path", "contour"].contains($0["id"] as? String) })
-            #expect(fewer.contains { $0["id"] as? String == "trail-track" })
-        }
-        let old = TerrainStyle.draped(["sources": ["trails": ["type": "vector"]], "layers": [["id": "t", "type": "line", "source": "trails"]]], lacking: ["trails"])
-        #expect((old["layers"] as? [[String: Any]])?.isEmpty == true)
-        #expect(TerrainStyle.lineColour("a", in: ["layers": [["id": "a", "paint": ["line-color": "#ff8000"]]]]) == SIMD3(1, 128.0 / 255, 0))
-        #expect(TerrainStyle.lineColour("a", in: ["layers": [["id": "a", "paint": ["line-color": ["get", "c"]]]]]) == nil)
-    }
 }
 
 @Suite("Terrain model")
@@ -314,18 +278,14 @@ struct TerrainModelTests {
         }
     }
 
-    @Test("the block is closed, ten wide and faces outward")
+    @Test("the ground is ten wide and faces up")
     func block() throws {
         let m = try model { x, y in Float(300 + 200 * sin(x * 5) * cos(y * 4)) }
         #expect(m.ground.count == 243 * 256 && m.ground.triangles.count == 242 * 255 * 6)
-        #expect(m.ground.positions.count == m.ground.normals.count && m.ground.texture.count == m.ground.count * 2)
-        #expect(m.sides.triangles.count == (242 + 255) * 2 * 6)
-        #expect(Self.facesOut(m.ground) && Self.facesOut(m.sides))
+        #expect(m.ground.positions.count == m.ground.normals.count)
+        #expect(Self.facesOut(m.ground))
         #expect(abs(m.reach.z - 5) < 1e-4 && m.reach.x < 5)
         #expect(m.ground.triangles.max()! < UInt32(m.ground.count))
-        // The picture's corners are the block's corners.
-        #expect(abs(m.ground.texture[0]) < 1e-4 && abs(m.ground.texture[1]) < 1e-3)
-        #expect(abs(m.ground.texture[m.ground.texture.count - 2] - 1) < 1e-4)
     }
 
     @Test("the line lies on the drawn ground everywhere")
@@ -334,12 +294,6 @@ struct TerrainModelTests {
         #expect(m.line.count == 1 && m.line[0].count > 1_000)
         for p in m.line[0] { #expect(abs((m.height(x: p.x, z: p.z) ?? -9) - p.y) < 1e-3) }
         for (a, b) in zip(m.line[0], m.line[0].dropFirst()) { #expect(TerrainModel.flat(a, b) < 10.0 / 255 * 0.5) }
-        let tube = TerrainModel.tube(m.line, radius: 0.05, rise: 0.05)
-        #expect(tube.count == m.line[0].count * 8 + 2 && !tube.positions.contains { $0.isNaN })
-        let straight = try #require(TerrainBox(south: 37.9, west: -122.61, north: 37.9, east: -122.59))
-        let along = try #require(RouteDrawing(ActivityRoute(segments: [ActivityDetailTests.encode([(37.9, -122.61), (37.9, -122.59)])], kmMarkers: [], trimRadiusM: 200)))
-        let flat = try #require(TerrainModel(route: along, grid: madeUp(straight) { _, _ in 5 }, picture: straight.picture()))
-        #expect(Self.facesOut(TerrainModel.tube(flat.line, radius: 0.05, rise: 0.05)))
     }
 
     @Test("the bands lie on the same ground as the line, and are none when unknown")
@@ -349,21 +303,19 @@ struct TerrainModelTests {
         let line = route.lines[0], half = line.count / 2
         route.grades = RouteGrades(lines: [GradeLine(band: .up, line: Array(line[...half])), GradeLine(band: .down, line: Array(line[half...]))], notes: [])
         let box = try box(route)
-        let m = try #require(TerrainModel(route: route, grid: madeUp(box) { x, _ in Float(x * 700) }, picture: box.picture()))
+        let m = try #require(TerrainModel(route: route, grid: madeUp(box) { x, _ in Float(x * 700) }))
         #expect(m.bands.map(\.band) == [.down, .up])
         for p in m.bands.flatMap(\.line).flatMap({ $0 }) { #expect(abs((m.height(x: p.x, z: p.z) ?? -9) - p.y) < 1e-3) }
         #expect(m.bands[1].line[0].first == m.line[0].first)
     }
 
-    @Test("a gap in the ground breaks the line and gets walls of its own")
+    @Test("a gap in the ground breaks the line")
     func gap() throws {
-        let whole = try model { _, _ in 100 }
         let m = try model { x, _ in x > 0.45 && x < 0.5 ? .nan : 100 }
         #expect(m.line.count > 1)
-        #expect(m.sides.triangles.count > whole.sides.triangles.count)
         #expect(m.height(x: -0.2, z: 0) == nil)
         let route = try demoRoute(), box = try box(route)
-        #expect(TerrainModel(route: route, grid: madeUp(box) { _, _ in .nan }, picture: box.picture()) == nil)
+        #expect(TerrainModel(route: route, grid: madeUp(box) { _, _ in .nan }) == nil)
     }
 
     @Test("start, finish, kilometres and north are named, most important first")
@@ -437,15 +389,6 @@ struct TerrainCameraTests {
         c.slide(x: 40, y: 30, height: height, over: m)
         let at = try #require(c.screen(SIMD3(0, 0, 0), width: width, height: height))
         #expect(abs(at.x - width / 2 - 40) < 3 && abs(at.y - height / 2 - 30) < 5)
-    }
-
-    @Test("the line keeps its width on the screen, near and far")
-    func thickness() {
-        for distance in stride(from: Float(1.2), to: 60, by: 0.7) {
-            let c = TerrainCamera(target: SIMD3(0, 0, 0), turn: 0, tilt: 1, distance: distance)
-            let points = c.lineRadius * 2 / TerrainCamera.pointSize(at: distance, height: height)
-            #expect(points > 5 && points < 7)
-        }
     }
 
     @Test("moving between views takes the short way round and ends exactly there")

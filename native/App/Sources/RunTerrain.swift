@@ -1,10 +1,9 @@
 // A run on a 3D model of the ground, to turn, tilt and come close to. The
-// heights, the map laid over them and the names all come from the region's
+// heights, the woods, the trails and the names all come from the region's
 // files on this phone (ST-177, ST-179). What is drawn is decided in
-// StrengthPresentation (Terrain/); here it goes to SceneKit.
+// StrengthPresentation (Terrain/) and drawn by SceneRenderer.
 
-import MapLibre
-import SceneKit
+import MetalKit
 import StrengthPresentation
 import SwiftUI
 
@@ -46,7 +45,7 @@ struct RunTerrain: View {
 
     private enum Stage {
         case building
-        case ready(TerrainParts)
+        case ready(SceneSet)
         case failed
     }
 
@@ -54,21 +53,24 @@ struct RunTerrain: View {
     @AppStorage(MapChoice.look) private var look = MapLook.standard
     @AppStorage(MapChoice.off) private var off = ""
     @State private var stage = Stage.building
-    /// Kept while the look changes: the ground does not.
-    @State private var shape: TerrainShape?
     /// Counts the taps on "Show the whole run".
     @State private var returns = 0
-
-    private var file: String { look.file(phone: scheme == .dark) }
+    @State private var filming = false
 
     var body: some View {
         ZStack {
             Theme.paper
             content
         }
-        .task(id: "\(file) \(off)") {
-            await build(file: file, dark: look.isDark(phone: scheme == .dark), off: MapPart.read(off))
+        .task(id: "\(look.rawValue) \(scheme == .dark) \(off)") { await build() }
+        .sheet(isPresented: $filming) {
+            FilmSheet(route: route, folder: folder, base: base, look: look, isDark: scheme == .dark)
         }
+    }
+
+    private var base: SceneBase? {
+        if case .ready(let set) = stage { return set.base }
+        return nil
     }
 
     @ViewBuilder private var content: some View {
@@ -81,10 +83,10 @@ struct RunTerrain: View {
                 .multilineTextAlignment(.center)
                 .padding(32)
                 .accessibilityIdentifier("terrain-failed")
-        case .ready(let parts):
-            TerrainView(parts: parts, graded: graded, returns: returns)
+        case .ready(let set):
+            TerrainView(set: set, graded: graded, gradesAreDark: SceneLook.gradesAreDark(look), returns: returns)
                 .overlay(alignment: .topLeading) { scale }
-                .overlay(alignment: .topTrailing) { whole }
+                .overlay(alignment: .topTrailing) { actions }
         }
     }
 
@@ -99,45 +101,56 @@ struct RunTerrain: View {
             .padding(Tokens.s8)
     }
 
-    private var whole: some View {
-        Button { returns += 1 } label: {
-            Image(systemName: "arrow.counterclockwise")
+    private var actions: some View {
+        VStack(alignment: .trailing, spacing: Tokens.s4) {
+            round("arrow.counterclockwise", TerrainText.whole, "terrain-whole") { returns += 1 }
+            if route.card != nil {
+                round("film", FilmText.share, "terrain-film") { filming = true }
+            }
+        }
+        // Under the 2D and 3D buttons.
+        .padding(.top, Theme.minTarget + Tokens.s4 * 2)
+        .padding(.trailing, Tokens.s4)
+    }
+
+    private func round(_ symbol: String, _ name: String, _ id: String, _ act: @escaping () -> Void) -> some View {
+        Button(action: act) {
+            Image(systemName: symbol)
                 .foregroundStyle(Theme.text)
                 .frame(width: Theme.minTarget, height: Theme.minTarget)
                 .background(Theme.raised, in: Circle())
                 .overlay(Circle().stroke(Theme.rule, lineWidth: 1))
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(TerrainText.whole)
-        .accessibilityIdentifier("terrain-whole")
-        // Under the 2D and 3D buttons.
-        .padding(.top, Theme.minTarget + Tokens.s4 * 2)
-        .padding(.trailing, Tokens.s4)
+        .accessibilityLabel(name)
+        .accessibilityIdentifier(id)
     }
 
-    private func build(file: String, dark: Bool, off: Set<MapPart>) async {
+    private func build() async {
         // A change of look keeps the old one in sight until the new one is ready.
         if case .failed = stage { stage = .building }
-        let route = self.route, folder = self.folder
+        let route = self.route, folder = self.folder, kept = base
+        let look = SceneLook.of(self.look, dark: scheme == .dark), off = MapPart.read(self.off)
         do {
-            let shape: TerrainShape
-            if let kept = self.shape {
-                shape = kept
-            } else {
-                shape = try await Task.detached(priority: .userInitiated) { try TerrainShape.read(route, folder) }.value
-                self.shape = shape
-            }
+            let set = try await Task.detached(priority: .userInitiated) { () throws -> SceneSet in
+                let shop = try SceneShop.open()
+                let base: SceneBase
+                if let kept, kept.look == look {
+                    base = kept
+                } else {
+                    let scene = try kept?.scene ?? RunScene(route, folder: folder) { tile in try autoreleasepool { try TerrainImage.pixels(tile) } }
+                    base = try SceneBase(shop, scene, look, sharing: kept)
+                }
+                guard let line = SceneLine(base.scene.model) else { throw RunScene.Failure.noGround }
+                let dressing = SceneDressing(base.scene, look: look, line: line, off: off, trees: SceneDressing.liveTrees, advance: SceneType.advance)
+                return try SceneSet(shop, base, dressing, items: SceneSigns.items(base.scene.model.labels), off: off)
+            }.value
             try Task.checkCancellation()
-            guard let shipped = TopoMap.shipped(file: file, folder: folder) else { throw MapPicture.Failure.noStyle }
-            let lacking = Set(["trails", "contours"].filter { name in
-                !FileManager.default.fileExists(atPath: folder.appendingPathComponent("\(name).pmtiles").path)
-            })
-            let map = try await MapPicture().draw(shape.picture, style: TerrainStyle.draped(shipped, lacking: lacking, off: off))
-            try Task.checkCancellation()
-            stage = .ready(TerrainParts(shape: shape, map: map, look: TerrainLook(dark: dark, style: shipped, off: off)))
+            stage = .ready(set)
         } catch is CancellationError {
             // The view closed, or the look changed and it is building again.
         } catch {
+            guard !Task.isCancelled else { return }
             #if DEBUG
             if AppModel.isFixture { assertionFailure("the 3D view was not built: \(error)") }
             #endif
@@ -146,183 +159,16 @@ struct RunTerrain: View {
     }
 }
 
-/// The shapes, made off the main thread. Nothing else holds them while they
-/// are made, so they may cross to it.
-private struct TerrainShape: @unchecked Sendable {
-    let model: TerrainModel
-    let picture: TerrainBox.Picture
-    let ground: SCNGeometry
-    let sides: SCNGeometry
-
-    enum Failure: Error { case noBox, noGround }
-
-    static func read(_ route: RouteDrawing, _ folder: URL) throws -> TerrainShape {
-        let (southWest, northEast) = route.corners
-        guard let box = TerrainBox(south: southWest.lat, west: southWest.lon, north: northEast.lat, east: northEast.lon) else {
-            throw Failure.noBox
-        }
-        func pack(_ name: String) throws -> PMTiles? {
-            let file = folder.appendingPathComponent("\(name).pmtiles")
-            return FileManager.default.fileExists(atPath: file.path) ? try PMTiles(file: file) : nil
-        }
-        guard let terrain = try pack("terrain") else { throw Failure.noGround }
-        let grid = try TerrainGrid.load(box, from: terrain) { tile in
-            try autoreleasepool { try TerrainImage.pixels(tile) }
-        }
-        var peaks: [Peak] = [], trails: [FollowedTrail] = []
-        if let streets = try pack("streets") { peaks = try Peak.inside(box, streets: streets) }
-        if let named = try pack("trails") { trails = try FollowedTrail.along(route, in: box, trails: named) }
-        let picture = box.picture()
-        guard let model = TerrainModel(route: route, grid: grid, peaks: peaks, trails: trails, picture: picture) else {
-            throw Failure.noGround
-        }
-        return TerrainShape(model: model, picture: picture, ground: geometry(model.ground), sides: geometry(model.sides))
-    }
-
-    static func geometry(_ mesh: TerrainMesh) -> SCNGeometry {
-        func source(_ numbers: [Float], _ semantic: SCNGeometrySource.Semantic, _ each: Int) -> SCNGeometrySource {
-            SCNGeometrySource(data: numbers.withUnsafeBufferPointer { Data(buffer: $0) }, semantic: semantic,
-                              vectorCount: numbers.count / each, usesFloatComponents: true, componentsPerVector: each,
-                              bytesPerComponent: MemoryLayout<Float>.size, dataOffset: 0, dataStride: each * MemoryLayout<Float>.size)
-        }
-        var sources = [source(mesh.positions, .vertex, 3), source(mesh.normals, .normal, 3)]
-        if !mesh.texture.isEmpty { sources.append(source(mesh.texture, .texcoord, 2)) }
-        let triangles = SCNGeometryElement(data: mesh.triangles.withUnsafeBufferPointer { Data(buffer: $0) }, primitiveType: .triangles,
-                                           primitiveCount: mesh.triangles.count / 3, bytesPerIndex: MemoryLayout<UInt32>.size)
-        return SCNGeometry(sources: sources, elements: [triangles])
-    }
-}
-
-/// The colours: the flat map's for the run and the trails, the app's for the
-/// rest, light or dark as the map is.
-private struct TerrainLook {
-    let dark: Bool
-    let paper: UIColor
-    let raised: UIColor
-    let text: UIColor
-    let side: UIColor
-    let line: UIColor
-    let edge: UIColor
-    let trail: UIColor
-    /// A dark map is drawn to be read flat; lit like a light one its hills
-    /// would sink into black.
-    let sun: CGFloat
-    let sky: CGFloat
-    let names: Bool
-    let trailNames: Bool
-
-    init(dark: Bool, style: [String: Any], off: Set<MapPart>) {
-        let traits = UITraitCollection(userInterfaceStyle: dark ? .dark : .light)
-        func token(_ colour: Color) -> UIColor { UIColor(colour).resolvedColor(with: traits) }
-        func layer(_ name: String, _ otherwise: Color) -> UIColor {
-            TerrainStyle.lineColour(name, in: style).map(Self.plain) ?? token(otherwise)
-        }
-        self.dark = dark
-        paper = token(Theme.paper)
-        raised = token(Theme.raised)
-        text = token(Theme.text)
-        side = token(Theme.keyPress)
-        line = layer("route", Theme.accent)
-        edge = layer("route-edge", Theme.raised)
-        trail = layer("trail-path", Theme.text)
-        // Without hill shading only enough is left to see that it is solid.
-        let shaded = !off.contains(.hills)
-        sun = shaded ? (dark ? 1_600 : 850) : (dark ? 500 : 300)
-        sky = shaded ? (dark ? 800 : 420) : (dark ? 1_500 : 780)
-        names = !off.contains(.names)
-        trailNames = names && !off.contains(.trails)
-    }
-
-    static func plain(_ c: SIMD3<Double>) -> UIColor {
-        UIColor(red: CGFloat(c.x), green: CGFloat(c.y), blue: CGFloat(c.z), alpha: 1)
-    }
-
-    /// "#0a2a66", as the bands' colours are written.
-    static func plain(_ hex: String) -> UIColor? { TerrainStyle.colour(hex).map { plain($0) } }
-
-    func shows(_ label: TerrainLabel) -> Bool {
-        switch label.kind {
-        case .end, .kilometre, .north: true
-        case .summit: names
-        case .trail: trailNames
-        }
-    }
-}
-
-private struct TerrainParts {
-    let shape: TerrainShape
-    let map: UIImage
-    let look: TerrainLook
-    /// A new build is a new view.
-    let id = UUID()
-}
-
-/// One picture of the map, looking straight down, from the phone's own files.
-@MainActor
-private final class MapPicture {
-    enum Failure: Error { case noStyle, noPicture, slow }
-
-    private var snapshotter: MLNMapSnapshotter?
-    private var waiting: CheckedContinuation<UIImage, any Error>?
-
-    func draw(_ picture: TerrainBox.Picture, style: [String: Any]) async throws -> UIImage {
-        // MapLibre takes a style for a picture only as an address, so it is a
-        // file for a moment. The run is not in it.
-        let file = FileManager.default.temporaryDirectory.appendingPathComponent("terrain-\(UUID().uuidString).json")
-        try JSONSerialization.data(withJSONObject: style).write(to: file)
-        defer { try? FileManager.default.removeItem(at: file) }
-
-        let centre = CLLocationCoordinate2D(latitude: picture.lat, longitude: picture.lon)
-        let camera = MLNMapCamera(lookingAtCenter: centre, altitude: 1_000, pitch: 0, heading: 0)
-        let options = MLNMapSnapshotOptions(styleURL: file, camera: camera, size: CGSize(width: picture.width, height: picture.height))
-        options.zoomLevel = picture.zoom
-        options.scale = CGFloat(picture.scale)
-        // MapCredits says it on the screen, where it can be read.
-        options.showsLogo = false
-        options.showsAttribution = false
-        let snapshotter = MLNMapSnapshotter(options: options)
-        self.snapshotter = snapshotter
-        // A file that cannot be read may never be reported.
-        let limit = Task { [weak self] in
-            try await Task.sleep(nanoseconds: 30_000_000_000)
-            self?.finish(.failure(Failure.slow))
-        }
-        defer { limit.cancel() }
-        return try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<UIImage, any Error>) in
-                waiting = continuation
-                snapshotter.start { [weak self] snapshot, error in
-                    if let image = snapshot?.image {
-                        self?.finish(.success(image))
-                    } else {
-                        self?.finish(.failure(error ?? Failure.noPicture))
-                    }
-                }
-            }
-        } onCancel: {
-            Task { @MainActor [weak self] in self?.finish(.failure(CancellationError())) }
-        }
-    }
-
-    private func finish(_ result: Result<UIImage, any Error>) {
-        guard let continuation = waiting else { return }
-        waiting = nil
-        if case .failure = result { snapshotter?.cancel() }
-        snapshotter = nil
-        continuation.resume(with: result)
-    }
-}
-
 private struct TerrainView: UIViewRepresentable {
-    let parts: TerrainParts
+    let set: SceneSet
     let graded: Bool
+    let gradesAreDark: Bool
     let returns: Int
 
-    func makeUIView(context: Context) -> TerrainStage { TerrainStage(parts, graded: graded, returns: returns) }
+    func makeUIView(context: Context) -> TerrainStage { TerrainStage(set, graded: graded, gradesAreDark: gradesAreDark, returns: returns) }
 
     func updateUIView(_ view: TerrainStage, context: Context) {
-        view.wear(parts)
-        view.paint(graded: graded)
+        view.wear(set, graded: graded, gradesAreDark: gradesAreDark)
         view.whole(returns)
     }
 
@@ -330,13 +176,7 @@ private struct TerrainView: UIViewRepresentable {
 }
 
 /// The model, its light and the camera a finger moves.
-private final class TerrainStage: UIView, UIGestureRecognizerDelegate {
-    private struct Name {
-        let label: TerrainLabel
-        let size: CGSize
-        let node: SCNNode
-    }
-
+private final class TerrainStage: UIView, UIGestureRecognizerDelegate, MTKViewDelegate {
     private struct Move {
         let from: TerrainCamera
         let to: TerrainCamera
@@ -344,31 +184,44 @@ private final class TerrainStage: UIView, UIGestureRecognizerDelegate {
         let length: CFTimeInterval
     }
 
-    private let view = SCNView(frame: .zero)
-    private let eye = SCNNode()
-    private let sun = SCNNode()
-    /// The run's line, in pieces that are made again as the view closes in.
-    private let run = SCNNode()
-    private var parts: TerrainParts
+    private let view = MTKView(frame: .zero)
+    private var worn: SceneSet
     private var graded: Bool
-    private var names: [Name] = []
+    private var gradesAreDark: Bool
+    private var targets: SceneTargets?
+    private var band: SceneSet.Shape?
+    private var letters: (buffer: MTLBuffer, count: Int, turned: [Bool])?
+    private var signs: [Float] = []
     private var camera: TerrainCamera?
-    private var lineRadius: Float = 0
     private var returns: Int
     private var move: Move?
     private var clock: CADisplayLink?
+    /// The clouds' own time: it stands still when they do.
+    private var drift: CFTimeInterval = 0
+    private var lastTick: CFTimeInterval = 0
+    private var lastTouch: CFTimeInterval = 0
+    private var stale = true
+    /// Pictures the graphics chip has not finished yet.
+    private let room = DispatchSemaphore(value: 2)
     private weak var acrossPan: UIPanGestureRecognizer?
 
-    private var model: TerrainModel { parts.shape.model }
+    private var model: TerrainModel { worn.base.scene.model }
     private var width: Float { Float(bounds.width) }
     private var height: Float { Float(bounds.height) }
 
-    init(_ parts: TerrainParts, graded: Bool, returns: Int) {
-        self.parts = parts
+    init(_ set: SceneSet, graded: Bool, gradesAreDark: Bool, returns: Int) {
+        worn = set
         self.graded = graded
+        self.gradesAreDark = gradesAreDark
         self.returns = returns
         super.init(frame: .zero)
-        view.antialiasingMode = .multisampling4X
+        view.device = (try? SceneShop.open())?.device
+        view.colorPixelFormat = SceneShop.shown
+        view.framebufferOnly = true
+        // Drawn when something changed, not all the time.
+        view.isPaused = true
+        view.enableSetNeedsDisplay = false
+        view.delegate = self
         view.isUserInteractionEnabled = false
         addSubview(view)
         listen()
@@ -380,7 +233,10 @@ private final class TerrainStage: UIView, UIGestureRecognizerDelegate {
             action("Turn right") { stage in stage.change { $0.turn += .pi / 4 } },
             action(TerrainText.whole) { stage in stage.goHome() },
         ]
-        build()
+        for name in [UIApplication.willResignActiveNotification, UIApplication.didBecomeActiveNotification,
+                     UIAccessibility.reduceMotionStatusDidChangeNotification, .NSProcessInfoPowerStateDidChange] {
+            NotificationCenter.default.addObserver(self, selector: #selector(circumstancesChanged), name: name, object: nil)
+        }
     }
 
     @available(*, unavailable)
@@ -388,195 +244,90 @@ private final class TerrainStage: UIView, UIGestureRecognizerDelegate {
 
     // MARK: the scene
 
-    /// Another look, or parts of the map turned off or on. The camera stays.
-    func wear(_ new: TerrainParts) {
-        guard new.id != parts.id else { return }
-        parts = new
-        build()
-        show()
-    }
-
-    func paint(graded now: Bool) {
-        guard now != graded else { return }
-        graded = now
-        lineRadius = 0
-        show()
-    }
-
-    private func build() {
-        let look = parts.look, scene = SCNScene(), root = scene.rootNode
-        view.backgroundColor = look.paper
-        accessibilityValue = nil
-
-        let ground = SCNMaterial()
-        ground.lightingModel = .lambert
-        ground.diffuse.contents = parts.map.cgImage
-        ground.diffuse.mipFilter = .linear
-        ground.diffuse.maxAnisotropy = 16
-        ground.diffuse.wrapS = .clamp
-        ground.diffuse.wrapT = .clamp
-        parts.shape.ground.materials = [ground]
-        let side = SCNMaterial()
-        side.lightingModel = .lambert
-        side.diffuse.contents = look.side
-        parts.shape.sides.materials = [side]
-        root.addChildNode(SCNNode(geometry: parts.shape.ground))
-        root.addChildNode(SCNNode(geometry: parts.shape.sides))
-        root.addChildNode(run)
-        lineRadius = 0
-
-        let sky = SCNLight()
-        sky.type = .ambient
-        sky.intensity = look.sky
-        let above = SCNNode()
-        above.light = sky
-        root.addChildNode(above)
-        let lamp = SCNLight()
-        lamp.type = .directional
-        lamp.intensity = look.sun
-        sun.light = lamp
-        root.addChildNode(sun)
-
-        let lens = SCNCamera()
-        lens.projectionDirection = .vertical
-        lens.fieldOfView = CGFloat(TerrainCamera.view * 180 / .pi)
-        lens.zNear = 0.05
-        lens.zFar = 200
-        eye.camera = lens
-        root.addChildNode(eye)
-
-        names = model.labels.filter(look.shows).map { label in
-            let image = Self.picture(of: label, look)
-            let plane = SCNPlane(width: image.size.width, height: image.size.height)
-            plane.materials = [Self.plain(image, seenThroughHills: true)]
-            let node = SCNNode(geometry: plane)
-            node.renderingOrder = 10
-            node.isHidden = true
-            root.addChildNode(node)
-            return Name(label: label, size: image.size, node: node)
+    /// Another look, parts of the map turned off or on, or the run painted by
+    /// steepness. The camera stays.
+    func wear(_ new: SceneSet, graded nowGraded: Bool, gradesAreDark nowDark: Bool) {
+        guard new !== worn || nowGraded != graded || nowDark != gradesAreDark else { return }
+        if new !== worn {
+            letters = nil
+            accessibilityValue = nil
         }
-        view.scene = scene
-        view.pointOfView = eye
-        let id = parts.id
-        view.prepare([scene]) { _ in
-            // The UI test takes its picture once everything is on the graphics chip.
-            Task { @MainActor [weak self] in
-                guard let self, self.parts.id == id else { return }
-                self.accessibilityValue = "Drawn"
-            }
-        }
-    }
-
-    /// A colour or picture that no light changes.
-    private static func plain(_ contents: Any, seenThroughHills: Bool) -> SCNMaterial {
-        let material = SCNMaterial()
-        material.lightingModel = .constant
-        material.diffuse.contents = contents
-        material.writesToDepthBuffer = false
-        material.readsFromDepthBuffer = !seenThroughHills
-        return material
+        worn = new
+        graded = nowGraded
+        gradesAreDark = nowDark
+        band = nil
+        show()
     }
 
     /// Everything where the camera now wants it.
     private func show() {
-        guard let camera = camera?.above(model), width > 80, height > 80 else { return }
-        SCNTransaction.begin()
-        SCNTransaction.disableActions = true
-        defer { SCNTransaction.commit() }
-        let facing = Self.facing(camera.turn, camera.tilt)
-        eye.simdPosition = camera.position
-        eye.simdOrientation = facing
-        // A lamp over the viewer's left shoulder: the model turns under it, and
-        // its hills stand out from every side.
-        sun.simdOrientation = Self.facing(camera.turn - 1.75, 0.75)
-        if camera.lineRadius != lineRadius { drawRun(camera.lineRadius) }
-
-        let sizes = names.map { (width: Float($0.size.width), height: Float($0.size.height)) }
-        let places = TerrainLabels.layout(names.map(\.label), sizes: sizes, camera: camera, model: model, width: width, height: height)
-        for (name, place) in zip(names, places) {
-            name.node.isHidden = place == nil
-            guard let place else { continue }
-            let point = TerrainCamera.pointSize(at: place.depth, height: height)
-            name.node.simdScale = SIMD3<Float>(repeating: point)
-            name.node.simdOrientation = facing
-            // It stands on its place.
-            name.node.simdPosition = name.label.at + camera.up * (Float(name.size.height) / 2 * point)
-            name.node.opacity = place.hidden ? 0.35 : 1
-        }
+        stale = true
+        runClock()
     }
 
-    private static func facing(_ turn: Float, _ tilt: Float) -> simd_quatf {
-        simd_quatf(angle: turn, axis: SIMD3<Float>(0, 1, 0)) * simd_quatf(angle: -tilt, axis: SIMD3<Float>(1, 0, 0))
+    private func moment(_ camera: TerrainCamera, _ shop: SceneShop) throws -> SceneMoment {
+        let line = worn.dressing.line, look = worn.base.look
+        if band == nil {
+            let parts = graded ? model.bands.map { (SceneLook.colour($0.band.hex(dark: gradesAreDark)), $0.line) } : []
+            band = try SceneSet.shape(shop, line.band(look.line, over: parts))
+        }
+        let turned = PaintedName.turned(worn.dressing.names, face: camera.turn)
+        if letters == nil || letters!.turned != turned {
+            let corners = PaintedName.letters(worn.dressing.names, words: worn.words, face: camera.turn)
+            letters = (try shop.buffer(corners), corners.count / 4, turned)
+        }
+        if stale {
+            // The names follow the text size of the phone, up to where they
+            // would cover the hills.
+            let scale = min(1.55, UIFontMetrics(forTextStyle: .caption1).scaledValue(for: 1))
+            let shown = SceneSigns.standing(model, camera: camera, width: width, height: height, names: worn.showsNames, scale: Float(scale), advance: SceneType.advance)
+            signs = SceneSigns.corners(shown, words: worn.words, look: look)
+        }
+        let size = view.drawableSize
+        var frame = SceneFrame(view: SceneView(camera), width: Float(size.width), height: Float(size.height), pixelsPerPoint: Float(view.contentScaleFactor))
+        frame.seconds = Float(drift)
+        frame.contours = worn.showsContours
+        frame.hills = worn.showsHills
+        return SceneMoment(frame: frame, band: band!, letters: letters!.buffer, letterCount: letters!.count, signs: signs)
     }
 
-    /// Drawn after the ground and in this order, so an edge never covers the
-    /// line: faint where a hill hides it, the edge, the line, its bands.
-    private func drawRun(_ radius: Float) {
-        lineRadius = radius
-        run.childNodes.forEach { $0.removeFromParentNode() }
-        func add(_ line: [[SIMD3<Float>]], _ thick: Float, _ colour: UIColor, seenThroughHills: Bool = false) {
-            let geometry = TerrainShape.geometry(TerrainModel.tube(line, radius: thick, rise: radius))
-            geometry.materials = [Self.plain(colour, seenThroughHills: seenThroughHills)]
-            let node = SCNNode(geometry: geometry)
-            node.renderingOrder = run.childNodes.count + 1
-            run.addChildNode(node)
-        }
-        let look = parts.look, bands = graded ? model.bands : []
-        let edge = bands.isEmpty ? look.edge : TerrainLook.plain(GradeBand.edge(dark: look.dark)) ?? look.edge
-        // Behind a hill the bands are not told apart, so it is the grey one.
-        let faint = bands.isEmpty ? look.line : TerrainLook.plain(GradeBand.flat.hex(dark: look.dark)) ?? look.line
-        add(model.line, radius, faint.withAlphaComponent(0.28), seenThroughHills: true)
-        add(model.line, radius * 1.75, edge)
-        add(model.line, radius, look.line)
-        for band in bands { add(band.line, radius, TerrainLook.plain(band.band.hex(dark: look.dark)) ?? look.line) }
+    func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {
+        targets = nil
+        stale = true
     }
 
-    // MARK: names
-
-    private static func picture(of label: TerrainLabel, _ look: TerrainLook) -> UIImage {
-        // Follows the text size of the phone, up to where names would cover the hills.
-        let font = UIFontMetrics(forTextStyle: .caption1)
-            .scaledFont(for: UIFont.systemFont(ofSize: 12, weight: .semibold), maximumPointSize: 19)
-        let centred = NSMutableParagraphStyle()
-        centred.alignment = .center
-        var text = label.text, plate: UIColor?, ink = look.text
-        switch label.kind {
-        case .end:
-            // The line's own two colours always show on each other.
-            plate = look.line
-            ink = look.edge
-        case .kilometre, .north: plate = look.raised
-        case .summit: text += "\n▲"
-        case .trail: ink = look.trail
-        }
-        let words: [NSAttributedString.Key: Any] = [.font: font, .paragraphStyle: centred, .foregroundColor: ink]
-        let written = text as NSString, options: NSStringDrawingOptions = [.usesLineFragmentOrigin]
-        let measured = written.boundingRect(with: CGSize(width: font.pointSize * 10, height: 400), options: options, attributes: words, context: nil)
-        let inner = CGSize(width: ceil(measured.width), height: ceil(measured.height))
-        // Room for the rounded plate or the halo. All but a peak float a little
-        // above their place.
-        let padX: CGFloat = plate == nil ? 4 : 7, padY: CGFloat = plate == nil ? 3 : 2, lift: CGFloat = label.kind == .summit ? 0 : 5
-        let tall = inner.height + padY * 2, wide = max(inner.width + padX * 2, tall)
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 3
-        format.opaque = false
-        return UIGraphicsImageRenderer(size: CGSize(width: wide, height: tall + lift), format: format).image { _ in
-            let place = CGRect(x: (wide - inner.width) / 2, y: padY, width: inner.width, height: inner.height)
-            if let plate {
-                let shape = UIBezierPath(roundedRect: CGRect(x: 0.5, y: 0.5, width: wide - 1, height: tall - 1), cornerRadius: min(tall / 2, 11))
-                plate.setFill()
-                shape.fill()
-                ink.setStroke()
-                shape.lineWidth = 1
-                if label.kind == .end { shape.stroke() }
-            } else {
-                var halo = words
-                halo[.strokeColor] = look.raised
-                halo[.foregroundColor] = look.raised
-                halo[.strokeWidth] = -30
-                written.draw(with: place, options: options, attributes: halo, context: nil)
+    func draw(in view: MTKView) {
+        let size = view.drawableSize
+        // iOS ends an app that draws while it is not in front.
+        guard window != nil, UIApplication.shared.applicationState != .background, let camera = camera?.above(model), width > 80, height > 80,
+              size.width > 80, size.height > 80, let shop = try? SceneShop.open() else { return }
+        guard room.wait(timeout: .now()) == .success else { return }
+        do {
+            if targets == nil { targets = try SceneTargets(shop, width: Int(size.width), height: Int(size.height)) }
+            let now = try moment(camera, shop)
+            guard let drawable = view.currentDrawable, let commands = shop.queue.makeCommandBuffer() else {
+                room.signal()
+                return
             }
-            written.draw(with: place, options: options, attributes: words, context: nil)
+            try SceneRenderer.draw(now, worn, in: targets!, to: drawable.texture, commands, shop)
+            stale = false
+            let shown = worn, room = self.room
+            commands.addCompletedHandler { [weak self] done in
+                room.signal()
+                let isGood = done.status == .completed
+                DispatchQueue.main.async {
+                    // The UI test takes its picture once everything it shows was drawn.
+                    guard let self, isGood, self.worn === shown, self.accessibilityValue == nil else { return }
+                    self.accessibilityValue = "Drawn"
+                }
+            }
+            commands.present(drawable)
+            commands.commit()
+        } catch {
+            room.signal()
+            #if DEBUG
+            if AppModel.isFixture { assertionFailure("the 3D view was not drawn: \(error)") }
+            #endif
         }
     }
 
@@ -584,6 +335,8 @@ private final class TerrainStage: UIView, UIGestureRecognizerDelegate {
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        // Two pixels to a point is as sharp as this gets, on every phone.
+        view.contentScaleFactor = min(2, window?.screen.scale ?? 2)
         view.frame = bounds
         guard width > 80, height > 80 else { return }
         if camera == nil {
@@ -623,41 +376,71 @@ private final class TerrainStage: UIView, UIGestureRecognizerDelegate {
     private func go(to place: TerrainCamera, in length: CFTimeInterval) {
         guard let from = camera else { return }
         move = Move(from: from, to: place, start: CACurrentMediaTime(), length: length)
-        guard clock == nil else { return }
+        runClock()
+    }
+
+    /// Clouds move only where that is welcome and costs nothing that matters.
+    private var drifts: Bool {
+        !UIAccessibility.isReduceMotionEnabled && !ProcessInfo.processInfo.isLowPowerModeEnabled && !FilmExporter.shared.isDrawing
+            && ProcessInfo.processInfo.thermalState.rawValue < ProcessInfo.ThermalState.serious.rawValue
+    }
+
+    private func runClock() {
+        guard clock == nil, window != nil, UIApplication.shared.applicationState != .background else { return }
         let link = CADisplayLink(target: self, selector: #selector(tick))
         link.add(to: .main, forMode: .common)
         clock = link
+        lastTick = CACurrentMediaTime()
     }
 
-    @objc private func tick() {
-        guard let move else {
-            stop()
-            return
-        }
-        let share = (CACurrentMediaTime() - move.start) / move.length
-        camera = move.from.toward(move.to, Float(share))
-        show()
-        if share >= 1 { stop() }
-    }
-
-    private func stop() {
-        move = nil
+    private func stopClock() {
         // It holds this view until it is ended.
         clock?.invalidate()
         clock = nil
     }
 
-    override func didMoveToWindow() {
-        super.didMoveToWindow()
-        if window == nil { stop() }
+    @objc private func tick(_ link: CADisplayLink) {
+        let now = CACurrentMediaTime(), drifts = self.drifts
+        if let move {
+            let share = (now - move.start) / move.length
+            camera = move.from.toward(move.to, Float(share))
+            stale = true
+            if share >= 1 { self.move = nil }
+        }
+        if stale { lastTouch = now }
+        let moves = now - lastTouch < 0.3
+        FilmExporter.shared.screenIsMoving = moves
+        // Sixty pictures a second under a finger, thirty for the clouds.
+        link.preferredFrameRateRange = moves ? CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60) : CAFrameRateRange(minimum: 15, maximum: 30, preferred: 30)
+        if drifts { drift += min(0.1, now - lastTick) }
+        lastTick = now
+        if stale || drifts { view.draw() }
+        if !stale, !drifts, move == nil, !moves { stopClock() }
     }
 
-    /// The map's picture and the graphics memory go with the view.
+    @objc private func circumstancesChanged(_ note: Notification) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            if UIApplication.shared.applicationState == .active { self.show() } else { self.stopClock() }
+        }
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window == nil { stopClock() } else { show() }
+    }
+
+    /// The graphics memory goes with the view.
     func close() {
-        stop()
-        names = []
-        view.scene = nil
-        parts.shape.ground.materials = []
+        move = nil
+        stopClock()
+        NotificationCenter.default.removeObserver(self)
+        FilmExporter.shared.screenIsMoving = false
+        targets = nil
+        band = nil
+        letters = nil
+        view.delegate = nil
+        view.releaseDrawables()
         view.removeFromSuperview()
     }
 
@@ -688,7 +471,7 @@ private final class TerrainStage: UIView, UIGestureRecognizerDelegate {
     }
 
     private func change(_ act: (inout TerrainCamera) -> Void) {
-        stop()
+        move = nil
         guard var now = camera else { return }
         act(&now)
         camera = now

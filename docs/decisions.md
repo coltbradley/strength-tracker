@@ -9572,3 +9572,15 @@ and that it not feel like a road map.
   words, not a colour. Red carries a dot.
 - **Backcountry leads with climb.** Runs are "found", and top speed is only on its run.
 - **Away from every piste reads "Off the marked runs"**; two lifts that fit give no name.
+
+## 2026-12-27: The run view draws its own light, and films are made on the phone
+
+- **The 3D run view has its own Metal renderer, not SceneKit,** so cloud and fog cover
+  the line and the names. Shaders are written once (`native/shaders/scene.wgsl`) and
+  converted by `native/scripts/shaders.sh`; both are checked in and a test compares them.
+- **Films are drawn on the phone in 2 s pieces,** because no iPhone allows graphics work
+  in the background: leaving pauses, returning resumes. It never draws during lifting.
+- **A film hides the start and finish by default.** Its manifest holds no coordinates.
+- **The map credit is on every picture,** as the licences require.
+- **Scenery is data** (`Scenery.swift`): colours, plants, air and ground per kind of
+  land. Only forest exists yet.

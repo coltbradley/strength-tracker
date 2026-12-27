@@ -265,7 +265,7 @@ public struct SkiMark: View {
     }
 
     private static func color(_ hex: String) -> Color {
-        let c = TerrainStyle.colour(hex) ?? .zero
+        let c = SkiSign.colour(hex) ?? .zero
         return Color(.sRGB, red: c.x, green: c.y, blue: c.z, opacity: 1)
     }
 }

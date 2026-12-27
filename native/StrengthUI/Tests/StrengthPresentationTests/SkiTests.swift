@@ -277,7 +277,7 @@ struct SkiStyleTests {
     @Test("a sign's colour stands out from its edge, and the credit names both sources and the licence")
     func contrast() {
         func light(_ hex: String) -> Double {
-            let c = TerrainStyle.colour(hex)!
+            let c = SkiSign.colour(hex)!
             func one(_ v: Double) -> Double { v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
             return 0.2126 * one(c.x) + 0.7152 * one(c.y) + 0.0722 * one(c.z)
         }

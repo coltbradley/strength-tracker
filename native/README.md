@@ -581,6 +581,10 @@ map. `ski.pmtiles` is optional per region. `node scripts/map-pack/demo-ski.mjs`
 regenerates the made-up demo day and map. A region with
 `ski.pmtiles` needs `skiSigns` in `regions.json`. Ski data shows with `SkiCredit`.
 
-`StrengthPresentation/Terrain/` decides everything the 3D run view shows;
-`App/Sources/RunTerrain.swift` only hands it to SceneKit. The tests on real heights
-run on a Mac; on Linux set `TERRAIN_RGBA` to a folder of unpacked tiles.
+`StrengthPresentation/Terrain/` decides everything the 3D run view and its film show;
+`App/Sources/SceneRenderer.swift` draws it with Metal and `FilmExporter.swift` makes the
+film. After changing `native/shaders/scene.wgsl`, run `native/scripts/shaders.sh`;
+`node --test scripts/scene-shaders.test.mjs` checks the result. The Metal source ships
+in `App/Shaders` and is compiled on first use. `-short-film` (debug builds) makes a 3 s
+film for the UI test. The tests on real heights run on a Mac; on Linux set
+`TERRAIN_RGBA` to a folder of unpacked tiles.

@@ -104,3 +104,11 @@ public enum SkiCredit {
         ("Open Database License", URL(string: "https://opendatacommons.org/licenses/odbl/1-0/")!),
     ]
 }
+
+extension SkiSign {
+    /// "#rrggbb" as three sRGB parts from 0 to 1.
+    public static func colour(_ hex: String) -> SIMD3<Double>? {
+        guard hex.count == 7, hex.hasPrefix("#"), let n = Int(hex.dropFirst(), radix: 16) else { return nil }
+        return SIMD3(Double(n >> 16), Double(n >> 8 & 255), Double(n & 255)) / 255
+    }
+}
