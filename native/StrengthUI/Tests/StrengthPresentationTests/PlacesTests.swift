@@ -185,8 +185,10 @@ struct PlacesTests {
         for most in [40, 1_000, SceneDressing.livePlants] {
             let p = SceneGround.plants(m, cover, look, clear: SceneClearing(cover, line: line, names: []), most: most)
             #expect(p.count <= most * 8 && p.count % 8 == 0 && !p.isEmpty)
-            let whole = stride(from: 0, to: p.count, by: 8).allSatisfy { p[$0 + 3] > 0 && (0..<8).contains(Int(p[$0 + 5])) && PlantShape(rawValue: Int(p[$0 + 7])) != nil }
-            #expect(whole)
+            for i in stride(from: 0, to: p.count, by: 8) {
+                let size = p[i + 3], colour = Int(p[i + 5]), shape = PlantShape(rawValue: Int(p[i + 7]))
+                try #require(size > 0 && colour >= 0 && colour < 8 && shape != nil)
+            }
         }
     }
 }

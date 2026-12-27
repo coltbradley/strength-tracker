@@ -86,21 +86,25 @@ struct MapAreaTests {
         for i in 0..<50 { rock.values[i] = AreaContours.iceValue }
         let pack = try reader(try AreaContours.archive(h, rock: rock, detail: 14))
         let tile = try #require(try pack.tile(z: 13, x: 600, y: 3_000)), found = try VectorTile.read(tile, "contour", z: 13, x: 600, y: 3_000)
-        #expect(Set(found.filter { $0.tags["ele"]?.number == 100 }.map { $0.tags["ground"]?.text ?? "earth" }) == ["ice", "earth"])
+        let grounds = found.filter { $0.tags["ele"]?.number == 100 }.map { f -> String in f.tags["ground"]?.text ?? "earth" }
+        #expect(Set(grounds) == ["ice", "earth"])
         #expect(found.allSatisfy { Int($0.tags["ele"]?.number ?? 0) % 20 == 0 }, "the tens are drawn close up only")
     }
 
     @Test("a trail cut by tiles is one again, and the way between two meetings is measured")
     func trails() throws {
         // A kilometre and a half east, cut in the middle, with a branch near each end.
-        let main = [[SIMD2(0.0, 0), SIMD2(700, 0)], [SIMD2(702.0, 0), SIMD2(1_300, 0), SIMD2(1_500, 0)]]
+        let main: [[SIMD2<Double>]] = [[SIMD2(0.0, 0), SIMD2(700, 0)], [SIMD2(702.0, 0), SIMD2(1_300, 0), SIMD2(1_500, 0)]]
         #expect(AreaTrails.Network(main).chains().count == 1)
-        let network = AreaTrails.Network(main + [[SIMD2(0.0, 0), SIMD2(0, 50)], [SIMD2(0.0, 0), SIMD2(0, -50)], [SIMD2(1_300.0, 0), SIMD2(1_300, 80)]])
+        let branches: [[SIMD2<Double>]] = [[SIMD2(0.0, 0), SIMD2(0, 50)], [SIMD2(0.0, 0), SIMD2(0, -50)], [SIMD2(1_300.0, 0), SIMD2(1_300, 80)]]
+        let network = AreaTrails.Network(main + branches)
         #expect(Set(network.meetings) == [SIMD2(0, 0), SIMD2(1_300, 0)])
-        #expect(network.chains().map { zip($0, $0.dropFirst()).reduce(0) { $0 + abs($1.1.x - $1.0.x) } }.max() == 1_300)
+        let widths = network.chains().map { line -> Double in line[line.count - 1].x - line[0].x }
+        #expect(widths.map(abs).max() == 1_300)
         let ring = AreaTrails.Network([[SIMD2(0.0, 0), SIMD2(9, 0), SIMD2(9, 9), SIMD2(0, 0)]]).chains()
         #expect(ring.count == 1 && ring[0].count == 4)
-        #expect(AreaTrails.calm((0..<100).map { SIMD2(Double($0) * 10, Double($0 % 2) * 30) }).dropFirst(4).dropLast(4).allSatisfy { abs($0.y - 15) < 10 })
+        let zigzag = (0..<100).map { i -> SIMD2<Double> in SIMD2(Double(i * 10), i % 2 == 0 ? 0 : 30) }
+        for p in AreaTrails.calm(zigzag).dropFirst(4).dropLast(4) { #expect(p.y > 5 && p.y < 25) }
     }
 
     @Test("what counts as a lift or a piste")
