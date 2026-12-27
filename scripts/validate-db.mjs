@@ -13932,6 +13932,120 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
   });
 }
 
+// --- ST-53 the hold on running (20261225120000) ---------------------------------
+// training_picture_today says one thing, so running_hold says whether running is
+// held under it. It must agree with guardrail_safety's blocks_running always.
+console.log("\nST-53 the hold on running:");
+await db.exec("reset role; select set_config('app.user_id', '', false);");
+{
+  const u = (n) => `00000000-0000-4000-8000-0000000f53${String(n).padStart(2, "0")}`;
+  const H = { run: u(1), both: u(2), screened: u(3), fever: u(4), clear: u(5), lift: u(6), flag: u(7), mild: u(8) };
+  const everyone = Object.values(H);
+  await db.exec(`
+    insert into auth.users (id, email) values ${everyone.map((id, i) => `('${id}', 'hold-${i}@example.test')`).join(", ")};
+    insert into user_config (user_id, tz) values ${everyone.map((id) => `('${id}', 'UTC')`).join(", ")};
+  `);
+  const today = (await db.query(`select guardrail_today($1::uuid)::text as d`, [H.run])).rows[0].d;
+  const day = (n) => new Date(Date.parse(`${today}T00:00:00Z`) + n * 86400e3).toISOString().slice(0, 10);
+  const picture = async (uid) => (await asUser(uid, `select training_picture_today($1::uuid) as t`, [uid])).rows[0].t;
+  const shin = async (uid) => (await db.query(`insert into symptom_episodes (id, user_id, body_region, side, opened_on)
+    values (gen_random_uuid(), $1, 'shin', 'left', $2) returning id`, [uid, day(-5)])).rows[0].id;
+  const runPain = async (uid, nrs) => db.query(`insert into pain_checks (id, user_id, episode_id, phase, nrs_0_10, captured_at)
+    values (gen_random_uuid(), $1, $2, 'post', $3, $4)`, [uid, await shin(uid), nrs, `${day(-1)}T12:00:00Z`]);
+  const liftPain = async (uid, nrs) => {
+    const s = (await db.query(`insert into sessions (id, user_id, started_at, ended_at) values (gen_random_uuid(), $1, $2, $3) returning id`,
+      [uid, `${day(-1)}T08:00:00Z`, `${day(-1)}T09:00:00Z`])).rows[0].id;
+    await db.query(`insert into pain_checks (id, user_id, session_id, phase, nrs_0_10, captured_at)
+      values (gen_random_uuid(), $1, $2, 'during', $3, $4)`, [uid, s, nrs, `${day(-1)}T08:30:00Z`]);
+  };
+  const fever = (uid) => asUser(uid, `insert into disruptions (user_id, kind, starts_on, fever_days) values ($1, 'illness', $2, 2)`, [uid, day(-1)]);
+  const HOLD = "Hold running: left shin 6/10 since yesterday.";
+  const PAIN = [4, "running", "pain.other", HOLD, { day: day(-1), nrs: 6, side: "running", site: "left shin", outcome: "block" }];
+  const said = (h) => h && [h.row, h.side, h.rule, h.sentence, h.params];
+
+  await runPain(H.run, 6);
+  await runPain(H.both, 6);
+  await liftPain(H.both, 8);
+  await runPain(H.screened, 6);
+  await asUser(H.screened, `insert into athlete_training_prefs (user_id, screening_opt_in) values ($1, true)`, [H.screened]);
+  await asUser(H.screened, `insert into screening_answers (user_id, item_group, recurrent_illness) values ($1, 'general', true)`, [H.screened]);
+  await fever(H.fever);
+  await runPain(H.fever, 6);
+  await liftPain(H.lift, 8);
+  for (const sign of ["focal_bone_tenderness", "night_or_rest_pain"]) {
+    await db.query(`insert into red_flags (id, user_id, ${sign}, reported_at) values (gen_random_uuid(), $1, true, $2)`,
+      [H.flag, `${day(sign === "night_or_rest_pain" ? -1 : -3)}T12:00:00Z`]);
+  }
+  await runPain(H.mild, 1);
+
+  await check("running pain alone: the hold is the verdict, plus the engine's own reason", async () => {
+    const p = await picture(H.run);
+    assertEq(said(p.running_hold), PAIN, "the hold");
+    // `rows` lists what matched: here only holds on running, there everything.
+    const { reason, ...rest } = p.running_hold;
+    assertEq(rest, { ...p.verdict, rows: [4] }, "the same shape and words as the verdict");
+    const s = (await asUser(H.run, `select guardrail_safety($1) as s`, [H.run])).rows[0].s;
+    assertEq(reason, s.verdicts.find((v) => v.rule === "pain.other").reason, "guardrail_safety's reason, word for word");
+    assertEq(p.today_version, 1, "an added field, so the same version");
+  });
+
+  await check("lifting pain wins the sentence and running is still held", async () => {
+    const p = await picture(H.both);
+    assertEq([p.verdict.row, p.verdict.side, p.verdict.sentence], [4, "lifting", "Hold lifting: pain 8/10 since yesterday."], "the verdict is as it was");
+    assertEq(said(p.running_hold), PAIN, "the hold under it");
+    assertEq([p.running_hold.also, p.running_hold.rows], [0, [4]], "lifting is not counted as a hold on running");
+  });
+
+  await check("a screening answer wins the sentence and running is still held", async () => {
+    const p = await picture(H.screened);
+    assertEq([p.verdict.row, p.verdict.sentence], [2, "Worth a word with a sports physician: recurrent illness."], "the verdict is as it was");
+    assertEq(said(p.running_hold), PAIN, "the hold under it");
+    assert(!JSON.stringify(p.running_hold).includes("recurrent illness"), "the hold never repeats a screening answer");
+  });
+
+  await check("a fever holds running, before running pain, and says that both matched", async () => {
+    const h = (await picture(H.fever)).running_hold;
+    assertEq(said(h), [3, null, "illness.fever", "Rest today: fever since yesterday.", { day: day(-1), symptom: "fever" }], "the fever");
+    assertEq(h.rows, [3, 4], "and the pain under it");
+    assert(/^Fever or chest symptoms: no training/.test(h.reason), h.reason);
+  });
+
+  await check("a bone stress sign holds running; with two, the reason is the named one's", async () => {
+    const h = (await picture(H.flag)).running_hold;
+    assertEq([h.row, h.rule, h.sentence, h.also], [1, "red_flag.bone_stress", "Stop running: night or rest pain. See a clinician.", 1], "the newest");
+    assertEq(h.reason, "Bone-stress red flag (night or rest pain): stop running and see a clinician.", "its own reason");
+  });
+
+  await check("nothing held is null and present: no report, lifting pain alone, mild running pain", async () => {
+    for (const uid of [H.clear, H.lift, H.mild]) {
+      const p = await picture(uid);
+      assert("running_hold" in p, "the key is always there");
+      assertEq(p.running_hold, null, uid.slice(-2));
+    }
+  });
+
+  await check("the hold agrees with guardrail_safety for everyone, and both name the same rules", async () => {
+    for (const { id } of (await db.query(`select id from auth.users order by id`)).rows) {
+      const { rows: [r] } = await asService(`select training_picture_today($1::uuid) -> 'running_hold' as h, guardrail_safety($1::uuid) as s`, [id]);
+      assertEq(r.h !== null, r.s.blocks_running, `held or not (${id})`);
+      if (r.h) assert(r.s.verdicts.some((v) => v.rule === r.h.rule && v.reason === r.h.reason), `one of the engine's verdicts (${id})`);
+    }
+    const { rows } = await db.query(`select proname, prosrc from pg_proc
+      where pronamespace = 'public'::regnamespace and proname in ('guardrail_safety', 'training_picture_today') order by 1`);
+    const lists = rows.map((r) => r.prosrc.match(/in \('block', 'refer'\)\s+and x\.value ->> 'rule' in \(([^)]*)\)/)?.[1]);
+    assert(lists[0], "guardrail_safety's list is readable");
+    assertEq(lists[1], lists[0], "a rule added to blocks_running must be added to the hold");
+  });
+
+  await check("a hold is the athlete's own: nobody else's pain appears, and nobody else can ask", async () => {
+    assertEq((await asService(`select training_picture_today($1::uuid) -> 'running_hold' as h`, [H.clear])).rows[0].h, null,
+      "the service role reads past RLS and still finds only this athlete");
+    let code = null;
+    await asUser(H.clear, `select training_picture_today($1::uuid)`, [H.run]).catch((e) => { code = e.code; });
+    assertEq(code, "42501", "another athlete is refused");
+  });
+}
+
 // --- TP-12 REDs screening (20261209010000) -------------------------------------
 // screening_answers, the opt-ins as consent, withdrawal, the Today verdict's
 // row 2 from the athlete's own answers, and the coach's safety field. Spec:
@@ -17268,7 +17382,10 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
   // Today as the athlete, rebuilt and #156's in one statement (one now()).
   const picture = async (uid) => {
     const r = (await asUser(uid, `select training_picture_today($1::uuid) as n, st206.today_156($1::uuid) as o`, [uid])).rows[0];
-    assertEq(r.n, r.o, `Today equals #156's body (${uid.slice(-2)})`);
+    // running_hold (20261225120000) is newer than #156, and nobody here has one.
+    const { running_hold: hold, ...rest } = r.n;
+    assertEq(hold, null, `running is not held (${uid.slice(-2)})`);
+    assertEq(rest, r.o, `Today equals #156's body (${uid.slice(-2)})`);
     return r.n;
   };
   const verdictOf = async (uid) => {
