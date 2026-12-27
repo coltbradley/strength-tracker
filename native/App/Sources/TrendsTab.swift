@@ -32,6 +32,8 @@ struct TrendsTab: View {
             TrainingTrendsScreen(reads: reads, timeZone: zone, unit: unit, today: day.today, reload: reload,
                                  openLifts: { page = .lifts }, openBody: { page = .body },
                                  openSeason: { page = .season }, openZones: { page = .zones })
+                .toolbarBackground(Theme.paper, for: .navigationBar)
+                .toolbarBackground(.visible, for: .navigationBar)
                 .navigationDestination(item: $page) { page in
                     Group {
                         switch page {

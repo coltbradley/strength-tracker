@@ -272,7 +272,8 @@ struct DayStateBadge: View {
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
             .background(tint.opacity(0.18), in: Capsule())
-            .foregroundStyle(tint)
+            // The system's colours on their own tint are too faint to read.
+            .foregroundStyle(.primary)
     }
 
     var tint: Color {
