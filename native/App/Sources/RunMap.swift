@@ -113,9 +113,7 @@ struct FullMap: View {
                 }
         }
     }
-}
 
-extension FullMap {
     @ViewBuilder private var ground: some View {
         if solid, let route {
             RunTerrain(route: route, folder: folder, graded: tools.graded)

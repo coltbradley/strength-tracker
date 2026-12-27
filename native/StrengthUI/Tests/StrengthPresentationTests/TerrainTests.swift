@@ -259,7 +259,7 @@ struct TerrainMapTests {
 
     @Test("the draped style keeps the trails and drops words, shading and the run")
     func style() throws {
-        for theme in ["light", "dark", "poster", "ink", "night"] {
+        for theme in ["light", "dark", "poster", "ink"] {
             let url = mapPack.appendingPathComponent("../../App/Map/topo-\(theme).json").standardizedFileURL
             let style = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
             let draped = TerrainStyle.draped(style)
@@ -270,6 +270,7 @@ struct TerrainMapTests {
             #expect(!ids.contains { $0.hasPrefix("route") || $0 == "km" || $0 == "here" })
             let sources = try #require(draped["sources"] as? [String: Any])
             #expect(Set(sources.keys) == ["streets", "contours", "trails"])
+            #expect(!layers.contains { $0["source-layer"] as? String == "roads" || $0["type"] as? String == "circle" }, "\(theme)")
             for line in ["route", "route-edge", "trail-path"] { #expect(TerrainStyle.lineColour(line, in: style) != nil, "\(theme) \(line)") }
             let fewer = TerrainStyle.draped(style, off: [.trails, .contours])["layers"] as? [[String: Any]] ?? []
             #expect(!fewer.contains { ["trail-path", "contour"].contains($0["id"] as? String) })

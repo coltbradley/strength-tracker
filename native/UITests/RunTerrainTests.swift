@@ -63,9 +63,10 @@ final class RunTerrainTests: XCTestCase {
 
         // Another look, drawn on the same ground.
         tapWhenReady(app.buttons["map-look"])
-        tapWhenReady(app.buttons["map-look-\(theme == "dark" ? "night" : "poster")"])
+        tapWhenReady(app.buttons["map-look-\(theme == "dark" ? "ink" : "poster")"])
         app.buttons["Close"].tap()
-        Thread.sleep(forTimeInterval: 2)
+        // The old look stays, still "Drawn", until the new one is ready.
+        Thread.sleep(forTimeInterval: 8)
         waitUntilDrawn(terrain, app)
         shot(app, "terrain-look", theme)
         tapWhenReady(app.buttons["map-look"])

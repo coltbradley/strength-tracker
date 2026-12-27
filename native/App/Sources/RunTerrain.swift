@@ -523,7 +523,9 @@ private final class TerrainStage: UIView, UIGestureRecognizerDelegate {
         }
         let look = parts.look, bands = graded ? model.bands : []
         let edge = bands.isEmpty ? look.edge : TerrainLook.plain(GradeBand.edge(dark: look.dark)) ?? look.edge
-        add(model.line, radius, look.line.withAlphaComponent(0.28), seenThroughHills: true)
+        // Behind a hill the bands are not told apart, so it is the grey one.
+        let faint = bands.isEmpty ? look.line : TerrainLook.plain(GradeBand.flat.hex(dark: look.dark)) ?? look.line
+        add(model.line, radius, faint.withAlphaComponent(0.28), seenThroughHills: true)
         add(model.line, radius * 1.75, edge)
         add(model.line, radius, look.line)
         for band in bands { add(band.line, radius, TerrainLook.plain(band.band.hex(dark: look.dark)) ?? look.line) }

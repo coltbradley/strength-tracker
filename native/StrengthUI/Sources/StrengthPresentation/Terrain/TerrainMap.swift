@@ -18,7 +18,9 @@ public enum TerrainStyle {
         }
         out["sources"] = sources
         out["layers"] = all.filter { layer in
-            guard let type = layer["type"] as? String, type != "symbol", type != "hillshade",
+            guard let type = layer["type"] as? String, !["symbol", "circle", "hillshade"].contains(type),
+                  // Ground and trails: from the side, roads only add clutter.
+                  layer["source-layer"] as? String != "roads",
                   (layer["id"] as? String).flatMap({ shown[$0] }) != false else { return false }
             guard let source = layer["source"] as? String else { return type == "background" }
             return sources[source] != nil
