@@ -440,6 +440,14 @@ public final class MutationLog: @unchecked Sendable {
         try db.read { try Mutation.order(Mutation.CodingKeys.seq).fetchAll($0) }
     }
 
+    /// The mutations the server has acknowledged.
+    public func ackedIds() throws -> [String] {
+        try db.read {
+            try String.fetchAll($0, sql: "SELECT mutation_id FROM mutation_log WHERE state = ? ORDER BY seq",
+                                arguments: [MutationState.acked.rawValue])
+        }
+    }
+
     public func mutation(_ id: String) throws -> Mutation? {
         try db.read { try Mutation.filter(Mutation.CodingKeys.mutationId == id).fetchOne($0) }
     }
