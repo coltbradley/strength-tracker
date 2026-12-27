@@ -8,8 +8,8 @@
   "counts": {
     "completed_code": 231,
     "decision": 21,
-    "needs_reproduction": 9,
-    "deferred": 7
+    "needs_reproduction": 8,
+    "deferred": 8
   },
   "status_contract": {
     "completed_code": "Exact cited implementation exists; does not close phone/service acceptance or every alias consequence.",
@@ -9668,18 +9668,24 @@
         "G07-F02",
         "A-66"
       ],
-      "status": "needs_reproduction",
+      "status": "deferred",
       "source_evidence": [
-        "supabase/functions/mcp-server/lib/oauth.ts:60 requires sub/role/client_id but no aud/resource/scope.",
-        "supabase/functions/mcp-server/lib/oauth.ts:124 auth.getUser verifies issuer acceptance and matching sub only."
+        "Before this change, oauth.ts required sub, role and client_id only: a token signed by the project with aud https://api.example.com became a Caller (reproduced on 02560a71 with made-up keys).",
+        "supabase/functions/mcp-server/lib/oauth.ts callerFromClaims now also requires aud to be `authenticated` or this server's resource URL. Any other or absent aud is refused before Auth is asked.",
+        "supabase/auth 59ac1a4 (v2.200.0) internal/tokens/service.go GenerateAccessToken: aud is the user's aud, client_id is the OAuth client, scope is the session's scopes. There is no resource claim.",
+        "supabase/auth 59ac1a4 internal/api/oauthserver/handlers.go: resource (RFC 8707) is only compared at the code exchange, then its row is deleted. It is not in the token, the refresh, the token hook's input (internal/hooks/v0hooks/v0hooks.go) or the consent page's details (authorize.go AuthorizationDetailsResponse).",
+        "supabase/supabase c1d2de3 apps/docs/content/guides/auth/oauth-server/oauth-flows.mdx: custom scopes are not supported, scopes do not limit access, and aud is `authenticated`."
       ],
       "test_evidence": [
-        "deno check index.ts and deno test --allow-env --allow-net in mcp-server: 220 passed, 0 failed (2026-10-03)."
+        "deno test lib/oauth.test.ts, 2026-12-27: the elsewhere-or-nowhere audience test failed before the change and passes after it.",
+        "BE-012 tests sign ES256 tokens with made-up keys and run supabase-js against a stand-in for GET /user. Accepted: today's token and this server's URL as aud. Refused: another or absent aud, an app session, expired, another issuer's key, revoked.",
+        "The BE-012 KNOWN GAP test records what is still accepted: any scope, a foreign resource claim, another iss signed by the project's own key, and any client_id."
       ],
-      "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
-      "next_action": "Obtain authorized test tokens for correct, other, absent resource and narrow scope; establish issuer contract, then gate Caller construction accordingly.",
+      "live_limit": "Token contents come from Supabase's source and docs plus the 2026-09-13 spike on the hosted project (aud `authenticated`, client_id present). No live token was read for this change. The hosted Auth version, any hosted token hook, and what a refreshed connector token carries were not checked.",
+      "next_action": "Wait for Supabase to put the requested resource in aud or to support custom scopes. Then require this server's resource URL as aud, or a permission scope, and change the KNOWN GAP test. A token hook could set aud today but sees only client_id, which is random for each self-registered client, so it would need an allowlist of clients.",
       "files": [
-        "supabase/functions/mcp-server/lib/oauth.ts"
+        "supabase/functions/mcp-server/lib/oauth.ts",
+        "supabase/functions/mcp-server/lib/oauth.test.ts"
       ],
       "acceptance": [
         "Only tokens authorized for the MCP resource/permission surface resolve to Caller; revocation still refuses them."
@@ -9702,12 +9708,12 @@
           "title": "OAuth validation does not bind a token to this resource or scope"
         }
       ],
-      "notes": "Missing local check is confirmed; practical cross-resource privilege exposure depends on hosted issuer claims/grants and is not proven.",
+      "notes": "Partly closed. `authenticated` names the project, not this server, so any OAuth client the lifter has allowed in this project still gets the whole MCP surface. An unregistered or unapproved client cannot get a token.",
       "phase_gate": null,
       "area": "backend",
-      "implementation_boundary": "Obtain authorized test tokens for correct, other, absent resource and narrow scope; establish issuer contract, then gate Caller construction accordingly.",
-      "verified_at": "2026-10-03",
-      "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
+      "implementation_boundary": "Wait for Supabase to put the requested resource in aud or to support custom scopes. Then require this server's resource URL as aud, or a permission scope, and change the KNOWN GAP test. A token hook could set aud today but sees only client_id, which is random for each self-registered client, so it would need an allowlist of clients.",
+      "verified_at": "2026-12-27",
+      "verified_revision": "02560a71",
       "implementation_complete": false,
       "acceptance_status": "pending",
       "reopen_when": "A current-revision reproduction contradicts the cited implementation, or its required acceptance fails. Reopen this ID with evidence; do not duplicate old aliases.",
@@ -9716,6 +9722,11 @@
           "date": "2026-10-03",
           "status": "needs_reproduction",
           "reason": "Current source/tests or explicit reproduction/decision boundary reconciled; see cited evidence."
+        },
+        {
+          "date": "2026-12-27",
+          "status": "deferred",
+          "reason": "Reproduced (ST-36). The audience check is in code. Binding to this server or to a permission scope is deferred: Supabase issues no claim that could carry it."
         }
       ],
       "plan": "docs/superpowers/plans/2026-10-03-feedback-backend.md#be-012"

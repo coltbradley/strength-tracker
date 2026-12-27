@@ -63,9 +63,9 @@ Repository state after the 2026-12-06 cleanup: one checkout, one worktree, no st
 | ------------------------------------ | ---------------------: |
 | Completed in code                    |                    231 |
 | Current open defects                 |                      0 |
-| Need reproduction or operating proof |                      9 |
+| Need reproduction or operating proof |                      8 |
 | Need a product/policy decision       |                     21 |
-| Explicit later activation gate       |                      7 |
+| Explicit later activation gate       |                      8 |
 
 These are split consequences, not 268 independently reproduced user incidents. All 54 feedback records and 452 historical audit/ledger records are linked. No live feedback rows were resolved automatically.
 

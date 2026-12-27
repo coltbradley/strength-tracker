@@ -4,7 +4,7 @@ Branch: `fix/feedback-remediation`. Reconciled 2026-10-03 against product source
 
 Start here before reopening old audits or writing a new bug fix. [Implementation plan](../superpowers/plans/2026-10-03-feedback-remediation.md) owns execution; [JSON](issue-register.json) owns canonical status/evidence/history; [source index](../audits/2026-10-03-issue-source-index.csv) maps all 506 historical/feedback records. Historical finding labels remain dated evidence, not current truth.
 
-231 consequences are completed in code, 0 are current open defects, 9 need reproduction/operating proof, 21 need a choice, and 7 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
+231 consequences are completed in code, 0 are current open defects, 8 need reproduction/operating proof, 21 need a choice, and 8 retain an explicit later gate. Counts split partial findings and do not imply every open item was reproduced in the app.
 
 ## Open owner decision: this register's role (ST-186)
 
@@ -200,7 +200,7 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [x] | BE-009 | SELECT parser and MCP health-column fix | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-009) |
 | [ ] | BE-010 | Expand constraint-driven DB verification | deferred | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-010) |
 | [x] | BE-011 | Public MCP request body has no streamed limit | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-011) |
-| [ ] | BE-012 | OAuth resource and permission binding missing locally | needs_reproduction | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-012) |
+| [ ] | BE-012 | OAuth resource and permission binding missing locally | deferred | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-012) |
 | [x] | BE-013 | Tunnel child stderr is never drained | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-013) |
 | [x] | BE-014 | Relay disconnect does not cancel upstream request | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-014) |
 | [x] | BE-015 | MCP early-route request telemetry absent | completed_code | [backend](../superpowers/plans/2026-10-03-feedback-backend.md#be-015) |
