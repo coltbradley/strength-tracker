@@ -38,6 +38,7 @@ PROJECT_REF="idjjdmtgchcpwqmtkoza"
 PAGES_BUILD_JSON="https://coltbradley.github.io/strength-tracker/build.json"
 DASH="https://supabase.com/dashboard"
 VAULT_URL="$DASH/project/$PROJECT_REF/integrations/vault/secrets"
+FUNCTION_SECRETS_URL="$DASH/project/$PROJECT_REF/functions/secrets"
 DB_SETTINGS_URL="$DASH/project/$PROJECT_REF/database/settings"
 TOKENS_URL="$DASH/account/tokens"
 GARMIN_KEYCHAIN_SERVICE="strength-tracker-garmin-key"
@@ -532,23 +533,23 @@ step_5() {
   key_id=$(basename "$p8" .p8)
   key_id=${key_id#AuthKey_}
 
-  open_url "$VAULT_URL"
-  info "Add three secrets:"
-  info "  apns_auth_key  paste (Cmd-V)"
-  info "  apns_key_id    $key_id"
-  info "  apns_team_id   $APPLE_TEAM"
-  pause "Save all three in Vault."
+  open_url "$FUNCTION_SECRETS_URL"
+  info "Add three Edge Function secrets (push-alerts reads them by these names):"
+  info "  APNS_AUTH_KEY  paste (Cmd-V)"
+  info "  APNS_KEY_ID    $key_id"
+  info "  APNS_TEAM_ID   $APPLE_TEAM"
+  pause "Save all three."
   clear_clipboard
   ok "Clipboard cleared."
 
-  if ask "Delete $p8 now? It is in Vault and Apple will not issue it again." y; then
+  if ask "Delete $p8 now? It is saved in Supabase and Apple will not issue it again." y; then
     if ((DRY_RUN)); then
       dry "rm $p8"
     else
       rm -f -- "$p8" && ok "Deleted $p8."
     fi
   else
-    warn "Kept $p8. Delete it once you have confirmed Vault has it."
+    warn "Kept $p8. Delete it once you have confirmed Supabase has it."
   fi
   info "Tell the agent: \"apple set up\"."
 }
@@ -906,7 +907,7 @@ status() {
   local p8
   p8=$(find_p8)
   if [[ -n $p8 ]]; then warn "an APNs key file is still in Downloads: $p8"; else info "no AuthKey_*.p8 left in ~/Downloads"; fi
-  info "app ID, App Store Connect record and Vault entries: not checkable from here"
+  info "app ID, App Store Connect record and APNs secrets: not checkable from here"
 
   say ""
   say "6. Connect Garmin (ST-96)"

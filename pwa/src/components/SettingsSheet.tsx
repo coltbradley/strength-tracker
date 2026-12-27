@@ -32,7 +32,7 @@ import {
   resetAllSettings,
   retrySettingsPersistence,
   setBarKg,
-  setLoadStepKg,
+  setPerUnitLoadKg,
   setUnit,
   settingDef,
   settingsInGroup,
@@ -922,11 +922,17 @@ function SettingControl({
 
       case "loadPerUnit": {
         const per = value as PerUnit<number>;
-        const fine = settingKey === "loadStepFine";
+        // The registry gives this control to three settings; only the steps
+        // are a ± amount.
+        const key = settingKey as
+          | "loadStepCoarse"
+          | "loadStepFine"
+          | "fallbackLoad";
+        const sign = key === "fallbackLoad" ? "" : "± ";
         return (
           <PadRow
             label={`${def.label} · ${unit}`}
-            display={`± ${toTypedDisplay(per[unit], unit)} ${unit}`}
+            display={`${sign}${toTypedDisplay(per[unit], unit)} ${unit}`}
             onOpen={() =>
               openPad({
                 label: `${def.label.toUpperCase()} · ${unit.toUpperCase()}`,
@@ -936,10 +942,15 @@ function SettingControl({
                 onCommit: (v) => {
                   const kg = fromDisplay(v, unit);
                   if (kg < control.min || kg > control.max) {
-                    toast(`${def.label} must be a positive load`, "error");
+                    toast(
+                      key === "fallbackLoad"
+                        ? `${def.label} is out of range`
+                        : `${def.label} must be a positive load`,
+                      "error",
+                    );
                     return;
                   }
-                  if (!setLoadStepKg(unit, fine, kg)) {
+                  if (!setPerUnitLoadKg(key, unit, kg)) {
                     toast(`${def.label} rejected`, "error");
                   }
                 },
