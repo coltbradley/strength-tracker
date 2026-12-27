@@ -32,7 +32,7 @@ struct TrainingMaxView: View {
         var id: String { exerciseId }
     }
 
-    var unit: LoadUnit { LoadUnit(rawValue: model.settings.unit) ?? .kg }
+    var unit: LoadUnit { model.settings.unit }
 
     var body: some View {
         // Re-evaluated every minute, so "today" keeps up with the clock.

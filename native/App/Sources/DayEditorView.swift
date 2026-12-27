@@ -26,7 +26,7 @@ struct DayEditorView: View {
     @State private var templateName = ""
     @State private var removing: ResolvedPrescription?
 
-    var unit: LoadUnit { LoadUnit(rawValue: model.settings.unit) ?? .kg }
+    var unit: LoadUnit { model.settings.unit }
     var blocks: [PlanBlock<ResolvedPrescription>] { Sections.planBlocks(rows) }
     var named: Bool { blocks.contains { $0.section != nil } }
     var canEdit: Bool { locked != true && !busy }

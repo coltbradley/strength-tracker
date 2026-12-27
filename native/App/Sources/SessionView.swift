@@ -53,7 +53,6 @@ struct SessionView: View {
             .sheet(item: $configuring) { e in ExercisePrefsSheet(model: model, entry: e) }
         }
         .task {
-            model.defaultRest = app.settings.defaultRestSeconds
             model.settings = app.settings
             await model.load()
             // The orphan card's Finish opens straight on the End screen.
@@ -632,6 +631,13 @@ struct Dock: View {
         .accessibilityIdentifier("log-set")
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) {
+                if !e.isTick, let fine = model.fineStepValue(e) {
+                    let step = jsNumberText(fine)
+                    Button("− \(step)") { bump(d, -fine) }
+                        .accessibilityLabel("Decrease load by \(step) \(model.unit.rawValue)")
+                    Button("+ \(step)") { bump(d, fine) }
+                        .accessibilityLabel("Increase load by \(step) \(model.unit.rawValue)")
+                }
                 Spacer()
                 Button("Done") { loadFocused = false }
             }

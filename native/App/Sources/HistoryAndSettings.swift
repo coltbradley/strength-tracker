@@ -41,7 +41,7 @@ struct SessionDetailView: View {
                         ForEach(Array(rows.enumerated()), id: \.element.id) { i, s in
                             HStack(spacing: Tokens.s6) {
                                 Text("\(i + 1)").font(Typeface.mono(14)).foregroundStyle(Theme.textDim).frame(width: 22, alignment: .leading)
-                                Text(formatSet(s.row, unit: .init(rawValue: model.settings.unit) ?? .kg))
+                                Text(formatSet(s.row, unit: model.settings.unit))
                                     .font(Typeface.mono(15)).foregroundStyle(Theme.text)
                                 Spacer()
                                 Text(receiptMark(s.receipt)).font(Typeface.mono(15, .bold)).foregroundStyle(receiptColor(s.receipt))
@@ -244,62 +244,6 @@ struct QueueView: View {
         guard let url = lastExport else { return }
         lastExport = nil
         do { try MutationLogExport.remove(url) } catch { message = "Couldn’t remove the export: \(error.localizedDescription)" }
-    }
-}
-
-struct SettingsView: View {
-    @Environment(AppModel.self) private var model
-    @State private var confirmSignOut = false
-
-    var body: some View {
-        @Bindable var model = model
-        Form {
-            Section("Units (this phone)") {
-                Picker("Default unit", selection: $model.settings.unit) {
-                    Text("kg").tag("kg")
-                    Text("lb").tag("lb")
-                }
-                .pickerStyle(.segmented)
-                Stepper("Default rest \(model.settings.defaultRestSeconds / 60):\(String(format: "%02d", model.settings.defaultRestSeconds % 60))",
-                        value: $model.settings.defaultRestSeconds, in: 30...600, step: 15)
-                NavigationLink("Gym: plates, bars, load step") { GymSettingsView() }
-                    .accessibilityIdentifier("settings-gym")
-            }
-            Section {
-                NavigationLink("Training maxes") { TrainingMaxView() }
-                    .accessibilityIdentifier("settings-training-maxes")
-            } footer: {
-                Text("The number a “% TM” prescription resolves against.")
-            }
-            Section("Account") {
-                if let email = model.account?.email { LabeledContent("Signed in", value: email) }
-                Button("Sign out", role: .destructive) { confirmSignOut = true }
-            }
-            Section {
-                Toggle("Send through the mutation contract", isOn: Binding(
-                    get: { model.settings.mutationsOn },
-                    set: { model.settings.mutationsOff = $0 ? nil : true }))
-                    .accessibilityIdentifier("settings-mutations")
-            } header: {
-                Text("Sync")
-            } footer: {
-                Text("On unless support asks you to turn it off. Off sends this phone's writes the older direct way, which works until the server retires it.")
-            }
-            Section("About") {
-                LabeledContent("Version", value: Bundle.main.versionString)
-            }
-        }
-        .navigationTitle("Settings")
-        .onChange(of: model.settings) { _, s in s.save() }
-        .confirmationDialog("Sign out?", isPresented: $confirmSignOut, titleVisibility: .visible) {
-            Button("Sign out", role: .destructive) { Task { await model.signOut() } }
-        } message: {
-            if model.counts.pending + model.counts.dead + model.counts.held > 0 {
-                Text("\(model.counts.pending + model.counts.dead + model.counts.held) changes have not reached the server yet. They stay on this device and send when you sign back in as \(model.account?.email ?? "this account"). Export them first if you are handing this device on.")
-            } else {
-                Text("Everything on this phone has reached the server.")
-            }
-        }
     }
 }
 

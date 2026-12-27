@@ -1,4 +1,6 @@
+import CoreBridge
 import PhotosUI
+import CoreBridge
 import StrengthStore
 import StrengthSync
 import SwiftUI
@@ -252,7 +254,7 @@ struct CoachView: View {
         messages.append(CoachMessage(turn: CoachTurn(role: .assistant, text: ""), turnId: turnId))
         let answerId = messages.last!.id
         save()
-        await coach.ask(turns, unit: model.settings.unit, weekStartsOn: 1, turnId: turnId, onEvent: { e in
+        await coach.ask(turns, unit: model.settings.unit.rawValue, weekStartsOn: model.settings[SettingKeys.weekStartsOn], turnId: turnId, onEvent: { e in
             Task { @MainActor in handle(e, answerId) }
         }, onInterrupted: {
             Task { @MainActor in

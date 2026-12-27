@@ -357,7 +357,7 @@ final class SessionModel {
     // MARK: load presentation (ST-153)
 
     /// This gym, in the unit on screen.
-    var gym: GymInventory { settings.gym(unit) }
+    var gym: GymInventory { GymInventory(settings, unit) }
 
     func pref(_ e: Entry) -> ExercisePref { prefs[e.exerciseId] ?? ExercisePref() }
 
@@ -383,10 +383,16 @@ final class SessionModel {
     /// The ± step in the unit on screen.
     func stepValue(_ e: Entry) -> Double { Plates.plateDisplayValue(presentation(e).stepKg, unit) }
 
+    /// The gym's fine step in the unit on screen; nil when it is the ± step.
+    func fineStepValue(_ e: Entry) -> Double? {
+        let fine = Plates.plateDisplayValue(settings.stepKg(unit, fine: true), unit)
+        return fine == stepValue(e) ? nil : fine
+    }
+
     /// Rest before the next set: the coach's bracket, then this movement's
     /// own pref, then the device default (settings.ts getExerciseRestSeconds).
     func restSeconds(_ e: Entry, bracket: ResolvedPrescription?) -> Int {
-        bracket?.restSeconds ?? pref(e).restSeconds ?? defaultRest
+        bracket?.restSeconds ?? pref(e).restSeconds ?? settings[SettingKeys.defaultRest]
     }
 
     /// Change `e`'s pref and queue its upload (one transaction). Refused while
@@ -491,7 +497,23 @@ final class SessionModel {
                 source = "plan \(formatLoadWithUnit(kg, unit, typed: b.enteredLoad.flatMap { v in b.enteredUnit.flatMap(LoadUnit.init(rawValue:)).map { TypedValue(value: v, unit: $0) } }))"
             }
         }
-        let reps = carryFrom?.reps ?? bracket.map { $0.repsMax > 0 ? $0.repsMax : $0.repsMin } ?? 5
+        // Neither carried nor planned: this exercise's last set here, then last
+        // session's, then the lifter's fallback (prefill.ts).
+        let last = setsFor(e).last?.row ?? lastActuals[e.exerciseId]?.top
+        let planned = bracket.map { $0.resolvedLoadKg != nil || $0.loadKg != nil || $0.enteredLoad != nil } ?? false
+        if carryFrom == nil, !planned, !e.isTick {
+            let staged = Prefill.field(
+                last: last.map { l in
+                    (l.loadKg, l.loadEntry.flatMap(LoadEntryMode.init(rawValue:)),
+                     l.enteredLoad.flatMap { v in l.enteredUnit.flatMap(LoadUnit.init(rawValue:)).map { TypedValue(value: v, unit: $0) } })
+                },
+                fallbackKg: settings[SettingKeys.fallbackLoad][unit], equipment: e.equipment, mode: mode, unit: unit,
+                stepKg: presentation(e).stepKg)
+            load = staged.text
+            source = staged.source
+        }
+        let reps = carryFrom?.reps ?? bracket.map { $0.repsMax > 0 ? $0.repsMax : $0.repsMin } ?? last?.reps
+            ?? settings[SettingKeys.fallbackReps]
         return Draft(load: load, reps: e.isTimed ? 0 : max(reps, 0), rpe: nil,
                      durationSeconds: logged.last?.row.durationSeconds ?? setsFor(e).last?.row.durationSeconds ?? 60,
                      setType: kind == .warmup ? .warmup : (bracket?.setType == .backoff ? .backoff : .working),
@@ -589,7 +611,8 @@ final class SessionModel {
         // first; once the whole run is finished, the first unfinished entry.
         let upNext = decision.next.flatMap { id in entries.first { $0.id == id } } ?? firstUnfinished()
         if decision.startsRest {
-            rest.start(sessionId: session.id, seconds: restSeconds(e, bracket: bracket), exerciseName: e.name,
+            rest.start(sessionId: session.id, seconds: restSeconds(e, bracket: bracket),
+                       shown: settings[SettingKeys.autoStartRest], sound: settings[SettingKeys.restSound], exerciseName: e.name,
                        next: upNext.map { "\($0.name), \(nextSetLabel($0))" })
         } else {
             // Mid-round: no rest, straight to the member who still owes it.
@@ -598,8 +621,6 @@ final class SessionModel {
         openEntryId = upNext?.id ?? openEntryId
         return true
     }
-
-    var defaultRest: Int = 120
 
     /// LAST SET is derived from the live sets (newest by performed_at, then
     /// set_index), never a held copy, so nothing targets a voided row.

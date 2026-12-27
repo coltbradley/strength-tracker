@@ -696,4 +696,46 @@ let vectorAdapters: [String: [String: Adapter]] = [
     "sessionOrder": sessionOrderAdapters,
     "loadStyle": loadStyleAdapters,
     "setReceipt": setReceiptAdapters,
+    "settings": ["read": { a in try readSetting(try a.arg(0).str(), a.arg(1)) }],
 ]
+
+// MARK: - settings
+
+private func stored(_ v: JSValue) throws -> SettingJSON? {
+    switch v {
+    case .undefined: nil
+    case .null: .null
+    case let .bool(x): .bool(x)
+    case let .number(x): .number(x)
+    case let .string(x): .string(x)
+    case let .array(x): .array(try x.map { try stored($0) ?? .null })
+    case let .object(x): .object(try x.compactMapValues(stored))
+    }
+}
+
+private func readSetting(_ key: String, _ raw: JSValue) throws -> JSValue {
+    let raw = try stored(raw)
+    func pair<V>(_ k: SettingKey<PerUnit<V>>, _ one: (V) -> JSValue) -> JSValue {
+        let v = k.read(raw)
+        return obj(["kg": one(v.kg), "lb": one(v.lb)])
+    }
+    func loads(_ k: SettingKey<PerUnit<[Double]>>) -> JSValue { pair(k) { .array($0.map { n($0) }) } }
+    func load(_ k: SettingKey<PerUnit<Double>>) -> JSValue { pair(k) { n($0) } }
+    func whole(_ k: SettingKey<Int>) -> JSValue { n(Double(k.read(raw))) }
+    switch key {
+    case "unit": return s(SettingKeys.unit.read(raw).rawValue)
+    case "appearance": return s(SettingKeys.appearance.read(raw).rawValue)
+    case "plates": return loads(SettingKeys.plates)
+    case "bars": return loads(SettingKeys.bars)
+    case "bar": return load(SettingKeys.bar)
+    case "loadStepCoarse": return load(SettingKeys.loadStepCoarse)
+    case "loadStepFine": return load(SettingKeys.loadStepFine)
+    case "fallbackLoad": return load(SettingKeys.fallbackLoad)
+    case "fallbackReps": return whole(SettingKeys.fallbackReps)
+    case "defaultRest": return whole(SettingKeys.defaultRest)
+    case "weekStartsOn": return whole(SettingKeys.weekStartsOn)
+    case "autoStartRest": return b(SettingKeys.autoStartRest.read(raw))
+    case "restSound": return b(SettingKeys.restSound.read(raw))
+    default: throw AdapterError("no Swift setting \(key)")
+    }
+}

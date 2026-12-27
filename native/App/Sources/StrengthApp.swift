@@ -1,3 +1,4 @@
+import CoreBridge
 import StrengthStore
 import StrengthSync
 import SwiftUI
@@ -64,10 +65,12 @@ struct RootView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.paper.ignoresSafeArea())
+        .onAppear { model.settings[SettingKeys.appearance].apply() }
+        .onChange(of: model.settings[SettingKeys.appearance]) { _, a in a.apply() }
         .fullScreenCover(item: $model.presentedSession) { s in
             if let account = model.account {
                 SessionView(model: SessionModel(session: s, account: account, rest: rest,
-                                                deviceUnit: .init(rawValue: model.settings.unit) ?? .kg))
+                                                deviceUnit: model.settings.unit))
             }
         }
     }
