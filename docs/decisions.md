@@ -9480,3 +9480,20 @@ Built from the approved frames P1 to P4. What they left open:
   when the plan gives one.
 - **There is no "Open run" button** until a planned run has a page. The Mac does
   not read the plan yet.
+
+## 2026-12-27: The trail map draws its own trails (ST-179)
+
+The owner asked that the map really show trails. The street tiles hold narrow
+trails only from zoom 13, their names from 14, and water and toilets at 15 alone,
+so a whole run on one screen had fire roads and no trails.
+
+- **`trails.pmtiles` is a fourth file in the pack**, made from the closest zoom of
+  the streets already in it: 16 MB for the Bay Area, and no new source or credit.
+- **Single track is dashed, fire roads are solid, both with a pale edge.** Ways
+  marked private or closed are grey dots with no name.
+- **A name follows a smoothed copy of its trail**, because switchbacks bend too
+  sharply for a name to be set along them.
+- **Places are the ones a runner stops for:** drinking water, springs, toilets,
+  trailheads, ranger stations, viewpoints, camps and parking. Water that
+  OpenStreetMap lists may still be off; the map does not claim it runs.
+- **Trail surface and difficulty are not shown.** The source tiles do not carry them.
