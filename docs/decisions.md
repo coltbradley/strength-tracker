@@ -9497,3 +9497,21 @@ so a whole run on one screen had fire roads and no trails.
   trailheads, ranger stations, viewpoints, camps and parking. Water that
   OpenStreetMap lists may still be off; the map does not claim it runs.
 - **Trail surface and difficulty are not shown.** The source tiles do not carry them.
+
+## 2026-12-27: Steepness, the map by itself, and where I am (ST-179)
+
+- **Steepness is worked out on the phone from the run's own altitude and
+  distance**, over 100 m, in five bands split at 5% and 15%. Unknown stays the
+  plain line, never flat. On ground run twice the later pass shows, and the legend
+  says so.
+- **The band colours live in `GradeBand`, not in the theme tokens**, because they
+  belong to the map. A test holds them to contrast, unequal lightness and
+  red-green colour blindness.
+- **A climb** gains at least 30 m at 3% or more, and goes on over a dip of 15 m or
+  a tenth of what was climbed.
+- **The phone's position only draws the dot.** It is never stored, logged, sent or
+  reported. It is asked for at the first tap, and reading it stops when the map
+  closes. Outside the region the map says so and does not move.
+- **The map without a run opens where it was left.** The place is not saved when
+  the map had moved to the phone's position, never for a run's own map, and is
+  cleared at sign-out.

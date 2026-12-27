@@ -2,6 +2,7 @@
 // plain line and an offer to fetch the region. The map reads only files on this
 // device: every address in its style is a file (ST-177, ST-179).
 
+import CoreLocation
 import MapLibre
 import StrengthPresentation
 import StrengthUI
@@ -348,7 +349,8 @@ final class MapBox: UIView, MLNMapViewDelegate {
     }
 
     func mapView(_ mapView: MLNMapView, didFailToLocateUserWithError error: any Error) {
-        tools?.refused()
+        // Not knowing yet is not a no: under trees it can take a while.
+        if (error as? CLError)?.code == .denied { tools?.refused() }
     }
 
     func mapView(_ mapView: MLNMapView, didChangeLocationManagerAuthorization manager: any MLNLocationManager) {
