@@ -15,6 +15,8 @@ public struct PlanWeekRun: Identifiable, Equatable, Sendable {
     public var detail: String
     /// "From Hollis Running".
     public var source: String
+    /// What its page is made of.
+    public var planned: PlannedRun
 }
 
 public struct PlanWeekDay: Identifiable, Equatable, Sendable {
@@ -98,7 +100,7 @@ public struct PlanWeekModel: Equatable, Sendable {
         let labels = PlanWeekText.labels(c).filter { !PlanWeekText.names(c.title, $0) }
         let parts: [String?] = [labels.isEmpty ? nil : labels.joined(separator: " and "), c.title, PlanWeekText.amount(c),
                                 c.plannedOn == today ? "today" : "planned"]
-        return PlanWeekRun(id: r.id, detail: parts.compactMap { $0 }.joined(separator: " · "), source: PlanWeekText.from(r.sourceLabel))
+        return PlanWeekRun(id: r.id, detail: parts.compactMap { $0 }.joined(separator: " · "), source: PlanWeekText.from(r.sourceLabel), planned: r)
     }
 
     static func card(_ p: RunningPlan, _ zone: TimeZone?) -> PlanWeekCard {
@@ -134,15 +136,19 @@ public struct PlanTodayRun: Identifiable, Equatable, Sendable {
     /// The coach's own target and description, as written.
     public var words: [String]
     public var source: String
+    /// What its page is made of.
+    public var planned: PlannedRun
 }
 
-/// Advice against today's run, from the server's safety verdict alone.
+/// Advice against today's run: the server's own `running_hold`, never a rule here.
 public struct PlanHold: Equatable, Sendable {
     /// The server's sentence, and who to ask.
     public var sentence: String
     /// For the athlete to send. Only facts the server gave.
     public var message: String
     public static let rule = "The plan is not changed. You and your coach decide."
+    /// Neither held nor clear: the server did not say.
+    public static let unknown = "Could not check whether running is held today."
 }
 
 /// Today's side of the plan. nil from `build` when it says nothing about today.
@@ -152,18 +158,22 @@ public struct PlanToday: Equatable, Sendable {
     public var unread: String?
     public var source: String?
     public var hold: PlanHold?
+    /// Set when a run is planned and whether running is held is not known.
+    public var holdUnknown: String?
 
     /// The account's day from a fresh answer. A saved answer may be from a day
     /// that is over, so then the phone's day picks the runs.
     public static func day(_ s: RunningPlanState, saved: Bool, device: String) -> String { saved ? device : s.today }
 
-    public static func build(_ s: RunningPlanState, day: String, picture: TrainingPicture?) -> PlanToday? {
+    /// `asked`: the server was asked about the hold, so no answer is worth saying.
+    public static func build(_ s: RunningPlanState, day: String, picture: TrainingPicture?, asked: Bool = false) -> PlanToday? {
         let runs = PlanWeekText.runs(s, on: day), unread = PlanWeekText.unread(s, on: day)
         guard !runs.isEmpty || unread else { return nil }
         return PlanToday(
             runs: runs.map(run), unread: unread ? "Not read from the plan. Check what your coach sent for today." : nil,
             source: runs.isEmpty ? s.live.map { PlanWeekText.from($0.sourceLabel) } : nil,
-            hold: runs.isEmpty ? nil : hold(picture, day: day, titles: runs.map(\.content.title))
+            hold: runs.isEmpty ? nil : hold(picture, day: day, titles: runs.map(\.content.title)),
+            holdUnknown: asked && !runs.isEmpty && holdIsUnknown(picture, day: day) ? PlanHold.unknown : nil
         )
     }
 
@@ -174,38 +184,51 @@ public struct PlanToday: Equatable, Sendable {
         return PlanTodayRun(
             id: r.id, title: c.title, facts: facts.isEmpty ? nil : facts.joined(separator: " · ").capitalizedFirst,
             steps: (c.steps ?? []).enumerated().map { i, s in PlanTodayStep(id: i, name: PlanWeekText.stepName(s.kind), detail: PlanWeekText.step(s)) },
-            words: [c.target, c.description].compactMap { $0 }.filter { !$0.isEmpty }, source: PlanWeekText.from(r.sourceLabel)
+            words: [c.target, c.description].compactMap { $0 }.filter { !$0.isEmpty }, source: PlanWeekText.from(r.sourceLabel), planned: r
         )
     }
 
     // MARK: The safety hold
 
-    /// Rows 1 (a bone stress sign), 3 (fever) and 4 (pain, on the running side)
-    /// of the server's table stop a run. A picture of another day says nothing
-    /// about this one.
-    static func hold(_ picture: TrainingPicture?, day: String, titles: [String]) -> PlanHold? {
-        guard let picture, picture.asOf == day else { return nil }
-        let v = picture.verdict, facts = v.params ?? VerdictFacts()
+    /// What the server said about running on this day. A picture of another
+    /// day says nothing about this one.
+    static func status(_ picture: TrainingPicture?, day: String) -> RunningHold {
+        guard let picture, picture.asOf == day else { return .unknown }
+        return picture.runningHold
+    }
+
+    public static func holdIsUnknown(_ picture: TrainingPicture?, day: String) -> Bool { status(picture, day: day) == .unknown }
+
+    /// The picture to judge by. A saved one still holds what it held, but
+    /// "clear" may since have changed.
+    public static func picture(_ answer: Cached<TrainingWeek>?) -> TrainingPicture? {
+        guard var picture = answer?.value.picture else { return nil }
+        if answer?.stale != nil, picture.runningHold == .clear { picture.runningHold = .unknown }
+        return picture
+    }
+
+    /// The server's sentence. The row only picks the words of the message.
+    public static func hold(_ picture: TrainingPicture?, day: String, titles: [String]) -> PlanHold? {
+        guard case .held(let v) = status(picture, day: day) else { return nil }
+        let facts = v.params ?? VerdictFacts()
         let names = titles.joined(separator: " and ")
-        let ask = " Talk to your running coach before \(names)."
         let weekday = weekday(day)
         let which = titles.count == 1 ? "\(weekday)’s run, \(names)" : "\(weekday)’s runs, \(names)"
         let skip = "Should I skip \(which), or swap \(titles.count == 1 ? "it" : "them")?"
+        let message: String
         switch v.row {
         case 1:
             let sign = facts.flag.map { ": \($0)" } ?? ""
-            return PlanHold(sentence: v.sentence + ask, message: "My training app says to stop running and see a clinician\(sign). Can we talk about \(which)?")
+            message = "My training app says to stop running and see a clinician\(sign). Can we talk about \(which)?"
         case 3:
             let since = facts.day.map { " since \(when($0, day))" } ?? ""
-            return PlanHold(sentence: v.sentence + ask, message: "I have been ill\(since), with a fever. \(skip)")
-        case 4 where v.side == "running":
-            return PlanHold(sentence: v.sentence + ask, message: "\(pain(facts, day)) \(skip)")
-        // Another safety row was named first, and fever matched under it.
-        case 2 where v.rows?.contains(3) == true:
-            return PlanHold(sentence: "Rest today: you logged an illness with a fever." + ask, message: "I am ill, with a fever. \(skip)")
+            message = "I have been ill\(since), with a fever. \(skip)"
+        case 4:
+            message = "\(pain(facts, day)) \(skip)"
         default:
-            return nil
+            message = "My training app says to hold running. \(skip)"
         }
+        return PlanHold(sentence: "\(v.sentence) Talk to your running coach before \(names).", message: message)
     }
 
     /// The day is the reading's own, so this says "was", not "has been since".

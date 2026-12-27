@@ -212,7 +212,8 @@ actor FixtureRunningPlan {
         return ordered.map { n, content in
             let position = perDay[content.plannedOn] ?? 0
             perDay[content.plannedOn] = position + 1
-            return PlannedRun(id: "\(plan.id)-run-\(n)", sourceLabel: plan.sourceLabel, position: position, content: content)
+            let origin = plan.confirmedAt.map { PlannedRun.Origin(revision: plan.revision, sourceKind: plan.sourceKind, confirmedAt: $0) }
+            return PlannedRun(id: "\(plan.id)-run-\(n)", sourceLabel: plan.sourceLabel, position: position, content: content, plan: origin)
         }
     }
 

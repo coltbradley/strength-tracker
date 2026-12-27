@@ -169,12 +169,29 @@ public struct PlannedRun: Codable, Hashable, Sendable, Identifiable {
     public var sourceLabel: String
     public var position: Int
     public var content: RunContent
+    /// The revision it is in force from. nil in a draft, and in an answer saved
+    /// before these were read.
+    public var plan: Origin?
 
-    public init(id: String, sourceLabel: String, position: Int = 0, content: RunContent) {
+    public struct Origin: Codable, Hashable, Sendable {
+        public var revision: Int
+        /// coach_screenshot, coach_text or fit_workouts.
+        public var sourceKind: String
+        public var confirmedAt: String
+
+        public init(revision: Int, sourceKind: String, confirmedAt: String) {
+            self.revision = revision
+            self.sourceKind = sourceKind
+            self.confirmedAt = confirmedAt
+        }
+    }
+
+    public init(id: String, sourceLabel: String, position: Int = 0, content: RunContent, plan: Origin? = nil) {
         self.id = id
         self.sourceLabel = sourceLabel
         self.position = position
         self.content = content
+        self.plan = plan
     }
 }
 

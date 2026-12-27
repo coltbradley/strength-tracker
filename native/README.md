@@ -419,7 +419,9 @@ Rules this code is held to:
 - **The iPhone's offline trail map** opens from a run or by itself from Endurance
   when a region is listed (`App/Sources/RunMap.swift`, `MapTools.swift`). It can
   colour a run by steepness (`StrengthPresentation/RunGrade.swift`) and show where
-  the phone is.
+  the phone is. From Endurance it shows every run on one map
+  (`App/Sources/AllRunsMap.swift`), softer where run once; shared ground is counted
+  in `StrengthPresentation/TrailUse.swift`.
 - **Elsewhere a route is a plain line.** No map tiles are fetched: a tile
   request tells the map's provider where the athlete runs.
 - **Wellness signals stay apart**, each with its count. No composite, and no

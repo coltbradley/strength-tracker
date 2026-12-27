@@ -95,7 +95,8 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
 - Never exposed beyond its owner: no view and no SQL function but
   `export_catalogue()` reads it (validate-db), no Edge Function but
   endurance-sync names it (`scripts/check-invariants.mjs` check 7), and it is
-  in `sync.never_sync` (activity detail fetches it on demand under RLS). A new
+  in `sync.never_sync` (activity detail, and the iPhone's map of every run,
+  fetch it on demand under RLS into the account's own cache). A new
   reader (a view, a tool, a stream, the coach's context) is a privacy decision
   that reopens ST-177; it is not a refactor.
 

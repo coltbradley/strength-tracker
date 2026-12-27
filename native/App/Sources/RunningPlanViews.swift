@@ -23,15 +23,16 @@ final class RunningPlanSide {
     private(set) var asked = false
     private(set) var source: RunReads.Source?
     private(set) var zone: TimeZone?
-    /// The server's safety verdict, read only when a run is planned today.
+    /// The server's word on today, read only when a run is planned today.
     private(set) var picture: TrainingPicture?
+    private var askedHold = false
     /// Withdrawn here: a saved answer from before it must not bring it back.
     private var withdrawn: String?
 
     var importing = false
     var withdrawing: PlanWithdrawal?
 
-    /// `verdict` also reads what the server says about today's safety.
+    /// `verdict` also reads whether the server holds running today.
     func load(_ app: AppModel, verdict: Bool = false) async {
         guard let source = RunReads.source(for: app) else { return }
         self.source = source
@@ -41,9 +42,27 @@ final class RunningPlanSide {
         asked = true
         if zone == nil { zone = AccountDay.zone(await source.accountTimeZone()) }
         guard verdict, let today = today(device: app.localDate), !today.runs.isEmpty else { return }
-        let week = await source.today()
+        let new = await Self.picture(source, day: day(device: app.localDate))
         guard !Task.isCancelled else { return }
-        if let week { picture = week.value.picture }
+        // What was held stays held when nothing answered.
+        picture = new ?? picture
+        askedHold = true
+    }
+
+    /// `day` is only for the demo, whose made-up answer has a day of its own.
+    static func picture(_ source: RunReads.Source, day: String) async -> TrainingPicture? {
+        let picture = PlanToday.picture(await source.today())
+        #if DEBUG
+        if AppModel.isFixture, var demo = picture {
+            demo.asOf = day
+            if ProcessInfo.processInfo.arguments.contains("-run-held") {
+                demo.runningHold = .held(Verdict(row: 4, sentence: "Hold running: left shin 4/10 today.", side: "running",
+                                                 params: VerdictFacts(site: "left shin", nrs: 4, day: day)))
+            }
+            return demo
+        }
+        #endif
+        return picture
     }
 
     func day(device: String) -> String {
@@ -58,7 +77,7 @@ final class RunningPlanSide {
     func strip(device: String) -> [String: String] { week(device: device)?.strip ?? [:] }
 
     func today(device: String) -> PlanToday? {
-        answer.flatMap { PlanToday.build($0.value, day: day(device: device), picture: picture) }
+        answer.flatMap { PlanToday.build($0.value, day: day(device: device), picture: picture, asked: askedHold) }
     }
 
     /// The plan has something to say about `date`, a run or an unread day.
@@ -110,7 +129,7 @@ struct RunningPlanSection: View {
             if week.days.isEmpty {
                 Text("The plan has no runs this week.").font(Typeface.sans(15)).foregroundStyle(Theme.textDim)
             }
-            ForEach(week.days) { PlannedDayRow(day: $0) }
+            ForEach(week.days) { PlannedDayRow(day: $0, today: running.day(device: model.localDate)) }
         }
     }
 
@@ -156,25 +175,39 @@ struct RunningPlanSection: View {
 /// "Tue 8 Dec", then each run with whose plan it is.
 struct PlannedDayRow: View {
     let day: PlanWeekDay
+    /// The account's day.
+    let today: String
+    @State private var open: PlannedRun?
 
     var body: some View {
         VStack(alignment: .leading, spacing: Tokens.s3) {
             Rectangle().fill(Theme.ruleHair).frame(height: 1)
             Text(day.title).eyebrow(day.isToday ? Theme.accent : Theme.textDim, size: 12, weight: .bold)
             ForEach(day.runs) { run in
-                VStack(alignment: .leading, spacing: Tokens.s1) {
-                    (Text("Run ").font(Typeface.sans(16, .bold)) + Text(verbatim: run.detail).font(Typeface.sans(16)))
-                        .foregroundStyle(Theme.text)
-                    SourceMark(text: run.source)
+                Button { open = run.planned } label: {
+                    HStack(spacing: Tokens.s4) {
+                        VStack(alignment: .leading, spacing: Tokens.s1) {
+                            (Text("Run ").font(Typeface.sans(16, .bold)) + Text(verbatim: run.detail).font(Typeface.sans(16)))
+                                .foregroundStyle(Theme.text)
+                            SourceMark(text: run.source)
+                        }
+                        .multilineTextAlignment(.leading)
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.right").font(.system(size: 13)).foregroundStyle(Theme.textDim).accessibilityHidden(true)
+                    }
+                    .frame(minHeight: Theme.minTarget)
+                    .contentShape(Rectangle())
+                    .accessibilityElement(children: .combine)
                 }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("planned-run-\(day.id)")
             }
             if let unread = day.unread {
                 Text(unread).font(Typeface.sans(15)).foregroundStyle(Theme.textDim)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("planned-run-\(day.id)")
+        .plannedRunPage($open, today: today)
     }
 }
 
@@ -340,18 +373,20 @@ struct RunHoldLine: View {
 }
 
 /// Today's planned run, and on a hold the message to send (frames P3 and P4).
-/// There is no planned-run page yet, so there is no "Open run" button.
 struct RunningTodayCard: View {
     let today: PlanToday
     @State private var copied = false
+    @State private var open: PlannedRun?
 
     var body: some View {
         VStack(alignment: .leading, spacing: Tokens.s6) {
+            if today.holdUnknown != nil { RunHoldUnknown() }
             ForEach(today.runs) { run in runCard(run) }
             if let unread = today.unread { unreadCard(unread) }
             if let hold = today.hold { messageCard(hold) }
         }
         .padding(.top, Tokens.s4)
+        .plannedRunPage($open, today: open?.content.plannedOn ?? "")
     }
 
     func runCard(_ run: PlanTodayRun) -> some View {
@@ -360,31 +395,22 @@ struct RunningTodayCard: View {
                 .accessibilityIdentifier("today-run")
             Text(verbatim: run.title).font(Typeface.sans(22, .bold, relativeTo: .title2)).foregroundStyle(Theme.text)
             if let facts = run.facts { Text(facts).font(Typeface.sans(15)).foregroundStyle(Theme.textDim) }
-            ForEach(run.steps) { stepRow($0) }
+            ForEach(run.steps) { PlannedStepRow(step: $0) }
             ForEach(Array(run.words.enumerated()), id: \.offset) { _, words in
                 Text(verbatim: words).font(Typeface.sans(16)).foregroundStyle(Theme.text)
             }
             SourceMark(text: run.source)
+            Button("Open run") { open = run.planned }
+                .buttonStyle(LinkButtonStyle())
+                .accessibilityIdentifier("open-planned-run")
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .cardStyle(padding: Tokens.s8, radius: Tokens.radiusCard)
+        .contentShape(Rectangle())
+        .onTapGesture { open = run.planned }
         .overlay {
             if today.hold != nil { RoundedRectangle(cornerRadius: Tokens.radiusCard).stroke(Theme.danger, lineWidth: 1.5) }
         }
-    }
-
-    func stepRow(_ step: PlanTodayStep) -> some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(alignment: .firstTextBaseline, spacing: Tokens.s6) {
-                Text(step.name).eyebrow(size: 12).frame(minWidth: 96, alignment: .leading)
-                Text(verbatim: step.detail).font(Typeface.sans(16)).foregroundStyle(Theme.text)
-            }
-            VStack(alignment: .leading, spacing: Tokens.s1) {
-                Text(step.name).eyebrow(size: 12)
-                Text(verbatim: step.detail).font(Typeface.sans(16)).foregroundStyle(Theme.text)
-            }
-        }
-        .accessibilityElement(children: .combine)
     }
 
     func unreadCard(_ text: String) -> some View {
