@@ -9778,3 +9778,27 @@ Connect, shared to the app or picked from Files (FIT, GPX, TCX or a ZIP of them)
 - **The day's figures come from `v_ski_days`, with their source in words.** Its climb never
   includes a lift; the activity's own does, so that one stands in only for an older server.
   Climbs and no lift is laid out as a tour, whatever the watch called it.
+
+## 2026-12-27: A ski season starts with autumn
+
+The ski season page on the iPhone and the Mac: ski days, total descent, runs and lifts,
+top speed with its day, the runs skied most often, and every day.
+
+- **A season starts on 1 September north of the equator and on 1 March south of it.** Snow
+  skied in July belongs to the winter it fell in, and October's first days to the next. The
+  northern one is called "2026/27", the southern "2026 southern winter" (`SkiWinter`).
+- **The hemisphere is the day's, from its own route,** so a trip south in August is a season
+  of its own. Without a place, June to October counts as south, when most of the north has no
+  snow. A northern day in those months with no GPS is therefore filed wrongly; it still shows.
+- **The date is the account's day** (`app_tz`), never the phone's. Two recordings on one date
+  are one ski day.
+- **Every total says how many days it covers.** A day without a figure is listed as unknown
+  and never added as zero. Climb leads only when more than half of the days were tours.
+- **The runs skied most often are named on the device,** from the map it holds, with the
+  rules of the day's own page. One name more than 10 km apart is two runs. What has no name is
+  counted, not guessed. The Mac has no map, so it says that instead.
+- **No new view.** The page reads `v_live_activities`, `v_ski_days`, `v_ski_legs` and
+  `activity_routes` under the owner's RLS, in the app that already read them (ST-177). The
+  season's list keeps only which side of the equator a day was on. No tool, coach context or
+  sync stream gained anything.
+- **No score, no share of a resort, no comparison of winters.**
