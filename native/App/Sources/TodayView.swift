@@ -11,6 +11,8 @@ struct TodayView: View {
     @State private var plan: Cached<TodayPlan>?
     @State private var rx: [ResolvedPrescription] = []
     @State private var loading = true
+    /// The last load to start, so an earlier one's answer is not shown over it.
+    @State private var latest = 0
     @State private var checkingIn = false
     /// The orphan card's Discard is two taps: the first arms it.
     @State private var orphanArmed: String?
@@ -59,10 +61,11 @@ struct TodayView: View {
         }
         .refreshable {
             Task { await running.load(model, verdict: true) }
-            await load()
+            await load(refreshing: true)
         }
         .sheet(isPresented: $checkingIn) { CheckInSheet() }
         .task(id: "\(model.localDate)|\(model.activeSession?.id ?? "")") { await load() }
+        .onChange(of: model.localRevision) { Task { await load() } }
         .task(id: "\(model.account?.ownerId ?? "")|\(model.localDate)|run") { await running.load(model, verdict: true) }
         // The overnight sweep: on open, and again when the day changes (it
         // stands down then while a live session is held; AppModel.reconcile).
@@ -229,16 +232,32 @@ struct TodayView: View {
         })
     }
 
-    func load() async {
+    func load(refreshing: Bool = false) async {
         loading = true
         defer { loading = false }
-        guard let reads = model.account?.reads else { return }
-        plan = await reads.week(from: week.first!, to: week.last!)
+        guard let account = model.account else { return }
+        latest += 1
+        let mine = latest, week = self.week
+        // The synced rows (ST-167). They leave the week in the cache too, so
+        // the session opens in a basement.
+        if let rows = await account.localRows(refreshing: refreshing, online: model.isOnline),
+           let answer = await rows.week(from: week.first!, to: week.last!, saving: account.cache) {
+            guard mine == latest else { return }
+            plan = Cached(value: answer.value.plan, fetchedAt: answer.fetchedAt, stale: answer.stale)
+            rx = todays.flatMap { answer.value.prescriptions[$0.id] ?? [] }
+            return
+        }
+        guard mine == latest else { return }
+        let reads = account.reads
+        let read = await reads.week(from: week.first!, to: week.last!)
+        guard mine == latest else { return }
+        plan = read
         var all: [ResolvedPrescription] = []
         for w in todays {
             // Also warms the cache, so the session opens in a basement.
             if let r = await reads.prescriptions(plannedWorkoutId: w.id) { all += r.value }
         }
+        guard mine == latest else { return }
         rx = all
     }
 
