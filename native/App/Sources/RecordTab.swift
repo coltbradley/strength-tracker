@@ -40,8 +40,10 @@ enum RunReads {
         opened = nil
         MapTools.forget()
         FilmExporter.shared.clear()
+        // Both are tried, whichever fails.
+        let maps = Result { try MapAreas.shared.forget() }
         try cache.clear()
-        try MapAreas.shared.forget()
+        try maps.get()
     }
 
     /// The reads for `owner`, or nil when this phone has nowhere private to keep them.
