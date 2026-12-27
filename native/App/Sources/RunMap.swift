@@ -67,6 +67,8 @@ struct FullMap: View {
                 .overlay(alignment: .bottomTrailing) { MapCredits() }
                 .accessibilityIdentifier("full-map")
                 .navigationTitle("Map")
+                .toolbarBackground(Theme.paper, for: .navigationBar)
+                .toolbarBackground(.visible, for: .navigationBar)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
@@ -199,8 +201,6 @@ final class MapBox: UIView, MLNMapViewDelegate {
     private let runBox: MLNCoordinateBounds
     private var dark: Bool
     private var framed = false
-    /// Where the athlete had moved to when the style was changed under them.
-    private var held: (centre: CLLocationCoordinate2D, zoom: Double)?
     private var point: RouteDrawing.Place?
 
     init(style: String, dark: Bool, moves: Bool, corners: (southWest: RouteDrawing.Place, northEast: RouteDrawing.Place)) {
@@ -231,14 +231,18 @@ final class MapBox: UIView, MLNMapViewDelegate {
     private func frameRun() {
         guard bounds.width > 80, bounds.height > 80 else { return }
         framed = true
+        // The map learns its size in its own layout; asked to frame anything
+        // before that, it stays on the whole world.
+        map.layoutIfNeeded()
         map.setVisibleCoordinateBounds(runBox, edgePadding: UIEdgeInsets(top: 32, left: 32, bottom: 40, right: 32),
                                        animated: false, completionHandler: nil)
+        // Debug builds only, so the walkthrough fails instead of photographing the world.
+        assert(map.zoomLevel > 3, "the map did not open on the run")
     }
 
     func wear(dark now: Bool, _ style: () -> String) {
         guard now != dark else { return }
         dark = now
-        held = (map.centerCoordinate, map.zoomLevel)
         map.styleJSON = style()
     }
 
@@ -249,14 +253,6 @@ final class MapBox: UIView, MLNMapViewDelegate {
     }
 
     func mapView(_ mapView: MLNMapView, didFinishLoading style: MLNStyle) {
-        // A style that has loaded puts the map back to its own first view, the
-        // whole world, so the run is framed again (or the athlete's place kept).
-        if let held {
-            map.setCenter(held.centre, zoomLevel: held.zoom, animated: false)
-            self.held = nil
-        } else {
-            frameRun()
-        }
         draw(style)
     }
 

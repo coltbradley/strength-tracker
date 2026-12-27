@@ -13,6 +13,7 @@ import SwiftUI
 // MARK: List and detail
 
 public struct EnduranceScreen: View {
+    @Environment(\.screenColors) private var colors
     let reads: any EnduranceReads
     let timeZone: TimeZone
     let reload: Int
@@ -50,7 +51,7 @@ public struct EnduranceScreen: View {
                 List(selection: $selected) {
                     ForEach(weeks) { week in
                         Section {
-                            ForEach(week.rows) { ActivityRowView(row: $0).tag($0.id) }
+                            ForEach(week.rows) { ActivityRowView(row: $0).tag($0.id).listRowBackground(colors?.card) }
                         } header: {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("Week of \(Dates.shortDay(week.id))")
@@ -130,6 +131,7 @@ struct ActivityDetailView: View {
     /// The moment under the finger on the charts, shared with the route.
     @State private var at: Double?
     @Environment(\.routeMap) private var routeMap
+    @Environment(\.screenColors) private var colors
 
     var body: some View {
         ScrollView {
@@ -174,6 +176,7 @@ struct ActivityDetailView: View {
             .frame(maxWidth: 900, alignment: .leading)
             .textSelection(.enabled)
         }
+        .background { colors?.page.ignoresSafeArea() }
     }
 }
 
@@ -234,6 +237,28 @@ public typealias RouteMapMaker = @MainActor @Sendable (RouteDrawing, RouteDrawin
 
 private struct RouteMapKey: EnvironmentKey {
     static let defaultValue: RouteMapMaker? = nil
+}
+
+/// The app's own page and card colours, for an app that has them.
+public struct ScreenColors: Sendable {
+    let page: Color
+    let card: Color
+    public init(page: Color, card: Color) {
+        self.page = page
+        self.card = card
+    }
+}
+
+private struct ScreenColorsKey: EnvironmentKey {
+    static let defaultValue: ScreenColors? = nil
+}
+
+extension EnvironmentValues {
+    /// Set outside the navigation stack, like `routeMap`. Without it, the system's colours.
+    public var screenColors: ScreenColors? {
+        get { self[ScreenColorsKey.self] }
+        set { self[ScreenColorsKey.self] = newValue }
+    }
 }
 
 extension EnvironmentValues {
@@ -407,6 +432,7 @@ public struct WellnessScreen: View {
 
 struct WellnessTileView: View {
     let tile: WellnessTile
+    @Environment(\.screenColors) private var colors
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -447,7 +473,7 @@ struct WellnessTileView: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 10))
+        .background(colors.map { AnyShapeStyle($0.card) } ?? AnyShapeStyle(.background.secondary), in: RoundedRectangle(cornerRadius: 10))
     }
 }
 #endif

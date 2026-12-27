@@ -75,6 +75,7 @@ struct RecordTab: View {
             }
         }
         .background(Theme.paper)
+        .environment(\.screenColors, ScreenColors(page: Theme.paper, card: Theme.card))
     }
 
     @Environment(AppModel.self) private var model
