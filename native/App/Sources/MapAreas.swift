@@ -33,6 +33,8 @@ final class MapAreas {
     private var kept: [Kept] = []
     private(set) var states: [String: State] = [:]
     @ObservationIgnored private var triedSki: Set<String> = []
+    /// One up at each sign-out: a map begun before it is not kept.
+    @ObservationIgnored private var owner = 0
 
     private nonisolated static let about = "area.json"
     #if DEBUG
@@ -121,7 +123,7 @@ final class MapAreas {
     }
 
     private func fetch(_ area: MapArea, skis: Bool, onto old: Kept?) {
-        let folder = Self.root.appendingPathComponent("\(area.id)_\(UUID().uuidString.prefix(8))", isDirectory: true), id = area.id, name = old?.region.name
+        let folder = Self.root.appendingPathComponent("\(area.id)_\(UUID().uuidString.prefix(8))", isDirectory: true), id = area.id, name = old?.region.name, asker = owner
         // Enough to end what was begun when the phone is put away.
         let left = UIApplication.shared.beginBackgroundTask(withName: "map")
         Task {
@@ -129,15 +131,19 @@ final class MapAreas {
             do {
                 let made = try await Self.make(area, skis: skis, from: old?.region.release, name: name, in: folder) { done in
                     Task { @MainActor [weak self] in
-                        if case .making(let before) = self?.states[id], done > before { self?.states[id] = .making(done) }
+                        if let self, asker == owner, case .making(let before) = states[id], done > before { states[id] = .making(done) }
                     }
+                }
+                guard asker == owner else {
+                    try? FileManager.default.removeItem(at: folder)
+                    return
                 }
                 kept.insert(Self.kept(area, made, folder), at: 0)
                 states[id] = nil
             } catch {
                 try? FileManager.default.removeItem(at: folder)
                 // With a map on screen there is nothing to say.
-                if old == nil { states[id] = .failed(Self.words(error)) }
+                if old == nil, asker == owner { states[id] = .failed(Self.words(error)) }
             }
         }
     }
@@ -171,6 +177,15 @@ final class MapAreas {
         } catch {
             states[one.area.id] = .failed(String(localized: "The map could not be removed."))
         }
+    }
+
+    /// Sign-out: these maps, and their names, say where the last person ran.
+    func forget() throws {
+        owner += 1
+        kept = []
+        states = [:]
+        triedSki = []
+        if FileManager.default.fileExists(atPath: Self.root.path) { try FileManager.default.removeItem(at: Self.root) }
     }
 
     private static func words(_ error: any Error) -> String {

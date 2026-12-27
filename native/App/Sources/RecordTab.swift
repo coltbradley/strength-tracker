@@ -41,6 +41,7 @@ enum RunReads {
         MapTools.forget()
         FilmExporter.shared.clear()
         try cache.clear()
+        try MapAreas.shared.forget()
     }
 
     /// The reads for `owner`, or nil when this phone has nowhere private to keep them.

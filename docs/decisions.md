@@ -9887,6 +9887,8 @@ This replaces picking and downloading a published region as the way a map gets o
   or two people using it chose this. The line still never leaves for a map.
 - **Over 5G too, but never in Low Data Mode.** At most 1.5 GB is kept, out of the backup, the
   longest unused going first. A map its owner removes stays gone until asked for.
+- **Signing out removes these maps.** Their names say where the last person ran. A published
+  region says nothing about anyone, so it stays.
 - **A very long run gets less detail, in up to three steps**; past that, the plain line.
 - **Lifts and pistes are asked for on ski days only**: volunteers run those servers. If none
   answers there is still a map, and the next launch asks again.
