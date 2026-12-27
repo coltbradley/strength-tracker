@@ -573,3 +573,7 @@ Owner steps for a notarized Developer ID build instead:
 What is not built yet: confirming or declining a proposal, planned runs, planned loads, the plan editor (read-only for
 now), and Garmin delivery itself (a Swift port of `fit-workout.mjs` plus MTP,
 which will also need the `com.apple.security.device.usb` entitlement).
+
+`StrengthPresentation/Terrain/` decides everything the 3D run view shows;
+`App/Sources/RunTerrain.swift` only hands it to SceneKit. The tests on real heights
+run on a Mac; on Linux set `TERRAIN_RGBA` to a folder of unpacked tiles.

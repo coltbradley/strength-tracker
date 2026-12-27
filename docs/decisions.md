@@ -9545,3 +9545,16 @@ and that it not feel like a road map.
 - **Steepness keeps its own colours and its own edge on every look.** Tests hold
   each look's trails apart from them, and its text to a contrast of 4.5.
 - **The choice stays on the phone**, like other presentation settings.
+
+## 2026-12-27: A run on a 3D model of the ground
+
+- **2D | 3D on a run's open map** (part of ST-179). SceneKit draws a grid of at most
+  256 x 256 heights, read from the region's `terrain.pmtiles` by our own small reader,
+  so there is no new dependency.
+- **The map lies on it as one MapLibre picture**, in the chosen look and with the parts
+  that are on, but without roads, words or hill shading: the scene lights the hills,
+  and names stand up as labels.
+- **Heights are drawn 1.3 times as tall**, and the screen says so. A missing tile is a
+  gap, never a guessed height.
+- **Nothing leaves the phone.** MapLibre takes a style for a picture only as an address,
+  so the style is a file for a moment; the run is not in it.
