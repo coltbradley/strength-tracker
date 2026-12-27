@@ -45,10 +45,12 @@ public struct SessionHistory: Equatable, Sendable {
     /// Server sessions, plus the ones this phone started that have not reached
     /// it, minus the ones discarded here. An unsent session is older than the
     /// loaded pages only if it says so, and sorts by its own start.
-    public static func merged(_ server: [SessionSummary], log: [Mutation]) -> [SessionSummary] {
+    /// `readAt`: when the newest page was read (nil: never). It may be a saved
+    /// copy, so a session that reached the server after it is still added.
+    public static func merged(_ server: [SessionSummary], log: [Mutation], readAt: Date?) -> [SessionSummary] {
         var byId = Dictionary(server.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         for m in log where m.name == .insertSession {
-            guard let s = try? m.decodeArgs(SessionInsert.self), byId[s.id] == nil, m.state != .acked else { continue }
+            guard let s = try? m.decodeArgs(SessionInsert.self), byId[s.id] == nil, m.mayBeMissing(from: readAt) else { continue }
             byId[s.id] = SessionSummary(id: s.id, plannedWorkoutId: s.plannedWorkoutId, startedAt: s.startedAt,
                                         endedAt: nil, sessionRpe: nil)
         }
@@ -68,6 +70,17 @@ public struct SessionHistory: Equatable, Sendable {
             return a.row.id > b.row.id
         }
         return newestFirst.map { $0.row }
+    }
+}
+
+extension Mutation {
+    /// Whether a server read made at `readAt` can lack this write: it is not
+    /// confirmed, or it was confirmed about then or later. The slack covers a
+    /// read already on its way when the write landed.
+    func mayBeMissing(from readAt: Date?) -> Bool {
+        guard state == .acked else { return true }
+        guard let readAt, let at = ackedAt.flatMap(ISOTime.date) else { return readAt == nil }
+        return at > readAt.addingTimeInterval(-15)
     }
 }
 
