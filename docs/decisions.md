@@ -9497,3 +9497,38 @@ so a whole run on one screen had fire roads and no trails.
   trailheads, ranger stations, viewpoints, camps and parking. Water that
   OpenStreetMap lists may still be off; the map does not claim it runs.
 - **Trail surface and difficulty are not shown.** The source tiles do not carry them.
+
+## 2026-12-27: Steepness, the map by itself, and where I am (ST-179)
+
+- **Steepness is worked out on the phone from the run's own altitude and
+  distance**, over 100 m, in five bands split at 5% and 15%. Unknown stays the
+  plain line, never flat. On ground run twice the later pass shows, and the legend
+  says so.
+- **The band colours live in `GradeBand`, not in the theme tokens**, because they
+  belong to the map. A test reads the shipped map styles and holds the bands
+  apart from each other, the plain route, the trails and the fire roads, for
+  red-green colour-blind eyes too.
+- **A climb** gains at least 30 m at 3% or more, and goes on over a dip of 15 m or
+  a tenth of what was climbed.
+- **The phone's position only draws the dot.** It is never stored, logged, sent or
+  reported. It is asked for at the first tap, and reading it stops when the map
+  closes. Outside the region the map says so and does not move.
+- **The map without a run opens where it was left.** The place is not saved when
+  the map had moved to the phone's position, never for a run's own map, and is
+  cleared at sign-out.
+
+## 2026-12-27: Four looks for the map, and parts that turn off (ST-179)
+
+The owner asked for a more stylized map with parts that can be turned on and off.
+
+- **Standard follows the phone's light and dark. Park poster, Ink and Night** are
+  the same map drawn three other ways, by the same `scripts/map-pack/style.mjs`,
+  over the same downloaded files. The owner saw all three; all three ship.
+- **Six switches:** trails, fire roads, names, contour lines, hill shading, and
+  water, toilets and trailheads. The run, the roads and the water have none: they
+  are what makes it a map of the run. A trail's name goes with its trail.
+- **The style names each layer's parts** in its metadata, so a new layer needs no
+  change in the app.
+- **Steepness keeps its own colours and its own edge on every look.** Tests hold
+  each look's trails apart from them, and its text to a contrast of 4.5.
+- **The choice stays on the phone**, like other presentation settings.

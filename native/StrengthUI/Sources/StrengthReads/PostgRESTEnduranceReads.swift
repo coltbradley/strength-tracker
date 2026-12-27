@@ -37,7 +37,7 @@ extension PostgRESTAnalysisReads: EnduranceReads {
             ])
             async let streams = get([ActivityStream].self, "activity_streams", [
                 ("select", "channel,samples,power_source"),
-                of, ("channel", "in.(time,heart_rate,speed,altitude,power)"),
+                of, ("channel", "in.(time,distance,heart_rate,speed,altitude,power)"),
             ])
             async let descent = get([ActivityDescent].self, "v_activity_descent", [
                 ("select", "computed_ascent_m,computed_descent_m"), of,

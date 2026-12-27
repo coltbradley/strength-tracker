@@ -1,0 +1,435 @@
+// What the full map can do besides draw: show how steep the run was, say where
+// the phone is, and open without a run (ST-179).
+//
+// The phone's position is read only to draw the dot and to follow it. It is
+// never stored, logged, sent or put in an error report, and reading it stops
+// when the map closes or the app leaves the screen.
+
+import CoreLocation
+import MapLibre
+import Observation
+import StrengthPresentation
+import SwiftUI
+
+@MainActor @Observable
+final class MapTools {
+    enum Locating { case off, finding, following, shown }
+    enum Note { case denied, outside }
+
+    let region: MapRegion
+    /// The run painted by grade.
+    var graded = false
+    private(set) var locating = Locating.off
+    private(set) var note: Note?
+
+    /// The view on screen; MapBox sets it.
+    @ObservationIgnored weak var map: MLNMapView?
+    /// The map was moved to the phone's position, so where it is left would
+    /// say where the phone was.
+    @ObservationIgnored private var wentToPhone = false
+
+    init(region: MapRegion) {
+        self.region = region
+    }
+
+    // MARK: where the phone is
+
+    /// Asks for permission the first time only; MapLibre does the asking.
+    func locate() {
+        guard let map else { return }
+        note = nil
+        switch CLLocationManager().authorizationStatus {
+        case .denied, .restricted:
+            stop()
+            note = .denied
+            return
+        default: break
+        }
+        switch locating {
+        case .following, .finding: stop()
+        case .shown: follow()
+        case .off:
+            locating = .finding
+            map.showsUserLocation = true
+            map.showsUserHeadingIndicator = true
+        }
+    }
+
+    private func follow() {
+        locating = .following
+        wentToPhone = true
+        map?.setUserTrackingMode(.follow, animated: true, completionHandler: nil)
+    }
+
+    private func stop() {
+        locating = .off
+        // Not from inside MapLibre's own report of a position.
+        Task { @MainActor [weak self] in
+            guard let self, self.locating == .off else { return }
+            self.silence()
+        }
+    }
+
+    private func silence() {
+        // Before the dot: turning this on turns the dot on.
+        map?.showsUserHeadingIndicator = false
+        map?.showsUserLocation = false
+    }
+
+    /// MapLibre has a position, or turned the phone's heading.
+    func heard(_ at: CLLocation?) {
+        guard locating != .off, let place = at?.coordinate, CLLocationCoordinate2DIsValid(place) else { return }
+        guard region.holds(south: place.latitude, west: place.longitude, north: place.latitude, east: place.longitude) else {
+            // There is no map there to move to.
+            stop()
+            note = .outside
+            return
+        }
+        if locating == .finding { follow() }
+    }
+
+    /// A finger moved the map: the dot stays and the map no longer follows it.
+    func tracking(_ mode: MLNUserTrackingMode) {
+        if mode == .none, locating == .following { locating = .shown }
+    }
+
+    func refused() {
+        guard locating != .off else { return }
+        stop()
+        note = .denied
+    }
+
+    // MARK: the map without a run
+
+    private static let keyPrefix = "map-left-at"
+    private var key: String { "\(Self.keyPrefix)-\(region.id)" }
+
+    /// Where the map was left on this phone: latitude, longitude and zoom.
+    func leftAt() -> (center: CLLocationCoordinate2D, zoom: Double)? {
+        guard let v = UserDefaults.standard.array(forKey: key) as? [Double], v.count == 3,
+              region.holds(south: v[0], west: v[1], north: v[0], east: v[1]) else { return nil }
+        return (CLLocationCoordinate2D(latitude: v[0], longitude: v[1]), v[2])
+    }
+
+    /// The map is closing. A run's own map leaves no trace.
+    func close(_ map: MLNMapView, hasRun: Bool, wasFramed: Bool) {
+        if wasFramed, !hasRun, !wentToPhone {
+            let c = map.centerCoordinate
+            UserDefaults.standard.set([c.latitude, c.longitude, map.zoomLevel], forKey: key)
+        }
+        locating = .off
+        silence()
+    }
+
+    /// Sign-out: the next person starts from the whole region.
+    static func forget() {
+        for key in UserDefaults.standard.dictionaryRepresentation().keys where key.hasPrefix(keyPrefix) {
+            UserDefaults.standard.removeObject(forKey: key)
+        }
+    }
+}
+
+// MARK: - On the map
+
+/// The controls over the full map, at its bottom edge above the credits.
+struct MapControls: View {
+    let tools: MapTools
+    let grades: RouteGrades?
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: Tokens.s4) {
+            if let note = tools.note { MapNote(note: note) }
+            HStack(alignment: .bottom) {
+                if grades != nil { steepness }
+                Spacer(minLength: 0)
+                locate
+            }
+            if tools.graded, let grades { GradeLegend(notes: grades.notes) }
+        }
+        .padding(Theme.gutter)
+    }
+
+    private var steepness: some View {
+        Button { tools.graded.toggle() } label: {
+            Label("Steepness", systemImage: "chart.line.uptrend.xyaxis")
+                .font(Typeface.sans(16, .bold))
+                .padding(.horizontal, Tokens.s8)
+                .frame(minHeight: Theme.minTarget)
+                .foregroundStyle(tools.graded ? Theme.onAccent : Theme.text)
+                .background(tools.graded ? Theme.accent : Theme.raised, in: Capsule())
+                .overlay(Capsule().stroke(Theme.rule, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(tools.graded ? .isSelected : [])
+        .accessibilityHint("Colours the run by how steep it was")
+        .accessibilityIdentifier("map-steepness")
+    }
+
+    private var locate: some View {
+        Button { tools.locate() } label: {
+            Group {
+                if tools.locating == .finding {
+                    ProgressView()
+                } else {
+                    Image(systemName: tools.locating == .following ? "location.fill" : "location")
+                }
+            }
+            .frame(width: Theme.minTarget, height: Theme.minTarget)
+            .foregroundStyle(tools.locating == .following ? Theme.onAccent : Theme.text)
+            .background(tools.locating == .following ? Theme.accent : Theme.raised, in: Circle())
+            .overlay(Circle().stroke(Theme.rule, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(locateLabel)
+        .accessibilityIdentifier("map-locate")
+    }
+
+    private var locateLabel: String {
+        switch tools.locating {
+        case .off: "Show where I am"
+        case .finding: "Finding where you are. Stop"
+        case .following: "Hide where I am"
+        case .shown: "Go to where I am"
+        }
+    }
+}
+
+/// Why there is no dot, in a sentence.
+struct MapNote: View {
+    let note: MapTools.Note
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            switch note {
+            case .denied:
+                Text("The map cannot show where you are, because location is off for this app.")
+                Button("Open Settings") {
+                    if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                }
+                .buttonStyle(LinkButtonStyle())
+            case .outside:
+                Text("You are outside this map, so there is nothing here to show around you.")
+            }
+        }
+        .font(Typeface.sans(15))
+        .foregroundStyle(Theme.text)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .cardStyle()
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("map-note")
+    }
+}
+
+/// What the colours mean, from steep down to steep up. In a row while the
+/// words fit, one under the other when the type is large.
+struct GradeLegend: View {
+    let notes: [String]
+    @Environment(\.colorScheme) private var scheme
+    @AppStorage(MapChoice.look) private var look = MapLook.standard
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Tokens.s4) {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .top, spacing: Tokens.s4) {
+                    ForEach(GradeBand.allCases) { band in
+                        VStack(alignment: .leading, spacing: 2) {
+                            swatch(band).frame(height: 6)
+                            Text(band.label).fontWeight(.semibold)
+                            Text(band.range).foregroundStyle(Theme.textDim)
+                        }
+                        .fixedSize()
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(GradeBand.allCases) { band in
+                        HStack(spacing: Tokens.s4) {
+                            swatch(band).frame(width: 28, height: 6)
+                            Text(band.label).fontWeight(.semibold)
+                            Text(band.range).foregroundStyle(Theme.textDim)
+                        }
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+            }
+            ForEach(notes, id: \.self) { Text($0).foregroundStyle(Theme.textDim) }
+        }
+        .font(Typeface.sans(12, relativeTo: .caption))
+        .foregroundStyle(Theme.text)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .cardStyle()
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("grade-legend")
+    }
+
+    private func swatch(_ band: GradeBand) -> some View {
+        Capsule().fill(Color(mapHex: band.hex(dark: look.isDark(phone: scheme == .dark))))
+    }
+}
+
+extension Color {
+    /// "#0a2a66", as the map's style writes a colour.
+    init(mapHex: String) {
+        let v = Int(mapHex.dropFirst(), radix: 16) ?? 0
+        self.init(.sRGB, red: Double(v >> 16 & 255) / 255, green: Double(v >> 8 & 255) / 255, blue: Double(v & 255) / 255, opacity: 1)
+    }
+}
+
+/// The route's bands as features and a layer of the map's style.
+enum GradeLayer {
+    static let id = "route-grade", edge = "route-grade-edge", ids = [edge, id]
+
+    /// The style's layers with two more, the bands and their edge, right over the plain route.
+    static func added(to layers: [[String: Any]], dark: Bool, shown: Bool) -> [[String: Any]] {
+        guard let at = layers.firstIndex(where: { $0["id"] as? String == "route" }) else { return layers }
+        var layer = layers[at], paint = layer["paint"] as? [String: Any] ?? [:], layout = layer["layout"] as? [String: Any] ?? [:]
+        var color: [Any] = ["match", ["get", "band"]]
+        for band in GradeBand.allCases { color += [band.rawValue, band.hex(dark: dark)] as [Any] }
+        color.append(GradeBand.flat.hex(dark: dark)) // never used: the filter wants a band
+        paint["line-color"] = color
+        paint["line-width"] = 5
+        layout["visibility"] = shown ? "visible" : "none"
+        layer["id"] = id
+        layer["filter"] = ["has", "band"]
+        layer["paint"] = paint
+        layer["layout"] = layout
+        var under = layer
+        under["id"] = edge
+        paint["line-color"] = GradeBand.edge(dark: dark)
+        paint["line-width"] = 8
+        under["paint"] = paint
+        var out = layers
+        out.insert(contentsOf: [under, layer], at: at + 1)
+        return out
+    }
+}
+
+// MARK: - Without a run
+
+/// The way to the map from the Endurance list: the map of each region on this
+/// phone, or the offer to download it. Nothing when no region is listed.
+struct MapRows: View {
+    @State private var packs = MapPacks.shared
+    @State private var open: MapRegion?
+
+    var body: some View {
+        if !packs.regions.isEmpty {
+            VStack(alignment: .leading, spacing: Tokens.s4) {
+                ForEach(packs.regions) { region in
+                    if packs.folder(region) != nil { row(region) }
+                    MapOffer(region: region)
+                }
+            }
+            .padding(.horizontal, Theme.gutter)
+            .padding(.vertical, Tokens.s4)
+            .fullScreenCover(item: $open) { region in
+                if let folder = packs.folder(region) { FullMap(route: nil, folder: folder, region: region) }
+            }
+        }
+    }
+
+    private func row(_ region: MapRegion) -> some View {
+        Button { open = region } label: {
+            HStack {
+                Label("Map", systemImage: "map").font(Typeface.sans(17, .bold))
+                Spacer()
+                Text(region.name).font(Typeface.sans(15)).foregroundStyle(Theme.textDim)
+                Image(systemName: "chevron.right").foregroundStyle(Theme.textDim).accessibilityHidden(true)
+            }
+            .foregroundStyle(Theme.text)
+            .frame(minHeight: Theme.minTarget)
+            .cardStyle()
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("open-map")
+    }
+}
+
+// MARK: - How it looks
+
+/// The look and the parts turned off, kept on this phone and used by every map.
+enum MapChoice {
+    static let look = "map-look", off = "map-parts-off"
+}
+
+/// Pick a look; turn the parts of the map on and off. Half the screen, so the
+/// map changes in sight.
+struct MapLookSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var type
+    @AppStorage(MapChoice.look) private var look = MapLook.standard
+    @AppStorage(MapChoice.off) private var off = ""
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: Tokens.s8) {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Tokens.s8), count: type.isAccessibilitySize ? 1 : 2), spacing: Tokens.s8) {
+                        ForEach(MapLook.allCases) { card($0) }
+                    }
+                    VStack(spacing: 0) {
+                        ForEach(MapPart.allCases) { part in
+                            Toggle(part.label, isOn: shown(part))
+                                .frame(minHeight: Theme.minTarget)
+                                .accessibilityIdentifier("map-part-\(part.rawValue)")
+                        }
+                    }
+                    .cardStyle()
+                }
+                .font(Typeface.sans(16))
+                .foregroundStyle(Theme.text)
+                .padding(Theme.gutter)
+            }
+            .background(Theme.paper)
+            .navigationTitle("Map look")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Close") { dismiss() } } }
+        }
+        .presentationDetents([.medium, .large])
+        .presentationBackgroundInteraction(.enabled(upThrough: .medium))
+    }
+
+    private func shown(_ part: MapPart) -> Binding<Bool> {
+        Binding(get: { !MapPart.read(off).contains(part) }, set: { on in
+            var now = MapPart.read(off)
+            if on { now.remove(part) } else { now.insert(part) }
+            off = MapPart.write(now)
+        })
+    }
+
+    private func card(_ choice: MapLook) -> some View {
+        Button { look = choice } label: {
+            VStack(alignment: .leading, spacing: Tokens.s4) {
+                picture(choice).frame(height: 48).clipShape(RoundedRectangle(cornerRadius: 6))
+                Text(choice.label).fontWeight(look == choice ? .bold : .regular)
+            }
+            .padding(Tokens.s4)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.raised, in: RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).stroke(look == choice ? Theme.accent : Theme.rule, lineWidth: look == choice ? 3 : 1))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(choice.label)
+        .accessibilityAddTraits(look == choice ? .isSelected : [])
+        .accessibilityIdentifier("map-look-\(choice.rawValue)")
+    }
+
+    /// A hill, a trail and a run in the look's own colours.
+    private func picture(_ choice: MapLook) -> some View {
+        let c = choice.swatch(phone: scheme == .dark)
+        return Canvas { g, size in
+            func line(_ points: [(Double, Double)]) -> Path {
+                Path { p in p.addLines(points.map { CGPoint(x: $0.0 * size.width, y: $0.1 * size.height) }) }
+            }
+            g.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Color(mapHex: c.land)))
+            g.fill(line([(0, 1), (0.35, 0.3), (0.55, 0.65), (0.75, 0.4), (1, 1)]), with: .color(Color(mapHex: c.hill)))
+            g.stroke(line([(0, 0.6), (0.3, 0.75), (0.6, 0.5), (1, 0.7)]), with: .color(Color(mapHex: c.trail)), lineWidth: 2)
+            g.stroke(line([(0.05, 0.9), (0.35, 0.5), (0.65, 0.8), (0.95, 0.25)]), with: .color(Color(mapHex: c.route)),
+                     style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round))
+        }
+        .accessibilityHidden(true)
+    }
+}

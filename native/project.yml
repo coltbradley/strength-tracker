@@ -90,6 +90,9 @@ targets:
           UIColorName: Paper
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         NSSupportsLiveActivities: true
+        # The dot on the offline map (App/Sources/MapTools.swift). Asked at the
+        # first tap on the locate button; never stored or sent.
+        NSLocationWhenInUseUsageDescription: Shows where you are on the map. Your position stays on this phone and is not kept.
         ITSAppUsesNonExemptEncryption: false
         # A running coach's workout files, opened from Files or Mail (ST-53).
         # iOS copies them in; nothing is edited where it lies.

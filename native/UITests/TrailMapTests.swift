@@ -1,0 +1,82 @@
+// The offline map in -demo mode (ST-179): opened by itself from the Endurance
+// list, then a run's own map with its steepness, in light and dark. The locate
+// button is seen, never tapped: the system's own question would follow.
+// Screenshots are attached. Made-up data only.
+import XCTest
+
+final class TrailMapTests: XCTestCase {
+    override func setUp() { continueAfterFailure = false }
+
+    func testTrailMapLight() { walk("light") }
+    func testTrailMapDark() { walk("dark") }
+
+    private func shot(_ app: XCUIApplication, _ name: String, _ theme: String) {
+        Thread.sleep(forTimeInterval: 4) // the map draws after it appears
+        let a = XCTAttachment(screenshot: app.screenshot())
+        a.name = "\(name)-\(theme)"
+        a.lifetime = .keepAlways
+        add(a)
+    }
+
+    private func tapWhenReady(_ e: XCUIElement) {
+        XCTAssertTrue(e.waitForExistence(timeout: 8), "\(e) missing")
+        e.tap()
+    }
+
+    private func walk(_ theme: String) {
+        let app = XCUIApplication()
+        app.launchArguments = ["-demo", "-\(theme)"]
+        // As in WalkthroughScreenshots: the simulator reads this Mac's disk.
+        app.launchEnvironment["DEMO_MAP"] = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("MapPack", isDirectory: true).path
+        app.launch()
+        tapWhenReady(app.buttons["tab-record"])
+        tapWhenReady(app.buttons["Endurance"])
+
+        // The map by itself: no run, so nothing to colour.
+        tapWhenReady(app.buttons["open-map"])
+        let locate = app.buttons["map-locate"]
+        XCTAssertTrue(locate.waitForExistence(timeout: 8))
+        XCTAssertGreaterThanOrEqual(locate.frame.height, 44)
+        XCTAssertFalse(app.buttons["map-steepness"].exists)
+        shot(app, "trail-map", theme)
+
+        // Another look, and a part turned off and on again.
+        tapWhenReady(app.buttons["map-look"])
+        tapWhenReady(app.buttons["map-look-\(theme == "dark" ? "night" : "poster")"])
+        shot(app, "trail-map-look", theme)
+        let contours = app.switches["map-part-contours"].firstMatch
+        for _ in 0..<3 where !contours.isHittable { app.swipeUp() }
+        XCTAssertEqual(contours.value as? String, "1")
+        contours.switches.firstMatch.tap()
+        XCTAssertEqual(contours.value as? String, "0")
+        contours.switches.firstMatch.tap()
+        for _ in 0..<3 where !app.buttons["map-look-standard"].isHittable { app.swipeDown() }
+        tapWhenReady(app.buttons["map-look-standard"])
+        app.buttons["Close"].tap()
+        app.buttons["Done"].tap()
+        XCTAssertTrue(locate.waitForNonExistence(timeout: 5))
+
+        // A run: its climbs in words, then its map by steepness and back.
+        let run = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Long trail run'")).firstMatch
+        tapWhenReady(run)
+        let map = app.buttons["run-map"]
+        XCTAssertTrue(map.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Biggest climbs"].waitForExistence(timeout: 5))
+        tapWhenReady(map)
+        let steepness = app.buttons["map-steepness"]
+        XCTAssertTrue(steepness.waitForExistence(timeout: 8))
+        let legend = app.descendants(matching: .any)["grade-legend"].firstMatch
+        XCTAssertFalse(legend.exists, "the map opens plain")
+        steepness.tap()
+        XCTAssertTrue(legend.waitForExistence(timeout: 5))
+        shot(app, "trail-map-steepness", theme)
+        steepness.tap()
+        XCTAssertTrue(legend.waitForNonExistence(timeout: 5))
+        app.buttons["Done"].tap()
+
+        for _ in 0..<6 where !app.staticTexts["Biggest climbs"].isHittable { app.swipeUp() }
+        shot(app, "run-climbs", theme)
+        app.terminate()
+    }
+}

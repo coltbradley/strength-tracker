@@ -155,6 +155,12 @@ struct ActivityDetailView: View {
                 }
                 FactGrid(facts: model.facts)
                 if !model.charts.isEmpty { ActivityChartsView(model: model, at: $at) }
+                if !model.climbs.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Biggest climbs").font(.headline)
+                        ForEach(model.climbs) { FactView(fact: $0, prominent: false) }
+                    }
+                }
                 if !model.laps.isEmpty {
                     // Seven columns: a phone scrolls them, never squeezes them.
                     ScrollView(.horizontal, showsIndicators: false) { LapTable(laps: model.laps) }

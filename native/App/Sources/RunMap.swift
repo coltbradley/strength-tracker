@@ -2,6 +2,7 @@
 // plain line and an offer to fetch the region. The map reads only files on this
 // device: every address in its style is a file (ST-177, ST-179).
 
+import CoreLocation
 import MapLibre
 import StrengthPresentation
 import StrengthUI
@@ -55,19 +56,34 @@ struct RunMap: View {
 }
 
 struct FullMap: View {
-    let route: RouteDrawing
+    /// None when the map was opened by itself.
+    let route: RouteDrawing?
     let folder: URL
     let region: MapRegion
 
     @Environment(\.dismiss) private var dismiss
     @State private var removing = false
+    @State private var choosing = false
+    @State private var tools: MapTools
+
+    init(route: RouteDrawing?, folder: URL, region: MapRegion) {
+        self.route = route
+        self.folder = folder
+        self.region = region
+        _tools = State(initialValue: MapTools(region: region))
+    }
 
     var body: some View {
         NavigationStack {
-            TopoMap(route: route, here: nil, folder: folder, moves: true)
+            TopoMap(route: route, here: nil, folder: folder, moves: true, graded: tools.graded, tools: tools)
                 .ignoresSafeArea(edges: .bottom)
-                .overlay(alignment: .bottomTrailing) { MapCredits() }
                 .accessibilityIdentifier("full-map")
+                .overlay(alignment: .bottomTrailing) {
+                    VStack(alignment: .trailing, spacing: 0) {
+                        MapControls(tools: tools, grades: route?.grades)
+                        MapCredits()
+                    }
+                }
                 .navigationTitle("Map")
                 .toolbarBackground(Theme.paper, for: .navigationBar)
                 .toolbarBackground(.visible, for: .navigationBar)
@@ -76,8 +92,13 @@ struct FullMap: View {
                     ToolbarItem(placement: .topBarLeading) {
                         Button("Remove map", systemImage: "trash") { removing = true }
                     }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Map look", systemImage: "square.3.layers.3d") { choosing = true }
+                            .accessibilityIdentifier("map-look")
+                    }
                     ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } }
                 }
+                .sheet(isPresented: $choosing) { MapLookSheet() }
                 .confirmationDialog("Remove the \(region.name) map from this phone?", isPresented: $removing, titleVisibility: .visible) {
                     Button("Remove map", role: .destructive) {
                         dismiss()
@@ -140,37 +161,60 @@ struct MapCredits: View {
 }
 
 struct TopoMap: UIViewRepresentable {
-    let route: RouteDrawing
+    let route: RouteDrawing?
     let here: RouteDrawing.Point?
     let folder: URL
     /// Whether a finger can move it.
     let moves: Bool
+    /// The run painted by how steep it was.
+    var graded = false
+    /// The full map's; none on the run's page.
+    var tools: MapTools?
 
     @Environment(\.colorScheme) private var scheme
+    @AppStorage(MapChoice.look) private var look = MapLook.standard
+    @AppStorage(MapChoice.off) private var off = ""
+
+    private var dark: Bool { look.isDark(phone: scheme == .dark) }
+    private var file: String { look.file(phone: scheme == .dark) }
 
     func makeUIView(context: Context) -> MapBox {
-        MapBox(style: style, dark: scheme == .dark, moves: moves, route: route, folder: folder)
+        MapBox(style: style, file: file, dark: dark, off: MapPart.read(off), moves: moves, route: route, folder: folder, graded: graded, tools: tools)
     }
 
+    static func dismantleUIView(_ view: MapBox, coordinator: ()) { view.close() }
+
     func updateUIView(_ view: MapBox, context: Context) {
-        view.wear(dark: scheme == .dark, route: route, folder: folder) { style }
-        view.mark(here.map(route.place))
+        view.wear(file: file, dark: dark, route: route, folder: folder) { style }
+        view.show(off: MapPart.read(off))
+        view.paint(graded: graded)
+        if let route { view.mark(here.map(route.place)) }
     }
 
     /// The shipped style with this phone's files and this run put into it.
     private var style: String {
         guard let resources = MapStore.resources,
-              let text = try? String(contentsOf: resources.appendingPathComponent(scheme == .dark ? "topo-dark.json" : "topo-light.json"), encoding: .utf8)
+              let text = try? String(contentsOf: resources.appendingPathComponent(file), encoding: .utf8)
         else { return Self.blank }
         let base = address(folder), fonts = address(resources.appendingPathComponent("fonts", isDirectory: true))
         let placed = text.replacingOccurrences(of: "pmtiles://PACK/", with: "pmtiles://\(base)/")
             .replacingOccurrences(of: "FONTS/", with: "\(fonts)/")
         guard var json = (try? JSONSerialization.jsonObject(with: Data(placed.utf8))) as? [String: Any],
               var sources = json["sources"] as? [String: Any] else { return Self.blank }
-        let lines = route.lines.map { $0.map(pair) }
-        sources["route"] = collection([feature("MultiLineString", lines)])
-        sources["km"] = collection(route.markers.map { feature("Point", pair($0.at), ["km": $0.km]) })
+        if let route {
+            func pair(_ p: RouteDrawing.Point) -> [Double] {
+                let at = route.place(p)
+                return [at.lon, at.lat]
+            }
+            // The bands lie over the plain line, which shows where none is known.
+            let bands = (route.grades?.lines ?? []).map { feature("LineString", $0.line.map(pair), ["band": $0.band.rawValue]) }
+            sources["route"] = collection([feature("MultiLineString", route.lines.map { $0.map(pair) })] + bands)
+            sources["km"] = collection(route.markers.map { feature("Point", pair($0.at), ["km": $0.km]) })
+        }
         json["sources"] = sources
+        if let layers = json["layers"] as? [[String: Any]] {
+            json["layers"] = GradeLayer.added(to: layers, dark: dark, shown: graded)
+        }
         guard let data = try? JSONSerialization.data(withJSONObject: json) else { return Self.blank }
         return String(decoding: data, as: UTF8.self)
     }
@@ -183,11 +227,6 @@ struct TopoMap: UIViewRepresentable {
         return s.hasSuffix("/") ? String(s.dropLast()) : s
     }
 
-    private func pair(_ p: RouteDrawing.Point) -> [Double] {
-        let at = route.place(p)
-        return [at.lon, at.lat]
-    }
-
     private func feature(_ type: String, _ coordinates: Any, _ properties: [String: Any] = [:]) -> [String: Any] {
         ["type": "Feature", "properties": properties, "geometry": ["type": type, "coordinates": coordinates]]
     }
@@ -197,27 +236,40 @@ struct TopoMap: UIViewRepresentable {
     }
 }
 
-/// The map view, framed on the run once it has a size.
+/// The map view, framed once it has a size: on the run, else where the map was
+/// last left, else on the whole region.
 final class MapBox: UIView, MLNMapViewDelegate {
-    private let map: MLNMapView
-    private var route: RouteDrawing
+    let map: MLNMapView
+    private var route: RouteDrawing?
     private var folder: URL
+    /// The style's file: another look, or the phone's own light and dark.
+    private var file: String
     private var dark: Bool
+    private var off: Set<MapPart>
     private var framed = false
     private var point: RouteDrawing.Place?
+    private var graded: Bool
+    private let tools: MapTools?
 
-    init(style: String, dark: Bool, moves: Bool, route: RouteDrawing, folder: URL) {
+    init(style: String, file: String, dark: Bool, off: Set<MapPart>, moves: Bool, route: RouteDrawing?, folder: URL, graded: Bool, tools: MapTools?) {
         map = MLNMapView(frame: .zero, styleJSON: style)
+        self.file = file
         self.dark = dark
+        self.off = off
         self.route = route
         self.folder = folder
+        self.graded = graded
+        self.tools = tools
         super.init(frame: .zero)
+        tools?.map = map
         map.delegate = self
         map.isUserInteractionEnabled = moves
         map.logoView.isHidden = true
         // MapCredits says it, in sight at all times.
         map.attributionButton.isHidden = true
         map.maximumZoomLevel = 17
+        // The phone's own dot, apart from the run's line and its marker.
+        map.tintColor = .systemBlue
         addSubview(map)
     }
 
@@ -227,35 +279,55 @@ final class MapBox: UIView, MLNMapViewDelegate {
     override func layoutSubviews() {
         super.layoutSubviews()
         map.frame = bounds
-        if !framed { frameRun() }
+        if !framed { frameMap() }
     }
 
-    private func frameRun() {
+    private func frameMap() {
         guard bounds.width > 80, bounds.height > 80 else { return }
         framed = true
         // The map learns its size in its own layout; asked to frame anything
         // before that, it stays on the whole world.
         map.layoutIfNeeded()
-        let (southWest, northEast) = route.corners
-        let runBox = MLNCoordinateBounds(
-            sw: CLLocationCoordinate2D(latitude: southWest.lat, longitude: southWest.lon),
-            ne: CLLocationCoordinate2D(latitude: northEast.lat, longitude: northEast.lon))
-        map.setVisibleCoordinateBounds(runBox, edgePadding: UIEdgeInsets(top: 32, left: 32, bottom: 40, right: 32),
+        if route == nil, let left = tools?.leftAt() {
+            map.setCenter(left.center, zoomLevel: left.zoom, animated: false)
+            return
+        }
+        let box: MLNCoordinateBounds
+        if let route { box = Self.box(route) } else if let tools { box = Self.box(tools.region) } else { return }
+        map.setVisibleCoordinateBounds(box, edgePadding: UIEdgeInsets(top: 32, left: 32, bottom: 40, right: 32),
                                        animated: false, completionHandler: nil)
         // Debug builds only, so the walkthrough fails instead of photographing the world.
-        assert(map.zoomLevel > 3, "the map did not open on the run")
+        assert(map.zoomLevel > 3, "the map did not open on its place")
     }
 
-    /// Draws again when the theme, the map or the run's own line changed, and
+    private static func box(_ route: RouteDrawing) -> MLNCoordinateBounds {
+        let (southWest, northEast) = route.corners
+        return MLNCoordinateBounds(
+            sw: CLLocationCoordinate2D(latitude: southWest.lat, longitude: southWest.lon),
+            ne: CLLocationCoordinate2D(latitude: northEast.lat, longitude: northEast.lon))
+    }
+
+    private static func box(_ region: MapRegion) -> MLNCoordinateBounds {
+        MLNCoordinateBounds(sw: CLLocationCoordinate2D(latitude: region.bbox[1], longitude: region.bbox[0]),
+                            ne: CLLocationCoordinate2D(latitude: region.bbox[3], longitude: region.bbox[2]))
+    }
+
+    /// The screen is gone.
+    func close() {
+        tools?.close(map, hasRun: route != nil, wasFramed: framed)
+    }
+
+    /// Draws again when the look, the map or the run's own line changed, and
     /// frames the run again only for a new line.
-    func wear(dark now: Bool, route line: RouteDrawing, folder pack: URL, _ style: () -> String) {
+    func wear(file look: String, dark now: Bool, route line: RouteDrawing?, folder pack: URL, _ style: () -> String) {
         let moved = line != route
-        guard now != dark || pack != folder || moved else { return }
+        guard look != file || pack != folder || moved else { return }
+        file = look
         dark = now
         route = line
         folder = pack
         map.styleJSON = style()
-        if moved { frameRun() }
+        if moved { frameMap() }
     }
 
     #if DEBUG
@@ -275,6 +347,47 @@ final class MapBox: UIView, MLNMapViewDelegate {
     func mapView(_ mapView: MLNMapView, didFinishLoading style: MLNStyle) {
         MapSymbols.add(to: style, dark: dark)
         draw(style)
+        style.layers.filter { GradeLayer.ids.contains($0.identifier) }.forEach { $0.isVisible = graded }
+        showParts(style)
+    }
+
+    /// The parts of the map someone turned off, or on again.
+    func show(off now: Set<MapPart>) {
+        guard now != off else { return }
+        off = now
+        if let style = map.style { showParts(style) }
+    }
+
+    private func showParts(_ style: MLNStyle) {
+        guard let file = MapStore.resources?.appendingPathComponent(file), let data = try? Data(contentsOf: file),
+              let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let layers = json["layers"] as? [[String: Any]] else { return }
+        for (id, shown) in MapPart.layers(layers, off: off) { style.layer(withIdentifier: id)?.isVisible = shown }
+    }
+
+    func paint(graded now: Bool) {
+        guard now != graded else { return }
+        graded = now
+        map.style?.layers.filter { GradeLayer.ids.contains($0.identifier) }.forEach { $0.isVisible = now }
+    }
+
+    // MARK: the phone's position, only ever after a tap on the locate button
+
+    func mapView(_ mapView: MLNMapView, didUpdate userLocation: MLNUserLocation?) {
+        tools?.heard(userLocation?.location)
+    }
+
+    func mapView(_ mapView: MLNMapView, didChange mode: MLNUserTrackingMode, animated: Bool) {
+        tools?.tracking(mode)
+    }
+
+    func mapView(_ mapView: MLNMapView, didFailToLocateUserWithError error: any Error) {
+        // Not knowing yet is not a no: under trees it can take a while.
+        if (error as? CLError)?.code == .denied { tools?.refused() }
+    }
+
+    func mapView(_ mapView: MLNMapView, didChangeLocationManagerAuthorization manager: any MLNLocationManager) {
+        if manager.authorizationStatus == .denied || manager.authorizationStatus == .restricted { tools?.refused() }
     }
 
     private func draw(_ style: MLNStyle) {

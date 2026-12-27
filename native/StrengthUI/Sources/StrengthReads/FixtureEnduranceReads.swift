@@ -45,6 +45,19 @@ extension FixtureReads: EnduranceReads {
         [23, 37.89921, -122.6], [24, 37.90132, -122.59268]
     ]
 
+    /// The ground's height under that line every 150 m of the run, read from the
+    /// demo map's own terrain (Mapterhorn).
+    static let demoAltitude: [Double] = [
+        242, 242, 242, 220, 207, 190, 172, 153, 155, 150, 133, 131, 118, 121, 109, 99, 82, 66, 68, 80, 85, 92, 115, 153,
+        173, 182, 187, 204, 231, 255, 278, 311, 338, 348, 386, 406, 427, 448, 463, 474, 463, 462, 471, 461, 458, 456,
+        451, 440, 445, 450, 468, 477, 478, 476, 480, 484, 479, 483, 476, 484, 503, 537, 564, 577, 599, 633, 632, 632,
+        626, 629, 629, 615, 595, 579, 581, 589, 596, 599, 617, 620, 632, 634, 648, 645, 661, 680, 677, 686, 669, 648,
+        638, 636, 630, 626, 622, 610, 591, 570, 564, 559, 557, 555, 564, 583, 598, 621, 631, 633, 640, 677, 686, 686,
+        694, 674, 655, 637, 617, 612, 604, 591, 591, 585, 573, 571, 552, 535, 537, 523, 525, 531, 528, 520, 522, 513,
+        511, 500, 493, 493, 486, 483, 483, 479, 499, 500, 478, 464, 463, 469, 446, 426, 403, 355, 335, 333, 313, 308,
+        285, 268, 248, 237, 229, 218, 207, 203, 203
+    ]
+
     static let efforts = [
         Activity(id: "a-tread", sport: "treadmill_run", startedAt: "2026-12-07T06:40:00+00:00", elapsedS: 2_400, movingS: 2_400,
                  distanceM: 7_100, avgHr: 136, maxHr: 151, perceivedRpe: 3, rpeRecordedAt: "2026-12-07T07:48:00+00:00",
@@ -92,7 +105,15 @@ extension FixtureReads: EnduranceReads {
             ActivityStream(channel: "speed", samples: wave(2.6, 0.5, 700)),
         ]
         if hilly {
-            out.append(ActivityStream(channel: "altitude", samples: wave(600, 280, 1_500)))
+            // The run's 24.6 km at that speed, and the ground at each point.
+            var metres: [Double] = [0]
+            for v in out[2].samples.dropFirst() { metres.append(metres[metres.count - 1] + (v ?? 0) * 12) }
+            let distance = metres.map { $0 * 24_600 / metres[metres.count - 1] }
+            out.append(ActivityStream(channel: "distance", samples: distance.map { $0 }))
+            out.append(ActivityStream(channel: "altitude", samples: distance.map { m in
+                let i = min(Self.demoAltitude.count - 2, Int(m / 150)), f = m / 150 - Double(i)
+                return Self.demoAltitude[i] + (Self.demoAltitude[i + 1] - Self.demoAltitude[i]) * f
+            }))
             out.append(ActivityStream(channel: "power", samples: wave(248, 60, 500), powerSource: "developer"))
         }
         return out

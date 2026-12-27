@@ -416,7 +416,11 @@ Rules this code is held to:
   `native/fixtures/running-plan-mutations.json` holds the mutation bodies: the
   Swift tests check the app sends them and
   `scripts/native-payload-replay.test.mjs` applies them to the real schema.
-- **A route is drawn as a plain line.** No map tiles are fetched: a tile
+- **The iPhone's offline trail map** opens from a run or by itself from Endurance
+  when a region is listed (`App/Sources/RunMap.swift`, `MapTools.swift`). It can
+  colour a run by steepness (`StrengthPresentation/RunGrade.swift`) and show where
+  the phone is.
+- **Elsewhere a route is a plain line.** No map tiles are fetched: a tile
   request tells the map's provider where the athlete runs.
 - **Wellness signals stay apart**, each with its count. No composite, and no
   colour or word says a night was good or bad.
