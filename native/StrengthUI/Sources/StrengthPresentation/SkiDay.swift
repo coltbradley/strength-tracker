@@ -5,12 +5,12 @@
 import Foundation
 import StrengthReads
 
-/// One run or lift in the list.
+/// One run, lift or climb in the list.
 public struct SkiRow: Identifiable, Equatable, Sendable {
     /// The leg's index in the day, as on the route (`RouteLeg`).
     public var id: Int
     public var kind: SkiKind
-    /// Runs are counted from 1; a lift has no number.
+    /// Runs and climbs are each counted from 1; a lift has no number.
     public var number: Int?
     /// "564 m".
     public var vertical: String?
@@ -23,7 +23,12 @@ public struct SkiRow: Identifiable, Equatable, Sendable {
 
     /// "Run 4 · Iron Horse · 564 m", or "Lift · 440 m" with no name for it.
     public func title(_ place: SkiPlace?) -> String {
-        [number.map { "Run \($0)" } ?? "Lift", place?.title, vertical].compactMap { $0 }.joined(separator: " · ")
+        [name, place?.title, vertical].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    private var name: String {
+        let kind = switch kind { case .run: "Run"; case .lift: "Lift"; case .climb: "Climb" }
+        return number.map { "\(kind) \($0)" } ?? kind
     }
 
     /// The line under it, with the level in words where the sign alone does not say it.
@@ -34,7 +39,7 @@ public struct SkiRow: Identifiable, Equatable, Sendable {
     }
 
     public func spoken(_ place: SkiPlace?) -> String {
-        [number.map { "Run \($0)" } ?? "Lift", place?.title, place?.difficulty?.label,
+        [name, place?.title, place?.difficulty?.label,
          vertical.map { "\($0) \(kind == .run ? "down" : "up")" }, detail].compactMap { $0 }.joined(separator: ", ")
     }
 }
@@ -45,11 +50,18 @@ public struct SkiDay: Equatable, Sendable {
     /// nothing says how far down.
     public var headlines: [Fact]
     public var facts: [Fact]
-    /// Runs and the lifts between them, in order. Empty when the server has not
+    /// Runs and the lifts and climbs between them, in order. Empty when the server has not
     /// told them apart.
     public var rows: [SkiRow]
     /// The day's heights on the chart's time axis.
     public var profile: ChannelChart?
+
+    /// "Runs and lifts", of what there is.
+    public var listTitle: String {
+        let names = [(SkiKind.run, "runs"), (.lift, "lifts"), (.climb, "climbs")].filter { k in rows.contains { $0.kind == k.0 } }.map(\.1)
+        let all = names.count < 3 ? names.joined(separator: " and ") : "\(names[0]), \(names[1]) and \(names[2])"
+        return all.prefix(1).uppercased() + all.dropFirst()
+    }
 
     /// How high the skier was at a moment of the chart; nil where that is not known.
     public func height(at t: Double, of end: Double) -> String? {
@@ -61,22 +73,23 @@ public struct SkiDay: Equatable, Sendable {
     static func build(_ a: Activity, _ d: ActivityDetail, route: RouteDrawing?, charts: [ChannelChart]) -> SkiDay {
         let legs = (d.skiLegs ?? []).sorted { $0.legIndex < $1.legIndex }.compactMap { leg in SkiKind(rawValue: leg.kind).map { ($0, leg) } }
         let start = Dates.instant(a.startedAt), placed = Set((route?.legs ?? []).map(\.id))
-        var number = 0
+        var numbers: [SkiKind: Int] = [:]
         let rows = legs.map { kind, leg -> SkiRow in
-            if kind == .run { number += 1 }
+            if kind != .lift { numbers[kind, default: 0] += 1 }
             let from = Dates.instant(leg.startedAt), to = leg.endedAt.flatMap(Dates.instant)
             var span: ClosedRange<Double>?
             if let start, let from, let to, to > from { span = from.timeIntervalSince(start)...to.timeIntervalSince(start) }
             let detail = [
                 seconds(leg).map(EnduranceText.duration),
-                kind == .run ? leg.distanceM.map(EnduranceText.km) : nil,
+                kind != .lift ? leg.distanceM.map(EnduranceText.km) : nil,
                 kind == .run ? leg.maxSpeedMps.map { "top \(speed($0))" } : nil,
             ].compactMap { $0 }
-            return SkiRow(id: leg.legIndex, kind: kind, number: kind == .run ? number : nil,
+            return SkiRow(id: leg.legIndex, kind: kind, number: numbers[kind],
                           vertical: leg.verticalM.map { "\(EnduranceText.whole($0)) m" },
                           detail: detail.isEmpty ? nil : detail.joined(separator: " · "), span: span, isPlaced: placed.contains(leg.legIndex))
         }
-        return SkiDay(headlines: headlines(a, d, legs), facts: facts(a, d.skiLegs == nil ? nil : legs), rows: rows,
+        let figures = a.ski.map(Figures.init) ?? derived(a, d, d.skiLegs == nil ? nil : legs)
+        return SkiDay(headlines: headlines(a, figures), facts: facts(a, figures), rows: rows,
                       profile: charts.first { $0.kind == .elevation && !$0.points.isEmpty })
     }
 
@@ -86,47 +99,82 @@ public struct SkiDay: Equatable, Sendable {
         return a.sport == "ski" && ["backcountry", "skitour", "skimo", "skimountaineering"].contains { raw.contains($0) }
     }
 
-    /// "↓3,214 m", or "↑1,210 m ↓1,240 m" where the skier climbed for it.
-    static func short(_ a: Activity) -> String? {
-        let down = a.descentM.map { "↓\(EnduranceText.whole($0)) m" }
-        guard isBackcountry(a) else { return down }
-        return [a.ascentM.map { "↑\(EnduranceText.whole($0)) m" } ?? "↑ unknown", down ?? "↓ unknown"].joined(separator: " ")
+    /// The skier climbed for the descent: the watch calls it backcountry, or
+    /// there were climbs and no lift.
+    static func isTouring(_ a: Activity) -> Bool {
+        isBackcountry(a) || (a.ski?.climbs ?? 0) > 0 && a.ski?.lifts == 0
     }
 
-    private static func headlines(_ a: Activity, _ d: ActivityDetail, _ legs: [(SkiKind, SkiLeg)]) -> [Fact] {
-        let down = descent(a, d, legs)
-        guard isBackcountry(a) else { return down.map { [$0] } ?? [] }
-        let climb = a.ascentM.map { ($0, nil as String?) } ?? d.descent?.computedAscentM.map { ($0, "from altitude, smoothed") }
+    /// "↓3,214 m", or "↑1,210 m ↓1,240 m" where the skier climbed for it. The
+    /// activity's own climb may be a lift's, so it stands in only for a server
+    /// without the day's figures.
+    static func short(_ a: Activity) -> String? {
+        let down = (a.ski == nil ? a.descentM : a.ski?.descentM).map { "↓\(EnduranceText.whole($0)) m" }
+        guard isTouring(a) else { return down }
+        let up = (a.ski == nil ? a.ascentM : a.ski?.ascentM).map { "↑\(EnduranceText.whole($0)) m" }
+        return [up ?? "↑ unknown", down ?? "↓ unknown"].joined(separator: " ")
+    }
+
+    /// The day in numbers. nil is unknown, never zero.
+    fileprivate struct Figures {
+        var down: (metres: Double, source: String?)?
+        var up: (metres: Double, source: String?)?
+        var runs: Int?, lifts: Int?, climbs: Int?
+        var skiing: Double?, riding: Double?, climbing: Double?
+        var top: Double?
+    }
+
+    private static func headlines(_ a: Activity, _ f: Figures) -> [Fact] {
+        let down = f.down.map { Fact(label: "Total descent", value: "\(EnduranceText.whole($0.metres)) m", detail: $0.source) }
+        guard isTouring(a) else { return down.map { [$0] } ?? [] }
         return [
-            Fact(label: "Total climb", value: climb.map { "\(EnduranceText.whole($0.0)) m" } ?? "Unknown", detail: climb?.1),
+            Fact(label: "Total climb", value: f.up.map { "\(EnduranceText.whole($0.metres)) m" } ?? "Unknown", detail: f.up?.source),
             down ?? Fact(label: "Total descent", value: "Unknown", detail: nil),
         ]
     }
 
-    /// The source's own figure, as in the list; else the one from the altitude;
-    /// else the runs added up, when every one of them is known.
-    private static func descent(_ a: Activity, _ d: ActivityDetail, _ legs: [(SkiKind, SkiLeg)]) -> Fact? {
-        let label = "Total descent"
-        if let m = a.descentM { return Fact(label: label, value: "\(EnduranceText.whole(m)) m", detail: nil) }
-        if let m = d.descent?.computedDescentM { return Fact(label: label, value: "\(EnduranceText.whole(m)) m", detail: "from altitude, smoothed") }
-        return sum(legs, .run, \.verticalM).map { Fact(label: label, value: "\(EnduranceText.whole($0)) m", detail: "your runs added up") }
+    /// For a server without the day's figures: the source's own, as in the
+    /// list; else the one from the altitude; else the runs added up, when every
+    /// one of them is known. `found` is nil when nobody looked for runs.
+    private static func derived(_ a: Activity, _ d: ActivityDetail, _ found: [(SkiKind, SkiLeg)]?) -> Figures {
+        let legs = found ?? []
+        func count(_ kind: SkiKind) -> Int? { found.map { $0.count { $0.0 == kind } } }
+        let smoothed = "from altitude, smoothed"
+        return Figures(
+            down: a.descentM.map { ($0, nil) } ?? d.descent?.computedDescentM.map { ($0, smoothed) } ?? sum(legs, .run, \.verticalM).map { ($0, "your runs added up") },
+            up: a.ascentM.map { ($0, nil) } ?? d.descent?.computedAscentM.map { ($0, smoothed) },
+            runs: count(.run), lifts: count(.lift), climbs: count(.climb),
+            skiing: sum(legs, .run, seconds), riding: sum(legs, .lift, seconds), climbing: sum(legs, .climb, seconds)
+        )
     }
 
-    /// `found` is nil when the server has not looked for runs, and then nothing
-    /// is said of them. How many there are depends on who looked: the watch, or
-    /// the heights. So they are found, never simply counted.
-    private static func facts(_ a: Activity, _ found: [(SkiKind, SkiLeg)]?) -> [Fact] {
-        let legs = found ?? [], runs = legs.count { $0.0 == .run }, lifts = legs.count - runs
-        let ridden = lifts == 0 ? nil : "\(lifts) \(lifts == 1 ? "lift" : "lifts")"
-        var out: [Fact] = []
-        if found != nil {
-            out.append(runs == 0
-                ? Fact(label: "Runs", value: "No runs found", detail: ridden)
-                : Fact(label: "Runs found", value: "\(runs)", detail: ["by the watch or by height", ridden].compactMap { $0 }.joined(separator: " · ")))
+    /// Nothing is said of runs nobody looked for. How many there are depends on
+    /// who looked: the watch, or the heights. So they are found, never simply counted.
+    private static func facts(_ a: Activity, _ f: Figures) -> [Fact] {
+        func some(_ n: Int?, _ one: String) -> String? { n.flatMap { $0 == 0 ? nil : "\($0) \(one)\($0 == 1 ? "" : "s")" } }
+        func joined(_ parts: [String?]) -> String? {
+            let all = parts.compactMap { $0 }
+            return all.isEmpty ? nil : all.joined(separator: " · ")
         }
-        if let s = sum(legs, .run, seconds) { out.append(Fact(label: "Skiing", value: EnduranceText.duration(s), detail: nil)) }
-        if let s = sum(legs, .lift, seconds) { out.append(Fact(label: "On lifts", value: EnduranceText.duration(s), detail: nil)) }
-        if let s = a.elapsedS { out.append(Fact(label: "Start to finish", value: EnduranceText.duration(s), detail: nil)) }
+        let others = [some(f.lifts, "lift"), some(f.climbs, "climb")]
+        var out: [Fact] = []
+        if let runs = f.runs {
+            out.append(runs == 0
+                ? Fact(label: "Runs", value: "No runs found", detail: joined(others))
+                : Fact(label: "Runs found", value: "\(runs)", detail: joined(["by the watch or by height"] + others)))
+        }
+        // On a touring day the climb is a headline.
+        if !isTouring(a), (f.climbs ?? 0) > 0, let up = f.up {
+            out.append(Fact(label: "Climbed", value: "\(EnduranceText.whole(up.metres)) m", detail: "without a lift"))
+        }
+        func time(_ label: String, _ s: Double?) {
+            if let s, s > 0 { out.append(Fact(label: label, value: EnduranceText.duration(s), detail: nil)) }
+        }
+        time("Skiing", f.skiing)
+        time("On lifts", f.riding)
+        time("Climbing", f.climbing)
+        time("Start to finish", a.elapsedS)
+        if let top = f.top { out.append(Fact(label: "Top speed", value: speed(top), detail: nil)) }
         if let hr = a.avgHr {
             out.append(Fact(label: "Heart rate", value: "\(EnduranceText.whole(hr)) bpm avg", detail: a.maxHr.map { "max \(EnduranceText.whole($0))" }))
         }
@@ -147,4 +195,19 @@ public struct SkiDay: Equatable, Sendable {
     }
 
     private static func speed(_ metresPerSecond: Double) -> String { "\(EnduranceText.whole(metresPerSecond * 3.6)) km/h" }
+}
+
+extension SkiDay.Figures {
+    fileprivate init(_ t: SkiTotals) {
+        func words(_ source: String?) -> String? {
+            switch source {
+            case "watch": "from the watch"
+            case "runs": "your runs added up"
+            case "climbs": "your climbs added up"
+            default: nil
+            }
+        }
+        self.init(down: t.descentM.map { ($0, words(t.descentSource)) }, up: t.ascentM.map { ($0, words(t.ascentSource)) },
+                  runs: t.runs, lifts: t.lifts, climbs: t.climbs, skiing: t.skiS, riding: t.liftS, climbing: t.climbS, top: t.maxSpeedMps)
+    }
 }

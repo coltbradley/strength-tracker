@@ -80,9 +80,11 @@ public enum SkiNames {
                 return SIMD2(Mercator.x(at.lon), Mercator.y(at.lat))
             } }
             // A map with no piste here at all cannot say that this was off them.
-            out[leg.id] = leg.kind == .run
-                ? pistes.mostly(lines, clearly: 1, off: !map.pistes.isEmpty)
-                : lifts.mostly(lines, clearly: clearly, off: false)
+            switch leg.kind {
+            case .run: out[leg.id] = pistes.mostly(lines, clearly: 1, off: !map.pistes.isEmpty)
+            case .lift: out[leg.id] = lifts.mostly(lines, clearly: clearly, off: false)
+            case .climb: break // up beside a piste is not on it, and nobody rode the lift
+            }
         }
         return out
     }

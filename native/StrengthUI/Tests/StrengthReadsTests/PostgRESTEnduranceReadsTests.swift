@@ -100,6 +100,39 @@ struct PostgRESTEnduranceReadsTests {
         #expect(try #require(await reads.activity(id: "a1")).stale == .refused("permission denied"))
     }
 
+    @Test("a ski day carries the server's own figures in the list and on its page, unknown ones as nil; nothing else asks for them")
+    func skiDays() async throws {
+        let server = StubServer()
+        server.route("v_live_activities", 200, "[\(Self.ski)]")
+        server.route("v_ski_days", 200, #"[{"activity_id":"a1","descent_m":"3214.0","descent_source":"runs","ascent_m":null,"ascent_source":null,"runs":9,"lifts":8,"climbs":0,"ski_s":4100,"lift_s":3900,"climb_s":null,"max_speed_mps":"17.40"}]"#)
+        let want = SkiTotals(activityId: "a1", descentM: 3_214, descentSource: "runs", runs: 9, lifts: 8, climbs: 0, skiS: 4_100, liftS: 3_900, maxSpeedMps: 17.4)
+        let reads = makeReads(server)
+        #expect(try #require(await reads.activity(id: "a1")).value.activity?.ski == want)
+        let page = try #require(await reads.activities(limit: 5)).value
+        #expect(page.activities.first?.ski == want)
+        #expect(server.query("v_ski_days")["activity_id"]?.first?.contains("a1") == true)
+        // As the saved copy keeps it.
+        #expect(try JSONDecoder().decode(ActivityPage.self, from: JSONEncoder().encode(page)) == page)
+
+        let other = StubServer()
+        other.route("v_live_activities", 200, "[\(Self.run)]")
+        #expect(try #require(await makeReads(other).activities(limit: 5)).value.activities.first?.ski == nil)
+        #expect(!other.tables.contains("v_ski_days"))
+    }
+
+    @Test("an older server without the day's figures: the activity keeps its own, fresh; any other refusal is one", arguments: ["PGRST205", "42P01"])
+    func noSkiDays(code: String) async throws {
+        let server = StubServer()
+        server.route("v_live_activities", 200, "[\(Self.ski)]")
+        server.route("v_ski_days", 404, #"{"code":"\#(code)","message":"Could not find the table 'public.v_ski_days' in the schema cache"}"#)
+        let reads = makeReads(server)
+        #expect(try #require(await reads.activity(id: "a1")).stale == nil)
+        let page = try #require(await reads.activities(limit: 5))
+        #expect(page.stale == nil && page.value.activities.map(\.ski) == [nil])
+        server.route("v_ski_days", 403, #"{"code":"42501","message":"permission denied"}"#)
+        #expect(try #require(await reads.activities(limit: 5)).stale == .refused("permission denied"))
+    }
+
     @Test("one refused part serves the whole saved activity, never half of a new one")
     func partRefused() async throws {
         let server = StubServer()

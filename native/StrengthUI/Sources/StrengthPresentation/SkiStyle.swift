@@ -10,7 +10,7 @@ public enum SkiStyle {
     /// run brought out of the list.
     public static let source = "ski", pick = "ski-pick"
     /// The day's own layers, which fade while one run is brought out.
-    public static let dayLayers = ["route-edge", "route", "ski-day-edge", "ski-day"]
+    public static let dayLayers = ["route-edge", "route", "ski-climb-edge", "ski-climb", "ski-day-edge", "ski-day"]
     /// The picture of a difficulty's mark on the map.
     public static func image(_ d: SkiDifficulty) -> String { "ski-\(d.rawValue)" }
 
@@ -103,8 +103,9 @@ public enum SkiStyle {
         return out
     }
 
-    /// The style for a ski day: what was skied is solid, and the lifts and the
-    /// ways between are thin. The route's features carry "leg": "run". On top
+    /// The style for a ski day: what was skied is solid, what was climbed is
+    /// dashed, and the lifts and the ways between are thin. The route's
+    /// features carry "leg": "run" or "climb". On top
     /// is an empty place for the run brought out of the list.
     public static func withDay(_ style: [String: Any]) -> [String: Any] {
         guard var sources = style["sources"] as? [String: Any], var all = style["layers"] as? [[String: Any]],
@@ -122,9 +123,17 @@ public enum SkiStyle {
         let picked: (inout [String: Any]) -> Void = { $0["source"] = pick }
         let over = [own(all[edge], "ski-day-edge", 7, runs), own(all[route], "ski-day", 4, runs),
                     own(all[edge], "ski-pick-edge", 12, picked), own(all[route], "ski-pick", 7.5, picked)]
+        let climbed: (inout [String: Any]) -> Void = { $0["filter"] = ["==", ["get", "leg"], "climb"] as [Any] }
+        let climbs = [own(all[edge], "ski-climb-edge", 6, climbed), own(all[route], "ski-climb", 3.2) { layer in
+            climbed(&layer)
+            layer["layout"] = ["line-cap": "butt", "line-join": "round"]
+            var paint = layer["paint"] as? [String: Any] ?? [:]
+            paint["line-dasharray"] = [2, 1.2]
+            layer["paint"] = paint
+        }]
         all[edge] = own(all[edge], "route-edge", 3.4)
         all[route] = own(all[route], "route", 1.4)
-        all.insert(contentsOf: over, at: route + 1)
+        all.insert(contentsOf: climbs + over, at: route + 1)
         sources[pick] = ["type": "geojson", "data": ["type": "FeatureCollection", "features": [Any]()] as [String: Any]] as [String: Any]
         var out = style
         out["sources"] = sources
