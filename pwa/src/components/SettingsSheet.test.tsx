@@ -21,7 +21,12 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { SettingsSheet } from "./SettingsSheet";
-import { getSetting, resetAllSettings } from "../lib/settings";
+import {
+  getSetting,
+  resetAllSettings,
+  writeSetting,
+  type SettingKey,
+} from "../lib/settings";
 
 const h = vi.hoisted(() => ({
   status: {
@@ -486,5 +491,50 @@ describe("SettingsSheet appearance", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "System" }));
     expect(getSetting("appearance")).toBe("system");
+  });
+});
+
+describe("SettingsSheet per-unit loads", () => {
+  const KEYS = ["loadStepCoarse", "loadStepFine", "fallbackLoad"] as const;
+  const all = () => Object.fromEntries(KEYS.map((k) => [k, getSetting(k)]));
+
+  /** Open the row called `label` and type `keys` on the pad. */
+  function type(label: string, keys: string) {
+    h.status = { ...h.status, pending: 0, dead: 0, held: 0 };
+    render(<SettingsSheet open onClose={() => undefined} />);
+    fireEvent.click(rowButton(label));
+    for (const k of keys)
+      fireEvent.click(screen.getByRole("button", { name: k }));
+    fireEvent.click(screen.getByRole("button", { name: "SET" }));
+  }
+  const row = (label: string) =>
+    screen.getByText(`${label} · kg`).closest(".setting-block") as HTMLElement;
+  const rowButton = (label: string) =>
+    row(label).querySelector("button") as HTMLButtonElement;
+
+  beforeEach(() => writeSetting("unit" as SettingKey, "kg"));
+
+  it.each([
+    ["Load step", "loadStepCoarse", "4", 4],
+    ["Fine load step", "loadStepFine", "2", 2],
+    ["Fallback load", "fallbackLoad", "35", 35],
+    ["Fallback load", "fallbackLoad", "0", 0],
+  ] as const)("%s saves only %s (%s kg)", (label, key, keys, kg) => {
+    const before = all();
+    type(label, keys);
+    expect(all()).toEqual({ ...before, [key]: { ...before[key], kg } });
+  });
+
+  it("keeps refusing a load step of zero", () => {
+    const before = all();
+    type("Load step", "0");
+    expect(all()).toEqual(before);
+  });
+
+  it("shows ± on the steps, and the fallback load as a plain load", () => {
+    render(<SettingsSheet open onClose={() => undefined} />);
+    expect(row("Load step").textContent).toContain("± 2.5 kg");
+    expect(row("Fallback load").textContent).toContain("20 kg");
+    expect(row("Fallback load").textContent).not.toContain("±");
   });
 });
