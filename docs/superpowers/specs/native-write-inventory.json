@@ -869,7 +869,7 @@
       "file": "supabase/functions/push-alerts/index.ts",
       "kind": "rpc",
       "target": "register_push_subscription",
-      "count": 1
+      "count": 2
     },
     {
       "file": "supabase/functions/push-alerts/index.ts",
@@ -887,7 +887,7 @@
       "file": "supabase/functions/push-alerts/index.ts",
       "kind": "update",
       "target": "push_subscriptions",
-      "count": 1
+      "count": 2
     },
     {
       "file": "supabase/functions/push-alerts/index.ts",
