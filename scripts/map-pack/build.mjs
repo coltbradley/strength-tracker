@@ -4,7 +4,8 @@
 //
 // Writes streets.pmtiles (OpenStreetMap, cut from a Protomaps daily build),
 // terrain.pmtiles (elevation, cut from Mapterhorn, for hill shading),
-// contours.pmtiles (computed here from that elevation), terrain-credits.json
+// contours.pmtiles (computed here from that elevation), trails.pmtiles (the
+// streets' own trails and trail places, for every zoom), terrain-credits.json
 // (Mapterhorn's own list) and manifest.json (sizes, hashes, credits).
 // --streets, --terrain and --terrain-credits also take a local file.
 //
@@ -121,6 +122,64 @@ async function contours(tif, bbox, out, work) {
     "-dsco", `CONF=${JSON.stringify(conf)}`, "-dsco", "NAME=contours"]);
 }
 
+/** What a runner looks for on a trail map: the rest of the map's places are shops and trees. */
+export const PLACES = ["drinking_water", "spring", "toilets", "trailhead", "ranger_station", "viewpoint", "camp_site", "parking"];
+
+/** A trail winds too much to bend a name along, so its name gets a calmer line: each point the mean of about 200 m. */
+export function calm(line, step = 25, reach = 4) {
+  const even = [line[0]];
+  let left = step;
+  for (let i = 1; i < line.length; i++) {
+    let [x, y] = line[i - 1];
+    const [bx, by] = line[i];
+    for (let d = Math.hypot(bx - x, by - y); d >= left; d = Math.hypot(bx - x, by - y)) {
+      x += ((bx - x) * left) / d; y += ((by - y) * left) / d;
+      even.push([x, y]);
+      left = step;
+    }
+    left -= Math.hypot(bx - x, by - y);
+  }
+  const mean = (at, k) => at.reduce((sum, p) => sum + p[k], 0) / at.length;
+  const once = (pts) => pts.map((_, i) => {
+    const w = Math.min(reach, i, pts.length - 1 - i), near = pts.slice(i - w, i + w + 1);
+    return [mean(near, 0), mean(near, 1)];
+  });
+  return once(once(even));
+}
+
+/**
+ * The street tiles hold narrow trails only from zoom 13, their names from 14,
+ * and water and toilets at 15 alone. This takes them from the closest zoom and
+ * joins each named trail again, so its name has a line to sit on.
+ */
+async function trails(streets, out, work) {
+  const raw = join(work, "raw.gpkg"), layer = join(work, "trails.gpkg");
+  const quoted = (list) => list.map((k) => `'${k}'`).join(",");
+  // Opened at its closest zoom, each tile clipped to itself so nothing comes twice.
+  await run("ogr2ogr", ["-q", "-f", "GPKG", raw, streets, "roads", "-nln", "roads", "-where", "kind = 'path'"]);
+  await run("ogr2ogr", ["-q", "-update", raw, streets, "pois", "-nln", "pois", "-where", `kind in (${quoted(PLACES)})`]);
+  const pick = `select nullif(coalesce("name:en", name), '') as name,
+      case when kind_detail in ('path', 'bridleway') then 'trail' when kind_detail = 'track' then 'track' else 'foot' end as kind,
+      case when access in ('no', 'private', 'customers') then 1 else 0 end as closed, SnapToGrid(geom, 1.0) as geom
+    from roads where kind_detail in ('path', 'bridleway', 'track')
+      or (name is not null and kind_detail in ('footway', 'steps', 'cycleway', 'pedestrian'))`;
+  await run("ogr2ogr", ["-q", "-f", "GPKG", layer, raw, "-nln", "trail", "-nlt", "PROMOTE_TO_MULTI", "-dialect", "SQLite", "-sql",
+    `select name, kind, closed, coalesce(ST_LineMerge(ST_Union(geom)), ST_Union(geom)) as geom from (${pick}) where name is not null group by name, kind, closed
+     union all select name, kind, closed, geom from (${pick}) where name is null`]);
+  await run("ogr2ogr", ["-q", "-update", layer, raw, "-nln", "place", "-dialect", "SQLite", "-sql",
+    `select nullif(coalesce("name:en", name), '') as name, kind, geom from pois`]);
+  const { stdout } = await run("ogr2ogr", ["-f", "GeoJSON", "/vsistdout/", layer, "trail", "-where", "name is not null and closed = 0"], { maxBuffer: 2 ** 30 });
+  const features = JSON.parse(stdout).features.flatMap(({ properties, geometry: g }) =>
+    (g.type === "LineString" ? [g.coordinates] : g.coordinates).map((line) => calm(line)).filter((line) => line.length > 8)
+      .map((coordinates) => ({ type: "Feature", properties: { name: properties.name, kind: properties.kind }, geometry: { type: "LineString", coordinates } })));
+  const names = join(work, "names.geojson");
+  await writeFile(names, JSON.stringify({ type: "FeatureCollection", crs: { type: "name", properties: { name: "urn:ogc:def:crs:EPSG::3857" } }, features }));
+  await run("ogr2ogr", ["-q", "-update", layer, names, "-nln", "trail_name"]);
+  const conf = { trail_name: { minzoom: 12, maxzoom: 14 }, trail: { minzoom: 9, maxzoom: 14 }, place: { minzoom: 11, maxzoom: 14 } };
+  await run("ogr2ogr", ["-q", "-f", "PMTiles", out, layer, "-dsco", "MINZOOM=9", "-dsco", "MAXZOOM=14", "-dsco", "MAX_SIZE=1500000",
+    "-dsco", `CONF=${JSON.stringify(conf)}`, "-dsco", "NAME=trails"]);
+}
+
 async function describe(path, file) {
   const hash = createHash("sha256");
   for await (const chunk of createReadStream(path)) hash.update(chunk);
@@ -143,7 +202,8 @@ export async function build({ id, region, streets, terrain, credits, out }) {
     JSON.parse(await readFile(at("terrain-credits.json"), "utf8"));
     const dem = await elevation(at("terrain.pmtiles"), bbox, work);
     await contours(dem.tif, bbox, at("contours.pmtiles"), work);
-    const files = await Promise.all(["streets.pmtiles", "terrain.pmtiles", "contours.pmtiles", "terrain-credits.json"].map((f) => describe(at(f), f)));
+    await trails(at("streets.pmtiles"), at("trails.pmtiles"), work);
+    const files = await Promise.all(["streets.pmtiles", "terrain.pmtiles", "contours.pmtiles", "trails.pmtiles", "terrain-credits.json"].map((f) => describe(at(f), f)));
     const manifest = {
       format: 1, id, name: region.name, bbox, contour_step_m: CONTOUR_STEP_M,
       sources: { streets, terrain }, elevation_tiles: { read: dem.tiles, missing: dem.missing },

@@ -9373,3 +9373,67 @@ panel. All three now read confirmed programs. Sets done always count as sets.
 - **The style takes every address from its caller** and a test fails on any
   other: one remote font or tile address would tell its server where the athlete
   runs.
+
+## 2026-12-27: The trail map draws its own trails (ST-179)
+
+The owner asked that the map really show trails. The street tiles hold narrow
+trails only from zoom 13, their names from 14, and water and toilets at 15 alone,
+so a whole run on one screen had fire roads and no trails.
+
+- **`trails.pmtiles` is a fourth file in the pack**, made from the closest zoom of
+  the streets already in it: 16 MB for the Bay Area, and no new source or credit.
+- **Single track is dashed, fire roads are solid, both with a pale edge.** Ways
+  marked private or closed are grey dots with no name.
+- **A name follows a smoothed copy of its trail**, because switchbacks bend too
+  sharply for a name to be set along them.
+- **Places are the ones a runner stops for:** drinking water, springs, toilets,
+  trailheads, ranger stations, viewpoints, camps and parking. Water that
+  OpenStreetMap lists may still be off; the map does not claim it runs.
+- **Trail surface and difficulty are not shown.** The source tiles do not carry them.
+
+## 2026-12-27: Today's answer says when running is held (ST-53)
+
+The verdict names one row, so a phone had to guess from it whether pain or fever
+was also holding running. `training_picture_today` now carries `running_hold`.
+
+- **It is present exactly when `blocks_running` is true**, from the same rules and
+  the same order as the verdict. `today_version` stays 1: the key is an addition.
+- **A missing key means unknown**, as an older answer has none. The phone then
+  falls back to reading the verdict.
+
+## 2026-12-27: MCP sign-in tokens must name an audience we accept (ST-36, BE-012)
+
+- **`aud` must be `authenticated` or this server's own URL.** `authenticated` is
+  what Supabase issues today; the URL is what it would issue if it honoured RFC
+  8707.
+- **Binding a token to this server waits for Supabase**, which drops the
+  `resource` parameter and has no custom scopes. Until then a client the lifter
+  allows gets the whole tool surface. Issuer is not checked separately: the
+  signature check already proves it.
+- **Revisit when** Supabase puts the resource in `aud`. BE-012 is deferred on that.
+
+## 2026-12-27: iPhones receive alerts through Apple's push service (ST-162)
+
+- **An iPhone is a `push_subscriptions` row** with `platform = 'apns'`, not a second
+  table, so claims, leases, receipts and the ten-device limit are shared.
+- **The signing key is three function secrets.** Without them iPhones are skipped
+  and web push is unchanged, so this ships before the key exists.
+- **Apple can read an alert's text**, unlike web push. It carries the alert's own
+  words and nothing else about the training.
+- **The iPhone's own rest alert stays local**: the app never schedules a server one.
+
+## 2026-12-27: Four looks for the map, and parts that turn off (ST-179)
+
+The owner asked for a more stylized map with parts that can be turned on and off.
+
+- **Standard follows the phone's light and dark. Park poster, Ink and Night** are
+  the same map drawn three other ways, by the same `scripts/map-pack/style.mjs`,
+  over the same downloaded files. The owner saw all three; all three ship.
+- **Six switches:** trails, fire roads, names, contour lines, hill shading, and
+  water, toilets and trailheads. The run, the roads and the water have none: they
+  are what makes it a map of the run. A trail's name goes with its trail.
+- **The style names each layer's parts** in its metadata, so a new layer needs no
+  change in the app.
+- **Steepness keeps its own colours and its own edge on every look.** Tests hold
+  each look's trails apart from them, and its text to a contrast of 4.5.
+- **The choice stays on the phone**, like other presentation settings.

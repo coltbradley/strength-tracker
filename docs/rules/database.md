@@ -102,6 +102,12 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   `pwa/src/lib/prompts.ts` decides WHEN to ask and is pure, so the app still
   asks in-app on foreground; only asking while the app is CLOSED is lost.
 
+- `push_subscriptions` holds browsers and iPhones (`platform`, ST-162). An
+  iPhone's endpoint must be an Apple device URL (check constraint), and
+  `alerts_allowed = false` means registered but not shown, so nothing is sent.
+  Without the three `APNS_*` function secrets iPhones are skipped and browsers
+  are served as before. Never log a token or an endpoint.
+
 ## Native sync: the recorded pull
 
 - The Swift pull engine's tests replay `native/fixtures/sync-pull.json`, which is

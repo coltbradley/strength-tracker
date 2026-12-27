@@ -47,8 +47,8 @@ are gitignored; `.env.example` documents shape only.
    The identity is resolved PER REQUEST and never cached: edge isolates are
    reused across callers, so a cached owner id would be a cross-user leak.
    OAuth sign-in is accepted alongside bearer tokens (`lib/oauth.ts`): only an
-   access token carrying `client_id` counts, and a plain session JWT is
-   refused. The tradeoff (service role behind a token check) is argued in
+   access token carrying `client_id`, whose audience is `authenticated` or
+   this server's own URL, counts; a plain session JWT is refused. The tradeoff (service role behind a token check) is argued in
    decisions.md.
 4. **Auth check before parsing.** The edge function rejects unauthenticated
    requests before touching the request body, with a constant-time

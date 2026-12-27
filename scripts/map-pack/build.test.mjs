@@ -6,11 +6,11 @@ import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { style, THEMES } from "./style.mjs";
+import { PARTS, style, THEMES } from "./style.mjs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { build, checkBbox, CONTOUR_ZOOM, metres, tileRange } from "./build.mjs";
+import { build, calm, checkBbox, CONTOUR_ZOOM, metres, tileRange } from "./build.mjs";
 
 const PMTILES = process.env.PMTILES ?? "pmtiles";
 const has = (cmd, args) => spawnSync(cmd, args).status === 0;
@@ -29,12 +29,34 @@ test("tile numbers and elevation decoding match the published schemes", () => {
   assert.equal(metres(132, 151, 128), 1175.5);
 });
 
+test("a trail's name gets a line without the switchbacks", () => {
+  const zigzag = Array.from({ length: 41 }, (_, i) => [i * 40, i % 2 ? 40 : 0]);
+  const line = calm(zigzag);
+  assert.ok(line.slice(8, -8).every(([, y]) => Math.abs(y - 20) < 4));
+  assert.deepEqual(line[0], [0, 0]);
+  for (let i = 1; i < line.length; i++) assert.ok(line[i][0] > line[i - 1][0]);
+});
+
 test("a style reads only the addresses it was given", () => {
   for (const theme of Object.keys(THEMES)) {
     const s = style({ theme, base: "file:///pack", glyphs: "file:///fonts" });
     assert.deepEqual(JSON.stringify(s).match(/[a-z]+:\/\/[^"]*/g).filter((u) => !/^(pmtiles|file):\/\/.*(\/pack\/|\/fonts\/)/.test(u)), []);
     for (const l of s.layers) if (l.source) assert.ok(s.sources[l.source], l.id);
     assert.equal(new Set(s.layers.map((l) => l.id)).size, s.layers.length);
+    for (const id of Object.values(PARTS).flat()) assert.ok(s.layers.some((l) => l.id === id), id);
+  }
+});
+
+test("text is readable in every look", () => {
+  const y = (h) => [0.2126, 0.7152, 0.0722].reduce((sum, w, i) => {
+    const v = parseInt(h.slice(1 + i * 2, 3 + i * 2), 16) / 255;
+    return sum + w * (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+  }, 0);
+  for (const [name, c] of Object.entries(THEMES)) {
+    for (const t of ["text", "dim", "pathText", "track", "contourText", "waterText"]) {
+      const [a, b] = [y(c[t]), y(c.halo)];
+      assert.ok((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) >= 4.5, `${name} ${t}`);
+    }
   }
 });
 
@@ -68,9 +90,20 @@ test("a pack holds unbroken contours, credits and matching hashes", { skip }, as
     sh(PMTILES, "convert", join(dir, "t.mbtiles"), join(dir, "t.pmtiles"));
 
     const [cx, cy] = [lon(X + 1), lat(Y + 1)];
-    writeFileSync(join(dir, "s.geojson"), JSON.stringify({ type: "FeatureCollection", features: [
-      { type: "Feature", properties: { kind: "path" }, geometry: { type: "LineString", coordinates: [[cx - 0.1, cy], [cx + 0.1, cy]] } }] }));
-    sh("ogr2ogr", "-q", "-f", "PMTiles", join(dir, "s.pmtiles"), join(dir, "s.geojson"), "-dsco", "MAXZOOM=12", "-nln", "roads");
+    // One named trail over many tiles, a closed one, a nameless pavement, and three places.
+    const way = (props, dy) => ({ type: "Feature", properties: { kind: "path", access: null, name: null, "name:en": null, ...props },
+      geometry: { type: "LineString", coordinates: [[cx - 0.1, cy + dy], [cx + 0.1, cy + dy]] } });
+    const spot = (kind, dx) => ({ type: "Feature", properties: { kind, name: kind === "trailhead" ? "Made Up Gate" : null, "name:en": null },
+      geometry: { type: "Point", coordinates: [cx + dx, cy] } });
+    const layers = {
+      roads: [way({ kind_detail: "path", name: "Made Up Trail" }, 0.001), way({ kind_detail: "track", access: "private" }, 0.01), way({ kind_detail: "footway" }, 0.02)],
+      pois: [spot("drinking_water", 0.01), spot("trailhead", 0.02), spot("hairdresser", 0.03)],
+    };
+    for (const [name, features] of Object.entries(layers)) {
+      writeFileSync(join(dir, "s.geojson"), JSON.stringify({ type: "FeatureCollection", features }));
+      sh("ogr2ogr", "-q", ...(name === "roads" ? ["-f", "GPKG"] : ["-update"]), join(dir, "s.gpkg"), join(dir, "s.geojson"), "-nln", name);
+    }
+    sh("ogr2ogr", "-q", "-f", "PMTiles", join(dir, "s.pmtiles"), join(dir, "s.gpkg"), "-dsco", "MAXZOOM=12");
     writeFileSync(join(dir, "credits.json"), '[{"source":"made up"}]');
 
     const out = join(dir, "pack");
@@ -96,6 +129,14 @@ test("a pack holds unbroken contours, credits and matching hashes", { skip }, as
     for (const [side, reach] of [["east", Math.max(...ring.map((p) => p[0])) - cx], ["west", cx - Math.min(...ring.map((p) => p[0]))]]) {
       assert.ok(Math.abs(reach / pixel - 70) < 1.5, `${side}: ${reach / pixel} pixels`);
     }
+
+    const trails = (layer, zoom) => JSON.parse(sh("ogr2ogr", "-f", "GeoJSON", "/vsistdout/", join(out, "trails.pmtiles"), layer, "-oo", `ZOOM_LEVEL=${zoom}`)).features;
+    for (const zoom of [9, 12, 14]) {
+      const seen = new Set(trails("trail", zoom).map((f) => `${f.properties.kind} ${f.properties.closed} ${f.properties.name ?? ""}`));
+      assert.deepEqual([...seen].sort(), ["track 1 ", "trail 0 Made Up Trail"], `zoom ${zoom}`);
+    }
+    assert.deepEqual([...new Set(trails("trail_name", 13).map((f) => f.properties.name))], ["Made Up Trail"]);
+    assert.deepEqual([...new Set(trails("place", 13).map((f) => f.properties.kind))].sort(), ["drinking_water", "trailhead"]);
 
     await assert.rejects(build(args), /EEXIST/);
     const broken = join(dir, "broken");
