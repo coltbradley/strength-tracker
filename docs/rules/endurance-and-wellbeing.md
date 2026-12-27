@@ -108,11 +108,13 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
 - Never add `ski` to a list of running or on-foot sports. A ski day is in no
   running volume, ramp, plan match or hold (validate-db). Its session load counts
   as any other sport's does, from the athlete's own RPE.
-- `activity_ski_legs` holds the day's runs and lifts, derived by `ski.ts` from the
+- `activity_ski_legs` holds the day's runs, lifts and climbs, derived by `ski.ts` from the
   raw file in the same step as the route, legs first: a route that then fails is
   derived again with its legs. The watch's own ski runs win when the file has
-  them (`split` messages); else a leg is a climb or a drop in its elevation.
-  Skinning or walking up is no leg.
+  them (`split` messages) AND the height agrees: at least 30 m its own way, never
+  30 m the other. Everywhere else a leg is a rise or a drop in the elevation. A
+  rise slower than a lift is a `climb`. Top speed is ours, the middle of three
+  records, never the watch's own.
 - A leg lies on the STORED route by `start_fraction` and `end_fraction`, along
   the drawn length of its segments, gaps counting nothing. A ski route is derived
   at `SKI_ROUTE_VERSION`, any other at `ROUTE_VERSION`, and the two never share a
@@ -123,7 +125,9 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   activity views. No lift or run name is stored; the phone has the map.
 - `v_ski_days.descent_m` is the watch's own figure when it has one. The runs'
   sum stands beside it, never in its place, and `descent_disagrees` says when the
-  two are over 15% (and 100 m) apart.
+  two are over 15% (and 100 m) apart. `ascent_m` is what was climbed, never
+  ridden: the watch's figure only on a backcountry or touring day without a lift,
+  else the climbs' sum; null is unknown or none found.
 
 ## Annotations, gear, continuity and debriefs
 

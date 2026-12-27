@@ -19038,6 +19038,19 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     const bare = await skiDay(E.owner, "b", { descent: 5000 });
     assertEq((await asUser(E.owner, `select descent_m::float8 as d, runs, ski_s from v_ski_days where activity_id = '${bare}'`)).rows,
       [{ d: 5000, runs: null, ski_s: null }], "a summary without its file: runs unknown, not zero");
+    // Climbed, never carried: 5,100 m on the watch at a resort is the lifts'.
+    const up = async (id) => (await asUser(E.owner, `select ascent_m::float8 as a, ascent_source as s, climbs_ascent_m::float8 as c, ascent_disagrees as x, climbs, climb_s from v_ski_days where activity_id = '${id}'`)).rows[0];
+    const none = { a: null, s: null, c: null, x: null, climbs: null, climb_s: null };
+    assertEq([await up(S), await up(bare)], [{ ...none, climbs: 0 }, none], "no climb found: unknown, not flat");
+    await leg(S, E.owner, 4, { kind: "climb", up: 90, mins: 9, from: null, to: null });
+    assertEq(await up(S), { a: 90, s: "climbs", c: 90, x: null, climbs: 1, climb_s: 540 }, "a hike from the top lift");
+    const tour = await skiDay(E.owner, "t", { raw: "backcountry_skiing_snowboarding_ws", at: new Date(Date.now() - 5 * 86400e3).toISOString() });
+    assertEq(await up(tour), { ...none, a: 5100, s: "watch" }, "a tour's own ascent, without its file");
+    await leg(tour, E.owner, 0, { kind: "climb", up: 1200 });
+    assertEq(await up(tour), { a: 5100, s: "watch", c: 1200, x: true, climbs: 1, climb_s: 360 }, "and what the climbs say against it");
+    await leg(tour, E.owner, 1, { kind: "lift" });
+    assertEq(await up(tour), { a: 1200, s: "climbs", c: 1200, x: null, climbs: 1, climb_s: 360 }, "a tour that took a lift");
+
     for (const rel of ["v_ski_legs", "v_ski_days", "activity_ski_legs"]) {
       assertEq((await asUser(E.other, `select count(*)::int as n from ${rel}`)).rows[0].n, 0, `another athlete reads none of ${rel}`);
     }
@@ -19045,15 +19058,15 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
       auth_upd: false, auth_del: false, svc_ins: true }, "the migration's grants: no view for the service role, no write for a client");
 
     await asUser(E.owner, `update activities set sport = 'hike' where id = '${S}'`);
-    assertEq((await asUser(E.owner, `select count(*)::int as n from v_ski_legs`)).rows[0].n, 0, "corrected: no longer a ski day");
-    await db.query(`delete from activities where id = any($1)`, [[S, bare]]);
+    assertEq((await asUser(E.owner, `select count(*)::int as n from v_ski_legs where activity_id = '${S}'`)).rows[0].n, 0, "corrected: no longer a ski day");
+    await db.query(`delete from activities where id = any($1)`, [[S, bare, tour]]);
     assertEq((await one(`select count(*)::int as n from activity_ski_legs`)).n, 0, "gone with their activity");
   });
 
   await check("ski: the table refuses a malformed leg, a stranger's activity and a hidden copy's legs", async () => {
     const S = await skiDay(E.owner, "c");
     for (const [o, what] of [
-      [{ kind: "climb" }, "a kind that is neither"], [{ up: 0 }, "no height"], [{ up: -5 }, "a signed height"], [{ mins: 0 }, "no time"],
+      [{ kind: "transition" }, "a kind there is not"], [{ up: 0 }, "no height"], [{ up: -5 }, "a signed height"], [{ mins: 0 }, "no time"],
       [{ from: null }, "one end of a stretch"], [{ from: 0.5, to: 0.5 }, "an empty stretch"], [{ from: 0.5, to: 1.1 }, "past the end"], [{ top: 0 }, "no speed"],
     ]) assertEq(await codeOf(() => leg(S, E.owner, 0, o)), "23514", what);
     await leg(S, E.owner, 0, { from: null, to: null });

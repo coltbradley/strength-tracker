@@ -210,7 +210,7 @@ export interface RouteRow extends RouteGeometry {
 /** An activity_ski_legs row, less its activity and owner. */
 export interface SkiLegRow {
   leg_index: number;
-  kind: "run" | "lift";
+  kind: "run" | "lift" | "climb";
   started_at: string;
   ended_at: string;
   vertical_m: number;

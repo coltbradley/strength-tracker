@@ -3,6 +3,7 @@
 // Needs what build.mjs needs; without those tools the end-to-end case skips.
 
 import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -78,6 +79,25 @@ test("text, trails and their edges stand out in every look", () => {
   }
 });
 
+test("ski.py: only what can be skied, OpenStreetMap's own grade, and a name in Latin letters where there is one", () => {
+  const rows = {
+    lift: [["Old", { "abandoned": "yes" }], ["Off", { "disused:aerialway": "chair_lift" }], ["Soon", { "construction": "yes" }], ["Shut", { "status": "closed" }],
+      ["Open", { "disused": "no", "abandoned:highway": "track" }], ["第１ペア", {}, { ja: "第１ペア", en: "No1 Pair Lift" }], ["キング", {}], [null, {}]],
+    piste: [["Pié", { "piste:type": "downhill", "piste:difficulty": "novice", "piste:ref": "7a" }], ["Main Road", { "piste:type": "downhill;nordic", highway: "track", ref: "FS 4", "piste:difficulty": "double" }],
+      ["Dream", { "piste:type": "downhill", "proposed:piste:type": "downhill" }], ["Loop", { "piste:type": "nordic" }], ["Bowl", { "piste:type": "downhill", area: "yes" }]],
+  };
+  const script = `import json, sys
+sys.path.insert(0, sys.argv[1])
+import ski
+for kind, rows in json.loads(sys.argv[2]).items():
+    for name, tags, *names in rows:
+        out = getattr(ski, kind)({"class": "chair_lift", "names": {"primary": name, "common": list(names[0].items()) if names else None}, "source_tags": list(tags.items())})
+        if out: print("|".join(str(v if v is not None else "") for v in out.values()))`;
+  const got = execFileSync("python3", ["-B", "-c", script, fileURLToPath(new URL(".", import.meta.url)), JSON.stringify(rows)], { encoding: "utf8" });
+  assert.deepEqual(got.trim().split("\n"), ["lifts|Open||chair_lift", "lifts|No1 Pair Lift|第１ペア|chair_lift", "lifts|キング||chair_lift", "lifts|||chair_lift",
+    "pistes|Pié||7a|novice|", "pistes|||||"]);
+});
+
 test("a pack holds unbroken contours, credits and matching hashes", { skip }, async () => {
   const dir = mkdtempSync(join(tmpdir(), "map-pack-test-"));
   try {
@@ -125,7 +145,7 @@ test("a pack holds unbroken contours, credits and matching hashes", { skip }, as
     // Two pistes, one past the box and one without a grade, and a lift, as ski.py writes them.
     const slope = (properties, dy, reach = 0.02) => ({ type: "Feature", properties, geometry: { type: "LineString", coordinates: [[cx - reach, cy + dy], [cx + reach, cy + dy]] } });
     writeFileSync(join(dir, "ski.json"), JSON.stringify({ type: "FeatureCollection", release: "2026-01-01.0", features: [
-      slope({ layer: "pistes", name: "Made Up Bowl", difficulty: "advanced", grooming: null }, 0.003, 0.2),
+      slope({ layer: "pistes", name: "Made Up Bowl", name_local: "Erfundene Mulde", ref: "7", difficulty: "freeride", grooming: null }, 0.003, 0.2),
       slope({ layer: "pistes", name: null, difficulty: null, grooming: "classic" }, 0.006), slope({ layer: "lifts", name: "Made Up Chair", kind: "chair_lift" }, 0.009)] }));
     writeFileSync(join(dir, "bare.json"), JSON.stringify({ type: "FeatureCollection", release: "2026-01-01.0", features: [] }));
     writeFileSync(join(dir, "credits.json"), '[{"source":"made up"}]');
@@ -165,10 +185,11 @@ test("a pack holds unbroken contours, credits and matching hashes", { skip }, as
     assert.deepEqual([...new Set(trails("place", 13).map((f) => f.properties.kind))].sort(), ["drinking_water", "trailhead"]);
 
     assert.deepEqual([m.sources.ski, m.credits.at(-1), m.files.map((f) => f.file).includes("ski.pmtiles")], ["2026-01-01.0", "Overture Maps Foundation", true]);
+    assert.deepEqual([m.licence.url, m.licence.files], ["https://opendatacommons.org/licenses/odbl/1-0/", ["streets.pmtiles", "trails.pmtiles", "ski.pmtiles"]]);
     for (const zoom of [10, 14]) {
       const skied = (layer) => JSON.parse(sh("ogr2ogr", "-f", "GeoJSON", "/vsistdout/", join(out, "ski.pmtiles"), layer, "-oo", `ZOOM_LEVEL=${zoom}`, "-t_srs", "EPSG:4326")).features;
       const [pistes, lifts] = [skied("pistes"), skied("lifts")];
-      assert.deepEqual([...new Set(pistes.map((f) => `${f.properties.name ?? ""}|${f.properties.difficulty ?? ""}|${f.properties.grooming ?? ""}`))].sort(), ["Made Up Bowl|advanced|", "||classic"], `zoom ${zoom}`);
+      assert.deepEqual([...new Set(pistes.map((f) => `${f.properties.name ?? ""}|${f.properties.name_local ?? ""}|${f.properties.ref ?? ""}|${f.properties.difficulty ?? ""}|${f.properties.grooming ?? ""}`))].sort(), ["Made Up Bowl|Erfundene Mulde|7|freeride|", "||||classic"], `zoom ${zoom}`);
       assert.deepEqual([...new Set(lifts.map((f) => `${f.properties.name}|${f.properties.kind}`))], ["Made Up Chair|chair_lift"]);
       const east = Math.max(...pistes.flatMap((f) => f.geometry.coordinates.flat(Infinity).filter((_, i) => i % 2 === 0)));
       assert.ok(east < cx + 0.061, "cut to the box");

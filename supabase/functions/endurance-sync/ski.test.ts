@@ -51,14 +51,23 @@ Deno.test("legs: runs and lifts in order, without the waiting, from the height a
   });
 });
 
-Deno.test("legs: a stopped chair is one lift, a walk uphill is none, and automatic laps cut nothing", () => {
+Deno.test("legs: a stopped chair is one lift, going up on foot or skins is a climb, and automatic laps cut nothing", () => {
   const stopped = [lift(900, 200, 180), wait(240), lift(900, 200, 180), wait(60), ski(-1800, -400, 200)];
   assertEquals(legsOf(stopped).map((l) => l.kind), ["lift", "run"]);
   const walked: SkiPhase[] = [{ do: "walk", s: 900, north: 500, east: 0, up: 120 }, ski(-500, -120, 80)];
-  assertEquals(legsOf(walked).map((l) => l.kind), ["run"]);
+  assertEquals(legsOf(walked).map((l) => l.kind), ["climb", "run"]);
+  // However long it stood still, nobody walks as fast as the chair ran.
+  assertEquals(legsOf([lift(900, 200, 180), wait(1500), lift(900, 200, 180), ski(-1800, -400, 200)]).map((l) => l.kind), ["lift", "run"]);
   // On skins 0.3 m/s up is a strong climber, not a lift.
   const skins: SkiPhase[] = [{ do: "walk", s: 1400, north: 1500, east: 0, up: 420 }, wait(300), ski(-1500, -420, 240)];
-  assertEquals(legsOf(skins, { subSport: "backcountry" }).map((l) => l.kind), ["run"]);
+  assertEquals(legsOf(skins, { subSport: "backcountry" }).map((l) => [l.kind, Math.round(l.vertical_m / 10)]), [["climb", 42], ["run", 42]]);
+  // Flat ground between two short steep parts, neither of them 30 m: one climb, whole.
+  const steps: SkiPhase[] = [{ do: "walk", s: 120, north: 90, east: 0, up: 25 }, { do: "walk", s: 400, north: 420, east: 0, up: 0 },
+    { do: "walk", s: 120, north: 90, east: 0, up: 25 }, wait(300), ski(-600, -50, 90)];
+  assertEquals(legsOf(steps, { subSport: "backcountry" }).map((l) => [l.kind, Math.round(l.vertical_m / 10)]), [["climb", 5], ["run", 5]]);
+  // A lift, then a walk to the next ridge.
+  assertEquals(legsOf([lift(1800, 420, 360), { do: "walk", s: 120, north: 90, east: 0, up: 0 }, { do: "walk", s: 600, north: 300, east: 0, up: 90 }, ski(-1800, -500, 300)])
+    .map((l) => l.kind), ["lift", "climb", "run"]);
   assertEquals(legsOf(DAY, { lapEvery: 100 }), legsOf(DAY));
 });
 
@@ -67,14 +76,30 @@ Deno.test("legs: the watch's own runs win, with its figures; its missing lifts a
   const run = { type: "skiRunSplit" as const, from: 480, to: 1420, descent: 433, distance: 2100, top: 17.5 };
   const legs = legsOf(phases, { splits: [run] });
   assertEquals(legs.map((l) => [l.kind, l.vertical_m > 400]), [["lift", true], ["run", true]], "one run, as the watch counted it");
-  assertEquals([legs[1].from, legs[1].to, legs[1].vertical_m, legs[1].distance_m, legs[1].max_speed_mps],
-    [START + 480_000, START + 1_420_000, 433, 2100, 17.5]);
+  assertEquals([legs[1].from, legs[1].to, legs[1].vertical_m, legs[1].distance_m], [START + 480_000, START + 1_420_000, 433, 2100]);
+  // Its top speed is not taken: ours is the middle of three records, or nothing.
+  assertEquals(legsOf(phases, { splits: [{ ...run, top: 88 }] })[1].max_speed_mps, legs[1].max_speed_mps);
+  assert(legs[1].max_speed_mps! < 17.5, "from the records");
   const both = legsOf(phases, { splits: [{ type: "skiLiftSplit", from: 60, to: 420, ascent: 421 }, run] });
   assertEquals(both.map((l) => [l.kind, l.vertical_m]), [["lift", 421], ["run", 433]]);
   // A backcountry watch marks descents. At a resort that type is not a ski run.
   const down = { ...run, type: "descentSplit" as const };
   assertEquals(legsOf(phases, { splits: [down], subSport: "backcountry" }).filter((l) => l.kind === "run").length, 1);
   assertEquals(legsOf(phases, { splits: [down] }).filter((l) => l.kind === "run").length, 2);
+});
+
+Deno.test("legs: a mark the height disagrees with is not believed, and the height says what happened there", () => {
+  const phases = [wait(60), lift(1800, 420, 360), wait(60), ski(-1800, -420, 240), wait(60), lift(1800, 420, 360), wait(60), ski(-1800, -420, 240), wait(200)];
+  const [up1, down1, up2, down2] = [1, 3, 5, 7].map((i) => when(phases, i));
+  const run = (at: number[], descent = 420) => ({ type: "skiRunSplit" as const, from: at[0], to: at[1], descent });
+  const kinds = (splits: NonNullable<Parameters<typeof skiFit>[1]>["splits"]) => legsOf(phases, { splits }).map((l) => l.kind);
+  // Lifts called runs, each with a little descent of its own.
+  assertEquals(kinds([run(up1, 12), run(down1), run(up2, 40), run(down2)]), ["lift", "run", "lift", "run"]);
+  // One "run" over a lift and the run after it: both come from the height.
+  assertEquals(kinds([run(down1), run([up2[0], down2[1]])]), ["lift", "run", "lift", "run"]);
+  // Hardly any drop, by the watch's own count or by the height.
+  assertEquals(kinds([run(down1), run(down2), run([down2[1] + 20, down2[1] + 120], 35)]), ["lift", "run", "lift", "run"]);
+  assertEquals(kinds([run(down1, 20)]), ["lift", "run", "lift", "run"]);
 });
 
 Deno.test("legs: no height, no legs; a day off the mountain has none; one wild reading is not a summit", () => {

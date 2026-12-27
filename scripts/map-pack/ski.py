@@ -14,11 +14,14 @@ import os
 import re
 import struct
 import sys
+import unicodedata
 
 LIFTS = {"cable_car", "chair_lift", "drag_lift", "gondola", "j-bar", "magic_carpet", "mixed_lift", "platter", "rope_tow", "t-bar", "funicular"}
-# OpenStreetMap's six grades as the four on a trail sign in North America.
-DIFFICULTY = {"novice": "easy", "easy": "easy", "intermediate": "intermediate", "advanced": "advanced",
-              "expert": "expert", "extreme": "expert", "freeride": "expert"}
+# OpenStreetMap's own grades. Which colour one is depends on the country, so the phone decides.
+GRADES = {"novice", "easy", "intermediate", "advanced", "expert", "freeride", "extreme"}
+# Not there to ride: a flag of its own (abandoned=yes), before the tag it switches
+# off (disused:aerialway=...), or as a status. abandoned:highway is only the road.
+GONE = {"abandoned", "disused", "closed", "planned", "proposed", "construction", "demolished", "dismantled", "razed", "removed"}
 
 
 def lines(wkb, at=0):
@@ -40,18 +43,53 @@ def clean(text):
     return re.sub(r"\s+", " ", text or "").strip()[:80] or None
 
 
+def gone(tags):
+    for key, value in tags.items():
+        first, _, rest = key.partition(":")
+        if first in GONE and value != "no" and (not rest or rest.startswith(("aerialway", "piste"))):
+            return True
+        if key in ("status", "piste:status", "aerialway:status", "operational_status") and value in GONE:
+            return True
+    return False
+
+
+def latin(text):
+    return all("LATIN" in unicodedata.name(c, "") for c in text if c.isalpha())
+
+
+def called(primary, names):
+    """name, in Latin letters when the map has one, and name_local when that is another name.
+
+    `names` are by language: English first, then any other in Latin letters."""
+    primary = clean(primary)
+    if not primary or latin(primary):
+        return {"name": primary, "name_local": None}
+    others = [clean(names[k]) for k in sorted(names, key=lambda k: (k != "en", k))]
+    name = next((n for n in others if n and latin(n)), None)
+    return {"name": name or primary, "name_local": primary if name else None}
+
+
+def common(row):
+    return dict((row["names"] or {}).get("common") or [])
+
+
 def lift(row):
-    if row["class"] not in LIFTS:
+    if row["class"] not in LIFTS or gone(dict(row["source_tags"] or [])):
         return None
-    return {"layer": "lifts", "name": clean((row["names"] or {}).get("primary")), "kind": row["class"]}
+    return {"layer": "lifts", **called((row["names"] or {}).get("primary"), common(row)), "kind": row["class"]}
 
 
 def piste(row):
     tags = dict(row["source_tags"] or [])
-    if "downhill" not in re.split(r"\s*;\s*", tags.get("piste:type", "")) or tags.get("area") == "yes":
+    if "downhill" not in re.split(r"\s*;\s*", tags.get("piste:type", "")) or tags.get("area") == "yes" or gone(tags):
         return None
-    name = clean(tags.get("piste:name") or (None if "highway" in tags else (row["names"] or {}).get("primary")))
-    return {"layer": "pistes", "name": name, "difficulty": DIFFICULTY.get(tags.get("piste:difficulty")), "grooming": clean(tags.get("piste:grooming"))}
+    # A piste along a road has the road's name and number unless it says its own.
+    road = "highway" in tags
+    primary = tags.get("piste:name") or (None if road else (row["names"] or {}).get("primary"))
+    names = {**({} if road else common(row)), **{k[len("piste:name:"):]: v for k, v in tags.items() if k.startswith("piste:name:")}}
+    grade = tags.get("piste:difficulty")
+    return {"layer": "pistes", **called(primary, names), "ref": clean(tags.get("piste:ref") or (None if road else tags.get("ref"))),
+            "difficulty": grade if grade in GRADES else None, "grooming": clean(tags.get("piste:grooming"))}
 
 
 def main(west, south, east, north, release=None):

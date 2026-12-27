@@ -9477,11 +9477,18 @@ its descent, its runs and lifts, and a map.
 - **No running rule sees it.** Descending on skis loads the legs too, but nothing
   here can say how much against a downhill run, so `v_legs_weekly` still says what
   it counts: runs. Revisit only with evidence.
-- **Runs and lifts are a table, not laps.** `activity_laps` syncs and reaches the
-  coach, and holds what the watch lapped. Recent Garmin watches write each ski run
-  and lift as a `split` message; those are used first, so the app counts the runs
-  the watch counted. Without them, elevation decides. Laps are not used: an
+- **Runs, lifts and climbs are a table, not laps.** `activity_laps` syncs and
+  reaches the coach, and holds what the watch lapped. Garmin's format has a
+  `split` message for each ski run and lift; those are used first, so the app
+  counts the runs the watch counted. Some firmware is reported to have called
+  lifts runs, so a split the height disagrees with is dropped and the height
+  decides there, as it does in a file without splits. Laps are not used: an
   automatic lap on a long run looks like a run.
+- **A climb is a leg.** On a touring day the way up is most of the work. It is
+  told from a lift by its speed only, so a very slow drag or carpet can be taken
+  for one. A touring day gets its ascent and its climbs and nothing more for now.
+- **The watch's top speed for a run is not used.** It is one number that no filter
+  can check; ours is the middle of three records.
 - **A ski route keeps up to 3,000 points, not 500**, still inside the 20 kB the
   segments may take, and each leg's two ends are always kept. A made-up day of
   twenty runs (22,800 records) comes to 2,660 points and 7 kB.
@@ -9494,8 +9501,18 @@ its descent, its runs and lifts, and a map.
   (ODbL), so the credit gains one name and no second set of facts. It needs a
   Python with pyarrow in `scripts/map-pack/ski.py`; `--ski none` builds without.
   A region with no lifts or pistes gets no `ski.pmtiles`.
-- **OpenStreetMap's six grades become the four on a North American sign**: novice
-  is easy, extreme and freeride are expert.
+- **The pack holds OpenStreetMap's own grade**, from novice to extreme, because
+  its colour depends on the country: easy is green in California and blue in
+  France. The phone picks colour and shape by region.
+- **Abandoned, disused, closed, planned and unbuilt lifts and pistes are left
+  out.** Tahoe had six such lifts, drawn as open.
+- **Names are in Latin letters where the map has one**, with the original beside
+  it as `name_local`; without one, the original stays the name.
+- **The licence goes with the data.** The manifest and the release notes name the
+  Open Database License and its address, as it asks of a database made from one.
+- **Later:** pistes mapped as areas (36 at Tahoe), connections between pistes, and
+  cross-country tracks. **Not planned:** live lift status, slope shading and
+  avalanche ratings, which an offline map cannot keep true.
 - **The pistes and lifts are drawn by the app, not `style.mjs`.** Most regions have
   no ski file and a map may not name one that is missing, so `SkiStyle.swift` adds
   the layers when the file is on the phone. `style.mjs` stays silent about skiing.

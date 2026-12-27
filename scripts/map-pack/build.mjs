@@ -267,7 +267,7 @@ async function ski(from, bbox, out, work) {
   for (const [i, name] of ["lifts", "pistes"].entries()) {
     const at = join(work, `${name}.geojson`);
     // An empty layer still has its fields, so a style may name them.
-    const fields = name === "lifts" ? ["name", "kind"] : ["name", "difficulty", "grooming"];
+    const fields = name === "lifts" ? ["name", "name_local", "kind"] : ["name", "name_local", "ref", "difficulty", "grooming"];
     await writeFile(at, JSON.stringify({ type: "FeatureCollection", features: features.filter((f) => f.properties.layer === name)
       .map((f) => ({ ...f, properties: Object.fromEntries(fields.map((k) => [k, f.properties[k] ?? null])) })) }));
     await run("ogr2ogr", ["-q", ...(i ? ["-update"] : []), "-f", "GPKG", layer, at, "-nln", name, "-nlt", "PROMOTE_TO_MULTI", "-clipdst", ...bbox.map(String)]);
@@ -310,7 +310,10 @@ export async function build({ id, region, streets, terrain, fine = [], credits, 
     const manifest = {
       format: 1, id, name: region.name, bbox, contour_step_m: CONTOUR_STEP_M,
       sources: { streets, terrain, fine, ...(skied && { ski: skied }) }, elevation_tiles: { read: dem.tiles, missing: dem.missing },
-      credits: ["© OpenStreetMap contributors", "Protomaps", "Mapterhorn", ...(skied ? ["Overture Maps Foundation"] : [])], files,
+      credits: ["© OpenStreetMap contributors", "Protomaps", "Mapterhorn", ...(skied ? ["Overture Maps Foundation"] : [])],
+      // The vector files are made from OpenStreetMap's data, so they are under its licence (4.2, 4.4).
+      licence: { name: "Open Database License (ODbL) 1.0", url: "https://opendatacommons.org/licenses/odbl/1-0/",
+        files: ["streets.pmtiles", "trails.pmtiles", ...(skied ? ["ski.pmtiles"] : [])] }, files,
     };
     await writeFile(at("manifest.json"), JSON.stringify(manifest, null, 2) + "\n");
     return manifest;

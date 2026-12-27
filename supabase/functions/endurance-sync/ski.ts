@@ -2,15 +2,16 @@
 //
 // Pure. The watch's own ski runs and lifts (FIT `split` messages of type
 // ski_run_split and ski_lift_split) are used when the file names them, so the
-// app counts the runs the watch counted. Otherwise a leg is a climb or a drop
-// in the file's elevation:
+// app counts the runs the watch counted. A mark is believed only while the
+// height agrees with it: some firmware called lifts runs. Everywhere else a leg
+// is a rise or a drop in the file's elevation:
 //
 //   * a turn from up to down counts once the height has moved MIN_VERTICAL_M;
 //   * waiting at the top or the bottom is no part of a leg;
 //   * a run ends at a stop of STOP_S (lunch half way down) and a new one starts;
-//   * a climb where nothing rose for LEVEL_S while the athlete moved on is two
+//   * a lift ride where nothing rose for LEVEL_S while the athlete moved on is two
 //     lifts (the walk from one to the next), a chair that only stood still is one;
-//   * a climb slower than a lift is a walk uphill, and is no leg.
+//   * a rise slower than a lift is a climb, on skins or on foot, rests included.
 //
 // Laps are not used: an automatic 1 km lap on a long run looks the same as a
 // lap the watch made for a run. A ride DOWN a lift is counted as a run.
@@ -32,11 +33,11 @@ export interface SkiSample {
 }
 
 export interface SkiLeg {
-  kind: "run" | "lift";
+  kind: "run" | "lift" | "climb";
   /** ms */
   from: number;
   to: number;
-  /** Metres, positive: down for a run, up for a lift. */
+  /** Metres, positive: down for a run, up for a lift or a climb. */
   vertical_m: number;
   distance_m: number | null;
   max_speed_mps: number | null;
@@ -49,7 +50,6 @@ export interface SkiMark {
   to: number;
   vertical_m: number | null;
   distance_m: number | null;
-  max_speed_mps: number | null;
 }
 
 export interface SkiDay {
@@ -75,6 +75,9 @@ const CHANGE_M = 30;
 const GAP_S = 1800;
 /** Metres up a second. A slow chair with a stop on the way does 0.25; people on foot do 0.2 at most, hard climbers on skins 0.4. */
 const LIFT_MPS = { resort: 0.2, backcountry: 0.5 };
+/** Whoever rose this fast for this long rode, however long the chair then stood still. */
+const RIDE_MPS = 0.5;
+const RIDE_S = 120;
 /** Faster than any skier: a bad fix. */
 const MAX_SPEED_MPS = 60;
 
@@ -125,7 +128,6 @@ export function skiDayFromFit(bytes: Uint8Array): SkiDay {
       kind: run ? "run" : "lift", from, to,
       vertical_m: above0(run ? s.totalDescent : s.totalAscent),
       distance_m: finite(s.totalDistance),
-      max_speed_mps: above0(s.maxSpeed),
     });
   }
   return { samples, marks, backcountry };
@@ -232,28 +234,46 @@ function changes(xs: High[], a: number, b: number): [number, number][] {
   return out;
 }
 
+/** Was the rise from a to b a ride? */
+function rode(xs: High[], a: number, b: number, backcountry: boolean): boolean {
+  const [from, to] = settled(xs, a, b);
+  const rate = (i: number, k: number) => (xs[k].ele - xs[i].ele) / Math.max(1, (xs[k].t - xs[i].t) / 1000);
+  if (rate(from, to) >= LIFT_MPS[backcountry ? "backcountry" : "resort"]) return true;
+  for (let i = from, k = from; i < to; i++) {
+    while (k < to && xs[k].t - xs[i].t < RIDE_S * 1000) k++;
+    if (xs[k].t - xs[i].t < RIDE_S * 1000) break;
+    if (rate(i, k) >= RIDE_MPS) return true;
+  }
+  return false;
+}
+
+/** The heights of these samples. One wild reading is not a summit. */
+function highs(samples: SkiSample[]): High[] {
+  const raw = samples.filter((s): s is High => s.ele !== null);
+  return raw.map((s, i) => ({ ...s, ele: mid(raw.slice(Math.max(0, i - 2), i + 3).map((x) => x.ele)) }));
+}
+
 /** The climbs and drops of a stretch of the day, as legs. */
 function fromHeights(samples: SkiSample[], backcountry: boolean): SkiLeg[] {
-  const raw = samples.filter((s): s is High => s.ele !== null);
-  // One wild reading is not a summit.
-  const xs = raw.map((s, i) => ({ ...s, ele: mid(raw.slice(Math.max(0, i - 2), i + 3).map((x) => x.ele)) }));
+  const xs = highs(samples);
   const out: SkiLeg[] = [];
   let start = 0;
   for (let i = 1; i <= xs.length; i++) {
     if (i < xs.length && xs[i].t - xs[i - 1].t <= GAP_S * 1000) continue;
     const at = turns(xs, start, i - 1);
     for (let k = 1; k < at.length; k++) {
-      const kind = xs[at[k]].ele > xs[at[k - 1]].ele ? "lift" : "run";
-      const pieces = (kind === "lift" ? changes : stops)(xs, at[k - 1], at[k]);
-      const cut = [at[k - 1], ...pieces.flat(), at[k]];
+      const up = xs[at[k]].ele > xs[at[k - 1]].ele;
+      let cut = [at[k - 1], ...(up ? changes : stops)(xs, at[k - 1], at[k]).flat(), at[k]];
+      const ridden = (p: number) => up && rode(xs, cut[p], cut[p + 1], backcountry);
+      // Level ground on the way up a climb is part of it: only lifts are cut there.
+      if (up && !cut.some((_, p) => p % 2 === 0 && ridden(p))) cut = [at[k - 1], at[k]];
       for (let p = 0; p < cut.length; p += 2) {
         const [from, to] = [xs[cut[p]], xs[cut[p + 1]]];
-        const rise = kind === "lift" ? to.ele - from.ele : from.ele - to.ele;
+        const rise = up ? to.ele - from.ele : from.ele - to.ele;
         if (rise < MIN_VERTICAL_M) continue;
         const [a, b] = settled(xs, cut[p], cut[p + 1]).map((n) => xs[n]);
-        const seconds = (b.t - a.t) / 1000;
-        if (seconds <= 0 || (kind === "lift" && rise / seconds < LIFT_MPS[backcountry ? "backcountry" : "resort"])) continue;
-        out.push({ kind, from: a.t, to: b.t, vertical_m: rise, distance_m: null, max_speed_mps: null });
+        if (b.t <= a.t) continue;
+        out.push({ kind: up ? (ridden(p) ? "lift" : "climb") : "run", from: a.t, to: b.t, vertical_m: rise, distance_m: null, max_speed_mps: null });
       }
     }
     start = i;
@@ -266,7 +286,7 @@ function measured(samples: SkiSample[], from: number, to: number) {
   const inside = samples.filter((s) => s.t >= from && s.t <= to);
   const own = inside.filter((s) => s.dist !== null);
   const placed = inside.filter((s) => s.at !== null);
-  const heights = inside.flatMap((s) => (s.ele === null ? [] : [s.ele]));
+  const heights = highs(inside).map((s) => s.ele);
   const drop = heights.length > 1 ? heights[0] - heights[heights.length - 1] : null;
   // A leg is at least as long as it is high: a watch that stops counting on a
   // lift says 0, and the positions know better.
@@ -277,30 +297,49 @@ function measured(samples: SkiSample[], from: number, to: number) {
   const speeds = inside.flatMap((s) => (s.speed === null ? [] : [s.speed]));
   let top = 0;
   for (let i = 2; i < speeds.length; i++) top = Math.max(top, mid(speeds.slice(i - 2, i + 1)));
-  return { distance, top: top > 0 ? top : null, drop };
+  return { distance, top: top > 0 ? top : null };
+}
+
+/**
+ * The watch's mark as a leg, or null when the height says otherwise: it must go
+ * its own way by MIN_VERTICAL_M and never that far the other way. Without heights
+ * the watch's figure is all there is.
+ */
+function believed(samples: SkiSample[], m: SkiMark): SkiLeg | null {
+  const xs = highs(samples.filter((s) => s.t >= m.from && s.t <= m.to));
+  let vertical = m.vertical_m;
+  if (xs.length > 1) {
+    const at = turns(xs, 0, xs.length - 1);
+    if (at.length !== 2) return null;
+    const drop = xs[at[0]].ele - xs[at[1]].ele;
+    if (drop > 0 !== (m.kind === "run")) return null;
+    vertical ??= Math.abs(drop);
+  }
+  return vertical !== null && vertical >= MIN_VERTICAL_M ? { ...m, vertical_m: vertical, max_speed_mps: null } : null;
 }
 
 const fixed = (v: number | null, dp: number) => (v === null ? null : Math.round(v * 10 ** dp) / 10 ** dp);
 
-/** The day's runs and lifts in order. Empty when the file has neither marks nor heights. */
+/** The day's legs in order. Empty when the file has neither marks nor heights. */
 export function deriveLegs(day: SkiDay): SkiLeg[] {
   const { samples, marks, backcountry } = day;
+  const kept: SkiLeg[] = [], refused: SkiMark[] = [];
+  for (const m of [...marks].sort((a, b) => a.from - b.from)) {
+    const leg = believed(samples, m);
+    if (leg) kept.push(leg);
+    else refused.push(m);
+  }
   let legs: SkiLeg[];
-  if (marks.some((m) => m.kind === "run")) {
-    legs = marks.flatMap((m) => {
-      const drop = m.vertical_m ?? (() => {
-        const d = measured(samples, m.from, m.to).drop;
-        return d === null ? null : m.kind === "run" ? d : -d;
-      })();
-      return drop !== null && drop > 0 ? [{ ...m, vertical_m: drop }] : [];
-    });
-    // Some watches name the runs only. The lifts are then the climbs between them.
-    if (!marks.some((m) => m.kind === "lift")) {
-      const runs = [...marks].sort((a, b) => a.from - b.from);
-      const edges = [-Infinity, ...runs.flatMap((m) => [m.from, m.to]), Infinity];
-      for (let i = 0; i < edges.length; i += 2) {
-        legs.push(...fromHeights(samples.filter((s) => s.t >= edges[i] && s.t <= edges[i + 1]), backcountry).filter((l) => l.kind === "lift"));
-      }
+  if (kept.some((l) => l.kind === "run")) {
+    legs = kept;
+    // Between the watch's marks the height decides: lifts and climbs it did not
+    // name, and what really happened where a mark was refused. A drop it passed
+    // over anywhere else stays uncounted, as on the watch.
+    let since = -Infinity;
+    for (const next of [...kept.map((l) => [l.from, l.to]), [Infinity, Infinity]]) {
+      legs = legs.concat(fromHeights(samples.filter((s) => s.t >= since && s.t <= next[0]), backcountry)
+        .filter((l) => l.kind !== "run" || refused.some((m) => m.from < l.to && m.to > l.from)));
+      since = Math.max(since, next[1]);
     }
   } else legs = fromHeights(samples, backcountry);
 
@@ -311,7 +350,8 @@ export function deriveLegs(day: SkiDay): SkiLeg[] {
     const from = Math.max(l.from, out.length > 0 ? out[out.length - 1].to : -Infinity);
     if (l.to <= from) continue;
     const own = measured(samples, from, l.to);
-    const speed = l.max_speed_mps ?? own.top;
+    // The watch's own top speed is one number nobody can check, so it is not used.
+    const speed = own.top;
     const leg = {
       kind: l.kind, from, to: l.to,
       vertical_m: fixed(l.vertical_m, 1)!,

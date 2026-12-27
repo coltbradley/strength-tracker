@@ -2,7 +2,7 @@
 --
 --   1. canonical_sport() maps downhill skiing and snowboarding to 'ski'.
 --   2. activity_routes may hold a ski day: up to 3,000 points instead of 500.
---   3. activity_ski_legs: the runs and lifts of a day, in order.
+--   3. activity_ski_legs: the runs, lifts and climbs of a day, in order.
 --   4. v_ski_legs and v_ski_days, what the owner's phone reads.
 --   5. Sync and the personal export.
 --
@@ -81,7 +81,8 @@ alter table public.activity_routes add constraint activity_routes_point_count
 --
 -- DERIVED by endurance-sync (ski.ts) from the raw file, beside the route and from
 -- the same file: the watch's own ski runs and lifts when the file names them, else
--- the climbs and drops in its elevation. Written by the service role only.
+-- the ups and downs in its elevation. A climb is going up slower than a lift does:
+-- on skins or on foot. Written by the service role only.
 --
 -- start_fraction and end_fraction say which stretch of the STORED route a leg
 -- covers, from 0 to 1 along its drawn length (the gaps between segments count
@@ -104,7 +105,7 @@ create table public.activity_ski_legs (
   constraint activity_ski_legs_activity_user_fkey
     foreign key (activity_id, user_id) references public.activities (id, user_id) on delete cascade,
   constraint activity_ski_legs_index check (leg_index between 0 and 499),
-  constraint activity_ski_legs_kind check (kind in ('run', 'lift')),
+  constraint activity_ski_legs_kind check (kind in ('run', 'lift', 'climb')),
   constraint activity_ski_legs_times check (ended_at > started_at),
   constraint activity_ski_legs_vertical check (vertical_m > 0),
   constraint activity_ski_legs_distance check (distance_m >= 0),
@@ -116,7 +117,7 @@ create table public.activity_ski_legs (
 );
 
 comment on table public.activity_ski_legs is
-  'The runs and lifts of a ski day, in order, derived by endurance-sync from the raw file. '
+  'The runs, lifts and climbs of a ski day, in order, derived by endurance-sync from the raw file. '
   'vertical_m is positive; its direction is the kind. Owner-only, like activity_routes: '
   'never in an MCP tool, the coach''s context or a sync stream. The one view family that '
   'reads it is v_ski_legs and v_ski_days, granted to the owner''s session alone.';
@@ -161,23 +162,35 @@ select l.activity_id, l.leg_index, l.kind, l.started_at, l.ended_at, l.vertical_
  where a.sport = 'ski';
 
 comment on view public.v_ski_legs is
-  'The runs and lifts of the athlete''s ski days. start_fraction and end_fraction are along the '
+  'The runs, lifts and climbs of the athlete''s ski days. start_fraction and end_fraction are along the '
   'drawn length of the whole activity_routes line.';
 
 -- One row a ski day, with or without a file behind it. The descent is the watch's
 -- own figure when it gave one. The runs add up to something else, always: a watch
 -- also counts the drops between runs, and its own filter differs. Both are here,
 -- and descent_disagrees says when they are too far apart to be that.
+--
+-- ascent_m is what the athlete climbed, never what a lift carried them. The
+-- watch's own figure cannot tell the two apart, so it is used only on a
+-- backcountry or touring day without a lift; any other day has its climbs' sum.
+-- Null is unknown or none found, never flat.
 create view public.v_ski_days with (security_invoker = true) as
 select a.id as activity_id, a.user_id, a.started_at, a.name, a.elapsed_s,
        coalesce(a.descent_m, g.runs_descent_m) as descent_m,
        case when a.descent_m is not null then 'watch' when g.runs_descent_m is not null then 'runs' end as descent_source,
        g.runs_descent_m,
        abs(a.descent_m - g.runs_descent_m) > greatest(100, 0.15 * a.descent_m) as descent_disagrees,
-       g.runs, g.lifts, g.ski_s, g.lift_s, g.max_speed_mps
+       coalesce(w.climbed, g.climbs_ascent_m) as ascent_m,
+       case when w.climbed is not null then 'watch' when g.climbs_ascent_m is not null then 'climbs' end as ascent_source,
+       g.climbs_ascent_m,
+       abs(w.climbed - g.climbs_ascent_m) > greatest(100, 0.15 * w.climbed) as ascent_disagrees,
+       g.runs, g.lifts, g.climbs, g.ski_s, g.lift_s, g.climb_s, g.max_speed_mps
   from public.v_live_activities a
   left join lateral (
     select sum(l.vertical_m) filter (where l.kind = 'run') as runs_descent_m,
+           sum(l.vertical_m) filter (where l.kind = 'climb') as climbs_ascent_m,
+           (count(*) filter (where l.kind = 'climb'))::int as climbs,
+           round(extract(epoch from sum(l.ended_at - l.started_at) filter (where l.kind = 'climb')))::int as climb_s,
            (count(*) filter (where l.kind = 'run'))::int as runs,
            (count(*) filter (where l.kind = 'lift'))::int as lifts,
            round(extract(epoch from sum(l.ended_at - l.started_at) filter (where l.kind = 'run')))::int as ski_s,
@@ -186,12 +199,16 @@ select a.id as activity_id, a.user_id, a.started_at, a.name, a.elapsed_s,
       from public.activity_ski_legs l
      where l.activity_id = a.id and l.user_id = a.user_id
     having count(*) > 0) g on true
+  cross join lateral (
+    select case when a.sport_raw ~* '(backcountry|tour|skimo|mountaineer)' and coalesce(g.lifts, 0) = 0
+                then a.ascent_m end as climbed) w
  where a.sport = 'ski';
 
 comment on view public.v_ski_days is
   'A ski day. runs, lifts, ski_s and the rest are null, never zero, when no legs were derived '
   '(a summary without its file). ski_s is time on runs, stops on the way included. '
-  'descent_source: watch, or runs when the watch gave no figure.';
+  'descent_source: watch, or runs when the watch gave no figure. ascent_m is climbed on skins '
+  'or on foot, never by lift; ascent_source: watch, or climbs.';
 
 -- The owner's session only. The service role gets neither view, so the MCP server
 -- and the coach cannot read a leg by mistake (scripts/check-invariants.mjs check 7
