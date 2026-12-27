@@ -49,6 +49,8 @@ jobs:
           sudo apt-get update -q && sudo apt-get install -yq gdal-bin
           go install github.com/protomaps/go-pmtiles@v1.31.2
           echo "PMTILES=$(go env GOPATH)/bin/go-pmtiles" >> "$GITHUB_ENV"
+          python3 -m venv "$RUNNER_TEMP/py" && "$RUNNER_TEMP/py/bin/pip" install -q pyarrow==27.0.0
+          echo "PYTHON=$RUNNER_TEMP/py/bin/python" >> "$GITHUB_ENV"
       - run: node --test scripts/map-pack/build.test.mjs
       - run: node scripts/map-pack/build.mjs --region "$REGION" --streets "$STREETS" --out "$RUNNER_TEMP/pack"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -73,7 +75,9 @@ jobs:
         run: |
           gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name pack --dir "$RUNNER_TEMP/pack"
           cd "$RUNNER_TEMP/pack" && cat manifest.json
+          ski=(); credit=""
+          if [ -f ski.pmtiles ]; then ski=(ski.pmtiles); credit=" Ski lifts and runs © OpenStreetMap contributors (ODbL), via the Overture Maps Foundation."; fi
           gh release create "map-$REGION-$STREETS" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false \
             --title "Offline map: $REGION, $STREETS" \
-            --notes "Map data for the app. Streets, trails and peaks © OpenStreetMap contributors (ODbL), via Protomaps. Elevation: Mapterhorn; its sources are in terrain-credits.json." \
-            streets.pmtiles terrain.pmtiles contours.pmtiles trails.pmtiles terrain-credits.json manifest.json
+            --notes "Map data for the app. Streets, trails and peaks © OpenStreetMap contributors (ODbL), via Protomaps. Elevation: Mapterhorn; its sources are in terrain-credits.json.$credit" \
+            streets.pmtiles terrain.pmtiles contours.pmtiles trails.pmtiles "${ski[@]}" terrain-credits.json manifest.json

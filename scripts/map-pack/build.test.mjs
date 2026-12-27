@@ -122,11 +122,17 @@ test("a pack holds unbroken contours, credits and matching hashes", { skip }, as
       sh("ogr2ogr", "-q", ...(name === "roads" ? ["-f", "GPKG"] : ["-update"]), join(dir, "s.gpkg"), join(dir, "s.geojson"), "-nln", name);
     }
     sh("ogr2ogr", "-q", "-f", "PMTiles", join(dir, "s.pmtiles"), join(dir, "s.gpkg"), "-dsco", "MAXZOOM=12");
+    // Two pistes, one past the box and one without a grade, and a lift, as ski.py writes them.
+    const slope = (properties, dy, reach = 0.02) => ({ type: "Feature", properties, geometry: { type: "LineString", coordinates: [[cx - reach, cy + dy], [cx + reach, cy + dy]] } });
+    writeFileSync(join(dir, "ski.json"), JSON.stringify({ type: "FeatureCollection", release: "2026-01-01.0", features: [
+      slope({ layer: "pistes", name: "Made Up Bowl", difficulty: "advanced", grooming: null }, 0.003, 0.2),
+      slope({ layer: "pistes", name: null, difficulty: null, grooming: "classic" }, 0.006), slope({ layer: "lifts", name: "Made Up Chair", kind: "chair_lift" }, 0.009)] }));
+    writeFileSync(join(dir, "bare.json"), JSON.stringify({ type: "FeatureCollection", release: "2026-01-01.0", features: [] }));
     writeFileSync(join(dir, "credits.json"), '[{"source":"made up"}]');
 
     const out = join(dir, "pack");
     const args = { id: "test", region: { name: "Test", bbox: [cx - 0.06, cy - 0.05, cx + 0.06, cy + 0.05] },
-      streets: join(dir, "s.pmtiles"), terrain: join(dir, "t.pmtiles"), credits: join(dir, "credits.json"), out };
+      streets: join(dir, "s.pmtiles"), terrain: join(dir, "t.pmtiles"), credits: join(dir, "credits.json"), ski: join(dir, "ski.json"), out };
     const m = await build(args);
 
     assert.deepEqual(m.elevation_tiles, { read: 4, missing: 0 });
@@ -157,6 +163,18 @@ test("a pack holds unbroken contours, credits and matching hashes", { skip }, as
     }
     assert.deepEqual([...new Set(trails("trail_name", 13).map((f) => f.properties.name))], ["Made Up Trail"]);
     assert.deepEqual([...new Set(trails("place", 13).map((f) => f.properties.kind))].sort(), ["drinking_water", "trailhead"]);
+
+    assert.deepEqual([m.sources.ski, m.credits.at(-1), m.files.map((f) => f.file).includes("ski.pmtiles")], ["2026-01-01.0", "Overture Maps Foundation", true]);
+    for (const zoom of [10, 14]) {
+      const skied = (layer) => JSON.parse(sh("ogr2ogr", "-f", "GeoJSON", "/vsistdout/", join(out, "ski.pmtiles"), layer, "-oo", `ZOOM_LEVEL=${zoom}`, "-t_srs", "EPSG:4326")).features;
+      const [pistes, lifts] = [skied("pistes"), skied("lifts")];
+      assert.deepEqual([...new Set(pistes.map((f) => `${f.properties.name ?? ""}|${f.properties.difficulty ?? ""}|${f.properties.grooming ?? ""}`))].sort(), ["Made Up Bowl|advanced|", "||classic"], `zoom ${zoom}`);
+      assert.deepEqual([...new Set(lifts.map((f) => `${f.properties.name}|${f.properties.kind}`))], ["Made Up Chair|chair_lift"]);
+      const east = Math.max(...pistes.flatMap((f) => f.geometry.coordinates.flat(Infinity).filter((_, i) => i % 2 === 0)));
+      assert.ok(east < cx + 0.061, "cut to the box");
+    }
+    const flat = await build({ ...args, out: join(dir, "flat"), ski: join(dir, "bare.json") });
+    assert.ok(!/ski|Overture/.test(JSON.stringify(flat.files) + flat.credits + Object.keys(flat.sources)), "nowhere to ski: no file, no credit");
 
     await assert.rejects(build(args), /EEXIST/);
     const broken = join(dir, "broken");
