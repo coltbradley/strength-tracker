@@ -47,10 +47,10 @@
         "Choice survives two working logs, switching entry and reload; manual warmup and undo remain",
         "Working exercise progress unaffected; no fake sets; Finish writes warmups scope once"
       ],
-      "ready_spec": "Add isExerciseSkipped(skips:Record<string,SkipRecord>,entryKey:string):boolean and areWarmupsSkipped(skips:Record<string,SkipRecord>,entryKey:string):boolean in skips.ts. Alreadywarm persists a warmups-scope SkipRecord through existing owner-bound session cache, then stages working. Replace key-presence-as-exercise-skip checks in Session and End summaries with scope-aware helpers. Logging a working set must not erase warmup choice; manual warmup logging is permitted and explicit Undo restores automatic warmups. Keep account exercise prefs unchanged.",
+      "ready_spec": "Add isExerciseSkipped(skips:Record<string,SkipRecord>,entryKey:string):boolean and areWarmupsSkipped(skips:Record<string,SkipRecord>,entryKey:string):boolean in skips.ts. Already warm persists a warmups-scope SkipRecord through existing owner-bound session cache, then stages working. Replace key-presence-as-exercise-skip checks in Session and End summaries with scope-aware helpers. Logging a working set must not erase warmup choice; manual warmup logging is permitted and explicit Undo restores automatic warmups. Keep account exercise prefs unchanged.",
       "live_limit": "Source/local evidence only unless expressly stated; installed iPhone acceptance pending.",
       "area": "session",
-      "implementation_boundary": "Add isExerciseSkipped(skips:Record<string,SkipRecord>,entryKey:string):boolean and areWarmupsSkipped(skips:Record<string,SkipRecord>,entryKey:string):boolean in skips.ts. Alreadywarm persists a warmups-scope SkipRecord through existing owner-bound session cache, then stages working. Replace key-presence-as-exercise-skip checks in Session and End summaries with scope-aware helpers. Logging a working set must not erase warmup choice; manual warmup logging is permitted and explicit Undo restores automatic warmups. Keep account exercise prefs unchanged.",
+      "implementation_boundary": "Add isExerciseSkipped(skips:Record<string,SkipRecord>,entryKey:string):boolean and areWarmupsSkipped(skips:Record<string,SkipRecord>,entryKey:string):boolean in skips.ts. Already warm persists a warmups-scope SkipRecord through existing owner-bound session cache, then stages working. Replace key-presence-as-exercise-skip checks in Session and End summaries with scope-aware helpers. Logging a working set must not erase warmup choice; manual warmup logging is permitted and explicit Undo restores automatic warmups. Keep account exercise prefs unchanged.",
       "verified_at": "2026-10-03",
       "verified_revision": "30a577d",
       "implementation_complete": true,
@@ -120,8 +120,8 @@
       ],
       "next_action": "Installed-phone final paired/circuit and unequal-tail timing acceptance remains pending. Circuit helper proof does not establish all native payload timings.",
       "acceptance": [
-        "Equal3round finalA3/B2 yields Bsecond=true,roundOpen=false,restnull",
-        "Unequal3/2 laterA3 has actualrest; reversed members, skipped/absent and3membercircuits obey same rule",
+        "Equal 3 round final A3/B2 yields B second=true, roundOpen=false, rest null",
+        "Unequal 3/2 later A3 has actual rest; reversed members, skipped/absent and 3 member circuits obey same rule",
         "supersetRoundView must not claim independent tail for unfinished final second member"
       ],
       "ready_spec": "Keep roundPlacement(mine:Pick<RoundCount,\"progress\">,partner:RoundCount|null):RoundPlacement and circuitPlacement(mine,others). Determine secondOfRound from all actual counts ahead, including just-finished members; determine roundOpenAfter only from unfinished members not ahead. In supersetRoundView, a completed target still ahead of unfinished member belongs to the pending paired round, not tail; skipped partners are independent tails. Update final-round tests and integration payload assertions. Do not rewrite historical rest.",
@@ -184,8 +184,8 @@
       ],
       "next_action": "Installed-phone and exact remote replacement/void receipts remain pending; browser demo Saved label does not establish production persistence.",
       "acceptance": [
-        "AfterA1correct25to27.5,donecardandFixlastquote27.5",
-        "A2draft stays30x12; exactreplacement receipt belongs to replacement UUID",
+        "After A1 correct 25 to 27.5, done card and Fix last quote 27.5",
+        "A2 draft stays 30x12; exact replacement receipt belongs to replacement UUID",
         "No latest-set action targets a voided UUID"
       ],
       "ready_spec": "Extend RoundMemberCard with valueRole:\"logged\"|\"next\" and receipt?:ReactNode (same render contract as RestLastSetCard; caller builds receiptFor(exactSet.id)). Build logged line for done state from latest live set of correct entry and kind in current round, sorted by performed_at/set_index; if no matching logged row, omit value and do not invent one. NEXT/NOW cards quote staged draft with explicit Next label. Current correction and draft remain separate; never copy correction into next draft automatically.",
@@ -273,7 +273,7 @@
       ],
       "next_action": "Installed-phone superset switching, VoiceOver and native keyboard/safe-area acceptance remain pending. Demo Saved receipts are mocked, not service proof.",
       "acceptance": [
-        "Rest and working dock say A1FacePull/A2TricepsPushdown; NOW is clear withoutcolor",
+        "Rest and working dock say A1 Face Pull/A2 Triceps Pushdown; NOW is clear without color",
         "Long names wrap without obscuring actions"
       ],
       "ready_spec": "Build nextSetTag from nowEntry.name and existing round/member tag plus position; retain accessible editor exercise name. Do not add another editor or change member-by-member logging.",
@@ -360,7 +360,7 @@
       "next_action": "Native iPhone keyboard, home-indicator safe area, service-worker update and human acceptance remain pending. Desktop viewport resize/text emulation do not close those gates.",
       "acceptance": [
         "No MORE-control collision; no dock over status/rest/receipt",
-        "402x812,812x402,320x568,longname,enlargedtext,keyboard,safearea: every action and receipt reachable",
+        "402x812, 812x402, 320x568, long name, enlarged text, keyboard, safe area: every action and receipt reachable",
         "44px targets; type>=11px; role-token colors"
       ],
       "ready_spec": "Keep normal portrait three-band layout. For short-height/keyboard, use one outer scroll with dock in normal flow or a verified compact dock; never collapse middle under minimum-height controls. Place MORE outside interactive content or reserve its own space. Measure rectangles after scrolling, viewport resize and sheet close; add browser geometry assertions to existing demo/e2e harness without asserting jsdom geometry.",
@@ -489,7 +489,7 @@
       ],
       "next_action": "Choose consistent existing SVG geometry while retaining actions",
       "acceptance": [
-        "Settings/report share stroke,size,alignment; targets>=44px; accessible names retained"
+        "Settings/report share stroke, size, alignment; targets>=44px; accessible names retained"
       ],
       "ready_spec": null,
       "live_limit": "Source/local evidence only unless expressly stated; installed iPhone acceptance pending.",
@@ -541,8 +541,8 @@
       ],
       "next_action": "Capture intended correction and exact replacement/void receipts before a transport patch",
       "acceptance": [
-        "Bothmembers before/during/afterrest correctandreadback exactUUIDs",
-        "Offlineenqueuefailure keepsoriginal and draft; sendingreplacement beforevoid",
+        "Both members before/during/after rest correct and read back exact UUIDs",
+        "Offline enqueue failure keeps original and draft; sending replacement before void",
         "Lost values never invented or historical rows repaired without evidence"
       ],
       "ready_spec": null,
@@ -1078,13 +1078,13 @@
       ],
       "next_action": "Installed-phone interrupted Finish and exact remote close/skip receipts remain pending; retained snapshot is local recovery evidence.",
       "acceptance": [
-        "Failure afterenqueue and remountretry reuses skipUUIDs; one row perentry",
-        "Close and skip dependents remain owner-bound and nofakecompletion"
+        "Failure after enqueue and remount retry reuses skip UUIDs; one row per entry",
+        "Close and skip dependents remain owner-bound and no fake completion"
       ],
-      "ready_spec": "Persist session-specific Finish operation rows and IDs in owner-bound kv before enqueue; retries read same snapshot. Avoid mapping grouped entries merely by exercise_id. Make post-admission cleanup independently retryable; clear operation only after exact receipts or preserve recovery witness. Test failure afterskip enqueue and midcleanup/remount, not only doubletap.",
+      "ready_spec": "Persist session-specific Finish operation rows and IDs in owner-bound kv before enqueue; retries read same snapshot. Avoid mapping grouped entries merely by exercise_id. Make post-admission cleanup independently retryable; clear operation only after exact receipts or preserve recovery witness. Test failure after skip enqueue and mid cleanup/remount, not only double tap.",
       "live_limit": "Source/local evidence only unless expressly stated; installed iPhone acceptance pending.",
       "area": "session",
-      "implementation_boundary": "Persist session-specific Finish operation rows and IDs in owner-bound kv before enqueue; retries read same snapshot. Avoid mapping grouped entries merely by exercise_id. Make post-admission cleanup independently retryable; clear operation only after exact receipts or preserve recovery witness. Test failure afterskip enqueue and midcleanup/remount, not only doubletap.",
+      "implementation_boundary": "Persist session-specific Finish operation rows and IDs in owner-bound kv before enqueue; retries read same snapshot. Avoid mapping grouped entries merely by exercise_id. Make post-admission cleanup independently retryable; clear operation only after exact receipts or preserve recovery witness. Test failure after skip enqueue and mid cleanup/remount, not only double tap.",
       "verified_at": "2026-10-03",
       "verified_revision": "f25eb66",
       "implementation_complete": true,
@@ -1140,8 +1140,8 @@
       ],
       "next_action": "Run installed-phone hide/resume acceptance; code regression and independent review complete.",
       "acceptance": [
-        "Two visibilityevents while pending issue onecurrent request",
-        "Hidden/unmountbefore resolution releasesresult; futurevisible canacquire",
+        "Two visibility events while pending issue one current request",
+        "Hidden/unmount before resolution releases result; future visible can acquire",
         "No sentinel survives unmount"
       ],
       "ready_spec": "Keep useWakeLock(enabled:boolean):void. Track inFlight plus acquisition generation; release stale resolutions and clear pending on resolve/reject. Test deferred promise across hidden/visible/unmount.",
@@ -1207,8 +1207,8 @@
       ],
       "next_action": "Installed-phone and live two-device edits, acknowledgments and foreground lifecycle acceptance remain pending. Tests use controlled service/outbox fixtures and IndexedDB; no production notes were changed.",
       "acceptance": [
-        "Pending localnote preserved; confirmed localnote no longer hides newerotherphone note",
-        "Concurrent same-setedit conflict does not silently overwrite newerread"
+        "Pending local note preserved; confirmed local note no longer hides newer other phone note",
+        "Concurrent same-set edit conflict does not silently overwrite newer read"
       ],
       "ready_spec": "Use existing queued note operations/receipt plus exact note text/version, not a permanent touched-ID set; add two-device ordered re-read fixture.",
       "live_limit": "Source/local evidence only unless expressly stated; installed iPhone acceptance pending.",
@@ -1266,12 +1266,12 @@
       ],
       "next_action": "Installed-phone offline resume, large hosted session, cross-device correction/void, and simultaneous page mutation acceptance remain pending. Offset scans are not frozen SQL snapshots; concurrent inserts/deletes can still affect coverage despite UUID dedupe. No live training write was performed.",
       "acceptance": [
-        "Overresponsecap readsalllive rows once; lastindex exact; partialfailure disableswritewhen completenessunknown"
+        "Over response cap reads all live rows once; last index exact; partial failure disables write when completeness unknown"
       ],
-      "ready_spec": "Add deterministic ordered pagination performed_at,id to getServerSessionSets; preserve cache/readunknown distinction and owner-generation guards. Cache only complete result. Test >page-size, equal timestamps, failurepage2 and no duplicate index.",
+      "ready_spec": "Add deterministic ordered pagination performed_at,id to getServerSessionSets; preserve cache/read unknown distinction and owner-generation guards. Cache only complete result. Test >page-size, equal timestamps, failure page 2 and no duplicate index.",
       "live_limit": "Source/local evidence only unless expressly stated; installed iPhone acceptance pending.",
       "area": "session",
-      "implementation_boundary": "Add deterministic ordered pagination performed_at,id to getServerSessionSets; preserve cache/readunknown distinction and owner-generation guards. Cache only complete result. Test >page-size, equal timestamps, failurepage2 and no duplicate index.",
+      "implementation_boundary": "Add deterministic ordered pagination performed_at,id to getServerSessionSets; preserve cache/read unknown distinction and owner-generation guards. Cache only complete result. Test >page-size, equal timestamps, failure page 2 and no duplicate index.",
       "verified_at": "2026-10-04",
       "verified_revision": "52545e8",
       "implementation_complete": true,
@@ -1324,7 +1324,7 @@
       ],
       "next_action": "Remote CI and installed-phone/service acceptance remain pending. Local fixture reliability does not establish those gates.",
       "acceptance": [
-        "FullEndfileandcombinedrun consistent; no productionguard weakened"
+        "Full End file and combined run consistent; no production guard weakened"
       ],
       "ready_spec": null,
       "live_limit": "Source/local evidence only unless expressly stated; installed iPhone acceptance pending.",
@@ -1368,7 +1368,7 @@
     },
     {
       "canonical_id": "SS-NODE-PIN",
-      "title": "Documented Node22 test runtime is not pinned",
+      "title": "Documented Node 22 test runtime is not pinned",
       "source_ids": [
         "NEW-SESS-1"
       ],
@@ -1394,12 +1394,12 @@
       ],
       "next_action": "Retain Node 22 for subsequent checks; remote CI execution after authorized push remains pending.",
       "acceptance": [
-        "Local/CI Node22, no experimentalglobal localStorage drift; required tests pass"
+        "Local/CI Node 22, no experimental global localStorage drift; required tests pass"
       ],
-      "ready_spec": "Add .nvmrc22 and engines>=22<23 to appropriate Nodepackagefiles ifCIstill22; document setup. Run under actual22, do not simulate by bypassing appguards.",
+      "ready_spec": "Add .nvmrc 22 and engines >=22 <23 to appropriate Node package files if CI still 22; document setup. Run under actual 22, do not simulate by bypassing app guards.",
       "live_limit": "Source/local evidence only unless expressly stated; installed iPhone acceptance pending.",
       "area": "session",
-      "implementation_boundary": "Add .nvmrc22 and engines>=22<23 to appropriate Nodepackagefiles ifCIstill22; document setup. Run under actual22, do not simulate by bypassing appguards.",
+      "implementation_boundary": "Add .nvmrc 22 and engines >=22 <23 to appropriate Node package files if CI still 22; document setup. Run under actual 22, do not simulate by bypassing app guards.",
       "new_files": [
         ".nvmrc"
       ],
@@ -1512,13 +1512,13 @@
       ],
       "next_action": "Installed-phone storage failure and user acceptance remain pending. Closing an editor does not cancel an already-submitted save. Full suite needs the separately tracked test followup; no real training was changed.",
       "acceptance": [
-        "Repeatedsave whilepending/failure addsoneextra; failedcache retains retryable declaration",
-        "Jumping toexisting exercise creates no duplicate"
+        "Repeated save while pending/failure adds one extra; failed cache retains retryable declaration",
+        "Jumping to existing exercise creates no duplicate"
       ],
-      "ready_spec": "Add declaration-saving ref plus rendered busy state; build candidate from current extras ref keyed by exercise_id, enforce owner/session epoch, await cache transaction before state. Keep declaration open on failure, no ghost entry. Test secondtap before and after React rerender while first cache promise pending.",
+      "ready_spec": "Add declaration-saving ref plus rendered busy state; build candidate from current extras ref keyed by exercise_id, enforce owner/session epoch, await cache transaction before state. Keep declaration open on failure, no ghost entry. Test second tap before and after React rerender while first cache promise pending.",
       "live_limit": "Installed iPhone/production delivery not established by these local checks.",
       "area": "session",
-      "implementation_boundary": "Add declaration-saving ref plus rendered busy state; build candidate from current extras ref keyed by exercise_id, enforce owner/session epoch, await cache transaction before state. Keep declaration open on failure, no ghost entry. Test secondtap before and after React rerender while first cache promise pending.",
+      "implementation_boundary": "Add declaration-saving ref plus rendered busy state; build candidate from current extras ref keyed by exercise_id, enforce owner/session epoch, await cache transaction before state. Keep declaration open on failure, no ghost entry. Test second tap before and after React rerender while first cache promise pending.",
       "verified_at": "2026-10-04",
       "verified_revision": "fce8040",
       "implementation_complete": true,
@@ -1580,13 +1580,13 @@
       ],
       "next_action": "Real IndexedDB reload recovery with refused/witness voids and phone account switching remain pending; owner/refused/witness helper behavior remains covered by existing outbox tests.",
       "acceptance": [
-        "Cachedvoid mirror absent + queuedcorrection/void: oldsetneverreappears; receiptwitness notcounted",
-        "Foreign voids never hide currentowner data; unreadablequeue completeness not assumed"
+        "Cached void mirror absent + queued correction/void: old set never reappears; receipt witness not counted",
+        "Foreign voids never hide current owner data; unreadable queue completeness not assumed"
       ],
-      "ready_spec": "Merge outbox.pendingVoidIds() through owner-filtered helper coordinated with PLATFORM-FOREIGN-DEAD-PRIVACY. Retain refused-void visibility/recovery policy explicitly; do not drop rows. Test reload with cachedvoidsmissing and queuedreplacement/void, queue rejection/read error, and accountchange.",
+      "ready_spec": "Merge outbox.pendingVoidIds() through owner-filtered helper coordinated with PLATFORM-FOREIGN-DEAD-PRIVACY. Retain refused-void visibility/recovery policy explicitly; do not drop rows. Test reload with cached voids missing and queued replacement/void, queue rejection/read error, and account change.",
       "live_limit": "Installed iPhone/production delivery not established by these local checks.",
       "area": "session",
-      "implementation_boundary": "Merge outbox.pendingVoidIds() through owner-filtered helper coordinated with PLATFORM-FOREIGN-DEAD-PRIVACY. Retain refused-void visibility/recovery policy explicitly; do not drop rows. Test reload with cachedvoidsmissing and queuedreplacement/void, queue rejection/read error, and accountchange.",
+      "implementation_boundary": "Merge outbox.pendingVoidIds() through owner-filtered helper coordinated with PLATFORM-FOREIGN-DEAD-PRIVACY. Retain refused-void visibility/recovery policy explicitly; do not drop rows. Test reload with cached voids missing and queued replacement/void, queue rejection/read error, and account change.",
       "verified_at": "2026-10-03",
       "verified_revision": "73a0913",
       "implementation_complete": true,
@@ -1643,14 +1643,14 @@
         "pwa/src/lib/push.ts",
         "pwa/src/screens/Session.tsx"
       ],
-      "next_action": "Retain best-effort restpush; keep scheduler operational issue separate",
+      "next_action": "Retain best-effort rest push; keep scheduler operational issue separate",
       "acceptance": [
         "Schedule rejection does not block LOG or show entry-breaking toast"
       ],
       "ready_spec": null,
       "live_limit": "Installed iPhone/production delivery not established by these local checks.",
       "area": "session",
-      "implementation_boundary": "Retain best-effort restpush; keep scheduler operational issue separate",
+      "implementation_boundary": "Retain best-effort rest push; keep scheduler operational issue separate",
       "verified_at": "2026-10-03",
       "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
       "implementation_complete": true,
@@ -1693,7 +1693,7 @@
       ],
       "next_action": "Retain transition behavior",
       "acceptance": [
-        "Toggle off removes currentrest UI/alert; nextsupersetmember nofalsecountdown"
+        "Toggle off removes current rest UI/alert; next superset member no false countdown"
       ],
       "ready_spec": null,
       "live_limit": "Installed iPhone/production delivery not established by these local checks.",
@@ -1739,14 +1739,14 @@
       "files": [
         "pwa/src/screens/Today.tsx"
       ],
-      "next_action": "Retainstartorder; verify cachefault with resumed session",
+      "next_action": "Retain start order; verify cache fault with resumed session",
       "acceptance": [
-        "Failedenqueue noactiveghost; committedsession canrecoverpointer"
+        "Failed enqueue no active ghost; committed session can recover pointer"
       ],
       "ready_spec": null,
       "live_limit": "Installed iPhone/production delivery not established by these local checks.",
       "area": "session",
-      "implementation_boundary": "Retainstartorder; verify cachefault with resumed session",
+      "implementation_boundary": "Retain start order; verify cache fault with resumed session",
       "verified_at": "2026-10-03",
       "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
       "implementation_complete": true,
@@ -1788,14 +1788,14 @@
         "pwa/src/screens/End.tsx",
         "pwa/src/lib/skips.ts"
       ],
-      "next_action": "Keep implementation; idempotency andwarmup bug separate",
+      "next_action": "Keep implementation; idempotency and warmup bug separate",
       "acceptance": [
-        "One permittedsnapshot row perstill-skippedentry; no mid-sessionremote skipwrite"
+        "One permitted snapshot row per still-skipped entry; no mid-session remote skip write"
       ],
       "ready_spec": null,
       "live_limit": "Installed iPhone/production delivery not established by these local checks.",
       "area": "session",
-      "implementation_boundary": "Keep implementation; idempotency andwarmup bug separate",
+      "implementation_boundary": "Keep implementation; idempotency and warmup bug separate",
       "verified_at": "2026-10-03",
       "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
       "implementation_complete": true,
@@ -1859,15 +1859,15 @@
         "pwa/src/lib/loadEntry.ts",
         "pwa/src/screens/Session.tsx"
       ],
-      "next_action": "Validate exact report values on affected phone; avoid newformatter",
+      "next_action": "Validate exact report values on affected phone; avoid new formatter",
       "acceptance": [
-        "Typed21.25kg/135lb read exactly; convertednumbers<=1decimal; base override andsingle/pair totalsreadback",
-        "135/145/225/315lb exact platecases; stack does not prescribeplates"
+        "Typed 21.25kg/135lb read exactly; converted numbers<=1 decimal; base override and single/pair totals read back",
+        "135/145/225/315lb exact plate cases; stack does not prescribe plates"
       ],
       "ready_spec": null,
       "live_limit": "Installed iPhone/production delivery not established by these local checks.",
       "area": "session",
-      "implementation_boundary": "Validate exact report values on affected phone; avoid newformatter",
+      "implementation_boundary": "Validate exact report values on affected phone; avoid new formatter",
       "verified_at": "2026-10-04",
       "verified_revision": "90ece18",
       "implementation_complete": true,
@@ -1983,7 +1983,7 @@
       ],
       "next_action": "Verify reachability after final-rest on installed phone",
       "acceptance": [
-        "Extra doesnot mutate prescriptiontarget; next/finishstillreachable"
+        "Extra does not mutate prescription target; next/finish still reachable"
       ],
       "ready_spec": null,
       "live_limit": "Installed iPhone/production delivery not established by these local checks.",
@@ -2038,14 +2038,14 @@
         "pwa/src/App.tsx",
         "pwa/src/screens/Session.tsx"
       ],
-      "next_action": "Verify affected phone layout andcue visibility",
+      "next_action": "Verify affected phone layout and cue visibility",
       "acceptance": [
-        "One sessionheader; coachcue canexpand/collapse withoutlosingdraft"
+        "One session header; coach cue can expand/collapse without losing draft"
       ],
       "ready_spec": null,
       "live_limit": "Installed iPhone/production delivery not established by these local checks.",
       "area": "session",
-      "implementation_boundary": "Verify affected phone layout andcue visibility",
+      "implementation_boundary": "Verify affected phone layout and cue visibility",
       "verified_at": "2026-10-03",
       "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
       "implementation_complete": true,
@@ -2090,7 +2090,7 @@
       ],
       "next_action": "Choose whether adherence means slot completion or exact movement before changing view",
       "acceptance": [
-        "Historyactualexercise truthful; planvsactual names swap; no historicalrewrite"
+        "History actual exercise truthful; plan vs actual names swap; no historical rewrite"
       ],
       "ready_spec": null,
       "live_limit": "Installed iPhone/production delivery not established by these local checks.",
@@ -2137,14 +2137,14 @@
         "pwa/src/screens/Session.tsx",
         "pwa/src/styles.css"
       ],
-      "next_action": "Measure exit controls in currentlayout before patch",
+      "next_action": "Measure exit controls in current layout before patch",
       "acceptance": [
-        "Every exitcontrol>=44px withsafearea; returnswithoutlosingdraft"
+        "Every exit control>=44px with safe area; returns without losing draft"
       ],
       "ready_spec": null,
       "live_limit": "Installed iPhone/production delivery not established by these local checks.",
       "area": "session",
-      "implementation_boundary": "Measure exit controls in currentlayout before patch",
+      "implementation_boundary": "Measure exit controls in current layout before patch",
       "verified_at": "2026-10-03",
       "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
       "implementation_complete": false,
@@ -2185,14 +2185,14 @@
       "files": [
         "docs/roadmaps/2026-09-19-consolidated-roadmap.md"
       ],
-      "next_action": "Research nativeplatformroute before promising PWA codefix",
+      "next_action": "Research native platform route before promising PWA code fix",
       "acceptance": [
-        "Explicitcost/platformchoice; PWArest cue works independently"
+        "Explicit cost/platform choice; PWA rest cue works independently"
       ],
       "ready_spec": null,
       "live_limit": "Installed iPhone/production delivery not established by these local checks.",
       "area": "session",
-      "implementation_boundary": "Research nativeplatformroute before promising PWA codefix",
+      "implementation_boundary": "Research native platform route before promising PWA code fix",
       "verified_at": "2026-10-03",
       "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
       "implementation_complete": false,
@@ -2233,14 +2233,14 @@
       "files": [
         "pwa/src/components/ReportBugSheet.tsx"
       ],
-      "next_action": "No productfix forintaketest",
+      "next_action": "No product fix for intake test",
       "acceptance": [
-        "Recordedtest remainsdistinct frombug; thissingle receipt doesnotclose offlinefeedbackfaults"
+        "Recorded test remains distinct from bug; this single receipt does not close offline feedback faults"
       ],
       "ready_spec": null,
       "live_limit": "Installed iPhone/production delivery not established by these local checks.",
       "area": "session",
-      "implementation_boundary": "No productfix forintaketest",
+      "implementation_boundary": "No product fix for intake test",
       "verified_at": "2026-10-03",
       "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
       "implementation_complete": true,
@@ -2267,7 +2267,7 @@
     },
     {
       "canonical_id": "SS-NEW-WRITE-ACCEPTANCE",
-      "title": "Fault-handling code exists; newwrite incident acceptance unproven",
+      "title": "Fault-handling code exists; new write incident acceptance unproven",
       "source_ids": [
         "342fcf5b-df92-4e73-831e-f84b392b3edf"
       ],
@@ -2284,15 +2284,15 @@
         "pwa/src/lib/sync.ts",
         "pwa/src/screens/Session.tsx"
       ],
-      "next_action": "Run disposable faultmatrix andexactUUIDserverreadback",
+      "next_action": "Run disposable fault matrix and exact UUID server readback",
       "acceptance": [
-        "Pendingoriginal andcorrection survive IDB/network/auth transitions; newrecord notlost",
-        "Oldfailedrecordwaiver doesnot waive newwritedurability"
+        "Pending original and correction survive IDB/network/auth transitions; new record not lost",
+        "Old failed record waiver does not waive new write durability"
       ],
       "ready_spec": null,
       "live_limit": "Installed iPhone/production delivery not established by these local checks.",
       "area": "session",
-      "implementation_boundary": "Run disposable faultmatrix andexactUUIDserverreadback",
+      "implementation_boundary": "Run disposable fault matrix and exact UUID server readback",
       "verified_at": "2026-10-03",
       "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
       "implementation_complete": false,
@@ -4409,7 +4409,7 @@
         "Source search only, pure schedule tests do not prove production delivery"
       ],
       "live_limit": "No production Supabase, deployed browser, installed PWA, phone, two-account live-device or human acceptance was exercised. Unit probes use mocks/fake-indexeddb.",
-      "next_action": "Preserve Phase5 gate and one canonical prompt flow covering creation, delivery, answer/skip denominator and readback; coordinate push operations owner.",
+      "next_action": "Preserve Phase 5 gate and one canonical prompt flow covering creation, delivery, answer/skip denominator and readback; coordinate push operations owner.",
       "files": [
         "pwa/src/lib/prompts.ts",
         "pwa/src/lib/push.ts",
@@ -4420,7 +4420,7 @@
         "Due prompt creates durable row, offline answer/skip stamps correct prompt, no duplicate/stale prompt; later real next-morning device acceptance and scheduler proof."
       ],
       "area": "platform",
-      "implementation_boundary": "Preserve Phase5 gate and one canonical prompt flow covering creation, delivery, answer/skip denominator and readback; coordinate push operations owner.",
+      "implementation_boundary": "Preserve Phase 5 gate and one canonical prompt flow covering creation, delivery, answer/skip denominator and readback; coordinate push operations owner.",
       "verified_at": "2026-10-03",
       "verified_revision": "c3df56ee8426c68c57594937f288b63ddf7fd9d4",
       "implementation_complete": false,
@@ -5418,7 +5418,7 @@
         "docs/roadmaps/2026-09-19-consolidated-roadmap.md"
       ],
       "acceptance": [
-        "When Phase5 authorized: full intended instruments reachable, linked, reviewed and delivered with real user/device acceptance."
+        "When Phase 5 authorized: full intended instruments reachable, linked, reviewed and delivered with real user/device acceptance."
       ],
       "area": "platform",
       "implementation_boundary": "Keep current optional injury tagging implemented without equating it to full OSTRC/red-flags/cycle/next-morning instrument product.",
@@ -6118,7 +6118,7 @@
         "REDcharts1pass2fail→GREEN3/3. Independent review approved and reran charts with affected PWA tests41/41. Isolated typecheck/productionbuild passed. Actual402x812demoAXtree exposes8datedestimates and8weekcounts; bothsummarycontrols44px,nohorizontaloverflow. Screenshot2026-10-04-chart-data-tables.jpg."
       ],
       "live_limit": "No production Supabase, deployed browser, installed PWA, phone, two-account live-device or human acceptance was exercised. Unit probes use mocks/fake-indexeddb.",
-      "next_action": "Real VoiceOver navigation and installedphone acceptance remain pending; the demo contains fabricated training data, no real records were edited.",
+      "next_action": "Real VoiceOver navigation and installed phone acceptance remain pending; the demo contains fabricated training data, no real records were edited.",
       "files": [
         "pwa/src/components/charts/E1rmChart.tsx",
         "pwa/src/components/charts/VolumeChart.tsx",
@@ -6292,7 +6292,7 @@
         "RED9pass2fail for duplicate pending rating and disappearance on skip failure; GREEN13/13. Independent Luna source review approved and reran11/11 before root added2pending-skip/owner-invalidation tests; root13/13 passed. Isolated exactNode22typecheckpassed. rateSession alreadyawaitsoutbox admission, noDataedit needed."
       ],
       "live_limit": "No production Supabase, deployed browser, installed PWA, phone, two-account live-device or human acceptance was exercised. Unit probes use mocks/fake-indexeddb.",
-      "next_action": "Installedphone and failure-injection/human acceptance remain pending. No real rating/decline was written; current proof is controlled component/IndexedDB tests.",
+      "next_action": "Installed phone and failure-injection/human acceptance remain pending. No real rating/decline was written; current proof is controlled component/IndexedDB tests.",
       "files": [
         "pwa/src/components/RateSessionCard.tsx",
         "pwa/src/lib/data.ts",
@@ -7047,7 +7047,7 @@
         "pwa/src/lib/markdown.test.ts"
       ],
       "acceptance": [
-        "goblet_squat_set and3*5 and4*6 preserve their literal markers.",
+        "goblet_squat_set and 3*5 and 4*6 preserve their literal markers.",
         "Existing standalone *italic*, _italic_, **bold**, code and unmatched markers retain supported behavior."
       ],
       "ready_spec": "Require valid opening/closing delimiter boundaries before creating inline emphasis, using a bounded parser rule suited to this deliberately small markdown subset. Underscores inside identifier words remain text; stars between numeric operands remain text. Add the two reproduced cases plus normal emphasis and adjacent punctuation cases. Continue rendering React elements only, never HTML.",
@@ -7103,7 +7103,7 @@
         "pwa/src/screens/Login.tsx"
       ],
       "acceptance": [
-        "123456 and123 456 submit same token without accepting arbitrary non-digit strings."
+        "123456 and 123 456 submit same token without accepting arbitrary non-digit strings."
       ],
       "ready_spec": null,
       "area": "planning",
@@ -7707,7 +7707,7 @@
         "pwa/src/screens/History.tsx"
       ],
       "acceptance": [
-        "The quote identifies estimation and source session; null says no estimated1RM."
+        "The quote identifies estimation and source session; null says no estimated 1RM."
       ],
       "ready_spec": null,
       "area": "planning",
@@ -11017,7 +11017,7 @@
         "Author regressions cover bounded empty-session probes, over-cap details, trained days hidden behind recent clones, and capped no-match disclosure. Author and root independent32Deno retrievaltests pass; Deno check/fmt pass and573selected columns exist. Root reviewed owner scoping, cap-plus-one boundaries and refusal before insert."
       ],
       "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
-      "next_action": "Hosted PostgREST/MCP acceptance remains pending. The session, set and300-day scans are bounded and are not frozen snapshots during concurrent edits; uncertain days remain explicit.",
+      "next_action": "Hosted PostgREST/MCP acceptance remains pending. The session, set and 300-day scans are bounded and are not frozen snapshots during concurrent edits; uncertain days remain explicit.",
       "files": [
         "docs/superpowers/archive/plans/2026-10-01-audit-remediation.md",
         "supabase/functions/mcp-server/lib/lastTime.ts",
@@ -11025,7 +11025,7 @@
       ],
       "acceptance": [
         "Capped chunk cannot label a trained session empty or claim older session as true last; limits carry explicit unknown.",
-        "Newestsession absent duecap is unknown, not empty; do not silentlystageoldervalue"
+        "Newest session absent due cap is unknown, not empty; do not silently stage older value"
       ],
       "source_records": [
         {
@@ -11188,7 +11188,7 @@
         "Author regressions cover bounded empty-session probes, over-cap details, trained days hidden behind recent clones, and capped no-match disclosure. Author and root independent32Deno retrievaltests pass; Deno check/fmt pass and573selected columns exist. Root reviewed owner scoping, cap-plus-one boundaries and refusal before insert."
       ],
       "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
-      "next_action": "Hosted PostgREST/MCP acceptance remains pending. The session, set and300-day scans are bounded and are not frozen snapshots during concurrent edits; uncertain days remain explicit.",
+      "next_action": "Hosted PostgREST/MCP acceptance remains pending. The session, set and 300-day scans are bounded and are not frozen snapshots during concurrent edits; uncertain days remain explicit.",
       "files": [
         "supabase/functions/mcp-server/tools/find_similar_days.ts"
       ],
@@ -11670,7 +11670,7 @@
         "Task42 author and root independent review approved. Deno RED12pass2fail→GREEN15/15 plus check; root reran15/15/check. Exact Node22 full local DB replay passed, owner/link/terminal/replay/evidence/privilege checks passed. Selected columns569 passed. Read-only live aggregate0 rows and0 self/foreign/cycle/inconsistent-open counts."
       ],
       "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
-      "next_action": "Apply additive migration before MCP function at authorized release. Recheck live aggregate and prove simultaneous inverse supersession requests against independent PostgreSQL transactions. Current PGlite connection serializes tests; caller Promise.all is not concurrent database proof. No liveDDL/write/deploy.",
+      "next_action": "Apply additive migration before MCP function at authorized release. Recheck live aggregate and prove simultaneous inverse supersession requests against independent PostgreSQL transactions. Current PGlite connection serializes tests; caller Promise.all is not concurrent database proof. No live DDL/write/deploy.",
       "files": [
         "supabase/functions/mcp-server/tools/coach_observations.ts",
         "supabase/migrations/20261004000000_guard_observation_resolution.sql",
@@ -12951,7 +12951,7 @@
         "Deno full affected push index+lib suite28/28 and check pass; redirect default-follow regression genuinely failed before redirect:error. Node22 full PostgreSQL/PGlite replay passes real private-table/RPC privileges,10-device cap+refresh/reassignment,exact claims+cleared/cancelled/expired guards,50-of55 legacy pages,truthful55-device expiry count,provider-start deadline,cancelled known result,once-only bounded ambiguous reaper+NULL-limit refusal. Real RPC calls exposed missing max(uuid) and ambiguous subscription_id in mocked-only code; fixed ordered UUID cursor and named conflict constraint. Logs /private/tmp/strength-push-delivery-reviewed.log and /private/tmp/strength-memory-delivery-db-reviewed.log. Independent Luna review caught deadline and cancelled receipt gaps before completion."
       ],
       "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
-      "next_action": "Apply migration/deploy push service and use a disposable supported endpoint/installed-phone acceptance for429/5xx retries,real concurrent workers and sweep scheduling. PGlite sequential interleavings are not overlapping PostgreSQL transaction proof. Provider acceptance before worker death is terminal ambiguous, never promised exactly-once; concurrency cap is per invocation, not global across workers. Legacy owners above10 are paged or visibly expired, not silently truncated.",
+      "next_action": "Apply migration/deploy push service and use a disposable supported endpoint/installed-phone acceptance for 429/5xx retries, real concurrent workers and sweep scheduling. PGlite sequential interleavings are not overlapping PostgreSQL transaction proof. Provider acceptance before worker death is terminal ambiguous, never promised exactly-once; concurrency cap is per invocation, not global across workers. Legacy owners above 10 are paged or visibly expired, not silently truncated.",
       "files": [
         "supabase/functions/push-alerts/index.ts"
       ],
@@ -13025,7 +13025,7 @@
         "Deno full affected push index+lib suite28/28 and check pass; redirect default-follow regression genuinely failed before redirect:error. Node22 full PostgreSQL/PGlite replay passes real private-table/RPC privileges,10-device cap+refresh/reassignment,exact claims+cleared/cancelled/expired guards,50-of55 legacy pages,truthful55-device expiry count,provider-start deadline,cancelled known result,once-only bounded ambiguous reaper+NULL-limit refusal. Real RPC calls exposed missing max(uuid) and ambiguous subscription_id in mocked-only code; fixed ordered UUID cursor and named conflict constraint. Logs /private/tmp/strength-push-delivery-reviewed.log and /private/tmp/strength-memory-delivery-db-reviewed.log. Independent Luna review caught deadline and cancelled receipt gaps before completion."
       ],
       "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
-      "next_action": "Apply migration/deploy push service and use a disposable supported endpoint/installed-phone acceptance for429/5xx retries,real concurrent workers and sweep scheduling. PGlite sequential interleavings are not overlapping PostgreSQL transaction proof. Provider acceptance before worker death is terminal ambiguous, never promised exactly-once; concurrency cap is per invocation, not global across workers. Legacy owners above10 are paged or visibly expired, not silently truncated.",
+      "next_action": "Apply migration/deploy push service and use a disposable supported endpoint/installed-phone acceptance for 429/5xx retries, real concurrent workers and sweep scheduling. PGlite sequential interleavings are not overlapping PostgreSQL transaction proof. Provider acceptance before worker death is terminal ambiguous, never promised exactly-once; concurrency cap is per invocation, not global across workers. Legacy owners above 10 are paged or visibly expired, not silently truncated.",
       "files": [
         "supabase/functions/push-alerts/index.ts"
       ],
@@ -13277,7 +13277,7 @@
         "Deno full affected push index+lib suite28/28 and check pass; redirect default-follow regression genuinely failed before redirect:error. Node22 full PostgreSQL/PGlite replay passes real private-table/RPC privileges,10-device cap+refresh/reassignment,exact claims+cleared/cancelled/expired guards,50-of55 legacy pages,truthful55-device expiry count,provider-start deadline,cancelled known result,once-only bounded ambiguous reaper+NULL-limit refusal. Real RPC calls exposed missing max(uuid) and ambiguous subscription_id in mocked-only code; fixed ordered UUID cursor and named conflict constraint. Logs /private/tmp/strength-push-delivery-reviewed.log and /private/tmp/strength-memory-delivery-db-reviewed.log. Independent Luna review caught deadline and cancelled receipt gaps before completion."
       ],
       "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
-      "next_action": "Apply migration/deploy push service and use a disposable supported endpoint/installed-phone acceptance for429/5xx retries,real concurrent workers and sweep scheduling. PGlite sequential interleavings are not overlapping PostgreSQL transaction proof. Provider acceptance before worker death is terminal ambiguous, never promised exactly-once; concurrency cap is per invocation, not global across workers. Legacy owners above10 are paged or visibly expired, not silently truncated.",
+      "next_action": "Apply migration/deploy push service and use a disposable supported endpoint/installed-phone acceptance for 429/5xx retries, real concurrent workers and sweep scheduling. PGlite sequential interleavings are not overlapping PostgreSQL transaction proof. Provider acceptance before worker death is terminal ambiguous, never promised exactly-once; concurrency cap is per invocation, not global across workers. Legacy owners above 10 are paged or visibly expired, not silently truncated.",
       "files": [
         "supabase/functions/push-alerts/index.ts",
         "supabase/functions/push-alerts/lib/sweep.ts",
@@ -13511,7 +13511,7 @@
         "Deno full affected push index+lib suite28/28 and check pass; redirect default-follow regression genuinely failed before redirect:error. Node22 full PostgreSQL/PGlite replay passes real private-table/RPC privileges,10-device cap+refresh/reassignment,exact claims+cleared/cancelled/expired guards,50-of55 legacy pages,truthful55-device expiry count,provider-start deadline,cancelled known result,once-only bounded ambiguous reaper+NULL-limit refusal. Real RPC calls exposed missing max(uuid) and ambiguous subscription_id in mocked-only code; fixed ordered UUID cursor and named conflict constraint. Logs /private/tmp/strength-push-delivery-reviewed.log and /private/tmp/strength-memory-delivery-db-reviewed.log. Independent Luna review caught deadline and cancelled receipt gaps before completion."
       ],
       "live_limit": "Source/test evidence at c3df56ee8426c68c57594937f288b63ddf7fd9d4. Hosted Supabase state, provider payloads, installed phone and operator acceptance not established by this subtask.",
-      "next_action": "Apply migration/deploy push service and use a disposable supported endpoint/installed-phone acceptance for429/5xx retries,real concurrent workers and sweep scheduling. PGlite sequential interleavings are not overlapping PostgreSQL transaction proof. Provider acceptance before worker death is terminal ambiguous, never promised exactly-once; concurrency cap is per invocation, not global across workers. Legacy owners above10 are paged or visibly expired, not silently truncated.",
+      "next_action": "Apply migration/deploy push service and use a disposable supported endpoint/installed-phone acceptance for 429/5xx retries, real concurrent workers and sweep scheduling. PGlite sequential interleavings are not overlapping PostgreSQL transaction proof. Provider acceptance before worker death is terminal ambiguous, never promised exactly-once; concurrency cap is per invocation, not global across workers. Legacy owners above 10 are paged or visibly expired, not silently truncated.",
       "files": [
         "supabase/functions/push-alerts/lib/push-to-endpoint.ts"
       ],
@@ -14791,7 +14791,7 @@
       "notes": "",
       "phase_gate": null,
       "area": "backend",
-      "implementation_boundary": "Catch malformed raw relay request target before constructing URL/dispatch; return400 and keep server alive. Raw-socket fixture POST // followed by valid request must work.",
+      "implementation_boundary": "Catch malformed raw relay request target before constructing URL/dispatch; return 400 and keep server alive. Raw-socket fixture POST // followed by valid request must work.",
       "verified_at": "2026-10-03",
       "verified_revision": "7c954ea",
       "implementation_complete": true,

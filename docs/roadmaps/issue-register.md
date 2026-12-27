@@ -64,7 +64,7 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [x] | SS-NOTES-MOUNT | Local note wins forever after edit during same mount | completed_code | [session](../superpowers/plans/2026-10-03-feedback-session.md#ss-notes-mount) |
 | [x] | SS-SESSION-PAGINATION | Session set read has implicit PostgREST row cap | completed_code | [session](../superpowers/plans/2026-10-03-feedback-session.md#ss-session-pagination) |
 | [x] | SS-TEST-ISOLATION | End offline-once test fails only in combined run | completed_code | [session](../superpowers/plans/2026-10-03-feedback-session.md#ss-test-isolation) |
-| [x] | SS-NODE-PIN | Documented Node22 test runtime is not pinned | completed_code | [session](../superpowers/plans/2026-10-03-feedback-session.md#ss-node-pin) |
+| [x] | SS-NODE-PIN | Documented Node 22 test runtime is not pinned | completed_code | [session](../superpowers/plans/2026-10-03-feedback-session.md#ss-node-pin) |
 | [x] | SS-TERMINAL-LOCK | End and discard share one synchronous action lock | completed_code | [session](../superpowers/plans/2026-10-03-feedback-session.md#ss-terminal-lock) |
 | [x] | SS-EXTRA-ADMISSION | Added exercise has no durable save guard | completed_code | [session](../superpowers/plans/2026-10-03-feedback-session.md#ss-extra-admission) |
 | [x] | SS-PENDING-VOID-RECOVERY | Session recovery ignores durable queued void IDs | completed_code | [session](../superpowers/plans/2026-10-03-feedback-session.md#ss-pending-void-recovery) |
@@ -79,7 +79,7 @@ Checked boxes below mean implementation complete, not live/human acceptance. Eac
 | [ ] | SS-MOBILE-EXIT | Session exit touch-target report needs current-phone check | needs_reproduction | [session](../superpowers/plans/2026-10-03-feedback-session.md#ss-mobile-exit) |
 | [ ] | SS-NATIVE-TIMER | Dynamic Island and native timer surfaces need feasibility | decision | [session](../superpowers/plans/2026-10-03-feedback-session.md#ss-native-timer) |
 | [x] | FEEDBACK-INTAKE-TEST | Feedback delivery test reached live table | completed_code | [session](../superpowers/plans/2026-10-03-feedback-session.md#feedback-intake-test) |
-| [ ] | SS-NEW-WRITE-ACCEPTANCE | Fault-handling code exists; newwrite incident acceptance unproven | needs_reproduction | [session](../superpowers/plans/2026-10-03-feedback-session.md#ss-new-write-acceptance) |
+| [ ] | SS-NEW-WRITE-ACCEPTANCE | Fault-handling code exists; new write incident acceptance unproven | needs_reproduction | [session](../superpowers/plans/2026-10-03-feedback-session.md#ss-new-write-acceptance) |
 | [x] | PLATFORM-AUTH-OFFLINE | Offline expired-token startup preserves local identity and cache | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-auth-offline) |
 | [x] | PLATFORM-ANON-EMPTY | Do not overwrite good cache with anonymous empty response | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-anon-empty) |
 | [x] | PLATFORM-CACHE-EPOCH | Late reads cannot repopulate invalidated cache within one context | completed_code | [platform](../superpowers/plans/2026-10-03-feedback-platform.md#platform-cache-epoch) |
