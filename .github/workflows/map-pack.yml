@@ -76,4 +76,4 @@ jobs:
           gh release create "map-$REGION-$STREETS" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false \
             --title "Offline map: $REGION, $STREETS" \
             --notes "Map data for the app. Streets, trails and peaks © OpenStreetMap contributors (ODbL), via Protomaps. Elevation: Mapterhorn; its sources are in terrain-credits.json." \
-            streets.pmtiles terrain.pmtiles contours.pmtiles terrain-credits.json manifest.json
+            streets.pmtiles terrain.pmtiles contours.pmtiles trails.pmtiles terrain-credits.json manifest.json

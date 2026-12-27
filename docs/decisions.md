@@ -9364,9 +9364,7 @@ panel. All three now read confirmed programs. Sets done always count as sets.
 - **A pack is never changed once published.** The app names the release and each
   file's SHA-256; a new map is a new release (`.github/workflows/map-pack.yml`,
   by hand only).
-- **The pack is built by a job that can only read the repository.** It runs other
-  people's tools; a second job, which runs none, publishes.
-- **Contours come from zoom 12** (about 15 m a pixel). Zoom 11 was built first and
+- **Contours come from zoom 12** (about 15 m a pixel; 13 since 2026-12-27). Zoom 11 was built first and
   its lines were visibly angular up close; the finer ones add 25 MB.
 - **Names are English where OpenStreetMap has them**, because the bundled fonts
   hold Latin letters only.
@@ -9440,6 +9438,13 @@ and that it not feel like a road map.
   lines, hill shading, and water, toilets and trailheads. The run, the water and
   the faint roads have none. A trail's name goes with its trail. The style names
   each layer's parts in its metadata, so a new layer needs no change in the app.
+- **Contrast is held in every look.** A trail has an edge it stands out from at 6 to
+  1, because shading darkens the ground under it; trails also hold 3 to 1 on every
+  unshaded ground colour, and contours 2.4 (`build.test.mjs`).
+- **It holds up close.** Elevation goes to zoom 13 (about 7.5 m a pixel) where
+  Mapterhorn has it, with a contour every 10 m from zoom 15, 20 m from 13 and the
+  hundreds alone further out. The pack's streets stop at zoom 14, which saves about
+  what the finer hills cost.
 - **Steepness keeps its own colours and its own edge on every look.** Tests hold
   each look's trails apart from them, and its text to a contrast of 4.5.
 - **The choice stays on the phone**, like other presentation settings.
