@@ -9803,3 +9803,16 @@ The owner asked for snow and particles.
 - **Water has depth, the sky and the sun in it.** Depth is told by how much water lies
   around, so it is a look and not a sounding. Paper keeps its flat water.
 - Lifts are not yet drawn as lines in 3D.
+## 2026-12-27: Trends, the training week, zones and season on the iPhone
+
+The Mac app's own screens and reads, as for runs and body signals, so a rule is written once.
+
+- **Trends is the fourth tab**, for every lead (frames, decision 3). The season, every
+  lift, body signals and running zones open from it: the frames give the phone no tab or
+  sidebar for them.
+- **The whole week opens from a row at the top of Program**, on a page of its own. The
+  frames draw it on the page itself (decision 4). Program's own week is what plans and
+  starts lifting, and works offline; this one needs a connection the first time. Joining
+  the two is still to do.
+- **On a phone the season is one page to scroll**, with planned days as rows: a SwiftUI
+  table there shows its first column only.

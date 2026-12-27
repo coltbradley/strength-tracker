@@ -97,7 +97,7 @@ public struct TrendsScreen: View {
                                        description: Text("Estimated 1RM needs working sets of 1 to 8 reps."))
             } else {
                 ScrollView {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 380), spacing: 16)], spacing: 16) {
+                    LazyVGrid(columns: cardColumns(minimum: 380), spacing: 16) {
                         ForEach(trends) { LiftTrendCard(trend: $0, unit: unit) }
                     }
                     .padding(16)
@@ -109,6 +109,7 @@ public struct TrendsScreen: View {
 }
 
 struct LiftTrendCard: View {
+    @Environment(\.screenColors) private var colors
     let trend: LiftTrend
     let unit: LoadUnit
 
@@ -138,7 +139,7 @@ struct LiftTrendCard: View {
             .frame(height: 160)
         }
         .padding(12)
-        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 10))
+        .background(colors.map { AnyShapeStyle($0.card) } ?? AnyShapeStyle(.background.secondary), in: RoundedRectangle(cornerRadius: 10))
     }
 }
 
@@ -176,9 +177,12 @@ public struct SeasonScreen: View {
         }
         .navigationTitle("Season")
         #else
-        VStack(spacing: 0) {
-            seasonPane
-            calendarPane
+        // One page to scroll: two panes would each get half a phone.
+        ScrollView {
+            VStack(spacing: 0) {
+                seasonPane
+                calendarPane
+            }
         }
         .navigationTitle("Season")
         #endif
@@ -188,15 +192,11 @@ public struct SeasonScreen: View {
         let reads = reads
         return ReadView(reload: reload, timeZone: timeZone, load: { await reads.season() }) { snapshot in
             if let timeline = SeasonTimeline.build(snapshot, today: today) {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
-                        SeasonTimelineView(timeline: timeline)
-                        if let detail = SeasonDetail.build(snapshot, gates: gates, today: today, unit: unit, timeZone: timeZone) {
-                            SeasonDetailView(detail: detail, gatesBanner: gatesBanner)
-                        }
-                    }
-                    .padding(16)
-                }
+                #if os(macOS)
+                ScrollView { season(timeline, snapshot) }
+                #else
+                season(timeline, snapshot)
+                #endif
             } else {
                 ContentUnavailableView("No season plan", systemImage: "calendar",
                                        description: Text("A plan drafted with the coach shows here once it exists."))
@@ -212,6 +212,16 @@ public struct SeasonScreen: View {
         }
     }
 
+    func season(_ timeline: SeasonTimeline, _ snapshot: SeasonSnapshot) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            SeasonTimelineView(timeline: timeline)
+            if let detail = SeasonDetail.build(snapshot, gates: gates, today: today, unit: unit, timeZone: timeZone) {
+                SeasonDetailView(detail: detail, gatesBanner: gatesBanner)
+            }
+        }
+        .padding(16)
+    }
+
     var calendarPane: some View {
         let reads = reads
         let from = calendarFrom
@@ -222,12 +232,32 @@ public struct SeasonScreen: View {
                 ContentUnavailableView("No planned days", systemImage: "list.bullet.rectangle",
                                        description: Text("Nothing is scheduled from \(Dates.shortDay(from)) to \(Dates.shortDay(to))."))
             } else {
+                #if os(macOS)
                 Table(rows) {
                     TableColumn("Date") { Text(Dates.shortDay($0.date)) }
                     TableColumn("Day") { Text($0.title) }
                     TableColumn("Exercises") { row in Text(row.exerciseCount.map(String.init) ?? "") }
                     TableColumn("State") { DayStateBadge(state: $0.state) }
                 }
+                #else
+                // A table on a phone shows its first column only.
+                CardFrame(title: "Planned days") {
+                    ForEach(rows) { row in
+                        if row.id != rows.first?.id { Divider() }
+                        HStack(alignment: .firstTextBaseline) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(row.title)
+                                NoteText([Dates.shortDay(row.date), row.exerciseCount.map { $0 == 1 ? "1 exercise" : "\($0) exercises" }]
+                                    .compactMap { $0 }.joined(separator: " · "))
+                            }
+                            Spacer()
+                            DayStateBadge(state: row.state)
+                        }
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+                .padding([.horizontal, .bottom], 16)
+                #endif
             }
         }
         .frame(minHeight: 180)

@@ -18,6 +18,7 @@ struct ProgramView: View {
     @State private var pickingTemplate = false
     @State private var planError: String?
     @State private var running = RunningPlanSide()
+    @State private var showWeek = false
 
     var week: [String] { TodayView.weekDates(model.localDate, startsOn: model.settings[SettingKeys.weekStartsOn]) }
 
@@ -39,6 +40,7 @@ struct ProgramView: View {
                 }
                 .padding(.top, drafts.isEmpty ? Tokens.s9 : 0)
                 if let stale = plan?.stale, let at = plan?.fetchedAt { StaleNote(stale: stale, asOf: at) }
+                TrainingWeekRow { showWeek = true }
                 Text("This week").eyebrow(Theme.accent, weight: .bold)
                 Text(summary).eyebrow(size: 13)
                 dayChips
@@ -73,6 +75,7 @@ struct ProgramView: View {
         .task(id: selected) { await loadRx() }
         .task(id: "\(model.account?.ownerId ?? "")|\(model.localDate)") { await running.load(model) }
         .modifier(RunningPlanSheets(running: running))
+        .sheet(isPresented: $showWeek) { TrainingWeekSheet() }
         .sheet(item: $editingDay) { w in
             DayEditorView(workout: w) { await refresh(w.id) }
         }

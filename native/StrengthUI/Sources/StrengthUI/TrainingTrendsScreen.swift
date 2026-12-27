@@ -19,15 +19,19 @@ public struct TrainingTrendsScreen: View {
     let reload: Int
     let openLifts: () -> Void
     let openBody: () -> Void
+    let openSeason: (() -> Void)?
+    let openZones: (() -> Void)?
 
     @State private var page: TrendsPage?
     @State private var leadBanner: String?
     @State private var weeks = 26
 
     /// `today` is the athlete's local date. `openLifts` and `openBody` go to the
-    /// screens that hold every lift's trend and the wellness charts.
+    /// screens that hold every lift's trend and the wellness charts. An app with
+    /// no sidebar passes `openSeason` and `openZones` too.
     public init(reads: any TrainingTrendsReads, timeZone: TimeZone, unit: LoadUnit, today: String, reload: Int,
-                openLifts: @escaping () -> Void, openBody: @escaping () -> Void) {
+                openLifts: @escaping () -> Void, openBody: @escaping () -> Void,
+                openSeason: (() -> Void)? = nil, openZones: (() -> Void)? = nil) {
         self.reads = reads
         self.timeZone = timeZone
         self.unit = unit
@@ -35,6 +39,8 @@ public struct TrainingTrendsScreen: View {
         self.reload = reload
         self.openLifts = openLifts
         self.openBody = openBody
+        self.openSeason = openSeason
+        self.openZones = openZones
     }
 
     public var body: some View {
@@ -42,7 +48,7 @@ public struct TrainingTrendsScreen: View {
             VStack(alignment: .leading, spacing: 16) {
                 if let page {
                     header(page)
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 420), spacing: 16, alignment: .top)], spacing: 16) {
+                    LazyVGrid(columns: cardColumns(minimum: 420), spacing: 16) {
                         ForEach(page.cards) { card($0) }
                     }
                 } else {
@@ -74,6 +80,7 @@ public struct TrainingTrendsScreen: View {
             }
             if let note = page.note { NoteText(note) }
             if let leadBanner { NoteText("Season: \(leadBanner)") }
+            if let openSeason { CardLink("Season and plan", action: openSeason).accessibilityIdentifier("open-season") }
         }
     }
 
@@ -92,13 +99,14 @@ public struct TrainingTrendsScreen: View {
                 ReadView(reload: key, timeZone: timeZone, load: { await reads.strengthPanel(window) }) { data in
                     StrengthCard(model: StrengthPanelModel.build(data, unit: unit), unit: unit)
                 }
-                Button("Every lift's trend", action: openLifts)
+                CardLink("Every lift's trend", action: openLifts).accessibilityIdentifier("open-lift-trends")
             case .legs:
                 ReadView(reload: key, timeZone: timeZone, load: { await reads.legsTrend(window) }) { LegsCard(model: LegsTrendModel.build($0)) }
             case .intensity:
                 ReadView(reload: reload, timeZone: timeZone, load: { await reads.runIntensity(window) }) { data in
                     IntensityCard(model: RunIntensityModel.build(data, timeZone: timeZone))
                 }
+                if let openZones { CardLink("Your thresholds and zones", action: openZones).accessibilityIdentifier("open-zones") }
             case .feel:
                 ReadView(reload: reload, timeZone: timeZone, load: { await reads.feelSignals(window) }) { data in
                     let facts = FeelTrend.facts(data)
@@ -109,7 +117,7 @@ public struct TrainingTrendsScreen: View {
                         }
                     }
                 }
-                Button("Charts and weight, on Body", action: openBody)
+                CardLink("Charts and weight, on Body", action: openBody).accessibilityIdentifier("open-body")
             }
         }
     }
@@ -137,7 +145,53 @@ struct TrendInk {
     )
 }
 
+/// Cards side by side on a Mac, one under the other on a phone.
+func cardColumns(minimum: CGFloat) -> [GridItem] {
+    #if os(macOS)
+    [GridItem(.adaptive(minimum: minimum), spacing: 16, alignment: .top)]
+    #else
+    [GridItem(.flexible(), alignment: .top)]
+    #endif
+}
+
+/// The way from a card to the screen behind it. On a phone, a full 44 points.
+struct CardLink: View {
+    let title: String
+    let action: () -> Void
+    init(_ title: String, action: @escaping () -> Void) {
+        self.title = title
+        self.action = action
+    }
+    var body: some View {
+        #if os(macOS)
+        Button(title, action: action)
+        #else
+        Button(action: action) {
+            HStack {
+                Text(title)
+                Spacer()
+                Image(systemName: "chevron.right").font(.footnote).accessibilityHidden(true)
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        #endif
+    }
+}
+
+extension View {
+    /// A finger's height for a small control, on a phone.
+    @ViewBuilder func fingerHeight() -> some View {
+        #if os(macOS)
+        self
+        #else
+        multilineTextAlignment(.leading).frame(minHeight: 44)
+        #endif
+    }
+}
+
 struct CardFrame<Content: View>: View {
+    @Environment(\.screenColors) private var colors
     let title: String
     @ViewBuilder let content: Content
     var body: some View {
@@ -147,7 +201,7 @@ struct CardFrame<Content: View>: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .topLeading)
-        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 10))
+        .background(colors.map { AnyShapeStyle($0.card) } ?? AnyShapeStyle(.background.secondary), in: RoundedRectangle(cornerRadius: 10))
     }
 }
 
@@ -174,7 +228,7 @@ struct TextList: View {
     let label: String
     let rows: [WeekText]
     var body: some View {
-        DisclosureGroup(label) {
+        DisclosureGroup {
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(rows) { row in
                     VStack(alignment: .leading, spacing: 1) {
@@ -186,6 +240,8 @@ struct TextList: View {
                 }
             }
             .padding(.top, 4)
+        } label: {
+            Text(label).fingerHeight()
         }
         .font(.subheadline)
     }

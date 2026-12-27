@@ -30,7 +30,7 @@ public struct RunningZonesScreen: View {
 
 struct RunningZonesView: View {
     let model: RunningZonesModel
-    private let columns = [GridItem(.adaptive(minimum: 340), spacing: 16, alignment: .top)]
+    private let columns = cardColumns(minimum: 340)
 
     var body: some View {
         ScrollView {
