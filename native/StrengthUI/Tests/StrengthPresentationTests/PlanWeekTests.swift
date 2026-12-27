@@ -93,7 +93,7 @@ struct PlanWeekModelTests {
     @Test("a failure says nothing changed, and why")
     func failures() {
         #expect(PlanWeekText.failure(RunningPlanError.offline).contains("nothing changed"))
-        #expect(PlanWeekText.failure(RunningPlanError.refused("That plan was already withdrawn.")) == "Nothing changed. That plan was already withdrawn.")
+        #expect(PlanWeekText.failure(RunningPlanError.refused("That plan was already withdrawn.")) == "That plan was already withdrawn.")
         #expect(PlanWeekText.failure(CancellationError()).contains("nothing changed"))
     }
 }

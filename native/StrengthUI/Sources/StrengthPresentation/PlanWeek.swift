@@ -305,7 +305,7 @@ public enum PlanWeekText {
         switch error as? RunningPlanError {
         case .offline: "No answer from the server, so nothing changed here. Try again when you are online."
         case .signedOut: "You are signed out, so nothing changed. Sign in and try again."
-        case .refused(let why): "Nothing changed. \(why)"
+        case .refused(let why): why
         case nil: "That did not work, and nothing changed here. Try again."
         }
     }
