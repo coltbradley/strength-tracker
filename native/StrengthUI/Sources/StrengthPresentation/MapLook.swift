@@ -5,7 +5,7 @@
 import Foundation
 
 public enum MapLook: String, CaseIterable, Sendable, Identifiable {
-    case standard, poster, ink, night
+    case standard, poster, ink
 
     public var id: String { rawValue }
 
@@ -14,17 +14,12 @@ public enum MapLook: String, CaseIterable, Sendable, Identifiable {
         case .standard: "Standard"
         case .poster: "Park poster"
         case .ink: "Ink"
-        case .night: "Night"
         }
     }
 
-    /// Whether the map is a dark one, given the phone's own setting.
+    /// Whether the map is a dark one: only the standard look follows the phone.
     public func isDark(phone dark: Bool) -> Bool {
-        switch self {
-        case .standard: dark
-        case .poster, .ink: false
-        case .night: true
-        }
+        self == .standard && dark
     }
 
     /// The style's file among the app's map resources.
@@ -38,14 +33,13 @@ public enum MapLook: String, CaseIterable, Sendable, Identifiable {
         case .standard: dark ? ("#1d201d", "#2f3a2c", "#ff8f66", "#f2c14e") : ("#f3f1ea", "#d9e4c8", "#a3260f", "#5b2bb0")
         case .poster: ("#f2d9a6", "#6f9a6a", "#a11d1d", "#ffffff")
         case .ink: ("#f8f3e6", "#e6dfce", "#000000", "#c8102e")
-        case .night: ("#0b1030", "#2a2470", "#39ff88", "#ff7818")
         }
     }
 }
 
 /// A part of the map that can be turned off.
 public enum MapPart: String, CaseIterable, Sendable, Identifiable {
-    case trails, tracks, names, contours, hills, places
+    case trails, tracks, distances, names, contours, hills, places
 
     public var id: String { rawValue }
 
@@ -53,6 +47,7 @@ public enum MapPart: String, CaseIterable, Sendable, Identifiable {
         switch self {
         case .trails: "Trails"
         case .tracks: "Fire roads"
+        case .distances: "Junctions and distances"
         case .names: "Names"
         case .contours: "Contour lines"
         case .hills: "Hill shading"

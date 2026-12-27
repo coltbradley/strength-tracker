@@ -43,7 +43,7 @@ final class TrailMapTests: XCTestCase {
 
         // Another look, and a part turned off and on again.
         tapWhenReady(app.buttons["map-look"])
-        tapWhenReady(app.buttons["map-look-\(theme == "dark" ? "night" : "poster")"])
+        tapWhenReady(app.buttons["map-look-\(theme == "dark" ? "ink" : "poster")"])
         shot(app, "trail-map-look", theme)
         let contours = app.switches["map-part-contours"].firstMatch
         for _ in 0..<3 where !contours.isHittable { app.swipeUp() }
