@@ -38,6 +38,7 @@ enum RunReads {
     /// Sign-out: everything saved goes, and the next sign-in opens its own.
     @MainActor static func forget() throws {
         opened = nil
+        MapTools.forget()
         try cache.clear()
     }
 
@@ -87,7 +88,10 @@ struct RecordTab: View {
             switch segment {
             case .strength: RecordView()
             case .endurance: RunReadsView { reads, zone, reload in
-                EnduranceScreen(reads: reads, timeZone: zone, reload: reload)
+                VStack(spacing: 0) {
+                    MapRows()
+                    EnduranceScreen(reads: reads, timeZone: zone, reload: reload)
+                }
             }
             // Outside the navigation stack: a pushed run does not see what is set inside it.
             .environment(\.routeMap) { route, here in AnyView(RunMap(route: route, here: here)) }

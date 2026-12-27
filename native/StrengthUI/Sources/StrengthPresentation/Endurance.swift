@@ -296,6 +296,9 @@ public struct ActivityDetailModel: Equatable, Sendable {
     public var rating: String
     public var facts: [Fact]
     public var charts: [ChannelChart]
+    /// The biggest climbs, in the order they were run. Empty when there was
+    /// none, or no altitude to tell.
+    public var climbs: [Fact] = []
     /// Seconds the shared time axis runs to.
     public var chartEnd: Double
     public var laps: [LapRow]
@@ -313,7 +316,9 @@ public struct ActivityDetailModel: Equatable, Sendable {
     public static func build(_ d: ActivityDetail, timeZone: TimeZone) -> ActivityDetailModel? {
         guard let a = d.activity else { return nil }
         let charts = ActivityCharts.build(d.streams, indoor: Sport.isIndoor(a.sport))
-        let route = d.route.flatMap(RouteDrawing.init)
+        var route = d.route.flatMap(RouteDrawing.init)
+        let profile = GradeProfile(d.streams, distanceM: a.distanceM)
+        if let line = route { route?.grades = RouteGrades.build(line, profile) }
         var model = ActivityDetailModel(
             title: ActivityListModel.title(a), subtitle: subtitle(a, timeZone),
             origin: "From \(Origin.line(a, d.copies))", rating: rating(a, timeZone),
@@ -322,6 +327,7 @@ public struct ActivityDetailModel: Equatable, Sendable {
             intensity: intensity(d.domains), intensityBasis: basis(a, d.domains), notes: notes(d),
             route: route, routeCaption: routeCaption(a, route, d.route)
         )
+        model.climbs = profile.biggestClimbs()
         if let route { model.track = RouteTrack.build(route, d.streams, distanceM: a.distanceM) }
         return model
     }
@@ -576,27 +582,17 @@ struct RouteTrackPoint: Equatable, Sendable {
 }
 
 /// Ties the charts' time axis to the drawn line. The stored route has no times
-/// (ST-177), so distance run by time `t` (the speed channel, scaled to the
-/// activity's distance) is looked up along the line, held to the kilometre
+/// (ST-177), so distance run by time `t` (`RunDistance`) is looked up along the line, held to the kilometre
 /// markers on both sides. No answer beats a wrong one: a stretch with no marker,
 /// across a gap in the GPS or inside the trimmed ends has no point.
 enum RouteTrack {
     static func build(_ route: RouteDrawing, _ streams: [ActivityStream], distanceM: Double?) -> [RouteTrackPoint] {
-        guard let time = streams.first(where: { $0.channel == "time" })?.samples,
-              let speed = streams.first(where: { $0.channel == "speed" })?.samples,
-              let distanceM, distanceM > 0, let end = time.compactMap({ $0 }).max(), end > 0 else { return [] }
-        var run: [(t: Double, m: Double)] = [], m = 0.0
-        for (t, v) in zip(time, speed) {
-            guard let t else { continue }
-            if let last = run.last, let v, v.isFinite, v > 0, t > last.t { m += v * (t - last.t) }
-            run.append((t, m))
-        }
-        // Speed that does not add up to the distance cannot place anyone on it.
-        guard m > 0, (0.8...1.25).contains(distanceM / m) else { return [] }
+        guard let run = RunDistance(streams, distanceM: distanceM), let end = run.time.compactMap({ $0 }).max(), end > 0 else { return [] }
         let step = end / Double(ActivityCharts.maxPoints)
         var out: [RouteTrackPoint] = []
-        for r in run where out.last.map({ r.t - $0.t >= step }) ?? true {
-            if let at = route.point(atMetres: r.m * distanceM / m) { out.append(RouteTrackPoint(t: r.t, at: at)) }
+        for (t, m) in zip(run.time, run.metres) {
+            guard let t, let m, out.last.map({ t - $0.t >= step }) ?? true else { continue }
+            if let at = route.point(atMetres: m) { out.append(RouteTrackPoint(t: t, at: at)) }
         }
         return out
     }
@@ -627,6 +623,8 @@ public struct RouteDrawing: Equatable, Sendable {
 
     public var lines: [[Point]]
     public var markers: [Marker]
+    /// How steep each part was, or nil when it is not known.
+    public internal(set) var grades: RouteGrades?
     /// Metres in one unit of the square.
     var metresPerUnit: Double
     /// Every kilometre marker found on the line, in order: metres run, which
@@ -733,6 +731,40 @@ public struct RouteDrawing: Equatable, Sendable {
 
     /// Where the line is after `metres` run, or nil when it cannot be told.
     func point(atMetres metres: Double) -> Point? {
+        guard let at = position(atMetres: metres) else { return nil }
+        var left = at.along / metresPerUnit
+        for (a, b) in zip(lines[at.line], lines[at.line].dropFirst()) {
+            let length = hypot(b.x - a.x, b.y - a.y)
+            if left <= length { return Self.between(a, b, length > 0 ? left / length : 0) }
+            left -= length
+        }
+        return nil
+    }
+
+    private static func between(_ a: Point, _ b: Point, _ f: Double) -> Point {
+        Point(x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f)
+    }
+
+    /// A line's length in metres.
+    func metres(_ line: [Point]) -> Double {
+        zip(line, line.dropFirst()).reduce(0) { $0 + hypot($1.1.x - $1.0.x, $1.1.y - $1.0.y) } * metresPerUnit
+    }
+
+    /// The part of a line between two distances along it.
+    func piece(_ line: Int, _ from: Double, _ to: Double) -> [Point] {
+        var out: [Point] = [], along = 0.0
+        for (a, b) in zip(lines[line], lines[line].dropFirst()) {
+            let length = hypot(b.x - a.x, b.y - a.y) * metresPerUnit
+            defer { along += length }
+            guard length > 0, along + length >= from, along <= to else { continue }
+            if out.isEmpty { out.append(Self.between(a, b, max(0, (from - along) / length))) }
+            out.append(Self.between(a, b, min(1, (to - along) / length)))
+        }
+        return out
+    }
+
+    /// Which line and how many metres along it, which can be past its end.
+    func position(atMetres metres: Double) -> (line: Int, along: Double)? {
         let after = anchors.first { $0.metres >= metres }, before = anchors.last { $0.metres <= metres }
         let line: Int, along: Double
         switch (before, after) {
@@ -752,16 +784,7 @@ public struct RouteDrawing: Equatable, Sendable {
         case (nil, nil): return nil
         }
         guard along >= 0 else { return nil }
-        var left = along / metresPerUnit
-        for (a, b) in zip(lines[line], lines[line].dropFirst()) {
-            let length = hypot(b.x - a.x, b.y - a.y)
-            if left <= length {
-                let f = length > 0 ? left / length : 0
-                return Point(x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f)
-            }
-            left -= length
-        }
-        return nil
+        return (line, along)
     }
 
     /// Google's encoded polyline, precision 5 (`encodePolyline` in
