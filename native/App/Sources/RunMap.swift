@@ -18,9 +18,11 @@ struct RunMap: View {
         let (southWest, northEast) = route.corners
         let region = packs.region(south: southWest.lat, west: southWest.lon, north: northEast.lat, east: northEast.lon)
         VStack(alignment: .leading, spacing: 8) {
-            if let region, case .ready(let folder) = packs.states[region.id] {
+            if let region, let folder = packs.folder(region) {
                 map(folder)
                     .fullScreenCover(isPresented: $open) { FullMap(route: route, folder: folder, region: region) }
+                // An earlier version is showing: the new one is offered under it.
+                MapOffer(region: region)
             } else {
                 RouteView(route: route, here: here).frame(maxWidth: .infinity).frame(height: 260)
                 if let region { MapOffer(region: region) }
@@ -147,11 +149,11 @@ struct TopoMap: UIViewRepresentable {
     @Environment(\.colorScheme) private var scheme
 
     func makeUIView(context: Context) -> MapBox {
-        MapBox(style: style, dark: scheme == .dark, moves: moves, corners: route.corners)
+        MapBox(style: style, dark: scheme == .dark, moves: moves, route: route, folder: folder)
     }
 
     func updateUIView(_ view: MapBox, context: Context) {
-        view.wear(dark: scheme == .dark) { style }
+        view.wear(dark: scheme == .dark, route: route, folder: folder) { style }
         view.mark(here.map(route.place))
     }
 
@@ -198,17 +200,17 @@ struct TopoMap: UIViewRepresentable {
 /// The map view, framed on the run once it has a size.
 final class MapBox: UIView, MLNMapViewDelegate {
     private let map: MLNMapView
-    private let runBox: MLNCoordinateBounds
+    private var route: RouteDrawing
+    private var folder: URL
     private var dark: Bool
     private var framed = false
     private var point: RouteDrawing.Place?
 
-    init(style: String, dark: Bool, moves: Bool, corners: (southWest: RouteDrawing.Place, northEast: RouteDrawing.Place)) {
+    init(style: String, dark: Bool, moves: Bool, route: RouteDrawing, folder: URL) {
         map = MLNMapView(frame: .zero, styleJSON: style)
         self.dark = dark
-        runBox = MLNCoordinateBounds(
-            sw: CLLocationCoordinate2D(latitude: corners.southWest.lat, longitude: corners.southWest.lon),
-            ne: CLLocationCoordinate2D(latitude: corners.northEast.lat, longitude: corners.northEast.lon))
+        self.route = route
+        self.folder = folder
         super.init(frame: .zero)
         map.delegate = self
         map.isUserInteractionEnabled = moves
@@ -234,17 +236,35 @@ final class MapBox: UIView, MLNMapViewDelegate {
         // The map learns its size in its own layout; asked to frame anything
         // before that, it stays on the whole world.
         map.layoutIfNeeded()
+        let (southWest, northEast) = route.corners
+        let runBox = MLNCoordinateBounds(
+            sw: CLLocationCoordinate2D(latitude: southWest.lat, longitude: southWest.lon),
+            ne: CLLocationCoordinate2D(latitude: northEast.lat, longitude: northEast.lon))
         map.setVisibleCoordinateBounds(runBox, edgePadding: UIEdgeInsets(top: 32, left: 32, bottom: 40, right: 32),
                                        animated: false, completionHandler: nil)
         // Debug builds only, so the walkthrough fails instead of photographing the world.
         assert(map.zoomLevel > 3, "the map did not open on the run")
     }
 
-    func wear(dark now: Bool, _ style: () -> String) {
-        guard now != dark else { return }
+    /// Draws again when the theme, the map or the run's own line changed, and
+    /// frames the run again only for a new line.
+    func wear(dark now: Bool, route line: RouteDrawing, folder pack: URL, _ style: () -> String) {
+        let moved = line != route
+        guard now != dark || pack != folder || moved else { return }
         dark = now
+        route = line
+        folder = pack
         map.styleJSON = style()
+        if moved { frameRun() }
     }
+
+    #if DEBUG
+    /// The walkthrough fails on a map that cannot load, instead of
+    /// photographing an empty one.
+    func mapViewDidFailLoadingMap(_ mapView: MLNMapView, withError error: any Error) {
+        if AppModel.isFixture { assertionFailure("the map did not load: \(error)") }
+    }
+    #endif
 
     func mark(_ place: RouteDrawing.Place?) {
         guard place != point else { return }
