@@ -52,7 +52,15 @@ struct RunningZonesView: View {
                 if !model.proposals.isEmpty { proposals }
                 CardFrame(title: "Your zones") {
                     if model.zones.isEmpty { NoteText(RunningZonesModel.none) } else { ZoneRows(rows: model.zones) }
-                    ForEach(model.basis, id: \.self) { NoteText($0) }
+                    if let stale = model.stale { NoteText(stale) }
+                    if !model.basis.isEmpty {
+                        FoldSection("What they rest on", line: nil, fold: .list("zone-basis")) {
+                            VStack(alignment: .leading, spacing: 6) {
+                                ForEach(model.basis, id: \.self) { NoteText($0) }
+                                if data.zones.speed != nil { NoteText(RunningZonesModel.paceNote) }
+                            }
+                        }
+                    }
                     Button(model.zones.isEmpty ? "Set your zones" : "Change your zones") { draft = ZoneForm(draft: ZoneDraft(data, today: today)) }
                         .font(Words.strong)
                         .foregroundStyle(Theme.accent)

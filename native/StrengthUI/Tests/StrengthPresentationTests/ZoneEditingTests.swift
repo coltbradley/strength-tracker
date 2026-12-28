@@ -184,6 +184,12 @@ struct PlannedRunZoneTests {
         #expect(!RunIntensityModel.build(same, timeZone: denver).canCompare)
     }
 
+    @Test("only a threshold out of date is said beside the zones")
+    func stale() {
+        let m = RunningZonesModel.build(FixtureReads.zones, timeZone: denver)
+        #expect(m.stale == "Your lactate threshold is out of date, so these may be too. Worth a retest." && m.zones.count == 5)
+    }
+
     @Test("a waiting proposal is one quiet line")
     func suggestion() {
         #expect(RunningZonesModel.suggestion(FixtureReads.zones) == "Your recent runs suggest that your zone 2 ends at 149 bpm.")

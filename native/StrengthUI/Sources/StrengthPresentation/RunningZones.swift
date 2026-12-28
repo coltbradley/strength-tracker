@@ -65,6 +65,12 @@ public struct RunningZonesModel: Equatable, Sendable {
         var seen = Set<String>()
         return tables.filter { !$0.rows.isEmpty || $0.id == "Heart rate zones" && !zones.isEmpty }.flatMap(\.lines).filter { seen.insert($0).inserted }
     }
+    /// The one thing about them to see at once: which threshold is out of date.
+    public var stale: String? {
+        let old = thresholds.filter(\.isStale).map { $0.name.lowercased() }
+        return old.isEmpty || zones.isEmpty ? nil : "Your \(old.joined(separator: " and ")) \(old.count == 1 ? "is" : "are") out of date, so these may be too. Worth a retest."
+    }
+    public static let paceNote = "The paces are shares of your critical speed. What you really run at the top of your zone 2 is on the Running page, and can differ."
     public static let none = "No zones yet. Set them from your highest heart rate or your own numbers, or confirm a threshold your runs suggest."
 
     /// One line for the Running page when the newest proposal is waiting; the numbers are on the zones page.

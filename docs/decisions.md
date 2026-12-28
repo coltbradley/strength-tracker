@@ -10875,9 +10875,25 @@ page: Program has them, and there they can be opened.
   six and twelve months ago. It takes the level minutes with a chest strap that the fitness digest already had, after the warm-up, and
   evens out warm air, the time into the run and the beats between the run and the edge. It replaces the earlier "speed at the same
   heart rate" card: one method and one verdict. Road and trail are never mixed.
-- **A change is said only past twice its error and 1.5%.** Otherwise the card says there is no clear change, and how large one would
+- **A change is said only past 2.3 times its error and 1.5%.** How much an athlete's form swings, and how much one run differs from
+  the next, is learned from their own runs, so someone whose form swings gets a wider band and a later sentence. Line and band are
+  always drawn; only the sentence waits. Otherwise the card says there is no clear change, and how large one would
   have to be to show. Where few runs come near the top of zone 2, it is the heart rate run most at, and says so. Threshold stands
-  beside it only where enough runs were held there. The rates are measured in `HeldTrendTests` (`HELD_CASES=1000`).
+  beside it only where enough runs were held there.
+- **Measured** (`HeldRates`, `HELD_CASES=1000`; a made-up year of runs per athlete, about two a week with a strap). Told of a change
+  that was not there, at any of the four times: 0 to 0.4% in ordinary cases (uneven runs, hot summers, no thermometer, two or five
+  runs a week, spells of form of 1%), 0.9% with spells of 1.5%, 1.4 to 1.5% with spells of 2%. The first version, with one width for
+  all, had 3 to 9% there in a prototype. Never the wrong way round. A real change, found at 6 and at 12 months: 8% over half a year 92 and 99%; the
+  same with spells of 1.5% 71 and 87%; with two runs a week 66 and 87%; 5% over half a year 28 and 53%; 5% over a year 2 and 61%;
+  3% hardly ever. At three months 8% is found in 5% of cases, at one month nothing. From raw samples, 25 athletes: none told falsely,
+  8% found in 22. With eight months of runs instead of a year, 8% is found in about 4 of 10, and the size said is about two thirds of
+  the true one after half a year (prototype). No real athlete's runs were used.
+- **Our own threshold, and the watch's beside it.** `threshold_from_runs` is the one function for the threshold heart rate worked out
+  from the athlete's own races of 30 to 60 minutes and 30-minute trials. Of the watch it uses measured heart rate and time only: a race's
+  average heart rate is the device's average of its own beats. The top of zone 2 comes from the drift of steady flat runs, critical speed
+  from the best distances over time. No maker's threshold, zone, training effect or VO2 max is read. Where the watch gives a threshold
+  too, the zones page shows both, says whether they agree within the known noise (3 bpm), and the athlete takes one. Easy runs alone
+  cannot give a threshold, and the page says what it takes.
 - **A run counts in the zones of its own day.** Domain time and time in zone read the anchors live now until this change (2026-12-08
   and later entries), so confirming a threshold rewrote every older run. `zone_set_on` now picks the set of the day; the first of a
   kind counts for all runs before it. "Show all in today's zones" is a choice on the card, offered only where the two differ.
