@@ -124,57 +124,6 @@ extension Mutation {
     }
 }
 
-public struct SetNote: Codable, Equatable, Sendable {
-    public var setId: String
-    public var note: String
-    enum CodingKeys: String, CodingKey { case note, setId = "set_id" }
-    public init(setId: String, note: String) {
-        self.setId = setId
-        self.note = note
-    }
-}
-
-/// One prescription as a session answered it, from `v_adherence`: the load is
-/// the one planned for that day, a percentage of that day's training max included.
-public struct PlannedRow: Codable, Equatable, Sendable {
-    public var prescriptionId: String
-    public var exerciseId: String
-    public var repsMin: Int
-    public var repsMax: Int
-    public var loadKg: Double?
-    public var loadEntry: String?
-    public var enteredLoad: Double?
-    public var enteredUnit: String?
-    public var loggedEntry: String?
-    /// From the prescription itself; the view does not carry them.
-    public var sets: Int?
-    public var tracking: String?
-    enum CodingKeys: String, CodingKey {
-        case sets, tracking
-        case prescriptionId = "prescription_id", exerciseId = "exercise_id", repsMin = "reps_min", repsMax = "reps_max"
-        case loadKg = "prescribed_load_kg", loadEntry = "prescribed_load_entry", enteredLoad = "prescribed_entered_load"
-        case enteredUnit = "prescribed_entered_unit", loggedEntry = "actual_load_entry"
-    }
-
-    /// One a prescription, in the order they were first answered.
-    static func lifts(_ rows: [PlannedRow]) -> [AskedLift] {
-        var order: [String] = []
-        var by: [String: [PlannedRow]] = [:]
-        for r in rows {
-            if by[r.prescriptionId] == nil { order.append(r.prescriptionId) }
-            by[r.prescriptionId, default: []].append(r)
-        }
-        return order.compactMap { id in
-            guard let all = by[id], let r = all.first else { return nil }
-            // One side says "per hand" and the other says nothing: the numbers may be on different scales.
-            let isUnclear = all.contains { ($0.loadEntry == "per_side" && $0.loggedEntry == nil) || ($0.loadEntry == nil && $0.loggedEntry == "per_side") }
-            let load = r.loadKg.map { WrittenSet(kg: $0, entry: r.loadEntry, enteredLoad: r.enteredLoad, enteredUnit: r.enteredUnit, reps: 0) }
-            return AskedLift(id: id, exerciseId: r.exerciseId, sets: r.sets, repsMin: r.repsMin, repsMax: r.repsMax,
-                               tracking: r.tracking, load: load, isLoadUnclear: isUnclear)
-        }
-    }
-}
-
 public extension RecordSet {
     /// nil when its time cannot be read.
     init?(_ s: SetRow, receipt: SetReceipt = .saved) {

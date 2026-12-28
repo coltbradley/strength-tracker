@@ -18,7 +18,7 @@ Branch of origin: `feat/strengthcore-swift`.
 | `StrengthStore/` | `StrengthStore` | `SyncedStore`: the account's synced rows and cursors in SQLite (GRDB), one file per account, and the local views screens read. Later: mutation log, overlay projection, export and repair. | Built: the store and its views. The iPhone app reads it behind a switch, off by default |
 | `StrengthSync/` | `StrengthSync` | `SyncPull`: the pull engine over `sync_pull`. Later: the Realtime ping and the upload worker. | Built: the pull. The iPhone app runs it behind the same switch |
 | `StrengthUI/` | `StrengthUI` | The read contract (`StrengthReads`), sign-in (`StrengthAuth`), pure view models (`StrengthPresentation`), the Garmin delivery seam (`GarminDelivery`), the iPhone's own Garmin sync (`GarminPull`) and SwiftUI screens (`StrengthUI`). | Started: Mac analysis screens |
-| `Mac/` | | The macOS app target (XcodeGen, SwiftUI, no Catalyst). | Read-only on the signed-in account: today, week, history, endurance, zones, body, trends, season; Garmin placeholder |
+| `Mac/` | | The macOS app target (XcodeGen, SwiftUI, no Catalyst). | Read-only on the signed-in account: Today, Program, Record (every session and activity, lift and session pages), Trends, runs and ski days, Season |
 | `fixtures/` | | `sync-pull.json`, the real `sync_pull`'s recorded answers, and `local-views.json`, the real views' (both generated, never edited). | |
 | app targets | | iPhone app, widgets, controls, Live Activity. | iPhone v0 built (`project.yml`, `App/`, `Widgets/`); TestFlight build 13 (ST-145), which predates the latest code here |
 | `parity-ledger.md` | | Every TypeScript module and test file being moved, and its Swift status. | Per file; per-test rows not generated |
@@ -368,6 +368,8 @@ StrengthUI/
     TrainingTrendsReads.swift PostgRESTTrainingTrendsReads.swift
     FixtureTrainingTrendsReads.swift
                                     the Trends page, one read per card
+    RecordReads.swift PostgRESTRecordReads.swift FixtureRecordReads.swift
+                                    one lift, one past session, and each session's lifts
     PhaseGates.swift PhaseTransitions.swift
                                     a phase's exit conditions, what the server says of
                                     them, and the recorded moves (phase_transitions)
@@ -380,7 +382,11 @@ StrengthUI/
     SecretStore.swift               the kept session: the Keychain, or a fake in tests
     SignInRules.swift               the typed code, the resend wait, the build's configuration
   Sources/StrengthPresentation/     pure view models, builds on Linux
-    History.swift Season.swift LiftTrends.swift Freshness.swift Dates.swift
+    Season.swift LiftTrends.swift Freshness.swift Dates.swift
+    LiftPage.swift SessionPage.swift RecordPages.swift
+                                    a lift's page and a past session's, on every device
+    RecordTimeline.swift DeskPlaces.swift
+                                    the Mac's one list of everything done, and its way around
     Endurance.swift Wellness.swift  the activity list, one activity, the wellness tiles
     AccountDay.swift                today and the windows around it, in the account's zone
     TrainingDays.swift Today.swift Week.swift
@@ -397,7 +403,10 @@ StrengthUI/
   Sources/StrengthUI/               SwiftUI screens (#if canImport(SwiftUI))
 Mac/
   project.yml                       XcodeGen: macOS 14 app, sandboxed, unsigned by default
-  Sources/StrengthMacApp.swift      window, sidebar, settings (load unit)
+  Sources/StrengthMacApp.swift      the app, its menu bar, settings (load unit)
+  Sources/Desk.swift                the window: sidebar, kept panes, back and forward (`DeskPlaces`)
+  Sources/Panes.swift               what each pane holds, and the pages opened on one
+  Sources/Plan/                     the Program pane
   Sources/MacAccount.swift          configuration, session and reads; what each state shows
   Sources/SignInView.swift          email, then the six-digit code
   Sources/AccountWindow.swift       waits for the account's zone, turns the day over

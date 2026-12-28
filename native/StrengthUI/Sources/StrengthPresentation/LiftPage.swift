@@ -171,6 +171,11 @@ public struct LiftPage: Equatable, Sendable {
     /// The first instant whose rows the charts can use, a day early for any time zone.
     public static func since(_ now: Date) -> Date { now.addingTimeInterval(-Double(weeksCharted * 7 + 1) * 86_400) }
 
+    /// The same as a day, for reads that take one.
+    public static func chartedFrom(today: String) -> String {
+        Dates.dayNumber(today).map { Dates.day(fromNumber: firstCharted($0) - 1) } ?? today
+    }
+
     /// The Monday the weekly bars start on.
     public static func firstWeek(today: String) -> String? {
         Dates.dayNumber(today).map { Dates.day(fromNumber: PastWeek.monday($0) - 7 * (weeksCounted - 1)) }

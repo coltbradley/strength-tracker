@@ -1,0 +1,176 @@
+// The window: the sidebar, the panes kept beside it, and the pages opened on
+// them. Where it is and how it goes back are `DeskPlaces`, tested on Linux.
+
+import Observation
+import StrengthCore
+import StrengthPresentation
+import StrengthReads
+import StrengthStyle
+import StrengthUI
+import SwiftUI
+
+/// Every read the Mac's panes use; the account's and the sample data both have them all.
+typealias MacReads = AnalysisReads & EnduranceReads & PlannedRunReads & RecordReads & RouteMapReads & RunningPlanReads & RunningZonesReads
+    & TrainingTrendsReads & TrainingWeekReads
+
+/// One window's state, reached by the menu bar through the focused scene.
+@MainActor @Observable
+final class Desk {
+    var places: DeskPlaces
+    /// Goes up to read everything again.
+    var reload = 0
+    /// Goes up when the record's search is asked for.
+    private(set) var searches = 0
+
+    init(_ pane: DeskPane = .today) { places = DeskPlaces(pane) }
+
+    func find() {
+        if places.pane != .record { places.show(.record) }
+        searches += 1
+    }
+}
+
+struct DeskKey: FocusedValueKey { typealias Value = Desk }
+
+extension FocusedValues {
+    var desk: Desk? {
+        get { self[DeskKey.self] }
+        set { self[DeskKey.self] = newValue }
+    }
+}
+
+/// Opens a page in this window from anywhere below it: `openPage(.lift(id: id, name: name))`.
+struct OpenPage {
+    var action: @MainActor (DeskPage) -> Void = { _ in }
+    @MainActor func callAsFunction(_ page: DeskPage) { action(page) }
+}
+
+private struct OpenPageKey: EnvironmentKey {
+    static var defaultValue: OpenPage { OpenPage() }
+}
+
+private struct PaneIsShownKey: EnvironmentKey { static let defaultValue = true }
+
+extension EnvironmentValues {
+    var openPage: OpenPage {
+        get { self[OpenPageKey.self] }
+        set { self[OpenPageKey.self] = newValue }
+    }
+
+    /// False in a pane that is kept while another shows: it has no business in the toolbar.
+    var paneIsShown: Bool {
+        get { self[PaneIsShownKey.self] }
+        set { self[PaneIsShownKey.self] = newValue }
+    }
+}
+
+struct MacRootView: View {
+    let account: MacAccount
+    let reads: any MacReads
+    let isSample: Bool
+    /// The account's zone (`app_tz`), never the Mac's: `AccountWindow`.
+    let timeZone: TimeZone
+    /// The sample's days are fixed, so it is always the same Tuesday there.
+    let now: @Sendable () -> Date
+
+    @State private var desk = Desk()
+    @SceneStorage("pane") private var savedPane = ""
+    /// Device-local display preference (AGENTS.md, Settings): never synced.
+    @AppStorage("loadUnit") private var unitRaw = LoadUnit.kg.rawValue
+
+    var body: some View {
+        NavigationSplitView {
+            DeskSidebar(desk: desk)
+        } detail: {
+            VStack(spacing: 0) {
+                if isSample { SampleBanner() }
+                panes
+            }
+            .background(Theme.paper.ignoresSafeArea())
+        }
+        .navigationTitle(desk.places.title)
+        .toolbar { DeskToolbar(desk: desk) }
+        .focusedSceneValue(\.desk, desk)
+        .onReceive(NotificationCenter.default.publisher(for: .strengthRefresh)) { _ in desk.reload += 1 }
+        .onAppear { if let pane = DeskPane(rawValue: savedPane), pane != desk.places.pane { desk.places = DeskPlaces(pane) } }
+        .onChange(of: desk.places.pane) { _, pane in savedPane = pane.rawValue }
+    }
+
+    /// Those visited stay as they were left, scrolled and filtered, behind the one that shows.
+    var panes: some View {
+        ZStack {
+            ForEach(DeskPane.allCases.filter(desk.places.visited.contains)) { pane in
+                let isShown = pane == desk.places.pane
+                PaneView(pane: pane, desk: desk, desktop: desktop)
+                    .environment(\.paneIsShown, isShown)
+                    .kept(isShown)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    var desktop: DeskContext {
+        DeskContext(account: account, reads: reads, timeZone: timeZone, unit: LoadUnit(rawValue: unitRaw) ?? .kg, now: now, reload: desk.reload)
+    }
+}
+
+extension View {
+    /// Out of sight, out of reach of the pointer, the keyboard and VoiceOver, but not gone.
+    func kept(_ isShown: Bool) -> some View {
+        opacity(isShown ? 1 : 0).disabled(!isShown).allowsHitTesting(isShown).accessibilityHidden(!isShown).zIndex(isShown ? 1 : 0)
+    }
+}
+
+struct SampleBanner: View {
+    var body: some View {
+        Text("Sample data. None of this is a real person’s training.")
+            .font(Words.note)
+            .foregroundStyle(Theme.text)
+            .frame(maxWidth: .infinity)
+            .padding(Tokens.s3)
+            .background(Theme.surfaceCurrent)
+    }
+}
+
+struct DeskSidebar: View {
+    let desk: Desk
+
+    var body: some View {
+        List(selection: selection) {
+            Section { ForEach(DeskPane.tabs) { row($0) } }
+            Section { ForEach(DeskPane.wide) { row($0) } } header: { Text("More").font(Words.small) }
+        }
+        .scrollContentBackground(.hidden)
+        .background(Theme.raised.ignoresSafeArea())
+        .navigationSplitViewColumnWidth(min: 180, ideal: 210, max: 280)
+    }
+
+    func row(_ pane: DeskPane) -> some View {
+        Label(pane.title, systemImage: pane.symbol).font(Words.plainStrong).tag(pane).help("\(pane.title) (⌘\(pane.number))")
+    }
+
+    var selection: Binding<DeskPane?> {
+        Binding(get: { desk.places.pane }, set: { pane in
+            if let pane, pane != desk.places.pane { desk.places.show(pane) }
+        })
+    }
+}
+
+struct DeskToolbar: ToolbarContent {
+    let desk: Desk
+
+    var body: some ToolbarContent {
+        ToolbarItemGroup(placement: .navigation) {
+            Button("Back", systemImage: "chevron.left") { desk.places.goBack() }
+                .help("Back (⌘[)")
+                .disabled(!desk.places.canGoBack)
+            Button("Forward", systemImage: "chevron.right") { desk.places.goForward() }
+                .help("Forward (⌘])")
+                .disabled(!desk.places.canGoForward)
+        }
+        ToolbarItem(placement: .primaryAction) {
+            Button("Refresh", systemImage: "arrow.clockwise") { NotificationCenter.default.post(name: .strengthRefresh, object: nil) }
+                .help("Read everything again (⌘R)")
+        }
+    }
+}

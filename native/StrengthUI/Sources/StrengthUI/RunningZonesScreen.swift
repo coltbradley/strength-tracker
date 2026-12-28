@@ -25,7 +25,7 @@ public struct RunningZonesScreen: View {
         ReadView(reload: reload, timeZone: timeZone, load: { await reads.runningZones() }) { data in
             RunningZonesView(model: RunningZonesModel.build(data, timeZone: timeZone))
         }
-        .navigationTitle("Zones")
+        .screenTitle("Zones")
     }
 }
 

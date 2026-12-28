@@ -2,6 +2,7 @@ import CoreBridge
 import StrengthPresentation
 import StrengthStore
 import StrengthSync
+import StrengthUI
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -42,8 +43,12 @@ struct SessionDetailView: View {
             VStack(alignment: .leading, spacing: Tokens.s6) {
                 header(page)
                 problems
-                if read { ForEach(page.lifts) { liftCard($0) } }
-                if !skips.isEmpty { skipped }
+                if read {
+                    ForEach(page.lifts) { lift in
+                        SessionLiftCard(lift: lift, name: names[lift.id], review: SetReceipt.needsReview("").label) { openLift = lift.id }
+                    }
+                }
+                if !skips.isEmpty { SessionSkipsCard(skips: skipped) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(Theme.gutter)
@@ -85,60 +90,11 @@ struct SessionDetailView: View {
         }
         if namesFailed { dim("Couldn’t load names.") }
         if !read { ProgressView().frame(maxWidth: .infinity, minHeight: 120) }
-        if read, sets.isEmpty, !missing.contains("sets") { dim("No sets in this session.") }
+        if read, sets.isEmpty, !missing.contains("sets") { dim(RecordWords.noSetsInSession) }
     }
 
-    func liftCard(_ lift: SessionPage.Lift) -> some View {
-        VStack(alignment: .leading, spacing: Tokens.s4) {
-            Button { openLift = lift.id } label: {
-                HStack {
-                    Text(names[lift.id] ?? Records.unnamed).font(Words.strong).foregroundStyle(Theme.text).multilineTextAlignment(.leading)
-                    Spacer()
-                    Image(systemName: "chevron.right").foregroundStyle(Theme.textDim).accessibilityHidden(true)
-                }
-                .frame(minHeight: Theme.minTarget)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("session-lift-\(lift.id)")
-            ForEach(lift.lines) { setLine($0) }
-            if let planned = lift.planned { dim(planned) }
-            ForEach(lift.notes) { n in
-                VStack(alignment: .leading, spacing: 0) {
-                    Text("Note on \(n.set)").font(Words.small).foregroundStyle(Theme.textDim)
-                    Text(n.text).font(Words.plain).foregroundStyle(Theme.text)
-                }
-            }
-            ForEach(lift.unsaved, id: \.self) { u in
-                let isReview = u.hasSuffix(SetReceipt.needsReview("").label)
-                Text("\(isReview ? "!" : "◐") \(u)").font(Typeface.mono(13)).foregroundStyle(isReview ? Theme.danger : Theme.textDim)
-                    .accessibilityLabel(u)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .cardStyle(radius: Tokens.radiusCard)
-    }
-
-    func setLine(_ l: SessionPage.Line) -> some View {
-        VStack(alignment: .leading, spacing: Tokens.s1) {
-            if let label = l.label { Text(label).font(Words.small).foregroundStyle(Theme.textDim) }
-            Text(l.words).font(l.label == nil ? Words.heading : Words.body).foregroundStyle(Theme.text)
-            if let rpe = l.rpe { dim(rpe) }
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    var skipped: some View {
-        VStack(alignment: .leading, spacing: Tokens.s4) {
-            Text("Skipped").eyebrow(weight: .bold)
-            ForEach(skips, id: \.id) { k in
-                Text((names[k.exerciseId] ?? Records.unnamed) + (k.scope == .warmups ? " · warm-ups" : "") + (k.reason.map { " · \($0)" } ?? ""))
-                    .font(Words.body).foregroundStyle(Theme.text)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .cardStyle(radius: Tokens.radiusCard)
-        .accessibilityIdentifier("session-skips")
+    var skipped: [SessionRead.Skip] {
+        skips.map { SessionRead.Skip(id: $0.id, words: RecordWords.skip(names[$0.exerciseId], warmupsOnly: $0.scope == .warmups, reason: $0.reason)) }
     }
 
     func dim(_ s: String) -> some View { Text(s).font(Words.note).foregroundStyle(Theme.textDim) }

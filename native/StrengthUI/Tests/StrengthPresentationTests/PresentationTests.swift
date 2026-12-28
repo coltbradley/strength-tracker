@@ -47,21 +47,18 @@ struct HistoryTests {
             setCounts: [SessionSetCount(sessionId: "late-sunday", totalSets: 10, workingSets: 7)],
             days: [PlannedDay(id: "pw", programId: "p", dayIndex: 0, label: "Lower A", scheduledDate: "2026-12-06", skippedAt: nil, exerciseCount: 4)]
         )
-        let inUTC = HistoryModel.weeks(page, timeZone: utc)
-        #expect(inUTC.map(\.id) == ["2026-11-30"])
+        let inUTC = RecordTimeline.build(history: page, activities: nil, lifts: nil, today: "2026-12-08", timeZone: utc).weeks(.lifting)
+        #expect(inUTC.map(\.title) == ["Last week"])
         let rows = inUTC[0].rows
-        #expect(rows.map(\.id) == ["late-sunday", "open"])
+        #expect(rows.map(\.source) == ["late-sunday", "open"])
         #expect(rows[0].title == "Lower A")
-        #expect(rows[0].durationMinutes == 65)
-        #expect(rows[0].workingSets == 7)
-        #expect(rows[0].sessionRpe == nil)
-        #expect(rows[1].title == "Unplanned session")
-        #expect(rows[1].isOpen)
-        #expect(rows[1].workingSets == 0)
+        #expect(rows[0].line == "Sun 6 Dec · 65 min · 10 sets", "no rating is made up")
+        #expect(rows[1].title == "Session")
+        #expect(rows[1].line == "Wed 2 Dec · open · no sets · RPE 8")
 
         // Sunday 20:00 UTC is Monday morning in Auckland: a new week there.
-        let inNZ = HistoryModel.weeks(page, timeZone: auckland)
-        #expect(inNZ.map(\.id) == ["2026-12-07", "2026-11-30"])
+        let inNZ = RecordTimeline.build(history: page, activities: nil, lifts: nil, today: "2026-12-08", timeZone: auckland).weeks(.lifting)
+        #expect(inNZ.map(\.title) == ["This week", "Last week"])
     }
 }
 
@@ -182,7 +179,8 @@ struct FixtureTests {
     func fixtures() async throws {
         let reads = FixtureReads()
         let history = try #require(await reads.history(limit: 50))
-        #expect(HistoryModel.weeks(history.value, timeZone: utc).flatMap(\.rows).count == FixtureReads.sessions.count)
+        let timeline = RecordTimeline.build(history: history.value, activities: nil, lifts: nil, today: "2026-12-08", timeZone: utc)
+        #expect(timeline.weeks(.all).flatMap(\.rows).count == FixtureReads.sessions.count)
         let trends = try #require(await reads.liftTrends(weeks: 26))
         #expect(LiftTrends.build(trends.value, timeZone: utc).count == 3)
         let season = try #require(await reads.season())

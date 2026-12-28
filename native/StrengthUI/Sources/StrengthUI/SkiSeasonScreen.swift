@@ -40,7 +40,7 @@ public struct SkiSeasonScreen: View {
                                        description: Text("Ski days from your watch appear here after a sync."))
             }
         }
-        .navigationTitle("Ski season")
+        .screenTitle("Ski season")
         #if os(iOS)
         // Without its own ground the back button lies on top of what scrolls under it.
         .toolbarBackground(colors.map { AnyShapeStyle($0.page) } ?? AnyShapeStyle(.background), for: .navigationBar)

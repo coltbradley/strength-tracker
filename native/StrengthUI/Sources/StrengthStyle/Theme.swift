@@ -3,7 +3,8 @@
 // Mono, and the shapes are the Version D cards, keys and dock. The iPhone app
 // and the shared screens of StrengthUI both draw with it.
 // No literal colours here: a colour changes in styles.css and nowhere else.
-// On the Mac the type stays the system's; the colours are the same.
+// On the Mac the same type is a step smaller, as a Mac's text is, and controls
+// are the size a pointer needs.
 
 #if canImport(SwiftUI)
 import SwiftUI
@@ -61,8 +62,12 @@ public enum Theme {
     public static let plate1h = role(Tokens.plate1h)
     public static let plateSteel = role(Tokens.plateSteel)
 
-    /// AGENTS: controls are at least 44 pt.
+    /// AGENTS: controls are at least 44 pt. A pointer needs less than a finger.
+    #if os(macOS)
+    public static let minTarget: CGFloat = 28
+    #else
     public static let minTarget: CGFloat = Tokens.tapMin
+    #endif
     public static let gutter: CGFloat = Tokens.gutter
 }
 
@@ -79,7 +84,6 @@ public enum Typeface {
         font("ChivoMono-Medium", size, weight, style)
     }
 
-    #if canImport(UIKit)
     private static func wght(_ w: Font.Weight) -> CGFloat {
         switch w {
         case .ultraLight: 200
@@ -94,6 +98,7 @@ public enum Typeface {
         }
     }
 
+    #if canImport(UIKit)
     private static func uiStyle(_ s: Font.TextStyle) -> UIFont.TextStyle {
         switch s {
         case .largeTitle: .largeTitle
@@ -128,40 +133,42 @@ public enum Typeface {
     }
     #else
     private static func font(_ postscript: String, _ size: CGFloat, _ weight: Font.Weight, _ style: Font.TextStyle) -> Font {
-        .system(style, design: postscript.hasPrefix("ChivoMono") ? .monospaced : .default, weight: weight)
+        Font(nsFont(postscript, size, weight) as CTFont)
+    }
+
+    /// The iPhone's 16-point body is 14 here; nothing is below 11.
+    static func nsFont(_ postscript: String, _ size: CGFloat, _ weight: Font.Weight) -> NSFont {
+        let points = max(11, (size * 0.86).rounded())
+        let wghtTag = 0x7767_6874 // 'wght'
+        let descriptor = NSFontDescriptor(fontAttributes: [.name: postscript, .variation: [wghtTag: wght(weight)]])
+        if let chivo = NSFont(descriptor: descriptor, size: points), chivo.fontName.hasPrefix(postscript.split(separator: "-")[0]) { return chivo }
+        // The font is missing: never invisible text.
+        let system: NSFont.Weight = weight == .regular ? .regular : .bold
+        return postscript.hasPrefix("ChivoMono") ? .monospacedSystemFont(ofSize: points, weight: system) : .systemFont(ofSize: points, weight: system)
     }
     #endif
 }
 
-/// The steps of the type, by what the words are for. The iPhone's are Chivo;
-/// the Mac's are the system's own.
+/// The steps of the type, by what the words are for.
 public enum Words {
     /// The name of a page or of the thing it is about.
-    public static var title: Font { on(.title2.weight(.semibold), 27, .black, .title2) }
+    public static var title: Font { Typeface.sans(27, .black, relativeTo: .title2) }
     /// The one number a page is about.
-    public static var figure: Font { on(.largeTitle.weight(.bold), 38, .black, .largeTitle) }
+    public static var figure: Font { Typeface.sans(38, .black, relativeTo: .largeTitle) }
     /// The name of a card, and a figure that leads one.
-    public static var heading: Font { on(.title3.weight(.semibold), 20, .bold, .title3) }
+    public static var heading: Font { Typeface.sans(20, .bold, relativeTo: .title3) }
     /// The name of a row.
-    public static var strong: Font { on(.headline, 17, .bold, .headline) }
-    public static var body: Font { on(.body, 16, .regular, .body) }
+    public static var strong: Font { Typeface.sans(17, .bold, relativeTo: .headline) }
+    public static var body: Font { Typeface.sans(16, .regular, relativeTo: .body) }
     /// A sentence of a card.
-    public static var plain: Font { on(.callout, 15, .regular, .callout) }
-    public static var plainStrong: Font { on(.callout.weight(.semibold), 15, .bold, .callout) }
+    public static var plain: Font { Typeface.sans(15, .regular, relativeTo: .callout) }
+    public static var plainStrong: Font { Typeface.sans(15, .bold, relativeTo: .callout) }
     /// What only explains.
-    public static var note: Font { on(.subheadline, 14, .regular, .subheadline) }
-    public static var noteStrong: Font { on(.subheadline.weight(.semibold), 14, .bold, .subheadline) }
+    public static var note: Font { Typeface.sans(14, .regular, relativeTo: .subheadline) }
+    public static var noteStrong: Font { Typeface.sans(14, .bold, relativeTo: .subheadline) }
     /// Axes, keys and credits.
-    public static var small: Font { on(.caption, 12, .regular, .caption) }
-    public static var smallStrong: Font { on(.caption.weight(.semibold), 12, .bold, .caption) }
-
-    private static func on(_ mac: Font, _ size: CGFloat, _ weight: Font.Weight, _ style: Font.TextStyle) -> Font {
-        #if os(macOS)
-        mac
-        #else
-        Typeface.sans(size, weight, relativeTo: style)
-        #endif
-    }
+    public static var small: Font { Typeface.sans(12, .regular, relativeTo: .caption) }
+    public static var smallStrong: Font { Typeface.sans(12, .bold, relativeTo: .caption) }
 }
 
 #if canImport(UIKit)
@@ -202,6 +209,45 @@ extension View {
         self
         #else
         navigationBarTitleDisplayMode(opened ? .inline : .large)
+        #endif
+    }
+}
+
+extension View {
+    /// The name of a page in its bar. The Mac's window keeps several pages alive
+    /// at once and names the one that shows itself.
+    @ViewBuilder public func screenTitle(_ title: String) -> some View {
+        #if os(macOS)
+        self
+        #else
+        navigationTitle(title)
+        #endif
+    }
+}
+
+/// A row that leads somewhere: it dims under a finger and lights up under a pointer.
+public struct RowButtonStyle: ButtonStyle {
+    public init() {}
+    public func makeBody(configuration: Configuration) -> some View { RowFace(configuration: configuration) }
+}
+
+private struct RowFace: View {
+    let configuration: ButtonStyleConfiguration
+    #if os(macOS)
+    @State private var isOver = false
+    #endif
+
+    var body: some View {
+        #if os(macOS)
+        configuration.label
+            .background {
+                RoundedRectangle(cornerRadius: Tokens.rCard).fill(Theme.key)
+                    .padding(.horizontal, -Tokens.s4)
+                    .opacity(isOver || configuration.isPressed ? 1 : 0)
+            }
+            .onHover { isOver = $0 }
+        #else
+        configuration.label.opacity(configuration.isPressed ? 0.6 : 1)
         #endif
     }
 }

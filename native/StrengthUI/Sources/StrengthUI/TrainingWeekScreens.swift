@@ -37,7 +37,7 @@ public struct TodayScreen: View {
                     .onChange(of: TodayModel.accountDay(week, now: context.date)) { dayChanges += 1 }
             }
         }
-        .navigationTitle("Today")
+        .screenTitle("Today")
     }
 }
 
@@ -253,7 +253,7 @@ public struct WeekScreen: View {
             }
             .id(offset)
         }
-        .navigationTitle("Week")
+        .screenTitle("Week")
     }
 
     #if !os(macOS)

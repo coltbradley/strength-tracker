@@ -45,7 +45,7 @@ public struct GarminScreen: View {
             }
         }
         .formStyle(.grouped)
-        .navigationTitle("Garmin")
+        .screenTitle("Garmin")
         .task { status = await delivery.deviceStatus() }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
             receipt = nil

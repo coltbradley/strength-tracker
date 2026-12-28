@@ -1,16 +1,14 @@
-// The Mac app: analysis and planning, read-only for now. A native macOS
-// SwiftUI target (no Catalyst) over the shared StrengthUI package.
+// The Mac app: for looking back in depth, ahead over weeks, and at routes on a
+// big screen. A native macOS SwiftUI target (no Catalyst) over the shared
+// StrengthUI package. Sets are logged on the iPhone, never here.
 //
 // It shows the signed-in account's record (`MacAccount`), and the sign-in
 // screen when there is none. Sample data needs a debug build launched with
-// -sample-data. Garmin delivery is the `WorkoutDelivery` seam with its
-// not-built placeholder.
+// -sample-data.
 
-import GarminDelivery
 import StrengthCore
 import StrengthPresentation
-import StrengthReads
-import StrengthUI
+import StrengthStyle
 import SwiftUI
 
 @main
@@ -26,19 +24,25 @@ struct StrengthMacApp: App {
 
     var body: some Scene {
         WindowGroup("Strength") {
-            MacWindow(account: account, delivery: NotBuiltDelivery())
+            MacWindow(account: account)
+                .frame(minWidth: 980, minHeight: 620)
+                .background(Theme.paper.ignoresSafeArea())
+                .font(Words.body)
+                .tint(Theme.accent)
         }
+        .defaultSize(width: 1280, height: 860)
+        .windowResizability(.contentMinSize)
         .commands {
-            CommandGroup(after: .toolbar) {
-                Button("Refresh") { NotificationCenter.default.post(name: .strengthRefresh, object: nil) }
-                    .keyboardShortcut("r")
-            }
+            SidebarCommands()
+            DeskCommands()
         }
         Settings {
             VStack(alignment: .leading, spacing: 0) {
                 MacSettingsView()
                 MacAccountSettings(account: account)
             }
+            .font(Words.body)
+            .tint(Theme.accent)
         }
     }
 }
@@ -47,146 +51,34 @@ extension Notification.Name {
     static let strengthRefresh = Notification.Name("productions.graphite.strength.refresh")
 }
 
-enum Pane: String, CaseIterable, Identifiable {
-    case today, week, training, history, endurance, zones, body, trends, season, garmin
-    var id: String { rawValue }
-    var title: String {
-        switch self {
-        case .today: "Today"
-        case .week: "Week"
-        case .training: "Trends"
-        case .history: "History"
-        case .endurance: "Endurance"
-        case .zones: "Zones"
-        case .body: "Body"
-        case .trends: "All lifts"
-        case .season: "Season"
-        case .garmin: "Garmin"
+/// The menu bar. Everything here acts on the window in front.
+struct DeskCommands: Commands {
+    @FocusedValue(\.desk) private var desk
+
+    var body: some Commands {
+        CommandGroup(after: .toolbar) {
+            Button("Refresh") { NotificationCenter.default.post(name: .strengthRefresh, object: nil) }
+                .keyboardShortcut("r")
+                .disabled(desk == nil)
         }
-    }
-    var symbol: String {
-        switch self {
-        case .today: "sun.max"
-        case .week: "calendar.day.timeline.left"
-        case .training: "chart.bar.xaxis"
-        case .history: "list.bullet.rectangle"
-        case .endurance: "figure.run"
-        case .zones: "heart.text.square"
-        case .body: "bed.double"
-        case .trends: "chart.xyaxis.line"
-        case .season: "calendar"
-        case .garmin: "applewatch"
+        CommandGroup(after: .textEditing) {
+            Button("Find in Record") { desk?.find() }
+                .keyboardShortcut("f")
+                .disabled(desk == nil)
         }
-    }
-}
-
-struct MacRootView: View {
-    let reads: any AnalysisReads & EnduranceReads & TrainingWeekReads & TrainingTrendsReads & RunningZonesReads
-    let usingFixtures: Bool
-    let delivery: any WorkoutDelivery
-    /// The account's zone (`app_tz`), never the Mac's: `AccountWindow`.
-    let timeZone: TimeZone
-
-    @State private var pane: Pane? = .today
-    @State private var reload = 0
-    /// Device-local display preference (AGENTS.md, Settings): never synced.
-    @AppStorage("loadUnit") private var unitRaw = LoadUnit.kg.rawValue
-
-    private var unit: LoadUnit { LoadUnit(rawValue: unitRaw) ?? .kg }
-
-    var body: some View {
-        NavigationSplitView {
-            List(Pane.allCases, selection: $pane) { p in
-                Label(p.title, systemImage: p.symbol).tag(p)
+        CommandMenu("Go") {
+            ForEach(DeskPane.allCases) { pane in
+                Button(pane.title) { desk?.places.show(pane) }
+                    .keyboardShortcut(KeyEquivalent(Character("\(pane.number)")))
             }
-            .navigationSplitViewColumnWidth(min: 170, ideal: 190)
-        } detail: {
-            VStack(spacing: 0) {
-                if usingFixtures {
-                    Text("Sample data. None of this is a real person’s training.")
-                        .font(.callout)
-                        .frame(maxWidth: .infinity)
-                        .padding(6)
-                        .background(.blue.opacity(0.12))
-                }
-                detail
-            }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .strengthRefresh)) { _ in reload += 1 }
-        .frame(minWidth: 900, minHeight: 560)
-    }
-
-    @ViewBuilder var detail: some View {
-        let now = Date()
-        let day = AccountDay(now, timeZone)
-        let today = day.today
-        switch pane ?? .today {
-        case .today:
-            TodayScreen(reads: reads, unit: unit, timeZone: timeZone, reload: reload)
-        case .week:
-            WeekScreen(reads: reads, timeZone: timeZone, unit: unit, reload: reload)
-        case .training:
-            MacTrends(reads: reads, timeZone: timeZone, unit: unit, today: today, reload: reload,
-                      openLifts: { pane = .trends }, openBody: { pane = .body }, openZones: { pane = .zones })
-        case .history:
-            HistoryScreen(reads: reads, timeZone: timeZone, reload: reload)
-        case .endurance:
-            EnduranceScreen(reads: reads, timeZone: timeZone, reload: reload)
-        case .zones:
-            RunningZonesScreen(reads: reads, timeZone: timeZone, reload: reload)
-        case .body:
-            // Twenty-eight days ending today; a day early on the instant, so
-            // no zone's first day is cut.
-            WellnessScreen(reads: reads, timeZone: timeZone, unit: unit, today: today,
-                           since: day.adding(-27),
-                           weighedSince: Self.iso(now.addingTimeInterval(-29 * 86_400)), reload: reload)
-        case .trends:
-            TrendsScreen(reads: reads, timeZone: timeZone, unit: unit,
-                         today: today, weeks: 26, reload: reload)
-        case .season:
-            SeasonScreen(reads: reads, timeZone: timeZone, unit: unit, today: today,
-                         calendarFrom: day.adding(-14),
-                         calendarTo: day.adding(28),
-                         reload: reload)
-        case .garmin:
-            GarminScreen(delivery: delivery)
-        }
-    }
-
-    static func iso(_ d: Date) -> String {
-        let f = ISO8601DateFormatter()
-        f.formatOptions = [.withInternetDateTime]
-        return f.string(from: d)
-    }
-}
-
-/// Trends, with the two pages that have no place in the sidebar on top of it.
-struct MacTrends: View {
-    enum Page: String, Hashable, Identifiable {
-        case load, running
-        var id: String { rawValue }
-    }
-
-    let reads: any TrainingTrendsReads
-    let timeZone: TimeZone
-    let unit: LoadUnit
-    let today: String
-    let reload: Int
-    let openLifts: () -> Void
-    let openBody: () -> Void
-    let openZones: () -> Void
-    @State private var page: Page?
-
-    var body: some View {
-        NavigationStack {
-            TrainingTrendsScreen(reads: reads, timeZone: timeZone, unit: unit, today: today, reload: reload, openLifts: openLifts,
-                                 openLoad: { page = .load }, openRunning: { page = .running }, openBody: openBody)
-                .navigationDestination(item: $page) { page in
-                    switch page {
-                    case .load: TrainingLoadScreen(reads: reads, timeZone: timeZone, today: today, reload: reload)
-                    case .running: RunningTrendsScreen(reads: reads, timeZone: timeZone, today: today, reload: reload, openZones: openZones)
-                    }
-                }
+            .disabled(desk == nil)
+            Divider()
+            Button("Back") { desk?.places.goBack() }
+                .keyboardShortcut("[")
+                .disabled(desk?.places.canGoBack != true)
+            Button("Forward") { desk?.places.goForward() }
+                .keyboardShortcut("]")
+                .disabled(desk?.places.canGoForward != true)
         }
     }
 }
@@ -201,6 +93,6 @@ struct MacSettingsView: View {
             }
         }
         .padding(20)
-        .frame(width: 320)
+        .frame(width: 360)
     }
 }

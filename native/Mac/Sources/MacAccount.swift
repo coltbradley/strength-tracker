@@ -4,10 +4,10 @@
 
 import ErrorReports
 import Foundation
-import GarminDelivery
 import Observation
 import StrengthAuth
 import StrengthReads
+import StrengthStyle
 import SwiftUI
 
 @MainActor @Observable
@@ -88,15 +88,13 @@ final class MacAccount {
 /// sign-in screen, never sample data.
 struct MacWindow: View {
     let account: MacAccount
-    let delivery: any WorkoutDelivery
 
     var body: some View {
         switch account.phase {
         case .starting:
-            ProgressView().frame(minWidth: 900, minHeight: 560)
+            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
         case .misconfigured(let why):
             ContentUnavailableView("This build can’t sign in", systemImage: "wrench.and.screwdriver", description: Text(why))
-                .frame(minWidth: 900, minHeight: 560)
         case .unreadable(let why):
             ContentUnavailableView {
                 Label("The Keychain can’t be read", systemImage: "lock")
@@ -105,19 +103,18 @@ struct MacWindow: View {
             } actions: {
                 Button("Try Again") { Task { await account.readKeychainAgain() } }
             }
-            .frame(minWidth: 900, minHeight: 560)
         case .signedOut:
-            SignInView(account: account).frame(minWidth: 900, minHeight: 560)
+            SignInView(account: account)
         case .signedIn(let who, let reads):
             // A new identity per account: no screen state crosses over.
             AccountWindow(reads: reads) { zone in
-                MacRootView(reads: reads, usingFixtures: false, delivery: delivery, timeZone: zone)
+                MacRootView(account: account, reads: reads, isSample: false, timeZone: zone, now: { Date() })
             }
             .id(who.id)
         #if DEBUG
         case .sample:
             AccountWindow(reads: FixtureReads()) { zone in
-                MacRootView(reads: FixtureReads(), usingFixtures: true, delivery: delivery, timeZone: zone)
+                MacRootView(account: account, reads: FixtureReads(), isSample: true, timeZone: zone, now: { FixtureReads.now })
             }
         #endif
         }
@@ -132,11 +129,11 @@ struct MacAccountSettings: View {
     var body: some View {
         if case .signedIn(let who, _) = account.phase {
             VStack(alignment: .leading, spacing: 8) {
-                Text("Signed in as \(who.email ?? "an account with no email")").textSelection(.enabled)
+                Text("Signed in as \(who.email ?? "an account with no email")").foregroundStyle(Theme.textDim).textSelection(.enabled)
                 Button("Sign Out…") { asking = true }
             }
             .padding([.horizontal, .bottom], 20)
-            .frame(width: 320, alignment: .leading)
+            .frame(width: 360, alignment: .leading)
             .confirmationDialog("Sign out on this Mac?", isPresented: $asking) {
                 Button("Sign Out") { Task { await account.signOut() } }
             } message: {

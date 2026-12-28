@@ -69,7 +69,7 @@ public struct TrainingTrendsScreen: View {
             }
             .padding(16)
         }
-        .navigationTitle("Trends")
+        .screenTitle("Trends")
         .task(id: reload) {
             let lead = await reads.trendsLead()
             guard !Task.isCancelled else { return }
@@ -224,7 +224,7 @@ public struct TrainingLoadScreen: View {
             }
             .padding(16)
         }
-        .navigationTitle("Training load")
+        .screenTitle("Training load")
     }
 }
 
@@ -266,7 +266,7 @@ public struct RunningTrendsScreen: View {
             }
             .padding(16)
         }
-        .navigationTitle("Running")
+        .screenTitle("Running")
     }
 }
 
@@ -307,7 +307,13 @@ struct CardLink: View {
     }
     var body: some View {
         #if os(macOS)
-        Button(title, action: action)
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Text(title)
+                Image(systemName: "chevron.right").font(Words.small).accessibilityHidden(true)
+            }
+        }
+        .buttonStyle(LinkButtonStyle())
         #else
         Button(action: action) {
             HStack {
@@ -323,14 +329,8 @@ struct CardLink: View {
 }
 
 extension View {
-    /// The one card of the app; the Mac keeps its own quieter one.
-    func screenCard() -> some View {
-        #if os(macOS)
-        padding(12).background(.background.secondary, in: RoundedRectangle(cornerRadius: 10))
-        #else
-        cardStyle()
-        #endif
-    }
+    /// The one card of the app.
+    func screenCard() -> some View { cardStyle() }
 
     /// A finger's height for a small control, on a phone.
     @ViewBuilder func fingerHeight() -> some View {

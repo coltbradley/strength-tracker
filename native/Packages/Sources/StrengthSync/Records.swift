@@ -42,62 +42,6 @@ public struct SessionE1rm: Codable, Equatable, Sendable, Identifiable {
     }
 }
 
-/// `v_strength_benchmark_points`: the best single set at one load in one session.
-public struct RepRecord: Codable, Equatable, Sendable, Identifiable {
-    public var kind: String
-    public var loadKg: Double
-    /// "reps" or "seconds".
-    public var measure: String
-    public var sessionId: String
-    public var performedAt: String
-    public var bestValue: Double
-    public var id: String { "\(kind)|\(loadKg)|\(sessionId)" }
-    enum CodingKeys: String, CodingKey {
-        case kind, measure
-        case loadKg = "load_kg", sessionId = "session_id", performedAt = "performed_at", bestValue = "best_value"
-    }
-    public init(kind: String, loadKg: Double, measure: String, sessionId: String, performedAt: String, bestValue: Double) {
-        self.kind = kind
-        self.loadKg = loadKg
-        self.measure = measure
-        self.sessionId = sessionId
-        self.performedAt = performedAt
-        self.bestValue = bestValue
-    }
-}
-
-/// `v_goal_progress`.
-public struct GoalProgress: Codable, Equatable, Sendable, Identifiable {
-    /// nil while the pin is on its way to the server.
-    public var goalId: String?
-    public var exerciseId: String
-    public var exerciseName: String?
-    public var targetE1rmKg: Double
-    public var targetDate: String?
-    /// Best of the last 45 days.
-    public var recentBestE1rmKg: Double?
-    public var alltimeBestE1rmKg: Double?
-    public var pctOfTarget: Double?
-    public var id: String { exerciseId }
-    enum CodingKeys: String, CodingKey {
-        case goalId = "goal_id", exerciseId = "exercise_id", exerciseName = "exercise_name"
-        case targetE1rmKg = "target_e1rm_kg", targetDate = "target_date", recentBestE1rmKg = "recent_best_e1rm_kg"
-        case alltimeBestE1rmKg = "alltime_best_e1rm_kg", pctOfTarget = "pct_of_target"
-    }
-    public init(goalId: String?, exerciseId: String, exerciseName: String? = nil, targetE1rmKg: Double,
-                targetDate: String? = nil, recentBestE1rmKg: Double? = nil, alltimeBestE1rmKg: Double? = nil,
-                pctOfTarget: Double? = nil) {
-        self.goalId = goalId
-        self.exerciseId = exerciseId
-        self.exerciseName = exerciseName
-        self.targetE1rmKg = targetE1rmKg
-        self.targetDate = targetDate
-        self.recentBestE1rmKg = recentBestE1rmKg
-        self.alltimeBestE1rmKg = alltimeBestE1rmKg
-        self.pctOfTarget = pctOfTarget
-    }
-}
-
 // MARK: the list
 
 public struct RecordIndexEntry: Codable, Equatable, Sendable {
@@ -164,7 +108,7 @@ public struct RecordRow: Equatable, Sendable, Identifiable {
 public enum Records {
     public static let recentWindowDays = 90
     /// A lift whose name is not known here. Never its id, which is no name.
-    public static let unnamed = "Exercise"
+    public static let unnamed = RecordWords.unnamed
     static let keepSetIds = 25
 
     static func buildIndex(sets: [RecordSetRow], e1rms: [SessionE1rm]) -> [RecordIndexEntry] {
@@ -259,11 +203,7 @@ public enum Records {
         }
     }
 
-    /// Lowercase, without accents or punctuation.
-    static func searchKey(_ s: String) -> String {
-        s.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "en_US_POSIX")).lowercased()
-            .split { !($0.isASCII && ($0.isLetter || $0.isNumber)) }.joined(separator: " ")
-    }
+    static func searchKey(_ s: String) -> String { SearchWords.key(s) }
 
     /// Most recent local day first, then most sessions in the window, then
     /// name. A lift with a goal is pinned and is not repeated under `recent`.
@@ -295,18 +235,8 @@ public enum Records {
         return (sorted.filter { $0.goal != nil }, sorted.filter { $0.goal == nil })
     }
 
-    /// The record at each load, heaviest first: the view's row with the most
-    /// reps (or seconds), the earliest one when it was only equalled since.
-    public static func best(_ points: [RepRecord]) -> [RepRecord] {
-        var by: [String: RepRecord] = [:]
-        for p in points {
-            let key = "\(p.kind)|\(p.loadKg)"
-            if let held = by[key], held.bestValue > p.bestValue
-                || (held.bestValue == p.bestValue && held.performedAt <= p.performedAt) { continue }
-            by[key] = p
-        }
-        return by.values.sorted { $0.loadKg != $1.loadKg ? $0.loadKg > $1.loadKg : $0.kind < $1.kind }
-    }
+    /// The record at each load, heaviest first.
+    public static func best(_ points: [RepRecord]) -> [RepRecord] { RepRecord.best(points) }
 
     // MARK: goal targets
 
@@ -418,12 +348,6 @@ public extension LiftFacts {
 
     private static func estimate(_ e: SessionE1rm) -> LiftEstimate? {
         ISOTime.date(e.performedAt).map { LiftEstimate(sessionId: e.sessionId, at: $0, kg: e.bestE1rmKg) }
-    }
-
-    private static func best(_ p: RepRecord) -> LiftBest? {
-        ISOTime.date(p.performedAt).map {
-            LiftBest(kind: p.kind, kg: p.loadKg, isSeconds: p.measure == "seconds", sessionId: p.sessionId, at: $0, value: Int(p.bestValue))
-        }
     }
 }
 

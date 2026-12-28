@@ -40,13 +40,13 @@ public struct EnduranceScreen: View {
     public var body: some View {
         #if os(macOS)
         HSplitView {
-            list.frame(minWidth: 320, idealWidth: 380, maxWidth: 520)
+            list.scrollContentBackground(.hidden).frame(minWidth: 300, idealWidth: 340, maxWidth: 460)
             detail.frame(minWidth: 420, maxWidth: .infinity, maxHeight: .infinity)
         }
-        .navigationTitle("Endurance")
+        .screenTitle("Endurance")
         #else
         list
-            .navigationTitle("Endurance")
+            .screenTitle("Endurance")
             .navigationDestination(item: $selected) { id in
                 Group {
                     if id == Self.skiSeason {
@@ -249,7 +249,7 @@ struct ActivityDetailView: View {
                 ActivityNotes(notes: model.notes)
             }
             .padding(16)
-            .frame(maxWidth: 900, alignment: .leading)
+            .frame(maxWidth: 1000, alignment: .leading)
             .textSelection(.enabled)
         }
         .background { colors?.page.ignoresSafeArea() }
@@ -556,7 +556,7 @@ public struct WellnessScreen: View {
                 .padding(16)
             }
         }
-        .navigationTitle("Body")
+        .screenTitle("Body")
     }
 }
 

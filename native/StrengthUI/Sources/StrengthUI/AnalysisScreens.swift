@@ -1,4 +1,4 @@
-// The analysis screens: training history, every lift's trend, and the season
+// The analysis screens: every lift's trend, and the season
 // with the planned days around today. Read-only. Every number shown comes
 // from a StrengthPresentation model; loads print through StrengthCore.
 
@@ -8,66 +8,6 @@ import StrengthPresentation
 import StrengthReads
 import StrengthStyle
 import SwiftUI
-
-// MARK: History
-
-public struct HistoryScreen: View {
-    let reads: any AnalysisReads
-    let timeZone: TimeZone
-    let reload: Int
-
-    public init(reads: any AnalysisReads, timeZone: TimeZone, reload: Int) {
-        self.reads = reads
-        self.timeZone = timeZone
-        self.reload = reload
-    }
-
-    public var body: some View {
-        let reads = reads
-        ReadView(reload: reload, timeZone: timeZone, load: { await reads.history(limit: nil) }) { page in
-            let weeks = HistoryModel.weeks(page, timeZone: timeZone)
-            if weeks.isEmpty {
-                ContentUnavailableView("No sessions yet", systemImage: "dumbbell",
-                                       description: Text("Sessions logged on the iPhone appear here."))
-            } else {
-                List {
-                    ForEach(weeks) { week in
-                        Section("Week of \(Dates.shortDay(week.id))") {
-                            ForEach(week.rows) { HistoryRowView(row: $0) }
-                        }
-                    }
-                }
-            }
-        }
-        .navigationTitle("History")
-    }
-}
-
-struct HistoryRowView: View {
-    let row: HistoryRow
-    var body: some View {
-        HStack(alignment: .firstTextBaseline) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(row.title).font(Words.strong)
-                Text(Dates.shortDay(row.localDate)).font(Words.note).foregroundStyle(Theme.textDim)
-            }
-            Spacer()
-            if row.isOpen {
-                Text("In progress").foregroundStyle(Theme.accent)
-            } else if let minutes = row.durationMinutes {
-                Text("\(minutes) min").foregroundStyle(Theme.textDim)
-            }
-            Text("\(row.workingSets) working · \(row.totalSets) sets")
-                .monospacedDigit()
-                .frame(minWidth: 140, alignment: .trailing)
-            if let rpe = row.sessionRpe {
-                Text("RPE \(rpe.formatted(.number.precision(.fractionLength(0...1))))")
-                    .foregroundStyle(Theme.textDim)
-            }
-        }
-        .padding(.vertical, 2)
-    }
-}
 
 // MARK: All lifts
 
@@ -117,7 +57,7 @@ public struct TrendsScreen: View {
             }
             .padding(16)
         }
-        .navigationTitle("All lifts")
+        .screenTitle("All lifts")
     }
 }
 
@@ -148,33 +88,28 @@ public struct SeasonScreen: View {
     }
 
     public var body: some View {
-        #if os(macOS)
-        VSplitView {
-            seasonPane
-            calendarPane
-        }
-        .navigationTitle("Season")
-        #else
-        // One page to scroll: two panes would each get half a phone.
         ScrollView {
+            #if os(macOS)
+            HStack(alignment: .top, spacing: 0) {
+                seasonPane.frame(maxWidth: .infinity)
+                calendarPane.frame(width: 340).padding(.top, 16)
+            }
+            .frame(maxWidth: 1240)
+            #else
             VStack(spacing: 0) {
                 seasonPane
                 calendarPane
             }
+            #endif
         }
-        .navigationTitle("Season")
-        #endif
+        .screenTitle("Season")
     }
 
     var seasonPane: some View {
         let reads = reads
         return ReadView(reload: reload, timeZone: timeZone, load: { await reads.season() }) { snapshot in
             if let timeline = SeasonTimeline.build(snapshot, today: today) {
-                #if os(macOS)
-                ScrollView { season(timeline, snapshot) }
-                #else
                 season(timeline, snapshot)
-                #endif
             } else {
                 ContentUnavailableView("No season plan", systemImage: "calendar",
                                        description: Text("A plan drafted with the coach shows here once it exists."))
@@ -210,15 +145,6 @@ public struct SeasonScreen: View {
                 ContentUnavailableView("No planned days", systemImage: "list.bullet.rectangle",
                                        description: Text("Nothing is scheduled from \(Dates.shortDay(from)) to \(Dates.shortDay(to))."))
             } else {
-                #if os(macOS)
-                Table(rows) {
-                    TableColumn("Date") { Text(Dates.shortDay($0.date)) }
-                    TableColumn("Day") { Text($0.title) }
-                    TableColumn("Exercises") { row in Text(row.exerciseCount.map(String.init) ?? "") }
-                    TableColumn("State") { DayStateBadge(state: $0.state) }
-                }
-                #else
-                // A table on a phone shows its first column only.
                 CardFrame(title: "Planned days") {
                     ForEach(rows) { row in
                         if row.id != rows.first?.id { Divider() }
@@ -235,7 +161,6 @@ public struct SeasonScreen: View {
                     }
                 }
                 .padding([.horizontal, .bottom], 16)
-                #endif
             }
         }
         .frame(minHeight: 180)
