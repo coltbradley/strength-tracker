@@ -169,8 +169,9 @@ jobs:
     permissions:
       contents: read
     runs-on: macos-26
-    # Every screen in light and dark: about 40 minutes, and only a hang takes longer.
-    timeout-minutes: 75
+    # Every screen in light and dark: about 75 minutes with the maps and films
+    # (a good run was cut off at 75 on 2026-12-28). Only a hang takes longer.
+    timeout-minutes: 110
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
       XCODEGEN_VERSION: "2.49.0"
