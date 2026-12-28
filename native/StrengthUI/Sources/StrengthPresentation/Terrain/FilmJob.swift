@@ -69,6 +69,9 @@ public struct FilmManifest: Codable, Equatable, Sendable {
     /// Whether the pieces are one film now.
     public var isJoined = false
 
+    /// Whether its "Film ready" has had its time on the screen. nil in an older note.
+    public var isPutAway: Bool?
+
     /// A film nobody came back for is thrown away.
     static let keptFor: TimeInterval = 24 * 60 * 60
 
@@ -196,11 +199,30 @@ public struct FilmJob: Equatable, Sendable {
         end = .ready
     }
 
+    /// "Film ready" was seen: from now on it is on its run's page only.
+    public mutating func putAway() { manifest.isPutAway = true }
+
     /// Whether to say, once per film, that it waits for the app.
     public mutating func shouldTell(_ around: Surroundings, mayNotify: Bool) -> Bool {
         guard case .wait(.away) = next(around), mayNotify, !manifest.hasTold else { return false }
         manifest.hasTold = true
         return true
+    }
+}
+
+/// How long "Film ready" stays over the pages: only time it could be seen counts.
+public struct FilmChipStay: Equatable, Sendable {
+    public static let seconds = 8.0
+    private var seen = 0.0
+    public init() {}
+
+    /// Some time went by. True once it may leave: never under a finger, which
+    /// gives it the whole time again, and never while the screen is read aloud.
+    public mutating func passed(_ time: Double, isInSight: Bool, isTouched: Bool, isReadAloud: Bool) -> Bool {
+        if isTouched { seen = 0 }
+        guard isInSight, !isTouched, !isReadAloud else { return false }
+        seen += time
+        return seen >= Self.seconds
     }
 }
 
@@ -217,6 +239,7 @@ public enum FilmText {
     public static let delete = "Delete film"
     public static let failed = "The film could not be made. Try again."
     public static let other = "Another film is being made. One at a time."
+    public static let otherReady = "The film of another activity is still here. Share or delete it first."
     public static let joining = "Finishing film"
     public static let paused = "Your film is paused. Open the app to finish it."
 

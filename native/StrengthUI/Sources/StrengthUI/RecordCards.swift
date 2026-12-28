@@ -41,14 +41,14 @@ public struct LiftSessionsCard: View {
     public var body: some View {
         if !sessions.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
-                Text(RecordWords.recentSessions).eyebrow(weight: .bold)
+                Text(RecordWords.recentSessions).eyebrow(weight: .bold).accessibilityAddTraits(.isHeader)
                 ForEach(isWhole ? sessions : Array(sessions.prefix(shown))) { s in
                     Button { open(s.id) } label: { row(s) }
                         .buttonStyle(RowButtonStyle())
                         .accessibilityIdentifier("lift-session")
                 }
-                if !isWhole, sessions.count > shown {
-                    Button("Show \(sessions.count - shown) more") { isWhole = true }.buttonStyle(LinkButtonStyle())
+                if sessions.count > shown {
+                    MoreButton(closed: "Show \(sessions.count - shown) more", open: "Show the newest \(shown)", isOpen: $isWhole).buttonStyle(RowButtonStyle())
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -87,6 +87,7 @@ public struct LiftRecordsCard: View {
         if !page.records.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
                 Text(allLoads ? RecordWords.everyLoad : RecordWords.recordsOnly).eyebrow(weight: .bold).padding(.bottom, Tokens.s4)
+                    .accessibilityAddTraits(.isHeader)
                 ForEach(allLoads ? page.allRecords : page.records) { r in
                     HStack(alignment: .firstTextBaseline) {
                         Text(r.set).font(Typeface.mono(15, .bold)).foregroundStyle(Theme.text)
@@ -110,7 +111,9 @@ public struct LiftRecordsCard: View {
 
 // MARK: A session
 
-/// One lift of a session: what was done, planned, noted and not yet saved.
+/// One lift of a session: what was done, planned, noted and not yet saved. It
+/// folds to its name and a line where the page passes `isOpen`, but never with
+/// sets that are not saved.
 public struct SessionLiftCard: View {
     let lift: SessionPage.Lift
     let name: String?
@@ -120,13 +123,15 @@ public struct SessionLiftCard: View {
     let best: String?
     /// The lift against its last time, where that is known.
     let last: LastTime?
+    let isOpen: Binding<Bool>?
     /// Opens one set to be fixed; nil where none can be.
     let fix: ((String) -> Void)?
     let open: () -> Void
 
     public init(lift: SessionPage.Lift, name: String?, review: String? = nil, best: String? = nil, last: LastTime? = nil,
-                fix: ((String) -> Void)? = nil, open: @escaping () -> Void) {
+                isOpen: Binding<Bool>? = nil, fix: ((String) -> Void)? = nil, open: @escaping () -> Void) {
         self.lift = lift
+        self.isOpen = lift.staysOpen ? nil : isOpen
         self.name = name
         self.review = review
         self.best = best
@@ -137,46 +142,59 @@ public struct SessionLiftCard: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: Tokens.s4) {
-            Button(action: open) {
-                HStack {
-                    Text(name ?? RecordWords.unnamed).font(Words.strong).foregroundStyle(Theme.text).multilineTextAlignment(.leading)
-                    Spacer()
-                    Image(systemName: "chevron.right").foregroundStyle(Theme.textDim).accessibilityHidden(true)
+            if let isOpen {
+                FoldHeader(name ?? RecordWords.unnamed, line: lift.line(best: best, last: last), isOpen: isOpen.wrappedValue, face: .lift) {
+                    isOpen.wrappedValue.toggle()
                 }
-                .frame(minHeight: Theme.minTarget)
-                .contentShape(Rectangle())
+                .accessibilityIdentifier("fold-lift-\(lift.id)")
+            } else {
+                Text(name ?? RecordWords.unnamed).font(Words.strong).foregroundStyle(Theme.text).frame(minHeight: Theme.minTarget)
+                    .accessibilityAddTraits(.isHeader)
             }
-            .buttonStyle(RowButtonStyle())
-            .accessibilityIdentifier("session-lift-\(lift.id)")
-            ForEach(lift.lines) { line($0) }
-            if let best { Text(best).font(Words.noteStrong).foregroundStyle(Theme.accent).accessibilityIdentifier("session-best") }
-            if let last { LastTimeView(last: last) }
-            if let planned = lift.planned { dim(planned) }
-            ForEach(lift.notes) { n in
-                VStack(alignment: .leading, spacing: 0) {
-                    Text("Note on \(n.set)").font(Words.small).foregroundStyle(Theme.textDim)
-                    Text(n.text).font(Words.plain).foregroundStyle(Theme.text)
-                }
-            }
-            ForEach(lift.unsaved, id: \.self) { u in
-                let isReview = review.map(u.hasSuffix) ?? false
-                Text("\(isReview ? "!" : "◐") \(u)").font(Typeface.mono(13)).foregroundStyle(isReview ? Theme.danger : Theme.textDim)
-                    .accessibilityLabel(u)
-            }
-            if let fix, !lift.sets.isEmpty {
-                Menu {
-                    ForEach(lift.sets) { s in Button(s.words) { fix(s.id) } }
-                } label: {
-                    Text("Fix a set").font(Typeface.sans(16, .bold)).foregroundStyle(Theme.accent)
-                        .frame(minHeight: Theme.minTarget)
-                        .contentShape(Rectangle())
-                }
-                .accessibilityLabel("Fix a set of \(name ?? RecordWords.unnamed)")
-                .accessibilityIdentifier("fix-set-\(lift.id)")
-            }
+            if isOpen?.wrappedValue ?? true { details }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .cardStyle(radius: Tokens.radiusCard)
+    }
+
+    @ViewBuilder var details: some View {
+        ForEach(lift.lines) { line($0) }
+        if let best { Text(best).font(Words.noteStrong).foregroundStyle(Theme.accent).accessibilityIdentifier("session-best") }
+        if let last { LastTimeView(last: last) }
+        if let planned = lift.planned { dim(planned) }
+        ForEach(lift.notes) { n in
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Note on \(n.set)").font(Words.small).foregroundStyle(Theme.textDim)
+                Text(n.text).font(Words.plain).foregroundStyle(Theme.text)
+            }
+        }
+        ForEach(lift.unsaved, id: \.self) { u in
+            let isReview = review.map(u.hasSuffix) ?? false
+            Text("\(isReview ? "!" : "◐") \(u)").font(Typeface.mono(13)).foregroundStyle(isReview ? Theme.danger : Theme.textDim)
+                .accessibilityLabel(u)
+        }
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: Tokens.s9) { ways }
+            VStack(alignment: .leading, spacing: 0) { ways }
+        }
+    }
+
+    @ViewBuilder var ways: some View {
+        Button("Lift history", action: open)
+            .buttonStyle(LinkButtonStyle())
+            .accessibilityLabel("History of \(name ?? RecordWords.unnamed)")
+            .accessibilityIdentifier("session-lift-\(lift.id)")
+        if let fix, !lift.sets.isEmpty {
+            Menu {
+                ForEach(lift.sets) { s in Button(s.words) { fix(s.id) } }
+            } label: {
+                Text("Fix a set").font(Typeface.sans(16, .bold)).foregroundStyle(Theme.accent)
+                    .frame(minHeight: Theme.minTarget)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Fix a set of \(name ?? RecordWords.unnamed)")
+            .accessibilityIdentifier("fix-set-\(lift.id)")
+        }
     }
 
     func line(_ l: SessionPage.Line) -> some View {
@@ -239,7 +257,7 @@ public struct SessionSkipsCard: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: Tokens.s4) {
-            Text(RecordWords.skipped).eyebrow(weight: .bold)
+            Text(RecordWords.skipped).eyebrow(weight: .bold).accessibilityAddTraits(.isHeader)
             ForEach(skips) { Text($0.words).font(Words.body).foregroundStyle(Theme.text) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

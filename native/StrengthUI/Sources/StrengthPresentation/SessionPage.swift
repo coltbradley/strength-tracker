@@ -85,6 +85,10 @@ public struct SessionPage: Equatable, Sendable {
         public var planned: String?
         /// "1 set: On this phone".
         public var unsaved: [String]
+        /// "3 sets + 1 warm-up".
+        public var counted: String
+        /// "110 kg × 5"; nil where nothing was lifted, held or counted.
+        public var best: String?
     }
 
     public var lifts: [Lift]
@@ -102,8 +106,14 @@ public struct SessionPage: Equatable, Sendable {
             let done = by[id] ?? []
             return Lift(id: id, sets: one(done, unit), lines: lines(done, unit), notes: done.compactMap { s in
                 notes[s.id].flatMap { $0.isEmpty ? nil : Note(id: s.id, set: SetWords.one(s.set, unit), text: $0) }
-            }, planned: plan(planned.filter { $0.exerciseId == id }, unit), unsaved: unsaved(done))
+            }, planned: plan(planned.filter { $0.exerciseId == id }, unit), unsaved: unsaved(done), counted: counted(done),
+                        best: LastTime.best(LastTime.work(done)).map { SetWords.one($0.set, unit) })
         })
+    }
+
+    static func counted(_ sets: [RecordSet]) -> String {
+        let warmups = sets.filter { $0.type == .warmup }.count
+        return SessionWords.counts(sets: sets.count - warmups, warmups: warmups)
     }
 
     /// Warm-ups and sets are numbered apart, as in the live workout.

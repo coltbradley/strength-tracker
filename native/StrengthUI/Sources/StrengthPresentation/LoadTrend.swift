@@ -69,6 +69,7 @@ public struct LoadTrendModel: Equatable, Sendable {
 
     public static let explainer = "This is how much you've trained, smoothed. It isn't fitness, and it can't tell you you're ready. Use it to see whether you're building, holding or backing off."
     public static let formula = "Training load is a session's minutes times the effort (RPE) you gave it. A session you did not rate is left out, or estimated from how hard your recent ones were and shown apart."
+    public static let formulaInShort = "Minutes times the effort (RPE) you gave them"
     public static let empty = "No finished sessions in this window."
 
     /// nil when there is nothing in the window.

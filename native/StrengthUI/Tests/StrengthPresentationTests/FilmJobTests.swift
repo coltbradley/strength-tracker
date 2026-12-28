@@ -152,4 +152,29 @@ struct FilmJobTests {
         other.unjoined()
         #expect(other.end == .failed)
     }
+
+    @Test("Film ready leaves after eight seconds in sight, never under a finger or while the screen is read aloud")
+    func chipLeaves() {
+        func leaves(_ stay: inout FilmChipStay, _ seconds: Double, isInSight: Bool = true, isTouched: Bool = false, isReadAloud: Bool = false) -> Bool {
+            (0..<Int(seconds * 4)).contains { _ in stay.passed(0.25, isInSight: isInSight, isTouched: isTouched, isReadAloud: isReadAloud) }
+        }
+        var stay = FilmChipStay()
+        #expect(!leaves(&stay, 5))
+        #expect(!leaves(&stay, 60, isInSight: false), "under a sheet nobody has seen it")
+        #expect(!leaves(&stay, 60, isTouched: true))
+        #expect(!leaves(&stay, 7.5), "a touch gives it the whole time again")
+        #expect(leaves(&stay, 0.5))
+        var read = FilmChipStay()
+        #expect(!leaves(&read, 600, isReadAloud: true))
+    }
+
+    @Test("a film that was put away stays put away after a restart, and an older note still reads")
+    func putAway() throws {
+        var job = FilmJob(spec(), now: now)
+        let before = try JSONEncoder().encode(job.manifest)
+        #expect(!String(decoding: before, as: UTF8.self).contains("isPutAway"))
+        #expect(try JSONDecoder().decode(FilmManifest.self, from: before).isPutAway == nil)
+        job.putAway()
+        #expect(try JSONDecoder().decode(FilmManifest.self, from: JSONEncoder().encode(job.manifest)).isPutAway == true)
+    }
 }

@@ -54,6 +54,8 @@ struct MapDimension: View {
     /// Counts the taps on "Show the whole run".
     var returns = 0
     var filming = false
+    /// The film of this run that is ready, while it is watched.
+    var film: SharedFilm?
     /// How tall the heights are drawn; none until there is a model to see.
     fileprivate(set) var scale: String?
 }
@@ -109,6 +111,7 @@ struct RunTerrain: View {
         .sheet(isPresented: $asks.filming) {
             FilmSheet(route: route, folder: folder, base: base, look: look, isDark: scheme == .dark)
         }
+        .filmViewer($asks.film)
         #endif
     }
 

@@ -31,6 +31,7 @@ struct RunMap: View {
             if let region, let folder = packs.folder(region) {
                 map(folder, SkiSigns(region: region.skiSigns))
                     .fullScreenCover(isPresented: $open) { FullMap(route: route, folder: folder, region: region, picked: picked, timeline: asked.timeline, at: asked.at) }
+                if let card = route.card { FilmHere(activity: card.activity) }
                 // An earlier version is showing: the new one is offered under it.
                 if !region.isHere { MapOffer(region: region) }
             } else {
@@ -198,9 +199,12 @@ struct FullMap: View {
             if shows == .solid, terrain.scale != nil {
                 Button(TerrainText.whole, systemImage: "arrow.counterclockwise") { terrain.returns += 1 }
                     .accessibilityIdentifier("terrain-whole")
-                if route?.card != nil {
-                    Button(FilmText.share, systemImage: "film") { terrain.filming = true }
-                        .accessibilityIdentifier("terrain-film")
+                if let card = route?.card {
+                    let made = FilmExporter.shared.film(of: card.activity)
+                    Button(made == nil ? FilmText.share : FilmText.ready, systemImage: made == nil ? "film" : "play.fill") {
+                        if let made { terrain.film = SharedFilm(url: made) } else { terrain.filming = true }
+                    }
+                    .accessibilityIdentifier("terrain-film")
                 }
             }
         }
