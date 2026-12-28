@@ -249,7 +249,6 @@ private struct Pen {
     var part = PaintedPart.runs
     /// Where something is already written, in squares of 8 pixels.
     private var used: Set<Int> = []
-    private var houses: [Point] = []
 
     init(ground: PaintedGround, picture: PaintedPicture, style: PaintedStyle, signs: SkiSigns, advance: @escaping (Character) -> Float) {
         (self.ground, self.picture, self.style, self.signs, self.advance) = (ground, picture, style, signs, advance)
@@ -282,11 +281,12 @@ private struct Pen {
     private func near(_ d: Float) -> Float { max(0.55, view.depth(d).size / view.size) }
 
     /// The parts of a line that no hill hides.
-    private func parts(_ line: [Point], step: Float, up: Float = 0, smooth: Int, slack: Float = 45) -> [[Point]] {
+    private func parts(_ line: [Point], step: Float, up: Float = 0, ends: Float? = nil, smooth: Int, slack: Float = 45) -> [[Point]] {
         guard line.count > 1 else { return [] }
         var out: [[Point]] = [], now: [Point] = []
-        for p in PaintedView.along(line, step * view.scale) {
-            let s = spot(p, up: up, slack: slack)
+        let points = PaintedView.along(line, step * view.scale)
+        for (i, p) in points.enumerated() {
+            let s = spot(p, up: ends.map { Self.rise(i, points.count, $0, up) } ?? up, slack: slack)
             if s.isSeen { now.append(s.at) } else {
                 if now.count > 3 { out.append(now) }
                 now = []
@@ -294,6 +294,20 @@ private struct Pen {
         }
         if now.count > 3 { out.append(now) }
         return out.map { Self.smooth($0, smooth) }
+    }
+
+    /// A cable comes down to its houses over the last few points.
+    private static let descent = 7
+    private static func rise(_ i: Int, _ count: Int, _ ends: Float, _ up: Float) -> Float {
+        let t = min(1, Float(min(i, count - 1 - i)) / Float(descent))
+        return ends + (up - ends) * t * (2 - t)
+    }
+
+    /// Without the ends that lie on a house.
+    private func outside(_ line: [Point]) -> [Point] {
+        func isIn(_ p: Point) -> Bool { picture.houses.contains { $0.covers(p) } }
+        let kept = Array(line.drop(while: isIn).reversed().drop(while: isIn).reversed())
+        return kept.count > 1 ? kept : []
     }
 
     /// Averaged along itself; the ends stay.
@@ -359,7 +373,8 @@ private struct Pen {
 
     // MARK: lifts
 
-    private static let post: Float = 46
+    /// How high the cable hangs, and how high it goes into a house.
+    private static let post: Float = 46, gate: Float = 17
 
     mutating func lifts() {
         // From the back, so a near lift stands in front of a far one.
@@ -374,11 +389,11 @@ private struct Pen {
         guard points.count > 3, let first = points.first, let last = points.last else { return }
         let isBelt = ["magic_carpet", "rope_tow"].contains(l.kind), isDrag = ["drag_lift", "platter", "t-bar", "j-bar"].contains(l.kind), isCabin = ["gondola", "cable_car", "mixed_lift"].contains(l.kind)
         let up = isBelt ? 5 : Self.post
-        for part in parts(l.line, step: 12, smooth: 3) { put(.line(part, width: 6 * unit, colour: style.ink, strength: 0.28)) }
+        for part in parts(l.line, step: 12, smooth: 3).map(outside) where !part.isEmpty { put(.line(part, width: 6 * unit, colour: style.ink, strength: 0.28)) }
         // A lift's own way across the picture, to hold its two cables apart.
         let a = spot(first).at, b = spot(last).at, way = b - a, length = max(1, (way * way).sum().squareRoot())
         let side = Point(-way.y, way.x) / length * (isBelt ? 0 : 6.5 * unit)
-        let cables = parts(l.line, step: 12, up: up * unit, smooth: 5, slack: 25)
+        let low = Self.gate * unit, cables = parts(l.line, step: 12, up: up * unit, ends: isBelt ? nil : low, smooth: 5, slack: 25).map(outside).filter { !$0.isEmpty }
         if isBelt {
             for c in cables {
                 put(.line(c, width: 11 * unit, colour: SkiSign.edge, strength: 1))
@@ -391,7 +406,7 @@ private struct Pen {
         if !isBelt {
             part = .chairs
             for i in stride(from: gap, to: points.count - gap / 2, by: gap) {
-                let foot = spot(points[i]), top = spot(points[i], up: up * unit, slack: 25)
+                let foot = spot(points[i]), top = spot(points[i], up: Self.rise(i, points.count, low, up * unit), slack: 25)
                 guard top.isSeen else { continue }
                 let n = near(foot.d) * unit, arm = side / max(0.001, 6.5 * unit) * 13 * n
                 put(.line([foot.at, top.at], width: 11 * n, colour: SkiSign.edge, strength: 0.9))
@@ -406,6 +421,8 @@ private struct Pen {
                 for s in [side, -side] { put(.line(c.map { $0 + s }, width: 3.2 * unit, colour: style.cable, strength: 1)) }
             }
             for (n, i) in stride(from: gap / 2, to: points.count, by: max(2, isCabin ? gap : gap / 2 + gap / 4)).enumerated() {
+                // None on the way into the house.
+                guard min(i, points.count - 1 - i) >= Self.descent else { continue }
                 var s = spot(points[i], up: up * unit, slack: 25)
                 guard s.isSeen else { continue }
                 s.at += n % 2 == 0 ? side : -side
@@ -413,15 +430,6 @@ private struct Pen {
             }
             part = .chairs
             for s in hung.sorted(by: { $0.d > $1.d }) { isCabin ? cabin(s) : isDrag ? bar(s) : chair(s) }
-        }
-        part = .lifts
-        for p in [first, last].sorted(by: { view.seen($0).d > view.seen($1).d }) {
-            let s = spot(p)
-            // Two lifts that meet share a house.
-            if s.isSeen, !houses.contains(where: { let d = $0 - s.at; return (d * d).sum().squareRoot() < 34 * unit }) {
-                houses.append(s.at)
-                station(s)
-            }
         }
     }
 
@@ -451,20 +459,6 @@ private struct Pen {
         put(.line([at, at + Point(0, 17) * n], width: 2.2 * n, colour: style.cable, strength: 1))
         put(.line([at + Point(-6, 17) * n, at + Point(6, 17) * n], width: 4 * n, colour: style.plate, strength: 1))
     }
-
-    /// A little house at each end.
-    private mutating func station(_ s: Spot) {
-        let n = 1.15 * near(s.d) * unit, at = s.at
-        func q(_ points: (Float, Float)...) -> [Point] { points.map { at + Point($0.0, $0.1) * n } }
-        put(.shape(q((-21, 7), (-21, -14), (-15, -29), (15, -33), (25, -18), (25, 3), (8, 10)), colour: SkiSign.edge, strength: 1))
-        put(.shape(q((-17, 4), (-17, -13), (6, -10), (6, 7)), colour: style.plate, strength: 1))
-        put(.shape(q((6, 7), (6, -10), (21, -16), (21, 1)), colour: style.cable, strength: 1))
-        put(.shape(q((-20, -13), (-11, -26), (13, -29), (6, -9)), colour: "#f4f7fb", strength: 1))
-        put(.shape(q((6, -9), (13, -29), (24, -16)), colour: "#c9d3e6", strength: 1))
-        put(.shape(q((-10, 5), (-10, -6), (-1, -5), (-1, 6)), colour: "#ffd98a", strength: 1))
-    }
-
-    // MARK: words
 
     mutating func names(_ heights: (Double) -> String, skied: Set<String>) {
         part = .peaks
