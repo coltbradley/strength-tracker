@@ -130,20 +130,20 @@ struct RunTerrain: View {
         // A change of look keeps the old one in sight until the new one is ready.
         if case .failed = stage { stage = .building }
         let route = self.route, folder = self.folder, kept = base
-        let look = SceneLook.of(self.look, dark: scheme == .dark), off = MapPart.read(self.off)
+        let look = self.look, dark = scheme == .dark, off = MapPart.read(self.off)
         do {
             let set = try await Task.detached(priority: .userInitiated) { () throws -> SceneSet in
                 let shop = try SceneShop.open()
-                let base: SceneBase
-                if let kept, kept.look == look {
+                let scene = try kept?.scene ?? RunScene(route, folder: folder) { tile in try autoreleasepool { try TerrainImage.pixels(tile) } }
+                let light = SceneLook.of(look, dark: dark, scene.setting(nil)), base: SceneBase
+                if let kept, kept.look == light {
                     base = kept
                 } else {
-                    let scene = try kept?.scene ?? RunScene(route, folder: folder) { tile in try autoreleasepool { try TerrainImage.pixels(tile) } }
-                    base = try SceneBase(shop, scene, look, sharing: kept)
+                    base = try SceneBase(shop, scene, light, sharing: kept)
                 }
-                guard let line = SceneLine(base.scene.model) else { throw RunScene.Failure.noGround }
-                let dressing = SceneDressing(base.scene, look: look, line: line, off: off, trees: SceneDressing.liveTrees, hidesFollowed: true, advance: SceneType.advance)
-                return try SceneSet(shop, base, dressing, items: SceneSigns.items(base.scene.model.labels), off: off)
+                guard let line = SceneLine(scene.model) else { throw RunScene.Failure.noGround }
+                let dressing = SceneDressing(scene, look: light, line: line, off: off, plants: SceneDressing.livePlants, hidesFollowed: true, advance: SceneType.advance)
+                return try SceneSet(shop, base, dressing, items: SceneSigns.items(scene.model.labels), off: off)
             }.value
             try Task.checkCancellation()
             stage = .ready(set)
@@ -298,6 +298,7 @@ private final class TerrainStage: UIView, UIGestureRecognizerDelegate, MTKViewDe
         frame.names = names.shown
         frame.contours = worn.showsContours
         frame.hills = worn.showsHills
+        frame.flakes = worn.showsFlakes
         return SceneMoment(frame: frame, band: band!, letters: letters!.buffer, letterCount: letters!.count, signs: signs)
     }
 

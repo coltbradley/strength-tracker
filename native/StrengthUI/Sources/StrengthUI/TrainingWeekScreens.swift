@@ -229,10 +229,19 @@ public struct WeekScreen: View {
         let offset = offset
         VStack(spacing: 0) {
             HStack {
+                #if os(macOS)
                 Button("Earlier week", systemImage: "chevron.left") { self.offset -= 1 }
                 Button("This week") { self.offset = 0 }.disabled(offset == 0)
                 Button("Later week", systemImage: "chevron.right") { self.offset += 1 }
                 Spacer()
+                #else
+                step("Earlier week", "chevron.left") { self.offset -= 1 }
+                Spacer()
+                Button { self.offset = 0 } label: { Text("This week").frame(minWidth: 88, minHeight: 44).contentShape(Rectangle()) }
+                    .disabled(offset == 0)
+                Spacer()
+                step("Later week", "chevron.right") { self.offset += 1 }
+                #endif
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
@@ -244,6 +253,13 @@ public struct WeekScreen: View {
         }
         .navigationTitle("Week")
     }
+
+    #if !os(macOS)
+    func step(_ name: String, _ symbol: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) { Image(systemName: symbol).frame(width: 44, height: 44).contentShape(Rectangle()) }
+            .accessibilityLabel(name)
+    }
+    #endif
 }
 
 struct WeekView: View {

@@ -20,7 +20,12 @@ public struct EnduranceScreen: View {
     /// An activity to open, set from outside and cleared once it is open.
     @Binding var opening: String?
 
+    /// An activity's id, or `skiSeason`.
     @State private var selected: String?
+    /// The newest season with a ski day in it.
+    @State private var ski: SkiSeason?
+
+    private static let skiSeason = "ski-season"
 
     public init(reads: any EnduranceReads, timeZone: TimeZone, reload: Int, opening: Binding<String?> = .constant(nil)) {
         self.reads = reads
@@ -39,7 +44,13 @@ public struct EnduranceScreen: View {
         #else
         list
             .navigationTitle("Endurance")
-            .navigationDestination(item: $selected) { ActivityScreen(reads: reads, id: $0, timeZone: timeZone, reload: reload) }
+            .navigationDestination(item: $selected) { id in
+                if id == Self.skiSeason {
+                    SkiSeasonScreen(reads: reads, timeZone: timeZone, reload: reload)
+                } else {
+                    ActivityScreen(reads: reads, id: id, timeZone: timeZone, reload: reload)
+                }
+            }
             .onChange(of: opening, initial: true) { _, id in
                 guard let id else { return }
                 selected = id
@@ -57,6 +68,9 @@ public struct EnduranceScreen: View {
                                        description: Text("Runs, ski days, walks and hikes from your watch appear here after a sync."))
             } else {
                 List(selection: $selected) {
+                    if let ski {
+                        Section { SkiSeasonEntry(season: ski).tag(Self.skiSeason).listRowBackground(colors?.card) }
+                    }
                     ForEach(weeks) { week in
                         Section {
                             ForEach(week.rows) { ActivityRowView(row: $0).tag($0.id).listRowBackground(colors?.card) }
@@ -72,15 +86,43 @@ public struct EnduranceScreen: View {
                 }
             }
         }
+        // Beside the list, which does not wait for it. Without an answer there is no way in.
+        .task(id: reload) {
+            let days = await reads.skiDays()
+            guard !Task.isCancelled else { return }
+            ski = days.flatMap { SkiSeason.build($0.value, timeZone: timeZone).first }
+        }
     }
 
     @ViewBuilder var detail: some View {
-        if let selected {
+        if selected == Self.skiSeason {
+            SkiSeasonScreen(reads: reads, timeZone: timeZone, reload: reload) { selected = $0 }
+        } else if let selected {
             // A new identity per activity, so one never shows under another's name.
             ActivityScreen(reads: reads, id: selected, timeZone: timeZone, reload: reload).id(selected)
         } else {
             ContentUnavailableView("Pick an activity", systemImage: "figure.run")
         }
+    }
+}
+
+/// The way to the season's page.
+struct SkiSeasonEntry: View {
+    let season: SkiSeason
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "figure.skiing.downhill").foregroundStyle(.secondary).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Ski season").font(.headline)
+                Text("\(season.winter.title) · \(season.count)").font(.callout).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right").foregroundStyle(.secondary).accessibilityHidden(true)
+        }
+        .frame(minHeight: 44)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("ski-season")
     }
 }
 

@@ -15,7 +15,7 @@ import Supabase
 import SwiftUI
 
 enum RunReads {
-    typealias Source = any EnduranceReads & AccountReads & TrainingWeekReads & RunningPlanReads & RunningPlanWrites & PlannedRunReads & RouteMapReads
+    typealias Source = any EnduranceReads & AccountReads & AnalysisReads & TrainingWeekReads & TrainingTrendsReads & RunningZonesReads & RunningPlanReads & RunningPlanWrites & PlannedRunReads & RouteMapReads
 
     static let cache = AccountCache(directory: AppModel.dataDirectory.appendingPathComponent("run-reads", isDirectory: true))
 
@@ -40,7 +40,10 @@ enum RunReads {
         opened = nil
         MapTools.forget()
         FilmExporter.shared.clear()
+        // Both are tried, whichever fails.
+        let maps = Result { try MapAreas.shared.forget() }
         try cache.clear()
+        try maps.get()
     }
 
     /// The reads for `owner`, or nil when this phone has nowhere private to keep them.
@@ -113,13 +116,23 @@ struct RecordTab: View {
     }
 
     private func bodySignals(_ reads: RunReads.Source, _ zone: TimeZone, _ reload: Int) -> some View {
+        BodySignals(reads: reads, timeZone: zone, unit: model.settings.unit, reload: reload)
+    }
+}
+
+/// Twenty-eight days of body signals ending today; a day early on the
+/// instant, so no zone's first day is cut.
+struct BodySignals: View {
+    let reads: RunReads.Source
+    let timeZone: TimeZone
+    let unit: LoadUnit
+    let reload: Int
+
+    var body: some View {
         let now = Date()
-        let day = AccountDay(now, zone)
-        // Twenty-eight days ending today; a day early on the instant, so no
-        // zone's first day is cut.
-        return WellnessScreen(reads: reads, timeZone: zone, unit: model.settings.unit,
-                              today: day.today, since: day.adding(-27),
-                              weighedSince: now.addingTimeInterval(-29 * 86_400).ISO8601Format(), reload: reload)
+        let day = AccountDay(now, timeZone)
+        WellnessScreen(reads: reads, timeZone: timeZone, unit: unit, today: day.today, since: day.adding(-27),
+                       weighedSince: now.addingTimeInterval(-29 * 86_400).ISO8601Format(), reload: reload)
     }
 }
 

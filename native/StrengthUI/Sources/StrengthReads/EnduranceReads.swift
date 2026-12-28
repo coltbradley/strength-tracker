@@ -13,6 +13,11 @@ public protocol EnduranceReads: Sendable {
     func activities(limit: Int) async -> Cached<ActivityPage>?
     /// One activity with its laps, charted channels, route and notes.
     func activity(id: String) async -> Cached<ActivityDetail>?
+    /// Every counted ski day, newest first. All of them, or the last whole answer.
+    func skiDays() async -> Cached<[SkiDayRecord]>?
+    /// The runs of some ski days with their lines, to name them on this device.
+    /// `season` is what the answer is kept under.
+    func skiLines(season: String, days: [String]) async -> Cached<[SkiDayLine]>?
     /// The wellness signals, their nights from `since` (YYYY-MM-DD) and the
     /// weigh-ins from `weighedSince` (ISO 8601).
     func wellness(since: String, weighedSince: String) async -> Cached<WellnessSnapshot>?
@@ -543,6 +548,34 @@ public struct SkiLeg: Codable, Hashable, Sendable {
         maxSpeedMps = try c.lossyDouble(.maxSpeedMps)
         startFraction = try c.lossyDouble(.startFraction)
         endFraction = try c.lossyDouble(.endFraction)
+    }
+}
+
+/// One ski day of a season.
+public struct SkiDayRecord: Codable, Hashable, Sendable {
+    public var activity: Activity
+    /// It was skied south of the equator. nil when no place is known. The place
+    /// itself is not kept here.
+    public var isSouthern: Bool?
+
+    public init(activity: Activity, isSouthern: Bool? = nil) {
+        self.activity = activity
+        self.isSouthern = isSouthern
+    }
+}
+
+/// One ski day's line with its runs, without its lifts and climbs. Only days with a line. The athlete's
+/// own and nobody else's, like the route it is (ST-177).
+public struct SkiDayLine: Codable, Hashable, Sendable {
+    public var activityId: String
+    /// Encoded polylines, as in `ActivityRoute`.
+    public var segments: [String]
+    public var runs: [SkiLeg]
+
+    public init(activityId: String, segments: [String], runs: [SkiLeg]) {
+        self.activityId = activityId
+        self.segments = segments
+        self.runs = runs
     }
 }
 

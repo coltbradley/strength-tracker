@@ -9778,3 +9778,121 @@ Connect, shared to the app or picked from Files (FIT, GPX, TCX or a ZIP of them)
 - **The day's figures come from `v_ski_days`, with their source in words.** Its climb never
   includes a lift; the activity's own does, so that one stands in only for an older server.
   Climbs and no lift is laid out as a tour, whatever the watch called it.
+
+## 2026-12-27: Snow, dust and pollen in the 3D view (ST-179)
+
+The owner asked for snow and particles.
+
+- **A ski day is snowy in 3D.** Someone skied there, which is the dated source that snow on
+  the ground was waiting for. No other run is given snow because of its place or month.
+- **What floats follows the land:** falling snow on a ski day, a flurry on High mountain,
+  dust in the Desert, pollen elsewhere. Paper has none, and no snow: it is white already.
+- **Specks hang in the scene, not on the screen.** Hills, trees and the line hide those
+  behind them. Each is a function of its number and the time, so film pictures can be made in
+  any order. They stand still where the clouds do (Reduce Motion, Low Power Mode, a hot phone).
+- **"Snow and dust in the air" switches them off**, offered only while the 3D view is open.
+- Not yet run on an iPhone.
+
+## 2026-12-27: Pistes, dark woods and water in the 3D view (ST-179)
+
+- **On a ski day the pistes and lifts are cut out of the woods**, from the region's own
+  `ski.pmtiles`, 46 m and 14 m wide: the file has lines, not edges, so these are drawing
+  widths and no claim about a piste. A glade stays wooded.
+- **Woods are dark under their trees, and trees are only lightly snowed.** White is kept for
+  where people ski. Pistes replace summer's trails, and only woods have plants.
+- **Water has depth, the sky and the sun in it.** Depth is told by how much water lies
+  around, so it is a look and not a sounding. Paper keeps its flat water.
+- Lifts are not yet drawn as lines in 3D.
+## 2026-12-27: Trends, the training week, zones and season on the iPhone
+
+The Mac app's own screens and reads, as for runs and body signals, so a rule is written once.
+
+- **Trends is the fourth tab**, for every lead (frames, decision 3). The season, every
+  lift, body signals and running zones open from it: the frames give the phone no tab or
+  sidebar for them.
+- **The whole week opens from a row at the top of Program**, on a page of its own. The
+  frames draw it on the page itself (decision 4). Program's own week is what plans and
+  starts lifting, and works offline; this one needs a connection the first time. Joining
+  the two is still to do.
+- **On a phone the season is one page to scroll**, with planned days as rows: a SwiftUI
+  table there shows its first column only.
+## 2026-12-27: A ski season starts with autumn
+
+The ski season page on the iPhone and the Mac: ski days, total descent, runs and lifts,
+top speed with its day, the runs skied most often, and every day.
+
+- **A season starts on 1 September north of the equator and on 1 March south of it.** Snow
+  skied in July belongs to the winter it fell in, and October's first days to the next. The
+  northern one is called "2026/27", the southern "2026 southern winter" (`SkiWinter`).
+- **The hemisphere is the day's, from its own route,** so a trip south in August is a season
+  of its own. Without a place, June to October counts as south, when most of the north has no
+  snow. A northern day in those months with no GPS is therefore filed wrongly; it still shows.
+- **The date is the account's day** (`app_tz`), never the phone's. Two recordings on one date
+  are one ski day.
+- **Every total says how many days it covers.** A day without a figure is listed as unknown
+  and never added as zero. Climb leads only when more than half of the days were tours.
+- **The runs skied most often are named on the device,** from the map it holds, with the
+  rules of the day's own page. One name more than 10 km apart is two runs. What has no name is
+  counted, not guessed. The Mac has no map, so it says that instead.
+- **No new view.** The page reads `v_live_activities`, `v_ski_days`, `v_ski_legs` and
+  `activity_routes` under the owner's RLS, in the app that already read them (ST-177). The
+  season's list keeps only which side of the equator a day was on. No tool, coach context or
+  sync stream gained anything.
+- **No score, no share of a resort, no comparison of winters.**
+## 2026-12-27: The person corrects what the coach remembers, on the iPhone (#94, ST-79)
+
+- **It is the person's screen, not a coach change.** It reads, updates and deletes
+  `coach_memory` under the owner policies that were already there. No migration, and
+  `forget` and `update_memory` stay off for the coach (ST-140).
+- **Online only.** A correction queued offline could land hours later on top of a newer one.
+  Nothing is saved on the phone either, so an old copy cannot show a deleted injury.
+- **A write names the version that was on screen** (`updated_at`). If Claude Desktop or
+  another phone changed it since, nothing is written and the new wording is shown.
+  When an answer is lost, trying again finds the change already made and says it is saved.
+- **`source` is shown and never changed.** A corrected fact still says where it first came
+  from; the change shows as its date.
+- **A deleted fact can come back** if the person says it again: the extraction pass keeps no
+  list of what was deleted, because that list would itself be memory.
+- **"Connect an assistant" shows the address from the build's own configuration** and the
+  steps. No token is shown or made: the assistant opens the sign-in page. Disconnecting is
+  still on the web app, and the page says so.
+## 2026-12-27: The iPhone app reads the local store, behind a switch (ST-167)
+
+- **Off by default,** in Settings beside the mutation switch, until it has been used
+  on a real phone. The old path stays and answers whenever the store cannot.
+- **What a pass proves is kept beside the rows.** A mutation's overlay goes when it was
+  acknowledged before a pass that `isWhole` began. Its id is saved in the store file, so
+  a set another device voids later is not brought back by this phone's log.
+- **Writes that skip the log mark the rows they overtake,** before and after they are sent
+  (plan edits, drafts, training maxes, the overnight sweep, a coach turn). Those screens
+  read the server until a pull has caught up.
+- **No page is asked for while a workout is open,** and the workout screen never reads the
+  store: its bootstrap is still the server's answer, and a failed one still disables LOG.
+- **e1RMs, goals and a lift's records are still fetched and cached.** No metric is worked
+  out on the phone.
+
+## 2026-12-27: The map comes with the run, anywhere in the world (ST-179)
+
+The owner: "it needs to work wherever in the world I run or ski without a setting change".
+This replaces picking and downloading a published region as the way a map gets on the phone.
+
+- **Opening a run or ski day fetches the map around it**, 5 to 10 MB in some seconds, once.
+  Later runs inside it use the same one. A published region still works and wins if present.
+- **The phone makes it itself, in a region's own file format** (`StrengthPresentation/Area`):
+  streets from Protomaps' newest daily build, heights from Mapterhorn, height lines and
+  joined trails worked out here, lifts and pistes from OpenStreetMap's Overpass servers. So
+  the flat looks, 3D and films need no second path. The rules are `scripts/map-pack`'s.
+- **What this tells others:** the map servers see a block of 3 to 5 km tiles and the phone's
+  address, never the line, a time or an account. Fetching a whole region told them less; one
+  or two people using it chose this. The line still never leaves for a map.
+- **Over 5G too, but never in Low Data Mode.** At most 1.5 GB is kept, out of the backup, the
+  longest unused going first. A map its owner removes stays gone until asked for.
+- **Signing out removes these maps.** Their names say where the last person ran. A published
+  region says nothing about anyone, so it stays.
+- **A very long run gets less detail, in up to three steps**; past that, the plain line.
+- **Lifts and pistes are asked for on ski days only**: volunteers run those servers. If none
+  answers there is still a map, and the next launch asks again.
+- **Trail signs go by where the place is.** Where that is not known, the level is in words.
+- Not in it yet: the satellite ground colours, so 3D does not choose Desert by itself here.
+- Protomaps asks apps with many users not to read its builds directly. For the two or three
+  people here it is what the files are for; a wider release would need its own copy.

@@ -115,4 +115,16 @@ struct DeviceSettingsTests {
         #expect(!s.mutationsOn)
         #expect(s != DeviceSettings())
     }
+
+    /// Off until someone turns it on; "Reset settings" is not how it goes off.
+    @Test func theLocalStoreIsOffByDefault() {
+        #expect(!DeviceSettings().localStoreOn)
+        var s = stored(#"{"v":2,"values":{"unit":"lb"}}"#)
+        #expect(!s.localStoreOn)
+        s.localStoreOn = true
+        s.resetAll()
+        #expect(s.localStoreOn)
+        s.localStoreOn = false
+        #expect(s == DeviceSettings())
+    }
 }

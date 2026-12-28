@@ -84,10 +84,10 @@ struct RootView: View {
     }
 }
 
-enum MainTab: String, CaseIterable { case train, program, record }
+enum MainTab: String, CaseIterable { case train, program, record, trends }
 
 /// The PWA's shell: a header with the wordmark and the sync mark, the screen,
-/// and a bottom bar of mono tabs (TRAIN · RECORD) with a dot over the current.
+/// and a bottom bar of mono tabs (TRAIN · PROGRAM · RECORD · TRENDS) with a dot over the current.
 struct MainShell: View {
     @Environment(AppModel.self) private var model
     @State private var tab: MainTab = .train
@@ -103,6 +103,7 @@ struct MainShell: View {
                 case .train: TodayView()
                 case .program: ProgramView().id(planChanges)
                 case .record: RecordTab()
+                case .trends: TrendsTab()
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)

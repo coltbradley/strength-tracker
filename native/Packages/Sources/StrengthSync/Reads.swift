@@ -254,10 +254,14 @@ public final class SupabaseReads: StrengthSync, @unchecked Sendable {
 
     func decode<T: Decodable>(_ t: T.Type, _ data: Data) throws -> T { try JSONDecoder().decode(t, from: data) }
 
+    static func weekKey(_ from: String, _ to: String) -> String { "week:\(from):\(to)" }
+    static func prescriptionsKey(_ day: String) -> String { "rx:\(day)" }
+    static func exercisesKey(_ ids: [String]) -> String { "ex:\(ids.sorted().joined(separator: ","))" }
+
     static func inList(_ ids: [String]) -> String { "in.(\(ids.joined(separator: ",")))" }
 
     public func week(from: String, to: String) async -> Cached<TodayPlan>? {
-        await cached("week", "week:\(from):\(to)") {
+        await cached("week", Self.weekKey(from, to)) {
             struct P: Codable { var id: String; var name: String? }
             let programs = try decode([P].self, try await get("programs", [
                 ("select", "id,name"), ("confirmed_at", "not.is.null"), ("discarded_at", "is.null"),
@@ -284,7 +288,7 @@ public final class SupabaseReads: StrengthSync, @unchecked Sendable {
     }
 
     public func prescriptions(plannedWorkoutId: String) async -> Cached<[ResolvedPrescription]>? {
-        await cached("prescriptions", "rx:\(plannedWorkoutId)") {
+        await cached("prescriptions", Self.prescriptionsKey(plannedWorkoutId)) {
             try decode([ResolvedPrescription].self, try await get("v_resolved_prescriptions", [
                 ("select", "*"), ("planned_workout_id", "eq.\(plannedWorkoutId)"), ("order", "position"),
             ]))
@@ -293,7 +297,7 @@ public final class SupabaseReads: StrengthSync, @unchecked Sendable {
 
     public func exercises(ids: [String]) async -> Cached<[ExerciseInfo]>? {
         guard !ids.isEmpty else { return Cached(value: [], fetchedAt: Date(), stale: nil) }
-        return await cached("exercises", "ex:\(ids.sorted().joined(separator: ","))") {
+        return await cached("exercises", Self.exercisesKey(ids)) {
             try decode([ExerciseInfo].self, try await get("exercises", [
                 ("select", "id,name,equipment"), ("id", Self.inList(ids)),
             ]))

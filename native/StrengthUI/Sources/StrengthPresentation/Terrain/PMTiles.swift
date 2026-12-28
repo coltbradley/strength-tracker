@@ -18,6 +18,26 @@ public final class PMTiles {
 
     public let maxZoom: Int
 
+    /// The first bytes of a file: what is where in it.
+    struct Header {
+        static let size = 127
+        var root, about: (offset: UInt64, length: UInt64)
+        var leaves, tiles: UInt64
+        var zippedDirectories, zippedTiles: Bool
+        var maxZoom: Int
+
+        init(_ data: Data) throws {
+            let head = [UInt8](data)
+            guard head.count == Self.size, head.starts(with: Array("PMTiles".utf8)), head[7] == 3 else { throw Failure.notPMTiles }
+            func number(_ at: Int) -> UInt64 { (0..<8).reduce(0) { $0 | UInt64(head[at + $1]) << (8 * UInt64($1)) } }
+            // 1 is none, 2 is gzip.
+            guard [1, 2].contains(head[97]), [1, 2].contains(head[98]) else { throw Failure.unsupported }
+            (zippedDirectories, zippedTiles, maxZoom) = (head[97] == 2, head[98] == 2, Int(head[101]))
+            (root, about) = ((number(8), number(16)), (number(24), number(32)))
+            (leaves, tiles) = (number(40), number(56))
+        }
+    }
+
     struct Entry: Equatable {
         var id: UInt64
         var offset: UInt64
@@ -32,6 +52,7 @@ public final class PMTiles {
     private let tiles: UInt64
     private let zippedDirectories: Bool
     private let zippedTiles: Bool
+    private let about: (offset: UInt64, length: UInt64)
     private var seen: [UInt64: [Entry]] = [:]
 
     public convenience init(file: URL) throws {
@@ -43,18 +64,21 @@ public final class PMTiles {
     }
 
     public init(read: @escaping Read) throws {
-        let head = [UInt8](try read(0, 127))
-        guard head.count == 127, head.starts(with: Array("PMTiles".utf8)), head[7] == 3 else { throw Failure.notPMTiles }
-        func number(_ at: Int) -> UInt64 { (0..<8).reduce(0) { $0 | UInt64(head[at + $1]) << (8 * UInt64($1)) } }
-        // 1 is none, 2 is gzip.
-        guard [1, 2].contains(head[97]), [1, 2].contains(head[98]) else { throw Failure.unsupported }
-        zippedDirectories = head[97] == 2
-        zippedTiles = head[98] == 2
-        maxZoom = Int(head[101])
-        leaves = number(40)
-        tiles = number(56)
+        let head = try Header(try read(0, Header.size))
+        zippedDirectories = head.zippedDirectories
+        zippedTiles = head.zippedTiles
+        maxZoom = head.maxZoom
+        about = head.about
+        leaves = head.leaves
+        tiles = head.tiles
         self.read = read
-        root = try Self.directory(Self.bytes(read, number(8), number(16)), zipped: zippedDirectories)
+        root = try Self.directory(Self.bytes(read, head.root.offset, head.root.length), zipped: zippedDirectories)
+    }
+
+    /// What the file says about itself, as JSON.
+    public func metadata() throws -> Data {
+        let data = try Self.bytes(read, about.offset, about.length)
+        return zippedDirectories ? Data(try Inflate.gunzip(data)) : data
     }
 
     /// The tile's own bytes, or nil when the pack does not hold it.
@@ -107,7 +131,7 @@ public final class PMTiles {
         return data
     }
 
-    private static func find(_ id: UInt64, in directory: [Entry]) -> Entry? {
+    static func find(_ id: UInt64, in directory: [Entry]) -> Entry? {
         var low = 0, high = directory.count
         while low < high {
             let middle = (low + high) / 2

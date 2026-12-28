@@ -177,8 +177,8 @@ final class FilmExporter {
     }
 
     private static func map(_ route: RouteDrawing) -> URL? {
-        let (southWest, northEast) = route.corners, packs = MapPacks.shared
-        return packs.region(south: southWest.lat, west: southWest.lon, north: northEast.lat, east: northEast.lon).flatMap { packs.folder($0) }
+        let packs = MapPacks.shared
+        return packs.region(for: route).flatMap { packs.folder($0) }
     }
 
     // MARK: what goes on around it
@@ -397,17 +397,17 @@ final class FilmStudio: @unchecked Sendable {
 
     private func prepared() throws -> Stage {
         if let stage { return stage }
-        let shop = try SceneShop.open(), look = SceneLook.of(MapLook(rawValue: spec.look) ?? .standard, dark: spec.isDark)
-        let kept = base, base: SceneBase
+        let shop = try SceneShop.open(), kept = base, base: SceneBase
+        let scene = try kept?.scene ?? RunScene(route, folder: map) { tile in try autoreleasepool { try TerrainImage.pixels(tile) } }
+        let look = SceneLook.of(MapLook(rawValue: spec.look) ?? .standard, dark: spec.isDark, scene.setting(spec.chosen))
         if let kept, kept.look == look {
             base = kept
         } else {
-            let scene = try kept?.scene ?? RunScene(route, folder: map) { tile in try autoreleasepool { try TerrainImage.pixels(tile) } }
             base = try SceneBase(shop, scene, look, sharing: kept)
         }
         guard let line = SceneLine(base.scene.model, hideEnds: spec.hidesEnds) else { throw RunScene.Failure.noGround }
-        let plan = FilmPlan(model: base.scene.model, line: line, card: card, seconds: Float(spec.frames) / Float(FilmPlan.fps))
-        let dressing = SceneDressing(base.scene, look: look, line: line, off: [], trees: SceneDressing.filmTrees, hidesFollowed: false, advance: SceneType.advance)
+        let plan = FilmPlan(model: base.scene.model, line: line, card: card, sources: scene.sources, seconds: Float(spec.frames) / Float(FilmPlan.fps))
+        let dressing = SceneDressing(base.scene, look: look, line: line, off: [], plants: SceneDressing.filmPlants, hidesFollowed: false, advance: SceneType.advance)
         let set = try SceneSet(shop, base, dressing, items: plan.items)
         let letters = PaintedName.letters(dressing.names, words: set.words)
         var cache: CVMetalTextureCache?

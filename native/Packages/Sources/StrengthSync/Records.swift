@@ -353,6 +353,8 @@ public protocol RecordSource: Sendable {
     func skips(sessionId: String) async -> Cached<[SessionSkipInsert]>?
     func setNotes(sessionId: String, setIds: [String]) async -> Cached<[SetNote]>?
     func recordIndex() async -> Cached<RecordIndex>?
+    /// Every session's e1RMs, for an index whose sets come from the local store.
+    func sessionE1rms() async -> Cached<[SessionE1rm]>?
     func lift(exerciseId: String) async -> Cached<LiftRecords>?
     func goals() async -> Cached<[GoalProgress]>?
     /// Pin, or move the target. A date the coach set is left alone.
@@ -360,6 +362,11 @@ public protocol RecordSource: Sendable {
     /// Undo of an unpin: the exact row, its date included.
     func restoreGoal(_ goal: GoalProgress) async throws
     func removeGoal(exerciseId: String) async throws
+}
+
+public extension RecordSource {
+    /// A source with no local store beside it (fixtures) is never asked.
+    func sessionE1rms() async -> Cached<[SessionE1rm]>? { nil }
 }
 
 public final class RecordService: RecordSource {
@@ -414,6 +421,14 @@ public final class RecordService: RecordSource {
                 "v_session_best_e1rm", "exercise_id,session_id,performed_at,best_e1rm_kg", at: \.performedAt, key: \.id)
             return RecordIndex(entries: Records.buildIndex(sets: sets.rows, e1rms: e1rms.rows),
                                truncated: sets.truncated || e1rms.truncated)
+        }
+    }
+
+    public func sessionE1rms() async -> Cached<[SessionE1rm]>? {
+        await reads.cached("session_e1rms", "session-e1rms") {
+            let e1rms: (rows: [SessionE1rm], truncated: Bool) = try await newestFirst(
+                "v_session_best_e1rm", "exercise_id,session_id,performed_at,best_e1rm_kg", at: \.performedAt, key: \.id)
+            return e1rms.rows
         }
     }
 

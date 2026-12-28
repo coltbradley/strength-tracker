@@ -2523,6 +2523,28 @@ await check("memory is private to its owner", async () => {
   if (!rejected) throw new Error("wrote a memory onto another user");
 });
 
+await check("the owner corrects and deletes a memory from the app; nobody else can (#94)", async () => {
+  // The iPhone screen's two statements, under the owner's own policies. Each
+  // names the version that was on screen.
+  const id = "94949494-0000-4000-8000-000000000001";
+  const at = "2026-12-01T10:00:00.123456+00:00";
+  await db.exec(
+    `insert into coach_memory (id, user_id, kind, fact, source, updated_at)
+     values ('${id}', '${OWNER}', 'context', 'Old wording', 'extracted', '${at}')`,
+  );
+  const correct = `update coach_memory set fact = 'New wording', kind = 'constraint', updated_at = now()
+    where id = '${id}' and updated_at = '${at}' returning source`;
+  const remove = `delete from coach_memory where id = '${id}' returning id`;
+  assertEq((await asUser(OTHER, `select id from coach_memory where id = '${id}'`)).rows.length, 0, "another person reads nothing");
+  assertEq((await asUser(OTHER, correct)).rows.length, 0, "another person corrects nothing");
+  assertEq((await asUser(OTHER, remove)).rows.length, 0, "another person deletes nothing");
+  const corrected = await asUser(OWNER, correct);
+  assertEq(corrected.rows.length, 1, "the owner corrects it");
+  assertEq(corrected.rows[0].source, "extracted", "where it came from stays");
+  assertEq((await asUser(OWNER, correct)).rows.length, 0, "a version that has moved on is not overwritten");
+  assertEq((await asUser(OWNER, remove)).rows.length, 1, "the owner deletes it");
+});
+
 console.log("\nmemory extracted after a turn (4c):");
 
 await check("an extracted fact says so, and says which turn", async () => {
@@ -15900,17 +15922,21 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     // in the current week), so what 4 KB cuts does too: on some days the
     // newest outcome does not fit either. So compare with the uncapped
     // document, and find the newest outcome's place at a cap taken from it.
-    const full = await db.transaction(async (tx) => {
+    // As text: parsing it here turns 95.00 into 95, a shorter document that can
+    // fit where the real one does not.
+    const fullText = await db.transaction(async (tx) => {
       await tx.exec(`create or replace function public.coach_state_capped(p_doc jsonb, p_cap_bytes int)
                        returns jsonb language sql as 'select p_doc'`);
-      const doc = (await tx.query(`select coach_state($1) as d`, [P.lifter])).rows[0].d;
+      const doc = (await tx.query(`select coach_state($1)::text as d`, [P.lifter])).rows[0].d;
       await tx.rollback();
       return doc;
     });
+    const full = JSON.parse(fullText);
     eqc(full.outcomes, stored.slice(0, 3), "uncapped: the last three, newest first, each as stored");
     assert((await size(full)) > 4096, "the document is over the cap, so the real one is cut");
     const cut = async (cap) => (await one(`select coach_state_capped($1::jsonb, $2) as d`, [JSON.stringify(full), cap])).d;
-    eqc(l, await cut(4096), "coach_state is its document under the 4 KB cap");
+    const real = (await one(`select coach_state_capped($1::jsonb, 4096) as d`, [fullText])).d;
+    eqc(l, real, "coach_state is its document under the 4 KB cap");
     assertEq(l.truncated, ORDER.slice(0, l.truncated.length), `cut in order: ${l.truncated}`);
     const older = ORDER.slice(0, ORDER.indexOf("outcomes.older") + 1);
     const newestOnly = { ...full, truncated: older, outcomes: full.outcomes.slice(0, 1),

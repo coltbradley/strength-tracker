@@ -16,6 +16,12 @@ public struct SessionHistory: Equatable, Sendable {
 
     public init() {}
 
+    /// Every session there is: nothing older is left to ask for.
+    public init(whole: [SessionSummary]) {
+        first = whole
+        complete = true
+    }
+
     public var sessions: [SessionSummary] {
         var seen = Set<String>()
         return (first + older).filter { seen.insert($0.id).inserted }

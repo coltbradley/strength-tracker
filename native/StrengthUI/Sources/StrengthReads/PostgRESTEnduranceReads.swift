@@ -110,7 +110,7 @@ extension PostgRESTAnalysisReads: EnduranceReads {
     }
 
     /// The server has no such view: it is older than the app.
-    private static func isMissing(_ error: Error) -> Bool {
+    static func isMissing(_ error: Error) -> Bool {
         guard case ReadError.refused(_, _, let code, _) = error else { return false }
         return code == "PGRST205" || code == "42P01"
     }

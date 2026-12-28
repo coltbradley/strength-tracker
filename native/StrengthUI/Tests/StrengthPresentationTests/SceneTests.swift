@@ -27,8 +27,8 @@ private struct Scene {
         line = try #require(SceneLine(model, hideEnds: hideEnds))
     }
 
-    func film(_ seconds: Float = FilmPlan.seconds) -> FilmPlan {
-        FilmPlan(model: model, line: line, card: RunCard(activity: "a", title: "Long trail run", day: "Sat 5 Dec", metres: 24_300, climbed: 1_221), seconds: seconds)
+    func film(_ seconds: Float = FilmPlan.seconds, sources: [MapSource] = MapSource.ground) -> FilmPlan {
+        FilmPlan(model: model, line: line, card: RunCard(activity: "a", title: "Long trail run", day: "Sat 5 Dec", metres: 24_300, climbed: 1_221), sources: sources, seconds: seconds)
     }
 }
 
@@ -103,11 +103,11 @@ struct SceneGroundTests {
     func trees() throws {
         let s = try Scene(), names = PaintedName.choose(s.cover, s.model, followed: [], line: s.line, paths: true, tracks: true, advance: advance)
         let clear = SceneClearing(s.cover, line: s.line, names: names)
-        let trees = SceneGround.trees(s.model, s.cover, .golden, clear: clear, most: 4_000)
+        let trees = SceneGround.plants(s.model, s.cover, .golden, clear: clear, most: 4_000)
         #expect(trees.count == 4_000 * 8 && !trees.contains { $0.isNaN })
-        #expect(trees == SceneGround.trees(s.model, s.cover, .golden, clear: clear, most: 4_000))
+        #expect(trees == SceneGround.plants(s.model, s.cover, .golden, clear: clear, most: 4_000))
         // Fewer trees are the first of the many: the live view's wood is the film's.
-        #expect(Array(trees.prefix(800)) == SceneGround.trees(s.model, s.cover, .golden, clear: clear, most: 100))
+        #expect(Array(trees.prefix(800)) == SceneGround.plants(s.model, s.cover, .golden, clear: clear, most: 100))
         let run = s.line.pieces.flatMap { $0 }
         for i in stride(from: 0, to: trees.count, by: 8 * 40) {
             let near = run.map { TerrainModel.flat($0, SIMD3(trees[i], 0, trees[i + 2])) }.min()!
@@ -295,9 +295,11 @@ struct SceneFrameTests {
         #expect(SceneLook.heights == SceneLook.heights.sorted())
         for land in Scenery.all {
             for ground in [land.ground(.standard), land.ground(.poster), land.ground(.ink)] {
-                #expect(ground.open.count == 2 && ground.wood.count == 2 && ground.rock.count == 2 && ground.plants.count == 4)
+                let counts = [ground.open.count, ground.wood.count, ground.rock.count, ground.scrub.count, ground.sand.count, ground.plants.count]
+                #expect(counts == [2, 2, 2, 2, 2, 8])
                 // A colour that could not be read shows as pink.
-                #expect(!(ground.open + ground.wood + ground.rock + ground.plants + [ground.water]).contains(SIMD3(1, 0, 1)))
+                let every: [[SceneLook.Colour]] = [ground.open, ground.wood, ground.rock, ground.scrub, ground.sand, ground.plants, [ground.water]]
+                #expect(!every.joined().contains(SIMD3(1, 0, 1)))
             }
         }
         #expect(SceneLook.colour("#ffffff") == SIMD3(1, 1, 1) && SceneLook.colour("#000000") == SIMD3(0, 0, 0))
@@ -366,19 +368,25 @@ struct FilmTests {
     @Test("the film names its map's makers, and every word it writes has a place")
     func words() throws {
         let film = try Scene().film(3)
-        let credit = FilmPlan.credit("Map © OpenStreetMap contributors (ODbL), Protomaps, Mapterhorn")
-        #expect(film.items.contains(credit))
-        #expect(MapSource.credit(MapSource.ground + [.overture]) == credit.text + ", Overture")
+        #expect(MapSource.credit(MapSource.ground) == ["Map © OpenStreetMap contributors (ODbL), Protomaps, Mapterhorn"])
+        #expect(MapSource.credit(MapSource.ground + [.overture]) == ["Map © OpenStreetMap contributors (ODbL), Protomaps, Mapterhorn, Overture"])
+        let whole = MapSource.credit(MapSource.ground + [.worldCover, .ecoregions])
+        #expect(whole.count == 3 && whole[1].contains("ESA WorldCover") && whole[1].contains("RESOLVE") && whole[2].contains("Copernicus"))
         // On every picture, at full strength and inside it.
-        let words = SceneWords(film.items, advance: advance), place = try #require(words.places[credit])
-        for k in film.frames.indices {
-            let cards = film.cards(k, words: words, look: .golden)
-            // Six corners a piece; its first is the top left one.
-            let own = stride(from: 0, to: cards.count, by: 60).filter { i in
-                cards[i + 8] == 0 && abs(cards[i + 2] * Float(SceneWords.width) - place.x) < 0.01 && abs(cards[i + 3] * Float(words.height) - place.y) < 0.01
+        for (own, lines) in [(film, MapSource.credit(MapSource.ground)), (try Scene().film(3, sources: MapSource.ground + [.worldCover, .ecoregions]), whole)] {
+            let words = SceneWords(own.items, advance: advance)
+            for line in lines {
+                let place = try #require(words.places[FilmPlan.credit(line)])
+                for k in own.frames.indices {
+                    let cards = own.cards(k, words: words, look: .golden)
+                    // Six corners a piece; its first is the top left one.
+                    let at = stride(from: 0, to: cards.count, by: 60).filter { i in
+                        cards[i + 8] == 0 && abs(cards[i + 2] * Float(SceneWords.width) - place.x) < 0.01 && abs(cards[i + 3] * Float(words.height) - place.y) < 0.01
+                    }
+                    #expect(at.count == 1, "picture \(k)")
+                    for i in at { #expect(cards[i + 7] == 1 && cards[i] >= 0 && cards[i + 20] <= FilmPlan.width && cards[i + 20] - cards[i] > 250) }
+                }
             }
-            #expect(own.count == 1, "picture \(k)")
-            for i in own { #expect(cards[i + 7] == 1 && cards[i] >= 0 && cards[i + 20] <= FilmPlan.width && cards[i + 20] - cards[i] > 300) }
         }
         #expect(FilmPlan.kilometres(24_349) == "24.3" && FilmPlan.kilometres(960) == "1.0")
         #expect(FilmPlan.metres(1_221.4) == "1,221" && FilmPlan.metres(1_005) == "1,005" && FilmPlan.metres(87) == "87")

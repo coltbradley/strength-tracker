@@ -203,7 +203,7 @@ extension FilmFrame {
     var taken: [NameSight.Taken] {
         [NameSight.Taken(low: SIMD2(0, 535), top: SIMD2(totals > 0 ? 430 : 270, 640)),
          NameSight.Taken(low: SIMD2(0, 650), top: SIMD2(470, 725)),
-         NameSight.Taken(low: SIMD2(0, 735), top: SIMD2(FilmPlan.width, 775)),
+         NameSight.Taken(low: SIMD2(0, 735), top: SIMD2(FilmPlan.width, 815)),
          NameSight.Taken(low: SIMD2(0, 100), top: SIMD2(FilmPlan.width, 215), strength: title)]
     }
 }

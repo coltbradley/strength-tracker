@@ -72,13 +72,15 @@ struct PhaseDetailView: View {
             } else if phase.conditions.isEmpty {
                 NoteText(phase.conditionsNote)
             } else {
-                DisclosureGroup("Conditions for moving on") {
+                DisclosureGroup {
                     VStack(alignment: .leading, spacing: 6) {
                         NoteText(phase.conditionsNote)
                         ConditionGroupsView(groups: phase.conditions)
                     }
                     .padding(.top, 4)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                } label: {
+                    Text("Conditions for moving on").fingerHeight()
                 }
                 .font(.subheadline)
             }
@@ -139,10 +141,12 @@ struct TransitionRowView: View {
             Text(row.reason).font(.callout).fixedSize(horizontal: false, vertical: true)
             NoteText(row.byline)
             if let title = row.conditionsTitle {
-                DisclosureGroup(title) {
+                DisclosureGroup {
                     ConditionGroupsView(groups: row.conditionsThen)
                         .padding(.top, 4)
                         .frame(maxWidth: .infinity, alignment: .leading)
+                } label: {
+                    Text(title).fingerHeight()
                 }
                 .font(.subheadline)
             }

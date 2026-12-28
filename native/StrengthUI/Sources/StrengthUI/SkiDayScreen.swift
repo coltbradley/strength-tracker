@@ -44,7 +44,7 @@ struct SkiDayView: View {
                 VStack(alignment: .leading, spacing: 20) {
                     ActivityHeader(model: model)
                     if !day.headlines.isEmpty {
-                        VStack(alignment: .leading, spacing: 10) { ForEach(day.headlines) { total($0) } }
+                        VStack(alignment: .leading, spacing: 10) { ForEach(day.headlines) { HeadlineFact(fact: $0, id: $0.label == "Total climb" ? "ski-climb" : "ski-descent") } }
                     }
                     VStack(alignment: .leading, spacing: 6) {
                         if let route = model.route { ground(route) }
@@ -62,16 +62,6 @@ struct SkiDayView: View {
         }
         .background { colors?.page.ignoresSafeArea() }
         .task(id: pack) { await name() }
-    }
-
-    private func total(_ fact: Fact) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(fact.label).font(.callout).foregroundStyle(.secondary)
-            Text(fact.value).font(.largeTitle.weight(.bold)).monospacedDigit()
-            if let detail = fact.detail { Text(detail).font(.callout).foregroundStyle(.secondary) }
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier(fact.label == "Total climb" ? "ski-climb" : "ski-descent")
     }
 
     // MARK: the map
@@ -190,6 +180,22 @@ struct SkiDayView: View {
         guard !Task.isCancelled else { return }
         places = found ?? [:]
         unread = found == nil
+    }
+}
+
+/// The figure a page leads with.
+struct HeadlineFact: View {
+    let fact: Fact
+    let id: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(fact.label).font(.callout).foregroundStyle(.secondary)
+            Text(fact.value).font(.largeTitle.weight(.bold)).monospacedDigit()
+            if let detail = fact.detail { Text(detail).font(.callout).foregroundStyle(.secondary) }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier(id)
     }
 }
 

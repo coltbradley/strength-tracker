@@ -1,0 +1,128 @@
+// The Trends tab with the screens behind it, and the training week opened from
+// Program, in -demo mode. Screenshots are attached in light and dark. Made-up
+// data only.
+import XCTest
+
+final class TrainingScreensTests: XCTestCase {
+    override func setUp() { continueAfterFailure = false }
+
+    func testWeekLight() { week("light") }
+    func testWeekDark() { week("dark") }
+    func testSeasonLight() { season("light") }
+    func testSeasonDark() { season("dark") }
+    func testLiftsLight() { lifts("light") }
+    func testLiftsDark() { lifts("dark") }
+    func testZonesLight() { zones("light") }
+    func testZonesDark() { zones("dark") }
+    func testBodyLight() { body("light") }
+    func testBodyDark() { body("dark") }
+
+    private func shot(_ app: XCUIApplication, _ name: String, _ theme: String) {
+        Thread.sleep(forTimeInterval: 1)
+        let a = XCTAttachment(screenshot: app.screenshot())
+        a.name = "\(name)-\(theme)"
+        a.lifetime = .keepAlways
+        add(a)
+    }
+
+    /// In sight. One scrolled behind the title bar still counts as hittable, and
+    /// the bar takes the tap.
+    private func clear(_ e: XCUIElement, _ app: XCUIApplication) -> Bool {
+        guard e.exists, e.isHittable else { return false }
+        let bar = app.navigationBars.firstMatch
+        return !bar.exists || e.frame.midY < bar.frame.minY || e.frame.minY >= bar.frame.maxY || bar.frame.contains(e.frame)
+    }
+
+    private func reveal(_ e: XCUIElement, _ app: XCUIApplication, swipes: Int = 25) {
+        _ = e.waitForExistence(timeout: 1)
+        for _ in 0..<swipes where !clear(e, app) {
+            let bar = app.navigationBars.firstMatch
+            if e.exists, bar.exists, e.frame.minY < bar.frame.maxY { app.swipeDown(velocity: .slow) } else { app.swipeUp() }
+        }
+    }
+
+    /// Down the page until `e` can be pressed; it must be a finger's height.
+    private func press(_ e: XCUIElement, _ app: XCUIApplication, swipes: Int = 25) {
+        reveal(e, app, swipes: swipes)
+        XCTAssertTrue(clear(e, app), "\(e) out of reach")
+        XCTAssertGreaterThanOrEqual(e.frame.height, 43.9, "\(e)")
+        e.tap()
+    }
+
+    private func back(_ app: XCUIApplication) { app.navigationBars.buttons.firstMatch.tap() }
+
+    /// Nothing may be wider than the phone.
+    private func fits(_ e: XCUIElement, _ app: XCUIApplication) {
+        XCTAssertGreaterThanOrEqual(e.frame.minX, 0, "\(e)")
+        XCTAssertLessThanOrEqual(e.frame.maxX, app.frame.maxX, "\(e)")
+    }
+
+    private func launch(_ theme: String) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = ["-demo", "-\(theme)"]
+        app.launch()
+        XCTAssertTrue(app.buttons["tab-program"].waitForExistence(timeout: 10))
+        return app
+    }
+
+    /// Trends, with load first and inside the screen.
+    private func trends(_ theme: String) -> XCUIApplication {
+        let app = launch(theme)
+        app.buttons["tab-trends"].tap()
+        let load = app.staticTexts["Load"].firstMatch
+        XCTAssertTrue(load.waitForExistence(timeout: 10))
+        fits(load, app)
+        return app
+    }
+
+    /// Program: the week, the one before it, and back to this one.
+    private func week(_ theme: String) {
+        let app = launch(theme)
+        app.buttons["tab-program"].tap()
+        press(app.buttons["open-training-week"], app)
+        let earlier = app.buttons["Earlier week"]
+        XCTAssertTrue(earlier.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Totals"].waitForExistence(timeout: 8))
+        shot(app, "week", theme)
+        app.swipeUp()
+        shot(app, "week-totals", theme)
+        press(earlier, app, swipes: 0)
+        XCTAssertTrue(app.buttons["This week"].isEnabled)
+        shot(app, "week-earlier", theme)
+        press(app.buttons["This week"], app, swipes: 0)
+        app.buttons["Done"].tap()
+        XCTAssertTrue(earlier.waitForNonExistence(timeout: 5))
+    }
+
+    private func season(_ theme: String) {
+        let app = trends(theme)
+        shot(app, "trends", theme)
+        press(app.buttons["open-season"], app)
+        XCTAssertTrue(app.staticTexts["Phases"].waitForExistence(timeout: 8))
+        shot(app, "season", theme)
+        let days = app.staticTexts["Planned days"]
+        for _ in 0..<15 where !(days.exists && days.isHittable) { app.swipeUp() }
+        XCTAssertTrue(days.exists && days.isHittable, "the planned days are out of reach")
+        app.swipeUp()
+        shot(app, "season-days", theme)
+        back(app)
+        XCTAssertTrue(app.navigationBars["Trends"].waitForExistence(timeout: 5))
+    }
+
+    private func lifts(_ theme: String) { behind("open-lift-trends", "Lift trends", theme) }
+    private func zones(_ theme: String) { behind("open-zones", "Zones", theme) }
+    private func body(_ theme: String) { behind("open-body", "Body", theme) }
+
+    /// A screen behind a card, and back.
+    private func behind(_ name: String, _ title: String, _ theme: String) {
+        let app = trends(theme)
+        let link = app.buttons[name]
+        reveal(link, app)
+        shot(app, "trends-\(name)", theme)
+        press(link, app)
+        XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 8), "\(name) did not open \(title)")
+        shot(app, name, theme)
+        back(app)
+        XCTAssertTrue(app.navigationBars["Trends"].waitForExistence(timeout: 5))
+    }
+}
