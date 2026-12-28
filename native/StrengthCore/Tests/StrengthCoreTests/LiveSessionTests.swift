@@ -52,4 +52,10 @@ import Testing
         #expect(Set(SessionWords.skipReasons).count == SessionWords.skipReasons.count)
         #expect(SessionWords.skipReasons.allSatisfy { !$0.isEmpty && SessionWords.skipReason(did: nil, $0) == $0 })
     }
+
+    @Test("a superset names its other lifts") func superset() {
+        #expect(SessionWords.superset("A1", with: ["Face Pull"]) == "A1 · superset with Face Pull")
+        #expect(SessionWords.superset("B2", with: ["Dips", "Curl", "Plank"]) == "B2 · superset with Dips, Curl and Plank")
+        #expect(SessionWords.superset("A1", with: []) == "A1 · superset", "the others were skipped")
+    }
 }

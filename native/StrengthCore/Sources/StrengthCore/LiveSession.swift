@@ -75,3 +75,12 @@ extension SessionWords {
     /// One tap for the usual reasons, in the lifter's own voice; the field takes any other.
     public static let skipReasons = ["Equipment taken", "Out of time", "Didn’t feel right", "Too tired"]
 }
+
+extension SessionWords {
+    /// "A1 · superset with Face Pull": what the lifter goes to next, and back from.
+    public static func superset(_ tag: String, with partners: [String]) -> String {
+        guard let last = partners.last else { return "\(tag) · superset" }
+        let rest = partners.dropLast()
+        return "\(tag) · superset with " + (rest.isEmpty ? last : rest.joined(separator: ", ") + " and " + last)
+    }
+}

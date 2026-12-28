@@ -173,8 +173,8 @@ struct SessionView: View {
             VStack(alignment: .leading, spacing: Tokens.s6) {
                 if let stale = model.stale, let asOf = model.asOf { StaleNote(stale: stale, asOf: asOf) }
                 if let e = focus {
-                    if let label = model.supersetLabel(e) {
-                        Text("\(label) · superset").eyebrow(Theme.accent, weight: .bold)
+                    if let line = model.supersetLine(e) {
+                        Text(line).eyebrow(Theme.accent, weight: .bold)
                     }
                     HStack(alignment: .top) {
                         Text(e.name).font(Typeface.sans(32, .heavy, relativeTo: .largeTitle))

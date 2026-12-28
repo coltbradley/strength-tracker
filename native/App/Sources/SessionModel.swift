@@ -625,6 +625,12 @@ final class SessionModel {
         return Entries.supersetInfo(turns.map(\.core)).first { $0.key == e.id }?.tag.tag
     }
 
+    /// "A1 · superset with Face Pull", for the lift on screen.
+    func supersetLine(_ e: Entry) -> String? {
+        let members = Set(round(of: e, .working).members.filter { !$0.skipped && $0.id != e.id }.map(\.id))
+        return supersetLabel(e).map { SessionWords.superset($0, with: entries.filter { members.contains($0.id) }.map(\.name)) }
+    }
+
     // MARK: drafts
 
     func draft(for e: Entry) -> Draft {
