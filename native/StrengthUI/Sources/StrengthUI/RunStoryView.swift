@@ -6,6 +6,7 @@
 #if canImport(SwiftUI)
 import Charts
 import Foundation
+import StrengthCore
 import StrengthPresentation
 import StrengthReads
 import StrengthStyle
