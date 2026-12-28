@@ -10593,7 +10593,30 @@ rotation lock on), the playhead, and reporting a problem. "Where I am" has a
 button on a run's map only while it is on, and always on the map of every run,
 which is what it is for. The page's own playhead keeps its row of best moments.
 
-The credit under every map is one short line, "© OpenStreetMap", with the other
-sources behind a tap. OpenStreetMap's attribution guidelines ask for its name to
-be read without one and accept this form; Protomaps, Mapterhorn and Overture
-ask for no place on the map itself.
+The credit under every map is as small as its licence allows: "© OpenStreetMap"
+for five seconds or until the map is moved, then only an ⓘ, which names every
+source. OpenStreetMap's attribution guidelines allow exactly that; Protomaps,
+Mapterhorn and Overture ask for no place on the map itself.
+
+## 2026-12-28: "On track" is a few facts beside a named thing, never a score
+
+- **What it stands beside, best first, line by line:** the coach's plan or the season's phase; the same 42 days the same number
+  of days before an earlier race; the person's own 42 days before these. A race entered behind is used without asking. A run
+  nobody entered as a race is offered ("Compare with your 50 km class run of ...?") and the answer stays on the device.
+- **One window of 42 days,** ending today only once a run was recorded today. It holds six of every weekday, so nothing depends
+  on the day a week starts. The chosen start decides the pictures' weeks and which full weeks had no run.
+- **Signal, not noise.** The race's kind picks the lines, with `coach_goal_lens`' bands and measures: an ultra has the long run,
+  downhill (uphill too where the race has a quarter more of it), fuel and holding on; a 5 km has neither hills nor a long run.
+  A line is shown only when it differs from what it stands beside or the race asks for more than was done, at most four, the
+  largest gap to the race first. The rest are one line, "About the same: ...". Critical speed and hard minutes, which the short races' lenses also name, are not here yet.
+- **"About the same" is within:** 10% or 10 min for the long run (the spike cap's own step); 15% or 100 m for climb and descent,
+  which watches differ by on one trail; 10% or 15 min a week for running time (one easy run missed in six weeks); half a session a
+  week of strength; 10 g of carbohydrate an hour; 2 points for holding on, which is only ever a fact beside a fact.
+- **What is never said:** a share, a score, a finish time, or a colour. How long an earlier race of that length took is said as
+  what it was. A run whose descent nobody knows can stop a comparison and never makes one.
+- **Limits in time:** beyond 16 weeks a build has not begun, so only own weeks are used. In the last 3 weeks (`taper`) fewer hours
+  than one's own usual are normal and are not called "behind"; an earlier race's own last weeks still stand beside them.
+- **"Is this week big?"** sets a Monday week beside the range of the same days of the six before it, past which it must be by more
+  than "about the same". The load range, the spike cap and a hold are the server's; it adds no limit.
+- **Where:** the season page, which is empty without a plan and where the question belongs; Program already holds the days, a
+  draft and the coach's plan. Today has one line when a race is within 16 weeks. Nothing is stored and no migration was needed.

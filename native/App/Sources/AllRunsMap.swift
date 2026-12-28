@@ -452,6 +452,11 @@ private final class AllRunsBox: UIView, MLNMapViewDelegate {
     }
     #endif
 
+    func mapView(_ mapView: MLNMapView, regionWillChangeWith reason: MLNCameraChangeReason, animated: Bool) {
+        guard !reason.isDisjoint(with: [.gesturePan, .gesturePinch, .gestureRotate, .gestureZoomIn, .gestureZoomOut, .gestureOneFingerZoom, .gestureTilt]) else { return }
+        NotificationCenter.default.post(name: .mapMoved, object: nil)
+    }
+
     // MARK: the phone's position, only ever after a tap on the locate button
 
     func mapView(_ mapView: MLNMapView, didUpdate userLocation: MLNUserLocation?) { tools.heard(userLocation?.location) }

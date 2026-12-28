@@ -467,6 +467,8 @@ final class SkiPictureBox: UIScrollView, UIScrollViewDelegate {
     }
 
     func viewForZooming(in scrollView: UIScrollView) -> UIView? { image }
+    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) { NotificationCenter.default.post(name: .mapMoved, object: nil) }
+    func scrollViewWillBeginZooming(_ scrollView: UIScrollView, with view: UIView?) { NotificationCenter.default.post(name: .mapMoved, object: nil) }
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         // Not what the system makes of the offset while the window changes.
         if framed == bounds.size { last = contentOffset }

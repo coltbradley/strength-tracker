@@ -33,23 +33,39 @@ struct AreaOffer: View {
     }
 }
 
-/// One short line, always in sight: OpenStreetMap's licence asks for its name
-/// to be read without a tap. A tap names every source.
+extension Notification.Name {
+    /// A finger moved an open map.
+    static let mapMoved = Notification.Name("map-moved")
+}
+
+/// As small as OpenStreetMap's licence allows: its name is read without a tap,
+/// and after five seconds or the map's first move only the ⓘ is left. A tap
+/// names every source.
 struct MapCredits: View {
     let folder: URL
+    @State private var isShort = false
     @State private var reading = false
 
     var body: some View {
         Button { reading = true } label: {
-            Text("\(MapCredit.short) \(Image(systemName: "info.circle"))")
-                .font(.system(size: 11))
-                .foregroundStyle(Theme.text)
-                .padding(.horizontal, 6).padding(.vertical, 2)
-                .background(Theme.raised.opacity(0.75), ignoresSafeAreaEdges: [])
-                .frame(minHeight: Theme.minTarget, alignment: .bottom)
-                .contentShape(Rectangle())
+            HStack(spacing: 3) {
+                if !isShort { Text(MapCredit.short) }
+                Image(systemName: "info.circle")
+            }
+            .font(.system(size: 11))
+            .foregroundStyle(Theme.text)
+            .padding(.horizontal, 4).padding(.vertical, 2)
+            .background(Theme.raised.opacity(0.75), in: RoundedRectangle(cornerRadius: 4))
+            .padding(2)
+            .frame(minWidth: Theme.minTarget, minHeight: Theme.minTarget, alignment: .bottomTrailing)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .task {
+            try? await Task.sleep(for: .seconds(5))
+            if !Task.isCancelled { shorten() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .mapMoved)) { _ in shorten() }
         .accessibilityLabel(MapCredit.short)
         .accessibilityHint("Names everyone the map comes from")
         .accessibilityIdentifier("map-credits")
@@ -79,6 +95,8 @@ struct MapCredits: View {
             #endif
         }
     }
+
+    private func shorten() { withAnimation(.easeOut(duration: 0.3)) { isShort = true } }
 }
 
 private struct MapCreditList: View {
