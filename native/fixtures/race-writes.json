@@ -1,0 +1,17 @@
+{
+  "about": "What the app sends for a race the athlete adds, makes from a run, changes and takes away. PostgRESTRaceReadsTests.swift checks that these are its own bodies; scripts/race-write-replay.test.mjs sends them to the real schema.",
+  "steps": [
+    {
+      "what": "add the next race",
+      "insert": { "id": "00000000-0000-4000-8000-0000000000e1", "kind": "race", "name": "Hill 50", "event_on": "2027-06-05", "priority": "A", "distance_km": 50, "ascent_m": 2400, "descent_m": null, "terrain": "trail", "notes": "Goal: just finish", "activity_id": null }
+    },
+    {
+      "what": "this run was a race",
+      "insert": { "id": "00000000-0000-4000-8000-0000000000e2", "kind": "race", "name": "Ridge 50", "event_on": "2026-09-12", "priority": "B", "distance_km": 50.712, "ascent_m": 2411, "descent_m": 2398, "terrain": "trail", "notes": null, "activity_id": "00000000-0000-4000-8000-0000000000f1" }
+    },
+    {
+      "what": "change the next race, and clear what is no longer known",
+      "update": { "id": "00000000-0000-4000-8000-0000000000e1", "name": "Hill 50", "event_on": "2027-06-06", "priority": "B", "distance_km": 51.2, "ascent_m": null, "descent_m": null, "terrain": "mixed", "notes": "Goal: 9:30:00", "activity_id": null }
+    }
+  ]
+}

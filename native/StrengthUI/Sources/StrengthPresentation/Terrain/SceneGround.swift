@@ -80,6 +80,50 @@ public enum SceneGround {
         return out
     }
 
+    // MARK: hollows and crests
+
+    /// What level ground, and every even slope, is given (`LEVEL` in the shader).
+    static let level: UInt8 = 191
+
+    /// How open each corner of the ground is, a byte each: less in a fold or a
+    /// valley, more on a crest. Measured from the slope each place lies on, so
+    /// that a hillside is not dark for being steep: its light tells that. Close
+    /// by for gullies, and wide for valleys. The same in every look.
+    public static func open(_ model: TerrainModel) -> [UInt8] {
+        let columns = model.box.columns, rows = model.box.rows, cell = model.unitsPerCell
+        let tops = model.tops.map { $0.isNaN ? 0 : $0 }, normals = model.ground.normals
+        // How far, and how much it counts.
+        let rings: [(far: Float, share: Float)] = [(0.07, 0.30), (0.15, 0.40), (0.34, 0.55), (0.70, 0.75), (1.2, 0.55)], ways = 12
+        let looks = rings.enumerated().flatMap { i, ring in
+            (0..<ways).map { k -> (x: Float, z: Float, ring: Int) in
+                let a = (Float(k) + Float(i) * 0.37) * 2 * .pi / Float(ways)
+                return (cosine(a) * ring.far, sine(a) * ring.far, i)
+            }
+        }
+        let wide = Float(columns - 1), deep = Float(rows - 1)
+        var out = [UInt8](repeating: level, count: columns * rows)
+        tops.withUnsafeBufferPointer { h in
+            for r in 0..<rows {
+                for c in 0..<columns {
+                    let k = r * columns + c, up = max(normals[k * 3 + 1], 0.2), east = -normals[k * 3] / up, south = -normals[k * 3 + 2] / up
+                    var sum: Float = 0
+                    for l in looks {
+                        let x = Float(c) + l.x / cell, y = Float(r) + l.z / cell
+                        // Beyond the edge nobody knows.
+                        guard x >= 0, y >= 0, x < wide, y < deep else { continue }
+                        let i = Int(x), j = Int(y), u = x - Float(i), v = y - Float(j), q = j * columns + i
+                        let north = h[q] + (h[q + 1] - h[q]) * u, far = h[q + columns] + (h[q + columns + 1] - h[q + columns]) * u
+                        let rise = (north + (far - north) * v - h[k] - east * l.x - south * l.z) / rings[l.ring].far
+                        // What stands over it takes light away; what falls off gives a little back.
+                        sum -= rise / (1 + rise * rise).squareRoot() * rings[l.ring].share * (rise > 0 ? 1 : 0.4)
+                    }
+                    out[k] = UInt8(min(255, max(0, Float(level) + sum / Float(ways) * 330)))
+                }
+            }
+        }
+        return out
+    }
+
     // MARK: trees
 
     /// Eight numbers a plant: where it stands and how large it is; how it is
@@ -193,7 +237,8 @@ public enum SceneGround {
 public struct SceneClearing: Sendable {
     var mask: Mask
 
-    public init(_ cover: LandCover, line: SceneLine, names: [PaintedName], tracks: Bool = true) {
+    /// `around` has the landmarks that no tree may grow through; none where they are not drawn.
+    public init(_ cover: LandCover, line: SceneLine, names: [PaintedName], tracks: Bool = true, around model: TerrainModel? = nil) {
         var mask = Mask(cover.wood.columns, cover.wood.rows)
         let wide = Float(mask.columns) / (2 * cover.reach.x)
         func pixels(_ p: SIMD2<Float>) -> SIMD2<Float> { LandCover.pixel(p, cover.reach, mask) }
@@ -211,6 +256,12 @@ public struct SceneClearing: Sendable {
         }
         for b in cover.city.buildings { mask.fill([b.ring.map(pixels)], 255) }
         for one in cover.city.lone { mask.stroke([pixels(one), pixels(one + SIMD2(0.001, 0))], CityGround.clearing * 2 * wide, 255) }
+        if let model {
+            for l in model.landmarks where l.landmark.clears > 0 {
+                let p = SIMD2(l.at.x, l.at.z)
+                mask.stroke([pixels(p), pixels(p + SIMD2(0.001, 0))], l.landmark.clears * 2.3 * model.unitsPerMetre * wide, 255)
+            }
+        }
         for street in cover.city.streets { mask.stroke(street.line.map(pixels), 0.02 * wide, 255) }
         // Larger ones are read from where trees are small beside them.
         for name in names where name.size < 0.2 { mask.stroke(name.spine.map(pixels), name.size * 2 * wide, 255) }

@@ -73,7 +73,7 @@ public struct SceneFrame: Sendable {
     public var drawn: Float = 1
     public var head = SIMD3<Float>(0, 0, 0)
     /// Points across on the screen, at the place the camera looks at.
-    var linePoints: Float = 5.6
+    var linePoints: Float = Self.usualPoints
     /// How strongly each name on the ground shows (NameSight).
     public var names: [Float] = []
     public var airSteps = 16
@@ -109,7 +109,7 @@ public struct SceneFrame: Sendable {
             ("look", of(view.target, distance)),
             ("right", of(window.right)),
             ("up", of(window.up)),
-            ("ahead", of(window.middle)),
+            ("ahead", of(window.middle, Self.opened(lineRadius, model.unitsPerMetre))),
             ("ground", SIMD4(model.reach.x, model.reach.z, top, model.unitsPerMetre * TerrainModel.exaggeration)),
             ("sunAt", SIMD4(sunAt?.x ?? 0, sunAt?.y ?? 0, sunAt == nil ? 0 : max(0, facing - 0.6), shape)),
             ("size", SIMD4(width, height, lineRadius, pixel)),
@@ -140,6 +140,7 @@ public struct SceneFrame: Sendable {
             ("earth", SIMD4(look.ground.tint.x, look.ground.tint.y, look.land.layers, look.land.speckle)),
         ]
         out += [("paving", of(look.paving)), ("street", look.street), ("wallA", of(look.walls[0])), ("wallB", of(look.walls[1])), ("roof", of(look.roof, look.lamps)), ("lawn", of(look.lawn))]
+        out += [("route", SIMD4(model.around.x, model.around.y, model.around.z, 0))]
         out += look.ground.plants.enumerated().map { ("plants\($0)", of($1)) }
         let plant = look.land.plants
         out += [("plantA", SIMD4(plant.lower.x, plant.upper.x, plant.lower.y, plant.upper.y)), ("plantB", SIMD4(plant.overlap, plant.stretch.x, plant.stretch.y, look.land.air.billows))]
@@ -158,6 +159,12 @@ public struct SceneFrame: Sendable {
     var lineRadius: Float {
         let d = view.target - view.eye, distance = (d * d).sum().squareRoot(), pixel = 2 * tangent(view.angle / 2) / height
         return max(0.010, distance * pixel * pixelsPerPoint * linePoints / 2)
+    }
+
+    private static let usualPoints: Float = 5.6
+    /// How far times over the same ground lie apart where the line is so wide (RouteStrands), 0 to 1.
+    static func opened(_ radius: Float, _ unitsPerMetre: Float) -> Float {
+        Float(RouteStrands.opened(metresPerPoint: Double(2 * radius / unitsPerMetre) / Double(usualPoints)))
     }
 
     public func numbers(_ model: TerrainModel, _ look: SceneLook) -> [SIMD4<Float>] { fields(model, look).map(\.1) }

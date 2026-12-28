@@ -26,13 +26,29 @@ extension PostgRESTAnalysisReads {
     }
 
     public func skiLines(season: String, days: [String]) async -> Cached<[SkiDayLine]>? {
-        await cached("ski_lines", "mac:ski-lines:\(season)") {
-            async let lines = getByIds(days) { ids in
-                try await self.get([SkiLine].self, "activity_routes", [("select", "activity_id,segments"), ("activity_id", ids)])
+        let key = "mac:ski-lines-2:\(season)"
+        return await cached("ski_lines", key) {
+            // Whole lines, as the runs are shares of their length; so only the new and the remade ones.
+            async let made = getByIds(days) { ids in
+                try await self.get([SkiLine].self, "activity_routes", [("select", "activity_id,derived_at"), ("activity_id", ids)])
             }
             async let legs = skiRuns(of: days)
+            var saved: [String: SkiDayLine] = [:]
+            if let (data, _) = try? cache.get(key), let old = try? JSONDecoder().decode([SkiDayLine].self, from: data) {
+                for line in old { saved[line.activityId] = line }
+            }
+            let now = try await made
+            let new = try await getByIds(now.filter { saved[$0.activityId]?.derivedAt != $0.derivedAt }.map(\.activityId)) { ids in
+                try await self.get([SkiLine].self, "activity_routes", [("select", "activity_id,derived_at,segments"), ("activity_id", ids)])
+            }
+            let lines = Dictionary(new.map { ($0.activityId, $0) }, uniquingKeysWith: { _, b in b })
             let runs = Dictionary(grouping: try await legs, by: \.activityId)
-            return try await lines.map { SkiDayLine(activityId: $0.activityId, segments: $0.segments, runs: (runs[$0.activityId] ?? []).map(\.leg)) }
+            return now.compactMap { day in
+                let line = lines[day.activityId]
+                return (line?.segments ?? saved[day.activityId]?.segments).map {
+                    SkiDayLine(activityId: day.activityId, derivedAt: line?.derivedAt ?? day.derivedAt, segments: $0, legs: (runs[day.activityId] ?? []).map(\.leg))
+                }
+            }
         }
     }
 
@@ -43,7 +59,7 @@ extension PostgRESTAnalysisReads {
             return try await getByIds(days) { ids in
                 try await self.pages([SkiRunOfDay].self, "v_ski_legs", [
                     ("select", "activity_id,leg_index,kind,started_at,ended_at,vertical_m,distance_m,max_speed_mps,start_fraction,end_fraction"),
-                    ("activity_id", ids), ("kind", "eq.run"), ("order", "activity_id.asc,leg_index.asc"),
+                    ("activity_id", ids), ("kind", "in.(run,lift)"), ("order", "activity_id.asc,leg_index.asc"),
                 ])
             }
         } catch let error where Self.isMissing(error) {
@@ -60,8 +76,9 @@ private struct SkiMarks: Decodable, Sendable {
 
 private struct SkiLine: Decodable, Sendable {
     var activityId: String
-    var segments: [String]
-    enum CodingKeys: String, CodingKey { case segments, activityId = "activity_id" }
+    var derivedAt: String
+    var segments: [String]?
+    enum CodingKeys: String, CodingKey { case segments, activityId = "activity_id", derivedAt = "derived_at" }
 }
 
 private struct SkiRunOfDay: Decodable, Sendable {

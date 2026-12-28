@@ -143,11 +143,12 @@ public struct FilmPlan: Sendable {
             // Never over the title or the numbers, and never two over each other.
             var taken: [(SIMD2<Float>, SIMD2<Float>)] = t > 1.6 ? [(SIMD2(0, 520), SIMD2(540, 760))] : [(SIMD2(0, 100), SIMD2(540, 215)), (SIMD2(0, 520), SIMD2(540, 760))]
             let fixed = taken.count, few = t < Self.opening || t > last - Self.closing + 0.2
-            // A hill's name is not written across a tower that stands before it.
-            let towers = standing.compactMap { l -> (SIMD2<Float>, SIMD2<Float>)? in
+            // A hill's name is not written across a tower, nor a landmark's across the middle of a nearer one.
+            let towers = standing.compactMap { l -> (SIMD2<Float>, SIMD2<Float>, far: Float)? in
                 guard let foot = l.foot, let a = view.place(l.at, Self.width / Self.height), let b = view.place(SIMD3(l.at.x, foot, l.at.z), Self.width / Self.height) else { return nil }
                 let half = l.half * abs(a.y - b.y) / max(1e-5, l.at.y - foot) * Self.height
-                return (SIMD2(min(a.x, b.x) * Self.width - half, min(a.y, b.y) * Self.height), SIMD2(max(a.x, b.x) * Self.width + half, max(a.y, b.y) * Self.height))
+                let d = l.at - view.eye
+                return (SIMD2(min(a.x, b.x) * Self.width - half, min(a.y, b.y) * Self.height), SIMD2(max(a.x, b.x) * Self.width + half, max(a.y, b.y) * Self.height), (d * d).sum().squareRoot())
             }
             for (i, peak) in peaks.enumerated() {
                 let d = peak.0 - view.eye, distance = (d * d).sum().squareRoot()
@@ -155,7 +156,11 @@ public struct FilmPlan: Sendable {
                 var fits = false
                 if let at = view.place(peak.0, Self.width / Self.height) {
                     let foot = SIMD2(at.x * Self.width, at.y * Self.height - post), low = SIMD2(foot.x - wide / 2, foot.y - high), top = SIMD2(foot.x + wide / 2, foot.y)
-                    let isAcross = standing[i].kind == .summit && towers.contains { low.x < $0.1.x && top.x > $0.0.x && low.y < $0.1.y && top.y > $0.0.y }
+                    let isHill = standing[i].kind == .summit
+                    let isAcross = towers.contains { t in
+                        let middle = (t.0.x + t.1.x) / 2
+                        return low.y < t.1.y && top.y > t.0.y && (isHill ? low.x < t.1.x && top.x > t.0.x : t.far < distance - 1e-3 && low.x < middle && top.x > middle)
+                    }
                     fits = !isAcross && low.x > 8 && top.x < Self.width - 8 && low.y > 60 && far > distance && !(few && taken.count > fixed)
                         && !taken.contains { low.x < $0.1.x + 4 && top.x > $0.0.x - 4 && low.y < $0.1.y + 2 && top.y > $0.0.y - 2 }
                     if fits { taken.append((low, top)) }
@@ -233,18 +238,20 @@ public struct FilmPlan: Sendable {
     /// whole run at both ends, and in between along with the dot, which is
     /// always in sight.
     static func path(_ model: TerrainModel, _ line: SceneLine, _ sight: SceneSight, _ pace: FilmPace) -> FollowPath {
-        let points = line.pieces.flatMap { $0 }, sample = stride(from: 0, to: points.count, by: max(1, points.count / 120)).map { points[$0] }
+        // Evenly along it, however its points lie.
+        let sample = (0...150).map { line.point(Float($0) / 150) }
         let middle = sample.reduce(SIMD3<Float>(0, 0, 0), +) / Float(max(1, sample.count))
         /// Where to stand so the whole line lies between the title and the
-        /// numbers, and what to look at.
+        /// numbers, and what to look at: between the middle of its room and where
+        /// most of it lies, or a day with one long way out would hang to a side.
         func fitting(_ turn: Float) -> TerrainCamera {
             var c = TerrainCamera(target: middle, turn: turn, tilt: far, distance: 12)
             for _ in 0..<8 {
                 let view = lens.view(c), at = view.places(sample, width / height)
                 guard let left = at.map(\.x).min(), let right = at.map(\.x).max(), let top = at.map(\.y).min(), let foot = at.map(\.y).max() else { break }
-                let window = view.window(width / height)
-                c.target += window.right * ((left + right - 1) * c.distance) - window.up * ((top + foot - 0.84) * c.distance)
-                c.distance = min(20, max(5, c.distance * max((right - left) / 0.86, (foot - top) / 0.25)))
+                let window = view.window(width / height), most = at.reduce(0) { $0 + $1.x } / Float(at.count), x = (left + right) / 4 + most / 2
+                c.target += window.right * ((2 * x - 1) * c.distance) - window.up * ((top + foot - 0.84) * c.distance)
+                c.distance = min(23, max(5, c.distance * max(2 * max(right - x, x - left) / 0.86, (foot - top) / 0.25)))
             }
             // Never from inside a hill.
             while c.tilt < 1, let ground = sight.ground(c.position.x, c.position.z), c.position.y < ground + 0.35 { c.tilt += 0.03 }

@@ -51,6 +51,7 @@ final class PlanEditorTests: XCTestCase {
         tap(app.buttons.matching(identifier: "edit-pw-fixture-1").firstMatch, app)
         XCTAssertTrue(app.descendants(matching: .any)["plan-locked"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["plan-add"].exists, "a locked day offers no add")
+        XCTAssertFalse(app.buttons["plan-rename"].exists, "nor a new name")
         shot(app, "plan-01-locked")
         tap(app.buttons["plan-done"])
 

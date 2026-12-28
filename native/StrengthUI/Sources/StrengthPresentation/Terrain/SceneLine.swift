@@ -24,6 +24,7 @@ public struct SceneLine: Sendable {
     public let metres: Double
     /// A ski day's runs, lifts and climbs in order; none on any other.
     let legs: [Leg]
+    private let unitsPerMetre: Float
 
     struct Leg: Equatable, Sendable {
         var id: Int
@@ -50,6 +51,7 @@ public struct SceneLine: Sendable {
         }
         self.along = along.map { $0.map { $0 / max(far, 1e-6) } }
         metres = Double(far / unitsPerMetre)
+        self.unitsPerMetre = unitsPerMetre
     }
 
     /// The whole run, or with more of each end left off.
@@ -141,7 +143,7 @@ public struct SceneLine: Sendable {
     func tip(_ share: Float, radius: Float) -> SIMD3<Float> {
         let at = place(share), a = drawn[at.piece][at.low], b = drawn[at.piece][at.low + 1], ahead = b.at - a.at, long = flatLength(SIMD2(ahead.x, ahead.z))
         let across = long > 0 ? SIMD3(-ahead.z, 0, ahead.x) / long : SIMD3<Float>(0, 0, 0)
-        return a.at + ahead * at.f + across * ((a.lane + (b.lane - a.lane) * at.f) * 2 * radius)
+        return a.at + ahead * at.f + across * ((a.lane + (b.lane - a.lane) * at.f) * 2 * radius * SceneFrame.opened(radius, unitsPerMetre))
     }
 
     private func place(_ share: Float) -> (piece: Int, low: Int, f: Float) {
@@ -160,23 +162,27 @@ public struct SceneLine: Sendable {
     // MARK: shapes
 
     static let around = 8
+    /// How wide a lift is, of a single line.
+    static let thin: Float = 0.55
 
     /// The run as a rounded band, sixteen numbers a corner: the middle and how
     /// far along; the direction across, along the slope, and how far beside the
     /// middle its strand lies; the direction up and the angle round the band;
-    /// the colour and the size. Parts painted by steepness lie over it. What was
-    /// ridden up on a ski day is thinner and in the colour `lift`.
+    /// the colour and how wide, of a single line: 0 at the very ends, 2 more in
+    /// the parts painted by steepness, which lie over it. What was ridden up on a
+    /// ski day is thin and in the colour `lift`, and 4 more: one cable however
+    /// often it was ridden.
     public func band(_ colour: SceneLook.Colour, lift: SceneLook.Colour? = nil, over parts: [Part] = [], on model: TerrainModel) -> (corners: [Float], triangles: [UInt32]) {
         var corners: [Float] = [], triangles: [UInt32] = []
         let lifts = lift == nil ? [] : legs.filter { $0.kind == .lift }
-        func add(_ line: [Drawn], _ along: [Float], _ own: SceneLook.Colour, _ size: Float) {
+        func add(_ line: [Drawn], _ along: [Float], _ own: SceneLook.Colour, over: Float) {
             let points = line.map(\.at)
             guard points.count > 1 else { return }
             let first = UInt32(corners.count / 16), last = points.count - 1
             // One ring more at each end, drawn together to a point.
             for i in -1...points.count {
                 let at = min(last, max(0, i)), p = points[at], isRidden = lifts.contains { $0.from < along[at] && along[at] < $0.to }
-                let colour = isRidden ? lift ?? own : own, size = isRidden ? size * 0.55 : size
+                let colour = isRidden ? lift ?? own : own, wide = isRidden ? 4 + Self.thin : over + line[at].wide
                 let ahead = TerrainModel.unit(points[min(at + 1, last)] - points[max(at - 1, 0)])
                 var side = TerrainModel.cross(ahead, SIMD3(0, 1, 0))
                 side = (side * side).sum() > 1e-6 ? TerrainModel.unit(side) : SIMD3(1, 0, 0)
@@ -189,7 +195,7 @@ public struct SceneLine: Sendable {
                 for k in 0..<Self.around {
                     let a = 2 * Float.pi * Float(k) / Float(Self.around)
                     corners += [p.x, p.y, p.z, along[at], side.x, side.y, side.z, line[at].lane, up.x, up.y, up.z, a,
-                                colour.x, colour.y, colour.z, i < 0 || i > last ? 0 : size * line[at].wide]
+                                colour.x, colour.y, colour.z, i < 0 || i > last ? 0 : wide]
                 }
             }
             let n = UInt32(Self.around)
@@ -200,8 +206,8 @@ public struct SceneLine: Sendable {
                 }
             }
         }
-        for (piece, along) in zip(drawn, along) { add(piece, along, colour, 1) }
-        for part in parts { for line in part.lines { add(line, [Float](repeating: 0, count: line.count), part.colour, 1.1) } }
+        for (piece, along) in zip(drawn, along) { add(piece, along, colour, over: 0) }
+        for part in parts { for line in part.lines { add(line, [Float](repeating: 0, count: line.count), part.colour, over: 2) } }
         return (corners, triangles)
     }
 

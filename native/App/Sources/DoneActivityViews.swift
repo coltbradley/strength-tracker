@@ -19,8 +19,10 @@ final class DoneActivitySide {
     private(set) var days: Days = [:]
     private(set) var source: RunReads.Source?
     private(set) var zone: TimeZone?
-    private var owner: String?
+    private(set) var owner: String?
     private var lastRead = LastRead()
+    /// The newest activity read: another one makes the last run's line old.
+    private(set) var newest: String?
 
     /// `isShownAgain`: the page came back into sight, and what was read a moment ago stands.
     func load(_ app: AppModel, isShownAgain: Bool = false) async {
@@ -30,6 +32,8 @@ final class DoneActivitySide {
             // One person's days are never drawn for another.
             owner = app.account?.ownerId
             days = [:]
+            newest = nil
+            self.source = nil
         }
         guard let source = RunReads.source(for: app) else { return }
         self.source = source
@@ -38,22 +42,24 @@ final class DoneActivitySide {
         guard let page = await source.activities(limit: 30), !Task.isCancelled else { return }
         self.zone = zone
         days = DoneActivities.byDay(page.value, timeZone: zone)
+        newest = page.value.activities.first?.id
         lastRead.keep(key)
     }
 }
 
 /// What was done on one day, one line each. Nothing when there was nothing.
 struct DoneActivityRows: View {
-    let done: DoneActivitySide
-    let day: String
+    let items: [DoneActivity]
+    let source: RunReads.Source?
+    let zone: TimeZone?
+    var title = "Recorded today"
 
     @State private var open: DoneActivity?
 
     var body: some View {
-        let items = done.days[day] ?? []
         if !items.isEmpty {
             VStack(alignment: .leading, spacing: Tokens.s4) {
-                Text("Recorded today").eyebrow(weight: .bold)
+                Text(title).eyebrow(weight: .bold)
                 ForEach(items) { row($0) }
             }
             .padding(.top, Tokens.s4)
@@ -66,7 +72,7 @@ struct DoneActivityRows: View {
             HStack(spacing: Tokens.s5) {
                 Image(systemName: item.symbol).foregroundStyle(Theme.textDim).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: Tokens.s1) {
-                    Text(verbatim: item.title).font(Typeface.sans(16, .bold)).foregroundStyle(Theme.text)
+                    Text(verbatim: GivenNames.current.title(ofActivity: item.id, item.title)).font(Typeface.sans(16, .bold)).foregroundStyle(Theme.text)
                     if let facts = item.facts { Text(facts).font(Typeface.sans(15)).foregroundStyle(Theme.textDim) }
                 }
                 Spacer(minLength: 0)
@@ -82,7 +88,7 @@ struct DoneActivityRows: View {
     }
 
     @ViewBuilder private func page(_ item: DoneActivity) -> some View {
-        if let source = done.source, let zone = done.zone {
+        if let source, let zone {
             NavigationStack {
                 ActivityScreen(reads: source, id: item.id, timeZone: zone, reload: 0)
                     .background(Theme.paper)
@@ -96,11 +102,13 @@ struct DoneActivityRows: View {
 }
 
 extension View {
-    /// The app's map and colours for the endurance pages. Set outside the
+    /// The app's map, colours and fuel log for the endurance pages. Set outside the
     /// navigation stack: a pushed page does not see what is set inside it.
     func routeMaps() -> some View {
         environment(\.routeMap) { AnyView(RunMap(asked: $0)) }
+            .environment(\.renameActivity) { AnyView(RenameSheet(.activity, id: $0, title: $1)) }
             .environment(\.skiMap) { SkiGround.pack(for: $0) }
             .environment(\.screenColors, ScreenColors(page: Theme.paper, card: Theme.card))
+            .modifier(FuelDeskModifier())
     }
 }

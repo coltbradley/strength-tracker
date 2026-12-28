@@ -17,17 +17,20 @@
 // The radius is never below MIN_PRIVACY_RADIUS_M: deriveRoute refuses a
 // smaller one, as the table's check does.
 //
-// SIMPLIFYING. Douglas-Peucker, run once to rank every point by the deviation
-// at which it would be kept (a child never outranks its parent), then the
-// MAX_ROUTE_POINTS most significant points at or above MIN_TOLERANCE_M are
-// kept, every segment's two ends always. A track over MAX_DP_INPUT points is
-// thinned evenly first, so the cost is bounded whatever the file.
+// SIMPLIFYING. Douglas-Peucker ranks every point by the deviation at which it
+// would be kept (a child never outranks its parent), piece by piece so that the
+// cost is bounded whatever the file. Every point that moves the line by
+// TOLERANCE_M or more is kept, and every segment's two ends: no count that a
+// real day meets. MAX_ROUTE_POINTS is for a damaged file, and keeps the most
+// significant ones.
 //
 // STORED. Each segment as an encoded polyline (Google's algorithm, precision 5:
-// 1e-5 degree steps, about a metre), the bounding box of the stored points,
+// 1e-5 degree steps, about a metre: finer than the watch knows where it is),
+// the same line again with few points for lists and maps of many activities
+// (light_segments: of the stored points, so trimmed alike), the bounding box,
 // and where each whole kilometre from the TRUE start falls (the file's own
 // distance when every point has one, else summed along the track), kept only
-// on a stretch that is drawn. A ski day keeps more points and its legs' ends
+// on a stretch that is drawn. A ski day keeps its legs' ends too
 // (deriveSkiRoute, ski.ts). No row (null) when the file has no GPS or
 // nothing is left after the trim: an empty route is never stored.
 import { Decoder, Stream } from "@garmin/fitsdk";
@@ -38,36 +41,43 @@ import { attr, blocks, detectFormat, haversine, ParseError, tag } from "./parse.
  * not at its sport's version. The two never share a number, so a sport the
  * owner corrects to or from skiing re-derives too.
  */
-export const ROUTE_VERSION = 1;
-export const SKI_ROUTE_VERSION = 2;
+export const ROUTE_VERSION = 3;
+export const SKI_ROUTE_VERSION = 4;
 /** user_config.route_privacy_radius_m's default (20261209270000). */
 export const DEFAULT_PRIVACY_RADIUS_M = 200;
 /** user_config.route_privacy_radius_m and activity_routes.trim_radius_m bounds. */
 export const MIN_PRIVACY_RADIUS_M = 100;
 export const MAX_PRIVACY_RADIUS_M = 2000;
-/** "A few hundred points": what a phone-width map can show, across every segment. */
-export const MAX_ROUTE_POINTS = 500;
 /**
- * A ski day: twenty runs over the same slopes, looked at one at a time. A point
- * costs at most six characters until two of them are 18 km apart, so this many
- * fit activity_routes.segments' 20 kB (its point_count bound is the same).
+ * For damaged or absurd files only: a wandering 100-mile run of 30 hours at a
+ * point a second keeps under half of this. activity_routes.point_count's bound; a point
+ * costs at most six characters until two of them are 18 km apart, which is its
+ * segments' 300 kB.
  */
-export const MAX_SKI_ROUTE_POINTS = 3_000;
+export const MAX_ROUTE_POINTS = 50_000;
+/** The light line's: what a phone-width map can show. At most 3 kB; its bound is 20 kB. */
+export const MAX_LIGHT_POINTS = 500;
 /** activity_routes.segments' cardinality bound. */
 export const MAX_SEGMENTS = 50;
-/** A point that moves the line by less than this is GPS noise, not shape. */
-export const MIN_TOLERANCE_M = 2;
+/**
+ * A point that moves the line by less than this is GPS noise, not shape: a
+ * watch is a metre or more off from one second to the next, and precision 5
+ * moves a point by up to 0.79 m.
+ */
+export const TOLERANCE_M = 1;
+/** The same for the light line. */
+export const LIGHT_TOLERANCE_M = 2;
 /** A stretch between hidden ones shorter than this is dropped (above). */
 export const MIN_SEGMENT_M = 50;
 /**
- * Points the simplifier ranks at most; a longer track is thinned evenly first.
- * Douglas-Peucker is quadratic at worst (a zigzag splits one point at a time),
- * so this bounds the derivation's CPU inside an edge worker's budget whatever
- * the file: 5,000 points is a 25 m spacing on a 100 km ultra, for a 500-point line.
+ * The most points ranked together. Douglas-Peucker is quadratic at worst (a
+ * zigzag splits one point at a time), so a long track is cut into pieces of
+ * this many, each keeping its two ends: at worst half of this many steps a
+ * point, whatever the file, for one more stored point in each thousand.
  */
-export const MAX_DP_INPUT = 5_000;
-/** A ski day's: seven hours at one point a second. Ranked leg by leg, each within MAX_DP_INPUT. */
-const MAX_SKI_DP_INPUT = 40_000;
+export const MAX_DP_INPUT = 1_000;
+/** Points ranked in all: 55 hours at one a second. A longer track is thinned evenly first. */
+export const MAX_TRACK_POINTS = 200_000;
 /**
  * A file's own distance past this (10,000 km) is damage, not an activity: the
  * track is measured instead. Kilometre markers are never looked for past it,
@@ -96,6 +106,8 @@ export interface TrackPoint {
 /** What activity_routes stores, less the activity, its owner and the file's hash. */
 export interface RouteGeometry {
   segments: string[];
+  /** The same line with few points. */
+  light_segments: string[];
   point_count: number;
   min_lat: number;
   max_lat: number;
@@ -210,21 +222,24 @@ export function trackFromFile(name: string, bytes: Uint8Array): TrackPoint[] {
 const metres = (a: TrackPoint, b: TrackPoint) => haversine([a.lat, a.lon], [b.lat, b.lon]);
 const round5 = (v: number) => Math.round(v * 1e5) / 1e5;
 
-/** Distance from (px, py) to the segment (ax, ay)-(bx, by), in the same units. */
-function toSegment(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
+/** Squared distance from (px, py) to the segment (ax, ay)-(bx, by), in the same units. */
+function toSegment2(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
   const dx = bx - ax;
   const dy = by - ay;
   const len2 = dx * dx + dy * dy;
   const t = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / len2));
-  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+  const x = px - (ax + t * dx);
+  const y = py - (ay + t * dy);
+  return x * x + y * y;
 }
 
 /**
  * Douglas-Peucker as ranks: rank[i] is the tolerance at which point i would
  * still be kept, capped by its parent's so a child never outranks it. The
- * ends are Infinity. Iterative: a long track never recurses.
+ * ends are Infinity. Below `floor` nothing is told apart: such points rank 0.
+ * Iterative: a long track never recurses.
  */
-export function dpRanks(xs: number[], ys: number[]): Float64Array {
+export function dpRanks(xs: number[], ys: number[], floor = 0): Float64Array {
   const n = xs.length;
   const rank = new Float64Array(n);
   if (n === 0) return rank;
@@ -237,13 +252,14 @@ export function dpRanks(xs: number[], ys: number[]): Float64Array {
     let best = a + 1;
     let bestD = -1;
     for (let i = a + 1; i < b; i++) {
-      const d = toSegment(xs[i], ys[i], xs[a], ys[a], xs[b], ys[b]);
+      const d = toSegment2(xs[i], ys[i], xs[a], ys[a], xs[b], ys[b]);
       if (d > bestD) {
         bestD = d;
         best = i;
       }
     }
-    const r = Math.min(bestD, cap);
+    const r = Math.min(Math.sqrt(bestD), cap);
+    if (r < floor) continue;
     rank[best] = r;
     stack.push([a, best, r], [best, b, r]);
   }
@@ -323,7 +339,7 @@ function cumulative(track: TrackPoint[]): number[] {
  * GPS, or every point hidden). A radius outside the column's bounds throws.
  */
 export function deriveRoute(track: TrackPoint[], radiusM: number): RouteGeometry | null {
-  return derive(track, radiusM, { points: MAX_ROUTE_POINTS, input: MAX_DP_INPUT, version: ROUTE_VERSION }, []).route;
+  return derive(track, radiusM, ROUTE_VERSION, []).route;
 }
 
 /** A stretch of the stored route, 0 to 1 along the length of its segments (gaps between them count nothing). */
@@ -344,13 +360,31 @@ export function deriveSkiRoute(
   radiusM: number,
   legs: [number, number][],
 ): { route: RouteGeometry | null; placed: (Placed | null)[] } {
-  return derive(track, radiusM, { points: MAX_SKI_ROUTE_POINTS, input: MAX_SKI_DP_INPUT, version: SKI_ROUTE_VERSION }, legs);
+  return derive(track, radiusM, SKI_ROUTE_VERSION, legs);
+}
+
+/** The stored lines again with at most MAX_LIGHT_POINTS points, the most significant ones. */
+function light(lines: { lat: number; lon: number }[][]): string[] {
+  const k = Math.cos((lines[0][0].lat * Math.PI) / 180);
+  const perDegree = (6371008.8 * Math.PI) / 180;
+  const ranks = lines.map((line) => {
+    const rank = new Float64Array(line.length);
+    for (let from = 0; from < line.length - 1; from += MAX_DP_INPUT - 1) {
+      const piece = line.slice(from, from + MAX_DP_INPUT);
+      rank.set(dpRanks(piece.map((p) => p.lon * k * perDegree), piece.map((p) => p.lat * perDegree), LIGHT_TOLERANCE_M), from);
+    }
+    return rank;
+  });
+  const all = ranks.flatMap((r) => [...r]).filter((r) => r >= LIGHT_TOLERANCE_M).sort((a, b) => b - a);
+  const least = all.length > MAX_LIGHT_POINTS ? all[MAX_LIGHT_POINTS - 1] : LIGHT_TOLERANCE_M;
+  let left = MAX_LIGHT_POINTS - all.filter((r) => r > least).length;
+  return lines.map((line, i) => encodePolyline(line.filter((_, j) => ranks[i][j] > least || (ranks[i][j] === least && left-- > 0))));
 }
 
 function derive(
   track: TrackPoint[],
   radiusM: number,
-  max: { points: number; input: number; version: number },
+  version: number,
   legs: [number, number][],
 ): { route: RouteGeometry | null; placed: (Placed | null)[] } {
   const nothing = { route: null, placed: legs.map(() => null) };
@@ -406,10 +440,10 @@ function derive(
   });
   const cuts = new Set(ends.flatMap((e) => e ?? []));
 
-  // 2. Rank, on a local metric projection, after thinning. A run
-  // of points is cut at the legs' ends, and every piece keeps both of its own.
+  // 2. Rank, on a local metric projection. A run of points is cut at the legs'
+  // ends and after every MAX_DP_INPUT, and every piece keeps both of its ends.
   const total = runs.reduce((n, r) => n + r.to - r.from + 1, 0);
-  const stride = Math.max(1, Math.ceil(total / max.input));
+  const stride = Math.max(1, Math.ceil(total / MAX_TRACK_POINTS));
   let latSum = 0;
   for (const r of runs) for (let i = r.from; i <= r.to; i++) latSum += pts[i].lat;
   const cosLat = Math.cos(((latSum / total) * Math.PI) / 180);
@@ -419,13 +453,12 @@ function derive(
   runs.forEach((r, seg) => {
     let from = r.from;
     for (let to = r.from + 1; to <= r.to; to++) {
-      if (to !== r.to && !cuts.has(to)) continue;
-      const step = Math.max(stride, Math.ceil((to - from + 1) / MAX_DP_INPUT));
+      if (to !== r.to && !cuts.has(to) && to - from < (MAX_DP_INPUT - 1) * stride) continue;
       const idx: number[] = [];
-      for (let i = from; i <= to; i++) if ((i - from) % step === 0 || i === to) idx.push(i);
+      for (let i = from; i <= to; i++) if ((i - from) % stride === 0 || i === to) idx.push(i);
       const xs = idx.map((i) => R * pts[i].lon * toRad * cosLat);
       const ys = idx.map((i) => R * pts[i].lat * toRad);
-      const rank = dpRanks(xs, ys);
+      const rank = dpRanks(xs, ys, TOLERANCE_M);
       // The point two pieces share is ranked once.
       idx.forEach((i, k) => (k > 0 || from === r.from) && ranked.push({ seg, idx: i, rank: rank[k] }));
       from = to;
@@ -433,14 +466,15 @@ function derive(
   });
 
   // 3. Keep every segment's ends, then the most significant points.
-  const always = ranked.filter((p) => p.rank === Infinity);
-  const rest = ranked.filter((p) => p.rank !== Infinity && p.rank >= MIN_TOLERANCE_M)
-    .sort((a, b) => b.rank - a.rank || a.seg - b.seg || a.idx - b.idx)
-    .slice(0, Math.max(0, max.points - always.length));
-  const kept = [...always, ...rest].sort((a, b) => a.seg - b.seg || a.idx - b.idx);
+  let kept = ranked.filter((p) => p.rank >= TOLERANCE_M);
+  if (kept.length > MAX_ROUTE_POINTS) {
+    kept = kept.sort((a, b) => b.rank - a.rank || a.seg - b.seg || a.idx - b.idx)
+      .slice(0, MAX_ROUTE_POINTS).sort((a, b) => a.seg - b.seg || a.idx - b.idx);
+  }
 
   // 4. Round, drop a point that rounds onto the one before it, encode.
   const segments: string[] = [];
+  const lines: { lat: number; lon: number }[][] = [];
   /** The runs that became a segment: markers go only where a line is drawn. */
   const drawnRuns: number[] = [];
   let pointCount = 0;
@@ -467,6 +501,7 @@ function derive(
     for (const [idx, m] of here) along.set(idx, m);
     drawnRuns.push(seg);
     segments.push(encodePolyline(line));
+    lines.push(line);
     pointCount += line.length;
     for (const p of line) {
       minLat = Math.min(minLat, p.lat);
@@ -508,6 +543,7 @@ function derive(
 
   const route = {
     segments,
+    light_segments: light(lines),
     point_count: pointCount,
     min_lat: minLat,
     max_lat: maxLat,
@@ -516,7 +552,7 @@ function derive(
     km_markers: markers,
     source_points: pts.length,
     trim_radius_m: radiusM,
-    derivation_version: max.version,
+    derivation_version: version,
   };
   return { route, placed };
 }

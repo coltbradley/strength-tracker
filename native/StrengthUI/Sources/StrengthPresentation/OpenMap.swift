@@ -14,8 +14,11 @@ public struct MapCover: Equatable, Sendable {
 
     public init() {}
 
-    /// A tap on the map, or the full-screen button. A tap that met something on
-    /// the map (a run's line) does what that does, and never hides as well.
+    /// The full-screen button.
+    public mutating func hide() { isBare = !isAssisted }
+
+    /// A tap on the map puts everything away or brings it back. One that met something
+    /// on the map (a run's line) does what that does, and never hides as well.
     public mutating func tap(metSomething: Bool = false) {
         isBare = !isBare && !isAssisted && !metSomething
     }

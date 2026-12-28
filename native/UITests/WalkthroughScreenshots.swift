@@ -131,6 +131,14 @@ final class WalkthroughScreenshots: XCTestCase {
         XCTAssertTrue(note.waitForExistence(timeout: 5))
         note.tap()
         note.typeText("Bar speed good")
+        // A late keyboard moves the sheet.
+        let save = app.buttons["note-save"]
+        XCTAssertTrue(save.waitForExistence(timeout: 5))
+        for _ in 0..<12 {
+            let before = save.frame
+            Thread.sleep(forTimeInterval: 0.5)
+            if save.frame == before, app.keyboards.firstMatch.exists { break }
+        }
         shot(app, "05-note", mode)
         tapWhenReady(app.buttons["note-save"])
         XCTAssertTrue(app.staticTexts["last-set-note"].waitForExistence(timeout: 5))
@@ -193,7 +201,7 @@ final class WalkthroughScreenshots: XCTestCase {
         sleep(1)
         shot(app, "14-record", mode)
 
-        // The library: the lifter's own first, and one exercise's page.
+        // Every lift, and from there the library: the lifter's own first, and one exercise's page.
         app.buttons["Lifts"].tap()
         tapWhenReady(app.buttons["open-library"])
         tapWhenReady(app.buttons["library-own-ex-squat"])
@@ -203,7 +211,8 @@ final class WalkthroughScreenshots: XCTestCase {
         XCTAssertTrue(app.textFields["library-search"].waitForExistence(timeout: 5))
         shot(app, "14b-library", mode)
         app.navigationBars.buttons.firstMatch.tap()
-        tapWhenReady(app.buttons["Sessions"])
+        XCTAssertTrue(app.textFields["lifts-search"].waitForExistence(timeout: 5))
+        shot(app, "14c-lifts", mode)
 
         // A lift: its records, and a goal moved, unpinned and put back (ST-155).
         tapWhenReady(app.buttons["lift-ex-squat"])
@@ -221,6 +230,9 @@ final class WalkthroughScreenshots: XCTestCase {
         app.buttons["goal-unpin"].tap()
         tapWhenReady(app.buttons["goal-undo"])
         XCTAssertTrue(app.staticTexts["137.5 kg"].waitForExistence(timeout: 5))
+        // Back to the lifts, and to the record.
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.textFields["lifts-search"].waitForExistence(timeout: 5))
         app.navigationBars.buttons.firstMatch.tap()
 
         // Runs, from made-up reads (ST-179).
@@ -235,7 +247,7 @@ final class WalkthroughScreenshots: XCTestCase {
         Thread.sleep(forTimeInterval: 4) // the map draws after it appears
         shot(app, "18-run", mode)
         tapWhenReady(map)
-        XCTAssertTrue(app.buttons["map-look"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["map-more"].waitForExistence(timeout: 8))
         Thread.sleep(forTimeInterval: 4)
         shot(app, "18-run-map", mode)
         app.buttons["Done"].tap()

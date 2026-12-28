@@ -94,14 +94,10 @@ extension PostgRESTAnalysisReads: TrainingTrendsReads {
                 ("select", "activity_id,started_at,sport,moderate_s,heavy_s,severe_s,not_evaluable_s,lower_basis,upper_basis"),
                 ("order", "started_at.asc,activity_id.asc"),
             ])
-            async let efforts = pages([RunBestEffort].self, "v_run_best_efforts", [
-                ("select", "activity_id,started_at,sport,duration_s,best_speed_mps"),
-                ("best_speed_mps", "not.is.null"), ("order", "started_at.asc,activity_id.asc,duration_s.asc"),
-            ])
             async let anchors = get([RunAnchor].self, "v_zone_sets", [
                 ("select", "anchor,method,confidence,value,power_source,in_use,measured_on,stale,stale_reason"),
             ])
-            return try await RunIntensityData(window: window, runs: runs, efforts: efforts, anchors: anchors)
+            return try await RunIntensityData(window: window, runs: runs, anchors: anchors)
         }
     }
 

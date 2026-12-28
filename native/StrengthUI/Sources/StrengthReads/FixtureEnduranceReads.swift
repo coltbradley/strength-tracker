@@ -10,10 +10,20 @@ extension FixtureReads: EnduranceReads {
         return wrap(ActivityPage(activities: Array(all.prefix(limit)), copies: Self.effortCopies, weeks: Self.effortWeeks, hasOlder: all.count > limit))
     }
 
+    public func runStatus(id: String?) async -> Cached<RunStatus?>? {
+        let runs = Self.efforts.filter { ["run", "trail_run", "treadmill_run", "track"].contains($0.sport) }.sorted { $0.startedAt > $1.startedAt }
+        guard let run = id.map({ id in runs.first { $0.id == id } }) ?? runs.first else { return wrap(nil) }
+        let on = String(run.startedAt.prefix(10))
+        guard run.sport == "trail_run" else { return wrap(RunStatus(activityId: run.id, on: on, headline: "Easy run, as expected. 38 min.")) }
+        return wrap(RunStatus(activityId: run.id, on: on, headline: "Most descending in 12 weeks: {m:1240}.", support: "The race has {m:2100} down."))
+    }
+
     public func activity(id: String) async -> Cached<ActivityDetail>? {
         if id == skiEffort.id { return wrap(skiDetail) }
         if let day = skiSeason.first(where: { $0.activity.id == id }) { return wrap(ActivityDetail(activity: day.activity)) }
-        guard let a = (Self.efforts + Self.routeEfforts).first(where: { $0.id == id }) else { return wrap(ActivityDetail(activity: nil)) }
+        if id.hasPrefix("fit-"), let made = Self.fitnessDetail(id) { return wrap(made) }
+        guard let a = (Self.efforts + Self.routeEfforts + Self.yearEfforts).first(where: { $0.id == id }) else { return wrap(ActivityDetail(activity: nil)) }
+        if id == Self.longDay.id { return wrap(ActivityDetail(activity: a, streams: Self.dressed(Self.longDay).streams)) }
         if a.sport == "track" { return wrap(Self.trackDetail(a)) }
         if id == "r-1" {
             return wrap(ActivityDetail(activity: a, streams: Self.streams(5_400, hilly: true, metres: 13_100),
@@ -43,12 +53,12 @@ extension FixtureReads: EnduranceReads {
 
     public func skiLines(season: String, days: [String]) async -> Cached<[SkiDayLine]>? {
         wrap(["a-ski", "s-two"].filter(days.contains).map {
-            SkiDayLine(activityId: $0, segments: [Self.skiRoute], runs: Self.skiLegs.filter { $0.kind == "run" })
+            SkiDayLine(activityId: $0, segments: [Self.skiRoute], legs: Self.skiLegs.filter { $0.kind != "climb" })
         })
     }
 
     public func wellness(since: String, weighedSince: String) async -> Cached<WellnessSnapshot>? {
-        wrap(WellnessSnapshot(signals: Self.signals, nights: Self.nights.filter { $0.day >= since }, weighIns: Self.weighIns))
+        wrap(WellnessSnapshot(signals: Self.signals, nights: (Self.earlierNights + Self.nights).filter { $0.day >= since }, weighIns: Self.earlierWeighIns + Self.weighIns))
     }
 
     /// Made up: one short night, and a harder day every fifth.
@@ -177,6 +187,7 @@ extension FixtureReads: EnduranceReads {
         EnduranceWeek(weekStart: "2026-12-07", activities: 1, runs: 1, movingS: 2_400, distanceM: 7_100, ascentM: nil, descentM: nil),
         EnduranceWeek(weekStart: "2026-11-30", activities: 3, runs: 3, movingS: 15_448, distanceM: 43_200, ascentM: 1_365, descentM: 1_350, withoutAscent: 1, withoutDescent: 2),
         EnduranceWeek(weekStart: "2026-11-23", activities: 2, runs: 1, movingS: 7_700, distanceM: 13_100, ascentM: 410, descentM: 405, withoutAscent: 1, withoutDescent: 1),
+        EnduranceWeek(weekStart: "2026-11-09", activities: 1, runs: 1, movingS: 16_400, distanceM: 34_400, ascentM: 1_600, descentM: 1_600),
     ]
 
     static let effortLaps = [
@@ -214,13 +225,30 @@ extension FixtureReads: EnduranceReads {
         return WellnessNight(day: day, origin: "garmin_api", restingHr: 52 + swing, hrvOvernightMs: i == 24 ? nil : 61 - 2 * swing, sleepS: 25_900 + 900 * swing)
     }
 
+    /// A year before those, for the long ranges: a slow rise and fall, some
+    /// harder weeks, and a night now and then without the watch.
+    static let earlierNights: [WellnessNight] = (1...350).reversed().compactMap { back -> WellnessNight? in
+        guard back % 23 != 0 else { return nil }
+        let swing = Double((back * 7) % 5) - 2, season = sin(Double(back) / 58), hard = back % 61 < 9 ? 1.0 : 0
+        return WellnessNight(day: Self.day("2026-11-11", minus: back), origin: "garmin_api", restingHr: 53 + swing + season + 2 * hard,
+                             hrvOvernightMs: 58 - 2 * swing - 3 * season - 6 * hard, sleepS: 25_600 + 900 * swing + 700 * season)
+    }
+
+    static let earlierWeighIns = [
+        WeighIn(measuredAt: "2026-02-03T07:00:00+00:00", weightKg: 80.6, origin: "garmin_api"),
+        WeighIn(measuredAt: "2026-04-14T07:00:00+00:00", weightKg: 80.1, origin: "garmin_api"),
+        WeighIn(measuredAt: "2026-06-22T07:00:00+00:00", weightKg: 79.2, origin: "manual"),
+        WeighIn(measuredAt: "2026-08-30T07:00:00+00:00", weightKg: 79.6, origin: "garmin_api"),
+        WeighIn(measuredAt: "2026-10-05T07:00:00+00:00", weightKg: 79.3, origin: "garmin_api"),
+    ]
+
     static let signals = [
         WellnessSignal(item: "sleep_h", origin: "garmin_api", attribution: "Garmin", today: "2026-12-08", recentMean: 7.2, recentN: 7,
-                       baselineN: 27, bandLow: 6.68, bandHigh: 7.48, historyDays: 210, evaluable: true, position: "within"),
+                       baselineN: 27, bandLow: 6.68, bandHigh: 7.48, historyDays: 377, evaluable: true, position: "within"),
         WellnessSignal(item: "resting_hr_bpm", origin: "garmin_api", attribution: "Garmin", today: "2026-12-08", recentMean: 52, recentN: 7,
-                       baselineN: 28, bandLow: 50, bandHigh: 54, historyDays: 210, evaluable: true, position: "within"),
+                       baselineN: 28, bandLow: 50, bandHigh: 54, historyDays: 377, evaluable: true, position: "within"),
         WellnessSignal(item: "hrv_overnight_ms", origin: "garmin_api", attribution: "Garmin", today: "2026-12-08", recentMean: 61, recentN: 6,
-                       baselineN: 25, bandLow: 55, bandHigh: 66, historyDays: 210, evaluable: true, position: "within"),
+                       baselineN: 25, bandLow: 55, bandHigh: 66, historyDays: 377, evaluable: true, position: "within"),
     ]
 
     static let weighIns = [

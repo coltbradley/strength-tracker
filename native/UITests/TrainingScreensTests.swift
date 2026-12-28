@@ -14,6 +14,8 @@ final class TrainingScreensTests: XCTestCase {
     func testLiftsDark() { lifts("dark") }
     func testZonesLight() { zones("light") }
     func testZonesDark() { zones("dark") }
+    func testRunTotalsLight() { runTotals("light") }
+    func testRunTotalsDark() { runTotals("dark") }
     func testBodyLight() { body("light") }
     func testBodyDark() { body("dark") }
 
@@ -43,6 +45,13 @@ final class TrainingScreensTests: XCTestCase {
 
     /// Down the page until `e` can be pressed; it must be a finger's height.
     private func press(_ e: XCUIElement, _ app: XCUIApplication, swipes: Int = 25) {
+        reveal(e, app, swipes: swipes)
+        // A read that ends now moves the page, and the tap lands beside it.
+        for _ in 0..<20 {
+            let before = e.exists ? e.frame : .null
+            Thread.sleep(forTimeInterval: 0.3)
+            if e.exists, e.frame == before { break }
+        }
         reveal(e, app, swipes: swipes)
         XCTAssertTrue(clear(e, app), "\(e) out of reach")
         XCTAssertGreaterThanOrEqual(e.frame.height, 43.9, "\(e)")
@@ -109,7 +118,17 @@ final class TrainingScreensTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Trends"].waitForExistence(timeout: 5))
     }
 
-    private func lifts(_ theme: String) { behind("open-lift-trends", "All lifts", theme) }
+    private func lifts(_ theme: String) {
+        behind("open-strength", "Strength", theme) { app in
+            let all = app.buttons["open-lift-trends"]
+            reveal(all, app)
+            press(all, app)
+            XCTAssertTrue(app.navigationBars["All lifts"].waitForExistence(timeout: 8))
+            shot(app, "open-lift-trends", theme)
+            back(app)
+            XCTAssertTrue(app.navigationBars["Strength"].waitForExistence(timeout: 5))
+        }
+    }
     /// Two deep: the running page, then the zones on top of it.
     private func zones(_ theme: String) {
         behind("open-running", "Running", theme) { app in
@@ -120,12 +139,54 @@ final class TrainingScreensTests: XCTestCase {
             XCTAssertTrue(app.navigationBars["Running"].waitForExistence(timeout: 5))
         }
     }
+    /// Time and distance run lead the running card. Each range changes both, and
+    /// a tap on a number draws it.
+    private func runTotals(_ theme: String) {
+        let app = trends(theme)
+        let time = app.buttons["run-time"], distance = app.buttons["run-distance"]
+        reveal(distance, app)
+        app.buttons["This week"].firstMatch.tap()
+        XCTAssertTrue(time.label.contains("72 min"), time.label)
+        XCTAssertTrue(time.label.contains("so far"), time.label)
+        XCTAssertTrue(distance.label.contains("12.3 km"), distance.label)
+        fits(time, app)
+        fits(distance, app)
+        press(time, app)
+        XCTAssertTrue(time.isSelected)
+        shot(app, "run-totals-week", theme)
+        press(distance, app)
+        XCTAssertTrue(distance.isSelected && !time.isSelected)
+        for range in ["4 weeks", "3 months", "Year"] {
+            let before = time.label
+            app.buttons[range].firstMatch.tap()
+            XCTAssertTrue(time.waitForExistence(timeout: 5))
+            XCTAssertNotEqual(time.label, before)
+            XCTAssertTrue(distance.isSelected, "the chart keeps to the number that was tapped")
+            shot(app, "run-totals-\(range.replacingOccurrences(of: " ", with: "-").lowercased())", theme)
+        }
+        // Left as the other tests find it.
+        app.buttons["This week"].firstMatch.tap()
+        time.tap()
+    }
+
     private func body(_ theme: String) {
         behind("open-body", "Body", theme) { app in
-            for span in ["7 days", "30 days"] {
+            for span in ["Today", "7 days", "30 days", "3 months", "Year"] {
                 app.buttons[span].tap()
-                shot(app, "open-body-\(span.prefix(2).trimmingCharacters(in: .whitespaces))", theme)
+                XCTAssertTrue(app.staticTexts["body-reading"].waitForExistence(timeout: 5), "\(span) opens with no sentence")
+                shot(app, "open-body-\(span.replacingOccurrences(of: " ", with: ""))", theme)
+                // The switch stays while the page scrolls.
+                app.swipeUp()
+                shot(app, "open-body-\(span.replacingOccurrences(of: " ", with: ""))-more", theme)
+                XCTAssertTrue(app.buttons["Today"].isHittable, "the switch went away")
+                app.swipeDown()
             }
+            // The range chosen last is the one it opens on.
+            app.buttons["30 days"].tap()
+            back(app)
+            press(app.buttons["open-body"], app)
+            XCTAssertTrue(app.buttons["30 days"].waitForExistence(timeout: 8))
+            XCTAssertTrue(app.buttons["30 days"].isSelected)
         }
     }
 

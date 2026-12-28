@@ -4,6 +4,9 @@
 //   set_notes           upsert on set_id, MERGE (last-write-wins, updated_at stamped at enqueue)
 //   exercise_prefs      upsert on (user_id, exercise_id), MERGE (last-write-wins on updated_at)
 //   bodyweight_log      upsert on id, ignore duplicates; PATCH and DELETE by id, row asked back
+//   fuel_presets        upsert on id, ignore duplicates; PATCH retired_at by id, row asked back
+//   report_prompts      upsert on id, ignore duplicates (a fuel question put away)
+//   run fuel            rpc log_run_fuel(p_id, p_activity_id, p_said)
 //   session patch       rpc apply_session_patch(p_session_id, p_patch, p_field_timestamps, p_precondition)
 // Raw HTTP so the PostgREST code AND the HTTP status both reach `classify`.
 
@@ -77,8 +80,16 @@ public final class PostgRESTTransport: MutationTransport, @unchecked Sendable {
             return await editBodyweight(m)
         case .deleteBodyweight:
             return await deleteBodyweight(m)
-        case .applyPlanEdit, .swapDayOrder, .createPlannedWorkout:
-            // A plan edit has no direct write: it goes through apply_mutation
+        case .logRunFuel:
+            return await logRunFuel(m)
+        case .addFuelPreset:
+            return Self.heldForServer(await upsert("fuel_presets", onConflict: "id", merge: false, body: m.args, owner: m.ownerId))
+        case .retireFuelPreset:
+            return await retireFuelPreset(m)
+        case .skipFuelPrompt:
+            return await upsert("report_prompts", onConflict: "id", merge: false, body: m.args, owner: m.ownerId)
+        case .applyPlanEdit, .swapDayOrder, .createPlannedWorkout, .renamePlannedWorkout, .renameActivity, .renameSession:
+            // A plan edit or a rename has no direct write: it goes through apply_mutation
             // or it waits (docs/rules/offline.md, "native holds").
             return .held(HeldAnswer(code: "no_contract"))
         }
@@ -155,6 +166,42 @@ public final class PostgRESTTransport: MutationTransport, @unchecked Sendable {
         if let err { return err }
         let rows = data.flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [Any] } ?? []
         return rows.isEmpty ? TransportError(message: "Weigh-in removal matched no owned row", code: "PGRST116", status: 406) : nil
+    }
+
+    /// POST rpc/log_run_fuel. The counts per product stay in the log.
+    func logRunFuel(_ m: Mutation) async -> TransportError? {
+        guard let body = try? m.decodeArgs(RunFuelWrite.self).call() else {
+            return TransportError(message: "Unreadable fuel answer", code: "local_decode", status: 400)
+        }
+        var req = URLRequest(url: config.url.appendingPathComponent("rest/v1/rpc/log_run_fuel"))
+        req.httpMethod = "POST"
+        req.httpBody = body
+        return Self.heldForServer(await perform(req, owner: m.ownerId).error)
+    }
+
+    /// A server without this function or column yet: nothing is wrong with the
+    /// row, so it waits for the server instead of failing.
+    static func heldForServer(_ error: TransportError?) -> TransportError? {
+        guard let code = error?.code, ["PGRST202", "PGRST204"].contains(code) else { return error }
+        return .held(HeldAnswer(code: "no_contract"))
+    }
+
+    /// PATCH fuel_presets?id=eq.X {retired_at}, asking for the row back. The
+    /// server stamps its own time, and a second one changes nothing.
+    func retireFuelPreset(_ m: Mutation) async -> TransportError? {
+        guard let r = try? m.decodeArgs(FuelProductRetire.self) else {
+            return TransportError(message: "Unreadable product removal", code: "local_decode", status: 400)
+        }
+        var comps = URLComponents(url: config.url.appendingPathComponent("rest/v1/fuel_presets"), resolvingAgainstBaseURL: false)!
+        comps.queryItems = [URLQueryItem(name: "id", value: "eq.\(r.id)"), URLQueryItem(name: "select", value: "id")]
+        var req = URLRequest(url: comps.url!)
+        req.httpMethod = "PATCH"
+        req.setValue("return=representation", forHTTPHeaderField: "Prefer")
+        req.httpBody = try? JSONSerialization.data(withJSONObject: ["retired_at": m.createdAt])
+        let (data, err) = await perform(req, owner: m.ownerId)
+        if let err { return err }
+        let rows = data.flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [Any] } ?? []
+        return rows.isEmpty ? TransportError(message: "Product removal matched no owned row", code: "PGRST116", status: 406) : nil
     }
 
     func bodyweightURL(_ id: String) -> URL {

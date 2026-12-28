@@ -364,6 +364,7 @@ export function supabaseStore(db: SupabaseClient): Store {
         activity_id: row.activity_id,
         user_id: userId,
         segments: row.segments,
+        light_segments: row.light_segments,
         point_count: row.point_count,
         min_lat: row.min_lat,
         max_lat: row.max_lat,

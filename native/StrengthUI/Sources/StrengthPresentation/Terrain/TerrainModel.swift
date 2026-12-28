@@ -61,6 +61,8 @@ public struct TerrainModel: Sendable {
     /// Most important first: a later one gives way where two would overlap.
     public let labels: [TerrainLabel]
 
+    /// What clouds and fog keep clear of (`around`).
+    let around: SIMD3<Float>
     let box: TerrainBox
     /// Heights in the model's units; NaN in a gap.
     let tops: [Float]
@@ -150,6 +152,7 @@ public struct TerrainModel: Sendable {
         let whole = lifted(onGround), line = whole.map(\.line)
         guard let first = line.first?.first, let last = line.last?.last else { return nil }
         self.line = line
+        around = Self.around(line) ?? SIMD3(0, 0, Self.size / 2)
         lanes = route.strands == nil ? [] : whole.map(\.lanes)
         legs = Self.legs(route, line, spot: spot)
         var tints: [TintKind: [(band: TintBand, line: [[SIMD3<Float>]])]] = [:], tintLanes: [TintKind: [[[Lane]]]] = [:]
@@ -178,7 +181,7 @@ public struct TerrainModel: Sendable {
             labels.append(TerrainLabel(kind: .landmark, text: d.bridge.name, at: SIMD3(road.x, road.y + ((d.bridge.top - low) * up - road.y) * SceneLandmarks.taller, road.z), foot: road.y, half: d.half))
         }
         for l in landmarks where l.landmark.isNamed {
-            labels.append(TerrainLabel(kind: .landmark, text: l.landmark.name, at: l.at + SIMD3(0, l.landmark.tall * up * l.landmark.larger, 0), foot: l.at.y, half: max(10, l.landmark.clears) * 0.7 * l.landmark.larger * unit))
+            labels.append(TerrainLabel(kind: .landmark, text: l.landmark.name, at: l.at + SIMD3(0, l.landmark.tall * up * l.landmark.larger * l.landmark.taller, 0), foot: l.at.y, half: max(10, l.landmark.clears) * 0.7 * l.landmark.larger * unit))
         }
         label(.north, "N", box.west + box.width / 2, box.north)
         let known = labels.filter { $0.kind == .landmark }.map(\.at)
@@ -244,6 +247,18 @@ public struct TerrainModel: Sendable {
 
     /// Metres above the sea at a height of the model.
     func metres(_ y: Float) -> Double { Double(lowest + y / unitsPerMetre / Self.exaggeration) }
+
+    /// The middle of a line on the ground, east and south, and how far it reaches from there.
+    static func around(_ line: [[SIMD3<Float>]]) -> SIMD3<Float>? {
+        var low = SIMD2<Float>(repeating: .infinity), high = -low
+        for p in line.joined() {
+            low = SIMD2(min(low.x, p.x), min(low.y, p.z))
+            high = SIMD2(max(high.x, p.x), max(high.y, p.z))
+        }
+        guard low.x <= high.x else { return nil }
+        let middle = (low + high) / 2
+        return SIMD3(middle.x, middle.y, line.joined().reduce(0) { max($0, flatLength(SIMD2($1.x, $1.z) - middle)) })
+    }
 
     /// Half the block, east and south of its middle.
     public var reach: (x: Float, z: Float) {

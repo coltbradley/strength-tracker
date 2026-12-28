@@ -155,16 +155,27 @@ struct PostgRESTTrainingTrendsReadsTests {
         #expect(server.query("v_legs_weekly")["week_start"] == ["gte.2026-06-15"])
     }
 
-    @Test("running intensity reads runs, efforts with a pace, and live anchors")
+    @Test("the runs are asked for from the year before on, of the four kinds of run only, and keep the day they were asked on")
+    func runHistory() async throws {
+        let server = StubServer()
+        server.route("v_live_activities", 200, #"[{"id":"a","sport":"track","started_at":"2026-12-05T07:00:00+00:00","moving_s":null,"elapsed_s":2400,"distance_m":"7100.5","ascent_m":null}]"#)
+        let reads = makeReads(server), got = try #require(await reads.runHistory(today: "2026-12-08"))
+        #expect(got.value == RunHistory(today: "2026-12-08", runs: [RunRecord(id: "a", sport: "track", startedAt: "2026-12-05T07:00:00+00:00", movingS: nil, elapsedS: 2_400, distanceM: 7_100.5)]))
+        #expect(server.query("v_live_activities")["started_at"] == ["gte.2024-12-31T00:00:00Z"])
+        #expect(server.query("v_live_activities")["sport"] == ["in.(run,trail_run,treadmill_run,track)"])
+        server.offline = true
+        let old = try #require(await reads.runHistory(today: "2026-12-14"))
+        #expect(old.stale == .offline && old.value.today == "2026-12-08")
+    }
+
+    @Test("running intensity reads runs and live anchors")
     func intensity() async throws {
         let server = StubServer()
         server.route("v_run_domain_time", 200, #"[{"activity_id":"a","started_at":"2026-12-05T07:00:00+00:00","sport":"run","moderate_s":0,"heavy_s":0,"severe_s":0,"not_evaluable_s":null,"lower_basis":null,"upper_basis":null}]"#)
-        server.route("v_run_best_efforts", 200, #"[{"activity_id":"a","started_at":"2026-12-05T07:00:00+00:00","sport":"run","duration_s":600,"best_speed_mps":3.912}]"#)
         server.route("v_zone_sets", 200, #"[{"anchor":"lthr","method":"tt_30min","confidence":"high","value":168.000,"power_source":null,"in_use":true,"measured_on":"2026-11-01","stale":false,"stale_reason":null}]"#)
         let got = try #require(await makeReads(server).runIntensity(window))
         #expect(got.value.runs.first?.notEvaluableS == nil)
-        #expect(got.value.efforts.first?.bestSpeedMps == 3.912 && got.value.anchors.first?.value == 168)
-        #expect(server.query("v_run_best_efforts")["best_speed_mps"] == ["not.is.null"])
+        #expect(got.value.anchors.first?.value == 168)
     }
 
     @Test("noticing asks for recent flags and this week's records, then their names")

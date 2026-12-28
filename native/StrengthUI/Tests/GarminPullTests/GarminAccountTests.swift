@@ -353,7 +353,7 @@ struct PhoneRunTests {
 
     @Test("runs from before the server drew routes get theirs once, page by page, and go on after a stop")
     func routes() async throws {
-        let w = World(), a = try await w.connected()
+        let w = World(), secrets = FakeSecrets(), a = try await w.connected(secrets)
         w.routes = [(200, #"{"failed":[],"next":"id-1"}"#), (503, "{}")]
         let first = await a.sync(.asked, owner: owner)
         #expect(first.problem == nil && first.lastSync != nil && first.workLeft)
@@ -367,6 +367,18 @@ struct PhoneRunTests {
         #expect(w.requests.filter { $0 == "server routes" }.count == 2)
         await a.sync(.asked, owner: owner)
         #expect(w.requests.filter { $0 == "server routes" }.count == 2, "done is done")
+
+        // What an older build finished was drawn the older way: once more, from the start.
+        var saved = try JSONDecoder().decode(GarminAccount.Memory.self, from: #require(w.memory.load()))
+        #expect(saved.routes?.done == true)
+        saved.routes?.drawing = nil
+        w.memory.save(try JSONEncoder().encode(saved))
+        w.forget()
+        let updated = w.account(secrets)
+        #expect(await !updated.sync(.asked, owner: owner).workLeft)
+        #expect(w.requests.filter { $0 == "server routes" }.count == 1)
+        await updated.sync(.asked, owner: owner)
+        #expect(w.requests.filter { $0 == "server routes" }.count == 1)
     }
 
     @Test("a short background refresh leaves routes for later")

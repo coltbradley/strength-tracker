@@ -329,6 +329,32 @@
         "id" : "00000000-0000-4000-8000-000000000502"
       },
       "name" : "delete_bodyweight"
+    },
+    {
+      "args" : {
+        "id" : "00000000-0000-4000-8000-0000000000b1",
+        "name" : "Heavy day",
+        "shows" : "Heavy day",
+        "was" : "A"
+      },
+      "name" : "rename_session"
+    },
+    {
+      "args" : {
+        "id" : "00000000-0000-4000-8000-000000000601",
+        "name" : "Canyon loop",
+        "shows" : "Canyon loop",
+        "was" : "Morning Run"
+      },
+      "name" : "rename_activity"
+    },
+    {
+      "args" : {
+        "id" : "00000000-0000-4000-8000-000000000601",
+        "shows" : "Morning Run",
+        "was" : "Canyon loop"
+      },
+      "name" : "rename_activity"
     }
   ]
 }

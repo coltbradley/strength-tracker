@@ -650,6 +650,12 @@
       "count": 1
     },
     {
+      "file": "supabase/functions/mcp-server/tools/endurance.ts",
+      "kind": "rpc",
+      "target": "coach_run_statuses",
+      "count": 1
+    },
+    {
       "file": "supabase/functions/mcp-server/tools/exercise_notes.ts",
       "kind": "delete",
       "target": "exercise_notes",
@@ -761,6 +767,18 @@
       "file": "supabase/functions/mcp-server/tools/race_debriefs.ts",
       "kind": "insert",
       "target": "race_debriefs",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/mcp-server/tools/races.ts",
+      "kind": "rpc",
+      "target": "coach_race_readiness",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/mcp-server/tools/races.ts",
+      "kind": "rpc",
+      "target": "record_race",
       "count": 1
     },
     {

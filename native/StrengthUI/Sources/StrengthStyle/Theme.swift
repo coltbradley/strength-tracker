@@ -105,7 +105,8 @@ public enum Typeface {
     static func segment(_ weight: Font.Weight) -> UIFont {
         let metrics = UIFontMetrics(forTextStyle: .subheadline)
         let most = metrics.scaledValue(for: 14, compatibleWith: UITraitCollection(preferredContentSizeCategory: .extraLarge))
-        return metrics.scaledFont(for: plain("Chivo-Medium", 14, weight), maximumPointSize: most)
+        // A plain font of that size: a scaled one is scaled again by the control, past its own maximum.
+        return plain("Chivo-Medium", min(most, metrics.scaledValue(for: 14)), weight)
     }
     #endif
 

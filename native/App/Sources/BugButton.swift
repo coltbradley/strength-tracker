@@ -11,12 +11,19 @@ struct BugBarButton: View {
     var body: some View {
         Button("Report a problem", systemImage: "ladybug") { isReporting = true }
             .accessibilityIdentifier("bug-button-\(screen.lowercased())")
-            .sheet(isPresented: $isReporting) {
-                NavigationStack {
-                    ReportProblemView(screen: screen)
-                        .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { isReporting = false } } }
-                }
-            }
+            .sheet(isPresented: $isReporting) { ReportSheet(screen: screen) }
+    }
+}
+
+struct ReportSheet: View {
+    let screen: String
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ReportProblemView(screen: screen)
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
+        }
     }
 }
 

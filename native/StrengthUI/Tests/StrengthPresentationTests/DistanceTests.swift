@@ -116,7 +116,7 @@ struct DistanceTests {
         }
         #expect(m.timeline.map { l in miles { l.moment(at: 500).facts.first?.value.hasSuffix(" mph") } } == true)
         let season = try #require(miles { SkiSeason.build([SkiDayRecord(activity: d.activity!)], timeZone: utc) }.first)
-        #expect(season.headlines.first?.value == "7,480 ft" && season.top?.speed == "39 mph" && season.days.first?.height == "↓7,480 ft")
+        #expect(season.headlines.first?.value == "7,480 ft" && season.top?.value == "39 mph" && season.days.first?.height == "↓7,480 ft")
         #expect(season.days.first?.spoken.contains("7,480 ft down") == true)
     }
 

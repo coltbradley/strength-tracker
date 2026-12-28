@@ -115,7 +115,7 @@ public struct SessionRead: Equatable, Sendable {
         let line = SessionPage.line(day: Dates.localDate(started, timeZone), started: started, ended: s.endedAt.flatMap(Dates.instant),
                                     sets: r.sets.count, rpe: s.sessionRpe, today: today)
         return SessionRead(
-            title: SessionPage.title(label: r.day.map { DayTitle.of($0.label, index: $0.dayIndex) }, lifts: page.lifts.compactMap { names[$0.id] }),
+            title: SessionPage.title(session: s.id, label: r.day.map { DayTitle.of($0.label, index: $0.dayIndex) }, lifts: page.lifts.compactMap { names[$0.id] }),
             line: line, note: s.notes.flatMap { $0.isEmpty ? nil : $0 }, page: page, names: names,
             skips: r.skips.map { Skip(id: $0.id, words: RecordWords.skip(names[$0.exerciseId], warmupsOnly: $0.scope == "warmups", reason: $0.reason)) })
     }

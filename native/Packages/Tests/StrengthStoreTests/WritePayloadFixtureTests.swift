@@ -85,6 +85,11 @@ func fixtureLog() throws -> MutationLog {
     try Bodyweight.record(log, weightKg: 80, measuredAt: ISOTime.date("2026-12-04T07:00:00.000Z")!,
                           id: "00000000-0000-4000-8000-000000000502")
     try Bodyweight.remove(log, id: "00000000-0000-4000-8000-000000000502")
+    // Names: the workout's own, and a run's, given and then taken back.
+    try SessionWrites.renameSession(log, Rename(id: session, name: "Heavy day", shows: "Heavy day", was: "A"))
+    let run = "00000000-0000-4000-8000-000000000601"
+    try SessionWrites.renameActivity(log, Rename(id: run, name: "Canyon loop", shows: "Canyon loop", was: "Morning Run"))
+    try SessionWrites.renameActivity(log, Rename(id: run, name: nil, shows: "Morning Run", was: "Canyon loop"))
     return log
 }
 

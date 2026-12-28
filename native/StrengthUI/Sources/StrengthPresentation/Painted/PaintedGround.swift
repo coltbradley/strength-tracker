@@ -36,6 +36,12 @@ final class Field: @unchecked Sendable {
 
     func like(_ fill: Float = 0) -> Field { Field(x: x, y: y, step: step, columns: columns, rows: rows, fill: fill) }
 
+    func copy() -> Field {
+        let out = like()
+        out.at.update(from: at, count: count)
+        return out
+    }
+
     /// Averaged over a square of `2 * reach + 1`, twice.
     func soften(_ reach: Int) {
         guard reach > 0 else { return }
@@ -123,6 +129,10 @@ public struct PaintedGround: Sendable {
     let shore: Field
     /// How open it is, from 0 in the woods to 1 on a piste or under a lift.
     let clear: Field
+    /// The same with a wide edge: how much light gets past the trees beside a piste.
+    let bank: Field
+    /// How deep a place lies among what is around it: 1 in a gully or a valley, -1 on a crest, 0 on an even slope.
+    let hollow: Field
     /// How far from everything skied, from 0 to 1.
     let away: Field
     /// Where trees grow, from 0 to 1, if the map says so.
@@ -235,16 +245,31 @@ public struct PaintedGround: Sendable {
             let x = Float(k % near.columns), y = Float(k / near.columns)
             let half = (36 + 19 * (grain.at(x * near.step / 160, y * near.step / 160) + grain.at(x * near.step / 72, y * near.step / 72) / 2)) * s
             open.at[k] = max(min(1, max(0, (half - off.at[k]) / 9 + 0.5)), min(0.8, max(0, (11 * s - below.at[k]) / 9 + 0.5)))
-            gone.at[k] = min(1, max(0, (min(off.at[k], below.at[k]) - 300 * scale) / (1_500 * scale)))
+            gone.at[k] = min(1, max(0, (min(off.at[k], below.at[k]) - 650 * scale) / (2_000 * scale)))
         }
         gone.soften(Int(110 * scale / near.step))
         (clear, away) = (open, gone)
+        bank = open.copy()
+        bank.soften(max(1, Int(11 * s / near.step)))
+        hollow = Self.hollow(near, scale)
 
         var peaks: [Summit] = []
         if let streets {
             peaks = try Peak.inside(wide, streets: streets).map { Summit(name: $0.name, metres: $0.elevationM ?? 0, at: place(SIMD2($0.x, $0.y))) }
         }
         summits = peaks
+    }
+
+    /// How far the ground around a place stands over it, close by and wide, on average.
+    static func hollow(_ ground: Field, _ scale: Float) -> Field {
+        let out = ground.like()
+        for (far, share) in [(Float(45), Float(0.35)), (170, 0.65)] {
+            let around = ground.copy(), cells = max(1, Int(far * scale / ground.step))
+            around.soften(cells)
+            let usual = Float(cells) * ground.step * 0.14
+            for k in 0..<out.count { out.at[k] += tanh((around.at[k] - ground.at[k]) / usual) * share }
+        }
+        return out
     }
 
     // MARK: what is read

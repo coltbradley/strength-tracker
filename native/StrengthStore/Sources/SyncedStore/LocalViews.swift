@@ -120,7 +120,7 @@ struct LocalView: Sendable {
     /// (each says which in `duplicate_of`), and a discarded one only if it is a
     /// hidden copy, so nothing else needs leaving out.
     static let liveActivities = LocalView(name: "v_live_activities", sql: """
-        SELECT json_object(\(keep("a", "id user_id source external_id sport started_at elapsed_s moving_s distance_m ascent_m descent_m avg_hr max_hr avg_power_w avg_cadence perceived_rpe rpe_recorded_at name planned_workout_id discarded_at duplicate_of created_at sport_raw origin source_device power_source fit_file_id fidelity raw_file_path raw_sha256 details_written_at measurement_conflicts")))
+        SELECT json_object(\(keep("a", "id user_id source external_id sport started_at elapsed_s moving_s distance_m ascent_m descent_m avg_hr max_hr avg_power_w avg_cadence perceived_rpe rpe_recorded_at name planned_workout_id discarded_at duplicate_of created_at sport_raw origin source_device power_source fit_file_id fidelity raw_file_path raw_sha256 details_written_at measurement_conflicts source_name")))
           FROM synced_rows a WHERE a.tbl = 'activities' AND \(col("a.duplicate_of")) IS NULL /*and*/
         """)
 

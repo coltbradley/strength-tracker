@@ -16,6 +16,17 @@ struct OpenMapTests {
         #expect(!cover.isBare)
     }
 
+    @Test("the full-screen button only hides, and never with VoiceOver on")
+    func button() {
+        var cover = MapCover()
+        cover.hide()
+        cover.hide()
+        #expect(cover.isBare)
+        cover.isAssisted = true
+        cover.hide()
+        #expect(!cover.isBare)
+    }
+
     @Test("a tap that met something never hides, and brings the controls back")
     func met() {
         var cover = MapCover()

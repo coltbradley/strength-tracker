@@ -1,0 +1,111 @@
+{
+  "format": 1,
+  "module": "run_efforts",
+  "about": "What a run's samples say (run_efforts, hill_cost: migration 20261228210100; docs/decisions.md 2026-12-28). A run is pieces of steady running, one sample each 5 s: s seconds, v metres a second, slope rise over distance, hr beats a minute. Synthetic. null: the run cannot say. tolerance is absolute, in the output's unit.",
+  "definitions": {
+    "piece": "30 s recorded through (15 to 60 s) and moving (0.5 to 7.5 m/s)",
+    "slope": "over the piece and both neighbours, 40 m of ground or more",
+    "bands": {
+      "up": "over +0.05",
+      "flat": "-0.05 to +0.05",
+      "down": "under -0.05"
+    },
+    "hill_adjusted": "speed times hill_cost(slope)",
+    "late_pct": "last third of moving time after minute 10 against the first third, within each band, weighted by the shorter side; 90 min moving, 4 min of a band on both sides, 10 min in all",
+    "beat_m": "hill-adjusted metres per beat, minutes 10 to 70, slope within 0.10, 1.5 m/s and over, 15 min or more",
+    "strap_evidence": "the athlete said chest_strap; else, when they said nothing, a beat interval (rr) or left/right balance (gct_balance) channel. Said wrist, arm_band or none: no evidence."
+  },
+  "hill_cost": [
+    { "slope": 0, "cost": 1 },
+    { "slope": 0.05, "cost": 1.301 },
+    { "slope": 0.1, "cost": 1.658 },
+    { "slope": 0.2, "cost": 2.502 },
+    { "slope": -0.05, "cost": 0.8 },
+    { "slope": -0.1, "cost": 0.8 },
+    { "slope": -0.2, "cost": 0.8 },
+    { "slope": -0.4, "cost": 1.003 },
+    { "slope": 0.9, "cost": 5.396 }
+  ],
+  "runs": [
+    {
+      "tag": "steady",
+      "run": [
+        { "s": 6000, "v": 3, "slope": 0, "hr": 150 }
+      ],
+      "late_pct": 0,
+      "flat": 0,
+      "beat_m": 1.2
+    },
+    {
+      "tag": "a tenth slower late",
+      "run": [
+        { "s": 2400, "v": 3, "slope": 0, "hr": 150 },
+        { "s": 3600, "v": 2.7, "slope": 0, "hr": 150 }
+      ],
+      "late_pct": -10,
+      "flat": -10
+    },
+    {
+      "tag": "only the climbs slowed",
+      "run": [
+        { "s": 300, "v": 1.5, "slope": 0.1, "hr": 150 },
+        { "s": 300, "v": 3, "slope": 0, "hr": 150 },
+        { "s": 300, "v": 1.5, "slope": 0.1, "hr": 150 },
+        { "s": 300, "v": 3, "slope": 0, "hr": 150 },
+        { "s": 300, "v": 1.5, "slope": 0.1, "hr": 150 },
+        { "s": 300, "v": 3, "slope": 0, "hr": 150 },
+        { "s": 300, "v": 1.5, "slope": 0.1, "hr": 150 },
+        { "s": 300, "v": 3, "slope": 0, "hr": 150 },
+        { "s": 300, "v": 1.275, "slope": 0.1, "hr": 150 },
+        { "s": 300, "v": 3, "slope": 0, "hr": 150 },
+        { "s": 300, "v": 1.275, "slope": 0.1, "hr": 150 },
+        { "s": 300, "v": 3, "slope": 0, "hr": 150 },
+        { "s": 300, "v": 1.275, "slope": 0.1, "hr": 150 },
+        { "s": 300, "v": 3, "slope": 0, "hr": 150 },
+        { "s": 300, "v": 1.275, "slope": 0.1, "hr": 150 },
+        { "s": 300, "v": 3, "slope": 0, "hr": 150 },
+        { "s": 300, "v": 1.275, "slope": 0.1, "hr": 150 },
+        { "s": 300, "v": 3, "slope": 0, "hr": 150 },
+        { "s": 300, "v": 1.275, "slope": 0.1, "hr": 150 },
+        { "s": 300, "v": 3, "slope": 0, "hr": 150 }
+      ],
+      "late_pct": -7.8,
+      "up": -15,
+      "flat": 0
+    },
+    {
+      "tag": "flat early and climbing late has no like slope",
+      "run": [
+        { "s": 2700, "v": 3, "slope": 0, "hr": 150 },
+        { "s": 3300, "v": 1.5, "slope": 0.1, "hr": 150 }
+      ],
+      "late_pct": null
+    },
+    {
+      "tag": "a stop recorded through is not slowing",
+      "run": [
+        { "s": 3600, "v": 3, "slope": 0, "hr": 150 },
+        { "s": 720, "v": 0, "slope": 0, "hr": 100 },
+        { "s": 2400, "v": 3, "slope": 0, "hr": 150 }
+      ],
+      "late_pct": 0,
+      "flat": 0
+    },
+    {
+      "tag": "eighty minutes is too short for held on",
+      "run": [
+        { "s": 2400, "v": 3, "slope": 0, "hr": 150 },
+        { "s": 2400, "v": 2.4, "slope": 0, "hr": 150 }
+      ],
+      "late_pct": null
+    },
+    {
+      "tag": "walking says nothing per beat",
+      "run": [
+        { "s": 6000, "v": 1.2, "slope": 0, "hr": 110 }
+      ],
+      "late_pct": 0,
+      "beat_m": null
+    }
+  ]
+}

@@ -1,12 +1,14 @@
 import CoreBridge
 import StrengthPresentation
+import StrengthReads
 import StrengthStore
 import StrengthSync
 import StrengthUI
 import SwiftUI
 
 /// PROGRAM (pwa/src/screens/Plan.tsx, read side): any coach drafts waiting
-/// for a yes or no, then this week day by day with the selected day's work.
+/// for a yes or no, then this week day by day with the selected day's work, or
+/// the month round it (ProgramMonthView.swift).
 /// Each day opens the plan editor (DayEditorView); an empty date can be
 /// planned from scratch or from a saved workout. A running coach's plan sits
 /// under the lifting (RunningPlanViews.swift) and never holds it up.
@@ -31,20 +33,36 @@ struct ProgramView: View {
     @State private var planError: String?
     @State private var running = RunningPlanSide()
     @State private var showWeek = false
-
-    /// Weeks from this one: 1 is next week.
-    @State private var weeksAway = 0
-    /// The first day of the week whose plan is held or on its way.
-    @State private var weekShown: String?
+    @State private var shows = ProgramShows.saved
+    @State private var month = ProgramMonthSide()
+    @State private var lifted = DoneLiftingSide()
+    @Environment(\.dynamicTypeSize) private var typeSize
+    /// The days whose plan is held or on its way.
+    @State private var daysShown: [String] = []
+    /// The days `plan` is an answer about: a week's stands while its month is read.
+    @State private var held: ClosedRange<String>?
+    @State private var planRead = LastRead()
     /// The drafts on screen are from before a read that failed.
     @State private var draftsAreOld = false
     @State private var opened: FinishedDay?
 
-    var week: [String] { week(weeksAway) }
+    private var weekStartsOn: Int { model.settings[SettingKeys.weekStartsOn] }
 
-    private func week(_ away: Int) -> [String] {
-        ProgramWeek.dates(model.localDate, startsOn: model.settings[SettingKeys.weekStartsOn], away: away)
-    }
+    /// Weeks from this one: 1 is next week.
+    private var weeksAway: Int { ProgramWeek.away(selected, today: model.localDate, startsOn: weekStartsOn) ?? 0 }
+
+    /// The chosen day's week.
+    var week: [String] { ProgramWeek.dates(selected, startsOn: weekStartsOn) }
+
+    /// The weeks its month lies in.
+    private var monthDays: [String] { ProgramMonth.dates(selected, startsOn: weekStartsOn) }
+
+    private var isMonth: Bool { shows == .month }
+
+    private var shownDays: [String] { isMonth ? monthDays : week }
+
+    /// Whose days are shown, and which.
+    private var shownKey: String { "\(model.account?.ownerId ?? "")|\(shownDays.first ?? "")|\(shownDays.last ?? "")" }
 
     var body: some View {
         ScrollView {
@@ -60,94 +78,130 @@ struct ProgramView: View {
                     Text("Couldn’t check your coach’s drafts just now.").font(Words.note).foregroundStyle(Theme.textDim)
                 }
                 VStack(alignment: .leading, spacing: Tokens.s3) {
-                    Text("Program").font(Typeface.sans(30, .heavy, relativeTo: .largeTitle)).tracking(30 * Tokens.trackTight)
-                        .foregroundStyle(Theme.text).accessibilityAddTraits(.isHeader)
-                    weekSwitch
-                    if let name = programName { Text(name).font(Words.heading).foregroundStyle(Theme.text) }
+                    title
+                    if isMonth { monthSwitch } else { weekSwitch }
+                    if !isMonth, let name = programName { Text(name).font(Words.heading).foregroundStyle(Theme.text) }
                 }
                 .padding(.top, drafts.isEmpty ? Tokens.s8 : 0)
-                if let stale = plan?.stale, let at = plan?.fetchedAt { StaleNote(stale: stale, asOf: at) }
-                dayChips
-                ForEach(workouts(on: selected)) { w in dayCard(w) }
-                if plan == nil, loading { ProgressView().frame(maxWidth: .infinity) }
-                if workouts(on: selected).isEmpty, plan != nil || !loading {
-                    let nothing = running.speaks(on: selected) ? "No lifting" : "Nothing"
-                    Text(plan == nil && !loading ? "Couldn’t load this week. Pull down to try again." : "\(nothing) planned on \(Self.short(selected)).")
-                        .font(Words.body).foregroundStyle(Theme.textDim)
-                    FlowLayout(spacing: Tokens.s4) {
-                        Button("Plan a workout") { Task { await planDay() } }
-                            .buttonStyle(KeyButtonStyle(height: Tokens.tap, size: 17)).fixedSize()
-                            .accessibilityIdentifier("plan-day")
-                        Button("Use a saved workout") { pickingTemplate = true }
-                            .buttonStyle(KeyButtonStyle(height: Tokens.tap, size: 17)).fixedSize()
-                            .accessibilityIdentifier("plan-from-template")
-                    }
+                if let stale = plan?.stale, let at = plan?.fetchedAt {
+                    StaleNote(stale: stale, asOf: at)
+                } else if isMonth, let beside = month.held(monthDays)?.answer, let stale = beside.stale {
+                    StaleNote(stale: stale, asOf: beside.fetchedAt)
+                } else if let stale = lifted.found?.stale, let at = lifted.found?.fetchedAt {
+                    StaleNote(stale: stale, asOf: at)
+                }
+                if isMonth {
+                    ProgramMonthGrid(month: month.month(monthFacts), selected: selected, pick: choose, turn: turn) { dayDetails }
+                } else {
+                    dayChips
+                    dayDetails
                 }
                 if let planError { Text(planError).font(Typeface.sans(14)).foregroundStyle(Theme.danger) }
                 TrainingWeekRow { showWeek = true }
-                RunningPlanSection(running: running, days: week, away: weeksAway)
+                RunningPlanSection(running: running, days: week, away: weeksAway, showsRuns: !isMonth)
             }
             .padding(.horizontal, Theme.gutter)
             .padding(.bottom, Tokens.s9)
         }
         .refreshable {
             // Its own task: the lifting is refreshed when the lifting is.
-            Task { await running.load(model, days: week) }
+            Task { await running.load(model, days: runDays) }
+            Task { await loadMonth() }
+            Task { await lifted.load(model, shownDays, refreshing: true) }
             await load(refreshing: true)
         }
         .task(id: model.localDate) {
-            let asked = askedDay()
-            show(asked?.away ?? 0, day: asked?.day ?? model.localDate)
+            show(askedDay() ?? model.localDate)
             await load()
         }
         .task(id: selected) { await loadRx() }
         // A widget's next workout opens its own day.
         .onChange(of: tabIsShown ? Asks.shared.place : nil) {
-            if let asked = askedDay(), show(asked.away, day: asked.day) { reloadWeek() }
+            if let asked = askedDay(), show(asked) { reloadWeek() }
         }
-        .onChange(of: model.localRevision) { reloadWeek() }
+        .onChange(of: model.localRevision) {
+            reloadWeek()
+            Task { await loadMonth(ifNeeded: true) }
+            Task { await lifted.load(model, shownDays, ifNeeded: true) }
+        }
         // A session started or finished, or another tab came back to this one.
-        .onChange(of: model.activeSession?.id) { reloadWeek() }
+        .onChange(of: model.activeSession?.id) {
+            reloadWeek()
+            Task { await lifted.load(model, shownDays, ifNeeded: true) }
+        }
+        // The same day, in its week or in its month.
+        .onChange(of: shows) {
+            shows.save()
+            if show(selected) { reloadWeek() }
+        }
+        .onChange(of: weekStartsOn) { if show(selected) { reloadWeek() } }
+        .task(id: isMonth ? shownKey : "") { await loadMonth(ifNeeded: true) }
         .onChange(of: tabIsShown) { _, isShown in
             guard isShown else { return }
-            Task { await running.load(model, days: week, isShownAgain: true) }
+            Task { await running.load(model, days: runDays, isShownAgain: true) }
+            Task { await loadMonth(ifNeeded: true) }
+            Task { await lifted.load(model, shownDays, ifNeeded: true) }
             if !lastRead.holds(model.readKey) { Task { await load() } }
         }
-        .task(id: "\(model.account?.ownerId ?? "")|\(model.localDate)") { await running.load(model, days: week) }
-        .modifier(RunningPlanSheets(running: running))
+        .task(id: shownKey) { await lifted.load(model, shownDays, ifNeeded: true) }
+        .task(id: "\(model.account?.ownerId ?? "")|\(model.localDate)") { await running.load(model, days: runDays) }
+        .modifier(RunningPlanSheets(running: running) { Task { await loadMonth() } })
         .sheet(isPresented: $showWeek) { TrainingWeekSheet() }
         .sheet(item: $opened) { FinishedSessionSheet(day: $0) }
         .sheet(item: $editingDay) { w in
             DayEditorView(workout: w) { await refresh(w.id) }
         }
         .sheet(isPresented: $pickingTemplate) {
-            TemplatePicker(date: selected, programId: plan?.value.workouts.first?.programId) { await planChanged() }
+            TemplatePicker(date: selected, programId: weekWorkouts.first?.programId) { await planChanged() }
         }
     }
 
-    /// The day asked for from outside, taken once, and how far its week is from this one.
-    private func askedDay() -> (away: Int, day: String)? {
+    /// The day asked for from outside, taken once.
+    private func askedDay() -> String? {
         guard case .program(let day)? = Asks.shared.place else { return nil }
         Asks.shared.place = nil
-        return ProgramWeek.away(day, today: model.localDate, startsOn: model.settings[SettingKeys.weekStartsOn]).map { (away: $0, day: day) }
+        return ProgramWeek.away(day, today: model.localDate, startsOn: weekStartsOn) == nil ? nil : day
     }
 
-    /// Puts a day on screen. True when it is in another week, which is then to be read.
+    /// The days the coach's runs are listed for. The month reads its own.
+    private var runDays: [String] { isMonth ? [] : week }
+
+    /// Puts a day on screen, with its week or its month. True when days are shown that are to be read.
     @discardableResult
-    private func show(_ away: Int, day: String) -> Bool {
-        let days = week(away)
-        weeksAway = away
+    private func show(_ day: String) -> Bool {
         selected = day
-        guard days.first != weekShown else { return false }
-        weekShown = days.first
+        let days = shownDays
+        guard days != daysShown, let first = days.first, let last = days.last else { return false }
+        daysShown = days
+        running.show(runDays)
+        if let held, held.contains(first), held.contains(last), planRead.holds(model.readKey) { return false }
         // Another week's days are not this one's: nothing shows until they are read.
+        // A day that was read stays while the rest of its month is.
         loading = true
-        plan = nil
-        rx = [:]
-        missing = []
+        if held?.contains(day) != true {
+            plan = nil
+            held = nil
+            rx = [:]
+            missing = []
+        }
         planError = nil
-        running.show(days)
         return true
+    }
+
+    /// A day of the month's grid. One of a neighbour opens that month.
+    private func choose(_ day: String) {
+        planError = nil
+        if show(day) { reloadWeek() }
+    }
+
+    /// A month on, or back: today in its own month, else the first.
+    private func turn(_ by: Int) {
+        guard let first = ProgramMonth.first(ofMonth: by, from: selected) else { return }
+        choose(ProgramMonth.isSame(first, model.localDate) ? model.localDate : first)
+    }
+
+    private func loadMonth(ifNeeded: Bool = false) async {
+        if isMonth { await month.load(model, monthDays, ifNeeded: ifNeeded) }
     }
 
     private func open(_ w: PlannedWorkout) async {
@@ -158,7 +212,7 @@ struct ProgramView: View {
             return
         }
         planError = nil
-        opened = FinishedDay(summary: s, title: DayTitle.of(w.label, index: w.dayIndex), sets: nil)
+        opened = FinishedDay(summary: s, label: DayTitle.of(w.label, index: w.dayIndex), sets: nil)
     }
 
     private func reloadWeek() {
@@ -168,10 +222,16 @@ struct ProgramView: View {
         }
     }
 
+    /// The chosen week's own, when a month is held.
+    private var weekWorkouts: [PlannedWorkout] {
+        let week = Set(self.week)
+        return (plan?.value.workouts ?? []).filter { week.contains($0.scheduledDate ?? "") }
+    }
+
     /// The program of the week, when there is one to name.
     var programName: String? {
         guard let plan else { return nil }
-        return plan.value.workouts.first.flatMap { plan.value.programNames[$0.programId] } ?? plan.value.programNames.values.sorted().first
+        return weekWorkouts.first.flatMap { plan.value.programNames[$0.programId] } ?? plan.value.programNames.values.sorted().first
     }
 
     /// After an edit: drop this day's rows and read the week again.
@@ -221,11 +281,14 @@ struct ProgramView: View {
     }
 
     var summary: String {
-        let days = (plan?.value.workouts ?? []).filter { ($0.exerciseCount ?? 1) > 0 }
+        let shown = isMonth ? (plan?.value.workouts ?? []).filter { ProgramMonth.isSame($0.scheduledDate ?? "", selected) } : weekWorkouts
+        let days = shown.filter { ($0.exerciseCount ?? 1) > 0 }
         let done = days.filter(isDone).count
         let skipped = days.filter { !isDone($0) && $0.skippedAt != nil }.count
         let missed = days.filter(isMissed).count
-        return PlanWords.week(done: done, toGo: days.count - done - skipped - missed, missed: missed, skipped: skipped)
+        let plan = PlanWords.week(done: done, toGo: days.count - done - skipped - missed, missed: missed, skipped: skipped)
+        let week = Set(self.week), day = selected
+        return DoneLifting.summary(plan, besidePlan) { isMonth ? ProgramMonth.isSame($0, day) : week.contains($0) }
     }
 
     func load(refreshing: Bool = false) async {
@@ -242,31 +305,48 @@ struct ProgramView: View {
         }
     }
 
-    /// The week from the synced rows when they answer, or from the server.
+    /// The week or the month from the synced rows when they answer, or from the server.
     private func loadWeek(refreshing: Bool = false) async {
-        guard let account = model.account else { return }
+        let days = shownDays
+        guard let account = model.account, let from = days.first, let to = days.last else { return }
+        let key = model.readKey
         loading = true
         latest += 1
-        let mine = latest, week = self.week
+        let mine = latest
         // A read that was overtaken leaves this to the one that overtook it.
         defer { if mine == latest { loading = false } }
         // The first look at a week is the copy this phone saved, while the server is asked.
-        if plan == nil, let saved = account.reads.savedWeek(from: week.first!, to: week.last!) {
+        if held.map({ $0.contains(from) && $0.contains(to) }) != true, let saved = account.reads.savedWeek(from: from, to: to) {
             plan = saved
-            for w in saved.value.workouts { rx[w.id] = account.reads.savedPrescriptions(plannedWorkoutId: w.id)?.value }
+            held = from...to
+            // Of a month, only the chosen day's exercises are on screen.
+            for w in saved.value.workouts where rx[w.id] == nil && (!isMonth || w.scheduledDate == selected) {
+                rx[w.id] = account.reads.savedPrescriptions(plannedWorkoutId: w.id)?.value
+            }
         }
         if let rows = await account.localRows(refreshing: refreshing, online: model.isOnline),
-           let answer = await rows.week(from: week.first!, to: week.last!, saving: account.cache) {
+           let answer = await rows.week(from: from, to: to, saving: account.cache) {
             guard mine == latest else { return }
+            held = from...to
+            planRead.keep(key)
             plan = Cached(value: answer.value.plan, fetchedAt: answer.fetchedAt, stale: answer.stale)
             rx = answer.value.prescriptions
             rxIsLocal = true
             return
         }
         guard mine == latest else { return }
-        let read = await account.reads.week(from: week.first!, to: week.last!)
+        let read = await account.reads.week(from: from, to: to)
         guard mine == latest else { return }
-        plan = read
+        if let read {
+            plan = read
+            held = from...to
+            planRead.keep(key)
+        } else if let old = plan, held?.contains(selected) == true {
+            plan = Cached(value: old.value, fetchedAt: old.fetchedAt, stale: old.stale ?? (model.isOnline ? .refused("no answer") : .offline))
+        } else {
+            plan = nil
+            held = nil
+        }
         if rxIsLocal {
             rx = [:]
             rxIsLocal = false
@@ -281,6 +361,7 @@ struct ProgramView: View {
         let days = workouts(on: selected)
         if again { rx = rx.filter { id, _ in days.contains { $0.id == id } } }
         for w in days where again || rx[w.id] == nil {
+            if rx[w.id] == nil { rx[w.id] = reads.savedPrescriptions(plannedWorkoutId: w.id)?.value }
             if let r = await reads.prescriptions(plannedWorkoutId: w.id) {
                 rx[w.id] = r.value
                 missing.remove(w.id)
@@ -291,6 +372,116 @@ struct ProgramView: View {
     }
 
     // MARK: pieces
+
+    private var title: some View {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: Tokens.s4)) : AnyLayout(HStackLayout(spacing: Tokens.s8))
+        return layout {
+            Text("Program").font(Typeface.sans(30, .heavy, relativeTo: .largeTitle)).tracking(30 * Tokens.trackTight)
+                .foregroundStyle(Theme.text).lineLimit(1).fixedSize().accessibilityAddTraits(.isHeader)
+            Picker("Show", selection: $shows) {
+                Text("Week").tag(ProgramShows.week)
+                Text("Month").tag(ProgramShows.month)
+            }
+            .pickerStyle(.segmented)
+            .frame(maxWidth: 200, minHeight: Theme.minTarget)
+            .frame(maxWidth: .infinity, alignment: typeSize.isAccessibilitySize ? .leading : .trailing)
+            .accessibilityIdentifier("program-shows")
+        }
+    }
+
+    /// The chosen day: its workouts, or the ways to plan one.
+    @ViewBuilder private var dayDetails: some View {
+        if isMonth {
+            ForEach(month.held(monthDays)?.answer.value.races.filter { $0.eventOn == selected } ?? []) { race in
+                Label { Text(verbatim: "Race: \(race.name)") } icon: { Image(systemName: "flag.checkered") }
+                    .font(Words.heading).foregroundStyle(Theme.text)
+                    .accessibilityIdentifier("month-race")
+            }
+        }
+        ForEach(workouts(on: selected)) { w in dayCard(w) }
+        if plan == nil, loading { ProgressView().frame(maxWidth: .infinity) }
+        if workouts(on: selected).isEmpty, plan != nil || !loading {
+            let nothing = (isMonth ? monthRuns != nil : running.speaks(on: selected)) ? "No lifting" : "Nothing"
+            Text(plan == nil && !loading ? "Couldn’t load this \(isMonth ? "month" : "week"). Pull down to try again." : "\(nothing) planned on \(Self.short(selected)).")
+                .font(Words.body).foregroundStyle(Theme.textDim)
+            FlowLayout(spacing: Tokens.s4) {
+                Button("Plan a workout") { Task { await planDay() } }
+                    .buttonStyle(KeyButtonStyle(height: Tokens.tap, size: 17)).fixedSize()
+                    .accessibilityIdentifier("plan-day")
+                Button("Use a saved workout") { pickingTemplate = true }
+                    .buttonStyle(KeyButtonStyle(height: Tokens.tap, size: 17)).fixedSize()
+                    .accessibilityIdentifier("plan-from-template")
+            }
+        }
+        if isMonth, let day = monthRuns { PlannedDayRow(day: day, today: running.day(device: model.localDate)) }
+        DoneLiftingRows(sessions: besidePlan[selected] ?? []) { id in
+            if let s = lifted.summaries[id] { opened = FinishedDay(summary: s, label: lifted.title(s), sets: nil) }
+        }
+        if lifted.isFailed {
+            Text("Couldn’t read your finished sessions. Pull down to try again.").font(Words.note).foregroundStyle(Theme.textDim)
+        }
+        if isMonth { monthBeside }
+    }
+
+    /// Finished lifting that no planned day on screen stands for.
+    private var besidePlan: [String: [DoneLifting]] {
+        let days = shownDays
+        let planned = (plan?.value.workouts ?? []).filter { days.contains($0.scheduledDate ?? "") }.map(\.id)
+        return DoneLifting.besidePlan(lifted.days, on: days, planned: isRead(days) ? Set(planned) : nil)
+    }
+
+    /// What was recorded on the chosen day, and what of the month could not be read.
+    @ViewBuilder private var monthBeside: some View {
+        DoneActivityRows(items: month.held(monthDays)?.done[selected] ?? [], source: month.source, zone: month.zone, title: "Recorded")
+        if plan != nil, !loading, !isRead(monthDays) {
+            Text("Couldn’t load the whole month. Pull down to try again.").font(Words.note).foregroundStyle(Theme.textDim)
+        }
+        if month.isFailed(monthDays) {
+            Text("Couldn’t read this month’s runs and races. Pull down to try again.").font(Words.note).foregroundStyle(Theme.textDim)
+        }
+    }
+
+    private func isRead(_ days: [String]) -> Bool {
+        guard let held, let from = days.first, let to = days.last else { return false }
+        return held.contains(from) && held.contains(to)
+    }
+
+    /// The coach's runs on the chosen day, as the week lists them.
+    private var monthRuns: PlanWeekDay? {
+        let today = running.day(device: model.localDate)
+        let state = RunningPlanState(today: today, weekStart: Dates.weekStart(selected) ?? selected, live: running.answer?.value.live,
+                                     runs: month.held(monthDays)?.answer.value.runs ?? [])
+        return ShownRuns.build([selected], from: [state], today: today).days.first
+    }
+
+    private var monthFacts: ProgramMonth.Facts {
+        let beside = month.held(monthDays)
+        let unread = Set((running.answer?.value.live?.unreadable ?? []).compactMap(\.on))
+        return ProgramMonth.Facts(
+            day: selected, startsOn: weekStartsOn, today: model.localDate,
+            lifts: (plan?.value.workouts ?? []).compactMap { w in
+                w.scheduledDate.map { ProgramMonth.Lift(date: $0, title: DayTitle.of(w.label, index: w.dayIndex), work: work(w)) }
+            },
+            read: held, runs: beside?.answer.value.runs ?? [], unread: unread, done: beside?.done ?? [:],
+            lifted: besidePlan, races: beside?.answer.value.races ?? [], phases: beside?.answer.value.phases ?? [])
+    }
+
+    /// The month by name between its two arrows, and what it holds.
+    private var monthSwitch: some View {
+        HStack(spacing: Tokens.s2) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(ProgramMonth.name(selected)).font(Words.heading).foregroundStyle(Theme.text)
+                    .accessibilityIdentifier("program-month")
+                if !summary.isEmpty { Text(summary).font(Words.note).foregroundStyle(Theme.textDim) }
+            }
+            Spacer(minLength: 0)
+            if !ProgramMonth.isSame(selected, model.localDate) {
+                Button("Today") { choose(model.localDate) }.buttonStyle(LinkButtonStyle()).accessibilityIdentifier("month-today")
+            }
+            arrow("chevron.left", "Month before", "month-before") { turn(-1) }
+            arrow("chevron.right", "Month after", "month-after") { turn(1) }
+        }
+    }
 
     /// The week by name between its two arrows, and what it holds.
     var weekSwitch: some View {
@@ -304,13 +495,13 @@ struct ProgramView: View {
             if weeksAway != 0 {
                 Button("Today") { move(to: 0) }.buttonStyle(LinkButtonStyle()).accessibilityIdentifier("week-today")
             }
-            arrow("chevron.left", "Week before", "week-before", weeksAway - 1)
-            arrow("chevron.right", "Week after", "week-after", weeksAway + 1)
+            arrow("chevron.left", "Week before", "week-before") { move(to: weeksAway - 1) }
+            arrow("chevron.right", "Week after", "week-after") { move(to: weeksAway + 1) }
         }
     }
 
-    private func arrow(_ symbol: String, _ name: String, _ id: String, _ to: Int) -> some View {
-        Button { move(to: to) } label: {
+    private func arrow(_ symbol: String, _ name: String, _ id: String, _ go: @escaping () -> Void) -> some View {
+        Button(action: go) {
             Image(systemName: symbol).font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.text)
                 .frame(width: Theme.minTarget, height: Theme.minTarget)
                 .background(Theme.key, in: Circle())
@@ -321,14 +512,16 @@ struct ProgramView: View {
     }
 
     private func move(to away: Int) {
-        if show(away, day: away == 0 ? model.localDate : week(away).first ?? model.localDate) { reloadWeek() }
+        let first = ProgramWeek.dates(model.localDate, startsOn: weekStartsOn, away: away).first
+        if show(away == 0 ? model.localDate : first ?? model.localDate) { reloadWeek() }
     }
 
     private func mark(_ date: String) -> PlanDayMark {
-        let work = workouts(on: date).map {
-            PlanDayMark.Work(isDone: isDone($0), isSkipped: $0.skippedAt != nil, isDraft: ($0.exerciseCount ?? 1) == 0)
-        }
-        return PlanDayMark.of(work, on: date, today: model.localDate)
+        PlanDayMark.of(workouts(on: date).map(work), on: date, today: model.localDate)
+    }
+
+    private func work(_ w: PlannedWorkout) -> PlanDayMark.Work {
+        .init(isDone: isDone(w), isSkipped: w.skippedAt != nil, isDraft: (w.exerciseCount ?? 1) == 0)
     }
 
     var dayChips: some View {

@@ -455,24 +455,28 @@ final class TerrainStage: UIView, UIGestureRecognizerDelegate, MTKViewDelegate {
     }
 
     @objc private func turned(_ g: UIPanGestureRecognizer) {
+        if g.state == .began { NotificationCenter.default.post(name: .mapMoved, object: nil) }
         let by = g.translation(in: self)
         g.setTranslation(.zero, in: self)
         change { $0.drag(x: Float(by.x), y: Float(by.y)) }
     }
 
     @objc private func slid(_ g: UIPanGestureRecognizer) {
+        if g.state == .began { NotificationCenter.default.post(name: .mapMoved, object: nil) }
         let by = g.translation(in: self)
         g.setTranslation(.zero, in: self)
         change { $0.slide(x: Float(by.x), y: Float(by.y), height: height, over: model) }
     }
 
     @objc private func pinched(_ g: UIPinchGestureRecognizer) {
+        if g.state == .began { NotificationCenter.default.post(name: .mapMoved, object: nil) }
         let by = Float(g.scale)
         g.scale = 1
         change { $0.pinch(by, farthest: 45) }
     }
 
     @objc private func twisted(_ g: UIRotationGestureRecognizer) {
+        if g.state == .began { NotificationCenter.default.post(name: .mapMoved, object: nil) }
         let by = Float(g.rotation)
         g.rotation = 0
         change { $0.turn += by }

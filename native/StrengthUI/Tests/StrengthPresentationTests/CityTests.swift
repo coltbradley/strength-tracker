@@ -276,7 +276,7 @@ struct LandmarkTests {
         let names = Set(town.landmarks.map(\.landmark.name))
         #expect(names.isSuperset(of: ["Transamerica Pyramid", "Salesforce Tower", "Coit Tower", "Ferry Building"]) && !names.contains("Sutro Tower"))
         let (corners, triangles) = SceneLandmarks.build(town, look, all: true)
-        #expect(!triangles.isEmpty && triangles.count / 3 < 12_000 && triangles.allSatisfy { Int($0) < corners.count / 9 } && corners.allSatisfy(\.isFinite))
+        #expect(!triangles.isEmpty && triangles.count / 3 < 14_000 && triangles.allSatisfy { Int($0) < corners.count / 9 } && corners.allSatisfy(\.isFinite))
         let bent = stride(from: 0, to: corners.count, by: 9).filter { i in
             let n = SIMD3(corners[i + 3], corners[i + 4], corners[i + 5])
             return abs((n * n).sum() - 1) > 0.01
@@ -290,6 +290,29 @@ struct LandmarkTests {
         let far = try Self.model((46.0000, 7.0000), (46.0200, 7.0200))
         #expect(far.landmarks.isEmpty && far.decks.isEmpty && SceneLandmarks.build(far, look, all: true).triangles.isEmpty)
         #expect(!far.labels.contains { $0.kind == .landmark })
+    }
+
+    @Test("a landmark's walls face outwards, and the map's own blocks under it are gone")
+    func outwards() throws {
+        let look = SceneLook.of(.standard, dark: false), m = try Self.model((37.7980, -122.4560), (37.8070, -122.4400)), city = try CityGround(model: m, streets: Tile.pack(Tile.town), columns: 200, rows: 200)
+        #expect(Set(m.landmarks.map(\.landmark.name)) == ["Palace of Fine Arts"] && m.labels.filter { $0.kind == .landmark }.count == 1 && !city.isEmpty)
+        let hall = try #require(m.landmarks.first { !$0.landmark.isNamed }), middle = SIMD2(hall.at.x, hall.at.z), clear = hall.landmark.clears * m.unitsPerMetre
+        #expect(!city.buildings.contains { flatLength(CityGround.middle($0.ring) - middle) < clear })
+        // No tree grows through it.
+        let cover = try LandCover(model: m, streets: nil, trails: nil), line = try #require(SceneLine(m))
+        func grown(_ model: TerrainModel?) -> UInt8 { SceneClearing(cover, line: line, names: [], around: model).mask.values[cover.index(middle.x, middle.y)] }
+        #expect(grown(nil) == 0 && grown(m) == 255)
+        // Every triangle lies flat to its normal, and none is a sliver of nothing.
+        let (corners, triangles) = SceneLandmarks.build(m, look, all: true)
+        func at(_ i: Int, _ k: Int) -> SIMD3<Float> { SIMD3(corners[i * 9 + k], corners[i * 9 + k + 1], corners[i * 9 + k + 2]) }
+        var bent = 0, below = 0
+        for t in stride(from: 0, to: triangles.count, by: 3) {
+            let (a, b, c) = (Int(triangles[t]), Int(triangles[t + 1]), Int(triangles[t + 2])), n = TerrainModel.unit(TerrainModel.cross(at(b, 0) - at(a, 0), at(c, 0) - at(a, 0)))
+            if abs((n * at(a, 3)).sum()) < 0.98 { bent += 1 }
+            // Nothing hangs above the ground: the lowest corner of each part is on or under it.
+            if at(a, 0).y < hall.at.y { below += 1 }
+        }
+        #expect(bent == 0 && below > 100)
     }
 
     @Test("they are named with the hills, and go with the switch")
@@ -340,11 +363,32 @@ struct LandmarkTests {
             return TerrainLabels.layout(labels, sizes: [(60, 15), (60, 30)], camera: camera, model: m, width: 400, height: 700)[1] != nil
         }
         #expect(!isShown(0) && isShown(1.2))
+        // A landmark's own name gives way only to a nearer one.
+        func other(_ z: Float) -> Bool {
+            let labels = [tower, TerrainLabel(kind: .landmark, text: "Hall", at: SIMD3(0, 0.6, z), foot: 0, half: 0.1)]
+            return TerrainLabels.layout(labels, sizes: [(60, 15), (60, 15)], camera: camera, model: m, width: 400, height: 700)[1] != nil
+        }
+        #expect(!other(-1.5) && other(1.5))
     }
 
     @Test("every row of the table can be drawn")
     func table() {
-        for l in Landmark.all { #expect(!l.parts.isEmpty && l.larger >= 1 && l.larger < 3 && l.tall > 0 && !l.name.isEmpty) }
+        for l in Landmark.all { #expect(!l.parts.isEmpty && l.larger >= 1 && l.larger < 3 && l.taller >= 1 && l.taller < 2 && l.tall > 0 && !l.name.isEmpty) }
+        // Each is named once, however many pieces it is made of.
+        let named = Landmark.all.filter(\.isNamed).map(\.name)
+        #expect(Set(named).count == named.count && Set(named).isSuperset(of: ["Palace of Fine Arts", "Painted Ladies", "City Hall", "Oracle Park", "de Young", "Legion of Honor"]))
+        // Its name stands on its highest point (a windmill's stands among its sails).
+        for l in Landmark.all where l.isNamed && !l.name.hasSuffix("Windmill") {
+            let top = l.parts.map { part -> Float in
+                switch part {
+                case .prism(_, _, let to, _, _, _, _): to
+                case .bar(let a, let b, let thick, _): max(a.y, b.y) + (a.y == b.y ? thick : 0)
+                case .loft(let a, let b, _, _): (a + b).map(\.y).max() ?? 0
+                case .arch(_, _, let to, _, _): to
+                }
+            }.max() ?? 0
+            #expect(abs(top - l.tall) < 1.1, "\(l.name)")
+        }
         for b in Bridge.all {
             #expect(b.road.count > 2 && b.road.first?.metres == nil && b.road.last?.metres == nil && b.road.dropFirst().dropLast().allSatisfy { $0.metres != nil })
             #expect(b.spans.allSatisfy { $0.ends.count == 2 && !$0.towers.isEmpty })

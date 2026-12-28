@@ -15,6 +15,10 @@ public struct ReadView<T: Sendable, Content: View>: View {
     let content: (T) -> Content
 
     @State private var phase: Phase = .loading
+    /// The names (`GivenNames`) that what is shown was made with.
+    @State private var named = GivenNames.revision
+
+    private struct Asked: Equatable { var reload: Int, names: Int }
 
     enum Phase {
         case loading
@@ -53,9 +57,14 @@ public struct ReadView<T: Sendable, Content: View>: View {
                 }
             }
         }
-        .task(id: reload) {
+        // A new name for a run or a workout: made again with it, from the saved copy first.
+        .task(id: Asked(reload: reload, names: GivenNames.revision)) {
             // What was read before is on screen at once; the answer replaces it.
-            if case .loading = phase, let saved = await SavedCopy.of(load), !Task.isCancelled { phase = .loaded(saved) }
+            let names = GivenNames.revision
+            var showsSaved = names != named
+            if case .loading = phase { showsSaved = true }
+            named = names
+            if showsSaved, let saved = await SavedCopy.of(load), !Task.isCancelled { phase = .loaded(saved) }
             let result = await load()
             // A refresh that replaced this one may finish first; never let
             // the older answer overwrite it.

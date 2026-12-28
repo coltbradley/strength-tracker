@@ -43,6 +43,7 @@ private struct Shape {
             for (a, b) in zip(points, points.dropFirst()) { far.append(far[far.count - 1] + hypot(a.x - b.x, a.y - b.y) * route.metresPerUnit) }
             route.legs = legs.enumerated().map { RouteLeg(id: $0, kind: $1.0, lines: [Array(points[$1.1...$1.2])], on: [RouteSpan(line: 0, from: far[$1.1], to: far[$1.2])]) }
         }
+        route.strands = route.passes()
         length = Float(route.filmLength)
         self.route = route
         let (sw, ne) = route.corners, box = try #require(TerrainBox(south: sw.lat, west: sw.lon, north: ne.lat, east: ne.lon))
@@ -261,13 +262,36 @@ struct SkiFilmTests {
         let (s, film) = try day(), look = SceneLook.golden, band = s.line.band(look.line, lift: look.lift, on: s.model).corners
         var sizes: [SceneLook.Colour: Set<Float>] = [:]
         for i in stride(from: 0, to: band.count, by: 16) where band[i + 15] > 0 { sizes[SIMD3(band[i + 12], band[i + 13], band[i + 14]), default: []].insert(band[i + 15]) }
-        #expect(Set(sizes.keys) == [look.line, look.lift] && sizes[look.lift]!.max()! < sizes[look.line]!.min()!)
+        #expect(Set(sizes.keys) == [look.line, look.lift] && sizes[look.lift]! == [4 + SceneLine.thin])
         #expect(film.ridden.contains(true) && film.ridden.contains(false))
         #expect(!s.line.band(look.line, on: s.model).corners.isEmpty)
         // With its ends hidden a day keeps its legs, in the right places.
         let short = try #require(SceneLine(s.model, hideEnds: true))
         #expect(short.legs.count >= 34 && short.legs.allSatisfy { $0.from >= 0 && $0.to <= 1.0001 && $0.from < $0.to })
         #expect(short.legs.last!.seconds < s.line.legs.last!.seconds)
+    }
+
+    @Test("a lift ridden ten times is one thin cable, and the run beside it still opens")
+    func again() throws {
+        var way: [P] = [], legs: [(SkiKind, Int, Int)] = []
+        for _ in 0..<10 {
+            let from = way.count
+            way += Shape.bend([P(0, -1_000), P(0, 1_000)], 60)
+            legs.append((.lift, from, way.count - 1))
+            let top = way.count - 1
+            way += (1...50).map { let u = Double($0) / 50; return P(500 * sin(u * .pi), 1_000 - 2_000 * u) }
+            legs.append((.run, top, way.count - 1))
+        }
+        let s = try Shape("one lift", way, legs: legs) { 900 + $0.y * 0.3 }, look = SceneLook.golden
+        #expect(s.line.legs.count == 20 && s.line.drawn.flatMap { $0 }.contains { $0.wide < 0.6 })
+        let band = s.line.band(look.line, lift: look.lift, on: s.model).corners
+        var lifts: Set<Float> = [], runs: Set<Float> = []
+        for i in stride(from: 0, to: band.count, by: 16) where band[i + 15] > 0 {
+            if SIMD3(band[i + 12], band[i + 13], band[i + 14]) == look.lift { lifts.insert(band[i + 15]) } else { runs.insert(band[i + 15]) }
+        }
+        // The shader reads 4 and more as a lift of just this width; a run's strand says how many lie there.
+        #expect(lifts == [4 + SceneLine.thin])
+        #expect(runs.allSatisfy { $0 <= 1 } && runs.contains { $0 < 0.6 })
     }
 
     @Test("both kinds of film are told apart in the note, and say how long they are")
@@ -279,6 +303,29 @@ struct SkiFilmTests {
         #expect(RunScene.content(ski, map: "m") != RunScene.content(run, map: "m"))
         #expect(FilmText.about(30, skis: true).hasPrefix("A film of this ski day, 30 seconds long") && FilmText.about(19, skis: false).hasPrefix("A film of this run, 19 seconds long"))
         #expect(s.route.filmLength == 30)
+    }
+}
+
+@Suite("The ends of a film")
+struct FilmEndTests {
+    @Test("the whole route stands in the middle of the first and the last picture")
+    func middle() throws {
+        for s in try Shape.all() {
+            let film = s.film(), way = (0...300).map { s.line.point(Float($0) / 300) }
+            for k in [0, film.frames.count - 1] {
+                let x = film.frames[k].view.places(way, FilmPlan.width / FilmPlan.height).map(\.x), low = x.min()!, top = x.max()!
+                #expect(low > 0.03 && top < 0.97 && abs(low + (top - low) / 2 - 0.5) < 0.12 && abs(x.reduce(0, +) / Float(x.count) - 0.5) < 0.12, "\(s.name) \(k): \(low) \(top) \(x.reduce(0, +) / Float(x.count))")
+            }
+        }
+    }
+
+    @Test("a route of six thousand points is planned as quickly as any")
+    func dense() throws {
+        let s = try Shape("dense", Shape.ring(4_000, 2_600, 6_000)) { 400 + 200 * sin($0.x / 900) + 160 * cos($0.y / 800) }, few = try #require(try Shape.all().first { $0.name == "loop" })
+        #expect(s.line.pieces[0].count > 5_000)
+        let clock = ContinuousClock(), many = clock.measure { _ = s.film() }, usual = clock.measure { _ = few.film() }
+        print("6,000 points \(many), usual \(usual)")
+        #expect(many < usual * 3 + .seconds(1))
     }
 }
 

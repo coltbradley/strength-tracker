@@ -38,11 +38,11 @@ final class TrailMapTests: XCTestCase {
         let locate = app.buttons["map-locate"]
         XCTAssertTrue(locate.waitForExistence(timeout: 8))
         XCTAssertGreaterThanOrEqual(locate.frame.height, 44)
-        XCTAssertFalse(app.buttons["map-tint"].exists)
+        XCTAssertFalse(app.mapMenuHas("Colour the route by"))
         shot(app, "trail-map", theme)
 
         // Another look, and a part turned off and on again.
-        tapWhenReady(app.buttons["map-look"])
+        app.chooseOnMap("What the map shows")
         tapWhenReady(app.buttons["map-look-\(theme == "dark" ? "ink" : "poster")"])
         shot(app, "trail-map-look", theme)
         // Light on a dark phone too, and the picker says so.
@@ -73,6 +73,15 @@ final class TrailMapTests: XCTestCase {
         XCTAssertTrue(map.waitForExistence(timeout: 8))
         // Its page alone: the record's own switch is gone, and the page has one of its parts.
         XCTAssertFalse(app.buttons["Strength"].exists)
+        // From far down one part, each other part starts at its top.
+        let title = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Long trail run'"))
+        for part in ["Splits", "Charts"] {
+            tapWhenReady(app.buttons["Overview"])
+            for _ in 0..<5 { app.swipeUp() }
+            tapWhenReady(app.buttons[part])
+            Thread.sleep(forTimeInterval: 1)
+            XCTAssertTrue(title.allElementsBoundByIndex.contains(where: \.isHittable), "\(part) starts at its top")
+        }
         tapWhenReady(app.buttons["Splits"])
         XCTAssertTrue(app.staticTexts["Biggest climbs"].waitForExistence(timeout: 5))
         // The watch's own laps first; a switch shows the splits, ten and then all of them.
@@ -98,28 +107,17 @@ final class TrailMapTests: XCTestCase {
         shot(app, "run-split-on-map", theme)
         tapWhenReady(app.buttons["playhead-clear"].firstMatch)
         tapWhenReady(map)
-        let colour = app.buttons["map-tint"], legend = app.descendants(matching: .any)["tint-legend"].firstMatch
-        XCTAssertTrue(colour.waitForExistence(timeout: 8))
+        let legend = app.descendants(matching: .any)["tint-legend"].firstMatch
+        XCTAssertTrue(app.buttons["map-more"].waitForExistence(timeout: 8))
         XCTAssertFalse(legend.exists, "the map opens plain")
         for kind in ["Pace", "Heart rate", "Steepness"] {
-            colour.tap()
-            tapWhenReady(app.buttons[kind].firstMatch)
+            app.chooseOnMap("Colour the route by", kind)
             XCTAssertTrue(legend.waitForExistence(timeout: 5))
             shot(app, "trail-map-\(kind.lowercased().replacingOccurrences(of: " ", with: "-"))", theme)
         }
         // One tap and the playhead is at the day's best.
-        // The page under the map has a playhead of its own.
-        let best = app.buttons.matching(identifier: "highlight-Fastest minute")
-        XCTAssertTrue(best.firstMatch.waitForExistence(timeout: 8))
-        // The map's own comes a moment after the map, before or after the page's.
-        // The page's is covered, so it cannot be tapped.
-        var own: XCUIElement?
-        for _ in 0..<20 where own == nil {
-            own = best.allElementsBoundByIndex.first(where: \.isHittable)
-            if own == nil { Thread.sleep(forTimeInterval: 0.5) }
-        }
-        XCTAssertNotNil(own, "the map has no best minute to tap")
-        own?.tap()
+        tapWhenReady(app.buttons["playhead-best"])
+        tapWhenReady(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Fastest minute, '")).firstMatch)
         let moved = app.descendants(matching: .any).matching(identifier: "playhead").matching(NSPredicate(format: "value CONTAINS 'Pace'")).firstMatch
         XCTAssertTrue(moved.waitForExistence(timeout: 5))
         shot(app, "trail-map-highlight", theme)
@@ -127,8 +125,7 @@ final class TrailMapTests: XCTestCase {
         app.buttons["Done"].tap()
         tapWhenReady(map)
         XCTAssertTrue(legend.waitForExistence(timeout: 8), "the choice is remembered")
-        colour.tap()
-        tapWhenReady(app.buttons["One colour"].firstMatch)
+        app.chooseOnMap("Colour the route by", "One colour")
         XCTAssertTrue(legend.waitForNonExistence(timeout: 5))
         app.buttons["Done"].tap()
 

@@ -172,12 +172,14 @@ struct RunningPlanSection: View {
     /// The days Program shows, and how many weeks from this one they are.
     let days: [String]
     let away: Int
+    /// The month lists a day's runs itself.
+    var showsRuns = true
 
     var body: some View {
         let week = running.week(device: model.localDate)
         let shown = running.shown(days, device: model.localDate)
         VStack(alignment: .leading, spacing: Tokens.s6) {
-            if let shown, week?.card != nil || !shown.days.isEmpty { runs(shown) }
+            if showsRuns, let shown, week?.card != nil || !shown.days.isEmpty { runs(shown) }
             if let card = week?.card { planCard(card) }
             if running.asked && week?.card == nil && week?.draft == nil {
                 Button { running.importing = true } label: {
@@ -389,6 +391,8 @@ struct WithdrawPlanSheet: View {
 struct RunningPlanSheets: ViewModifier {
     @Environment(AppModel.self) private var model
     @Bindable var running: RunningPlanSide
+    /// The plan may have changed: what else shows it reads it again.
+    var changed: () -> Void = {}
     @State private var coachNext = false
     @State private var showCoach = false
 
@@ -431,6 +435,7 @@ struct RunningPlanSheets: ViewModifier {
 
     private func reload() {
         model.glance.planChanged(model)
+        changed()
         Task { await running.load(model) }
     }
 }

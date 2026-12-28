@@ -2,6 +2,7 @@
 // and the way back and forward. Each pane keeps its page while another shows.
 
 import Foundation
+import StrengthReads
 
 public enum DeskPane: String, CaseIterable, Identifiable, Sendable {
     case today, program, record, trends, runs, season
@@ -42,18 +43,29 @@ public enum DeskPage: Hashable, Sendable {
     case activity(String)
     /// The name where the row that led here had it.
     case lift(id: String, name: String?)
-    case allLifts, load, running, zones, body
+    case allLifts, load, running, zones, body, year, bothSides, strength, fitness, climbs, injuries
+    /// A block of training, by its name.
+    case block(name: String, choice: BlockChoice)
+    /// nil is the next main race.
+    case race(String?)
 
     /// The window's title; nil for a page that says its own name.
     public var title: String? {
         switch self {
-        case .session, .activity: nil
+        case .session, .activity, .race: nil
         case .lift(_, let name): name
         case .allLifts: "All lifts"
         case .load: "Training load"
         case .running: "Running"
         case .zones: "Zones"
         case .body: "Body"
+        case .year: "Year"
+        case .bothSides: BothSides.title
+        case .strength: "Strength"
+        case .block(let name, _): name
+        case .fitness: Fitness.title
+        case .climbs: Climbs.title
+        case .injuries: InjuryTimeline.title
         }
     }
 
@@ -68,6 +80,14 @@ public enum DeskPage: Hashable, Sendable {
         case .running: "running"
         case .zones: "zones"
         case .body: "body"
+        case .year: "year"
+        case .bothSides: "both-sides"
+        case .strength: "strength"
+        case .block(_, let choice): "block:\(choice.key)"
+        case .fitness: "fitness"
+        case .climbs: "climbs"
+        case .injuries: "injuries"
+        case .race(let id): "race:\(id ?? "next")"
         }
     }
 }

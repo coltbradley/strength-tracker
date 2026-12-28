@@ -475,45 +475,6 @@ struct WeekSizeBlock: View {
     }
 }
 
-// MARK: Running
-
-struct RunWeeksBlock: View {
-    let model: RunWeeksModel
-    @State private var day: Double?
-
-    var picked: WeekText? { day.flatMap { model.axis.picked($0, from: model.weeks) } }
-
-    var body: some View {
-        Readout(picked: picked, headline: model.sentence, weeks: model.weeks)
-        Chart {
-            ForEach(model.bars) { bar in
-                RectangleMark(xStart: .value("From", barStart(bar.monday)), xEnd: .value("To", barEnd(bar.monday)),
-                              yStart: .value("Minutes", 0.0), yEnd: .value("Minutes", bar.minutes))
-                    .foregroundStyle(TrendInk.run.opacity(bar.soFar ? 0.25 : 0.45))
-            }
-            ForEach(model.bars.filter { $0.longest != nil }) { bar in
-                // The longest run is timed with its stops, so it can pass a week's moving time.
-                RectangleMark(xStart: .value("From", barStart(bar.monday)), xEnd: .value("To", barEnd(bar.monday)),
-                              yStart: .value("Longest", 0.0), yEnd: .value("Longest", min(bar.longest ?? 0, bar.minutes)))
-                    .foregroundStyle(TrendInk.run.opacity(bar.soFar ? 0.5 : 1))
-            }
-            ForEach(model.unknown, id: \.self) { MarkText(monday: $0, y: 0, text: "?") }
-            if let picked {
-                RuleMark(x: .value("Week", Double(picked.monday) + 3.5)).foregroundStyle(Theme.textDim)
-            }
-        }
-        .weekAxis(model.axis)
-        .chartXSelection(value: $day)
-        .chartYAxis { AxisMarks(values: .automatic(desiredCount: 3)) }
-        .frame(height: 120)
-        .chartSpoken(model.spoken)
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 130), alignment: .leading)], alignment: .leading, spacing: 4) {
-            KeyItem(label: "Minutes run") { Rectangle().fill(TrendInk.run.opacity(0.45)) }
-            KeyItem(label: "Longest run") { Rectangle().fill(TrendInk.run) }
-        }
-    }
-}
-
 // MARK: Body
 
 struct BodyBlock: View {

@@ -1,29 +1,35 @@
-// The Body page over a night, a week and a month
-// (docs/research/2026-12-28-hrv-body-insights.md). Every value is held against
-// the athlete's own range and carries its count. There is no score, nothing is
-// called good or bad, and nothing here changes a plan. The range is the
-// server's (`v_wellness_signals`); the 7-day line, the swing and the
-// comparisons are worked out here from the nights on screen, to be shown only.
+// The Body page over a night, a week, 30 days, 3 months and a year
+// (docs/research/2026-12-28-hrv-body-insights.md). HRV with resting heart rate
+// comes first. Every value is held against the athlete's own range, and every
+// mark is named where it is drawn. There is no score, nothing is called good or
+// bad, and nothing here changes a plan. The range is the server's
+// (`v_wellness_signals`); averages over what is on screen are worked out here,
+// to be shown only.
 
 import Foundation
 import StrengthCore
 import StrengthReads
 
 public enum BodySpan: String, CaseIterable, Sendable, Identifiable {
-    case today, week, month
+    case today, week, month, quarter, year
     public var id: String { rawValue }
     public var title: String {
         switch self {
         case .today: "Today"
         case .week: "7 days"
         case .month: "30 days"
+        case .quarter: "3 months"
+        case .year: "Year"
         }
     }
+    /// Whole weeks from 3 months on, so a week's average is of seven days.
     public var days: Int {
         switch self {
         case .today: 1
         case .week: 7
         case .month: 30
+        case .quarter: 91
+        case .year: 364
         }
     }
 }
@@ -35,42 +41,94 @@ public enum UsualPlace: String, Equatable, Sendable {
     }
 }
 
-/// One signal: a figure, a dot on the usual range, and why on a tap.
-public struct BodyGauge: Identifiable, Equatable, Sendable {
-    public var id: String
-    public var title: String
+/// One night on the usual range, drawn as a ruler; hours asleep as a bar from nought.
+public struct BodyRuler: Equatable, Sendable {
+    /// "61 ms last night", or that there is none.
     public var value: String
-    /// "within your usual range", or why there is no range.
-    public var words: String
-    /// "Swings 9% night to night, usually 11%."
-    public var swing: String?
     /// 0 to 1 across. nil without a value or a range.
-    public var dot: Double?
+    public var at: Double?
     public var band: ClosedRange<Double>?
-    /// Shown on a tap: the range and what it rests on.
-    public var why: [String]
-    public var spoken: String { [title, value, words, swing].compactMap { $0 }.joined(separator: ", ") }
+    /// The two ends of the range, as numbers with their unit.
+    public var low: String
+    public var high: String
+    public var isBar: Bool
 }
 
-public struct BodyTrend: Identifiable, Equatable, Sendable {
-    /// A 7-day average on the day it ends. A new `part` starts after a gap.
-    public struct Average: Equatable, Sendable, Identifiable {
-        public var day: Int
+/// Nights over time. A mark is one night, or one week from 3 months on.
+public struct BodyChart: Equatable, Sendable {
+    public enum Look: Equatable, Sendable {
+        /// Each night is its own number, at its height.
+        case numbers
+        /// From nought, so hours look like hours.
+        case bars
+        case line
+    }
+
+    public struct Mark: Equatable, Sendable, Identifiable {
+        public var from: Int
+        public var to: Int
         public var value: Double
-        public var part: Int
-        public var id: Int { day }
+        /// The number drawn for it, in `numbers` and over the seven bars.
+        public var text: String
+        /// "Mon 7 Dec: 55 ms", said when a finger is on it.
+        public var said: String
+        /// A new part starts after a gap, where the line breaks.
+        public var part = 0
+        public var id: Int { to }
+        public var middle: Double { Double(from + to + 1) / 2 }
+    }
+
+    public struct Tick: Equatable, Sendable, Identifiable {
+        public var at: Double
+        public var text: String
+        public var id: Double { at }
+    }
+
+    public var look: Look
+    public var marks: [Mark]
+    /// Nights with no reading, said to be so (7 days only).
+    public var missing: [Int]
+    public var band: ClosedRange<Double>?
+    /// Written beside the band: "your usual", "56 to 62 ms".
+    public var bandName: [String]
+    /// Written above the line at `nameHeight`, with a thin line down to the mark it is about.
+    public var lineName: String?
+    public var nameAt: Mark?
+    public var nameHeight: Double
+    public var days: ClosedRange<Int>
+    /// Bottom and top of the drawing.
+    public var values: ClosedRange<Double>
+    public var up: [Tick]
+    public var along: [Tick]
+    /// In place of the names in the drawing, when the text is too large for them.
+    public var key: String
+    /// What a finger does here.
+    public var hint: String
+
+    public func picked(_ x: Double) -> Mark? { marks.min { abs($0.middle - x) < abs($1.middle - x) } }
+    /// The longest a finger can make the line above the chart.
+    public var longest: String { marks.map(\.said).max { $0.count < $1.count } ?? "" }
+}
+
+public struct BodyPart: Identifiable, Equatable, Sendable {
+    public enum Drawing: Equatable, Sendable {
+        case ruler(BodyRuler)
+        case chart(BodyChart)
+        case none
     }
     public var id: String
     public var title: String
-    public var value: String
-    public var note: String
-    public var points: [WellnessPoint]
-    public var line: [Average]
-    public var band: ClosedRange<Double>?
-    public var days: ClosedRange<Int>
-    /// "The 7-day average was outside your usual range on 3 of 28 days."
+    /// What is measured, with its unit in words.
+    public var about: String
+    /// The figure of the range: "7-day average 61 ms". Today it stands on the ruler.
+    public var figure: String?
+    public var drawing: Drawing
+    /// Against the usual range, in words.
     public var words: String
-    public var spoken: String { [title, value, note, words].joined(separator: ", ") }
+    public var spoken: String
+    /// Last night's own: "61 ms", and where it is on the range. nil over a longer time.
+    public var reading: String?
+    public var place: UsualPlace?
 }
 
 /// A night well outside the usual, with what was logged near it.
@@ -88,45 +146,67 @@ public struct BodyBeside: Identifiable, Equatable, Sendable {
     public var text: String
 }
 
+/// One range of one source.
+public struct BodySide: Equatable, Sendable {
+    /// HRV with resting heart rate, against the usual, in a sentence or two.
+    public var reading: String
+    /// What it can be used for, as far as the studies went. Never an order.
+    public var use: String?
+    public var logged: String?
+    /// HRV, then resting heart rate.
+    public var hearts: [BodyPart]
+    public var sleep: BodyPart?
+    public var standouts: [BodyNight] = []
+    /// What "usual" is for the nights listed.
+    public var standoutNote = ""
+    public var moreStandouts: String?
+    public var beside: [BodyBeside] = []
+}
+
 /// The nights of one source. Two sources are two of these, never averaged.
 public struct BodyWatch: Identifiable, Equatable, Sendable {
     public var id: String
     public var name: String
-    public var night: [BodyGauge]
-    /// The one short reading at the top, when there is something to read.
-    public var nightReading: String
-    public var nightLogged: String?
-    public var week: [BodyGauge]
-    public var weekReading: String
-    public var month: [BodyTrend]
-    public var standouts: [BodyNight]
-    /// How many more nights stood out than are listed.
-    public var moreStandouts: String?
-    public var beside: [BodyBeside]
+    public var sides: [BodySpan: BodySide]
+    public subscript(_ span: BodySpan) -> BodySide { sides[span]! }
 }
 
 public struct BodyInsights: Equatable, Sendable {
-    /// 30 days drawn, and 6 before them for the first 7-day average.
-    public static let daysRead = 36
+    /// A year drawn, and 6 days before it for the first 7-day average.
+    public static let daysRead = 370
+    /// Check-ins and training stand beside nights up to 3 months back.
+    public static let contextDays = 98
     public static let footer = "Each signal on its own range, with its count. No readiness score, on purpose, and nothing here changes your plan."
     public static let noWatch = "Sleep, resting heart rate and HRV appear here once your watch syncs."
+    public static let standoutsTitle = "Nights that stood out"
+    public static let besideTitle = "Some nights against the others"
     public static let besideNote = "Side by side, not cause and effect. Several things can sit behind one night."
     public static let contextMissing = "Your check-ins and training couldn't be read, so they are not beside these nights."
 
     public var watches: [BodyWatch]
     /// "Nights from Garmin."
-    public var source: String? { watches.isEmpty ? nil : "Nights from \(TrendsText.list(watches.map(\.name)))." }
+    public var source: String? {
+        watches.isEmpty ? nil : "Nights from \(TrendsText.list(watches.map(\.name))). A night has the date of its morning."
+    }
 
-    static let items = ["hrv_overnight_ms", "resting_hr_bpm", "sleep_h"]
+    static let hrvItem = "hrv_overnight_ms", hrItem = "resting_hr_bpm", sleepItem = "sleep_h"
+    static let items = [hrvItem, hrItem, sleepItem]
     static let shownNights = 4
 
     /// `context` nil: it could not be read.
     public static func build(_ s: WellnessSnapshot, context: BodyContext?, today: String) -> BodyInsights {
         guard let end = Dates.dayNumber(today) else { return BodyInsights(watches: []) }
-        let known = s.signals.filter { items.contains($0.item) }
-        let groups = Dictionary(grouping: known) { "\($0.source):\($0.origin)" }
+        let groups = Dictionary(grouping: s.signals.filter { items.contains($0.item) }) { "\($0.source):\($0.origin)" }
         return BodyInsights(watches: groups.keys.sorted().map { key in
-            watch(key, groups[key]!.sorted { items.firstIndex(of: $0.item)! < items.firstIndex(of: $1.item)! }, s.nights, LoggedDays(context, end: end), end)
+            let mine = groups[key]!
+            var series: [String: [Int: Double]] = [:]
+            for n in s.nights where "\(n.source):\(n.origin)" == key {
+                guard let day = Dates.dayNumber(n.day), day <= end else { continue }
+                for item in items { if let v = WellnessModel.value(n, item) { series[item, default: [:]][day] = v } }
+            }
+            let nights = Nights(signals: Dictionary(mine.map { ($0.item, $0) }, uniquingKeysWith: { a, _ in a }), series: series, end: end)
+            return BodyWatch(id: key, name: mine[0].attribution ?? Origin.label(origin: mine[0].origin, source: mine[0].source),
+                             sides: Dictionary(uniqueKeysWithValues: BodySpan.allCases.map { ($0, nights.side($0, context)) }))
         })
     }
 
@@ -149,13 +229,12 @@ public struct BodyInsights: Equatable, Sendable {
         }
     }
 
-    static func noRange(_ s: WellnessSignal) -> String {
-        s.historyDays < 42 || s.baselineN < 14 ? "no usual range yet" : "no usual range"
-    }
-
+    /// How many more nights a range needs, or why there is none.
     static func whyNoRange(_ s: WellnessSignal) -> String {
-        if s.historyDays < 42 { return "A usual range needs 6 weeks of nights. The first one here is \(TrendsText.count(s.historyDays, "day")) old." }
-        if s.baselineN < 14 { return "A usual range needs 14 nights from the four weeks before this one. There are \(s.baselineN)." }
+        if s.historyDays < 42 { return "That takes 6 weeks of nights: \(42 - s.historyDays) more to go." }
+        if s.baselineN < 14 {
+            return "That takes 14 nights from the four weeks before this one. There are \(s.baselineN): \(14 - s.baselineN) more to go."
+        }
         return "The nights before this week did not vary, so there is no range to draw."
     }
 
@@ -185,201 +264,9 @@ public struct BodyInsights: Equatable, Sendable {
     }
     static let track = (1.0 / 3)...(2.0 / 3)
 
-    // MARK: One source
-
-    static func watch(_ key: String, _ signals: [WellnessSignal], _ all: [WellnessNight], _ logged: LoggedDays, _ end: Int) -> BodyWatch {
-        let nights = all.compactMap { n -> (day: Int, night: WellnessNight)? in
-            guard "\(n.source):\(n.origin)" == key, let day = Dates.dayNumber(n.day), day <= end else { return nil }
-            return (day, n)
-        }.sorted { $0.day < $1.day }
-        func values(_ item: String) -> [Int: Double] {
-            Dictionary(nights.compactMap { n in WellnessModel.value(n.night, item).map { (n.day, $0) } }, uniquingKeysWith: { a, _ in a })
-        }
-        let series = Dictionary(uniqueKeysWithValues: items.map { ($0, values($0)) })
-        func signal(_ item: String) -> WellnessSignal? { signals.first { $0.item == item } }
-
-        func place(_ item: String, on day: Int) -> UsualPlace? {
-            guard let s = signal(item), let r = nightRange(s), let v = series[item]?[day] else { return nil }
-            return Self.place(v, r, item)
-        }
-        let hrv = place("hrv_overnight_ms", on: end), hr = place("resting_hr_bpm", on: end)
-        let read = items.contains { series[$0]?[end] != nil }
-
-        let shown = (end - 29)...end
-        // One night in three leaves its range for no reason, and either signal
-        // can. A night stands out when the two agree, or one is twice as far out.
-        func far(_ item: String, _ day: Int) -> Bool {
-            guard let s = signal(item), let r = nightRange(s), let v = series[item]?[day] else { return false }
-            let half = (r.upperBound - r.lowerBound) / 2
-            return v < r.lowerBound - half || v > r.upperBound + half
-        }
-        let out = shown.reversed().filter { day in
-            switch (place("hrv_overnight_ms", on: day), place("resting_hr_bpm", on: day)) {
-            case (.below?, .above?), (.above?, .below?): true
-            default: far("hrv_overnight_ms", day) || far("resting_hr_bpm", day)
-            }
-        }
-        let listed = out.prefix(shownNights).map { day -> BodyNight in
-            let said = ["hrv_overnight_ms", "resting_hr_bpm"].compactMap { item -> String? in
-                guard let p = place(item, on: day), p != .within, let v = series[item]?[day] else { return nil }
-                return "\(short(item)) \(WellnessModel.text(v, item)), \(p.rawValue) usual"
-            }
-            let iso = Dates.day(fromNumber: day)
-            return BodyNight(id: iso, title: Dates.shortDay(iso), text: said.joined(separator: " · "),
-                             logged: logged.near(day).map { "Logged: \($0)" } ?? (logged.known ? "Nothing logged near it" : ""))
-        }
-        let latest = nights.last { n in items.contains { WellnessModel.value(n.night, $0) != nil } }?.day
-
-        return BodyWatch(
-            id: key, name: signals[0].attribution ?? Origin.label(origin: signals[0].origin, source: signals[0].source),
-            night: signals.map { gauge(night: $0, series[$0.item]?[end]) },
-            nightReading: read ? nightReading(hrv, hr, isRead: ["hrv_overnight_ms", "resting_hr_bpm"].contains { series[$0]?[end] != nil }) : missing(latest),
-            nightLogged: read ? logged.near(end).map { "Logged: \($0)" } : nil,
-            week: signals.map { gauge(week: $0, (end - 6...end).compactMap { series["hrv_overnight_ms"]?[$0] }) },
-            weekReading: weekReading(signal("hrv_overnight_ms").flatMap(weekPlace), signal("resting_hr_bpm").flatMap(weekPlace),
-                                    hasHrv: signal("hrv_overnight_ms") != nil),
-            month: signals.map { trend($0, series[$0.item] ?? [:], shown) },
-            standouts: listed,
-            moreStandouts: out.count > shownNights ? "and \(TrendsText.count(out.count - shownNights, "more night", "more nights"))" : nil,
-            beside: logged.known ? beside(series, logged, shown) : []
-        )
-    }
-
-    static func short(_ item: String) -> String { item == "resting_hr_bpm" ? "Heart rate" : item == "sleep_h" ? "Sleep" : "HRV" }
-
-    // MARK: Today
-
-    static func gauge(night s: WellnessSignal, _ v: Double?) -> BodyGauge {
-        let range = nightRange(s)
-        var why: [String] = []
-        if let range {
-            why.append("On a single night you are usually at \(span(range, s.item)), from \(TrendsText.count(s.baselineN, "night")).")
-            why.append("About one night in three falls outside, with nothing behind it.")
-        } else {
-            why.append(whyNoRange(s))
-        }
-        let words = v == nil ? "nothing for last night" : range.map { Self.words(place(v!, $0, s.item)) } ?? noRange(s)
-        return BodyGauge(id: "\(s.item):\(s.origin)", title: WellnessModel.title(s.item), value: v.map { WellnessModel.text($0, s.item) } ?? "No reading",
-                         words: words, dot: v.flatMap { v in range.map { across(v, $0) } }, band: range.map { _ in track }, why: why)
-    }
-
-    static func missing(_ latest: Int?) -> String {
-        guard let latest else { return "Nothing for last night yet." }
-        return "Nothing for last night yet. The newest night is \(Dates.shortDay(Dates.day(fromNumber: latest)))."
-    }
-
-    /// The two together, in words. Never a verdict on the athlete.
-    static func nightReading(_ hrv: UsualPlace?, _ hr: UsualPlace?, isRead: Bool) -> String {
-        guard let hrv, let hr else {
-            guard let one = hrv ?? hr else {
-                return isRead ? "Not enough nights yet to say what is usual for you." : "No HRV or heart rate from last night."
-            }
-            let name = hrv == nil ? "Resting heart rate" : "HRV"
-            return "\(name) was \(words(one)). The other is not there to compare."
-        }
-        switch (hrv, hr) {
-        case (.within, .within): return "An ordinary night for you."
-        case (.below, .above): return "HRV down and heart rate up, so the two agree. That often follows hard training, a late dinner, alcohol, poor sleep or illness."
-        case (.above, .below): return "HRV up and heart rate down, so the two agree. Higher is not better, only unusual."
-        case (.below, .below), (.above, .above): return "HRV and heart rate moved the same way, which is unusual. They don't tell one story."
-        case (.within, _): return "Only heart rate was outside your usual. On a single night that is common."
-        case (_, .within): return "Only HRV was outside your usual. On a single night that is common."
-        }
-    }
-
-    // MARK: 7 days
-
     static func weekPlace(_ s: WellnessSignal) -> UsualPlace? {
         guard s.recentN >= 3, let mean = s.recentMean, let r = weekRange(s) else { return nil }
         return place(mean, r, s.item)
-    }
-
-    static func gauge(week s: WellnessSignal, _ hrv: [Double]) -> BodyGauge {
-        let range = weekRange(s), mean = s.recentN >= 3 ? s.recentMean : nil
-        let nights = TrendsText.count(s.recentN, "night")
-        let words = mean == nil ? "\(nights) so far, an average needs 3" : weekPlace(s).map(Self.words) ?? noRange(s)
-        let why = [range.map { "Your 7-day average is usually \(span($0, s.item)), from \(TrendsText.count(s.baselineN, "night"))." } ?? whyNoRange(s)]
-        return BodyGauge(id: "\(s.item):\(s.origin)", title: WellnessModel.title(s.item),
-                         value: mean.map { WellnessModel.text($0, s.item) } ?? "No average",
-                         words: mean == nil ? words : "\(words), \(nights)", swing: s.item == "hrv_overnight_ms" ? swing(hrv, s) : nil,
-                         dot: mean.flatMap { m in range.map { across(m, $0) } }, band: range.map { _ in track }, why: why)
-    }
-
-    /// The night-to-night spread as a share of the average, from 5 nights or
-    /// more: with fewer, a week's spread is not reliable.
-    static func swing(_ week: [Double], _ s: WellnessSignal) -> String? {
-        guard week.count >= 5, let sd = sd(week) else {
-            return nil
-        }
-        let now = Int((sd / mean(week) * 100).rounded())
-        guard let r = weekRange(s) else { return "Swings \(now)% night to night" }
-        let usual = Int(((r.upperBound - r.lowerBound) / ((r.upperBound + r.lowerBound) / 2) * 100).rounded())
-        return "Swings \(now)% night to night, usually \(usual)%"
-    }
-
-    /// `hasHrv` false: this watch never gave any.
-    static func weekReading(_ hrv: UsualPlace?, _ hr: UsualPlace?, hasHrv: Bool) -> String {
-        guard let hrv else {
-            if !hasHrv, let hr { return "Heart rate was \(words(hr)) over the week." }
-            return hasHrv ? "Not enough nights yet for a week of HRV against your usual." : "Not enough nights yet to say what is usual for you."
-        }
-        // Said once a week like this is there; the rest is behind "What this means".
-        let studies = "In the studies, that is when a hard session was swapped for an easy one. How you feel counts too."
-        switch (hrv, hr) {
-        case (.within, .within?), (.within, nil): return "An ordinary week for you."
-        case (.within, _): return "HRV was as usual, and heart rate was \(words(hr!))."
-        case (.below, .above?): return "HRV down and heart rate up, over several nights and not just one. \(studies)"
-        default: return "HRV was \(words(hrv)) over the week. \(studies)"
-        }
-    }
-
-    // MARK: 30 days
-
-    static func trend(_ s: WellnessSignal, _ values: [Int: Double], _ days: ClosedRange<Int>) -> BodyTrend {
-        let points = days.compactMap { d in values[d].map { WellnessPoint(day: d, value: $0, typed: false, id: String(d)) } }
-        let line = averages(values, days), range = weekRange(s)
-        let outside = range.map { r in line.filter { place($0.value, r, s.item) != .within }.count }
-        let words: String = if line.isEmpty {
-            "Too few nights for a 7-day average."
-        } else if let outside, let range {
-            outside == 0 ? "The 7-day average stayed within your usual, \(span(range, s.item))."
-                : "The 7-day average was outside your usual, \(span(range, s.item)), on \(outside) of \(line.count) days."
-        } else {
-            whyNoRange(s)
-        }
-        return BodyTrend(id: "\(s.item):\(s.origin)", title: WellnessModel.title(s.item),
-                         value: points.count < 3 ? "Not enough data" : WellnessModel.text(mean(points.map(\.value)), s.item),
-                         note: points.count < 3 ? "\(TrendsText.count(points.count, "night")) in 30 days" : "average of \(points.count) nights",
-                         points: points, line: line, band: range, days: days, words: words)
-    }
-
-    /// For each day, the mean of the nights in the 7 days it ends, from 3 nights.
-    static func averages(_ values: [Int: Double], _ days: ClosedRange<Int>) -> [BodyTrend.Average] {
-        var out: [BodyTrend.Average] = [], part = 0
-        for day in days {
-            let week = (day - 6...day).compactMap { values[$0] }
-            guard week.count >= 3 else { continue }
-            if let last = out.last, last.day != day - 1 { part += 1 }
-            out.append(.init(day: day, value: mean(week), part: part))
-        }
-        return out
-    }
-
-    static func beside(_ series: [String: [Int: Double]], _ logged: LoggedDays, _ days: ClosedRange<Int>) -> [BodyBeside] {
-        logged.factors(days, sleep: series["sleep_h"] ?? [:]).compactMap { f in
-            let said = ["hrv_overnight_ms", "resting_hr_bpm"].compactMap { item -> String? in
-                let v = (series[item] ?? [:]).filter { days.contains($0.key) }
-                let with = v.filter { f.nights.contains($0.key) }.map(\.value)
-                let rest = v.filter { !f.nights.contains($0.key) && !f.unknown.contains($0.key) }.map(\.value)
-                // Fewer than 3 on either side is an anecdote.
-                guard with.count >= 3, rest.count >= 3, let sd = sd(v.map(\.value)) else { return nil }
-                let a = mean(with), b = mean(rest)
-                let counts = "\(with.count) nights against \(rest.count)"
-                guard abs(a - b) >= sd / 2, Int(a.rounded()) != Int(b.rounded()) else { return "\(short(item)) about the same (\(counts))" }
-                return "\(short(item)) \(WellnessModel.text(a, item)), otherwise \(WellnessModel.text(b, item)) (\(counts))"
-            }
-            return said.isEmpty ? nil : BodyBeside(title: f.title, text: said.joined(separator: "\n"))
-        }
     }
 
     static func mean(_ v: [Double]) -> Double { v.reduce(0, +) / Double(max(1, v.count)) }
@@ -409,7 +296,8 @@ struct LoggedDays {
     private var load: [Int: Double?] = [:]
     private let big: Set<Int>
 
-    init(_ context: BodyContext?, end: Int) {
+    /// `days`: how far back the biggest training days are looked for.
+    init(_ context: BodyContext?, end: Int, days span: Int = 30) {
         known = context != nil
         for c in context?.checkIns ?? [] {
             if let d = Dates.dayNumber(c.localDate) { tags[d, default: []].formUnion(c.tags) }
@@ -420,7 +308,7 @@ struct LoggedDays {
             load.updateValue(parts.count == rows.count ? parts.reduce(0, +) : nil, forKey: d)
         }
         // The biggest quarter of the training days whose load is known.
-        let days = load.compactMap { d, v in v.map { (day: d, load: $0) } }.filter { $0.day >= end - 30 && $0.day < end && $0.load > 0 }
+        let days = load.compactMap { d, v in v.map { (day: d, load: $0) } }.filter { $0.day >= end - span && $0.day < end && $0.load > 0 }
         let cut = days.count >= 8 ? days.map(\.load).sorted(by: >)[days.count / 4 - 1] : .infinity
         // When the days are much alike, none of them is a big one.
         let picked = days.filter { $0.load >= cut }
@@ -482,8 +370,8 @@ public enum BodyMeaning {
                 text: "One night is easily moved, so its range here is wide. The average of 7 nights is steadier, so its range is half as wide, and leaving it means more."),
         Section(title: "The two together",
                 text: "Strain usually lowers HRV and raises resting heart rate. When both move like that, it is more convincing than one alone. Both low at once can happen to endurance athletes in heavy training, and is not a sign of strain by itself."),
-        Section(title: "How it swings",
-                text: "The same average with bigger drops and rebounds can mean more strain than the average shows. It is under HRV in the 7-day view, from 5 nights or more."),
+        Section(title: "How much it varies",
+                text: "The same average with bigger drops and rebounds can mean more strain than the average shows. It is under HRV in the 7 days, from 5 nights or more."),
         Section(title: "What moves it",
                 text: "Alcohol and illness most of all, then hard training. Also late meals, late workouts, poor sleep, heat, travel, altitude, stress and the menstrual cycle. Often it is more than one."),
         Section(title: "How the studies used it",

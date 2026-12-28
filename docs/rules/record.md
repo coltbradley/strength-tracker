@@ -93,6 +93,14 @@ null` is false: without it, saving an unrated set unrated writes a void and a
   nothing. The danger was never "delete" as a verb, it was deleting a DATED
   day. `rx_delete` stays for the same reason the trigger exists.
 
+## A workout's own name
+
+- `sessions.name` is what the lifter calls that one workout; null means its
+  planned day's label. It is written by `rename_session` alone, from the phone's
+  queue, and never changes the plan: a day a session points at stays locked. It
+  is the lifter's text (80 characters, one line, `sessions_name_plain`) and the
+  coach reads it as data.
+
 ## Empty session
 
 - "Empty session" is a SERVER-confirmed zero. A local set count of zero can

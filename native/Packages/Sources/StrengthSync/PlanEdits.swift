@@ -202,6 +202,12 @@ public final class PlanEditService: @unchecked Sendable {
                               mutationId: UUID().uuidString.lowercased(), decode: { _ in () })
     }
 
+    /// nil or blank: it goes by its place in the program again.
+    public func rename(_ plannedWorkoutId: String, to name: String?) async throws {
+        try await viaMutation(.renamePlannedWorkout, ["planned_workout_id": AnyEncodable(plannedWorkoutId), "name": AnyEncodable(name)],
+                              mutationId: UUID().uuidString.lowercased(), decode: { _ in () })
+    }
+
     public static func createArgs(operationId: String, programId: String?, label: String?, scheduledDate: String?,
                                   isTemplate: Bool, prescriptions: [PrescriptionInsert]) -> [String: AnyEncodable] {
         PlanMutations.createArgs(operationId: operationId, programId: programId, label: label, scheduledDate: scheduledDate,

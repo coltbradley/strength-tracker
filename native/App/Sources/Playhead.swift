@@ -16,8 +16,6 @@ struct PlayheadBar: View {
     var isSlim = false
     /// The open map's 3D view, which goes along while it plays.
     var terrain: TerrainAsks?
-    /// The open map's playhead can be put away; the page's cannot.
-    var putAway: (() -> Void)?
 
     @State private var isPlaying = false
     /// The handle was taken while it played, so it plays on from where it is let go.
@@ -61,7 +59,7 @@ struct PlayheadBar: View {
                     at = min(timeline.end, max(0, way == .increment ? now + step : now - step))
                 }
                 .accessibilityIdentifier("playhead")
-            if !isSlim, !timeline.highlights.isEmpty { ScrollView(.horizontal, showsIndicators: false) { highlights } }
+            if !isOnMap, !timeline.highlights.isEmpty { ScrollView(.horizontal, showsIndicators: false) { highlights } }
         }
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .sensoryFeedback(.detent, trigger: at.flatMap { timeline.leg(at: $0)?.id })
@@ -132,7 +130,7 @@ struct PlayheadBar: View {
         .frame(minHeight: Theme.minTarget)
     }
 
-    /// One row: the facts and the day's best moments side by side, to be swiped.
+    /// One row, its facts to be swiped.
     private func slim(_ moment: RouteMoment) -> some View {
         HStack(spacing: Tokens.s4) {
             playButton
@@ -140,7 +138,6 @@ struct PlayheadBar: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: Tokens.s6) {
                     if at != nil { ForEach(moment.facts) { fact($0).fixedSize() } }
-                    highlights
                 }
             }
             ends
@@ -162,7 +159,7 @@ struct PlayheadBar: View {
         VStack(alignment: .leading, spacing: 1) {
             Text(at == nil ? "Any moment" : moment.elapsed + (moment.clock.map { " · \($0)" } ?? ""))
                 .font(mono(16, relativeTo: .body))
-            if at != nil, let title = moment.title {
+            if at != nil, let title = moment.line {
                 Text(title).font(sans(14, relativeTo: .callout)).foregroundStyle(Theme.textDim).lineLimit(1)
             }
         }
@@ -179,7 +176,7 @@ struct PlayheadBar: View {
                 terrain?.isFree = false
             }
         }
-        if let putAway { round("chevron.down", "Put the playhead away", "playhead-hide", putAway) }
+        if isOnMap, !timeline.highlights.isEmpty { best }
     }
 
     private func round(_ symbol: String, _ name: String, _ id: String, _ act: @escaping () -> Void) -> some View {
@@ -194,6 +191,22 @@ struct PlayheadBar: View {
         .buttonStyle(.plain)
         .accessibilityLabel(name)
         .accessibilityIdentifier(id)
+    }
+
+    /// The day's best moments behind one button, where the map needs the room.
+    private var best: some View {
+        Menu("Best moments", systemImage: "star") {
+            ForEach(timeline.highlights) { h in
+                Button("\(h.label), \(h.value)", systemImage: h.symbol) {
+                    isPlaying = false
+                    at = h.at
+                }
+            }
+        }
+        .menuOrder(.fixed)
+        .menuStyle(.button)
+        .buttonStyle(MapIcon())
+        .accessibilityIdentifier("playhead-best")
     }
 
     /// The day's best moments; one tap and the playhead stands there.

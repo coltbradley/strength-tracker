@@ -12,10 +12,15 @@ import SwiftUI
 
 struct FocusView: View {
     let focus: FocusLine
+    @Environment(\.openRace) private var openRace
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(focus.title).font(Words.noteStrong)
             Text(focus.detail).font(Words.plain).foregroundStyle(Theme.textDim)
+            if let race = focus.race, let openRace {
+                Button(race) { openRace(nil) }.buttonStyle(LinkButtonStyle())
+                    .accessibilityHint("Opens the race").accessibilityIdentifier("open-next-race")
+            }
         }
     }
 }
@@ -156,7 +161,8 @@ public struct WeekScreen: View {
             .padding(.vertical, 8)
             // A new identity per week, so one never shows under another's name.
             ReadView(reload: reload, timeZone: timeZone, load: { await reads.week(offset: offset) }) { week in
-                WeekView(model: WeekModel.build(week, now: Date(), unit: unit))
+                WeekView(model: WeekModel.build(week, now: Date(), unit: unit),
+                         size: BigWeekCard(reads: reads, monday: week.weekStart, today: week.picture.asOf, timeZone: timeZone, saysHold: true, reload: reload))
             }
             .id(offset)
         }
@@ -173,6 +179,7 @@ public struct WeekScreen: View {
 
 struct WeekView: View {
     let model: WeekModel
+    var size: BigWeekCard?
 
     var body: some View {
         ScrollView {
@@ -205,6 +212,7 @@ struct WeekView: View {
                     Text("Totals").font(Words.strong)
                     ForEach(model.totals) { GlanceLineView(line: $0) }
                 }
+                size
             }
             .foregroundStyle(Theme.text)
             .padding(16)

@@ -96,14 +96,20 @@ public actor GarminAccount {
         var routes: Routes?
     }
 
-    /// Runs that came in before the server drew routes get theirs from the files
-    /// it holds, once. Nothing is asked of Garmin.
+    /// Runs that came in before the server drew routes as it does now get theirs
+    /// from the files it holds, once. Nothing is asked of Garmin.
     struct Routes: Codable, Equatable {
+        /// Raised when the server draws every route anew (route.ts, ROUTE_VERSION):
+        /// 2 is a line with its whole shape. What an older build remembers has none.
+        static let current = 2
+        var drawing: Int? = current
         /// The last page's end; nil is the start.
         var after: String?
         var missed = false
         var passes = 0
         var done = false
+
+        static func left(_ remembered: Routes?) -> Routes { remembered.flatMap { $0.drawing == current ? $0 : nil } ?? Routes() }
     }
 
     /// Runs nobody asked for are at least this far apart.
@@ -281,7 +287,7 @@ public actor GarminAccount {
             try Task.checkCancellation()
             if result.status != .notConnected, result.status != .disabled { try await drawRoutes(s.ingestToken, reason, since: began) }
             Self.note(result, in: &m, keyLength: s.key.count, at: now())
-            m.workLeft = m.workLeft || remembered.routes?.done != true
+            m.workLeft = m.workLeft || !Routes.left(remembered.routes).done
         } catch let e as GarminFailure {
             if e.source == .server, e.status == 401 || e.status == 409 {
                 // The server knows another device now, or none.
@@ -314,7 +320,7 @@ public actor GarminAccount {
     /// in from Garmin stands either way.
     private func drawRoutes(_ token: String, _ reason: Reason, since began: TimeInterval) async throws {
         if case .refresh = reason { return }
-        var at = remembered.routes ?? Routes()
+        var at = Routes.left(remembered.routes)
         while !at.done, clock() - began < reason.limits.seconds {
             let page: JSON
             do {

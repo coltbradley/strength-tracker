@@ -41,7 +41,8 @@ public struct WeekReviewScreen: View {
             weekSwitch(monday)
             // A new identity per week, so one never shows under another's name.
             ReadView(reload: reload, timeZone: timeZone, load: { await WeekReviewFacts.read(reads, monday: monday, today: today) }) { facts in
-                WeekReviewPage(model: WeekReview.build(facts, unit: unit, timeZone: timeZone), hasUnsent: hasUnsent && away >= -1, openLift: openLift)
+                WeekReviewPage(model: WeekReview.build(facts, unit: unit, timeZone: timeZone), hasUnsent: hasUnsent && away >= -1, openLift: openLift,
+                               size: BigWeekCard(reads: reads, monday: monday, today: today, timeZone: timeZone, saysHold: false, reload: reload))
             }
             .id(monday)
         }
@@ -76,12 +77,14 @@ struct WeekReviewPage: View {
     let model: WeekReview
     let hasUnsent: Bool
     let openLift: ((String, String) -> Void)?
+    var size: BigWeekCard?
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 if let remark = model.remark, remark.isSafety { safety(remark) }
                 done
+                size
                 if !model.lifts.isEmpty { lifts }
                 if let remark = model.remark, !remark.isSafety { noticing(remark) }
                 if let body = model.body { signals(body) }

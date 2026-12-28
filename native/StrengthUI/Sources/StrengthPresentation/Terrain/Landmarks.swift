@@ -9,7 +9,7 @@ import Foundation
 
 /// A named thing that stands in one spot.
 struct Landmark: Sendable {
-    enum Ink: CaseIterable, Sendable { case orange, white, stone, glass, terracotta, dark }
+    enum Ink: CaseIterable, Sendable { case orange, white, stone, glass, terracotta, dark, sand, rose, butter, sky, sage, brick, slate, bronze, turf, gold }
 
     /// Metres: to the right, up, and ahead, which is where `bearing` points.
     typealias P = SIMD3<Float>
@@ -19,6 +19,10 @@ struct Landmark: Sendable {
         case prism(at: SIMD2<Float>, from: Float, to: Float, low: SIMD2<Float>, high: SIMD2<Float>, sides: Int, Ink)
         /// From one point to another, this thick to each side.
         case bar(P, P, Float, Ink)
+        /// From one ring of corners to another of as many, with its own colour on top.
+        case loft([P], [P], Ink, top: Ink)
+        /// The wall over a round opening from one point to another, up to `top`, this thick to each side.
+        case arch(P, P, top: Float, Float, Ink)
     }
 
     var name: String
@@ -27,6 +31,8 @@ struct Landmark: Sendable {
     var bearing: Float = 0
     /// How much larger than it is: a slim tower is lost from a hill away.
     var larger: Float
+    /// How much taller still: every house around it is drawn taller too (`SceneCity.tall`).
+    var taller: Float = 1
     /// Plain blocks whose middle is this near, in metres, are this very thing.
     var clears: Float
     /// Its own top, in metres.
@@ -36,7 +42,8 @@ struct Landmark: Sendable {
     var parts: [Part]
 
     /// Most telling first: the first keep their names where there is no room for all.
-    static let all: [Landmark] = [sutro, pyramid, salesforce, coit, ferryTower, palace, alcatraz, windmill, southWindmill, conservatory, ferryHall, cellhouse]
+    static let all: [Landmark] = [sutro, pyramid, salesforce, coit, ferryTower, palace, cityHall, oracle, alcatraz] + ladies + [legion, deYoungTower, windmill, southWindmill]
+        + [grace, conservatory, ferryHall, cellhouse, colonnade, deYoung, fortPoint, dolores, peterAndPaul]
 
     /// 298 m: three legs that draw together and part again, painted in bands.
     static let sutro: Landmark = {
@@ -62,66 +69,6 @@ struct Landmark: Sendable {
             for up in [55, 115, 185, 232] as [Float] { parts.append(.bar(leg(k, up), leg((k + 1) % 3, up), up == 232 ? 3 : 1.9, up == 115 ? .white : .orange)) }
         }
         return Landmark(name: "Sutro Tower", lat: 37.75524, lon: -122.45286, bearing: 270, larger: 1.35, clears: 45, tall: 298, parts: parts)
-    }()
-
-    /// 260 m, with its two wings; turned as downtown's streets are.
-    static let pyramid = Landmark(name: "Transamerica Pyramid", lat: 37.79517, lon: -122.40279, bearing: -9.4, larger: 1.4, clears: 32, tall: 260, parts: [
-        .prism(at: [0, 0], from: 0, to: 195, low: [27, 27], high: [7, 7], sides: 4, .white),
-        .prism(at: [0, 0], from: 195, to: 260, low: [7, 7], high: [0.4, 0.4], sides: 4, .stone),
-        .prism(at: [-12, 0], from: 95, to: 207, low: [4.5, 4], high: [3.5, 3], sides: 4, .white),
-        .prism(at: [12, 0], from: 95, to: 207, low: [4.5, 4], high: [3.5, 3], sides: 4, .white),
-    ])
-
-    /// 326 m, round-cornered and drawn in towards its top.
-    static let salesforce = Landmark(name: "Salesforce Tower", lat: 37.78977, lon: -122.39693, bearing: 45, larger: 1.25, clears: 30, tall: 326, parts: [
-        .prism(at: [0, 0], from: 0, to: 95, low: [26, 26], high: [25.5, 25.5], sides: 12, .glass),
-        .prism(at: [0, 0], from: 95, to: 98, low: [26, 26], high: [26, 26], sides: 12, .white),
-        .prism(at: [0, 0], from: 98, to: 190, low: [25.5, 25.5], high: [25, 25], sides: 12, .glass),
-        .prism(at: [0, 0], from: 190, to: 193, low: [25.4, 25.4], high: [25.4, 25.4], sides: 12, .white),
-        .prism(at: [0, 0], from: 193, to: 262, low: [25, 25], high: [20, 20], sides: 12, .glass),
-        .prism(at: [0, 0], from: 262, to: 296, low: [20, 20], high: [16, 16], sides: 12, .glass),
-        .prism(at: [0, 0], from: 296, to: 326, low: [16.6, 16.6], high: [10.5, 10.5], sides: 12, .white),
-    ])
-
-    /// 64 m, on its own hill.
-    static let coit = Landmark(name: "Coit Tower", lat: 37.80237, lon: -122.40585, larger: 2, clears: 16, tall: 64, parts: [
-        .prism(at: [0, 0], from: 0, to: 7, low: [13, 13], high: [13, 13], sides: 4, .white),
-        .prism(at: [0, 0], from: 7, to: 52, low: [7.5, 7.5], high: [6.8, 6.8], sides: 12, .white),
-        .prism(at: [0, 0], from: 52, to: 58, low: [5.6, 5.6], high: [5.6, 5.6], sides: 12, .dark),
-        .prism(at: [0, 0], from: 58, to: 64, low: [6.8, 6.8], high: [6, 6], sides: 12, .white),
-    ])
-
-    /// 75 m over the hall along the water.
-    static let ferryTower = Landmark(name: "Ferry Building", lat: 37.79548, lon: -122.39352, bearing: -36.4, larger: 1.8, clears: 0, tall: 75, parts: [
-        .prism(at: [0, 0], from: 0, to: 43, low: [5.2, 5.2], high: [5, 5], sides: 4, .white),
-        // The clock, darker on each side.
-        .prism(at: [0, 0], from: 33, to: 41, low: [5.5, 3.4], high: [5.5, 3.4], sides: 4, .dark),
-        .prism(at: [0, 0], from: 33, to: 41, low: [3.4, 5.5], high: [3.4, 5.5], sides: 4, .dark),
-        .prism(at: [0, 0], from: 43, to: 45, low: [6, 6], high: [6, 6], sides: 4, .stone),
-        .prism(at: [0, 0], from: 45, to: 54, low: [4.2, 4.2], high: [4, 4], sides: 4, .white),
-        .prism(at: [0, 0], from: 54, to: 62, low: [3.2, 3.2], high: [3, 3], sides: 8, .white),
-        .prism(at: [0, 0], from: 62, to: 68, low: [2.8, 2.8], high: [1, 1], sides: 8, .stone),
-        .prism(at: [0, 0], from: 68, to: 75, low: [0.5, 0.5], high: [0.3, 0.3], sides: 4, .dark),
-    ])
-
-    static let ferryHall = Landmark(name: "Ferry Building", lat: 37.79553, lon: -122.39343, bearing: -36.4, larger: 1, clears: 70, tall: 18, isNamed: false, parts: [
-        .prism(at: [0, 0], from: 0, to: 13, low: [23, 100], high: [23, 100], sides: 4, .stone),
-        .prism(at: [0, 0], from: 13, to: 19, low: [14, 98], high: [7, 94], sides: 4, .terracotta),
-    ])
-
-    /// The rotunda: eight piers, a drum and a dome 50 m high.
-    static let palace: Landmark = {
-        var parts: [Part] = (0..<8).map { k in
-            let a = (Float(k) + 0.5) * .pi / 4
-            return .prism(at: [sine(a) * 17, cosine(a) * 17], from: 0, to: 24, low: [4, 4], high: [3.6, 3.6], sides: 8, .terracotta)
-        }
-        parts += [
-            .prism(at: [0, 0], from: 23, to: 29, low: [22.5, 22.5], high: [22.5, 22.5], sides: 8, .stone),
-            .prism(at: [0, 0], from: 29, to: 35, low: [18.5, 18.5], high: [18, 18], sides: 8, .terracotta),
-        ]
-        let dome: [(up: Float, out: Float)] = [(35, 17.5), (40, 16), (45, 11.5), (48.5, 6), (50, 0.5)]
-        for (a, b) in zip(dome, dome.dropFirst()) { parts.append(.prism(at: [0, 0], from: a.up, to: b.up, low: [a.out, a.out], high: [b.out, b.out], sides: 12, .terracotta)) }
-        return Landmark(name: "Palace of Fine Arts", lat: 37.80292, lon: -122.44840, larger: 1.7, clears: 12, tall: 50, parts: parts)
     }()
 
     /// 26 m, on top of the island.
@@ -155,7 +102,6 @@ struct Landmark: Sendable {
     }
 
     /// A white glass house: two long wings with rounded roofs, a pavilion at each end and a dome.
-
     static let conservatory: Landmark = {
         var parts: [Part] = [
             .prism(at: [0, 0], from: 0, to: 1.5, low: [37, 6.5], high: [37, 6.5], sides: 4, .stone),

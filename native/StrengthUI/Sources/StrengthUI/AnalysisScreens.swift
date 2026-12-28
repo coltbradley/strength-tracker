@@ -91,18 +91,36 @@ public struct SeasonScreen: View {
         ScrollView {
             #if os(macOS)
             HStack(alignment: .top, spacing: 0) {
-                seasonPane.frame(maxWidth: .infinity)
-                calendarPane.frame(width: 340).padding(.top, 16)
+                VStack(spacing: 0) {
+                    onTrack
+                    seasonPane
+                }
+                .frame(maxWidth: .infinity)
+                VStack(spacing: 0) {
+                    races
+                    calendarPane
+                }
+                .frame(width: 340).padding(.top, 16)
             }
             .frame(maxWidth: 1240)
             #else
             VStack(spacing: 0) {
+                onTrack
+                races
                 seasonPane
                 calendarPane
             }
             #endif
         }
         .screenTitle("Season")
+    }
+
+    private var races: some View {
+        RacesCard(reads: reads, timeZone: timeZone, today: today, reload: reload).racePages(reads, timeZone, today: today)
+    }
+
+    private var onTrack: some View {
+        OnTrackCard(reads: reads, timeZone: timeZone, today: today, reload: reload).padding([.horizontal, .top], 16)
     }
 
     var seasonPane: some View {

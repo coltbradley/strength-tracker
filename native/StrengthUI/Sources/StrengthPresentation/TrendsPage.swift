@@ -162,7 +162,7 @@ public enum TrendsText {
     }
 
     /// "1 run", "3 runs".
-    static func count(_ n: Int, _ one: String, _ many: String? = nil) -> String {
+    public static func count(_ n: Int, _ one: String, _ many: String? = nil) -> String {
         "\(n) \(n == 1 ? one : many ?? one + "s")"
     }
 

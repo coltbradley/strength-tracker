@@ -37,7 +37,7 @@ struct SkiPicture {
     @ObservationIgnored private var landscape: (key: String, made: Task<Landscape?, Never>)?
 
     /// Raised when the painting changes, so kept pictures are painted again.
-    nonisolated private static let version = 4
+    nonisolated private static let version = 5
     /// Decoded, a picture is 25 MB.
     private static let kept = 2
 
@@ -467,6 +467,8 @@ final class SkiPictureBox: UIScrollView, UIScrollViewDelegate {
     }
 
     func viewForZooming(in scrollView: UIScrollView) -> UIView? { image }
+    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) { NotificationCenter.default.post(name: .mapMoved, object: nil) }
+    func scrollViewWillBeginZooming(_ scrollView: UIScrollView, with view: UIView?) { NotificationCenter.default.post(name: .mapMoved, object: nil) }
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         // Not what the system makes of the offset while the window changes.
         if framed == bounds.size { last = contentOffset }

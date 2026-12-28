@@ -64,10 +64,12 @@ public struct WeekModel: Equatable, Sendable {
             guard let value else { return "\(name) unknown" }
             return missing > 0 ? "\(value) + \(missing) unknown" : value
         }
+        let t = RunTotals(l)
+        // Minutes and distance first: they are what is looked for.
         let value = [
-            "\(l.runs) \(l.runs == 1 ? "run" : "runs")",
-            l.runMovingMin.map { "\(EnduranceText.whole($0)) min" } ?? "time unknown",
-            sum(l.runKm.map { EnduranceText.distance($0 * 1000) }, l.runsWithoutDistance, "distance"),
+            t.time ?? "time unknown",
+            sum(t.distance, l.runsWithoutDistance, "distance"),
+            TrendsText.count(l.runs, "run"),
             sum(l.ascentM.map { "↑\(EnduranceText.height($0))" }, l.runsWithoutAscent, "ascent"),
             sum(l.descentM.map { "↓\(EnduranceText.height($0))" }, l.runsWithoutDescent, "descent"),
         ]

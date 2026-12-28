@@ -66,6 +66,8 @@ public struct TodayFacts: Sendable {
     public var picture: Cached<TrainingPicture>?
     public var adaptations: Cached<[Adaptation]>?
     public var injuries: [Injury]?
+    /// A long run whose fuel nobody has said yet (FuelHistory.toAsk).
+    public var fuelRun: FuelRun?
 
     public init(today: String, isPlanFresh: Bool) {
         self.today = today
@@ -81,6 +83,10 @@ public struct TodayLine: Identifiable, Equatable, Sendable {
         case openDay(id: String, title: String)
         case start(id: String, title: String)
         case checkIn
+        /// The fuel sheet for a long run just done.
+        case addFuel(FuelSubject)
+        /// Never ask about this run again.
+        case skipFuel(String)
     }
 
     /// The reason, the same all day while its evidence is the same.
@@ -116,6 +122,8 @@ public struct TodayLine: Identifiable, Equatable, Sendable {
         } else {
             reasons.append(missed(f))
         }
+        // It changes nothing about today, so everything else is said first.
+        reasons.append(fuel(f))
         let said = reasons.compactMap { $0 }
         // One put away makes room for the next, never for an all-clear.
         return said.isEmpty ? clear(f, picture) : said.first { !ignored.contains($0.id) }
@@ -258,6 +266,16 @@ public struct TodayLine: Identifiable, Equatable, Sendable {
                          why: "It was planned for \(Dates.day(day.date, today: f.today)). Nothing is planned today.",
                          details: ["You do not have to make it up. If you leave it, the rest of the plan stays as it is."],
                          actions: [.start(id: day.id, title: day.title), open(day)])
+    }
+
+    /// The server's own ask (v_fuel_history): a run over 90 minutes, or a race.
+    static func fuel(_ f: TodayFacts) -> TodayLine? {
+        guard let run = f.fuelRun else { return nil }
+        let day = on(run.localDate, f.today).capitalizedFirst
+        return TodayLine(id: "fuel:\(run.id)", what: run.question,
+                         why: "\(day), \(EnduranceText.duration(Double(run.durationS))). A few taps give your carbs per hour.",
+                         details: ["Nothing taken is an answer too. You can always add it later on the run’s own page."],
+                         actions: [.addFuel(FuelSubject(run)), .skipFuel(run.id)])
     }
 
     /// Said only when everything that could speak against it was read, today.

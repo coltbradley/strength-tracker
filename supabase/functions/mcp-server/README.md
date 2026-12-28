@@ -17,13 +17,13 @@ tags, time of day, and the injury a pain check-in was filed against),
 `get_goal_progress`.
 
 Write: `upsert_program` (always unconfirmed), `confirm_program`,
-`delete_program`, `set_training_max`, `set_goal`, `add_exercise`,
-`update_exercise`, `delete_exercise`.
+`delete_program`, `set_training_max`, `set_goal`, `set_race`,
+`add_exercise`, `update_exercise`, `delete_exercise`.
 
 It can never write `sessions`, `sets`, `set_voids` or `set_notes`: those belong
 to the PWA. See [docs/architecture.md](../../../docs/architecture.md) for what
 each tool does. The lists above are a summary. The full inventory is
-`EXPECTED_ANNOTATIONS` in `lib/protocol.test.ts` (72 tools on 2026-12-28), which
+`EXPECTED_ANNOTATIONS` in `lib/protocol.test.ts` (74 tools on 2026-12-28), which
 the tests hold to `tools/list`.
 
 `lib/guidance.ts` holds the server's `instructions` (what this is, which tool to

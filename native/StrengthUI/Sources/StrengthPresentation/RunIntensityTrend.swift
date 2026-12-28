@@ -1,5 +1,5 @@
 // Running intensity (training-picture spec 4): each run's minutes by
-// intensity, best efforts and the confirmed anchors. The server reads the last
+// intensity and the confirmed anchors. The server reads the last
 // 56 days of runs, so this card does not follow the window. Minutes stay per
 // run: no view sums them by week, and this file does not either.
 
@@ -36,36 +36,15 @@ public struct RunIntensityModel: Equatable, Sendable {
         public var text: String
         public var id: Int { index }
     }
-    public struct Effort: Equatable, Sendable, Identifiable {
-        public var id: String
-        public var day: Int
-        /// Seconds per km: lower is faster.
-        public var pace: Double
-        public var title: String
-        public var text: String
-    }
-    public struct Duration: Equatable, Sendable, Identifiable {
-        public var id: Int
-        /// "10 min".
-        public var label: String
-        public var efforts: [Effort]
-        /// "Fastest 4:05 /km, Sat 5 Dec · Run · 6 runs".
-        public var headline: String
-    }
 
     public var segments: [Segment]
     public var runs: [Run]
     public var domains: [Domain]
     public var headline: String
     public var notes: [String]
-    public var durations: [Duration]
     public var anchors: [Fact]
     public var anchorNote: String?
-    /// The 8 weeks the efforts are drawn on.
-    public var axis: WeekAxis
     public static let noRuns = "No runs in the last 8 weeks."
-    public static let noEfforts = "No run of the last 8 weeks has recorded pace to read best efforts from."
-    public static let effortsNote = "Best average pace inside each run. Stops count as time and hills are not adjusted for."
     public static let span = "Last 8 weeks, whatever the window above."
 
     public static func build(_ d: RunIntensityData, timeZone: TimeZone) -> RunIntensityModel {
@@ -93,8 +72,7 @@ public struct RunIntensityModel: Equatable, Sendable {
         return RunIntensityModel(
             segments: segments, runs: runs, domains: Domain.allCases.filter { x in segments.contains { $0.domain == x } },
             headline: runs.last.map { "\($0.title): \($0.text)" } ?? noRuns, notes: notes,
-            durations: durations(d.efforts, timeZone), anchors: anchors, anchorNote: anchorNote,
-            axis: WeekAxis(.ending(d.window.today, weeks: 9))
+            anchors: anchors, anchorNote: anchorNote
         )
     }
 
@@ -125,20 +103,6 @@ public struct RunIntensityModel: Equatable, Sendable {
             RunDomainTime(moderateS: r.moderateS, heavyS: r.heavyS, severeS: r.severeS, notEvaluableS: r.notEvaluableS,
                           lowerBasis: r.lowerBasis, upperBasis: r.upperBasis)
         )
-    }
-
-    static func durations(_ all: [RunBestEffort], _ tz: TimeZone) -> [Duration] {
-        Dictionary(grouping: all, by: \.durationS).sorted { $0.key < $1.key }.compactMap { seconds, rows in
-            let known = rows.compactMap { r -> (speed: Double, effort: Effort)? in
-                guard let speed = r.bestSpeedMps, let pace = EnduranceText.pace(speed), let day = day(r.startedAt, tz), let n = Dates.dayNumber(day)
-                else { return nil }
-                return (speed, Effort(id: r.activityId, day: n, pace: DistanceUnit.current.seconds(speed),
-                                      title: "\(Dates.shortDay(day)) · \(Sport.label(r.sport))", text: pace))
-            }
-            guard let best = known.max(by: { $0.speed < $1.speed })?.effort else { return nil }
-            return Duration(id: seconds, label: EnduranceText.minutes(seconds), efforts: known.map(\.effort).sorted { ($0.day, $0.id) < ($1.day, $1.id) },
-                            headline: "Fastest \(best.text), \(best.title) · \(TrendsText.count(known.count, "run"))")
-        }
     }
 
     static func anchorFacts(_ all: [RunAnchor]) -> ([Fact], String?) {

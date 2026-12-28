@@ -49,6 +49,9 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   canonical row (20261222400000). It cannot see an athlete agreeing with the
   source, and changing `canonical_sport` would make mapped rows look corrected,
   so such a migration has to re-map them.
+  `name` is the owner's by the same rule: a rename is `name is distinct from
+  source_name`, and `source_name` is what the source called it, set at import
+  (20261228090000).
   Measurements that contradict each other (moving time above elapsed, average
   heart rate above maximum, distance in zero moving time) are WITHHELD as NULL
   by a trigger, never refused: a bad optional field must not cost the import.
@@ -116,6 +119,10 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   breaks the line there. No row is stored when nothing is left: an empty route
   never exists, and a re-derivation that empties a row deletes it, since the
   old one shows more than the radius now allows.
+- `segments` leaves out only what is finer than GPS noise (a metre);
+  `light_segments` (20261228110000) is the same line with at most 500 points, of
+  the points in `segments`, and is what a reader of many activities asks for. A
+  leg's fractions are shares of `segments`, never of the light line.
 - Never exposed beyond its owner: no view and no SQL function but
   `export_catalogue()` reads it (validate-db), no Edge Function but
   endurance-sync names it (`scripts/check-invariants.mjs` check 7), and it is
@@ -504,6 +511,14 @@ about, never refused, edited or moved.
   rate built on it) when it is false, never the athlete's own totals and
   taps, as `get_race_debriefs` keeps the debrief and withholds the splits.
 - Fuel presets are the second synced setting (`docs/rules/offline.md`).
+- An athlete's client writes fuel through `log_run_fuel` (20261228100000,
+  SECURITY INVOKER) and nothing else: it changes only the fuel fields named
+  and keeps gear, HR source and note as they are when it runs. Never queue an
+  insert into `activity_annotations` with "ignore duplicates": the guard
+  retires the live row before the conflict is seen, so a replay leaves the
+  run with no answer (validate-db, "run fuel: the trap").
+- Counts per product are not stored on the server. The phone that wrote them
+  keeps them in its own log; every other device has the totals.
 
 ## Fuel rules (TP-11)
 
@@ -537,3 +552,24 @@ about, never refused, edited or moved.
   refuses calorie counting, macro tracking, food diaries, meal photos and
   protein logging. validate-db fails on any table or column that captures
   intake, and on any base-table column that stores a rate.
+
+## What a run says, and race readiness
+
+- One definition for the phone and the agent: `run_statuses` (one run or the
+  latest: `run_status`; for a model: `coach_run_statuses`). At most one headline
+  and one line. Nothing is stored. A client words the `{m:}` and `{km:}` tokens
+  and changes nothing else.
+- A finding is said only when the race's lens asks about it, the run could test
+  it, it clears the person's own spread (`stands_apart`), its data can be
+  trusted, and it was not just said. The usual answer is the quiet one. Do not
+  loosen a bar, or add a finding, without `node scripts/run-status-noise.mjs`:
+  false claims of change stay under 1 run in 20 (`scripts/run-status.test.mjs`).
+- Heart-rate findings need strap evidence: the athlete's `hr_source` of
+  `chest_strap`, else beat intervals or left/right balance recorded. An average
+  that looks right is not evidence.
+- Like slope, held on and ground per heartbeat are defined once, in
+  `run_efforts`, with vectors in `vectors/server/run_efforts.json`.
+- `race_readiness` says what the race asks only from the race itself, its goal
+  time or the athlete's plan, never inferred. No score, percentage or finish time.
+- Decision and measured error rates: `docs/decisions.md` 2026-12-28 "What a run
+  says, and where the person stands for the race".

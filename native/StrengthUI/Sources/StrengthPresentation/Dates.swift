@@ -95,6 +95,21 @@ public enum Dates {
         localDate(Date(timeIntervalSince1970: Double(n) * 86_400), TimeZone(identifier: "UTC")!)
     }
 
+    /// The year, month and day `n` days after 1970-01-01, by arithmetic: a long list asks for thousands.
+    static func civil(_ n: Int) -> (year: Int, month: Int, day: Int) {
+        // Counted from 1 March of the year 0, so that a leap day is a year's last.
+        let z = n + 719_468, era = (z >= 0 ? z : z - 146_096) / 146_097, inEra = z - era * 146_097
+        let years = (inEra - inEra / 1_460 + inEra / 36_524 - inEra / 146_096) / 365
+        let inYear = inEra - (365 * years + years / 4 - years / 100), m = (5 * inYear + 2) / 153
+        let month = m < 10 ? m + 3 : m - 9
+        return (years + era * 400 + (month <= 2 ? 1 : 0), month, inYear - (153 * m + 2) / 5 + 1)
+    }
+
+    /// The day an instant falls on in `tz`, in days since 1970: `localDate` without a calendar.
+    static func localDay(_ date: Date, _ tz: TimeZone) -> Int {
+        Int(((date.timeIntervalSince1970 + Double(tz.secondsFromGMT(for: date))) / 86_400).rounded(.down))
+    }
+
     /// The Monday on or before `day`.
     public static func weekStart(_ day: String) -> String? {
         guard let n = dayNumber(day) else { return nil }

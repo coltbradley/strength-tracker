@@ -451,14 +451,14 @@ struct RunIntensityTests {
                    notEvaluableS: unplaced, lowerBasis: lower, upperBasis: upper)
     }
 
-    func model(_ runs: [RunDomains], efforts: [RunBestEffort] = [], anchors: [RunAnchor] = []) -> RunIntensityModel {
-        RunIntensityModel.build(RunIntensityData(window: window, runs: runs, efforts: efforts, anchors: anchors), timeZone: utc)
+    func model(_ runs: [RunDomains], anchors: [RunAnchor] = []) -> RunIntensityModel {
+        RunIntensityModel.build(RunIntensityData(window: window, runs: runs, anchors: anchors), timeZone: utc)
     }
 
     @Test("no runs and no thresholds: each is said")
     func empty() {
         let m = model([])
-        #expect(m.runs.isEmpty && m.segments.isEmpty && m.durations.isEmpty && m.anchors.isEmpty)
+        #expect(m.runs.isEmpty && m.segments.isEmpty && m.anchors.isEmpty)
         #expect(m.headline == RunIntensityModel.noRuns)
         #expect(m.anchorNote?.hasPrefix("No thresholds confirmed yet") == true)
     }
@@ -484,18 +484,6 @@ struct RunIntensityTests {
         #expect(model([run("a", "2026-12-05T07:00:00Z", lower: nil, upper: nil, unplaced: nil)]).headline.hasSuffix("time unknown"))
     }
 
-    @Test("best efforts name the run and how many runs they come from")
-    func efforts() {
-        let m = model([], efforts: [
-            RunBestEffort(activityId: "a", startedAt: "2026-12-01T07:00:00Z", sport: "run", durationS: 600, bestSpeedMps: 4),
-            RunBestEffort(activityId: "b", startedAt: "2026-12-05T07:00:00Z", sport: "track", durationS: 600, bestSpeedMps: 5),
-            RunBestEffort(activityId: "b", startedAt: "2026-12-05T07:00:00Z", sport: "track", durationS: 120, bestSpeedMps: nil),
-        ])
-        #expect(m.durations.map(\.label) == ["10 min"])
-        #expect(m.durations[0].headline == "Fastest 3:20 /km, Sat 5 Dec · Track run · 2 runs")
-        #expect(m.durations[0].efforts.map(\.pace) == [250, 200])
-    }
-
     @Test("anchors carry their basis and staleness; the unused power source is not shown as one")
     func anchors() {
         func anchor(_ a: String, _ m: String, _ v: Double, used: Bool = true, stale: String? = nil) -> RunAnchor {
@@ -513,28 +501,8 @@ struct RunIntensityTests {
     }
 }
 
-@Suite("Running weeks, body and fixtures")
+@Suite("Body and fixtures")
 struct BodyRowsTests {
-    @Test("last week's runs in one sentence, races and unknowns said")
-    func running() {
-        func w(_ runs: Int, events: Int = 0, min: Double? = 265, long: Double? = 95) -> LegsWeek {
-            LegsWeek(weekStart: "2026-11-30", inProgress: false, runs: runs, eventRuns: events, runMovingMin: min, runKm: nil, runsWithoutDistance: 0, longRunMin: long,
-                     longRunMinCap: nil, ascentM: nil, runsWithoutAscent: 0, ascentUsualMin: nil, ascentUsualMax: nil, ascentUsualWeeks: 0, descentM: nil,
-                     runsWithoutDescent: 0, descentUsualMin: nil, descentUsualMax: nil, descentUsualWeeks: 0, quadricepsSets: 0, glutesSets: 0, hamstringsSets: 0,
-                     calvesSets: 0, adductorsSets: 0, minDoseSets: 4)
-        }
-        #expect(RunWeeksModel.sentence(w(4)) == "Last week: 4 runs, 265 min, the longest 95 min.")
-        #expect(RunWeeksModel.sentence(w(1)) == "Last week: 1 run, 265 min.")
-        #expect(RunWeeksModel.sentence(w(2, events: 1)).hasSuffix("apart from the race."))
-        #expect(RunWeeksModel.sentence(w(2, min: nil, long: nil)) == "Last week: 2 runs, time unknown.")
-        #expect(RunWeeksModel.sentence(nil) == "No runs last week.")
-        #expect(RunWeeksModel.build(LegsTrendData(window: window, weeks: [w(0)])) == nil)
-        let m = RunWeeksModel.build(LegsTrendData(window: window, weeks: [w(2, min: nil)]))
-        #expect(m?.unknown == [day("2026-11-30")] && m?.bars.isEmpty == true)
-        #expect(m?.weeks.first { $0.monday == day("2026-11-30") }?.line == "Week of Mon 30 Nov: 2 runs, time unknown, the longest 95 min")
-        #expect(m?.weeks.first?.text == "no runs")
-    }
-
     @Test("each signal has its own row and count, and the server's place for it")
     func body() async throws {
         var data = try #require(await FixtureReads().body(window)).value
@@ -558,12 +526,11 @@ struct BodyRowsTests {
         let reads = FixtureReads()
         #expect(TrendsPage.build(try #require(await reads.trendsLead()).value).focus == .strength)
         let strength = StrengthPanelModel.build(try #require(await reads.strengthPanel(window)).value, unit: .kg)
-        #expect(strength.lifts.count == 3 && strength.lifts.allSatisfy { $0.was != nil } && strength.benchmarks.count == 1)
+        #expect(strength.lifts.count == 4 && strength.lifts.allSatisfy { $0.was != nil } && strength.benchmarks.count == 1)
         #expect(NoticingModel.build(try #require(await reads.noticing(window)).value, timeZone: utc)?.lines.count == 3)
         #expect(MuscleSetsModel.build(try #require(await reads.muscleSets(.ending("2026-12-08", weeks: 8))).value)?.others.isEmpty == false)
         let twelve = TrendWindow.ending("2026-12-08", weeks: 12)
         #expect(WeekSizeModel.build(try #require(await reads.loadTrend(twelve)).value)?.parts == [.lift, .run])
-        #expect(RunWeeksModel.build(try #require(await reads.legsTrend(twelve)).value)?.bars.count == 10)
         #expect(LegsTrendModel.build(try #require(await reads.legsTrend(window)).value).running.count == 5)
         #expect(RunIntensityModel.build(try #require(await reads.runIntensity(window)).value, timeZone: utc).runs.count == 12)
     }
