@@ -65,6 +65,11 @@ public struct GuardrailReview: Codable, Equatable, Sendable {
     public var authoredBy: Author
     public var warnings: [GuardrailNote]
 
+    public init(authoredBy: Author, warnings: [GuardrailNote]) {
+        self.authoredBy = authoredBy
+        self.warnings = warnings
+    }
+
     /// `parseGuardrailReview`: defensive, since it is jsonb another process
     /// wrote. Malformed reads as "nothing recorded" for the warnings but never
     /// hides a claim of human authorship. Null (column absent or null) is
