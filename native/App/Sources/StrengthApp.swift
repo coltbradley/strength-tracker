@@ -32,7 +32,10 @@ struct StrengthApp: App {
                 #endif
                 .onChange(of: scenePhase) { _, phase in
                     if phase == .active { model.becameActive() }
-                    if phase == .background { model.garmin.schedule() }
+                    if phase == .background {
+                        model.left()
+                        model.garmin.schedule()
+                    }
                 }
                 // A run or ski day, or a coach's workout files (ST-53), shared from Files or Mail.
                 // Or a tap on one of the app's own widgets.

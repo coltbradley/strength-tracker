@@ -359,7 +359,7 @@ final class AppModel {
         notice = nil
         activeSession = try? account.log.value(ActiveSession.self, for: "active_session")
         account.log.onChange { [weak self] in
-            Task { @MainActor in self?.refreshLocal() }
+            Task { @MainActor in self?.refreshLocalSoon() }
         }
         Task {
             await account.worker.onStatus { status in
@@ -406,6 +406,19 @@ final class AppModel {
         notice = nil
     }
 
+    /// One set is three changes to the log within moments (written, sending,
+    /// saved): the screens draw them once.
+    private func refreshLocalSoon() {
+        guard !refreshIsDue else { return }
+        refreshIsDue = true
+        Task {
+            try? await Task.sleep(for: .milliseconds(50))
+            refreshIsDue = false
+            refreshLocal()
+        }
+    }
+    @ObservationIgnored private var refreshIsDue = false
+
     func refreshLocal() {
         guard let account else { return }
         counts = (try? account.log.counts()) ?? counts
@@ -440,14 +453,16 @@ final class AppModel {
         return BuildExpiry(buildDate: built)
     }
 
-    /// When the app was last brought to the front.
-    private var activeAt = Date()
+    /// When the app last left the front.
+    @ObservationIgnored private var leftAt: Date?
+
+    func left() { leftAt = Date() }
 
     func becameActive() {
         localDate = AppModel.today()
         // Back after a while: the screens read again, as a coach or the Mac may have changed the plan.
-        if Date().timeIntervalSince(activeAt) > 60 { localRevision += 1 }
-        activeAt = Date()
+        if let leftAt, Date().timeIntervalSince(leftAt) > 60 { localRevision += 1 }
+        leftAt = nil
         // Back in the foreground: held writes are asked again (offline.md).
         if let account {
             let worker = account.worker, grace = account.grace
@@ -595,7 +610,7 @@ final class AppModel {
         // Read here, so a change to the log redraws what asks.
         let key = "\(logRevision)|\(readAt?.timeIntervalSince1970 ?? 0)|\(account?.ownerId ?? "")"
         if let finishedDays, finishedDays.key == key { return finishedDays.days }
-        guard let log = try? account?.log.all() else { return [] }
+        guard let log = try? account?.log.named([.insertSession, .patchSession]) else { return [] }
         let days = SessionHistory.finishedDays(log, readAt: readAt)
         finishedDays = (key, days)
         return days
@@ -604,7 +619,7 @@ final class AppModel {
     @ObservationIgnored private var finishedDays: (key: String, days: Set<String>)?
 
     private func startedHere(_ account: Account) -> Set<String> {
-        Set(((try? account.log.all()) ?? []).filter { $0.name == .insertSession }.compactMap(\.sessionId))
+        Set(((try? account.log.named([.insertSession])) ?? []).compactMap(\.sessionId))
     }
 
     /// The orphan card's Resume and Finish: take the open session over on this

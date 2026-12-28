@@ -18,6 +18,15 @@ private func complete(_ name: String = "  Belt Squat ", equipment: String = "mac
 }
 
 @Suite struct ExerciseLibraryTests {
+    @Test func whatAReadSavedIsThereWithoutAskingAgain() async throws {
+        let s = Script([(200, "[]")]), cache = try ReadCache.inMemory()
+        let r = try reads(s, cache)
+        #expect(r.savedPrescriptions(plannedWorkoutId: "d") == nil, "nothing saved is not an empty day")
+        _ = await r.prescriptions(plannedWorkoutId: "d")
+        let saved = try #require(r.savedPrescriptions(plannedWorkoutId: "d"))
+        #expect(saved.value.isEmpty && saved.stale == nil && s.requests.count == 1)
+    }
+
     @Test func creatingAsksTheServerForTheIdAndNeverNamesAnOwner() async throws {
         let s = Script([(200, "\"\(made)\"")])
         let x = try await reads(s).addExercise(complete(), ownerId: "me")

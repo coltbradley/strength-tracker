@@ -179,6 +179,9 @@ public protocol StrengthSync: Sendable {
     /// Planned days from `from` to `to` (local dates, inclusive): the week strip and today.
     func week(from: String, to: String) async -> Cached<TodayPlan>?
     func prescriptions(plannedWorkoutId: String) async -> Cached<[ResolvedPrescription]>?
+    /// What the last of these reads saved on this phone: shown first, while the read itself is made.
+    func savedWeek(from: String, to: String) -> Cached<TodayPlan>?
+    func savedPrescriptions(plannedWorkoutId: String) -> Cached<[ResolvedPrescription]>?
     func exercises(ids: [String]) async -> Cached<[ExerciseInfo]>?
     /// Every exercise this account can see, for search (ExerciseLibrary.swift).
     func exerciseLibrary() async -> Cached<[ExerciseInfo]>?
@@ -202,6 +205,12 @@ public extension StrengthSync {
     /// A read source with no bodyweight series (fixtures) answers nothing.
     func bodyweight(ownerId: String) async -> Cached<[BodyweightPoint]>? { nil }
     func heldLibrary() -> [ExerciseInfo]? { nil }
+}
+
+/// Reads made up for a demo or a test have saved nothing.
+public extension StrengthSync {
+    func savedWeek(from: String, to: String) -> Cached<TodayPlan>? { nil }
+    func savedPrescriptions(plannedWorkoutId: String) -> Cached<[ResolvedPrescription]>? { nil }
 }
 
 public final class SupabaseReads: StrengthSync, @unchecked Sendable {
@@ -284,6 +293,18 @@ public final class SupabaseReads: StrengthSync, @unchecked Sendable {
             }
             return Cached(value: value, fetchedAt: at, stale: reason)
         }
+    }
+
+    /// The copy an earlier read saved, without asking the server. It says how
+    /// old it is, and no more: a real read follows and says why, if it fails.
+    func saved<T: Codable & Sendable>(_ key: String) -> Cached<T>? {
+        guard let (data, at) = try? cache.get(key), let value = try? JSONDecoder().decode(T.self, from: data) else { return nil }
+        return Cached(value: value, fetchedAt: at, stale: nil)
+    }
+
+    public func savedWeek(from: String, to: String) -> Cached<TodayPlan>? { saved(Self.weekKey(from, to)) }
+    public func savedPrescriptions(plannedWorkoutId: String) -> Cached<[ResolvedPrescription]>? {
+        saved(Self.prescriptionsKey(plannedWorkoutId))
     }
 
     func decode<T: Decodable>(_ t: T.Type, _ data: Data) throws -> T { try JSONDecoder().decode(t, from: data) }
