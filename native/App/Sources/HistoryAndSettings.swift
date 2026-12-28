@@ -25,11 +25,8 @@ struct SessionDetailView: View {
     @State private var namesFailed = false
     @State private var openLift: String?
     /// Each lift's past: what its bests are judged by, and what it is read against.
-    @State private var histories: [String: LiftHistory] = [:]
-    @State private var pasts: [String: LiftPast] = [:]
+    @State private var past = WorkoutPast()
     @State private var knowsPasts = false
-    /// The other sessions of this day of the plan.
-    @State private var sameWorkout: Set<String> = []
     @State private var sharing: SharedSession?
     @AppStorage(Folds.key) private var folds = ""
     /// Lifts opened or closed by hand on this visit, against the choice kept for all of them.
@@ -63,6 +60,8 @@ struct SessionDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Tokens.s6) {
                 header(page)
+                // Nothing is said of the bests alone while last time is still being read.
+                if knowsPasts { WorkoutSummaryLine(text: LastTime.summary(against, bests: bests)) }
                 problems
                 if let last { dim(last) }
                 if read {
@@ -162,26 +161,16 @@ struct SessionDetailView: View {
 
     // MARK: Against last time, and the bests
 
-    private func done(_ lift: String) -> [SetRow] { sets.map(\.row).filter { $0.exerciseId == lift } }
-
     private func isHandHeld(_ lift: String) -> Bool {
         Bests.isHandHeld(equipment: record.kits[lift]?.equipment, name: record.kits[lift]?.name ?? "")
     }
 
     /// The reps each lift was the most ever for, as it stood that day.
-    var bests: [String: [Int]] {
-        histories.reduce(into: [:]) { all, h in
-            all[h.key] = Bests.standing(session: done(h.key).compactMap { PastSet($0) }, history: h.value, isHandHeld: isHandHeld(h.key))
-        }
-    }
+    var bests: [String: [Int]] { past.bests(sets.map(\.row), isHandHeld: isHandHeld) }
 
     /// Empty until the past has been asked for.
     var against: [String: LastTime.Answer] {
-        guard knowsPasts else { return [:] }
-        return Set(sets.map(\.row.exerciseId)).reduce(into: [:]) { all, lift in
-            all[lift] = LastTime.read(done(lift).compactMap { RecordSet($0) }, past: pasts[lift], sameWorkout: sameWorkout,
-                                      isHandHeld: isHandHeld(lift), unit: unit, today: model.localDate, timeZone: .current)
-        }
+        knowsPasts ? past.against(sets.map(\.row), unit: unit, today: model.localDate, isHandHeld: isHandHeld) : [:]
     }
 
     /// An open session is fixed in the workout itself.
@@ -240,7 +229,6 @@ struct SessionDetailView: View {
         await findPasts(account)
     }
 
-    /// Each lift's past, from the reads its own page is made of.
     private func findPasts(_ account: Account) async {
         let ids = page.lifts.map(\.id), log = (try? account.log.all()) ?? []
         guard !ids.isEmpty else { return }
@@ -248,35 +236,17 @@ struct SessionDetailView: View {
         // All asked for together: a session of eight lifts is one wait, not eight.
         let records = account.records, session = id
         let asked = ids.map { lift in
-            (lift, Task { () -> (LiftPast, LiftHistory?)? in
-                guard let read = await records.liftSets(exerciseId: lift) else { return nil }
-                return (LiftPast(read, exerciseId: lift, log: log),
-                        await records.history(of: lift, from: read, besides: session, log: log))
-            })
+            (lift, Task { await WorkoutPast.read(lift, besides: session, records: records, log: log) })
         }
-        var past: [String: LiftPast] = [:], history: [String: LiftHistory] = [:]
+        var found = WorkoutPast()
         for (lift, answer) in asked {
             guard let got = await answer.value else { continue }
-            past[lift] = got.0
-            history[lift] = got.1
+            found.lifts[lift] = got.0
+            found.histories[lift] = got.1
         }
-        sameWorkout = await others(account, among: Set(past.values.flatMap(\.sets).map(\.sessionId)))
-        (pasts, histories, knowsPasts) = (past, history, true)
-    }
-
-    /// The sessions of the same day of the plan, among the newest that did any of these lifts.
-    private func others(_ account: Account, among did: Set<String>) async -> Set<String> {
-        guard let day = summary?.plannedWorkoutId else { return [] }
-        let rows = await account.localRows(refreshing: false, online: model.isOnline)
-        // A page opened from long ago is read against what came before it.
-        let began = summary.flatMap { ISOTime.date($0.startedAt) } ?? Date()
-        let near = await account.sessions(rows).filter { s in
-            did.contains(s.id) && s.id != id && s.plannedWorkoutId != nil && (ISOTime.date(s.startedAt) ?? began) < began
-        }.prefix(30)
-        guard !near.isEmpty else { return [] }
-        let days = Set(near.compactMap(\.plannedWorkoutId) + [day]).sorted()
-        // With no answer, the last session that has the lift is still there to read against.
-        return SessionHistory.sameWorkout(as: day, in: Array(near), days: await account.reads.plannedWorkouts(ids: days)?.value ?? [])
+        found.sameWorkout = await WorkoutPast.others(account, online: model.isOnline, of: summary?.plannedWorkoutId, session: id,
+                                                     startedAt: summary?.startedAt, among: Set(found.lifts.values.flatMap(\.sets).map(\.sessionId)))
+        (past, knowsPasts) = (found, true)
     }
 
     /// The session's own row, for a page opened by its id alone.
@@ -451,6 +421,7 @@ struct QueueView: View {
         case .insertCheckin: "Check-in"
         case .insertEpisode: "New injury episode"
         case .closeEpisode: "Injury cleared up"
+        case .recordPainCheck: "Pain, 0 to 10"
         case .applyPlanEdit: "Plan edit"
         case .swapDayOrder: "Day order"
         case .createPlannedWorkout: "New day"

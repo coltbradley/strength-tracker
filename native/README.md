@@ -216,7 +216,7 @@ mirroring `pwa/src/lib/mutationOps.ts` and `mutationTransport.ts`):
 `patch_session` -> `finish_session` / `discard_session` / `patch_session`,
 `insert_session_skip` -> `skip_entries`, and a weigh-in's `log_bodyweight`,
 `edit_bodyweight` and `delete_bodyweight` (an edit or removal of a queued
-weigh-in waits behind it). Check-ins, symptom episodes, plan adds and a draft's
+weigh-in waits behind it), and a pain's 0 to 10, `record_pain_check`. Check-ins, symptom episodes, plan adds and a draft's
 confirm or discard are still sent direct: the server has had mutations for them
 since 2026-12-24 (ST-151), and this app has yet to move over; training maxes (Settings) are set online, as the PWA sets
 them, until `training_maxes` has one. Rules:

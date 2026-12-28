@@ -200,10 +200,11 @@ struct RecordView: View {
         .onChange(of: tabIsShown ? Asks.shared.place : nil, initial: true) { _, place in
             switch place {
             case .runs?:
-                model.recordChoice.show(.all)
-                model.recordChoice.show(.endurance) // Every run, so the totals stand there.
-                runRange = .week
+                // What it counted is runs and workouts, so all of the record, from this week down.
+                model.recordChoice = RecordChoice()
+                search = ""
                 arrive(at: nil)
+                scroll.scrollTo(edge: .top)
             case .skiSeason?: arrive(at: .skiSeason)
             case .activity(let id)?:
                 if !hasEndurance { model.recordChoice.show(.all) }

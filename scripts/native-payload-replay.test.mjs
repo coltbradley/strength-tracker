@@ -38,6 +38,7 @@ const TABLE = {
   // merges; the exercise_prefs_lww trigger keeps the newer client stamp
   set_exercise_pref: ["exercise_prefs", "user_id, exercise_id", true],
   log_bodyweight: ["bodyweight_log", "id", false],
+  record_pain_check: ["pain_checks", "id", false],
 };
 
 let db;
@@ -179,6 +180,9 @@ test("the result is what the lifter did", async () => {
       [null, null, ["pain"], "00000000-0000-4000-8000-000000000301", "modified"],
       ["Sharp on stairs", 2, ["slept_badly", "pain"], "00000000-0000-4000-8000-000000000301", "stopped"],
     ]);
+    // the number given at the second check-in, once, on the injury it is about
+    const pains = await db.query("select episode_id, phase, nrs_0_10, session_id, prompt_id from pain_checks");
+    assert.deepEqual(pains.rows, [{ episode_id: "00000000-0000-4000-8000-000000000301", phase: "post", nrs_0_10: 4, session_id: null, prompt_id: null }]);
     // the athlete's own episode is a confirmed fact, reported twice, then cleared up
     const injury = await db.query("select body_region, side, opened_on::text, closed_on::text, reports::int from v_injury_state");
     assert.deepEqual(injury.rows, [{ body_region: "Knee", side: "left", opened_on: "2026-12-06", closed_on: "2026-12-06", reports: 2 }]);
@@ -376,6 +380,7 @@ async function outcome(d) {
         load_unit, load_entry, load_style, updated_at from exercise_prefs order by exercise_id`)).rows,
     bodyweight: (await d.query(`select source, source_id::text, weight_kg::float8 as kg from v_bodyweight
         where user_id = $1 order by measured_at desc`, [OWNER])).rows,
+    pains: (await d.query("select id, episode_id, phase, nrs_0_10, captured_at from pain_checks")).rows,
   }));
 }
 
@@ -467,6 +472,10 @@ test("M5: with every public table's writes revoked, the session queue still land
         continue;
       }
       const r = await send(d, step.body);
+      if (step.body.name === "record_pain_check") {
+        assert.equal(r.code, "parent_missing", "it waits for the injury, whose own write is still a direct one");
+        continue;
+      }
       assert.equal(r.status, "accepted", `${step.body.name} under M5: ${JSON.stringify(r)}`);
     }
     assert.deepEqual([...new Set(refused)].sort(), ["close_symptom_episode", "insert_checkin", "insert_symptom_episode"],

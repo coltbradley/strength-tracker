@@ -69,6 +69,7 @@ final class ShelfKeeper {
         let zone: TimeZone
         let now: Date
         var today: String { AccountDay(now, zone).today }
+        @MainActor var weekStartsOn: Int { model.settings[SettingKeys.weekStartsOn] }
     }
 
     /// False when it was cut short.
@@ -90,11 +91,11 @@ final class ShelfKeeper {
     private func week(_ r: Round) async {
         guard let history = await r.reads.runHistory(today: r.today), history.stale == nil else { return }
         let ski = await r.reads.skiDays(), workouts = await self.workouts(r)
-        guard let part = GlanceWeek.build(history.value, workouts: workouts, ski: ski?.value, timeZone: r.zone) else { return }
+        guard let part = GlanceWeek.build(history.value, workouts: workouts, ski: ski?.value, timeZone: r.zone, startsOn: r.weekStartsOn) else { return }
         save(part, r)
     }
 
-    /// Finished since Monday, by this phone's log and the server's. nil: not known.
+    /// Finished since the week began, by this phone's log and the server's. nil: not known.
     private func workouts(_ r: Round) async -> Int? {
         let sessions: [SessionSummary]
         if let record = await r.account.localRows(refreshing: false, online: r.model.isOnline)?.record() {
@@ -103,10 +104,10 @@ final class ShelfKeeper {
             guard let page = await r.account.reads.recentSessions(), page.stale == nil else { return nil }
             sessions = SessionHistory.merged(page.value, log: (try? r.account.log.all()) ?? [], readAt: page.fetchedAt)
         }
-        guard let monday = Dates.weekStart(r.today) else { return nil }
+        guard let first = ProgramWeek.dates(r.today, startsOn: r.weekStartsOn).first else { return nil }
         return sessions.filter { s in
             guard s.endedAt != nil, let at = Dates.instant(s.startedAt) else { return false }
-            return (monday...r.today).contains(Dates.localDate(at, r.zone))
+            return (first...r.today).contains(Dates.localDate(at, r.zone))
         }.count
     }
 

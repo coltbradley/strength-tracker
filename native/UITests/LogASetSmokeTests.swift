@@ -97,6 +97,7 @@ final class LogASetSmokeTests: XCTestCase {
         let finish = app.buttons["finish"]
         XCTAssertTrue(finish.waitForExistence(timeout: 5))
         XCTAssertEqual(finish.label, "Finish session", "one word for it, from the menu to the end")
+        XCTAssertFalse(app.staticTexts["workout-summary"].exists, "a warm-up alone is compared with nothing")
         finish.tap()
         // The finished session's own page, then back to Today.
         let close = app.buttons["session-done"]
