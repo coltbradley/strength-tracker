@@ -43,7 +43,7 @@ final class RacePageTests: XCTestCase {
         shot(app, "races", theme)
 
         press(app.buttons["race-race-next"], app)
-        XCTAssertTrue(app.staticTexts["What it asks, and what you have"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.descendants(matching: .any)["on-track-headline"].firstMatch.waitForExistence(timeout: 8))
         shot(app, "race-before", theme)
         app.swipeUp()
         shot(app, "race-before-plan", theme)

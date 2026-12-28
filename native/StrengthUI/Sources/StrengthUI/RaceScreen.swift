@@ -161,16 +161,7 @@ public struct RaceScreen: View {
     // MARK: Before
 
     @ViewBuilder private func before(_ page: RacePage) -> some View {
-        RaceOnTrackSlot(reads: reads, race: page.event, earlier: page.others, timeZone: timeZone, today: today, reload: reload)
-        if !page.asks.isEmpty {
-            CardFrame(title: RacePage.asksTitle) {
-                ForEach(page.asks) { ask in
-                    if ask.id != page.asks.first?.id { Divider() }
-                    RaceAskView(ask: ask)
-                }
-                NoteText(RacePage.asksNote)
-            }
-        }
+        RaceOnTrackSlot(reads: reads, raceId: page.event.id, timeZone: timeZone, today: today, reload: reload)
         plan(page)
         if !page.sessions.isEmpty {
             CardFrame(title: RacePage.sessionsTitle) {
@@ -285,39 +276,6 @@ public struct RaceScreen: View {
                 problem = "The race was not removed. Try again."
             }
         }
-    }
-}
-
-/// Side by side where there is room, one under the other at large type.
-private struct RaceAskView: View {
-    let ask: RacePage.Ask
-    @Environment(\.dynamicTypeSize) private var size
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(ask.title).font(Words.strong)
-            if size.isAccessibilitySize {
-                side("The race", ask.asks)
-                side("You", ask.have)
-            } else {
-                HStack(alignment: .top, spacing: 12) {
-                    side("The race", ask.asks)
-                    side("You", ask.have)
-                }
-            }
-            if let detail = ask.detail { NoteText(detail) }
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(ask.spoken)
-    }
-
-    private func side(_ label: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(label).font(Words.small).foregroundStyle(Theme.textDim)
-            Text(value).font(Words.plain).monospacedDigit()
-        }
-        .fixedSize(horizontal: false, vertical: true)
-        .frame(maxWidth: .infinity, alignment: .topLeading)
     }
 }
 

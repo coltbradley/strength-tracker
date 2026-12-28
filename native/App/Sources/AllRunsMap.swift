@@ -44,7 +44,7 @@ struct AllRunsMap: View {
 
     var body: some View {
         // The list and the runs opened from it are pages, and pages are upright.
-        OpenMap(title: "Everywhere you’ve run", cover: $cover, turns: list == nil, choose: { choosing = true }, close: { dismiss() }) {
+        OpenMap(title: "Everywhere you’ve run", cover: $cover, turns: list == nil, close: { dismiss() }) {
             AllRunsGround(shown: shown, mark: list?.at, folder: folder, signs: SkiSigns(region: region.skiSigns), tools: tools) { place, metres in tapped(place, metres) }
                 .accessibilityIdentifier("all-runs-map")
         } marks: { isSideways in
@@ -52,20 +52,23 @@ struct AllRunsMap: View {
                 HStack(alignment: .top, spacing: 0) {
                     filters
                     Spacer(minLength: 0)
-                    MapButtons(cover: $cover, isSideways: isSideways)
+                    FullScreenButton(cover: $cover)
                         .padding(.top, isSideways ? Theme.minTarget + Tokens.s4 * 2 : Tokens.s4)
                         .padding(.trailing, Tokens.s4)
                 }
-                .layoutPriority(1)
                 Spacer(minLength: 0)
                 VStack(alignment: .trailing, spacing: 0) {
-                    MapControls(tools: tools, tints: [], skis: false)
+                    MapControls(tools: tools, offersPlace: true)
                     card.frame(maxWidth: isSideways ? 420 : .infinity).padding(.horizontal, Theme.gutter).padding(.bottom, Tokens.s4)
                     MapCredits(folder: folder)
                 }
                 .frame(maxWidth: .infinity, alignment: .trailing)
             }
-        } foot: { _ in EmptyView() }
+        } foot: { _ in
+            EmptyView()
+        } more: {
+            Button("What the map shows", systemImage: "square.3.layers.3d") { choosing = true }
+        }
         .keepsMap(folder)
         .onChange(of: cover.isBare) { _, isBare in tools.map?.compassView.isHidden = isBare }
         .sheet(isPresented: $choosing) { MapLookSheet(ski: SkiGround.file(in: folder) != nil) }
@@ -448,6 +451,11 @@ private final class AllRunsBox: UIView, MLNMapViewDelegate {
         if AppModel.isFixture { assertionFailure("the map did not load: \(error)") }
     }
     #endif
+
+    func mapView(_ mapView: MLNMapView, regionWillChangeWith reason: MLNCameraChangeReason, animated: Bool) {
+        guard !reason.isDisjoint(with: [.gesturePan, .gesturePinch, .gestureRotate, .gestureZoomIn, .gestureZoomOut, .gestureOneFingerZoom, .gestureTilt]) else { return }
+        NotificationCenter.default.post(name: .mapMoved, object: nil)
+    }
 
     // MARK: the phone's position, only ever after a tap on the locate button
 

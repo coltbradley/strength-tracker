@@ -124,12 +124,14 @@ struct FullMap: View {
     }
 
     var body: some View {
-        OpenMap(title: "Map", cover: $cover, footIsAway: playheadIsAway, choose: { choosing = true }, close: { dismiss() }) {
+        OpenMap(title: "Map", cover: $cover, footIsAway: playheadIsAway, close: { dismiss() }) {
             ground
         } marks: { isSideways in
             marks(isSideways)
         } foot: { isSideways in
             if let timeline { panel(timeline, isSideways) }
+        } more: {
+            menu
         }
         .keepsMap(folder)
         .onDisappear { pageAt.wrappedValue = at }
@@ -152,7 +154,7 @@ struct FullMap: View {
 
     // MARK: on the map
 
-    /// Upright, the buttons hang under 2D and 3D; sideways, under the bar's own in the other corner.
+    /// Upright, full screen hangs under 2D and 3D; sideways, under the bar's own in the other corner.
     private func marks(_ isSideways: Bool) -> some View {
         VStack(spacing: 0) {
             HStack(alignment: .top, spacing: 0) {
@@ -162,27 +164,41 @@ struct FullMap: View {
                         scale.padding(.leading, Tokens.s4)
                     }
                     Spacer(minLength: 0)
-                    buttons(isSideways).padding(.top, Theme.minTarget + Tokens.s4 * 2)
+                    FullScreenButton(cover: $cover).padding(.top, Theme.minTarget + Tokens.s4 * 2).padding(.trailing, Tokens.s4)
                 } else {
                     scale.padding([.top, .leading], Tokens.s8)
                     Spacer(minLength: 0)
                     VStack(alignment: .trailing, spacing: 0) {
                         dimension
-                        buttons(isSideways).padding(.top, route == nil ? Tokens.s4 : 0)
+                        FullScreenButton(cover: $cover).padding(.top, route == nil ? Tokens.s4 : 0).padding(.trailing, Tokens.s4)
                     }
                 }
             }
-            // What is left of the height is the buttons' to fit in.
-            .layoutPriority(1)
             Spacer(minLength: 0)
-            VStack(alignment: .trailing, spacing: 0) {
-                if shows == .flat || !tints.isEmpty || playheadIsAway {
-                    MapControls(tools: tools, tints: tints, skis: timeline?.skis ?? false, ground: shows, isSideways: isSideways,
-                                bringPlayhead: playheadIsAway ? { tools.playheadIsAway = false } : nil)
+            MapControls(tools: tools, tint: tint, ground: shows, isSideways: isSideways)
+            MapCredits(folder: folder).frame(maxWidth: .infinity, alignment: .trailing)
+        }
+    }
+
+    @ViewBuilder private var menu: some View {
+        Section {
+            if shows == .solid, terrain.scale != nil {
+                if let card = route?.card {
+                    let made = FilmExporter.shared.film(of: card.activity)
+                    Button(made == nil ? FilmText.share : FilmText.ready, systemImage: made == nil ? "film" : "play.fill") {
+                        if let made { terrain.film = SharedFilm(url: made) } else { terrain.filming = true }
+                    }
                 }
-                MapCredits(folder: folder)
+                Button(TerrainText.whole, systemImage: "arrow.counterclockwise") { terrain.returns += 1 }
             }
-            .frame(maxWidth: .infinity, alignment: .trailing)
+            if !tints.isEmpty { TintItem(tools: tools, tints: tints, skis: timeline?.skis ?? false) }
+            Button("What the map shows", systemImage: "square.3.layers.3d") { choosing = true }
+        }
+        Section {
+            if shows == .flat { PlaceItem(tools: tools) }
+            if timeline != nil {
+                Button(playheadIsAway ? "Show the playhead" : "Hide the playhead", systemImage: "point.topleft.down.to.point.bottomright.curvepath") { tools.playheadIsAway.toggle() }
+            }
         }
     }
 
@@ -194,25 +210,8 @@ struct FullMap: View {
         if shows == .solid, let words = terrain.scale { TerrainScale(text: words, font: Typeface.map(12)) }
     }
 
-    private func buttons(_ isSideways: Bool) -> some View {
-        MapButtons(cover: $cover, isSideways: isSideways) {
-            if shows == .solid, terrain.scale != nil {
-                Button(TerrainText.whole, systemImage: "arrow.counterclockwise") { terrain.returns += 1 }
-                    .accessibilityIdentifier("terrain-whole")
-                if let card = route?.card {
-                    let made = FilmExporter.shared.film(of: card.activity)
-                    Button(made == nil ? FilmText.share : FilmText.ready, systemImage: made == nil ? "film" : "play.fill") {
-                        if let made { terrain.film = SharedFilm(url: made) } else { terrain.filming = true }
-                    }
-                    .accessibilityIdentifier("terrain-film")
-                }
-            }
-        }
-        .padding(.trailing, Tokens.s4)
-    }
-
     private func panel(_ timeline: RouteTimeline, _ isSideways: Bool) -> some View {
-        PlayheadBar(timeline: timeline, at: $at, picked: picked, isOnMap: true, isSlim: isSideways, putAway: { tools.playheadIsAway = true })
+        PlayheadBar(timeline: timeline, at: $at, picked: picked, isOnMap: true, isSlim: isSideways)
             .padding(.horizontal, Theme.gutter)
             .padding(.vertical, Tokens.s2)
             .background(Theme.paper)
@@ -560,6 +559,11 @@ final class MapBox: UIView, MLNMapViewDelegate {
         guard now != picked else { return }
         picked = now
         if let style = map.style { SkiGround.bring(out: now, of: route, in: style) }
+    }
+
+    func mapView(_ mapView: MLNMapView, regionWillChangeWith reason: MLNCameraChangeReason, animated: Bool) {
+        guard !reason.isDisjoint(with: [.gesturePan, .gesturePinch, .gestureRotate, .gestureZoomIn, .gestureZoomOut, .gestureOneFingerZoom, .gestureTilt]) else { return }
+        NotificationCenter.default.post(name: .mapMoved, object: nil)
     }
 
     // MARK: the phone's position, only ever after a tap on the locate button

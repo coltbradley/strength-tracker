@@ -138,72 +138,32 @@ final class MapTools {
 
 // MARK: - On the map
 
-/// The controls over the full map, at its bottom edge above the credits.
+/// Over the full map, at its bottom edge above the credits: only what has
+/// something to say now. The rest is in the map's More menu.
 struct MapControls: View {
     let tools: MapTools
-    /// The ways this route can be coloured.
-    let tints: [RouteTint]
-    let skis: Bool
+    /// What the route is coloured by now.
+    var tint: RouteTint?
     var ground = MapGround.flat
     /// Beside the map's middle, not across all of a sideways one.
     var isSideways = false
-    /// Brings the playhead back; none while it is there.
-    var bringPlayhead: (() -> Void)?
+    /// The map of every run always offers it; a run's own only while it is on.
+    var offersPlace = false
 
     /// Only the flat map has a dot for the phone.
-    private var locates: Bool { ground == .flat }
-    private var shown: RouteTint? { tints.first { $0.kind == tools.tint } }
+    private var note: MapTools.Note? { ground == .flat ? tools.note : nil }
+    private var locates: Bool { ground == .flat && (offersPlace || tools.locating != .off) }
 
     var body: some View {
-        VStack(alignment: .trailing, spacing: Tokens.s4) {
-            if locates, let note = tools.note { MapNote(note: note) }
-            HStack(alignment: .bottom) {
-                if !tints.isEmpty { colour }
-                if let bringPlayhead { playhead(bringPlayhead) }
-                Spacer(minLength: 0)
+        if note != nil || locates || tint != nil {
+            VStack(alignment: .trailing, spacing: Tokens.s4) {
+                if let note { MapNote(note: note) }
                 if locates { locate }
+                if let tint { TintLegend(tint: tint, ground: ground, font: Typeface.map(12)).frame(maxWidth: isSideways ? 420 : .infinity) }
             }
-            if let shown { TintLegend(tint: shown, ground: ground, font: Typeface.map(12)).frame(maxWidth: isSideways ? 420 : .infinity) }
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            .padding(Theme.gutter)
         }
-        .padding(Theme.gutter)
-    }
-
-    private func playhead(_ bring: @escaping () -> Void) -> some View {
-        Button(action: bring) {
-            Label("Playhead", systemImage: "chevron.up")
-                .font(Typeface.map(16, .bold))
-                .lineLimit(1).minimumScaleFactor(0.7)
-                .padding(.horizontal, Tokens.s8)
-                .frame(minHeight: Theme.minTarget)
-                .foregroundStyle(Theme.text)
-                .background(Theme.raised, in: Capsule())
-                .overlay(Capsule().stroke(Theme.rule, lineWidth: 1))
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Show the playhead")
-        .accessibilityIdentifier("playhead-show")
-    }
-
-    private var colour: some View {
-        @Bindable var tools = tools
-        return Menu {
-            Picker("Colour the route by", selection: $tools.tint) {
-                Text("One colour").tag(TintKind?.none)
-                ForEach(tints) { Text($0.kind.label(skis: skis)).tag(Optional($0.kind)) }
-            }
-        } label: {
-            Label(shown?.kind.label(skis: skis) ?? "Colour", systemImage: "paintpalette")
-                .font(Typeface.map(16, .bold))
-                .lineLimit(1).minimumScaleFactor(0.7)
-                .padding(.horizontal, Tokens.s8)
-                .frame(minHeight: Theme.minTarget)
-                .foregroundStyle(shown == nil ? Theme.text : Theme.onAccent)
-                .background(shown == nil ? Theme.raised : Theme.accent, in: Capsule())
-                .overlay(Capsule().stroke(Theme.rule, lineWidth: 1))
-        }
-        .accessibilityLabel("Colour the route by")
-        .accessibilityValue(shown?.kind.label(skis: skis) ?? "One colour")
-        .accessibilityIdentifier("map-tint")
     }
 
     private var locate: some View {
@@ -221,12 +181,37 @@ struct MapControls: View {
             .overlay(Circle().stroke(Theme.rule, lineWidth: 1))
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(locateLabel)
+        .accessibilityLabel(tools.placeLabel)
         .accessibilityIdentifier("map-locate")
     }
+}
 
-    private var locateLabel: String {
-        switch tools.locating {
+/// "Show where I am", in the menu.
+struct PlaceItem: View {
+    let tools: MapTools
+    var body: some View { Button(tools.placeLabel, systemImage: "location") { tools.locate() } }
+}
+
+/// The ways this route can be coloured, one inside the menu.
+struct TintItem: View {
+    @Bindable var tools: MapTools
+    let tints: [RouteTint]
+    let skis: Bool
+
+    var body: some View {
+        Menu("Colour the route by", systemImage: "paintpalette") {
+            Picker("Colour the route by", selection: $tools.tint) {
+                Text("One colour").tag(TintKind?.none)
+                ForEach(tints) { Text($0.kind.label(skis: skis)).tag(Optional($0.kind)) }
+            }
+            .pickerStyle(.inline)
+        }
+    }
+}
+
+extension MapTools {
+    var placeLabel: String {
+        switch locating {
         case .off: "Show where I am"
         case .finding: "Finding where you are. Stop"
         case .following: "Hide where I am"

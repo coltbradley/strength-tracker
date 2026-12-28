@@ -15,6 +15,7 @@ import SwiftUI
 struct StrengthMacApp: App {
     @NSApplicationDelegateAdaptor(QuitGuard.self) private var quitGuard
     @State private var account: MacAccount
+    @AppStorage(PlanBoard.weekStartKey) private var weekStartsOn = PlanBoard.monday
 
     init() {
         // Before the first window draws.
@@ -32,6 +33,7 @@ struct StrengthMacApp: App {
                 .background(Theme.paper.ignoresSafeArea())
                 .font(Words.body)
                 .tint(Theme.accent)
+                .environment(\.trackWeekStart, weekStartsOn)
         }
         .defaultSize(width: 1280, height: 860)
         .windowResizability(.contentMinSize)

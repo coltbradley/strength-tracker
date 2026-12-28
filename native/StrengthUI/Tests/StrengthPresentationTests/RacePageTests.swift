@@ -15,10 +15,6 @@ private let hill = RaceEntry(event: RaceEvent(id: "hill", name: "Hill 50", event
 private func facts(_ race: RaceEntry, _ others: [RaceEntry] = []) -> RaceFacts {
     var f = RaceFacts(today: today, races: others + [race], race: race)
     f.record = RaceRecord()
-    f.build = RaceBuild(
-        day: today,
-        before: [run("t", "2026-12-07", km: 7, s: 2_400, sport: "treadmill_run"), run("a", "2026-12-05", km: 24.6, s: 9_612, up: 1_330, down: nil),
-                 run("b", "2026-11-14", km: 18, s: 10_800, up: 900, down: 950), run("old", "2026-09-01", km: 42, s: 20_000, up: 3_000, down: 3_000)])
     f.runs = []
     f.season = SeasonSnapshot(plan: nil, phases: [], state: [])
     return f
@@ -28,32 +24,19 @@ private func build(_ f: RaceFacts) throws -> RacePage { try #require(RacePage.bu
 
 @Suite("A race's page")
 struct RacePageTests {
-    @Test("before a trail race: what it asks beside the biggest day of twelve weeks, with its date, and no score")
-    func asks() throws {
+    @Test("before a race: how far off, and its own figures")
+    func before() throws {
         let page = try build(facts(hill))
         #expect(page.isAhead && page.figure == "179 days" && page.figureNote == "to go" && page.kind == "Main race · Trail")
         #expect(page.facts.map(\.value) == ["50 km", "2,400 m", "2,650 m"])
-        #expect(page.asks.map(\.title) == ["Distance", "Time running", "Climb", "Descent"])
-        let by = Dictionary(uniqueKeysWithValues: page.asks.map { ($0.title, $0) })
-        // The 42 km run is older than twelve weeks.
-        #expect(by["Distance"]?.have == "Longest run 24.6 km, Sat 5 Dec")
-        #expect(by["Time running"]?.asks == "Not known: no earlier race like it")
-        #expect(by["Time running"]?.have == "Longest run 3:00:00, Sat 14 Nov")
-        #expect(by["Climb"]?.asks == "2,400 m in one day" && by["Climb"]?.detail == nil)
-        #expect(by["Descent"]?.have == "Most in one run 950 m, Sat 14 Nov")
-        // Indoors has no height to miss.
-        #expect(by["Descent"]?.detail == "1 run without a recorded height is left out.")
-        #expect(!page.asks.contains { $0.spoken.contains("%") })
         #expect(page.unread == nil && page.debrief.isEmpty && page.laps.isEmpty && page.nothing.isEmpty)
     }
 
-    @Test("a flat road race asks nothing of the hills, and is read beside the last one like it")
+    @Test("a road race stands beside the last one like it")
     func road() throws {
         let last = RaceEntry(event: RaceEvent(id: "s26", name: "Spring 5 km 2026", eventOn: "2026-03-29", distanceKm: 5, terrain: "road"),
                              debrief: RaceDebrief(eventId: "s26", finishS: 1_500))
         let page = try build(facts(RaceEntry(event: RaceEvent(id: "s27", name: "Spring 5 km", eventOn: "2027-03-28", distanceKm: 5, terrain: "road")), [last, hill]))
-        #expect(page.asks.map(\.title) == ["Distance", "Time running"])
-        #expect(page.asks[1].asks == "25:00 at Spring 5 km 2026, Sun 29 Mar")
         #expect(page.others.map(\.id) == ["s26"])
     }
 
@@ -86,14 +69,13 @@ struct RacePageTests {
     @Test("after: the time, the laps beside the plan, the debrief and the run")
     func after() async throws {
         let f = try #require(await RaceFacts.read(FixtureReads(), id: "race-ridge", today: today)).value
-        #expect(f.build == nil)
         let page = try build(f)
         #expect(!page.isAhead && page.figure == "1:29:12" && page.figureNote == "finish time" && page.runId == "r-1")
         #expect(page.facts.contains(Fact(label: "Pace", value: "6:49 /km")) && page.facts.contains(Fact(label: "Your watch", value: "1:30:00")))
         #expect(page.sections[0].went == "5 laps, heart rate 144 to 158" && page.sections[1].went == "8 laps, heart rate 153 to 166")
         #expect(page.laps.count == 13 && page.laps[0].pace == "6:38" && page.laps[1].clock == "14:13")
         #expect(page.debrief.map(\.label) == ["Conditions", "Lessons"] && page.debrief[0].value == "11 °C. Fog on top, wet roots")
-        #expect(page.asks.isEmpty && page.unread == nil && page.nothing.isEmpty)
+        #expect(page.unread == nil && page.nothing.isEmpty)
     }
 
     @Test("race day is ahead until something is known of it; a race with nothing says so")
@@ -115,8 +97,7 @@ struct RacePageTests {
     func missing() throws {
         var f = facts(hill)
         f.season = nil
-        f.build = nil
-        #expect(try build(f).unread == "Couldn’t load your runs and your season. Refresh to try again.")
+        #expect(try build(f).unread == "Couldn’t load your season. Refresh to try again.")
         f.isFirstLook = true
         #expect(try build(f).unread == nil)
         f.race = nil
@@ -138,7 +119,7 @@ struct RacePageTests {
         try DistanceUnit.$override.withValue(.mi) {
             let page = try build(f)
             #expect(page.facts[0].value == "8.1 mi" && page.sections[0].title == "0 to 3.1 mi" && page.laps[0].end == "0.6")
-            #expect(try build(facts(hill)).asks[2].asks == "7,874 ft in one day")
+            #expect(try build(facts(hill)).facts[1].value == "7,874 ft")
         }
     }
 }

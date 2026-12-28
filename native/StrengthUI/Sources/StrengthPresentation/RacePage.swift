@@ -1,10 +1,9 @@
-// One race on one page. Before it: how far off it is, what it asks beside what
-// the last weeks show, the plan, the key runs and the phases until then. After
+// One race on one page. Before it: how far off it is, the plan, the key runs and
+// the phases until then; where the training stands is the On track card's. After
 // it: the result, the splits, how it went against the plan and the debrief.
 //
-// "Asks" and "you have" are two facts next to each other. Nothing here scores
-// them, and nothing predicts a time: an estimate must be the server's own, with
-// its basis and range (docs/decisions.md), and it has none.
+// Nothing here predicts a time: an estimate must be the server's own, with its
+// basis and range (docs/decisions.md), and it has none.
 
 import Foundation
 import StrengthCore
@@ -19,7 +18,6 @@ public struct RaceFacts: Sendable {
     /// nil: the race was taken away, or there is no next one.
     public var race: RaceEntry?
     public var record: RaceRecord?
-    public var build: RaceBuild?
     public var season: SeasonSnapshot?
     public var runs: [PlannedRun]?
     /// Saved copies only, while the server is asked: what is missing is on its way.
@@ -58,11 +56,9 @@ public struct RaceFacts: Sendable {
         let asksAhead = race.map { isAhead($0, today) } ?? false, day = race?.event.eventOn ?? today
         // All in one scope: Swift 6.0 aborts when an `async let` ends inside another's.
         async let record = part(race != nil) { await reads.raceRecord(id: race?.id ?? "") }
-        async let build = part(asksAhead) { await reads.raceRunsBefore(today) }
         async let season = part(asksAhead) { await reads.season() }
         async let runs = part(asksAhead) { await reads.raceRuns(from: today, to: day) }
         facts.record = keep(await record)
-        facts.build = keep(await build)
         facts.season = keep(await season)
         facts.runs = keep(await runs)
         let old = ages.filter { $0.stale != nil }
@@ -76,16 +72,6 @@ public struct RaceFacts: Sendable {
 }
 
 public struct RacePage: Equatable, Sendable {
-    /// Two facts next to each other, never a verdict.
-    public struct Ask: Identifiable, Equatable, Sendable {
-        public var id: String { title }
-        public var title: String
-        public var asks: String
-        public var have: String
-        public var detail: String?
-        public var spoken: String { "\(title). The race asks: \(asks). You have: \(have)." + (detail.map { " \($0)" } ?? "") }
-    }
-
     public struct Section: Identifiable, Equatable, Sendable {
         public var id: Int
         public var title: String
@@ -134,7 +120,6 @@ public struct RacePage: Equatable, Sendable {
     public var kind: String
     public var facts: [Fact]
     public var notes: String?
-    public var asks: [Ask]
     public var sections: [Section]
     public var planNotes: String?
     public var planNote: String?
@@ -152,8 +137,6 @@ public struct RacePage: Equatable, Sendable {
     /// Which parts could not be read.
     public var unread: String?
 
-    public static let asksTitle = "What it asks, and what you have"
-    public static let asksNote = "Your side is from the last \(RaceBuild.weeks) weeks of runs."
     public static let planTitle = "Race plan"
     public static let sessionsTitle = "Key runs until then"
     public static let seasonTitle = "Your season until then"
@@ -171,7 +154,7 @@ public struct RacePage: Equatable, Sendable {
             figure: isAhead ? RaceRow.wait(e.eventOn, f.today) : result.time ?? result.outcome ?? "No time",
             figureNote: isAhead ? (RaceRow.wait(e.eventOn, f.today).hasSuffix("days") ? "to go" : "") : result.time == nil ? "" : result.source,
             kind: kind(e), facts: facts(race, result, isAhead: isAhead), notes: RaceGoal.split(e.notes).rest,
-            asks: [], sections: [], sessions: [], season: [], splits: [], laps: [], debrief: [], nothing: [],
+            sections: [], sessions: [], season: [], splits: [], laps: [], debrief: [], nothing: [],
             others: others.map { RaceRow($0, today: f.today) }
         )
         let laps = f.record?.laps ?? []
@@ -181,7 +164,6 @@ public struct RacePage: Equatable, Sendable {
             if page.sections.contains(where: { $0.went != nil }) { page.planNote = "Under each stretch: the laps your watch cut inside it." }
         }
         if isAhead {
-            if let b = f.build { page.asks = asks(race, others, b, timeZone) }
             page.sessions = sessions(f.runs ?? [], e, f.today)
             page.season = f.season.map { season($0, e, f.today) } ?? []
         } else {
@@ -195,7 +177,7 @@ public struct RacePage: Equatable, Sendable {
         }
         if !f.isFirstLook {
             let parts: [(String, Bool)] = [
-                ("the race plan and laps", f.record == nil), ("your runs", isAhead && f.build == nil),
+                ("the race plan and laps", f.record == nil),
                 ("your season", isAhead && f.season == nil),
                 ("your coach’s runs", isAhead && f.runs == nil),
             ]
@@ -251,44 +233,6 @@ public struct RacePage: Equatable, Sendable {
     static func name(_ text: String) -> String {
         text.lowercased().split { !$0.isLetter && !$0.isNumber }.filter { !($0.count == 4 && ($0.hasPrefix("19") || $0.hasPrefix("20")) && Int($0) != nil) }
             .joined(separator: " ")
-    }
-
-    // MARK: Asks and have
-
-    static func asks(_ race: RaceEntry, _ others: [RaceEntry], _ b: RaceBuild, _ tz: TimeZone) -> [Ask] {
-        let e = race.event, since = Dates.dayNumber(b.day).map { Dates.day(fromNumber: $0 - 7 * RaceBuild.weeks + 1) } ?? b.day
-        let runs = b.before.compactMap { a in RunIntensityModel.day(a.startedAt, tz).map { (day: $0, run: a) } }.filter { $0.day >= since && $0.day <= b.day }
-        func most(_ value: (Activity) -> Double?) -> (day: String, run: Activity, value: Double)? {
-            runs.compactMap { r in value(r.run).map { (day: r.day, run: r.run, value: $0) } }.max { ($0.value, $0.day) < ($1.value, $1.day) }
-        }
-        func on(_ day: String) -> String { Dates.day(day, today: b.day) }
-        let none = "No run in the last \(RaceBuild.weeks) weeks"
-        let before = others.first { RaceResult($0).seconds != nil }
-        var out: [Ask] = []
-
-        if let km = e.distanceKm {
-            let far = most(\.distanceM)
-            out.append(Ask(title: "Distance", asks: DistanceUnit.current.trimmedDistance(km * 1000, 1),
-                           have: far.map { "Longest run \(EnduranceText.distance($0.value)), \(on($0.day))" } ?? none))
-        }
-        let long = most(\.elapsedS)
-        out.append(Ask(title: "Time running",
-                       asks: before.map { "\(RaceResult($0).time ?? "") at \($0.event.name), \(on($0.event.eventOn))" } ?? "Not known: no earlier race like it",
-                       have: long.map { "Longest run \(EnduranceText.duration($0.value)), \(on($0.day))" } ?? none))
-        // Indoors there is no height to miss.
-        let outside = runs.filter { !Sport.isIndoor($0.run.sport) }
-        func height(_ title: String, _ asked: Double?, _ value: @escaping (Activity) -> Double?) {
-            // A flat race that says nothing of its hills has nothing to ask here.
-            guard asked ?? 0 > 0 || (asked == nil && ["trail", "mixed"].contains(e.terrain)) else { return }
-            let top = most(value), missing = outside.filter { value($0.run) == nil }.count
-            out.append(Ask(title: title, asks: asked.map { "\(EnduranceText.height($0)) in one day" } ?? "Not entered for this race",
-                           have: top.map { "Most in one run \(EnduranceText.height($0.value)), \(on($0.day))" }
-                               ?? (runs.isEmpty ? none : "No run with a recorded height"),
-                           detail: missing > 0 && top != nil ? "\(TrendsText.count(missing, "run")) without a recorded height \(missing == 1 ? "is" : "are") left out." : nil))
-        }
-        height("Climb", e.ascentM, \.ascentM)
-        height("Descent", e.descentM, \.descentM)
-        return out
     }
 
     // MARK: Plan

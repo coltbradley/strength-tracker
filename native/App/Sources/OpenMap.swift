@@ -7,19 +7,20 @@ import StrengthPresentation
 import SwiftUI
 import UIKit
 
-struct OpenMap<Ground: View, Marks: View, Foot: View>: View {
+struct OpenMap<Ground: View, Marks: View, Foot: View, More: View>: View {
     let title: String
     @Binding var cover: MapCover
     /// False while a page of the app lies over the map.
     var turns = true
     /// The playhead was put away by itself.
     var footIsAway = false
-    let choose: () -> Void
     let close: () -> Void
     @ViewBuilder let ground: () -> Ground
     /// On the map, clear of the notch. It is told whether the phone is sideways.
     @ViewBuilder let marks: (Bool) -> Marks
     @ViewBuilder let foot: (Bool) -> Foot
+    /// What this map can do that is not wanted at every look: the menu's first items.
+    @ViewBuilder let more: () -> More
 
     @Environment(\.accessibilityReduceMotion) private var isStill
     @Environment(\.accessibilityVoiceOverEnabled) private var hasVoiceOver
@@ -27,6 +28,7 @@ struct OpenMap<Ground: View, Marks: View, Foot: View>: View {
     /// This map's place with MapRotation.
     @State private var seat = UUID()
     @State private var isClosing = false
+    @State private var isReporting = false
 
     var body: some View {
         GeometryReader { room in
@@ -46,6 +48,7 @@ struct OpenMap<Ground: View, Marks: View, Foot: View>: View {
         .statusBarHidden(cover.isBare)
         .persistentSystemOverlays(cover.isBare ? .hidden : .automatic)
         .accessibilityAction(.escape) { shut() }
+        .sheet(isPresented: $isReporting) { ReportSheet(screen: "Map") }
         .onChange(of: hasVoiceOver || hasSwitches, initial: true) { _, isOn in cover.isAssisted = isOn }
         .onChange(of: turns) { _, turns in MapRotation.shared.sit(seat, turns: turns) }
         .onAppear { MapRotation.shared.sit(seat, turns: turns) }
@@ -73,10 +76,18 @@ struct OpenMap<Ground: View, Marks: View, Foot: View>: View {
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: Tokens.s4)
             }
-            BugBarButton(screen: "Map").buttonStyle(MapIcon(isRaised: isSideways))
-            Button("What the map shows", systemImage: "square.3.layers.3d", action: choose)
-                .buttonStyle(MapIcon(isRaised: isSideways))
-                .accessibilityIdentifier("map-look")
+            Menu("More", systemImage: "ellipsis") {
+                more()
+                Section {
+                    // Turning the phone does it too, but not with its rotation lock on.
+                    Button(isSideways ? "Turn the map upright" : "Turn the map sideways", systemImage: "rotate.right") { MapRotation.shared.press() }
+                    Button("Report a problem", systemImage: "ladybug") { isReporting = true }
+                }
+            }
+            .menuOrder(.fixed)
+            .menuStyle(.button)
+            .buttonStyle(MapIcon(isRaised: isSideways))
+            .accessibilityIdentifier("map-more")
             Button(action: shut) {
                 Text("Done")
                     .font(Typeface.map(17, .bold))
@@ -160,45 +171,17 @@ struct MapIcon: ButtonStyle {
     }
 }
 
-/// Full screen, turn, and what else the map in sight can do: one under the
-/// other, or side by side where that is too tall.
-struct MapButtons<More: View>: View {
+/// The one button on the map itself besides 2D and 3D.
+struct FullScreenButton: View {
     @Binding var cover: MapCover
-    let isSideways: Bool
-    @ViewBuilder let more: () -> More
 
     var body: some View {
-        ViewThatFits(in: .vertical) {
-            VStack(spacing: Tokens.s4) {
-                own
-                more()
-            }
-            HStack(alignment: .top, spacing: Tokens.s4) {
-                VStack(spacing: Tokens.s4) { more() }
-                VStack(spacing: Tokens.s4) { own }
-            }
-            HStack(spacing: Tokens.s4) {
-                more()
-                own
-            }
-        }
-        .buttonStyle(MapIcon())
-    }
-
-    @ViewBuilder private var own: some View {
         // It would do nothing: the controls stay.
         if !cover.isAssisted {
-            Button("Full screen", systemImage: "arrow.up.left.and.arrow.down.right") { cover.tap() }
+            Button("Full screen", systemImage: "arrow.up.left.and.arrow.down.right") { cover.hide() }
+                .buttonStyle(MapIcon())
                 .accessibilityHint("Only the map. A tap on it brings the controls back")
                 .accessibilityIdentifier("map-full-screen")
         }
-        Button(isSideways ? "Turn the map upright" : "Turn the map sideways", systemImage: "rotate.right") { MapRotation.shared.press() }
-            .accessibilityIdentifier("map-rotate")
-    }
-}
-
-extension MapButtons where More == EmptyView {
-    init(cover: Binding<MapCover>, isSideways: Bool) {
-        self.init(cover: cover, isSideways: isSideways) { EmptyView() }
     }
 }

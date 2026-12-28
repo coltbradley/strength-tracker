@@ -14,11 +14,21 @@ public struct MapCover: Equatable, Sendable {
 
     public init() {}
 
-    /// A tap on the map, or the full-screen button. A tap that met something on
-    /// the map (a run's line) does what that does, and never hides as well.
-    public mutating func tap(metSomething: Bool = false) {
+    /// The full-screen button. The same touch can reach the map under it too,
+    /// before or after, and would bring everything back.
+    public mutating func hide(at now: Date = Date()) {
+        isBare = !isAssisted
+        hidden = now
+    }
+
+    /// A tap on the map puts everything away or brings it back. One that met something
+    /// on the map (a run's line) does what that does, and never hides as well.
+    public mutating func tap(metSomething: Bool = false, at now: Date = Date()) {
+        if let hidden, abs(now.timeIntervalSince(hidden)) < 0.5 { return }
         isBare = !isBare && !isAssisted && !metSomething
     }
+
+    private var hidden: Date?
 }
 
 /// Which way round the screen may be. The app is upright; only an open map that

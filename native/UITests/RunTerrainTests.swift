@@ -16,10 +16,7 @@ final class RunTerrainTests: XCTestCase {
         let app = open("light", ["-short-film"])
         let terrain = solid(app)
         waitUntilDrawn(terrain, app)
-        let ask = app.buttons["terrain-film"]
-        XCTAssertTrue(ask.waitForExistence(timeout: 8))
-        XCTAssertGreaterThanOrEqual(ask.frame.height, 44)
-        ask.tap()
+        app.chooseOnMap("Share film")
         let hides = app.switches["film-hide-ends"].firstMatch
         XCTAssertTrue(hides.waitForExistence(timeout: 8))
         XCTAssertEqual(hides.value as? String, "1", "the ends are hidden unless asked for")
@@ -109,7 +106,7 @@ final class RunTerrainTests: XCTestCase {
         let app = open(theme, racing: true)
         let terrain = solid(app)
         waitUntilDrawn(terrain, app)
-        XCTAssertFalse(app.buttons["map-locate"].exists, "the 3D view cannot show the phone")
+        XCTAssertFalse(app.mapMenuHas("Show where I am"), "the 3D view cannot show the phone")
         shot(app, "terrain", theme)
 
         // The playhead marks a moment on the ground, and where the older run was by then.
@@ -125,29 +122,27 @@ final class RunTerrainTests: XCTestCase {
         Thread.sleep(forTimeInterval: 1)
         shot(app, "terrain-turned", theme)
 
-        tapWhenReady(app.buttons["map-tint"])
-        tapWhenReady(app.buttons["Steepness"].firstMatch)
-        tapWhenReady(app.buttons["terrain-whole"])
+        app.chooseOnMap("Colour the route by", "Steepness")
+        app.chooseOnMap("Show the whole run")
         Thread.sleep(forTimeInterval: 2)
         shot(app, "terrain-steepness", theme)
-        app.buttons["map-tint"].tap()
-        tapWhenReady(app.buttons["One colour"].firstMatch)
+        app.chooseOnMap("Colour the route by", "One colour")
 
         // Another look, drawn on the same ground.
-        tapWhenReady(app.buttons["map-look"])
+        app.chooseOnMap("What the map shows")
         tapWhenReady(app.buttons["map-look-\(theme == "dark" ? "ink" : "poster")"])
         app.buttons["Close"].tap()
         // The old look stays, still "Drawn", until the new one is ready.
         Thread.sleep(forTimeInterval: 8)
         waitUntilDrawn(terrain, app)
         shot(app, "terrain-look", theme)
-        tapWhenReady(app.buttons["map-look"])
+        app.chooseOnMap("What the map shows")
         tapWhenReady(app.buttons["map-look-standard"])
         app.buttons["Close"].tap()
 
         app.buttons["map-2d"].tap()
         XCTAssertTrue(terrain.waitForNonExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["map-locate"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.mapMenuHas("Show where I am"))
         app.buttons["Done"].tap()
         app.terminate()
     }

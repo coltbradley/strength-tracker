@@ -1,6 +1,5 @@
-// The places on a race's page that other work fills. Each is drawn where it
-// belongs already and shows nothing until its body does: give it one, and
-// nothing else has to change. An empty one takes no room.
+// What a race's page shows from elsewhere: each reads for itself, and takes no
+// room where it has nothing to say.
 
 #if canImport(SwiftUI)
 import StrengthPresentation
@@ -29,12 +28,10 @@ struct RaceFuelSlot: View {
 /// Before a race, first on the page: "On track".
 struct RaceOnTrackSlot: View {
     let reads: any RaceDesk
-    let race: RaceEvent
-    /// Races like it that were run, newest first (`RaceRow.id` is the event's).
-    let earlier: [RaceRow]
+    let raceId: String
     let timeZone: TimeZone
     let today: String
     let reload: Int
-    var body: some View { EmptyView() }
+    var body: some View { OnTrackCard(reads: reads, timeZone: timeZone, today: today, reload: reload, raceId: raceId) }
 }
 #endif
