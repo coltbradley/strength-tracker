@@ -239,6 +239,7 @@ for (const { file, fn, args, bodies, least } of [
   { file: "AthleteZones.swift", fn: "zone_set_zones", args: ["p_user"], least: 10,
     bodies: ["zone_set_zones", "gr_hr_zones", "gr_zones", "gr_verdict"] },
   { file: "ZoneWrites.swift", fn: "zone_set_timeline", args: ["p_user"], least: 10, bodies: ["zone_set_timeline", "zone_set_zones_on"] },
+  { file: "ThresholdOpinions.swift", fn: "threshold_opinions", args: ["p_user"], least: 6, bodies: ["threshold_opinions"] },
   // Arguments only: it answers with nothing the app reads.
   { file: null, fn: "set_zone_sets", args: ["p_sets", "p_starts_on"], bodies: [] },
 ]) {

@@ -1121,6 +1121,8 @@ async function decemberProbes(db, userId) {
                 from public.activity_hr_zone_time('${run.id}') t` },
       { name: "zones page: every change of zones (rls)", object: "zone_set_timeline", role: "authenticated",
         sql: `select length(public.zone_set_timeline(${U})::text)` },
+      { name: "zones page: threshold two ways (rls)", object: "threshold_opinions", role: "authenticated",
+        sql: `select length(public.threshold_opinions(${U})::text)` },
       // The post-run log: the guard stamps a confirmation time from the
       // athlete's history and supersedes the live note on every copy.
       { name: "insert annotation (rls)", object: "activity_annotations", role: "authenticated", writes: true,

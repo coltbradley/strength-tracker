@@ -689,8 +689,61 @@ comment on function public.zone_set_timeline(uuid) is
   'are new. SECURITY INVOKER; the signed-in athlete, or the service role for the user it passes.';
 
 -- 4. THE ATHLETE'S EDIT ----------------------------------------------------------------
--- p_sets: [{id, anchor, method: by_hand | max_hr, input, power_source?, note?}], ids made on the
+-- p_sets: [{id, anchor, method: by_hand | max_hr | from_runs, input, power_source?, note?}]; from_runs
+-- (lthr) names no number: it takes what threshold_from_runs says, with the runs it rests on. ids made on the
 -- device, so a retry writes nothing twice. A new revision of each; nothing is overwritten.
+
+-- OUR threshold heart rate, worked out from the athlete's own recordings, and the one place that says it:
+-- races of 30 to 60 minutes by their average heart rate, or a 30-minute trial by its last 20 minutes.
+-- The heart rate is what the strap or the watch measured. No threshold, zone, training effect or VO2 max
+-- of the watch's maker is read. Nothing when no such run is known: easy runs cannot say.
+create function public.threshold_from_runs(p_user uuid)
+returns table (value numeric, method text, measured_on date, runs int, inputs jsonb)
+language sql stable set search_path = public, pg_temp
+as $$
+  select x.value, x.method, x.measured_on, x.runs, x.inputs
+    from (select 1 as rank, a.value, a.method, a.measured_on, a.supporting_runs as runs, a.inputs
+            from public.v_anchor_candidates a where a.user_id = p_user and a.anchor = 'lthr'
+          union all
+          -- Older than the eight weeks the candidates are read from, or told by the athlete: what was made of it then.
+          select 2, z.value, z.method, z.measured_on, 1, z.inputs
+            from public.zone_sets z
+           where z.user_id = p_user and z.anchor = 'lthr' and z.confirmed_at is not null and z.method in ('race_effort', 'tt_30min')) x
+   order by x.measured_on desc, x.rank limit 1
+$$;
+comment on function public.threshold_from_runs(uuid) is
+  'The threshold heart rate worked out from the athlete''s own races and trials (v_anchor_candidates, else the newest confirmed one), '
+  'independent of any watch maker''s estimate. No row when no such run is known. SECURITY INVOKER.';
+
+-- Ours beside the watch's, for the athlete's own screen. The watch's figure is a third party's
+-- (data_origin_policy): no tool reads this function.
+create function public.threshold_opinions(p_user uuid)
+returns jsonb language plpgsql stable set search_path = public, pg_temp
+as $$
+declare
+  v_noise numeric;
+  v_ours record;
+  v_watch record;
+  v_live uuid;
+begin
+  perform public.guardrail_assert_caller(p_user);
+  v_noise := public.guardrail_param(p_user, 'zones.change_threshold', 'hr_bpm');
+  select * into v_ours from public.threshold_from_runs(p_user);
+  select z.* into v_watch from zone_sets z
+   where z.user_id = p_user and z.anchor = 'lthr' and z.method = 'watch_estimate' order by z.created_at desc, z.id limit 1;
+  select z.zone_set_id into v_live from v_zone_sets z where z.user_id = p_user and z.anchor = 'lthr' limit 1;
+  return jsonb_build_object(
+    'ours', case when v_ours.value is not null then jsonb_build_object('value', v_ours.value, 'method', v_ours.method, 'measured_on', v_ours.measured_on,
+      'in_use', exists (select 1 from zone_sets z where z.id = v_live and z.method in ('race_effort', 'tt_30min') and z.value = v_ours.value)) end,
+    'watch', case when v_watch.id is not null then jsonb_build_object('value', v_watch.value, 'measured_on', v_watch.measured_on, 'zone_set_id', v_watch.id,
+      'in_use', v_watch.id is not distinct from v_live, 'waiting', v_watch.confirmed_at is null and v_watch.dismissed_at is null) end,
+    'agree', case when v_ours.value is not null and v_watch.id is not null then abs(v_ours.value - v_watch.value) <= v_noise end);
+end
+$$;
+comment on function public.threshold_opinions(uuid) is
+  'The threshold heart rate two ways: ours (threshold_from_runs) and the watch''s newest (watch_estimate), whether they agree within '
+  'zones.change_threshold, and which is in use. For the athlete''s own screen; no tool reads it. SECURITY INVOKER.';
+
 create function public.set_zone_sets(p_sets jsonb, p_starts_on date default null)
 returns jsonb language plpgsql set search_path = public, pg_temp
 as $$
@@ -699,6 +752,9 @@ declare
   v_from date;
   v jsonb;
   v_r jsonb;
+  v_method text;
+  v_input jsonb;
+  v_on date;
 begin
   if v_user is null then
     raise exception 'only the athlete sets their zones' using errcode = '42501';
@@ -709,18 +765,28 @@ begin
   v_from := public.zone_set_starts(v_user, p_starts_on);
   perform pg_advisory_xact_lock(hashtextextended('zone_sets:' || v_user::text, 0));
   for v in select value from jsonb_array_elements(p_sets) loop
-    if coalesce(v ->> 'method', '') not in ('by_hand', 'max_hr') then
-      raise exception 'an edit is by_hand or max_hr' using errcode = '22023';
+    if coalesce(v ->> 'method', '') not in ('by_hand', 'max_hr', 'from_runs') then
+      raise exception 'an edit is by_hand, max_hr or from_runs' using errcode = '22023';
     end if;
     -- Sent before. (The guard supersedes before a conflict could be seen.)
     continue when exists (select 1 from zone_sets z where z.id = (v ->> 'id')::uuid);
-    v_r := public.zone_set_resolve(v ->> 'anchor', v ->> 'method', v -> 'input');
+    v_method := v ->> 'method';
+    v_input := v -> 'input';
+    v_on := v_from;
+    if v_method = 'from_runs' then
+      -- The server's own reading; whatever number came with it is not looked at.
+      select t.method, t.inputs, t.measured_on into v_method, v_input, v_on from public.threshold_from_runs(v_user) t where v ->> 'anchor' = 'lthr';
+      if v_method is null then
+        raise exception 'Your runs do not give this threshold yet.' using errcode = '23514';
+      end if;
+    end if;
+    v_r := public.zone_set_resolve(v ->> 'anchor', v_method, v_input);
     if v_r ->> 'outcome' <> 'ok' then
       raise exception '%', v_r ->> 'reason' using errcode = '23514';
     end if;
     insert into zone_sets (id, user_id, anchor, method, value, zone_floor, power_source, measured_on, starts_on, inputs, note, proposed_by, confirmed_at)
-    values ((v ->> 'id')::uuid, v_user, v ->> 'anchor', v ->> 'method', (v_r ->> 'value')::numeric, (v_r ->> 'zone_floor')::numeric,
-            v ->> 'power_source', v_from, v_from, v -> 'input', nullif(btrim(v ->> 'note'), ''), 'athlete', now());
+    values ((v ->> 'id')::uuid, v_user, v ->> 'anchor', v_method, (v_r ->> 'value')::numeric, (v_r ->> 'zone_floor')::numeric,
+            v ->> 'power_source', v_on, v_from, v_input, nullif(btrim(v ->> 'note'), ''), 'athlete', now());
   end loop;
   foreach v in array array[public.zone_set_zones_on(v_user, v_from), public.zone_set_zones(v_user)] loop
     if v -> 'hr' ->> 'outcome' <> 'ok' then
@@ -955,7 +1021,9 @@ revoke all on function public.zone_set_from(public.zone_sets), public.zone_set_o
   public.activity_hr_zone_time(uuid, boolean) from public, anon, authenticated, service_role;
 grant execute on function public.zone_set_from(public.zone_sets), public.zone_set_on(uuid, text, text, date),
   public.zone_set_zones_on(uuid, date), public.zone_set_timeline(uuid), public.activity_hr_zone_time(uuid, boolean) to authenticated, service_role;
-grant execute on function public.set_zone_sets(jsonb, date) to authenticated;
+revoke all on function public.threshold_from_runs(uuid), public.threshold_opinions(uuid) from public, anon, authenticated, service_role;
+grant execute on function public.threshold_from_runs(uuid) to authenticated, service_role;
+grant execute on function public.set_zone_sets(jsonb, date), public.threshold_opinions(uuid) to authenticated;
 revoke all on public.v_run_domain_time_zones from public, anon, authenticated, service_role;
 grant select on public.v_run_domain_time_zones to authenticated, service_role;
 

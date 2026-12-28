@@ -12011,6 +12011,29 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     assertEq(z.hr.zones.map((x) => num(x.high)), [137, 156, 165, 175, null], "the four edges");
     assertEq((await asUser(ZT2, `select distinct confidence from v_zone_sets where method = 'max_hr'`)).rows, [{ confidence: "low" }], "a guide, not a test");
   });
+
+  await check("zones over time: threshold_from_runs is a race's own heart rate, never the watch's; both stand side by side and the athlete picks", async () => {
+    const T = "00000000-0000-4000-8000-0000002b2903";
+    await db.exec(`insert into auth.users (id, email) values ('${T}', 'zt3@example.test')`);
+    const both = async () => (await asUser(T, `select threshold_opinions($1::uuid) as o`, [T])).rows[0].o;
+    const watch = (v) => db.query(`insert into zone_sets (user_id, anchor, method, value, measured_on, inputs, proposed_by, confirmed_at)
+      values ($1, 'lthr', 'watch_estimate', $2, current_date, '{}', 'engine', null) returning id`, [T, v]);
+    assertEq(await both(), { ours: null, agree: null, watch: null }, "nothing known, nothing said");
+    await watch(181);
+    const alone = await both();
+    assertEq([alone.ours, alone.watch.value, alone.watch.waiting, alone.agree], [null, 181, true, null], "the watch's figure is never taken for ours");
+    assertEq((await asUser(T, `select * from threshold_from_runs($1::uuid)`, [T])).rows, [], "nor read by the one function that is ours");
+    assertEq(await codeOf(() => set(T, [{ id: "00000000-0000-4000-8000-0000002b29f0", anchor: "lthr", method: "from_runs" }])), "23514", "no run gives it yet");
+    const race = (await db.query(`insert into activities (user_id, source, external_id, sport, started_at, elapsed_s, avg_hr, distance_m)
+      values ($1, 'manual', 'zt3', 'run', now() - interval '9 days', 2700, 171, 10000) returning id`, [T])).rows[0].id;
+    await db.query(`insert into events (user_id, kind, name, event_on, priority, activity_id) values ($1, 'race', 'Ten', current_date - 9, 'B', $2)`, [T, race]);
+    const o = await both();
+    assertEq([o.ours.method, num(o.watch.value), o.agree, o.ours.in_use], ["race_effort", 181, false, false], "they disagree by more than the noise");
+    await set(T, [{ id: "00000000-0000-4000-8000-0000002b29f0", anchor: "lthr", method: "from_runs", input: { bpm: 111 } }]);
+    const live = (await asUser(T, `select method, value from v_zone_sets where user_id = $1 and anchor = 'lthr'`, [T])).rows[0];
+    assertEq([live.method, num(live.value)], ["race_effort", num(o.ours.value)], "ours is taken with its own method, not a number that was sent");
+    assertEq((await both()).ours.in_use, true, "and is in use");
+  });
 }
 
 

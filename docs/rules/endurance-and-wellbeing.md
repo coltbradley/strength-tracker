@@ -451,6 +451,11 @@ about, never refused, edited or moved.
   `by_hand` and `max_hr` are low confidence and the engine never proposes
   them. `zone_floor` is where the zone below the anchor's edge starts, sent by
   the editor so that what was shown is what counts.
+- The athlete's threshold heart rate is ours: `threshold_from_runs(user)` is the
+  one function that says it, from their own races and 30-minute trials, and it
+  reads no watch maker's threshold, zones, training effect or VO2 max. The
+  watch's figure (`watch_estimate`) is a second opinion beside it
+  (`threshold_opinions`); the two are never averaged, and the athlete picks.
 - A change of zones is not a change of fitness. Whether the athlete got faster
   is said only by pace at one fixed heart rate (`HeldTrend`, one method, beside
   no other verdict), and only past twice its error and 1.5%.
