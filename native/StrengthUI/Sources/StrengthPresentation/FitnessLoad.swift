@@ -37,6 +37,21 @@ public enum FitnessLoad {
         return Cached(value: FitnessPage(model: model, missing: found.missing, runs: within(runs.value, range.since(today)).count), fetchedAt: runs.fetchedAt, stale: runs.stale)
     }
 
+    /// The paces run at the top of each heart-rate zone, from the very runs the Running page reads.
+    /// `atMost`: with more runs than this still to be read, nothing: a page that only wants one line does not read a year.
+    public static func inZones(_ reads: any FitnessReads, today: String, timeZone: TimeZone, atMost: Int = .max) async -> Fitness.InZones? {
+        guard let own = await reads.fitnessZones()?.value, own.zones.hr?.outcome == "ok", let day = Dates.dayNumber(today) else { return nil }
+        let first = own.timeline?.compactMap { Dates.dayNumber($0.from) }.min() ?? day
+        guard let runs = await reads.fitnessRuns(since: Dates.day(fromNumber: min(first, day - Fitness.heldDays))) else { return nil }
+        let wanted = within(runs.value, Dates.day(fromNumber: min(first, day - Fitness.heldDays)))
+        if atMost < .max {
+            let saved = await SavedCopy.of { Cached(value: await reads.fitnessDigests(of: wanted, digest: RunFitness.digest, progress: { _, _ in }), fetchedAt: runs.fetchedAt, stale: nil) }
+            guard let saved, saved.value.missing <= atMost else { return nil }
+        }
+        let found = await reads.fitnessDigests(of: wanted, digest: RunFitness.digest, progress: { _, _ in })
+        return Fitness.inZones(found.digests, runs: wanted, zones: own.zones, since: first, today: today, timeZone: timeZone)
+    }
+
     public static func climbs(_ reads: any FitnessReads, range: LookBack, today: String, timeZone: TimeZone, progress: @escaping @Sendable (Int, Int) -> Void = { _, _ in }) async -> Cached<FitnessPage<Climbs>>? {
         async let lines = reads.fitnessRoutes()
         guard let runs = await reads.fitnessRuns(since: range.since(today)), let routes = await lines else { return nil }

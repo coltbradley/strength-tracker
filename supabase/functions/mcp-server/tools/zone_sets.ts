@@ -106,7 +106,9 @@ export function registerGetZoneSets(server: McpServer, db: Db, ctx: RequestConte
         "(from you or the nightly engine); their power source; and the HR, " +
         "speed and power zones the live anchors give; and history, every change " +
         "of their zones with the day it counts from and which anchors were new. " +
-        "A moved zone is often a better measurement, not fitness. Read it before " +
+        "A moved zone is often a better measurement, not fitness. Speed zones are " +
+        "shares of critical speed, for threshold and faster: never give speed zone 2 " +
+        "as the pace at the top of heart-rate zone 2, which is usually much slower. Read it before " +
         "propose_zone_set. " + ANCHOR_READING,
       annotations: RO,
       inputSchema: {},

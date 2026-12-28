@@ -120,11 +120,12 @@ struct ZoneHistoryTests {
     @Test("each edge is a step over time, and each change says what and why")
     func demo() throws {
         let h = try #require(ZoneHistory.build(FixtureReads.zoneTimeline, today: today))
-        #expect(h.sentence == "The top of your zone 2 went from 147 to 151 bpm, and from 5:11 /km to 4:51 /km since Sun 12 Apr 2026.")
-        let heart = try #require(h.charts.first), pace = try #require(h.charts.last), end = try #require(Dates.dayNumber(today))
+        #expect(h.sentence == "The top of your zone 2 went from 147 to 151 bpm since Sun 12 Apr 2026.")
+        let heart = try #require(h.charts.first), end = try #require(Dates.dayNumber(today))
         // Two stretches of each of four edges: the third change moved only the pace.
         #expect(heart.steps.count == 8 && heart.moved.count == 1 && heart.steps.filter { $0.to > end }.count == 4)
-        #expect(pace.kind == .pace && pace.moved == [Dates.dayNumber("2026-11-01")!])
+        // The critical speed's shares are never drawn as zone 2's pace.
+        #expect(h.charts.map(\.kind) == [.heart])
         #expect(Set(heart.names.values) == ["Zone 2 ends", "Threshold"])
         #expect(h.entries.map(\.day) == ["Sun 1 Nov 2026", "Mon 31 Aug 2026", "Sun 12 Apr 2026"])
         #expect(h.entries[1].lines == ["Lactate threshold 163 to 168 bpm, from a 30-minute time trial."])
@@ -137,6 +138,10 @@ struct ZoneHistoryTests {
         var back = FixtureReads.zoneTimeline
         back.append(ZoneChange(from: "2026-12-01", isFirst: false, hr: nil, speed: back[2].speed, changed: [], anchors: [back[2].anchors[1]]))
         let h = ZoneHistory.build(back, today: today)
+        // Without heart-rate zones the pace zones are the zones.
+        let only = ZoneHistory.build(FixtureReads.zoneTimeline.map { c in ZoneChange(from: c.from, isFirst: c.isFirst, hr: nil, speed: c.speed, changed: c.changed, anchors: c.anchors) }, today: today)
+        #expect(only?.charts.map(\.kind) == [.pace] && only?.charts[0].moved == [Dates.dayNumber("2026-11-01")!])
+        #expect(only?.sentence == "The top of your zone 2 went from 5:11 /km to 4:51 /km since Sun 12 Apr 2026.")
         #expect(h?.entries.first?.lines == ["A threshold was taken back."])
         #expect(h?.charts.first?.names.isEmpty == true)
     }
@@ -149,7 +154,12 @@ struct PlannedRunZoneTests {
 
     @Test("an easy run and a threshold run get their range, nothing else does")
     func meant() {
-        #expect(PlannedRunZone.build(run("Easy", ["easy"]), zones: zones)?.text == "Under 140 bpm. On the flat, slower than 4:44 /km.")
+        // Never the critical speed's share as zone 2's pace, nor a pace at another heart rate.
+        #expect(PlannedRunZone.build(run("Easy", ["easy"]), zones: zones)?.text == "Under 140 bpm.")
+        let two = Fitness.ZonePace(zone: 2, bpm: 140, speed: 1_000 / 361, isTrail: false), old = Fitness.ZonePace(zone: 2, bpm: 138, speed: 2.7, isTrail: false)
+        #expect(PlannedRunZone.build(run("Easy", ["easy"]), zones: zones, lately: [two])?.text == "Under 140 bpm. Lately that is slower than about 6:01 /km on the flat.")
+        #expect(PlannedRunZone.build(run("Easy", ["easy"]), zones: zones, lately: [old])?.text == "Under 140 bpm.")
+        #expect(PlannedRunZone.build(run("Easy", ["easy"]), zones: AthleteZones(powerSource: nil, hr: nil, speed: zones.speed, power: nil, noise: nil))?.text == "On the flat, slower than 4:44 /km.")
         #expect(PlannedRunZone.build(run("3 x 10 min threshold", ["key"]), zones: zones)?.text == "157 to 164 bpm once you are into it. On the flat, 4:23 to 4:05 /km.")
         #expect(PlannedRunZone.build(run("Long run", ["long"]), zones: zones) == nil)
         #expect(PlannedRunZone.build(run("Easy", ["easy", "race"]), zones: zones) == nil)
@@ -188,6 +198,28 @@ struct PlannedRunZoneTests {
     func stale() {
         let m = RunningZonesModel.build(FixtureReads.zones, timeZone: denver)
         #expect(m.stale == "Your lactate threshold is out of date, so these may be too. Worth a retest." && m.zones.count == 5)
+    }
+
+    @Test("one pace for the top of zone 2, on every page and in every range")
+    func onePace() async throws {
+        let reads = FixtureReads(), own = FixtureReads.zones
+        let found = try #require(await FitnessLoad.inZones(reads, today: today, timeZone: denver)), two = try #require(found.paces.first { $0.zone == 2 })
+        for range in LookBack.allCases {
+            let page = try #require(await FitnessLoad.fitness(reads, range: range, today: today, timeZone: denver)).value.model
+            #expect(page.held.first?.sentence.contains(two.pace) == true && page.held.first?.sentence == found.held?.sentence, "\(range)")
+        }
+        let m = RunningZonesModel.build(own, timeZone: denver, lately: found.paces)
+        #expect(m.zones[1].ranges.last == "about \(two.pace) lately" && m.latelyNote != nil)
+        // The critical speed's paces stand apart, threshold and faster only.
+        #expect(m.hard?.rows.map(\.label) == ["Threshold", "Faster than threshold"] && !m.basis.joined().contains("critical speed"))
+        #expect(m.hard?.rows.contains { r in m.zones.contains { $0.ranges.contains(r.range) } } == false)
+        // A pace at an edge since moved is not that zone's.
+        #expect(RunningZonesModel.build(own, timeZone: denver, lately: [.init(zone: 2, bpm: 140, speed: 2.8, isTrail: false)]).zones[1].ranges.count == 1)
+        // Only pace zones: they are the zones.
+        var bare = own
+        bare.zones.hr = nil
+        let p = RunningZonesModel.build(bare, timeZone: denver)
+        #expect(p.hard == nil && p.zones.count == 5 && p.zones[1].ranges[0].contains("/km") && p.basis.joined().contains("critical speed"))
     }
 
     @Test("a waiting proposal is one quiet line")

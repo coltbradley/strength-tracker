@@ -19,11 +19,11 @@ import Testing
         ["title": h.title, "sentence": h.sentence, "note": h.note ?? "", "key": h.key, "dots": h.dots.map { [Double($0.day), $0.value] }, "axis": axis(h.axis), "runs": h.rows.count,
          "steps": h.steps.map { [$0.when, $0.pace, $0.change, $0.isClear ? "1" : ""] }, "lines": h.lines.map { $0.levels.map { [Double($0.day), $0.value, $0.quick, $0.slow] } }]
     }
-    let own = FixtureReads.zones, model = RunningZonesModel.build(own, timeZone: utc), history = try #require(ZoneHistory.build(FixtureReads.zoneTimeline, today: today))
+    let own = FixtureReads.zones, lately = await FitnessLoad.inZones(reads, today: today, timeZone: utc), model = RunningZonesModel.build(own, timeZone: utc, lately: lately?.paces ?? []), history = try #require(ZoneHistory.build(FixtureReads.zoneTimeline, today: today))
     var draft = ZoneDraft(own, today: today)
     draft.move(2, to: 149)
     let zones: [String: Any] = [
-        "zones": model.zones.map { ["\($0.id)"] + $0.ranges }, "basis": [model.stale].compactMap { $0 }, "sentence": history.sentence, "axis": axis(history.axis), "note": ZoneHistory.note,
+        "zones": model.zones.map { ["\($0.id)"] + $0.ranges }, "hard": model.hard.map { t in ["title": t.title, "rows": t.rows.map { [$0.label, $0.range] }, "lines": t.lines] as [String: Any] } ?? [:], "held": lately?.held.map(held) ?? [:], "basis": [model.latelyNote, model.stale].compactMap { $0 }, "sentence": history.sentence, "axis": axis(history.axis), "note": ZoneHistory.note,
         "charts": history.charts.map { c in ["title": c.title, "steps": c.steps.map { [Double($0.edge), Double($0.from), Double($0.to), $0.value] }, "names": c.steps.compactMap { s in c.names[s.id].map { [$0, "\(s.value)"] } }] as [String: Any] },
         "entries": history.entries.map { [$0.day] + $0.lines }, "edges": draft.edges, "rows": draft.rows.map { [$0.label, $0.range] }, "counts": draft.counts,
     ]

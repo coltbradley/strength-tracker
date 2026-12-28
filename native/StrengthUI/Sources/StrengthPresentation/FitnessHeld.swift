@@ -50,6 +50,25 @@ extension Fitness {
         public var spoken: String
         /// Whether a change is spoken of.
         public var saysChange: Bool
+        /// Whether the heart rate is the zone's own edge, not the one run at most.
+        public var isAtEdge: Bool
+        public var bpm: Double
+    }
+
+    /// The pace run lately at the top of a zone: the only pace ever said of a heart-rate zone.
+    public struct ZonePace: Equatable, Sendable {
+        public var zone: Int
+        public var bpm: Double
+        /// Metres a second.
+        public var speed: Double
+        public var isTrail: Bool
+        /// "6:01 /km", as on the Running page.
+        public var pace: String { DistanceUnit.current.pace(speed) ?? "" }
+    }
+    /// What the runs say of the zones: a pace at each edge they come near, and the months at the top of zone 2.
+    public struct InZones: Equatable, Sendable {
+        public var paces: [ZonePace]
+        public var held: Held?
     }
 
     /// The zones' own edges by heart rate.
@@ -99,37 +118,84 @@ extension Fitness {
         return nil
     }
 
+    /// The runs by the ground they were on: road and trail are never mixed.
+    struct Grounds {
+        var kinds: [Bool: [Run]]
+        init(_ straps: [Run]) { kinds = Dictionary(grouping: straps.filter { !Sport.isIndoor($0.run.sport) }) { $0.run.sport == "trail_run" } }
+        var all: [Run] { (kinds[false] ?? []) + (kinds[true] ?? []) }
+        func at(_ bpm: Double, _ reach: Double, isTrail: Bool) -> [HeldTrend.Point] { points(kinds[isTrail] ?? [], at: bpm, reach: reach) }
+        /// The kind of ground with the most to say.
+        func most(at bpm: Double, _ reach: Double) -> Found {
+            let two = [false, true].map { Found(bpm: bpm, reach: reach, isTrail: $0, points: at(bpm, reach, isTrail: $0)) }
+            return two[1].points.count > two[0].points.count ? two[1] : two[0]
+        }
+        /// The top of zone 2, or the heart rate run at most where few runs come near it.
+        func easy(_ edge: Double?) -> (found: Found, isAtEdge: Bool)? {
+            guard let usual = usual(all) else { return nil }
+            let other = most(at: usual, 12)
+            guard let edge else { return (other, false) }
+            let own = most(at: edge, 12)
+            return own.points.count < fewest || own.points.count * 2 < other.points.count ? (other, false) : (own, true)
+        }
+    }
+    struct Found {
+        var bpm: Double
+        var reach: Double
+        var isTrail: Bool
+        var points: [HeldTrend.Point]
+    }
+    /// How near a run has to come to the harder edges.
+    static let near = 7.5
+
+    /// What is said rests on the same days whatever range is shown, so one number is the same everywhere.
+    private static func said(_ straps: [Run], _ today: Int) -> [Run] {
+        let recent = straps.filter { $0.day >= today - heldDays }
+        return recent.count >= fewest ? recent : straps
+    }
+
+    /// The pace lately at the top of each zone, where enough runs came near it in the last six weeks. All on one kind of ground.
+    static func paces(_ straps: [Run], zones: AthleteZones?, today: Int) -> [ZonePace] {
+        let bands = zones?.hr.flatMap { $0.outcome == "ok" ? $0.zones : nil } ?? [], ground = Grounds(said(straps, today))
+        guard let edge = HeartEdges(zones).easy, let easy = ground.easy(edge) else { return [] }
+        func now(_ zone: Int, _ bpm: Double, _ points: [HeldTrend.Point]) -> ZonePace? {
+            HeldTrend(points, today: today)?.now.map { ZonePace(zone: zone, bpm: bpm, speed: $0.speed, isTrail: easy.found.isTrail) }
+        }
+        let two = easy.isAtEdge ? now(2, edge, easy.found.points) : nil
+        let others = bands.compactMap { z in z.zone == 2 ? nil : z.high.flatMap { now(z.zone, $0, ground.at($0, near, isTrail: easy.found.isTrail)) } }
+        // A harder zone run slower comes from too few or too odd runs, and says nothing.
+        var out = two.map { [$0] } ?? []
+        for p in others.sorted(by: { abs($0.zone - 2) < abs($1.zone - 2) }) where out.allSatisfy({ ($0.zone < p.zone) == ($0.speed < p.speed) }) { out.append(p) }
+        return out.sorted { $0.zone < $1.zone }
+    }
+
+    /// The same for the zones page and a planned run. `since`: the first day of the picture.
+    static func inZones(_ digests: [FitnessDigest], runs: [LongRun], zones: AthleteZones?, since: Int, today: String, timeZone: TimeZone) -> InZones {
+        let straps = known(digests, runs, timeZone).filter(\.isStrap), day = Dates.dayNumber(today) ?? .max
+        return InZones(paces: paces(straps, zones: zones, today: day),
+                       held: held(straps, edges: HeartEdges(zones), since: since, today: day, today).first { $0.kind == .easy && $0.isAtEdge })
+    }
+
     /// `since`: the first day shown. Older runs still count for what is said.
     static func held(_ straps: [Run], edges: HeartEdges, since: Int, today: Int, _ todayText: String) -> [Held] {
-        // Road and trail are never mixed: the kind of ground with the most to say.
-        let kinds = Dictionary(grouping: straps.filter { !Sport.isIndoor($0.run.sport) }) { $0.run.sport == "trail_run" }
-        func most(at bpm: Double, _ reach: Double) -> (isTrail: Bool, points: [HeldTrend.Point]) {
-            [false, true].map { ($0, points(kinds[$0] ?? [], at: bpm, reach: reach)) }.max { $0.1.count < $1.1.count }!
-        }
-        guard let usual = usual((kinds[false] ?? []) + (kinds[true] ?? [])) else { return [] }
-        var bpm = edges.easy ?? usual, found = most(at: bpm, 12), note: String?, title = edges.easy == nil ? heldTitleElse : heldTitle
-        // Few runs come near the edge: the heart rate they are at says more.
-        if let easy = edges.easy {
-            let other = most(at: usual, 12)
-            if found.points.count < fewest || found.points.count * 2 < other.points.count {
-                (bpm, found, title) = (usual, other, heldTitleElse)
-                note = "Few of your runs come near the top of your zone 2, \(Int(easy)) bpm, so this is where you run most."
-            }
-        }
+        let ground = Grounds(said(straps, today)), every = Grounds(straps)
+        guard let easy = ground.easy(edges.easy) else { return [] }
+        let title = edges.easy == nil || !easy.isAtEdge ? heldTitleElse : heldTitle
+        let note = edges.easy.flatMap { easy.isAtEdge ? nil : "Few of your runs come near the top of your zone 2, \(Int($0.rounded())) bpm, so this is where you run most." }
         var out: [Held] = []
-        if let h = one(.easy, title, bpm, found, note, straps, since, today, todayText) { out.append(h) }
-        if let hard = edges.threshold, hard > bpm + 5 {
-            let runs = most(at: hard, 7.5)
+        if let h = one(.easy, title, easy.found, every, note, easy.isAtEdge, since, today, todayText) { out.append(h) }
+        if let hard = edges.threshold, hard > easy.found.bpm + 5 {
             // Said only where it says something: enough runs, and one lately.
-            if let h = one(.threshold, heldTitleHard, hard, runs, nil, straps, since, today, todayText), !h.steps.isEmpty { out.append(h) }
+            if let h = one(.threshold, heldTitleHard, ground.most(at: hard, near), every, nil, true, since, today, todayText), !h.steps.isEmpty { out.append(h) }
         }
         return out
     }
 
-    private static func one(_ kind: Held.Kind, _ title: String, _ bpm: Double, _ found: (isTrail: Bool, points: [HeldTrend.Point]), _ note: String?,
-                            _ runs: [Run], _ since: Int, _ today: Int, _ todayText: String) -> Held? {
+    private static func one(_ kind: Held.Kind, _ title: String, _ found: Found, _ every: Grounds, _ note: String?, _ isAtEdge: Bool,
+                            _ since: Int, _ today: Int, _ todayText: String) -> Held? {
         guard let t = HeldTrend(found.points, today: today) else { return nil }
-        let unit = DistanceUnit.current, heart = "\(Int(bpm.rounded())) bpm", byId = Dictionary(runs.map { ($0.run.id, $0) }, uniquingKeysWith: { a, _ in a })
+        // More than a year is drawn from all of it.
+        let all = every.at(found.bpm, found.reach, isTrail: found.isTrail), drawn = all.count > found.points.count ? HeldTrend(all, today: today) ?? t : t
+        let unit = DistanceUnit.current, heart = "\(Int(found.bpm.rounded())) bpm", byId = Dictionary(every.all.map { ($0.run.id, $0) }, uniquingKeysWith: { a, _ in a })
         func pace(_ s: Double) -> String { unit.pace(s) ?? "" }
         /// As the two paces are written, so the difference is theirs. Fewer seconds is quicker.
         func gone(_ from: Double, _ to: Double) -> Int { Int(unit.seconds(to).rounded()) - Int(unit.seconds(from).rounded()) }
@@ -174,9 +240,9 @@ extension Fitness {
             sentence = today - last > HeldTrend.near ? "Your last run that can say was \(Dates.day(Dates.day(fromNumber: last), today: todayText)), so where you are now is not known."
                 : "It takes \(HeldTrend.fewest) runs with a chest strap in six weeks to say where you are now."
         }
-        let dots = t.dots.filter { $0.day >= since }.map { Dot(id: $0.id, day: $0.day, value: unit.seconds($0.speed)) }
+        let dots = drawn.dots.filter { $0.day >= since }.map { Dot(id: $0.id, day: $0.day, value: unit.seconds($0.speed)) }
         guard !dots.isEmpty else { return nil }
-        let lines = t.lines.enumerated().compactMap { i, line -> Held.Line? in
+        let lines = drawn.lines.enumerated().compactMap { i, line -> Held.Line? in
             let l = line.filter { $0.day >= since }.map { Held.Level(day: $0.day, value: unit.seconds($0.speed), quick: unit.seconds($0.high), slow: unit.seconds($0.low)) }
             return l.count > 1 ? Held.Line(id: i, levels: l) : nil
         }
@@ -184,7 +250,7 @@ extension Fitness {
         return Held(kind: kind, title: title, sentence: sentence, note: more.isEmpty ? nil : more.joined(separator: " "), steps: steps, dots: dots, lines: lines,
                     axis: MonthAxis(dots.map(\.day)), rows: rows,
                     key: "Each dot is one \(found.isTrail ? "trail run" : "road run") at \(heart), evened out for warm air. The band is where your pace most likely was. Higher is faster.",
-                    spoken: "\(title), \(TrendsText.count(dots.count, "run")). \(sentence)", saysChange: !clear.isEmpty)
+                    spoken: "\(title), \(TrendsText.count(dots.count, "run")). \(sentence)", saysChange: !clear.isEmpty, isAtEdge: isAtEdge, bpm: found.bpm)
     }
 
     /// "June".

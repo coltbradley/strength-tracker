@@ -10888,6 +10888,12 @@ page: Program has them, and there they can be opened.
   3% hardly ever. At three months 8% is found in 5% of cases, at one month nothing. From raw samples, 25 athletes: none told falsely,
   8% found in 22. With eight months of runs instead of a year, 8% is found in about 4 of 10, and the size said is about two thirds of
   the true one after half a year (prototype). No real athlete's runs were used.
+- **One pace for the top of zone 2.** Beside a heart-rate zone stands only the pace lately run at its top, from the same runs and sums as
+  the Running page (`Fitness.InZones`), and nothing where fewer than three runs of the last six weeks come near it. The Running figure
+  rests on the same 410 days whatever range is shown, so it is one number everywhere. A critical speed's shares put zone 2's end at 4:51 /km
+  where the runs say 6:01, so they stand apart as "Paces for hard running", threshold and faster; the change picture, a planned easy run and the
+  coach's tool text follow the same rule. Without heart-rate zones the pace zones stay the zones. A planned run shows the pace only when the
+  runs are already on the phone.
 - **Our own threshold, and the watch's beside it.** `threshold_from_runs` is the one function for the threshold heart rate worked out
   from the athlete's own races of 30 to 60 minutes and 30-minute trials. Of the watch it uses measured heart rate and time only: a race's
   average heart rate is the device's average of its own beats. The top of zone 2 comes from the drift of steady flat runs, critical speed

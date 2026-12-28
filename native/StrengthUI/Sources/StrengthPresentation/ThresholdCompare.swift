@@ -23,7 +23,7 @@ public struct ThresholdCompare: Equatable, Sendable {
     public var waiting: String?
 
     public static let title = "Threshold, worked out twice"
-    public static let note = "Yours comes from the heart rate of your own hard runs, by our own sums. Nothing of the watch's own threshold, zones or training effect is in it."
+    public static let note = "Yours is worked out from your own hard runs, without the watch's threshold, zones or training effect."
 
     /// nil until the watch has given a figure: ours alone is with the other thresholds.
     public static func build(_ o: ThresholdOpinions?) -> ThresholdCompare? {

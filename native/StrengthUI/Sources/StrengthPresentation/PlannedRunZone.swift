@@ -25,16 +25,23 @@ public struct PlannedRunZone: Equatable, Sendable {
         return words.contains("threshold") ? .threshold : nil
     }
 
+    /// Whether a pace from the athlete's runs would be shown.
+    public static func wantsPace(_ c: RunContent) -> Bool { kind(c) == .easy && !hasFigures(c) }
+
+    /// `lately`: the paces run at the zones' heart rates (`FitnessLoad.inZones`).
     /// nil when the plan names no zone, gives its own figures, or there are no zones to show.
-    public static func build(_ c: RunContent, zones: AthleteZones?) -> PlannedRunZone? {
+    public static func build(_ c: RunContent, zones: AthleteZones?, lately: [Fitness.ZonePace] = []) -> PlannedRunZone? {
         guard let kind = kind(c), !hasFigures(c) else { return nil }
         func band(_ v: ZoneSetVerdict?, _ zone: Int) -> ZoneBand? { v.flatMap { $0.outcome == "ok" ? $0.zones : nil }?.first { $0.zone == zone } }
         let parts: [String?], title: String
         switch kind {
         case .easy:
             title = "Easy: zone 2 or below"
-            parts = [band(zones?.hr, 2)?.high.map { "Under \(Int($0.rounded())) bpm." },
-                     band(zones?.speed, 2)?.high.flatMap(EnduranceText.pace).map { "On the flat, slower than \($0)." }]
+            let top = band(zones?.hr, 2)?.high
+            // The pace really run there; shares of a critical speed only where no heart rate says anything.
+            parts = [top.map { "Under \(Int($0.rounded())) bpm." },
+                     top.map { t in lately.first { $0.zone == 2 && $0.bpm == t }.map { "Lately that is slower than about \($0.pace) on the flat." } }
+                         ?? band(zones?.speed, 2)?.high.flatMap(EnduranceText.pace).map { "On the flat, slower than \($0)." }]
         case .threshold:
             title = "Threshold: zone 4"
             parts = [band(zones?.hr, 4).map { ZoneTimeModel.range(HRZone(zone: 4, low: $0.low, high: $0.high, seconds: 0)) + " once you are into it." },

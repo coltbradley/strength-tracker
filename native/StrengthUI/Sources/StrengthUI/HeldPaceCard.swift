@@ -72,7 +72,7 @@ private struct HeldSteps: View {
     }
 }
 
-private struct HeldChart: View {
+struct HeldChart: View {
     let held: Fitness.Held
 
     var body: some View {

@@ -1,6 +1,8 @@
 // How the zones themselves changed (`zone_set_timeline`): each edge as a step
-// over time, by heart rate and by pace, with what moved it. The edges are the
-// server's for each day; nothing is worked out here.
+// over time, by heart rate, with what moved it. The edges are the server's for
+// each day. By pace it is the pace really run at the top of zone 2
+// (`Fitness.Held`, the Running page's own); a critical speed's shares are drawn
+// only where there are no heart-rate zones.
 
 import Foundation
 import StrengthCore
@@ -26,7 +28,7 @@ public struct ZoneHistory: Equatable, Sendable {
         public var steps: [Step]
         /// Days on which one of these edges moved.
         public var moved: [Int]
-        /// "Top of zone 2" at its newest value, for the edges that carry a name.
+        /// "Zone 2 ends", for the newest of the edges that carry a name.
         public var names: [Step.ID: String]
         public var spoken: String
         public func label(_ v: Double) -> String { kind == .heart ? "\(Int(v.rounded()))" : DistanceUnit.current.pace(seconds: v) }
@@ -47,7 +49,7 @@ public struct ZoneHistory: Equatable, Sendable {
     public var sentence: String
 
     public static let title = "How your zones have changed"
-    public static let note = "Zones also move when they are measured better. Whether you are fitter shows in your pace at one heart rate, on the Running page."
+    public static let note = "Zones also move when they are measured better. Whether you are fitter shows in your pace at one heart rate."
 
     /// nil while there is only the first: nothing has changed yet.
     public static func build(_ all: [ZoneChange], today: String) -> ZoneHistory? {
@@ -80,7 +82,7 @@ public struct ZoneHistory: Equatable, Sendable {
             return Chart(kind: kind, title: kind == .heart ? "Heart rate" : "Pace", steps: steps, moved: moved, names: names,
                          spoken: "Zone edges by \(kind == .heart ? "heart rate" : "pace") over time. Zone 2 ends at \(two.joined(separator: ", then "))")
         }
-        let charts = [chart(.heart) { $0.hr }, chart(.pace) { $0.speed }].compactMap { $0 }
+        let charts = [chart(.heart) { $0.hr } ?? chart(.pace) { $0.speed }].compactMap { $0 }
         guard !charts.isEmpty else { return nil }
 
         var entries: [Entry] = []

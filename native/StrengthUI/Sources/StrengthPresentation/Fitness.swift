@@ -87,13 +87,7 @@ public struct Fitness: Equatable, Sendable {
 
     /// `runs` are those of the range, `digests` what is known of them.
     public static func build(_ digests: [FitnessDigest], runs: [LongRun], anchors: [RunAnchor] = [], zones: AthleteZones? = nil, range: LookBack, today: String, timeZone: TimeZone) -> Fitness {
-        let made = Dictionary(digests.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        let since = range.since(today).flatMap(Dates.dayNumber) ?? .min
-        let known = runs.compactMap { r -> Run? in
-            guard let d = made[r.id], let at = Dates.instant(r.startedAt) else { return nil }
-            return Run(run: r, digest: d, day: Dates.localDay(at, timeZone), isStrap: HeartSource.of(r).isStrap)
-        }.sorted { ($0.day, $0.run.startedAt, $0.run.id) < ($1.day, $1.run.startedAt, $1.run.id) }
-
+        let since = range.since(today).flatMap(Dates.dayNumber) ?? .min, known = known(digests, runs, timeZone)
         let all = known.filter { $0.day >= since }, straps = all.filter(\.isStrap)
         let hearts = straps.isEmpty ? "None of these \(TrendsText.count(all.count, "run")) shows a chest strap, so nothing is made of their heart rate."
             : "Heart rate from the \(straps.count) of \(TrendsText.count(all.count, "run")) with a chest strap."
@@ -106,6 +100,14 @@ public struct Fitness: Equatable, Sendable {
         (out.distances, out.times) = bests(all, today)
         out.criticalSpeed = RunIntensityModel.anchorFacts(anchors.filter { $0.anchor == "critical_speed" }).0.first
         return out
+    }
+
+    static func known(_ digests: [FitnessDigest], _ runs: [LongRun], _ timeZone: TimeZone) -> [Run] {
+        let made = Dictionary(digests.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        return runs.compactMap { r -> Run? in
+            guard let d = made[r.id], let at = Dates.instant(r.startedAt) else { return nil }
+            return Run(run: r, digest: d, day: Dates.localDay(at, timeZone), isStrap: HeartSource.of(r).isStrap)
+        }.sorted { ($0.day, $0.run.startedAt, $0.run.id) < ($1.day, $1.run.startedAt, $1.run.id) }
     }
 
     struct Run {

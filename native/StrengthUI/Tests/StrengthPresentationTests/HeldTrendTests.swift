@@ -121,6 +121,20 @@ struct FitnessHeldTests {
         #expect(far.title == Fitness.heldTitleElse && far.note?.contains("top of your zone 2, 112 bpm") == true)
     }
 
+    @Test("only zones that enough recent runs come near have a pace, and a harder one is never slower")
+    func zonePaces() {
+        func paces(_ day: String = today, _ zones: AthleteZones = FitnessHeldTests.zones) -> [Fitness.ZonePace] {
+            let (runs, digests) = Athlete().made(3)
+            return Fitness.inZones(digests, runs: runs, zones: zones, since: 0, today: day, timeZone: utc).paces
+        }
+        let now = paces()
+        #expect(now.contains { $0.zone == 2 && $0.bpm == 145 } && !now.contains { $0.zone >= 4 }, "\(now)")
+        #expect(zip(now, now.dropFirst()).allSatisfy { $0.speed < $1.speed })
+        #expect(paces("2027-03-01").isEmpty)
+        // Zone 2 far below what is run: nothing is said of it.
+        #expect(!paces(today, AthleteZones(powerSource: nil, hr: FixtureZones.bands([0, 100, 112, 157, 165]), speed: nil, power: nil, noise: nil)).contains { $0.zone <= 2 })
+    }
+
     @Test("threshold stands beside it only where runs were held there")
     func threshold() throws {
         #expect(page(Athlete()).held.count == 1)

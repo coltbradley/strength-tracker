@@ -26,6 +26,7 @@ struct PlannedRunSheet: View {
     @State private var match: Cached<FinishedRun>?
     @State private var asked = false
     @State private var zones: AthleteZones?
+    @State private var lately: [Fitness.ZonePace] = []
     @State private var hold: PlanHold?
     @State private var holdUnknown = false
     @State private var open: String?
@@ -39,7 +40,7 @@ struct PlannedRunSheet: View {
                     head(page)
                     if !page.steps.isEmpty { part("Steps") { ForEach(page.steps) { PlannedStepRow(step: $0) } } }
                     if let target = page.target { part("Target") { words(target) } }
-                    if let meant = PlannedRunZone.build(run.content, zones: zones) {
+                    if let meant = PlannedRunZone.build(run.content, zones: zones, lately: lately) {
                         part("In your zones") {
                             Text(meant.title).font(Typeface.sans(17, .bold)).foregroundStyle(Theme.text)
                             Text(meant.text).font(Typeface.sans(17)).foregroundStyle(Theme.text).accessibilityIdentifier("planned-run-zone")
@@ -144,6 +145,9 @@ struct PlannedRunSheet: View {
             holdUnknown = PlanToday.holdIsUnknown(picture, day: today)
         }
         asked = true
+        // Last, and only where the runs are already on this phone: one line is not worth reading a year for.
+        guard zones != nil, PlannedRunZone.wantsPace(run.content) else { return }
+        if let found = await FitnessLoad.inZones(source, today: today, timeZone: answers.0, atMost: 5), !Task.isCancelled { lately = found.paces }
     }
 }
 

@@ -1,5 +1,5 @@
 // Zones: a change that waits for the athlete, the zones they have by heart rate
-// and pace, how those have changed, and how each threshold was measured. The
+// with the pace they lately ran there, the paces for hard running, how those have changed, and how each threshold was measured. The
 // words are RunningZonesModel's and ZoneHistory's; every edge is the server's.
 // Nothing here changes but by the athlete's own hand.
 
@@ -12,15 +12,18 @@ import StrengthStyle
 import SwiftUI
 
 public struct RunningZonesScreen: View {
-    let reads: any RunningZonesReads & RunningZonesWrites
+    public typealias Reads = RunningZonesReads & RunningZonesWrites & FitnessReads
+    let reads: any Reads
     let timeZone: TimeZone
     let today: String
     let reload: Int
     /// Changes made here, so they are read back.
     @State private var changes = 0
+    /// Comes after the zones: it goes over a year of runs.
+    @State private var lately: Fitness.InZones?
 
     /// `today` is the athlete's local date.
-    public init(reads: any RunningZonesReads & RunningZonesWrites, timeZone: TimeZone, today: String, reload: Int) {
+    public init(reads: any Reads, timeZone: TimeZone, today: String, reload: Int) {
         self.reads = reads
         self.timeZone = timeZone
         self.today = today
@@ -30,8 +33,13 @@ public struct RunningZonesScreen: View {
     public var body: some View {
         let reads = reads
         ReadView(reload: reload * 1_000 + changes, timeZone: timeZone, load: { await reads.runningZones() }) { data in
-            RunningZonesView(data: data, model: RunningZonesModel.build(data, timeZone: timeZone), history: data.timeline.flatMap { ZoneHistory.build($0, today: today) },
-                             today: today, writes: reads) { changes += 1 }
+            let held = lately?.held.flatMap { h in data.zones.hr?.zones?.contains { $0.zone == 2 && $0.high == h.bpm } == true ? h : nil }
+            RunningZonesView(data: data, model: RunningZonesModel.build(data, timeZone: timeZone, lately: lately?.paces ?? []),
+                             history: data.timeline.flatMap { ZoneHistory.build($0, today: today) }, held: held, today: today, writes: reads) { changes += 1 }
+        }
+        .task(id: reload * 1_000 + changes) {
+            let found = await FitnessLoad.inZones(reads, today: today, timeZone: timeZone)
+            if !Task.isCancelled { lately = found }
         }
         .screenTitle("Zones")
     }
@@ -41,6 +49,7 @@ struct RunningZonesView: View {
     let data: RunningZones
     let model: RunningZonesModel
     let history: ZoneHistory?
+    let held: Fitness.Held?
     let today: String
     let writes: any RunningZonesWrites
     let changed: () -> Void
@@ -52,12 +61,12 @@ struct RunningZonesView: View {
                 if !model.proposals.isEmpty { proposals }
                 CardFrame(title: "Your zones") {
                     if model.zones.isEmpty { NoteText(RunningZonesModel.none) } else { ZoneRows(rows: model.zones) }
+                    if let note = model.latelyNote { NoteText(note) }
                     if let stale = model.stale { NoteText(stale) }
                     if !model.basis.isEmpty {
                         FoldSection("What they rest on", line: nil, fold: .list("zone-basis")) {
                             VStack(alignment: .leading, spacing: 6) {
                                 ForEach(model.basis, id: \.self) { NoteText($0) }
-                                if data.zones.speed != nil { NoteText(RunningZonesModel.paceNote) }
                             }
                         }
                     }
@@ -67,8 +76,14 @@ struct RunningZonesView: View {
                         .frame(minHeight: 44)
                         .accessibilityIdentifier("change-zones")
                 }
+                if let hard = model.hard {
+                    CardFrame(title: hard.title) {
+                        ZoneRows(rows: hard.rows.map { .init(id: $0.id, ranges: [$0.range]) }, names: Dictionary(uniqueKeysWithValues: hard.rows.map { ($0.id, $0.label) }))
+                        ForEach(hard.lines, id: \.self) { NoteText($0) }
+                    }
+                }
                 if let compare = ThresholdCompare.build(data.opinions) { CardFrame(title: ThresholdCompare.title) { CompareRows(compare: compare, writes: writes, today: today, changed: changed) } }
-                if let history { CardFrame(title: ZoneHistory.title) { ZoneHistoryView(history: history) } }
+                if let history { CardFrame(title: ZoneHistory.title) { ZoneHistoryView(history: history, held: held) } }
                 FoldSection("How each was measured", line: nil, fold: .list("zone-thresholds")) {
                     LazyVGrid(columns: cardColumns(minimum: 340), spacing: 16) { ForEach(model.thresholds) { threshold($0) } }
                 }
@@ -203,16 +218,18 @@ private struct CompareRows: View {
     }
 }
 
-/// Zone, heart rate and pace side by side; under each other in large type.
+/// Zone and heart rate side by side; under each other in large type.
 private struct ZoneRows: View {
     let rows: [RunningZonesModel.Zone]
+    /// Another name than "Zone 4".
+    var names: [Int: String] = [:]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(rows) { z in
                 ViewThatFits(in: .horizontal) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        name(z).frame(width: 64, alignment: .leading)
+                        name(z).fixedSize()
                         Spacer(minLength: 0)
                         VStack(alignment: .trailing, spacing: 1) { ranges(z) }
                     }
@@ -229,7 +246,7 @@ private struct ZoneRows: View {
         }
     }
 
-    private func name(_ z: RunningZonesModel.Zone) -> some View { Text("Zone \(z.id)").font(Words.strong) }
+    private func name(_ z: RunningZonesModel.Zone) -> some View { Text(names[z.id] ?? "Zone \(z.id)").font(Words.strong) }
     private func ranges(_ z: RunningZonesModel.Zone) -> some View {
         ForEach(z.ranges, id: \.self) { r in
             Text(r).font(r == z.ranges.first ? Words.plain : Words.note).foregroundStyle(r == z.ranges.first ? Theme.text : Theme.textDim).monospacedDigit()
@@ -239,16 +256,26 @@ private struct ZoneRows: View {
 
 struct ZoneHistoryView: View {
     let history: ZoneHistory
-    @State private var kind = ZoneHistory.Chart.Kind.heart
+    /// The pace run at the top of zone 2, as on the Running page.
+    let held: Fitness.Held?
+    @State private var showsPace = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(history.sentence).font(Words.plainStrong).monospacedDigit().fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("zone-history")
-            if history.charts.count > 1 {
-                Picker("Zones by", selection: $kind) { ForEach(history.charts) { Text($0.title).tag($0.kind) } }
+            Text(shown?.sentence ?? history.sentence).font(Words.plainStrong).monospacedDigit().fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("zone-history")
+            if held != nil {
+                Picker("Zone 2 by", selection: $showsPace) {
+                    Text("Heart rate").tag(false)
+                    Text("Pace").tag(true)
+                }
                     .pickerStyle(.segmented).labelsHidden().frame(minHeight: 44)
             }
-            if let chart = history.charts.first(where: { $0.kind == kind }) ?? history.charts.first { picture(chart) }
+            if let shown {
+                HeldChart(held: shown)
+                NoteText(shown.key)
+            } else if let chart = history.charts.first {
+                picture(chart)
+            }
             ForEach(history.entries) { e in
                 VStack(alignment: .leading, spacing: 1) {
                     Text(e.day).font(Words.noteStrong)
@@ -261,6 +288,8 @@ struct ZoneHistoryView: View {
         }
     }
 
+    private var shown: Fitness.Held? { showsPace ? held : nil }
+
     private func picture(_ c: ZoneHistory.Chart) -> some View {
         Chart {
             ForEach(c.moved, id: \.self) { d in
@@ -270,9 +299,6 @@ struct ZoneHistoryView: View {
                 RuleMark(xStart: .value("From", Double(s.from)), xEnd: .value("To", Double(s.to)), y: .value("Edge", s.value))
                     .lineStyle(StrokeStyle(lineWidth: s.edge == 2 ? 3 : 1.5, lineCap: .round))
                     .foregroundStyle(s.edge == 2 ? TrendInk.run : Theme.textDim)
-                    .annotation(position: .top, alignment: .trailing, spacing: 1) {
-                        if let name = c.names[s.id] { Text("\(name) \(c.label(s.value))").font(Words.note).monospacedDigit() }
-                    }
             }
         }
         .chartYScale(domain: .automatic(includesZero: false, reversed: c.kind == .pace))
@@ -280,6 +306,14 @@ struct ZoneHistoryView: View {
             AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { value in
                 AxisGridLine()
                 AxisValueLabel { if let v = value.as(Double.self) { Text(c.label(v)).font(Words.note) } }
+            }
+            // The names stand beside the picture, where no line crosses them.
+            AxisMarks(position: .trailing, values: c.steps.filter { c.names[$0.id] != nil }.map(\.value)) { value in
+                AxisValueLabel {
+                    if let v = value.as(Double.self), let s = c.steps.last(where: { c.names[$0.id] != nil && $0.value == v }), let name = c.names[s.id] {
+                        Text("\(name)\n\(c.label(v))").font(Words.note).monospacedDigit().foregroundStyle(Theme.text)
+                    }
+                }
             }
         }
         .monthAxis(history.axis)
@@ -340,7 +374,7 @@ struct ZoneSheet: View {
                     } else {
                         Button("Add a threshold pace") { draft.pace = Int((DistanceUnit.current.metres / 3.33).rounded()) }.frame(minHeight: 44)
                     }
-                } header: { Text("Pace") } footer: { Text("Your pace zones are shares of this. For flat ground.") }
+                } header: { Text("Pace") } footer: { Text("For flat ground. Your paces for hard running come from this; what you run in zone 2 comes from your runs.") }
                 Section {
                     CivilDayPicker(title: "From", day: $draft.from, latest: draft.today).accessibilityIdentifier("zones-from")
                 } footer: { Text(draft.counts) }
