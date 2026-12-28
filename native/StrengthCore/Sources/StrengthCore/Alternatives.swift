@@ -5,7 +5,7 @@
 
 /// A library lift as the suggestions read it. Anything the library does not
 /// say is nil, and nil never rules a lift out by itself.
-public struct LibraryLift: Equatable, Sendable {
+public struct LibraryLift: Equatable, Sendable, Identifiable {
     public var id: String
     public var name: String
     public var equipment: String?

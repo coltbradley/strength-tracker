@@ -105,12 +105,13 @@ private func complete(_ name: String = "  Belt Squat ", equipment: String = "mac
     }
 
     @Test func stepsSurviveOfflineAndPhotosAreOnlyEverOurHost() async throws {
-        let s = Script([(200, #"[{"images":["Barbell_Squat/0.jpg","https://evil.example/a.jpg","../x/0.jpg","a/0.jpg\n"],"instructions":["Stand up."]}]"#),
+        let s = Script([(200, #"[{"images":["Barbell_Squat/0.jpg","https://evil.example/a.jpg","../x/0.jpg","a/0.jpg\n"],"instructions":["Stand up."],"secondary_muscles":["glutes"]}]"#),
                         (-1, ""), (200, #"[{"images":null,"instructions":null}]"#)])
         let r = try reads(s)
         let first = try #require(await r.exerciseDemo(id: "squat"))
         #expect(first.value.photos.map(\.absoluteString) == [ExerciseDemo.imageBase + "Barbell_Squat/0.jpg"])
-        #expect(await r.exerciseDemo(id: "squat")?.value.instructions == ["Stand up."])
+        #expect(first.value.secondaryMuscles == ["glutes"])
+        #expect(await r.exerciseDemo(id: "squat")?.value == first.value)
         #expect(await r.exerciseDemo(id: "custom")?.value == ExerciseDemo(images: [], instructions: []))
     }
 

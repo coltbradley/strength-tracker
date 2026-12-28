@@ -246,6 +246,11 @@ struct ProgramView: View {
         let mine = latest, week = self.week
         // A read that was overtaken leaves this to the one that overtook it.
         defer { if mine == latest { loading = false } }
+        // The first look at a week is the copy this phone saved, while the server is asked.
+        if plan == nil, let saved = account.reads.savedWeek(from: week.first!, to: week.last!) {
+            plan = saved
+            for w in saved.value.workouts { rx[w.id] = account.reads.savedPrescriptions(plannedWorkoutId: w.id)?.value }
+        }
         if let rows = await account.localRows(refreshing: refreshing, online: model.isOnline),
            let answer = await rows.week(from: week.first!, to: week.last!, saving: account.cache) {
             guard mine == latest else { return }
@@ -358,6 +363,8 @@ struct ProgramView: View {
             .stroke(isSelected ? Theme.accent : Theme.ruleHair, lineWidth: isSelected ? 2 : 1))
     }
 
+    private func start(_ w: PlannedWorkout) { planError = model.startSession(w) ? nil : model.notice }
+
     func dayCard(_ w: PlannedWorkout) -> some View {
         let list = (rx[w.id] ?? []).sorted { $0.position < $1.position }
         let entries = buildEntries(list, equipment: [:])
@@ -382,10 +389,17 @@ struct ProgramView: View {
                         .accessibilityIdentifier("edit-\(w.id)")
                 }
             }
-            if isToday && !isDone && w.skippedAt == nil && model.activeSession == nil && model.orphan == nil && (w.exerciseCount ?? 1) > 0 {
-                Button("Start session") { planError = model.startSession(w) ? nil : model.notice }
-                    .buttonStyle(PrimaryButtonStyle(height: Tokens.tap, size: 20))
-                    .accessibilityIdentifier("program-start")
+            if !isDone && w.skippedAt == nil && model.activeSession == nil && model.orphan == nil && (w.exerciseCount ?? 1) > 0 {
+                if isToday {
+                    Button("Start session") { start(w) }
+                        .buttonStyle(PrimaryButtonStyle(height: Tokens.tap, size: 20))
+                        .accessibilityIdentifier("program-start")
+                } else {
+                    // The day keeps its date: trained early or late, it is still that day's workout.
+                    Button("Do this workout now") { start(w) }
+                        .buttonStyle(KeyButtonStyle(height: Tokens.tap))
+                        .accessibilityIdentifier("program-do-now")
+                }
             }
             if !entries.isEmpty { Text(planCounts(entries)).eyebrow(size: 13) }
             ForEach(entries) { e in entryRow(e) }

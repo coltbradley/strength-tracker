@@ -157,6 +157,14 @@ jobs:
           xcodebuild -project StrengthMac.xcodeproj -scheme StrengthMac -configuration Debug \
             -destination 'platform=macOS' -derivedDataPath "$RUNNER_TEMP/mac" \
             CODE_SIGNING_ALLOWED=NO build
+          ./screenshots.sh "$RUNNER_TEMP/mac/Build/Products/Debug/"*.app "$RUNNER_TEMP/mac-screens"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: mac-screenshots
+          path: ${{ runner.temp }}/mac-screens
+          retention-days: 7
+          if-no-files-found: warn
 
   # The iPhone app itself (native/project.yml): built for the simulator and
   # driven by its XCUITests. The job above compiles only the packages, so until

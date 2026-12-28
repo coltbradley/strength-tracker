@@ -24,7 +24,7 @@ struct SwapList: View {
             if let refusal { Text(refusal).foregroundStyle(Theme.danger).accessibilityIdentifier("swap-refused") }
             suggestions
             ExercisePicker(account: model.account, fieldId: "swap-search", isQuiet: true,
-                           choice: { model.swapChoice(entry, $0.id) }, onLoad: suggest) { choose($0) }
+                           choice: { model.swapChoice(entry, $0) }, onLoad: suggest) { choose($0) }
         }
         .navigationTitle("Do something else")
         .navigationBarTitleDisplayMode(.inline)

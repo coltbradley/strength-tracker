@@ -22,6 +22,20 @@ final class MapAreas {
         var area: MapArea
         var region: MapRegion
         var askedSki: Bool
+        /// The place it is named after, when one was found.
+        var name: String?
+    }
+
+    /// A piece of the world on this phone, for Settings.
+    struct Saved {
+        var id: String
+        var name: String?
+        var bbox: [Double]
+        /// More than one after it was made again with its lifts and pistes.
+        var folders: [URL]
+        var isGrowing: Bool
+        /// Touched each time a run there is opened.
+        var used: [URL] { folders.map { $0.appendingPathComponent(MapAreas.about) } }
     }
 
     /// What `area.json` in each folder says.
@@ -32,6 +46,8 @@ final class MapAreas {
 
     private var kept: [Kept] = []
     private(set) var states: [String: State] = [:]
+    /// Those getting their lifts and pistes now, copied from the map that is here.
+    private var growing: Set<String> = []
     @ObservationIgnored private var triedSki: Set<String> = []
     /// One up at each sign-out: a map begun before it is not kept.
     @ObservationIgnored private var owner = 0
@@ -42,7 +58,7 @@ final class MapAreas {
     private static let isLive = ProcessInfo.processInfo.environment["LIVE_MAPS"] != nil
     #endif
     /// Bytes; the maps longest unused go first.
-    private static let most: Int64 = 1_500_000_000
+    static let most: Int64 = 1_500_000_000
 
     private static var root: URL {
         MapHome.dataDirectory.deletingLastPathComponent().appendingPathComponent("MapAreas", isDirectory: true)
@@ -80,11 +96,23 @@ final class MapAreas {
         let b = area.bbox, signs = SkiSigns(lat: (b[1] + b[3]) / 2, lon: (b[0] + b[2]) / 2)
         let ski = [SkiMap.file, AreaMaker.noSki].contains { FileManager.default.fileExists(atPath: folder.appendingPathComponent($0).path) }
         let region = MapRegion(id: folder.lastPathComponent, name: name ?? String(localized: "This area"), bbox: b, release: folder, files: [], skiSigns: signs.rawValue, made: true)
-        return Kept(area: area, region: region, askedSki: ski)
+        return Kept(area: area, region: region, askedSki: ski, name: name)
     }
 
     /// Those on this phone, the last used first.
     var regions: [MapRegion] { kept.map(\.region) }
+
+    var saved: [Saved] {
+        var out: [Saved] = []
+        for one in kept {
+            if let i = out.firstIndex(where: { $0.id == one.area.id }) {
+                out[i].folders.append(one.region.release)
+            } else {
+                out.append(Saved(id: one.area.id, name: one.name, bbox: one.area.bbox, folders: [one.region.release], isGrowing: growing.contains(one.area.id)))
+            }
+        }
+        return out
+    }
 
     func region(for route: RouteDrawing) -> MapRegion? {
         guard let area = MapArea(around: route) else { return nil }
@@ -123,11 +151,15 @@ final class MapAreas {
     }
 
     private func fetch(_ area: MapArea, skis: Bool, onto old: Kept?) {
-        let folder = Self.root.appendingPathComponent("\(area.id)_\(UUID().uuidString.prefix(8))", isDirectory: true), id = area.id, name = old?.region.name, asker = owner
+        let folder = Self.root.appendingPathComponent("\(area.id)_\(UUID().uuidString.prefix(8))", isDirectory: true), id = area.id, name = old?.name, asker = owner
         // Enough to end what was begun when the phone is put away.
         let release = MapHome.hold("map")
+        if old != nil { growing.insert(id) }
         Task {
-            defer { release() }
+            defer {
+                release()
+                if old != nil { growing.remove(id) }
+            }
             do {
                 let made = try await Self.make(area, skis: skis, from: old?.region.release, name: name, in: folder) { done in
                     Task { @MainActor [weak self] in
@@ -177,6 +209,15 @@ final class MapAreas {
         } catch {
             states[one.area.id] = .failed(String(localized: "The map could not be removed."))
         }
+    }
+
+    /// From Settings: unlike `remove`, it comes back when a run there is opened.
+    func free(_ id: String) throws {
+        for one in kept where one.area.id == id {
+            try FileManager.default.removeItem(at: one.region.release)
+            kept.removeAll { $0.region.id == one.region.id }
+        }
+        states[id] = nil
     }
 
     /// Sign-out: these maps, and their names, say where the last person ran.
