@@ -46,6 +46,7 @@ struct AllRunsMap: View {
             AllRunsGround(shown: shown, mark: list?.at, folder: folder, signs: SkiSigns(region: region.skiSigns), tools: tools) { place, metres in tapped(place, metres) }
                 .accessibilityIdentifier("all-runs-map")
                 .ignoresSafeArea(edges: .bottom)
+                .keepsMap(folder)
                 .overlay(alignment: .top) { filters }
                 .overlay(alignment: .bottomTrailing) {
                     VStack(alignment: .trailing, spacing: 0) {

@@ -18,7 +18,8 @@ import SwiftUI
 enum RunReads {
     typealias Source = any EnduranceReads & AccountReads & AnalysisReads & TrainingWeekReads & TrainingTrendsReads & RunningZonesReads & RunningPlanReads & RunningPlanWrites & PlannedRunReads & RouteMapReads
 
-    static let cache = AccountCache(directory: AppModel.dataDirectory.appendingPathComponent("run-reads", isDirectory: true))
+    static let folder = AppModel.dataDirectory.appendingPathComponent("run-reads", isDirectory: true)
+    static let cache = AccountCache(directory: folder)
 
     /// Opening the folder again ends every reader opened before it, so every
     /// screen shares the one that is open for the signed-in account.

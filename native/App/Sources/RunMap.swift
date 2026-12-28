@@ -62,6 +62,7 @@ struct RunMap: View {
         .accessibilityIdentifier("run-map")
         // Beside the button, not in it: the credits open too.
         .overlay(alignment: .bottomTrailing) { MapCredits(folder: folder) }
+        .keepsMap(folder)
     }
 }
 
@@ -128,6 +129,7 @@ struct FullMap: View {
                 if let timeline { panel(timeline) }
             }
             .background(Theme.paper)
+            .keepsMap(folder)
             .onDisappear { pageAt.wrappedValue = at }
             .navigationTitle("Map")
             .toolbarBackground(Theme.paper, for: .navigationBar)

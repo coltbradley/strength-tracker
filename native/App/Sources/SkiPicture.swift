@@ -41,7 +41,7 @@ struct SkiPicture {
     /// Decoded, a picture is 25 MB.
     private static let kept = 2
 
-    nonisolated private static var folder: URL {
+    nonisolated static var folder: URL {
         FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("ski-pictures", isDirectory: true)
     }
 
@@ -102,6 +102,15 @@ struct SkiPicture {
             states[key] = made.map(State.ready) ?? .absent
             work[key] = nil
         }
+    }
+
+    var isPainting: Bool { !work.isEmpty }
+
+    /// Frees the room; a picture on show stays until its page is left.
+    nonisolated static func removeFiles() throws {
+        let files = FileManager.default
+        guard files.fileExists(atPath: folder.path) else { return }
+        for file in try files.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) { try files.removeItem(at: file) }
     }
 
     /// Sign-out: the pictures say where the last person skied.
