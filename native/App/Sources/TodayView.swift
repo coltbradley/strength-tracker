@@ -45,7 +45,9 @@ struct TodayView: View {
                 top
                 said
                 if model.activeSession == nil && model.orphan == nil && plan != nil {
-                    TodayLineSlot(line: line) { openLine = $0 }
+                    let line = self.line
+                    // A hold above says it all: no place is kept under it.
+                    if line != nil || run?.hold == nil { TodayLineSlot(line: line) { openLine = $0 } }
                 }
                 if let active = model.activeSession {
                     resumeCard(active)

@@ -44,7 +44,7 @@ final class TodayLineSide {
 
     private static func waiting(_ source: RunReads.Source?) async -> Cached<[Adaptation]>? { await source?.adaptations() }
 
-    private static func injury(_ e: InjuryState) -> TodayFacts.Injury {
+    nonisolated private static func injury(_ e: InjuryState) -> TodayFacts.Injury {
         TodayFacts.Injury(id: e.episodeId, label: e.label, openedOn: e.openedOn, lastOn: e.lastReportedOn, reports: e.reports)
     }
 }
