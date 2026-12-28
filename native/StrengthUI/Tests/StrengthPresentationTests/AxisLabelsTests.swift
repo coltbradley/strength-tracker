@@ -5,7 +5,8 @@ import Testing
 
 @Suite("Names under a chart, and numbers with their units")
 struct AxisLabelsTests {
-    private let year = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"].enumerated().map { AxisName(at: Double($0.offset * 30), label: $0.element) }
+    private static let months: [String] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    private let year: [AxisName] = months.enumerated().map { (i: Int, name: String) -> AxisName in AxisName(at: Double(i * 30), label: name) }
 
     private func shown(_ width: Double, _ letter: Double) -> [String] { AxisLabels.fit(year, in: 0...364, width: width, letter: letter).map(\.label) }
 
@@ -30,7 +31,12 @@ struct AxisLabelsTests {
 
     @Test("a year's name stays")
     func years() {
-        let two = (0..<24).map { AxisName(at: Double($0 * 30), label: $0 == 6 || $0 == 18 ? "\(2025 + $0 / 12)" : "Mmm") }
+        // In steps: one line of it is too much for the compiler on a Mac.
+        let two: [AxisName] = (0..<24).map { (month: Int) -> AxisName in
+            let isYear = month == 6 || month == 18
+            let label: String = isYear ? String(2025 + month / 12) : "Mmm"
+            return AxisName(at: Double(month * 30), label: label)
+        }
         let kept = AxisLabels.fit(two, in: 0...720, width: 280, letter: 14).map(\.label)
         #expect(kept.contains("2025") && kept.contains("2026"), "\(kept)")
     }
