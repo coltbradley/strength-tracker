@@ -168,8 +168,7 @@ public struct GlanceFace: Equatable, Sendable {
 
     static func week(_ s: GlanceSnapshot, _ day: String) -> [GlanceMark] {
         guard let n = Dates.dayNumber(day) else { return [] }
-        // 1970-01-01 was a Thursday: (n + 4) mod 7 is 0 on Sundays.
-        let start = n - ((n + 4 - s.weekStartsOn) % 7 + 7) % 7
+        let start = ProgramWeek.start(n, s.weekStartsOn)
         return (0..<7).map { i in
             let id = Dates.day(fromNumber: start + i), d = s.day(id), name = Dates.shortDay(id)
             let lifting: GlanceMark.Tone? = d.lifting.contains(where: \.isDone) ? .done : d.lifting.contains { $0.state == .planned } ? .planned : nil

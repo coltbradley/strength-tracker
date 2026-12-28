@@ -192,6 +192,8 @@ public protocol StrengthSync: Sendable {
     func addExercise(_ new: NewExercise, ownerId: String) async throws -> ExerciseInfo
     func sessionSets(sessionId: String) async -> Cached<[SetRow]>?
     func recentSessions() async -> Cached<[SessionSummary]>?
+    /// Every session of one planned day, however old, newest first.
+    func sessions(plannedWorkoutId: String) async -> Cached<[SessionSummary]>?
     func plannedWorkouts(ids: [String]) async -> Cached<[PlannedWorkout]>?
     /// "Last time" for these exercises, from sessions other than `excludingSession`.
     func lastActuals(exerciseIds: [String], excludingSession: String?) async -> Cached<[String: LastActual]>?
@@ -205,6 +207,8 @@ public extension StrengthSync {
     /// A read source with no bodyweight series (fixtures) answers nothing.
     func bodyweight(ownerId: String) async -> Cached<[BodyweightPoint]>? { nil }
     func heldLibrary() -> [ExerciseInfo]? { nil }
+    /// One whose recent sessions are all it has.
+    func sessions(plannedWorkoutId: String) async -> Cached<[SessionSummary]>? { nil }
 }
 
 /// Reads made up for a demo or a test have saved nothing.
@@ -404,6 +408,15 @@ public final class SupabaseReads: StrengthSync, @unchecked Sendable {
             try decode([SessionSummary].self, try await get("sessions", [
                 ("select", "id,planned_workout_id,started_at,ended_at,session_rpe,notes"), ("discarded_at", "is.null"),
                 ("order", "started_at.desc,id.desc"), ("limit", "\(SessionHistory.pageSize)"),
+            ]))
+        }
+    }
+
+    public func sessions(plannedWorkoutId: String) async -> Cached<[SessionSummary]>? {
+        await cached("day_sessions", "day-sessions:\(plannedWorkoutId)") {
+            try decode([SessionSummary].self, try await get("sessions", [
+                ("select", "id,planned_workout_id,started_at,ended_at,session_rpe,notes"), ("planned_workout_id", "eq.\(plannedWorkoutId)"),
+                ("discarded_at", "is.null"), ("order", "started_at.desc,id.desc"),
             ]))
         }
     }

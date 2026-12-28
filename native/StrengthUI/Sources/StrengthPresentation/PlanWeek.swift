@@ -78,13 +78,17 @@ public struct PlanWeekModel: Equatable, Sendable {
     public static func build(_ s: RunningPlanState, today: String, zone: TimeZone?) -> PlanWeekModel {
         let monday = Dates.dayNumber(s.weekStart)
         let days = (0..<7).compactMap { i -> PlanWeekDay? in
-            guard let day = monday.map({ Dates.day(fromNumber: $0 + i) }) else { return nil }
-            let runs = PlanWeekText.runs(s, on: day), unread = PlanWeekText.unread(s, on: day)
-            guard !runs.isEmpty || unread else { return nil }
-            return PlanWeekDay(id: day, title: Dates.shortDay(day), isToday: day == today,
-                               runs: runs.map { row($0, today: today) }, unread: unread ? "not read from the plan" : nil)
+            monday.flatMap { day(s, Dates.day(fromNumber: $0 + i), today: today) }
         }
         return PlanWeekModel(days: days, card: s.live.map { card($0, zone) }, draft: s.draft.map { draft($0, s.draftRuns.count) })
+    }
+
+    /// What the plan says about one day of the week `s` is, or nil.
+    static func day(_ s: RunningPlanState, _ day: String, today: String) -> PlanWeekDay? {
+        let runs = PlanWeekText.runs(s, on: day), unread = PlanWeekText.unread(s, on: day)
+        guard !runs.isEmpty || unread else { return nil }
+        return PlanWeekDay(id: day, title: Dates.shortDay(day), isToday: day == today,
+                           runs: runs.map { row($0, today: today) }, unread: unread ? "not read from the plan" : nil)
     }
 
     /// What this phone shows between a withdrawal and the next answer.
