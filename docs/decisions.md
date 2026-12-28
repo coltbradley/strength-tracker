@@ -9996,3 +9996,13 @@ The owner: the houses "are in front of the trees and don't integrate"; "get the 
 - **Trees and houses nearer than the day's line overlap its edge.** None reaches past its middle: a
   tree that would is drawn smaller or left out, so the line is never lost in a wood.
 - **Names of the day stand straight beside the line,** never on it.
+
+## 2026-12-28: One look for every native screen
+
+Today, the session, Program and Record were drawn in Chivo on outlined cards; Trends, Body, Season, Week and Endurance, which the Mac shares, in the system's type on borderless ones. The colours, type, cards and buttons are now one module, `StrengthStyle`, in the StrengthUI package, and both the app and the shared screens draw with it. The colours are still generated from `pwa/src/styles.css`. A tab opens with its name large at the left; a page opened from it has its name in the bar. The Mac keeps the system's type and card. Lifting is the accent colour and running the info colour on every screen.
+
+Logged sets are written one way (`SetWords`: "110 kg × 5, 5, 4", "65 lb each × 12"), days one way (`Dates.day`), and a day without a name counts from one (`DayTitle`).
+
+## 2026-12-28: Older runs of the same way are found, not marked
+
+A run's page compares it with the older runs that went over the same ground in the same direction. Nobody draws a course: the lines say which runs share at least half of this one (or 5 km of a long one), and each time is of the stretch all of them share, at least a kilometre. Times include stops, as the watch has them. One can be picked to run beside this one on the map, with how many seconds ahead or behind. It is worked out on the phone from the account's own routes (ST-177); the newest five are compared, since each is a whole recording. Ski days are left out: a day is many short runs, and the season's page already counts those. Rejected: courses the athlete names and saves (another thing to look after), and matching runs in SQL (the routes would have to be compared on the server for a picture only the phone shows).
