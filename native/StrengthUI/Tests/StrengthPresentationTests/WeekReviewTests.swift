@@ -44,6 +44,7 @@ private struct OldCopies: WeekReviewReads {
     func muscleSets(_ window: TrendWindow) async -> Cached<MuscleData>? { nil }
     func lifting(_ window: TrendWindow) async -> Cached<LiftingData>? { nil }
     func body(_ window: TrendWindow) async -> Cached<BodyData>? { nil }
+    func trainingYear(_ year: Int, finished: Bool, again: Bool) async -> Cached<TrainingYearRecord>? { nil }
 }
 
 @Suite("Your week")
