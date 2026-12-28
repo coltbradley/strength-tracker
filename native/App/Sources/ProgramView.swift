@@ -2,6 +2,7 @@ import CoreBridge
 import StrengthPresentation
 import StrengthStore
 import StrengthSync
+import StrengthUI
 import SwiftUI
 
 /// PROGRAM (pwa/src/screens/Plan.tsx, read side): any coach drafts waiting
@@ -378,6 +379,7 @@ struct ProgramView: View {
                 VStack(alignment: .leading, spacing: Tokens.s2) {
                     Text(Self.short(w.scheduledDate ?? "")).eyebrow(Theme.accent, weight: .bold)
                     Text(DayTitle.of(w.label, index: w.dayIndex)).font(Typeface.sans(22, .bold)).foregroundStyle(Theme.text)
+                        .accessibilityAddTraits(.isHeader)
                 }
                 Spacer()
                 Text(isDone ? "Done" : w.skippedAt != nil ? "Skipped" : isMissed(w) ? "Missed" : isToday ? "Today" : "").eyebrow(size: 13)
@@ -404,11 +406,15 @@ struct ProgramView: View {
                         .accessibilityIdentifier("program-do-now")
                 }
             }
-            if !entries.isEmpty { Text(planCounts(entries)).eyebrow(size: 13) }
-            ForEach(entries) { e in entryRow(e) }
+            if !entries.isEmpty {
+                let notes = entries.reduce(0) { $0 + PlanWords.notes($1.brackets.map(\.notes)).count }
+                FoldSection(planCounts(entries), line: Folds.lifts(entries.map(\.name), notes: notes), fold: .planDay, face: .label) {
+                    ForEach(entries) { e in entryRow(e) }
+                }
+            }
             if list.isEmpty {
                 if (w.exerciseCount ?? 1) == 0 {
-                    Text("A draft. Nothing is in it yet.").font(Words.plain).foregroundStyle(Theme.textDim)
+                    Text("A draft. Nothing is in it yet: press Edit to add exercises.").font(Words.plain).foregroundStyle(Theme.textDim)
                 } else if missing.contains(w.id) {
                     Text("Its exercises are not saved on this phone. Pull down to try again.").font(Words.plain).foregroundStyle(Theme.textDim)
                 } else {

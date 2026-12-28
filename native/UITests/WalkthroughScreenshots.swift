@@ -279,7 +279,7 @@ final class WalkthroughScreenshots: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["session-picture"].firstMatch.waitForExistence(timeout: 5))
         shot(app, "16b-share-picture", mode)
         app.buttons["picture-close"].tap()
-        // A lift's name leads to its page.
+        // A lift's "Lift history" leads to its page.
         for _ in 0..<3 where !app.buttons["session-lift-ex-squat"].isHittable { app.swipeUp() }
         app.buttons["session-lift-ex-squat"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["lift-lead"].firstMatch.waitForExistence(timeout: 5))

@@ -27,11 +27,14 @@ struct SeasonDetailView: View {
                     PhaseDetailView(phase: phase)
                 }
             }
-            CardFrame(title: "Moves between phases") {
+            // With nothing to list there is nothing to close.
+            FoldCard(title: "Moves between phases", fold: detail.moves.isEmpty ? nil : .phaseMoves, line: Folds.newest(detail.moves)) { isOpen in
                 if let note = detail.movesNote { NoteText(note) }
-                ForEach(detail.moves) { move in
-                    if move.id != detail.moves.first?.id { Divider() }
-                    TransitionRowView(row: move, isProposal: false)
+                if isOpen {
+                    ForEach(detail.moves) { move in
+                        if move.id != detail.moves.first?.id { Divider() }
+                        TransitionRowView(row: move, isProposal: false)
+                    }
                 }
             }
         }
@@ -73,17 +76,11 @@ struct PhaseDetailView: View {
             } else if phase.conditions.isEmpty {
                 NoteText(phase.conditionsNote)
             } else {
-                DisclosureGroup {
-                    VStack(alignment: .leading, spacing: 6) {
-                        NoteText(phase.conditionsNote)
-                        ConditionGroupsView(groups: phase.conditions)
-                    }
-                    .padding(.top, 4)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                } label: {
-                    Text("Conditions for moving on").foregroundStyle(Theme.accent).fingerHeight()
+                // One phase's, looked up now and then: not a choice to keep.
+                FoldSection("Conditions for moving on", line: Folds.conditions(phase.conditions), fold: nil) {
+                    NoteText(phase.conditionsNote)
+                    ConditionGroupsView(groups: phase.conditions)
                 }
-                .font(Words.note)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -142,14 +139,7 @@ struct TransitionRowView: View {
             Text(row.reason).font(Words.plain).fixedSize(horizontal: false, vertical: true)
             NoteText(row.byline)
             if let title = row.conditionsTitle {
-                DisclosureGroup {
-                    ConditionGroupsView(groups: row.conditionsThen)
-                        .padding(.top, 4)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                } label: {
-                    Text(title).foregroundStyle(Theme.accent).fingerHeight()
-                }
-                .font(Words.note)
+                FoldSection(title, line: Folds.met(row.conditionsThen), fold: nil) { ConditionGroupsView(groups: row.conditionsThen) }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

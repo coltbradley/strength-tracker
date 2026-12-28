@@ -10294,3 +10294,33 @@ It opens from Trends, and from one line on Today on Sunday from 17:00 and on Mon
   whole feet, not round ones. A trail's length is there to a tenth of a kilometre, and is turned into miles from that.
 - **Typed miles** are saved to a hundredth of a kilometre, all the plan's column holds. That is finer than a hundredth of a
   mile, so what was typed comes back as typed.
+
+## 2026-12-28: Sections that open and close (iPhone and Mac)
+
+- **One header for it,** `FoldHeader`, in place of the four system disclosure groups. The whole row is the button; closed, it
+  says what is inside ("3 sets, best 110 kg × 5"), and VoiceOver hears a heading with "Collapsed" or "Expanded". A closed
+  section builds none of its contents. A closed Trends block still does its one read, because its sentence is what it says.
+- **The choice is kept by kind of section, on this device,** in one stored string (`Folds`) holding only what differs from how
+  a section starts. A list under a chart is kept by its chart. A phase's conditions are not kept: each is looked up by itself.
+- **Pages start as they were.** Closed from the start: the lists under charts and the conditions, as before, what the load
+  number is, and now the season's past moves. A planned day's exercises, the lifts of a finished workout and the blocks of
+  Trends start open.
+- **Never folded:** worth noticing, a draft or a proposal, a read that failed, and a lift with a set that is not saved or needs
+  looking at.
+- **In a finished workout "Fold all" is the choice that is kept.** One lift's own header turns only that lift, for that visit.
+  A header cannot both fold and lead away, so a lift's page is now opened by "Lift history" inside its card.
+- **The live workout does not fold.** Focus already shows one lift. In List a finished lift would shrink by itself as its set is
+  proven saved, and move the rows under the thumb while logging; a header to fold it by hand would sit inside a card whose tap
+  already opens Focus.
+- **The parts of a segmented control stop growing at the largest ordinary text size,** as the bars do. The system's own do not
+  grow at all; ours cut "Overview" and "Endurance" short.
+
+## 2026-12-28: "Film ready" leaves by itself (iPhone)
+
+- **The chip over the pages stays while a film is made, and after a failure until it is put away.** Once the film is ready it
+  leaves after eight seconds in sight. Time under a sheet or with the app left does not count, a touch starts the time again,
+  and with VoiceOver or Switch Control it stays until it is put away.
+- **The film is then on the page of its run or ski day:** "Film ready" under the map, and the film button of the 3D view, open
+  it. That it was put away is kept with the film, so opening the app again does not bring the chip back. A film is still kept
+  for a day.
+- **Closing the chip no longer deletes a finished film.** It is deleted from its own page, or once it is shared.

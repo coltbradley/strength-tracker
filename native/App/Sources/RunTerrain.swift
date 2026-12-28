@@ -73,6 +73,7 @@ struct RunTerrain: View {
     @State private var returns = 0
     #if os(iOS)
     @State private var filming = false
+    @State private var film: SharedFilm?
     #else
     /// One up for each press on closer, one down for further away.
     @State private var nearer = 0
@@ -88,6 +89,7 @@ struct RunTerrain: View {
         .sheet(isPresented: $filming) {
             FilmSheet(route: route, folder: folder, base: base, look: look, isDark: scheme == .dark)
         }
+        .filmViewer($film)
         #endif
     }
 
@@ -136,8 +138,12 @@ struct RunTerrain: View {
         VStack(alignment: .trailing, spacing: Tokens.s4) {
             round("arrow.counterclockwise", TerrainText.whole, "terrain-whole") { returns += 1 }
             #if os(iOS)
-            if route.card != nil {
-                round("film", FilmText.share, "terrain-film") { filming = true }
+            if let card = route.card {
+                if let made = FilmExporter.shared.film(of: card.activity) {
+                    round("play.fill", FilmText.ready, "terrain-film") { film = SharedFilm(url: made) }
+                } else {
+                    round("film", FilmText.share, "terrain-film") { filming = true }
+                }
             }
             #else
             round("plus", "Closer (⌘+)", "terrain-closer") { nearer += 1 }.keyboardShortcut("=")

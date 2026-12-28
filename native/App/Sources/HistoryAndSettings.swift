@@ -31,6 +31,9 @@ struct SessionDetailView: View {
     /// The other sessions of this day of the plan.
     @State private var sameWorkout: Set<String> = []
     @State private var sharing: SharedSession?
+    @AppStorage(Folds.key) private var folds = ""
+    /// Lifts opened or closed by hand on this visit, against the choice kept for all of them.
+    @State private var turned: Set<String> = []
 
     /// The unit the session was logged in, when it has just ended; else the account's.
     private let loggedIn: LoadUnit?
@@ -62,9 +65,10 @@ struct SessionDetailView: View {
                 problems
                 if let last { dim(last) }
                 if read {
+                    if page.lifts.count > 1 { foldAll(page.lifts) }
                     ForEach(page.lifts) { lift in
                         SessionLiftCard(lift: lift, name: names[lift.id], review: SetReceipt.needsReview("").label,
-                                        best: Bests.words(bests[lift.id] ?? []), last: against[lift.id]?.lastTime,
+                                        best: Bests.words(bests[lift.id] ?? []), last: against[lift.id]?.lastTime, isOpen: isOpen(lift.id),
                                         fix: canFix ? { id in fixing = sets.first { $0.id == id }?.row } : nil) { openLift = lift.id }
                     }
                 }
@@ -109,6 +113,28 @@ struct SessionDetailView: View {
         if let line { Text(line).font(Words.body).foregroundStyle(Theme.textDim).accessibilityIdentifier("session-line") }
         if let note = summary?.notes, !note.isEmpty {
             Text(note).font(Words.body).foregroundStyle(Theme.text)
+        }
+    }
+
+    // MARK: Folding
+
+    private func isOpen(_ lift: String) -> Binding<Bool> {
+        Binding(get: { Folds.isOpen(.sessionLifts, in: folds) != turned.contains(lift) },
+                set: { _ in turned.formSymmetricDifference([lift]) })
+    }
+
+    /// All of them to one line each, or back; how it is left is how the next workout opens.
+    private func foldAll(_ lifts: [SessionPage.Lift]) -> some View {
+        let anyOpen = lifts.contains { !$0.staysOpen && isOpen($0.id).wrappedValue }
+        return HStack {
+            Text("\(lifts.count) lifts").eyebrow(weight: .bold).accessibilityAddTraits(.isHeader)
+            Spacer()
+            Button(anyOpen ? "Fold all" : "Open all") {
+                turned = []
+                folds = Folds.setting(.sessionLifts, open: !anyOpen, in: folds)
+            }
+            .buttonStyle(LinkButtonStyle())
+            .accessibilityIdentifier("fold-session-lifts")
         }
     }
 

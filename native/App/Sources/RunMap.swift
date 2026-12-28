@@ -31,6 +31,7 @@ struct RunMap: View {
             if let region, let folder = packs.folder(region) {
                 map(folder, SkiSigns(region: region.skiSigns))
                     .fullScreenCover(isPresented: $open) { FullMap(route: route, folder: folder, region: region, picked: picked, timeline: asked.timeline, at: asked.at) }
+                if let card = route.card { FilmHere(activity: card.activity) }
                 // An earlier version is showing: the new one is offered under it.
                 if !region.isHere { MapOffer(region: region) }
             } else {

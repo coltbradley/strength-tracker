@@ -27,7 +27,7 @@ struct FilmSheet: View {
                     case .none, .failed:
                         ask
                     default:
-                        if !isThisRun { Text(FilmText.other) }
+                        if !isThisRun { Text(isReady ? FilmText.otherReady : FilmText.other) }
                         FilmProgress()
                         if isThisRun, film.stage != .joining, !isReady { Text(FilmText.goOn).foregroundStyle(Theme.textDim) }
                     }
@@ -69,16 +69,32 @@ struct FilmSheet: View {
     }
 }
 
+/// A finished film to look at.
+struct SharedFilm: Identifiable {
+    let url: URL
+    var id: URL { url }
+}
+
+extension View {
+    /// The film to play, share or delete.
+    func filmViewer(_ film: Binding<SharedFilm?>) -> some View {
+        sheet(item: film) { shown in
+            FilmViewer(url: shown.url) {
+                film.wrappedValue = nil
+                // Sent, saved or not wanted: the copy here has done its work.
+                FilmExporter.shared.clear()
+            }
+        }
+    }
+}
+
 /// How far the film is, a way to stop it, and the film once it is there. The
 /// same in the sheet and, small, over the rest of the app.
 struct FilmProgress: View {
+    /// Over the pages a finished film is put away, not deleted.
+    var isChip = false
     @State private var film = FilmExporter.shared
     @State private var sharing: SharedFilm?
-
-    private struct SharedFilm: Identifiable {
-        let url: URL
-        var id: URL { url }
-    }
 
     var body: some View {
         HStack(spacing: Tokens.s4) {
@@ -104,23 +120,17 @@ struct FilmProgress: View {
                     .accessibilityValue(film.fault ?? "")
                     .accessibilityIdentifier("film-progress")
             }
-            Button { film.clear() } label: {
+            Button { if isChip, isReady { film.putAway() } else { film.clear() } } label: {
                 Image(systemName: "xmark")
                     .frame(width: Theme.minTarget, height: Theme.minTarget)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(isReady ? FilmText.delete : film.stage == .failed ? "Put away" : "Cancel film")
+            .accessibilityLabel(film.stage == .failed || (isChip && isReady) ? "Put away" : isReady ? FilmText.delete : "Cancel film")
             .accessibilityIdentifier("film-cancel")
         }
         .foregroundStyle(Theme.text)
-        .sheet(item: $sharing) { shared in
-            FilmViewer(url: shared.url) {
-                sharing = nil
-                // Sent or saved: the copy here has done its work.
-                film.clear()
-            }
-        }
+        .filmViewer($sharing)
     }
 
     /// Full while the pieces become one film.
@@ -148,19 +158,86 @@ struct FilmProgress: View {
     }
 }
 
-/// Over the app's screens while there is a film.
+/// Over the app's screens while a film is made, and after a failure until it
+/// is put away. "Film ready" leaves by itself (`FilmChipStay`): from then on
+/// the film is on the page of its run or ski day.
 struct FilmChip: View {
     @State private var film = FilmExporter.shared
+    @State private var sight = ChipSight()
+    @GestureState private var isTouched = false
 
     var body: some View {
-        if film.stage != .none {
-            FilmProgress()
+        if film.stage != .none, !film.isPutAway {
+            FilmProgress(isChip: true)
                 .padding(.leading, Tokens.s8)
                 .background(Theme.raised, in: Capsule())
                 .overlay(Capsule().stroke(Theme.rule, lineWidth: 1))
                 .padding(Tokens.s4)
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("film-chip")
+                .background(ChipSightView(sight: sight).accessibilityHidden(true))
+                .simultaneousGesture(DragGesture(minimumDistance: 0).updating($isTouched) { _, touched, _ in touched = true })
+                .onChange(of: isTouched) { _, now in sight.isTouched = now }
+                .task(id: film.isReady) { await leaveOnceSeen() }
+        }
+    }
+
+    private func leaveOnceSeen() async {
+        guard film.isReady else { return }
+        var stay = FilmChipStay()
+        while !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled else { return }
+            if stay.passed(0.25, isInSight: sight.isInSight, isTouched: sight.isTouched,
+                           isReadAloud: UIAccessibility.isVoiceOverRunning || UIAccessibility.isSwitchControlRunning) {
+                film.putAway()
+                return
+            }
+        }
+    }
+}
+
+/// Whether a person can see the chip now: not under a sheet, nor with the app left.
+@MainActor private final class ChipSight {
+    weak var view: UIView?
+    var isTouched = false
+
+    var isInSight: Bool {
+        guard let view, view.window != nil, UIApplication.shared.applicationState == .active else { return false }
+        var next = view.next
+        while let responder = next {
+            if let page = responder as? UIViewController { return page.presentedViewController == nil }
+            next = responder.next
+        }
+        return true
+    }
+}
+
+private struct ChipSightView: UIViewRepresentable {
+    let sight: ChipSight
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.isUserInteractionEnabled = false
+        sight.view = view
+        return view
+    }
+
+    func updateUIView(_ view: UIView, context: Context) {}
+}
+
+/// "Film ready" on the page of the run or ski day it was made of.
+struct FilmHere: View {
+    let activity: String
+    @State private var film = FilmExporter.shared
+    @State private var showing: SharedFilm?
+
+    var body: some View {
+        if let url = film.film(of: activity) {
+            Button { showing = SharedFilm(url: url) } label: { Label(FilmText.ready, systemImage: "play.fill") }
+                .buttonStyle(LinkButtonStyle())
+                .accessibilityIdentifier("film-here")
+                .filmViewer($showing)
         }
     }
 }
@@ -168,7 +245,8 @@ struct FilmChip: View {
 /// The film itself, to play and drag through before it goes anywhere.
 private struct FilmViewer: View {
     let url: URL
-    let sent: () -> Void
+    /// The film is sent or not wanted.
+    let done: () -> Void
 
     @Environment(\.dismiss) private var dismiss
     @State private var player: AVPlayer?
@@ -193,7 +271,10 @@ private struct FilmViewer: View {
             .background(Theme.paper)
             .navigationTitle(FilmText.film)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Close") { dismiss() }.accessibilityIdentifier("film-viewer-close") } }
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) { Button(FilmText.delete, role: .destructive, action: done).accessibilityIdentifier("film-delete") }
+                ToolbarItem(placement: .topBarTrailing) { Button("Close") { dismiss() }.accessibilityIdentifier("film-viewer-close") }
+            }
         }
         .onAppear {
             guard player == nil else { return }
@@ -203,9 +284,9 @@ private struct FilmViewer: View {
         }
         .onDisappear { player?.pause() }
         .sheet(isPresented: $isSharing) {
-            ShareFilm(url: url) { done in
+            ShareFilm(url: url) { sent in
                 isSharing = false
-                if done { sent() }
+                if sent { done() }
             }
             .presentationDetents([.medium, .large])
         }
