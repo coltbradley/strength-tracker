@@ -1,0 +1,96 @@
+// How a planned workout is written on Today, Program and in the plan editor:
+//
+//   3×3-5 @ 112.5 kg        a barbell, total load
+//   3×10-12 @ 65 lb each    one hand's dumbbell, as SetWords writes a logged set
+//   3×5 @ 80% TM (no TM set)
+//   12 sets + 1 warm-up
+//   Done · 52 min · 13 sets
+
+import Foundation
+
+/// One planned row, as the plan stores it.
+public struct PlannedLine: Equatable, Sendable {
+    public var sets: Int
+    public var repsMin: Int
+    public var repsMax: Int
+    /// "reps", "done" or "time"; nil reads as reps.
+    public var tracking: String?
+    /// The whole load, a percentage already worked out; nil when there is none.
+    public var kg: Double?
+    /// Already a percent: 75 is 75%.
+    public var pctTm: Double?
+    public var entry: String?
+    public var enteredLoad: Double?
+    public var enteredUnit: String?
+
+    public init(sets: Int, repsMin: Int, repsMax: Int, tracking: String? = nil, kg: Double? = nil, pctTm: Double? = nil,
+                entry: String? = nil, enteredLoad: Double? = nil, enteredUnit: String? = nil) {
+        self.sets = sets
+        self.repsMin = repsMin
+        self.repsMax = repsMax
+        self.tracking = tracking
+        self.kg = kg
+        self.pctTm = pctTm
+        self.entry = entry
+        self.enteredLoad = enteredLoad
+        self.enteredUnit = enteredUnit
+    }
+}
+
+public enum PlanWords {
+    public static func line(_ p: PlannedLine, _ unit: LoadUnit) -> String {
+        let reps = switch p.tracking {
+        case "done": "done"
+        case "time": "timed"
+        default: p.repsMin == p.repsMax ? "\(p.repsMin)" : "\(p.repsMin)-\(p.repsMax)"
+        }
+        let scheme = "\(p.sets)×\(reps)"
+        if let kg = p.kg {
+            // No load to add is no load to write.
+            guard kg != 0 else { return scheme }
+            return scheme + " @ " + SetWords.load(WrittenSet(kg: kg, entry: p.entry, enteredLoad: p.enteredLoad, enteredUnit: p.enteredUnit, reps: 0), unit)
+        }
+        if let pct = p.pctTm { return scheme + " @ \(percent(pct)) TM (no TM set)" }
+        return scheme
+    }
+
+    /// `load_pct_tm` is stored as a percent, never a fraction.
+    public static func percent(_ pct: Double) -> String { "\(DisplayLoad.text(pct))%" }
+
+    /// "12 sets + 1 warm-up": warm-ups are never part of the target.
+    public static func sets(working: Int, warmups: Int) -> String {
+        if working == 0 { return warmups == 0 ? "" : count(warmups, "warm-up set") }
+        return count(working, "set") + (warmups == 0 ? "" : " + " + count(warmups, "warm-up"))
+    }
+
+    public static func count(_ n: Int, _ thing: String) -> String { "\(n) \(thing)\(n == 1 ? "" : "s")" }
+
+    /// Each different note once, in the order the plan holds them.
+    public static func notes(_ all: [String?]) -> [String] {
+        var out: [String] = []
+        for note in all {
+            guard let n = note?.trimmingCharacters(in: .whitespacesAndNewlines), !n.isEmpty, !out.contains(n) else { continue }
+            out.append(n)
+        }
+        return out
+    }
+
+    /// "2 done · 1 to go": counts, never a ratio, and nothing for a zero. "" is an empty week.
+    public static func week(done: Int, toGo: Int, missed: Int, skipped: Int) -> String {
+        [(done, "done"), (toGo, "to go"), (missed, "missed"), (skipped, "skipped")]
+            .filter { $0.0 > 0 }.map { "\($0.0) \($0.1)" }.joined(separator: " · ")
+    }
+
+    /// "Done · 52 min · 13 sets". What is not known is left out, and a finish
+    /// the server has not confirmed says where it is.
+    public static func finished(minutes: Int?, sets: Int?, onPhone: Bool) -> String {
+        [onPhone ? "Done on this phone" : "Done", minutes.flatMap(length), sets.map { count($0, "set") }]
+            .compactMap { $0 }.joined(separator: " · ")
+    }
+
+    static func length(_ minutes: Int) -> String? {
+        guard minutes > 0 else { return nil }
+        let h = minutes / 60, m = minutes % 60
+        return h == 0 ? "\(m) min" : m == 0 ? "\(h) h" : "\(h) h \(m) min"
+    }
+}

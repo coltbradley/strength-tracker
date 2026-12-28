@@ -1,14 +1,17 @@
 import CoreBridge
+import StrengthPresentation
 import StrengthStore
 import StrengthSync
 import SwiftUI
 
-/// TRAIN: the date, the week strip, today's day and its first exercise, Go.
-/// Mirrors pwa/src/screens/Today.tsx. A coach's planned run sits under the
-/// lifting (RunningPlanViews.swift), and what a watch recorded under that
-/// (DoneActivityViews.swift). Lifting never waits for either.
+/// TRAIN: the date, the week strip, today's workout with its Start, and all of
+/// it as one list. Mirrors pwa/src/screens/Today.tsx. A coach's planned run sits
+/// under the lifting (RunningPlanViews.swift), what a watch recorded under that
+/// (DoneActivityViews.swift), and what is only asked comes last. Lifting never
+/// waits for any of them.
 struct TodayView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.tabIsShown) private var tabIsShown
     @State private var plan: Cached<TodayPlan>?
     @State private var rx: [ResolvedPrescription] = []
     @State private var loading = true
@@ -19,32 +22,18 @@ struct TodayView: View {
     @State private var orphanArmed: String?
     @State private var running = RunningPlanSide()
     @State private var done = DoneActivitySide()
+    /// Today's finished sessions, by planned day.
+    @State private var finished: [String: FinishedDay] = [:]
+    @State private var opened: FinishedDay?
+    @State private var filling: PlannedWorkout?
 
     var week: [String] { Self.weekDates(model.localDate, startsOn: model.settings[SettingKeys.weekStartsOn]) }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Tokens.s8) {
-                HStack {
-                    Text(Self.longDate(model.localDate)).eyebrow(size: 13, weight: .bold)
-                    Spacer()
-                    Button("Check in") { checkingIn = true }
-                        .buttonStyle(KeyButtonStyle(size: 16)).fixedSize()
-                        .accessibilityIdentifier("check-in")
-                }
-                .padding(.top, Tokens.s9)
-                WeekStrip(dates: week, today: model.localDate, plan: plan?.value,
-                          finishedHere: finishedOnThisPhone, runs: running.strip(device: model.localDate), done: done.days)
-                if let stale = plan?.stale, let at = plan?.fetchedAt { StaleNote(stale: stale, asOf: at) }
-                if let hold = run?.hold { RunHoldLine(hold: hold) }
-                if let warning = model.expiry?.warning(unsent: model.counts.pending + model.counts.dead + model.counts.held) {
-                    Text(warning).font(Typeface.sans(15, .bold)).foregroundStyle(Theme.danger)
-                        .accessibilityIdentifier("build-expiry")
-                }
-                InjuryProposalCard()
-                if let notice = model.notice { noticeLine(notice) }
-                if let orphan = model.orphan { orphanCard(orphan) }
-
+                top
+                said
                 if let active = model.activeSession {
                     resumeCard(active)
                 } else if loading && plan == nil {
@@ -56,6 +45,7 @@ struct TodayView: View {
                 }
                 if let run { RunningTodayCard(today: run) }
                 DoneActivityRows(done: done, day: model.localDate)
+                InjuryProposalCard()
                 // A weigh-in on any day, mostly the ones with no session (BodyweightRow).
                 if model.activeSession == nil { BodyweightCard() }
             }
@@ -63,13 +53,21 @@ struct TodayView: View {
             .padding(.bottom, Tokens.s9)
         }
         .refreshable {
-            Task { await running.load(model, verdict: true) }
-            Task { await done.load(model) }
+            loadBeside()
             await load(refreshing: true)
         }
         .sheet(isPresented: $checkingIn) { CheckInSheet() }
+        .sheet(item: $opened) { FinishedSessionSheet(day: $0) }
+        .sheet(item: $filling) { w in DayEditorView(workout: w) { await load() } }
         .task(id: "\(model.localDate)|\(model.activeSession?.id ?? "")") { await load() }
         .onChange(of: model.localRevision) { Task { await load() } }
+        .onChange(of: finishedOnThisPhone) { Task { await loadFinished(latest) } }
+        // Shown again: another tab may have changed the plan.
+        .onChange(of: tabIsShown) { _, isShown in
+            guard isShown else { return }
+            loadBeside()
+            Task { await load() }
+        }
         .task(id: "\(model.account?.ownerId ?? "")|\(model.localDate)|run") { await running.load(model, verdict: true) }
         .task(id: "\(model.account?.ownerId ?? "")|\(model.localDate)|done") { await done.load(model) }
         // The overnight sweep: on open, and again when the day changes (it
@@ -90,26 +88,55 @@ struct TodayView: View {
 
     // MARK: blocks
 
+    @ViewBuilder
+    var top: some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(Self.longDate(model.localDate)).eyebrow(size: 13, weight: .bold)
+            Spacer()
+            Button("Check in") { checkingIn = true }
+                .buttonStyle(LinkButtonStyle())
+                .accessibilityIdentifier("check-in")
+        }
+        .padding(.top, Tokens.s4)
+        WeekStrip(dates: week, today: model.localDate, plan: plan?.value,
+                  finishedHere: finishedOnThisPhone, runs: running.strip(device: model.localDate), done: done.days)
+    }
+
+    /// What has to be read before starting: safety first, then what is wrong.
+    @ViewBuilder
+    var said: some View {
+        if let hold = run?.hold { RunHoldLine(hold: hold) }
+        if let stale = plan?.stale, let at = plan?.fetchedAt { StaleNote(stale: stale, asOf: at) }
+        if let warning = model.expiry?.warning(unsent: model.counts.pending + model.counts.dead + model.counts.held) {
+            Text(warning).font(Words.plainStrong).foregroundStyle(Theme.danger)
+                .accessibilityIdentifier("build-expiry")
+        }
+        if let notice = model.notice { noticeLine(notice) }
+        if let orphan = model.orphan { orphanCard(orphan) }
+    }
+
+    func title(_ text: String) -> some View {
+        Text(text).font(Typeface.sans(30, .heavy, relativeTo: .largeTitle)).tracking(30 * Tokens.trackTight)
+            .foregroundStyle(Theme.text)
+            .accessibilityAddTraits(.isHeader)
+    }
+
     func resumeCard(_ s: ActiveSession) -> some View {
         VStack(alignment: .leading, spacing: Tokens.s6) {
             Text("In progress").eyebrow(Theme.current, weight: .bold)
-            Text(s.label ?? "Workout").font(Typeface.sans(34, .heavy, relativeTo: .largeTitle))
-                .tracking(34 * Tokens.trackTight).foregroundStyle(Theme.text)
+            title(s.label ?? "Workout")
             Button("Resume") { model.presentedSession = s }
                 .buttonStyle(PrimaryButtonStyle(height: Tokens.tap, size: 20))
                 .accessibilityIdentifier("resume")
         }
-        .padding(.top, Tokens.s4)
     }
 
     func noticeLine(_ text: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: Tokens.s5) {
-            Text(text).font(Typeface.sans(15)).foregroundStyle(Theme.text)
+            Text(text).font(Words.plain).foregroundStyle(Theme.text)
                 .accessibilityIdentifier("today-notice")
             Spacer()
-            Button("Dismiss") { model.notice = nil }
-                .font(Typeface.sans(15, .bold)).foregroundStyle(Theme.text)
-                .frame(minHeight: Theme.minTarget)
+            Button("Dismiss") { model.notice = nil }.buttonStyle(LinkButtonStyle())
         }
     }
 
@@ -119,8 +146,8 @@ struct TodayView: View {
         let time = ISOTime.date(o.startedAt).map { $0.formatted(date: .omitted, time: .shortened) } ?? ""
         return VStack(alignment: .leading, spacing: Tokens.s6) {
             Text("Open session · started \(time)").eyebrow(Theme.current, weight: .bold)
-            Text("Started earlier today but this phone lost track of it. Pick it back up, finish it, or discard it.")
-                .font(Typeface.sans(16)).foregroundStyle(Theme.text)
+            Text("Started earlier today, but this phone lost track of it. Pick it back up, finish it, or discard it.")
+                .font(Words.body).foregroundStyle(Theme.text)
             Button("Resume") { Task { await model.adoptOrphan(o, finish: false) } }
                 .buttonStyle(PrimaryButtonStyle(height: Tokens.tap, size: 20))
                 .accessibilityIdentifier("orphan-resume")
@@ -142,107 +169,130 @@ struct TodayView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .cardStyle(padding: Tokens.s8, radius: Tokens.radiusCard)
-        .padding(.top, Tokens.s4)
     }
 
+    /// No lifting today, or no answer about it: the two are never said alike.
     var restDay: some View {
         VStack(alignment: .leading, spacing: Tokens.s6) {
-            Text(run == nil ? "Nothing planned today" : "No lifting planned today").font(Typeface.sans(28, .heavy, relativeTo: .title)).foregroundStyle(Theme.text)
-            Text(run == nil ? "Rest, or log a session by feel." : "You can still log a session by feel.").font(Typeface.sans(16)).foregroundStyle(Theme.textDim)
+            if let plan {
+                let hasProgram = !plan.value.programNames.isEmpty
+                title(!hasProgram && run == nil ? "No program yet" : run == nil ? "Nothing planned today" : "No lifting planned today")
+                if let next { Text(next).font(Words.body).foregroundStyle(Theme.text) }
+            } else {
+                title("Couldn’t load your plan")
+                Text("Pull down to try again. You can still log a session.").font(Words.body).foregroundStyle(Theme.textDim)
+            }
             if canStart {
-                Button("Start without a plan") { start(nil) }.buttonStyle(KeyButtonStyle())
+                Button("Start without a plan") { model.startSession(nil) }.buttonStyle(KeyButtonStyle(height: Tokens.tap))
             }
         }
-        .padding(.top, Tokens.s4)
+    }
+
+    /// The next workout this week, when there is one.
+    var next: String? {
+        let ahead = (plan?.value.workouts ?? []).filter {
+            ($0.scheduledDate ?? "") > model.localDate && $0.skippedAt == nil && ($0.exerciseCount ?? 1) > 0
+        }
+        guard let w = ahead.min(by: { ($0.scheduledDate ?? "") < ($1.scheduledDate ?? "") }), let day = w.scheduledDate else { return nil }
+        return "Next: \(DayTitle.of(w.label, index: w.dayIndex)), \(ProgramView.short(day))"
+    }
+
+    func isDone(_ w: PlannedWorkout) -> Bool {
+        plan?.value.doneWorkoutIds.contains(w.id) == true || finishedOnThisPhone.contains(w.id)
     }
 
     @ViewBuilder
     func dayBlock(_ w: PlannedWorkout) -> some View {
-        let serverDone = plan?.value.doneWorkoutIds.contains(w.id) ?? false
-        let finished = finishedOnThisPhone.contains(w.id)
-        let draft = (w.exerciseCount ?? 1) == 0
-        let program = plan?.value.programNames[w.programId]
-        let mine = rx.filter { $0.plannedWorkoutId == w.id }
         VStack(alignment: .leading, spacing: Tokens.s6) {
-            Text(["Today", program].compactMap { $0 }.joined(separator: " · ")).eyebrow(weight: .bold)
-            Text(w.label ?? "Day \(w.dayIndex ?? 0)")
-                .font(Typeface.sans(34, .heavy, relativeTo: .largeTitle)).tracking(34 * Tokens.trackTight)
-                .foregroundStyle(Theme.text)
-            if !mine.isEmpty {
-                let movements = Set(mine.map(\.exerciseId)).count
-                let sets = mine.reduce(0) { $0 + $1.sets }
-                Text("\(movements) movements · \(sets) sets").eyebrow(size: 13)
+            VStack(alignment: .leading, spacing: Tokens.s2) {
+                if let program = plan?.value.programNames[w.programId] { Text(program).eyebrow(weight: .bold) }
+                title(DayTitle.of(w.label, index: w.dayIndex))
             }
-            if serverDone || finished {
-                Text(serverDone ? "Done" : "Finished · on this phone").eyebrow(Theme.completed, weight: .bold)
+            if isDone(w) {
+                doneRow(w)
             } else if w.skippedAt != nil {
                 Text("Skipped").eyebrow(weight: .bold)
-            } else if draft {
-                Text("Draft · nothing programmed yet").eyebrow(weight: .bold)
-            }
-            if let first = mine.sorted(by: { $0.position < $1.position }).first {
-                firstUp(first, all: mine)
-            }
-            if let notes = w.notes, !notes.isEmpty {
-                HStack(alignment: .top, spacing: Tokens.s5) {
-                    Image(systemName: "bubble.left").foregroundStyle(Theme.text)
-                    (Text("Coach ").font(Typeface.sans(16, .bold)) + Text(notes).font(Typeface.sans(16)))
-                        .foregroundStyle(Theme.text)
-                }
-            }
-            if let note = w.planNote, !note.isEmpty {
-                Text(note).font(Typeface.sans(16)).foregroundStyle(Theme.text)
-            }
-            if canStart && !serverDone && !finished && !draft && w.skippedAt == nil {
-                Button("Go") { start(w) }
-                    .buttonStyle(PrimaryButtonStyle(height: Tokens.tap, size: 20))
-                    .accessibilityIdentifier("start-\(w.id)")
-                    .padding(.top, Tokens.s4)
+            } else if (w.exerciseCount ?? 1) == 0 {
+                Text("A draft. Nothing is in it yet.").font(Words.body).foregroundStyle(Theme.textDim)
+                Button("Add exercises") { filling = w }.buttonStyle(KeyButtonStyle(height: Tokens.tap))
+                    .accessibilityIdentifier("fill-\(w.id)")
+            } else {
+                ahead(w)
             }
         }
-        .padding(.top, Tokens.s4)
     }
 
-    func firstUp(_ first: ResolvedPrescription, all: [ResolvedPrescription]) -> some View {
-        let unit = model.settings.unit
-        let ramp = all.filter { $0.exerciseId == first.exerciseId }.sorted { $0.position < $1.position }
-        let next = all.sorted { $0.position < $1.position }.first { $0.exerciseId != first.exerciseId }
-        return VStack(alignment: .leading, spacing: Tokens.s3) {
-            Text("First up").eyebrow(weight: .bold)
-            Text(first.exerciseName).font(Typeface.sans(20, .bold, relativeTo: .title3)).foregroundStyle(Theme.text)
-            Text(ramp.map { schemeText($0, unit: unit) }.joined(separator: " · "))
-                .font(Typeface.sans(16)).foregroundStyle(Theme.textDim)
-            if let next {
-                Text("then \(next.exerciseName) · \(schemeText(next, unit: unit))")
-                    .font(Typeface.sans(16)).foregroundStyle(Theme.textDim)
-            }
+    /// The workout still to do: Start, then all of it.
+    @ViewBuilder
+    func ahead(_ w: PlannedWorkout) -> some View {
+        let mine = rx.filter { $0.plannedWorkoutId == w.id }
+        let entries = buildEntries(mine, equipment: [:])
+        if canStart {
+            Button("Start session") { model.startSession(w) }
+                .buttonStyle(PrimaryButtonStyle(height: Tokens.tap, size: 20))
+                .accessibilityIdentifier("start-\(w.id)")
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .cardStyle(padding: Tokens.s8, radius: Tokens.radiusCard)
+        if !entries.isEmpty {
+            VStack(alignment: .leading, spacing: Tokens.s5) {
+                Text(planCounts(entries)).eyebrow(size: 13)
+                ForEach(entries) { PlanLiftRow(entry: $0, unit: model.settings.unit) }
+            }
+        } else if loading {
+            ProgressView()
+        } else {
+            Text("Its exercises are not saved on this phone. Pull down to try again.").font(Words.body).foregroundStyle(Theme.textDim)
+        }
+        if let note = w.notes, !note.isEmpty { CoachNote(text: note) }
+        if let note = w.planNote, !note.isEmpty { Text(note).font(Words.plain).foregroundStyle(Theme.text) }
+    }
+
+    /// "Done · 52 min · 13 sets": opens the session once it is found.
+    @ViewBuilder
+    func doneRow(_ w: PlannedWorkout) -> some View {
+        let onPhone = plan?.value.doneWorkoutIds.contains(w.id) != true
+        if let day = finished[w.id] {
+            Button { opened = day } label: {
+                HStack(spacing: Tokens.s5) {
+                    Text(PlanWords.finished(minutes: day.summary.minutes, sets: day.sets, onPhone: onPhone))
+                        .font(Words.strong).foregroundStyle(Theme.text).multilineTextAlignment(.leading)
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right").foregroundStyle(Theme.textDim).accessibilityHidden(true)
+                }
+                .frame(minHeight: Theme.minTarget)
+                .cardStyle(radius: Tokens.radiusCard)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("done-\(w.id)")
+        } else {
+            Text(PlanWords.finished(minutes: nil, sets: nil, onPhone: onPhone)).font(Words.strong).foregroundStyle(Theme.text)
+        }
     }
 
     // MARK: data
 
     /// Planned days whose session this phone finished (its end not yet confirmed by the server).
-    var finishedOnThisPhone: Set<String> {
-        _ = model.logRevision
-        guard let all = try? model.account?.log.all() else { return [] }
-        let ended = Set(all.filter { $0.name == .patchSession }.compactMap { m -> String? in
-            guard let p = try? m.decodeArgs(SessionPatch.self), p.endedAt != nil else { return nil }
-            return p.sessionId
-        })
-        return Set(all.filter { $0.name == .insertSession }.compactMap { m -> String? in
-            guard let s = try? m.decodeArgs(SessionInsert.self), ended.contains(s.id) else { return nil }
-            return s.plannedWorkoutId
-        })
+    var finishedOnThisPhone: Set<String> { model.finishedHere(readAt: plan?.fetchedAt) }
+
+    /// The running side and the watch's record, each in a task of its own.
+    func loadBeside() {
+        Task { await running.load(model, verdict: true) }
+        Task { await done.load(model) }
     }
 
     func load(refreshing: Bool = false) async {
         loading = true
-        defer { loading = false }
-        guard let account = model.account else { return }
         latest += 1
-        let mine = latest, week = self.week
+        let mine = latest
+        await loadPlan(refreshing: refreshing, mine)
+        guard mine == latest else { return }
+        loading = false
+        await loadFinished(mine)
+    }
+
+    private func loadPlan(refreshing: Bool, _ mine: Int) async {
+        guard let account = model.account else { return }
+        let week = self.week
         // The synced rows (ST-167). They leave the week in the cache too, so
         // the session opens in a basement.
         if let rows = await account.localRows(refreshing: refreshing, online: model.isOnline),
@@ -266,7 +316,42 @@ struct TodayView: View {
         rx = all
     }
 
-    func start(_ w: PlannedWorkout?) { model.startSession(w) }
+    /// The session behind each of today's done days, with this phone's log over it.
+    private func loadFinished(_ mine: Int) async {
+        guard let account = model.account else { return }
+        let days = todays.filter(isDone)
+        guard !days.isEmpty else {
+            finished = [:]
+            return
+        }
+        let rows = await account.localRows(refreshing: false, online: model.isOnline)
+        let sessions: [SessionSummary]
+        if let record = await rows?.record() {
+            sessions = record.value.sessions
+        } else {
+            let page = await account.reads.recentSessions()
+            sessions = SessionHistory.merged(page?.value ?? [], log: (try? account.log.all()) ?? [], readAt: page?.fetchedAt)
+        }
+        var found: [String: FinishedDay] = [:]
+        for w in days {
+            guard let s = SessionHistory.finished(w.id, in: sessions) else { continue }
+            found[w.id] = FinishedDay(summary: s, title: DayTitle.of(w.label, index: w.dayIndex), sets: await setCount(s.id, account, rows))
+        }
+        guard mine == latest else { return }
+        finished = found
+    }
+
+    /// How many sets the session holds, or nil when this phone cannot know.
+    private func setCount(_ id: String, _ account: Account, _ rows: LocalSync?) async -> Int? {
+        let isMe = account.worker.identityMatches()
+        if let one = await rows?.session(id, identityMatches: isMe) { return one.value.sets.count }
+        let server = await account.reads.sessionSets(sessionId: id)
+        let isFresh = server != nil && server?.stale == nil
+        // Begun here, every set of it is in this phone's log.
+        let begunHere = ((try? account.log.forSession(id)) ?? []).contains { $0.name == .insertSession }
+        guard isFresh || begunHere else { return nil }
+        return try? SessionWrites.liveSets(account.log, sessionId: id, serverSets: server?.value ?? [], identityMatches: isMe).count
+    }
 
     // MARK: dates
 
@@ -295,19 +380,84 @@ struct TodayView: View {
     }
 }
 
-/// "3×3-5 @ 112.5 kg", read-only quote of the plan.
-func schemeText(_ b: ResolvedPrescription, unit: LoadUnit) -> String {
-    let reps = b.tracking == "done" ? "done" : b.tracking == "time" ? "timed"
-        : b.repsMin == b.repsMax ? "\(b.repsMin)" : "\(b.repsMin)-\(b.repsMax)"
-    var s = "\(b.sets)×\(reps)"
-    if let kg = b.resolvedLoadKg ?? b.loadKg {
-        let typed = b.enteredLoad.flatMap { v in b.enteredUnit.flatMap(LoadUnit.init(rawValue:)).map { TypedValue(value: v * (b.loadEntry == "per_side" ? 2 : 1), unit: $0) } }
-        s += " @ \(formatLoadWithUnit(kg, unit, typed: typed))"
-        if b.loadEntry == "per_side" { s += " total" }
-    } else if let pct = b.loadPctTm {
-        s += " @ \(jsNumberText(pct))% TM (no TM set)"
+/// A finished planned day: its session, and what Today says of it.
+struct FinishedDay: Identifiable {
+    let summary: SessionSummary
+    let title: String
+    let sets: Int?
+    var id: String { summary.id }
+}
+
+/// The finished session, opened over Today.
+struct FinishedSessionSheet: View {
+    let day: FinishedDay
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            SessionDetailView(summary: day.summary, title: day.title)
+                .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
+        }
     }
-    return s
+}
+
+/// "3×3-5 @ 112.5 kg", read-only quote of the plan (StrengthCore.PlanWords).
+func schemeText(_ b: ResolvedPrescription, unit: LoadUnit) -> String {
+    PlanWords.line(PlannedLine(sets: b.sets, repsMin: b.repsMin, repsMax: b.repsMax, tracking: b.tracking, kg: b.resolvedLoadKg ?? b.loadKg,
+                               pctTm: b.loadPctTm, entry: b.loadEntry, enteredLoad: b.enteredLoad, enteredUnit: b.enteredUnit), unit)
+}
+
+/// "4 exercises · 12 sets + 1 warm-up".
+func planCounts(_ entries: [Entry]) -> String {
+    let rows = entries.flatMap(\.brackets)
+    let warmups = rows.reduce(0) { $0 + ($1.setType == .warmup ? $1.sets : 0) }
+    let working = rows.reduce(0) { $0 + ($1.setType == .warmup ? 0 : $1.sets) }
+    return [PlanWords.count(Set(entries.map(\.exerciseId)).count, "exercise"), PlanWords.sets(working: working, warmups: warmups)]
+        .filter { !$0.isEmpty }.joined(separator: " · ")
+}
+
+/// One lift of a planned day: its superset letter, its name, its plan. On one
+/// line where they fit, or the plan under the name.
+struct PlanLiftRow: View {
+    let entry: Entry
+    let unit: LoadUnit
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: Tokens.s4) {
+            if let g = entry.supersetGroup {
+                Text(Sections.letter(g)).font(Typeface.mono(14, .bold)).foregroundStyle(Theme.textDim)
+                    .accessibilityLabel("In superset \(Sections.letter(g))")
+            }
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: Tokens.s5) {
+                    name.lineLimit(1)
+                    Spacer(minLength: Tokens.s4)
+                    plan.lineLimit(1)
+                }
+                VStack(alignment: .leading, spacing: Tokens.s1) {
+                    name
+                    plan
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+
+    private var name: some View { Text(entry.name).font(Words.strong).foregroundStyle(Theme.text) }
+
+    private var plan: some View {
+        Text(entry.brackets.map { schemeText($0, unit: unit) }.joined(separator: " · "))
+            .font(Typeface.mono(14)).foregroundStyle(Theme.textDim)
+    }
+}
+
+/// What a coach wrote, on a day or on one of its lifts.
+struct CoachNote: View {
+    let text: String
+
+    var body: some View {
+        (Text("Coach ").font(Words.plainStrong) + Text(verbatim: text).font(Words.plain)).foregroundStyle(Theme.text)
+    }
 }
 
 /// M T W T F S S with each day's state, as the PWA's week strip shows it.
@@ -338,15 +488,15 @@ struct WeekStrip: View {
         HStack(spacing: 0) {
             ForEach(dates, id: \.self) { d in
                 let st = state(d)
-                VStack(spacing: Tokens.s4) {
+                VStack(spacing: Tokens.s2) {
                     Text(Self.letter(d)).font(Typeface.mono(13)).foregroundStyle(Theme.textDim)
-                    mark(st).frame(height: 22)
+                    mark(st).frame(height: 20)
                     // A day with no lifting says what was done, else what was planned.
                     Text(st == .rest ? done[d]?.last?.word ?? runs[d] ?? label(st) : label(st)).font(Typeface.mono(11, .bold)).foregroundStyle(color(st))
                     recorded(d)
                 }
-                .frame(maxWidth: .infinity, minHeight: 60)
-                .padding(.vertical, Tokens.s4)
+                .frame(maxWidth: .infinity, minHeight: 52)
+                .padding(.vertical, Tokens.s2)
                 .background(d == today ? Theme.key : .clear, in: RoundedRectangle(cornerRadius: 4))
                 .accessibilityElement(children: .combine)
             }
@@ -418,10 +568,10 @@ struct StaleNote: View {
         let when = asOf.formatted(.relative(presentation: .named))
         switch stale {
         case .offline:
-            Label("Offline — showing what this phone saved \(when)", systemImage: "wifi.slash")
+            Label("Offline. Showing what this phone saved \(when)", systemImage: "wifi.slash")
                 .font(Typeface.sans(13)).foregroundStyle(Theme.textDim)
         case .refused:
-            Label("Couldn’t refresh — showing what this phone saved \(when)", systemImage: "exclamationmark.circle")
+            Label("Couldn’t refresh. Showing what this phone saved \(when)", systemImage: "exclamationmark.circle")
                 .font(Typeface.sans(13)).foregroundStyle(Theme.textDim)
         }
     }

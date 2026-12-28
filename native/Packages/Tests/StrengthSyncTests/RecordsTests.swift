@@ -102,6 +102,45 @@ private func setRow(_ id: String, _ ex: String, _ s: String, _ at: String) -> Se
         #expect(try ids(acked.addingTimeInterval(3600)) == ["old"])
     }
 
+    @Test func aDayIsFinishedHereUntilTheServerCanSaySo() throws {
+        func log(_ id: String) throws -> MutationLog {
+            let log = try MutationLog.inMemory(ownerId: "o")
+            try SessionWrites.startSession(log, SessionInsert(id: id, plannedWorkoutId: "day", startedAt: "2026-03-02T10:00:00.000Z"))
+            return log
+        }
+        let end = ISOTime.date("2026-03-02T10:52:30.000Z")!
+        let mine = try log("mine")
+        #expect(SessionHistory.finishedDays(try mine.all(), readAt: nil).isEmpty, "an open session is not finished")
+        try SessionWrites.finish(mine, sessionId: "mine", endedAt: end, sessionRpe: nil)
+        #expect(SessionHistory.finishedDays(try mine.all(), readAt: end.addingTimeInterval(3600)) == ["day"], "not sent: only this phone knows")
+        for m in try mine.all() { try mine.markAcked(m.mutationId, now: end) }
+        #expect(SessionHistory.finishedDays(try mine.all(), readAt: end.addingTimeInterval(-60)) == ["day"])
+        #expect(SessionHistory.finishedDays(try mine.all(), readAt: end.addingTimeInterval(3600)).isEmpty, "a later read answers for itself")
+
+        let refused = try log("refused")
+        try SessionWrites.finish(refused, sessionId: "refused", endedAt: end, sessionRpe: nil)
+        let patch = try refused.all().first { $0.name == .patchSession }!
+        try refused.markDead(patch.mutationId, error: MutationError(message: "no", code: "42501", status: 403))
+        #expect(SessionHistory.finishedDays(try refused.all(), readAt: nil).isEmpty)
+
+        let gone = try log("gone")
+        try SessionWrites.finish(gone, sessionId: "gone", endedAt: end, sessionRpe: nil)
+        try SessionWrites.discard(gone, sessionId: "gone")
+        #expect(SessionHistory.finishedDays(try gone.all(), readAt: nil).isEmpty)
+    }
+
+    @Test func aDoneDayOpensItsNewestFinishedSession() {
+        func one(_ id: String, _ start: String, _ end: String?) -> SessionSummary {
+            SessionSummary(id: id, plannedWorkoutId: "day", startedAt: start, endedAt: end, sessionRpe: nil)
+        }
+        let first = one("first", "2026-03-02T08:00:00+00:00", "2026-03-02T08:52:30+00:00")
+        let again = one("again", "2026-03-02T10:00:00.000Z", "2026-03-02T10:20:00.000Z")
+        let open = one("open", "2026-03-02T12:00:00.000Z", nil)
+        #expect(SessionHistory.finished("day", in: [first, open, again])?.id == "again")
+        #expect(SessionHistory.finished("other", in: [first]) == nil)
+        #expect(first.minutes == 52 && open.minutes == nil)
+    }
+
     @Test func noFreshAnswerIsNotAnEmptyPage() async throws {
         #expect(await try reads(Script([(-1, "")])).sessions(before: session("x", "2026-01-01T00:00:00+00:00")) == nil)
         #expect(await try reads(Script([(500, "{}")])).skips(sessionId: "x") == nil)

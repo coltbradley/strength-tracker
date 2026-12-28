@@ -259,6 +259,20 @@ public enum PlanEditor {
         return p
     }
 
+    /// The patch for what the row editor changed, and nothing it did not: an
+    /// unset rest stays unset, and a back-off row stays one unless it became a
+    /// warm-up. Empty when nothing was touched.
+    public static func rowChanges(_ row: ResolvedPrescription, sets: Int, repsMin: Int, repsMax: Int, restSeconds: Int?,
+                                  load: BuiltLoad?, clearLoad: Bool = false, warmup: Bool) throws -> [String: PlanValue] {
+        var p = try rowPatch(sets: sets, repsMin: repsMin, repsMax: repsMax, restSeconds: restSeconds, load: load, clearLoad: clearLoad)
+        if sets == row.sets { p["sets"] = nil }
+        if repsMin == row.repsMin { p["reps_min"] = nil }
+        if repsMax == row.repsMax { p["reps_max"] = nil }
+        if restSeconds == row.restSeconds { p["rest_seconds"] = nil }
+        if warmup != (row.setType == .warmup) { p["set_type"] = .string(warmup ? "warmup" : "working") }
+        return p
+    }
+
     /// commitRx: patch one row and carry a changed section to its whole entry.
     public static func commitRow(_ rows: [ResolvedPrescription], rowId: String, patch: [String: PlanValue],
                                  section newSection: String?, supersetGroup: Int?) throws -> PlanEdit {

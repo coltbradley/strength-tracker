@@ -47,5 +47,28 @@ final class LogASetSmokeTests: XCTestCase {
         XCTAssertTrue(finish.waitForExistence(timeout: 5))
         finish.tap()
         XCTAssertTrue(app.buttons["tab-train"].waitForExistence(timeout: 5))
+
+        // Today says it is done, claims no more than this phone knows, and opens the session.
+        let done = app.buttons["done-pw-fixture-1"]
+        XCTAssertTrue(done.waitForExistence(timeout: 8))
+        XCTAssertTrue(done.label.contains("Done on this phone") && done.label.contains("1 set"), done.label)
+        XCTAssertFalse(app.buttons["start-pw-fixture-1"].exists)
+        done.tap()
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS '62.5 kg × 15'")).firstMatch.waitForExistence(timeout: 5))
+        app.buttons["Done"].firstMatch.tap()
+
+        // A tab is as it was left, and its own button takes it back to its start.
+        app.buttons["tab-record"].tap()
+        let search = app.textFields["record-search"]
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.tap()
+        search.typeText("Squat\n")
+        app.buttons["tab-train"].tap()
+        XCTAssertFalse(search.exists, "a tab out of sight is out of reach")
+        app.buttons["tab-record"].tap()
+        XCTAssertEqual(search.value as? String, "Squat")
+        app.buttons["tab-record"].tap()
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        XCTAssertNotEqual(search.value as? String, "Squat")
     }
 }

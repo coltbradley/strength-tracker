@@ -85,6 +85,7 @@ struct RecordView: View {
     @State private var index: Cached<RecordIndex>?
     @State private var names: [String: String] = [:]
     @State private var search = ""
+    @Environment(\.tabIsShown) private var tabIsShown
     @State private var allLifts = false
 
     @State private var history = SessionHistory()
@@ -149,6 +150,8 @@ struct RecordView: View {
             .refreshable { await load(refreshing: true) }
             .task { await load() }
             .onChange(of: model.localRevision) { Task { await load() } }
+            // The tab is kept: read again when it is shown again.
+            .onChange(of: tabIsShown) { _, isShown in if isShown { Task { await load() } } }
             .onChange(of: model.logRevision) { Task { await look() } }
             .onChange(of: model.presentedSession) { Task { await look() } }
         }

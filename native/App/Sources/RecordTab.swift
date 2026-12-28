@@ -145,6 +145,7 @@ struct RunReadsView<Content: View>: View {
     @ViewBuilder let content: (RunReads.Source, TimeZone, Int) -> Content
 
     @Environment(AppModel.self) private var model
+    @Environment(\.tabIsShown) private var tabIsShown
     @State private var reads: RunReads.Source?
     @State private var zone: TimeZone?
     @State private var asked = false
@@ -174,6 +175,7 @@ struct RunReadsView<Content: View>: View {
         }
         // Another day, or the app coming back on one: read again.
         .onChange(of: model.localDate) { reload += 1 }
+        .onChange(of: tabIsShown) { _, isShown in if isShown { reload += 1 } }
         .task(id: reload) {
             if reads == nil { reads = RunReads.source(for: model) }
             guard zone == nil else { return }

@@ -1,4 +1,5 @@
 import CoreBridge
+import StrengthPresentation
 import StrengthStore
 import StrengthSync
 import SwiftUI
@@ -36,7 +37,7 @@ struct DayEditorView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Tokens.s6) {
                     Text(workout.scheduledDate.map(ProgramView.short) ?? "Saved workout").eyebrow(Theme.accent, weight: .bold)
-                    Text(workout.label ?? "Day").font(Typeface.sans(24, .heavy)).foregroundStyle(Theme.text)
+                    Text(DayTitle.of(workout.label, index: workout.dayIndex)).font(Typeface.sans(24, .heavy)).foregroundStyle(Theme.text)
                     if locked == true {
                         Label("A session refers to this day, so its exercises are locked. Keep the history intact and edit a future day instead.",
                               systemImage: "lock")
@@ -79,7 +80,8 @@ struct DayEditorView: View {
             .task { await reload() }
             .sheet(item: $editing) { r in
                 RowEditor(row: r, unit: unit, knownSections: knownSections) { patch, section, group in
-                    await run { try PlanEditor.commitRow(rows, rowId: r.id, patch: patch, section: section, supersetGroup: group) }
+                    // Said in the sheet that asked: this screen is behind it.
+                    await attempt { try PlanEditor.commitRow(rows, rowId: r.id, patch: patch, section: section, supersetGroup: group) }
                 } onRemove: {
                     editing = nil
                     removing = r
@@ -194,42 +196,53 @@ struct DayEditorView: View {
         locked = await l
     }
 
-    /// One edit, one atomic call; a refusal is said, not reported.
-    func run(_ make: () throws -> PlanEdit?) async {
-        guard let account = model.account else { return }
+    /// An edit made on this screen, its refusal said here.
+    func run(_ make: () throws -> PlanEdit?) async { message = await attempt(make) }
+
+    /// One edit, one atomic call. Returns why it was refused, or nil.
+    func attempt(_ make: () throws -> PlanEdit?) async -> String? {
+        guard let account = model.account else { return "Sign in again to change the plan." }
         busy = true
         defer { busy = false }
+        var problem: String?
         do {
-            guard let edit = try make() else { return }
+            guard let edit = try make() else { return nil }
             try await account.plans.apply(edit, to: workout.id)
             message = nil
             editing = nil
         } catch {
-            message = error.localizedDescription
+            problem = error.localizedDescription
         }
         await reload()
         await onChange()
+        return problem
     }
 
-    func insert(_ make: ([ResolvedPrescription]) throws -> [PrescriptionInsert]) async {
-        guard let account = model.account else { return }
+    /// New rows at the end of the day. Returns why they were refused, or nil.
+    func insert(_ make: ([ResolvedPrescription]) throws -> [PrescriptionInsert]) async -> String? {
+        guard let account = model.account else { return "Sign in again to change the plan." }
         busy = true
         defer { busy = false }
         do {
-            let new = try make(rows)
-            try await account.plans.insert(new)
+            try await account.plans.insert(try make(rows))
+        } catch {
+            return error.localizedDescription
+        }
+        // They are in: from here a failure is this screen's to say, and never a reason to add them twice.
+        do {
             await reload()
             // Appended last, which is wrong when it belongs to a part of the
             // day: store the order the editor draws (settle).
             let canonical = Sections.canonicalRowIds(rows)
             if canonical != rows.map(\.id) { try await account.plans.apply(PlanEdit(orderedIds: canonical), to: workout.id) }
             message = nil
-            adding = false
         } catch {
             message = error.localizedDescription
         }
+        adding = false
         await reload()
         await onChange()
+        return nil
     }
 
     func saveTemplate() async {
@@ -260,15 +273,20 @@ struct RowEditor: View {
     let row: ResolvedPrescription
     let unit: LoadUnit
     let knownSections: [String]
-    let save: (_ patch: [String: PlanValue], _ section: String?, _ group: Int?) async -> Void
+    /// Returns why the plan refused it, or nil.
+    let save: (_ patch: [String: PlanValue], _ section: String?, _ group: Int?) async -> String?
     let onRemove: () -> Void
 
     @State private var sets = 3
     @State private var repsMin = 5
     @State private var repsMax = 5
-    @State private var rest = 120
+    /// nil: the plan sets none, and saving does not make one up.
+    @State private var rest: Int?
+    @State private var isSaving = false
     @State private var load = ""
     @State private var loadUnit: LoadUnit = .kg
+    /// The unit `load` was filled in: what it is compared in.
+    @State private var filledUnit: LoadUnit = .kg
     @State private var perSide = false
     @State private var warmup = false
     @State private var section = ""
@@ -277,26 +295,30 @@ struct RowEditor: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            FormPage {
                 Section {
                     Stepper("Sets: \(sets)", value: $sets, in: 1...20).accessibilityIdentifier("row-sets")
                     Stepper("Reps from \(repsMin)", value: $repsMin, in: 0...100)
                     Stepper("Reps to \(repsMax)", value: $repsMax, in: 0...100).accessibilityIdentifier("row-reps-max")
-                    Stepper("Rest \(rest / 60):\(String(format: "%02d", rest % 60))", value: $rest, in: 0...900, step: 15)
+                    Toggle("Set a rest", isOn: Binding(get: { rest != nil }, set: { rest = $0 ? row.restSeconds ?? 120 : nil }))
+                    if let rest {
+                        Stepper("Rest \(rest / 60):\(String(format: "%02d", rest % 60))",
+                                value: Binding(get: { self.rest ?? rest }, set: { self.rest = $0 }), in: 0...900, step: 15)
+                    }
                     Toggle("Warm-up", isOn: $warmup)
                 }
-                Section("Load (blank = by feel)") {
+                Section(titled: "Load (blank = by feel)") {
                     HStack {
                         TextField("Load", text: $load).keyboardType(.decimalPad).accessibilityIdentifier("row-load")
                         Picker("Unit", selection: $loadUnit) { ForEach(LoadUnit.allCases, id: \.self) { Text($0.rawValue) } }
                             .pickerStyle(.segmented).frame(width: 110)
                     }
                     Toggle("Per hand / per side", isOn: $perSide)
-                    if row.loadPctTm != nil && load.isEmpty {
-                        Text("\(Int(row.loadPctTm! * 100))% of training max (no TM set means no load yet)").font(Words.small)
+                    if let pct = row.loadPctTm, load.isEmpty {
+                        Text("\(PlanWords.percent(pct)) of training max. The load comes with a training max.").font(Words.note).foregroundStyle(Theme.textDim)
                     }
                 }
-                Section("Part of the day") {
+                Section(titled: "Part of the day") {
                     TextField("Section (blank = main work)", text: $section).accessibilityIdentifier("row-section")
                     if !knownSections.isEmpty {
                         Picker("Use", selection: $section) {
@@ -309,7 +331,7 @@ struct RowEditor: View {
                         ForEach(1...4, id: \.self) { Text(Sections.letter($0)).tag(Int?.some($0)) }
                     }
                 }
-                if let error { Text(error).foregroundStyle(Theme.danger) }
+                if let error { Text(error).foregroundStyle(Theme.danger).accessibilityIdentifier("row-problem") }
                 Section {
                     Button("Remove \(row.exerciseName)", role: .destructive) { onRemove() }.accessibilityIdentifier("row-remove")
                 }
@@ -318,7 +340,9 @@ struct RowEditor: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button("Save") { Task { await commit() } }.accessibilityIdentifier("row-save") }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") { Task { await commit() } }.disabled(isSaving).accessibilityIdentifier("row-save")
+                }
             }
             .onAppear(perform: fill)
         }
@@ -328,36 +352,41 @@ struct RowEditor: View {
         sets = row.sets
         repsMin = row.repsMin
         repsMax = row.repsMax
-        rest = row.restSeconds ?? 120
+        rest = row.restSeconds
         warmup = row.setType == .warmup
         section = row.section ?? ""
         group = row.supersetGroup
         perSide = row.loadEntry == "per_side"
         loadUnit = row.enteredUnit.flatMap(LoadUnit.init(rawValue:)) ?? unit
-        if let typed = row.enteredLoad { load = formatTyped(typed, loadUnit) }
-        else if let kg = row.loadKg { load = formatTyped(toTypedDisplay(perSide ? kg / 2 : kg, loadUnit), loadUnit) }
+        filledUnit = loadUnit
+        load = shownLoad
     }
 
     /// The typed number as it was shown: an untouched field writes no load.
     var shownLoad: String {
-        if let typed = row.enteredLoad { return formatTyped(typed, row.enteredUnit.flatMap(LoadUnit.init(rawValue:)) ?? unit) }
-        if let kg = row.loadKg { return formatTyped(toTypedDisplay(row.loadEntry == "per_side" ? kg / 2 : kg, loadUnit), loadUnit) }
+        if let typed = row.enteredLoad { return jsNumberText(typed) }
+        if let kg = row.loadKg { return jsNumberText(toTypedDisplay(row.loadEntry == "per_side" ? kg / 2 : kg, filledUnit)) }
         return ""
     }
 
     func commit() async {
         do {
             let text = load.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
-            let loadChanged = text != shownLoad || perSide != (row.loadEntry == "per_side")
-                || (row.enteredUnit.flatMap(LoadUnit.init(rawValue:)) ?? loadUnit) != loadUnit
+            let loadChanged = text != shownLoad || (!text.isEmpty && (perSide != (row.loadEntry == "per_side") || loadUnit != filledUnit))
             var built: BuiltLoad?
             if loadChanged, !text.isEmpty {
                 guard let v = Double(text), v > 0 else { error = "Enter a load above zero, or leave it blank."; return }
                 built = try buildSetLoad(typedValue: v, typedUnit: loadUnit, loadEntry: perSide ? .perSide : .total)
             }
-            let patch = try PlanEditor.rowPatch(sets: sets, repsMin: repsMin, repsMax: repsMax, restSeconds: rest, load: built,
-                                                clearLoad: loadChanged && text.isEmpty, setType: warmup ? "warmup" : "working")
-            await save(patch, section, group)
+            let patch = try PlanEditor.rowChanges(row, sets: sets, repsMin: repsMin, repsMax: repsMax, restSeconds: rest, load: built,
+                                                  clearLoad: loadChanged && text.isEmpty, warmup: warmup)
+            guard !patch.isEmpty || group != row.supersetGroup || Sections.normalizeSection(section) != Sections.normalizeSection(row.section) else {
+                dismiss()
+                return
+            }
+            isSaving = true
+            error = await save(patch, section, group)
+            isSaving = false
         } catch {
             self.error = error.localizedDescription
         }
@@ -373,7 +402,8 @@ struct PlanAddExerciseSheet: View {
     let knownSections: [String]
     let existing: [ResolvedPrescription]
     let dayId: String
-    let insert: (_ make: ([ResolvedPrescription]) throws -> [PrescriptionInsert]) async -> Void
+    /// Returns why the plan refused them, or nil.
+    let insert: (_ make: ([ResolvedPrescription]) throws -> [PrescriptionInsert]) async -> String?
 
     @State private var picked: ExerciseInfo?
     @State private var held: (ExerciseInfo, [SetGroup])?
@@ -390,12 +420,12 @@ struct PlanAddExerciseSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            FormPage {
                 if let held {
                     Text("Now choose the second exercise for Superset \(Sections.letter(held.1[0].supersetGroup ?? 1)) with \(held.0.name).")
                 }
                 if let picked {
-                    Section(picked.name) {
+                    Section(titled: picked.name) {
                         Stepper("Sets: \(sets)", value: $sets, in: 1...20)
                         Stepper("Reps: \(reps)", value: $reps, in: 1...100)
                         HStack {
@@ -458,11 +488,11 @@ struct PlanAddExerciseSheet: View {
             let gs = try groups()
             if let (first, firstGroups) = held {
                 guard first.id != picked.id else { error = "Choose a different exercise for this superset."; return }
-                await insert { rows in
+                error = await insert { rows in
                     try PlanEditor.additionRows(plannedWorkoutId: dayId, existing: rows,
                                                 additions: [(first.id, firstGroups), (picked.id, gs)])
                 }
-                dismiss()
+                if error == nil { dismiss() }
                 return
             }
             if let g = group, !openGroups.contains(g) {
@@ -470,10 +500,10 @@ struct PlanAddExerciseSheet: View {
                 self.picked = nil
                 return
             }
-            await insert { rows in
+            error = await insert { rows in
                 try PlanEditor.additionRows(plannedWorkoutId: dayId, existing: rows, additions: [(picked.id, gs)])
             }
-            dismiss()
+            if error == nil { dismiss() }
         } catch {
             self.error = error.localizedDescription
         }
@@ -493,7 +523,7 @@ struct TemplatePicker: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            FormPage {
                 if list.isEmpty { Text("No saved workouts yet. Save one from a day's editor.").foregroundStyle(Theme.textDim) }
                 ForEach(list) { t in
                     Button { Task { await apply(t) } } label: {

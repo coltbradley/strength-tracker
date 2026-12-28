@@ -47,11 +47,15 @@ final class WalkthroughScreenshots: XCTestCase {
         shot(app, "02-today", mode)
 
         // The coach's proposed injury history: a yes/no, not a fact until yes.
+        // It is asked under the workout, never over it.
+        XCTAssertTrue(app.buttons["start-pw-fixture-1"].isHittable, "the workout starts without scrolling")
         XCTAssertTrue(app.buttons["proposal-yes"].waitForExistence(timeout: 5))
+        for _ in 0..<5 where !app.buttons["proposal-yes"].isHittable { app.swipeUp(velocity: .slow) }
         shot(app, "02a-injury-proposal", mode)
         tapWhenReady(app.buttons["proposal-yes"])
         XCTAssertTrue(app.buttons["proposal-yes"].waitForNonExistence(timeout: 5))
 
+        for _ in 0..<5 where !app.buttons["check-in"].isHittable { app.swipeDown(velocity: .slow) }
         tapWhenReady(app.buttons["check-in"])
         tapWhenReady(app.buttons["Still there"])   // the open left-knee episode
         XCTAssertTrue(app.staticTexts["pain-match"].waitForExistence(timeout: 5))

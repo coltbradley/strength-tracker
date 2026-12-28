@@ -67,16 +67,16 @@ struct TrainingMaxView: View {
         let grouped = TrainingMaxes.grouped(rows)
         let ids = grouped.keys.sorted { (names[$0] ?? $0).localizedCompare(names[$1] ?? $1) == .orderedAscending }
         let still = TrainingMaxes.stillNeeded(needed, rows: rows, today: today)
-        Form {
+        FormPage {
             Section {
                 EmptyView()
-            } footer: {
-                Text("The number a “% TM” prescription resolves against. The most recent date on or before today is the one the plan uses; older ones stay as the progression. Stored on the server, so Claude reads the same numbers.")
-            }
+            } footer: { FormFoot {
+                Text("A percentage in the plan is worked out from these. The latest date up to today counts; older ones stay as your history. They are saved to your account, so the coach reads the same numbers.")
+            } }
             if let stale, case .offline = stale {
-                Section { Text("Offline · showing saved values").foregroundStyle(Theme.textDim) }
+                Section { Text("Offline. Showing what this phone saved.").foregroundStyle(Theme.textDim) }
             } else if stale != nil {
-                Section { Text("Couldn’t refresh · showing saved values").foregroundStyle(Theme.danger) }
+                Section { Text("Couldn’t refresh. Showing what this phone saved.").foregroundStyle(Theme.danger) }
             }
             Section {
                 DatePicker("Effective from", selection: Binding(
@@ -86,24 +86,24 @@ struct TrainingMaxView: View {
                 if effective != today {
                     Button("Today") { picked = nil }
                 }
-            } footer: {
+            } footer: { FormFoot {
                 Text("The date the next value you set takes effect. A future date is scheduled: the plan keeps the older value until that day.")
-            }
+            } }
             if !still.isEmpty {
                 Section {
                     ForEach(still) { n in
                         Button { entering = Target(exerciseId: n.exerciseId, name: n.exerciseName) } label: {
-                            LabeledContent(n.exerciseName, value: "No TM set")
+                            LabeledContent(n.exerciseName, value: "Not set")
                         }
                     }
-                } header: { Text("Needed by the plan") } footer: {
-                    Text("These lifts are prescribed as a percentage of a training max that does not exist yet, so they show no load.")
-                }
+                } header: { FormHead("Needed by the plan") } footer: { FormFoot {
+                    Text("The plan gives these as a percentage, so they show no load until a training max is set.")
+                } }
             }
-            Section("By lift") {
+            Section(titled: "By lift") {
                 if loading && rows.isEmpty { ProgressView() }
                 if !loading && ids.isEmpty {
-                    Text("None set. Add one below, or ask Claude to set it.").foregroundStyle(Theme.textDim)
+                    Text("None set. Add one below, or ask the coach to set it.").foregroundStyle(Theme.textDim)
                 }
                 ForEach(ids, id: \.self) { exerciseId in
                     let list = grouped[exerciseId] ?? []
@@ -234,7 +234,7 @@ struct TrainingMaxEntry: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            FormPage {
                 Section {
                     HStack {
                         TextField("Training max", text: $text).keyboardType(.decimalPad)
@@ -242,9 +242,9 @@ struct TrainingMaxEntry: View {
                             .accessibilityIdentifier("tm-value")
                         Text(unit.rawValue).foregroundStyle(Theme.textDim)
                     }
-                } footer: {
+                } footer: { FormFoot {
                     Text("From \(TrainingMaxView.dayText(effective)). Between 0 and \(formatLoad(TrainingMaxes.maxKg, unit)) \(unit.rawValue).")
-                }
+                } }
                 if let problem {
                     Section { Text(problem).foregroundStyle(Theme.text).accessibilityIdentifier("tm-problem") }
                 }
@@ -281,7 +281,7 @@ struct ExerciseSearchSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            FormPage {
                 if let account = model.account {
                     ExercisePicker(account: account, fieldId: "tm-search", allowsNew: false, pick: pick)
                 }

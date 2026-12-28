@@ -77,6 +77,37 @@ public struct SessionHistory: Equatable, Sendable {
         }
         return newestFirst.map { $0.row }
     }
+
+    /// Planned days whose session this phone finished and the plan read at
+    /// `readAt` cannot know yet. A finish the server refused is not one, nor is
+    /// a session discarded here; once a later read is in, its word counts, so a
+    /// day whose session went elsewhere can be started again.
+    public static func finishedDays(_ log: [Mutation], readAt: Date?) -> Set<String> {
+        var days: [String: String] = [:], ended: Set<String> = []
+        for m in log where m.name == .insertSession && m.state != .dead {
+            if let s = try? m.decodeArgs(SessionInsert.self) { days[s.id] = s.plannedWorkoutId }
+        }
+        for m in log where m.name == .patchSession && m.state != .dead {
+            guard let p = try? m.decodeArgs(SessionPatch.self) else { continue }
+            if p.discardedAt != nil { days[p.sessionId] = nil }
+            if p.endedAt != nil, m.mayBeMissing(from: readAt) { ended.insert(p.sessionId) }
+        }
+        return Set(days.filter { ended.contains($0.key) }.values)
+    }
+
+    /// The finished session of a planned day: the newest, when it was done twice.
+    public static func finished(_ plannedWorkoutId: String, in sessions: [SessionSummary]) -> SessionSummary? {
+        sessions.filter { $0.plannedWorkoutId == plannedWorkoutId && $0.endedAt != nil }
+            .max { (ISOTime.date($0.startedAt) ?? .distantPast) < (ISOTime.date($1.startedAt) ?? .distantPast) }
+    }
+}
+
+public extension SessionSummary {
+    /// Whole minutes from start to end; nil while open, or when a time cannot be read.
+    var minutes: Int? {
+        guard let from = ISOTime.date(startedAt), let to = endedAt.flatMap(ISOTime.date), to >= from else { return nil }
+        return Int(to.timeIntervalSince(from) / 60)
+    }
 }
 
 extension Mutation {

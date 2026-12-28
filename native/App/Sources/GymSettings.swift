@@ -28,16 +28,16 @@ struct GymSettingsView: View {
         let gym = GymInventory(model.settings, unit)
         let plateRows = (standardPlates + gym.platesKg.filter { p in !standardPlates.contains { near($0, p) } })
             .sorted(by: >)
-        Form {
+        FormPage {
             Section {
                 Picker("Unit", selection: $unit) {
                     Text("kg").tag(LoadUnit.kg)
                     Text("lb").tag(LoadUnit.lb)
                 }
                 .pickerStyle(.segmented)
-            } footer: {
+            } footer: { FormFoot {
                 Text("Each unit keeps its own plates and bars: a kg session draws kg plates.")
-            }
+            } }
             Section {
                 ForEach(plateRows, id: \.self) { p in
                     Toggle(shown(p), isOn: Binding(
@@ -54,9 +54,9 @@ struct GymSettingsView: View {
                     }
                     .disabled(kg(newPlate) == nil)
                 }
-            } header: { Text("Plates on hand") } footer: {
+            } header: { FormHead("Plates on hand") } footer: { FormFoot {
                 Text("The plate calculator only uses these. With none, it says what it cannot build.")
-            }
+            } }
             Section {
                 ForEach(model.settings.bars(unit), id: \.self) { b in
                     Button {
@@ -81,15 +81,15 @@ struct GymSettingsView: View {
                     }
                     .disabled(kg(newBar) == nil)
                 }
-            } header: { Text("Bars") } footer: {
+            } header: { FormHead("Bars") } footer: { FormFoot {
                 Text("A barbell exercise loads onto the ticked bar unless you chose another for that exercise. The last bar stays.")
-            }
+            } }
             Section {
                 stepRow("Step", SettingKeys.loadStepCoarse, id: "settings-step")
                 stepRow("Fine step", SettingKeys.loadStepFine, id: "settings-fine-step")
-            } header: { Text("Load step") } footer: {
+            } header: { FormHead("Load step") } footer: { FormFoot {
                 Text("Step is the ± buttons beside the load. Two dumbbells step 1 kg / 2.5 lb per hand unless an exercise sets its own. Fine step is above the keyboard while you type a load.")
-            }
+            } }
         }
         .navigationTitle("Gym")
         .onAppear { unit = model.settings.unit }
