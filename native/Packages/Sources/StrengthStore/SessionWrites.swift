@@ -101,11 +101,15 @@ public enum SessionWrites {
     /// A correction: the replacement keeps the old row's place (set_index,
     /// performed_at, rest, prescription), and the void of the original is
     /// HELD behind it (insert before void, never the reverse). One transaction.
-    /// Returns nil when the correction changes nothing.
+    /// Returns nil when the correction changes nothing. `durationSeconds` is a
+    /// timed set's; nil leaves the original's.
     @discardableResult
     public static func correct(_ log: MutationLog, original: SetRow, built: BuiltLoad, reps: Int, setType: SetType,
-                               rpe: Double?, note: String? = nil, now: Date = Date()) throws -> SetRow? {
-        if isNoopCorrection(old: original, loadKg: built.loadKg, reps: reps, setType: setType, rpe: rpe) {
+                               rpe: Double?, durationSeconds: Int? = nil, note: String? = nil,
+                               now: Date = Date()) throws -> SetRow? {
+        let duration = original.durationSeconds == nil ? nil : durationSeconds ?? original.durationSeconds
+        if duration == original.durationSeconds,
+           isNoopCorrection(old: original, loadKg: built.loadKg, reps: reps, setType: setType, rpe: rpe) {
             return nil
         }
         var next = original
@@ -114,6 +118,7 @@ public enum SessionWrites {
         next.reps = reps
         next.setType = setType
         next.rpe = rpe
+        next.durationSeconds = duration
         if built.loadKg != original.loadKg {
             next.loadEntry = built.loadEntry.rawValue
             next.enteredLoad = built.enteredLoad
@@ -134,7 +139,25 @@ public enum SessionWrites {
         return next
     }
 
+    /// Take a set back: its void alone, behind the set's own write if this
+    /// phone still has it. The row itself is never edited or deleted.
+    @discardableResult
+    public static func remove(_ log: MutationLog, _ s: SetRow) throws -> Mutation {
+        let parents = try log.forSession(s.sessionId).filter { $0.name == .logSet && $0.entityId == s.id }.map(\.mutationId)
+        return try log.append([NewMutation(name: .voidSet, payload: SetVoidInsert(setId: s.id), dependsOn: parents,
+                                           sessionId: s.sessionId, entityId: s.id)])[0]
+    }
+
+    /// `set_notes.note`, in characters as Postgres counts them (setNotes.ts SET_NOTE_MAX_CHARS).
+    public static let setNoteMaxChars = 1000
+
+    /// How many characters over the limit `note` is; 0 when it fits.
+    public static func setNoteExcess(_ note: String) -> Int { max(0, note.unicodeScalars.count - setNoteMaxChars) }
+
     public static func setNote(_ log: MutationLog, sessionId: String, setId: String, note: String, now: Date = Date()) throws {
+        guard setNoteExcess(note) == 0 else {
+            throw SetWriteRefused("A note can be \(setNoteMaxChars) characters. Shorten it to save.")
+        }
         let parents = try log.forSession(sessionId).filter { $0.name == .logSet && $0.entityId == setId }.map(\.mutationId)
         try log.append([NewMutation(name: .setNote,
                                     payload: SetNoteUpsert(setId: setId, note: note, updatedAt: ISOTime.string(now)),
@@ -144,7 +167,7 @@ public enum SessionWrites {
     /// Finish: the still-skipped entries' `session_skips` rows FIRST, then the
     /// close, in one transaction (End.tsx queues skips before the patch).
     public static func finish(_ log: MutationLog, sessionId: String, endedAt: Date, sessionRpe: Double?,
-                              bodyweightKg: Double? = nil, skips: [SessionSkipInsert] = []) throws {
+                              bodyweightKg: Double? = nil, note: String? = nil, skips: [SessionSkipInsert] = []) throws {
         // A session's weigh-in is the other home of bodyweight (record.md):
         // it rides on the Finish patch, never bodyweight_log.
         if let kg = bodyweightKg, !Bodyweight.isValid(kg) {
@@ -155,7 +178,11 @@ public enum SessionWrites {
             if let r = s.reason, r.count > 200 { throw SetWriteRefused("A skip reason is at most 200 characters.") }
             return try NewMutation(name: .insertSessionSkip, payload: s, dependsOn: parents, sessionId: sessionId, entityId: s.id)
         }
+        // `sessions.notes`: the lifter's words on the whole session. Blank is
+        // no answer, and an absent field leaves what is there alone.
+        let words = note?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let patch = SessionPatch(sessionId: sessionId, endedAt: ISOTime.string(endedAt), sessionRpe: sessionRpe,
+                                 notes: words.isEmpty ? nil : words,
                                  bodyweightKg: bodyweightKg.map { ($0 * 100).rounded() / 100 })
         batch.append(try NewMutation(name: .patchSession, payload: patch, dependsOn: parents, sessionId: sessionId,
                                      entityId: sessionId))

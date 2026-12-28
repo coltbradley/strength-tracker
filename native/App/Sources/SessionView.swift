@@ -21,6 +21,10 @@ struct SessionView: View {
     @State private var configuring: Entry?
     @State private var demo: ExerciseDemoSheet.Target?
     @State private var reporting = false
+    /// "Add a set" after everything is done: the editor is back until it is logged.
+    @State private var addingSet = false
+    /// The session just ended, shown before going back to Today.
+    @State private var ended: SessionSummary?
 
     enum Mode { case focus, list }
 
@@ -30,7 +34,27 @@ struct SessionView: View {
 
     var focus: Entry? { model.entries.first { $0.id == model.openEntryId } }
 
+    /// This session's rest, while one is shown.
+    var resting: RestState? { rest.rest.flatMap { $0.sessionId == model.session.id ? $0 : nil } }
+    /// Nothing is left and no extra set was asked for.
+    var isDone: Bool { model.nothingLeft && !addingSet }
+
     var body: some View {
+        if let ended {
+            NavigationStack {
+                SessionDetailView(summary: ended, title: model.session.label)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { app.presentedSession = nil }.accessibilityIdentifier("session-done")
+                        }
+                    }
+            }
+        } else {
+            live
+        }
+    }
+
+    var live: some View {
         NavigationStack {
             VStack(spacing: 0) {
                 header
@@ -38,14 +62,16 @@ struct SessionView: View {
                     if mode == .focus { focusBody } else { listBody }
                 }
                 .frame(maxHeight: .infinity)
-                Dock(model: model, fixing: $fixing, showRpe: $showRpe, noting: $noting, skipping: $skipping)
+                Dock(model: model, namesExercise: mode == .list, fixing: $fixing, showRpe: $showRpe, noting: $noting,
+                     skipping: $skipping, addingSet: $addingSet, finish: { finishing = true })
             }
             .background(Theme.paper.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(isPresented: $finishing) {
-                EndView(model: model) {
+                EndView(model: model) { summary in
                     app.setActive(nil)
-                    app.presentedSession = nil
+                    // An empty session has no page worth a stop.
+                    if let summary, !model.sets.isEmpty { ended = summary } else { app.presentedSession = nil }
                 }
             }
             .sheet(item: $fixing) { s in CorrectionSheet(model: model, original: s) }
@@ -71,6 +97,7 @@ struct SessionView: View {
             }
         }
         .onChange(of: app.logRevision) { _, _ in model.refreshSets() }
+        .onChange(of: model.openEntryId) { _, _ in addingSet = false }
     }
 
     // MARK: header (≡ n/total · Focus | List · sync)
@@ -79,13 +106,13 @@ struct SessionView: View {
         HStack(spacing: Tokens.s5) {
             Menu {
                 Button("Home") { app.presentedSession = nil }
-                Button("Finish workout") { finishing = true }
+                Button("Finish session") { finishing = true }
                 Button("Add exercise") { adding = true }
                 if let e = focus {
                     Button("\(e.name) settings") { configuring = e }
                 }
                 Button("Report a problem") { reporting = true }
-                Picker("Unit for this workout", selection: Binding(get: { model.unit }, set: { model.setUnit($0) })) {
+                Picker("Unit for this session", selection: Binding(get: { model.unit }, set: { model.setUnit($0) })) {
                     Text("kg").tag(LoadUnit.kg)
                     Text("lb").tag(LoadUnit.lb)
                 }
@@ -151,34 +178,20 @@ struct SessionView: View {
                         .accessibilityLabel("How to do \(e.name)")
                         .accessibilityIdentifier("show-demo")
                     }
-                    if model.nextKind(e) == .warmup {
-                        // Warmups are their own count, never part of "Set n of N".
-                        Text("Warmup \(min(model.count(e, .warmup) + 1, e.warmupSets)) of \(e.warmupSets)").eyebrow(size: 14)
-                        SetSegments(done: model.count(e, .warmup), total: e.warmupSets)
-                    } else if e.targetSets > 0 {
-                        Text("Set \(min(model.progress(e) + 1, e.targetSets)) of \(e.targetSets)").eyebrow(size: 14)
-                        SetSegments(done: min(model.progress(e), e.targetSets), total: e.targetSets)
-                    }
+                    progress(e)
                     if let skip = model.skips[e.id], skip.scope == .exercise {
                         skippedBlock(e, skip)
-                    } else if let r = rest.rest, r.sessionId == model.session.id {
-                        RestBlock(rest: r)
-                        if let last = model.lastSet { LastSetCard(model: model, last: last, fixing: $fixing) }
-                        LoadPicture(model: model, entry: e, compact: true)
                     } else {
-                        if let b = model.nextBracket(e) {
-                            Text(schemeText(b, unit: model.unit)).font(Typeface.sans(16)).foregroundStyle(Theme.textDim)
-                            if let n = b.notes, !n.isEmpty {
-                                (Text("Coach cue · ").font(Typeface.sans(16, .bold)).foregroundStyle(Theme.info)
-                                 + Text(n).font(Typeface.sans(16)).foregroundStyle(Theme.text))
-                            }
+                        // The plan, last time and the coach stay put whether or not the rest is running.
+                        if let r = resting, !isDone {
+                            if rest.isOver { RestOverLine(startedAt: r.startedAt) } else { RestBlock(rest: r) }
                         }
-                        LoadPicture(model: model, entry: e, openSettings: { configuring = e })
-                        if let last = model.lastTimeText(e) {
-                            Text(last).font(Typeface.sans(16)).foregroundStyle(Theme.textDim)
-                                .accessibilityIdentifier("last-time")
-                        }
-                        if let last = model.lastSet { LastSetCard(model: model, last: last, fixing: $fixing) }
+                        facts(e)
+                        if !isDone { LoadPicture(model: model, entry: e, compact: resting != nil && !rest.isOver, openSettings: { configuring = e }) }
+                    }
+                    if let last = model.lastSet { LastSetCard(model: model, last: last, fixing: $fixing) }
+                    if !model.nothingLeft, model.firstUnfinished() == nil {
+                        Button("Finish session") { finishing = true }.buttonStyle(KeyButtonStyle())
                     }
                     upNext(after: e)
                 } else if !model.loading {
@@ -188,6 +201,37 @@ struct SessionView: View {
             }
             .padding(.horizontal, Theme.gutter)
             .padding(.vertical, Tokens.s6)
+        }
+    }
+
+    /// "Set 2 of 3" and its segments, the only place Focus says it.
+    @ViewBuilder
+    func progress(_ e: Entry) -> some View {
+        let isWarmup = model.nextKind(e) == .warmup
+        let total = isWarmup ? e.warmupSets : e.targetSets
+        Text(model.step(e)).eyebrow(size: 14).accessibilityIdentifier("step")
+        if total > 0 {
+            SetSegments(done: min(isWarmup ? model.count(e, .warmup) : model.progress(e), total), total: total)
+        }
+    }
+
+    /// What is asked for, what was done last time, and what the coach says.
+    @ViewBuilder
+    func facts(_ e: Entry) -> some View {
+        if !isDone, let b = model.nextBracket(e) {
+            Text(schemeText(b, unit: model.unit)).font(Typeface.sans(18, .bold)).foregroundStyle(Theme.text)
+                .accessibilityIdentifier("plan-line")
+        }
+        if let last = model.lastTimeText(e) {
+            Text(last).font(Typeface.sans(16)).foregroundStyle(Theme.textDim)
+                .accessibilityIdentifier("last-time")
+        }
+        if !isDone {
+            ForEach(model.coachNotes(e), id: \.self) { note in
+                (Text("Coach ").font(Typeface.sans(16, .bold)) + Text(note).font(Typeface.sans(16)))
+                    .foregroundStyle(Theme.text)
+                    .accessibilityIdentifier("coach-note")
+            }
         }
     }
 
@@ -229,7 +273,9 @@ struct SessionView: View {
                     Spacer()
                     Text("\(model.entries.filter(model.isFinished).count) of \(model.entries.count) done").eyebrow()
                 }
-                if let r = rest.rest, r.sessionId == model.session.id { RestStrip(rest: r, next: r.next) }
+                if let r = resting, !isDone {
+                    if rest.isOver { RestOverLine(startedAt: r.startedAt) } else { RestBlock(rest: r, isCompact: true) }
+                }
                 ForEach(Array(model.entries.enumerated()), id: \.element.id) { i, e in
                     if let section = e.section, i == 0 || model.entries[i - 1].section != section {
                         Text(section).eyebrow(weight: .bold).padding(.top, Tokens.s4)
@@ -276,37 +322,52 @@ struct SetSegments: View {
     }
 }
 
-/// RESTING, ±30, the big countdown and its bar (Focus).
+/// The countdown, −30, +30 and End, over the bar that runs down. Focus shows
+/// it large, List small.
 struct RestBlock: View {
     let rest: RestState
+    var isCompact = false
     @Environment(RestController.self) private var controller
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Tokens.s2) {
-            HStack {
-                Label("Resting", systemImage: "clock").eyebrow(Theme.accent, size: 14, weight: .bold)
-                Spacer()
-                Button("−30") { controller.add(seconds: -30) }.buttonStyle(RoundKeyStyle())
-                Button("+30") { controller.add(seconds: 30) }.buttonStyle(RoundKeyStyle())
-            }
-            TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                let left = max(0, rest.endsAt.timeIntervalSince(ctx.date))
-                let total = max(1, rest.endsAt.timeIntervalSince(rest.startedAt))
-                VStack(alignment: .leading, spacing: Tokens.s4) {
-                    Text(left > 0 ? Self.clock(left) : "Go")
-                        .font(Typeface.sans(54, .heavy, relativeTo: .largeTitle).monospacedDigit())
-                        .foregroundStyle(Theme.text)
-                        .accessibilityIdentifier("rest-clock")
-                    GeometryReader { g in
-                        ZStack(alignment: .leading) {
-                            Capsule().fill(Theme.ruleHair)
-                            Capsule().fill(Theme.accent).frame(width: g.size.width * min(1, left / total))
-                        }
-                    }
-                    .frame(height: 5)
+        VStack(alignment: .leading, spacing: Tokens.s4) {
+            HStack(spacing: Tokens.s4) {
+                TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                    clock(max(0, rest.endsAt.timeIntervalSince(ctx.date)))
                 }
+                Spacer(minLength: 0)
+                Button("−30") { controller.add(seconds: -30) }.buttonStyle(RoundKeyStyle())
+                    .accessibilityLabel("30 seconds less rest")
+                Button("+30") { controller.add(seconds: 30) }.buttonStyle(RoundKeyStyle())
+                    .accessibilityLabel("30 seconds more rest")
+                Button("End") { controller.endEarly() }.buttonStyle(RoundKeyStyle())
+                    .accessibilityLabel("End rest now")
+                    .accessibilityIdentifier("end-rest")
+            }
+            TimelineView(.periodic(from: .now, by: 1)) { ctx in bar(ctx.date) }
+        }
+    }
+
+    func clock(_ left: TimeInterval) -> some View {
+        Text(Self.clock(left))
+            .font(Typeface.sans(isCompact ? 28 : 54, .heavy, relativeTo: .largeTitle).monospacedDigit())
+            .foregroundStyle(Theme.text)
+            .lineLimit(1).minimumScaleFactor(0.5)
+            .accessibilityLabel("Resting, \(Self.clock(left)) left")
+            .accessibilityIdentifier("rest-clock")
+    }
+
+    func bar(_ now: Date) -> some View {
+        let left = max(0, rest.endsAt.timeIntervalSince(now))
+        let total = max(1, rest.endsAt.timeIntervalSince(rest.startedAt))
+        return GeometryReader { g in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Theme.ruleHair)
+                Capsule().fill(Theme.accent).frame(width: g.size.width * min(1, left / total))
             }
         }
+        .frame(height: 5)
+        .accessibilityHidden(true)
     }
 
     static func clock(_ s: TimeInterval) -> String {
@@ -315,28 +376,16 @@ struct RestBlock: View {
     }
 }
 
-/// The compact rest strip in List.
-struct RestStrip: View {
-    let rest: RestState
-    let next: String?
-    @Environment(RestController.self) private var controller
-
+/// "Rest over · 2:07": one line, still counting, because the next set records it.
+struct RestOverLine: View {
+    let startedAt: Date
     var body: some View {
-        VStack(alignment: .leading, spacing: Tokens.s3) {
-            HStack(spacing: Tokens.s5) {
-                Label("Resting", systemImage: "clock").eyebrow(Theme.accent, size: 13, weight: .bold)
-                TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                    Text(RestBlock.clock(max(0, rest.endsAt.timeIntervalSince(ctx.date))))
-                        .font(Typeface.sans(24, .heavy).monospacedDigit()).foregroundStyle(Theme.text)
-                }
-                Spacer()
-                Button("−30") { controller.add(seconds: -30) }.buttonStyle(LinkButtonStyle(color: Theme.text))
-                Button("+30") { controller.add(seconds: 30) }.buttonStyle(LinkButtonStyle(color: Theme.text))
+        TimelineView(.periodic(from: .now, by: 1)) { ctx in
+            if let line = RestRules.overLine(elapsed: ctx.date.timeIntervalSince(startedAt)) {
+                Text(line).font(Typeface.sans(18, .bold).monospacedDigit()).foregroundStyle(Theme.accent)
+                    .accessibilityIdentifier("rest-over")
             }
-            if let next { Text("Next: \(next)").font(Typeface.mono(13)).foregroundStyle(Theme.textDim) }
         }
-        .padding(Tokens.s6)
-        .background(Theme.key, in: RoundedRectangle(cornerRadius: Tokens.rCard))
     }
 }
 
@@ -345,6 +394,7 @@ struct RoundKeyStyle: ButtonStyle {
         configuration.label
             .font(Typeface.sans(17, .bold))
             .foregroundStyle(Theme.text)
+            .lineLimit(1)
             .frame(minWidth: 52, minHeight: Theme.minTarget)
             .background(configuration.isPressed ? Theme.keyPress : Theme.key, in: Capsule())
     }
@@ -356,11 +406,18 @@ struct LastSetCard: View {
     let last: LoggedSet
     @Binding var fixing: SetRow?
 
+    /// Its exercise is named only when it is not the one on screen.
+    var line: String {
+        let text = formatSet(last.row, unit: model.unit)
+        let isOpen = model.entries.first { $0.id == model.openEntryId }?.exerciseId == last.row.exerciseId
+        return isOpen ? text : "\(model.entryName(for: last.row.exerciseId)) · \(text)"
+    }
+
     var body: some View {
         HStack(alignment: .center) {
             VStack(alignment: .leading, spacing: Tokens.s2) {
                 Text("Last set").eyebrow(size: 13)
-                Text("\(model.entryName(for: last.row.exerciseId)) · set \(model.ordinal(of: last.row)) · \(formatSet(last.row, unit: model.unit))")
+                Text(line)
                     .font(Typeface.sans(17, .bold)).foregroundStyle(Theme.text)
                     .accessibilityIdentifier("last-set-line")
                 if let note = model.notes[last.row.id] {
@@ -419,8 +476,10 @@ struct EntryCard: View {
         if i < logged.count {
             let s = logged[i]
             HStack(spacing: Tokens.s6) {
-                Text("\(i + 1)").font(Typeface.mono(14)).foregroundStyle(Theme.textDim).frame(width: 22, alignment: .leading)
-                Text(formatSet(s.row, unit: model.unit) + (s.row.restSecondsActual.map { " · rest \(RestBlock.clock(TimeInterval($0)))" } ?? ""))
+                let isWarmup = s.row.setType == .warmup
+                number(isWarmup, logged[...i].filter { $0.row.setType != .warmup }.count)
+                    .font(Typeface.mono(14)).foregroundStyle(Theme.textDim).frame(width: 22, alignment: .leading)
+                Text(formatSet(s.row, unit: model.unit, namesWarmup: false) + (s.row.restSecondsActual.map { " · rest \(RestBlock.clock(TimeInterval($0)))" } ?? ""))
                     .font(Typeface.mono(15)).foregroundStyle(Theme.text)
                 Spacer()
                 Text(receiptMark(s.receipt)).font(Typeface.mono(15, .bold)).foregroundStyle(receiptColor(s.receipt))
@@ -431,9 +490,11 @@ struct EntryCard: View {
             .accessibilityIdentifier("logged-set")
         } else {
             let isNext = i == logged.count
-            let b = upcoming.indices.contains(i - logged.count) ? upcoming[i - logged.count] : nil
+            let at = i - logged.count
+            let b = upcoming.indices.contains(at) ? upcoming[at] : nil
+            let before = logged.filter { $0.row.setType != .warmup }.count + upcoming.prefix(at + 1).filter { $0.setType != .warmup }.count
             HStack(spacing: Tokens.s6) {
-                Text("\(i + 1)").font(Typeface.mono(14, isNext ? .bold : .regular))
+                number(b?.setType == .warmup, before).font(Typeface.mono(14, isNext ? .bold : .regular))
                     .foregroundStyle(isNext ? Theme.current : Theme.textDim).frame(width: 22, alignment: .leading)
                 Text(b.map { plannedLine($0) } ?? "—").font(Typeface.mono(15, isNext ? .bold : .regular))
                     .foregroundStyle(isNext ? Theme.text : Theme.textDim)
@@ -446,40 +507,28 @@ struct EntryCard: View {
         }
     }
 
+    /// "W" for a warm-up; working sets count from 1, as "Set 1 of 3" does.
+    func number(_ isWarmup: Bool, _ n: Int) -> Text {
+        isWarmup ? Text("W").accessibilityLabel("Warm-up") : Text("\(n)").accessibilityLabel("Set \(n)")
+    }
+
     func plannedLine(_ b: ResolvedPrescription) -> String {
-        let reps = b.tracking == "done" ? "done" : b.tracking == "time" ? "timed"
-            : b.repsMin == b.repsMax ? "\(b.repsMin)" : "\(b.repsMin)-\(b.repsMax)"
-        guard let kg = b.resolvedLoadKg ?? b.loadKg else { return "× \(reps)" }
-        let typedUnit = b.enteredUnit.flatMap(LoadUnit.init(rawValue:))
-        if b.loadEntry == "per_side" {
-            let side = (b.enteredLoad.flatMap { v in typedUnit == model.unit ? jsNumberText(v) : nil })
-                ?? jsNumberText(convertedLoadValue(kg / 2, model.unit))
-            return "\(side) × 2 \(model.unit.rawValue) × \(reps)"
+        let load = (b.resolvedLoadKg ?? b.loadKg).map {
+            WrittenSet(kg: $0, entry: b.loadEntry, enteredLoad: b.enteredLoad, enteredUnit: b.enteredUnit, reps: 0)
         }
-        let typed = b.enteredLoad.flatMap { v in typedUnit.map { TypedValue(value: v, unit: $0) } }
-        return "\(formatLoadWithUnit(kg, model.unit, typed: typed)) × \(reps)"
+        return SessionWords.planned(load: load, tracking: b.tracking, repsMin: b.repsMin, repsMax: b.repsMax, model.unit)
     }
 }
 
-/// "60 kg × 15", "30 × 2 kg × 10" (per hand), "BW × 12"; typed loads read back as typed.
-func formatSet(_ s: SetRow, unit: LoadUnit) -> String {
-    let typedUnit = s.enteredUnit.flatMap(LoadUnit.init(rawValue:))
-    var load: String
-    if s.loadKg == 0 {
-        load = "BW"
-    } else if s.loadEntry == "per_side" {
-        let side = (s.enteredLoad.flatMap { v in typedUnit == unit ? jsNumberText(v) : nil })
-            ?? jsNumberText(convertedLoadValue(s.loadKg / 2, unit))
-        load = "\(side) × 2 \(unit.rawValue)"
-    } else {
-        let typed = s.enteredLoad.flatMap { v in typedUnit.map { TypedValue(value: v, unit: $0) } }
-        load = formatLoadWithUnit(s.loadKg, unit, typed: typed)
-    }
-    var out: String
-    if let d = s.durationSeconds { out = "\(load) · \(d)s" } else if s.reps == 0 && s.loadKg == 0 { out = "Done" } else { out = "\(load) × \(s.reps)" }
-    if let rpe = s.rpe { out += " @\(jsNumberText(rpe))" }
-    if s.setType != .working { out += " · \(s.setType.rawValue)" }
-    return out
+func writtenSet(_ s: SetRow) -> WrittenSet {
+    WrittenSet(kg: s.loadKg, entry: s.loadEntry, enteredLoad: s.enteredLoad, enteredUnit: s.enteredUnit, reps: s.reps,
+               seconds: s.durationSeconds)
+}
+
+/// "60 kg × 15 · RPE 8 · warm-up". `namesWarmup` false where the kind is said beside it.
+func formatSet(_ s: SetRow, unit: LoadUnit, namesWarmup: Bool = true) -> String {
+    let isSaid = !namesWarmup && s.setType == .warmup
+    return SetWords.one(writtenSet(s), unit) + SessionWords.tail(rpe: s.rpe, type: isSaid ? nil : s.setType)
 }
 
 func receiptMark(_ r: SetReceipt) -> String {
@@ -516,15 +565,19 @@ extension SetReceipt {
 
 // MARK: - the dock
 
-/// The ONE editor: NEXT SET eyebrow (+ End rest now), the load and reps cards,
-/// the keys, LOG SET. Never reads or writes a correction's draft.
+/// The ONE editor: the load and reps cards, the keys, LOG SET. Never reads or
+/// writes a correction's draft. When nothing is left it leads with the finish,
+/// and "Add a set" brings the editor back.
 struct Dock: View {
     @Bindable var model: SessionModel
+    /// List has no exercise at the top, so the dock says which one this is.
+    let namesExercise: Bool
     @Binding var fixing: SetRow?
     @Binding var showRpe: Bool
     @Binding var noting: SetRow?
     @Binding var skipping: Entry?
-    @Environment(RestController.self) private var rest
+    @Binding var addingSet: Bool
+    let finish: () -> Void
     @FocusState private var loadFocused: Bool
 
     var entry: Entry? { model.entries.first { $0.id == model.openEntryId } }
@@ -532,16 +585,9 @@ struct Dock: View {
     var body: some View {
         VStack(spacing: Tokens.s6) {
             if let e = entry {
-                HStack {
-                    Text(eyebrowText(e)).eyebrow(Theme.current, size: 13, weight: .bold).lineLimit(1)
-                    Spacer()
-                    if let r = rest.rest, r.sessionId == model.session.id {
-                        Button { rest.stop(cancelNotification: true) } label: {
-                            Text("End rest now ›").underline()
-                        }
-                        .buttonStyle(LinkButtonStyle())
-                        .accessibilityIdentifier("end-rest")
-                    }
+                if namesExercise {
+                    Text("\(e.name) · \(model.step(e))").font(Typeface.sans(16, .bold)).foregroundStyle(Theme.text).lineLimit(1)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 if let reason = model.blockedReason {
                     HStack {
@@ -554,7 +600,13 @@ struct Dock: View {
                     Text(error).font(Typeface.sans(14)).foregroundStyle(Theme.danger)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                editor(e)
+                if model.nothingLeft && !addingSet {
+                    finishFirst
+                } else {
+                    // Until the first reads answer, a set could be given the wrong
+                    // place, or one hand's load taken for the whole.
+                    editor(e).disabled(!model.ready).opacity(model.ready ? 1 : 0.5)
+                }
             }
         }
         .padding(.horizontal, Tokens.s6)
@@ -569,16 +621,20 @@ struct Dock: View {
         )
     }
 
-    func eyebrowText(_ e: Entry) -> String {
-        let label = model.supersetLabel(e).map { "\($0) · " } ?? ""
-        if model.nextKind(e) == .warmup {
-            return "\(label)Next set · warmup \(model.count(e, .warmup) + 1) of \(e.warmupSets)"
+    @ViewBuilder
+    var finishFirst: some View {
+        HStack(spacing: Tokens.s4) {
+            Button("Add a set") { addingSet = true }.buttonStyle(KeyButtonStyle())
+                .accessibilityIdentifier("add-set")
+            Button("Note") { noting = model.lastSet?.row }.buttonStyle(KeyButtonStyle())
+                .disabled(model.lastSet == nil)
+                .opacity(model.lastSet == nil ? 0.5 : 1)
+                .accessibilityLabel("Note on the last set")
+                .accessibilityIdentifier("note")
         }
-        let n = model.progress(e) + 1
-        if e.targetSets > 0 {
-            return n > e.targetSets ? "\(label)Extra set \(n)" : "\(label)Next set · set \(n) of \(e.targetSets)"
-        }
-        return "\(label)Set \(n)"
+        Button("Finish session", action: finish)
+            .buttonStyle(PrimaryButtonStyle(height: Tokens.tapLog, size: 24, weight: .heavy))
+            .accessibilityIdentifier("finish-session")
     }
 
     @ViewBuilder
@@ -590,7 +646,7 @@ struct Dock: View {
                     minus: { bump(d, -model.stepValue(e)) }, plus: { bump(d, model.stepValue(e)) },
                     caption: caption(d.wrappedValue), minusLabel: "Less weight", plusLabel: "More weight"
                 ) {
-                    TextField("0", text: d.load)
+                    TextField("0", text: Binding(get: { d.wrappedValue.load }, set: { d.wrappedValue.type($0) }))
                         .keyboardType(.decimalPad)
                         .multilineTextAlignment(.center)
                         .font(Typeface.sans(44, .heavy, relativeTo: .largeTitle).monospacedDigit())
@@ -642,7 +698,10 @@ struct Dock: View {
         }
         Button("Log set") {
             loadFocused = false
-            if model.log(e, draft: d.wrappedValue) { showRpe = false }
+            if model.log(e, draft: d.wrappedValue) {
+                showRpe = false
+                addingSet = false
+            }
         }
         .buttonStyle(PrimaryButtonStyle(height: Tokens.tapLog, size: 26, weight: .heavy, uppercase: true,
                                         enabled: model.blockedReason == nil))
@@ -663,12 +722,15 @@ struct Dock: View {
         }
     }
 
+    /// One tap rates the set and puts the grid away; the key then reads "RPE 8".
     func rpeRow(_ d: Binding<Draft>) -> some View {
-        HStack(spacing: Tokens.s2) {
-            ForEach([6.5, 7, 7.5, 8, 8.5, 9, 9.5, 10] as [Double], id: \.self) { v in
-                Button(jsNumberText(v)) { d.wrappedValue.rpe = d.wrappedValue.rpe == v ? nil : v }
-                    .buttonStyle(KeyButtonStyle(selected: d.wrappedValue.rpe == v, size: 14))
+        KeyGrid(values: Rpe.choices) { v in
+            Button(jsNumberText(v)) {
+                d.wrappedValue.rpe = d.wrappedValue.rpe == v ? nil : v
+                showRpe = false
             }
+            .buttonStyle(KeyButtonStyle(selected: d.wrappedValue.rpe == v, size: 18))
+            .accessibilityLabel("RPE \(jsNumberText(v))")
         }
     }
 
@@ -681,9 +743,28 @@ struct Dock: View {
     func bump(_ d: Binding<Draft>, _ delta: Double) {
         let current = Double(d.wrappedValue.load.replacingOccurrences(of: ",", with: ".")) ?? 0
         let next = max(0, ((current + delta) * 1000).rounded() / 1000)
-        d.wrappedValue.load = jsNumberText(next)
-        d.wrappedValue.source = nil
-        d.wrappedValue.carried = nil
+        d.wrappedValue.type(jsNumberText(next))
+    }
+}
+
+/// Keys in rows of four: even columns inside the margins on every phone.
+/// (A key is at least 60 pt wide with its padding, so six or eight do not fit.)
+struct KeyGrid<Value: Hashable, Key: View>: View {
+    let values: [Value]
+    @ViewBuilder let key: (Value) -> Key
+
+    private var rows: [[Value]] {
+        stride(from: 0, to: values.count, by: 4).map { Array(values[$0..<min($0 + 4, values.count)]) }
+    }
+
+    var body: some View {
+        Grid(horizontalSpacing: Tokens.s4, verticalSpacing: Tokens.s4) {
+            ForEach(rows, id: \.self) { row in
+                GridRow {
+                    ForEach(row, id: \.self) { key($0) }
+                }
+            }
+        }
     }
 }
 
@@ -730,11 +811,14 @@ struct CorrectionSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var load = ""
     @State private var reps = 0
+    @State private var seconds = 0
     @State private var rpe: Double?
     @State private var setType: SetType = .working
+    @State private var removing = false
 
-    var unit: LoadUnit { SessionModel.correctionPrefill(original).unit }
-    var mode: LoadEntryMode { LoadEntryMode(rawValue: original.loadEntry ?? "total") ?? .total }
+    var unit: LoadUnit { model.correctionPrefill(original).unit }
+    var mode: LoadEntryMode { model.correctionMode(original) }
+    var isTimed: Bool { original.durationSeconds != nil }
 
     var body: some View {
         NavigationStack {
@@ -742,7 +826,7 @@ struct CorrectionSheet: View {
                 VStack(alignment: .leading, spacing: Tokens.s8) {
                     VStack(alignment: .leading, spacing: Tokens.s2) {
                         Text("Was").eyebrow()
-                        Text("\(model.entryName(for: original.exerciseId)) · set \(model.ordinal(of: original)) · \(formatSet(original, unit: model.unit))")
+                        Text(model.describe(original))
                             .font(Typeface.sans(17, .bold)).foregroundStyle(Theme.text)
                     }
                     HStack(spacing: Tokens.s6) {
@@ -751,33 +835,29 @@ struct CorrectionSheet: View {
                                 .font(Typeface.sans(40, .heavy).monospacedDigit()).foregroundStyle(Theme.text)
                                 .accessibilityIdentifier("fix-load")
                         }
-                        NumberCard(minus: { reps = max(0, reps - 1) }, plus: { reps = min(100, reps + 1) },
-                                   caption: "reps", minusLabel: "Fewer reps", plusLabel: "More reps") {
-                            Text("\(reps)").font(Typeface.sans(40, .heavy).monospacedDigit()).foregroundStyle(Theme.text)
-                        }
-                        .frame(width: 150)
+                        countCard.frame(width: 150)
                     }
                     Text("RPE").eyebrow()
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Tokens.s2), count: 6), spacing: Tokens.s2) {
-                        Button("—") { rpe = nil }.buttonStyle(KeyButtonStyle(selected: rpe == nil, size: 14))
-                        ForEach([5, 5.5, 6, 6.5, 7, 7.5, 8, 8.5, 9, 9.5, 10] as [Double], id: \.self) { v in
-                            Button(jsNumberText(v)) { rpe = v }.buttonStyle(KeyButtonStyle(selected: rpe == v, size: 14))
-                        }
+                    KeyGrid(values: [nil] + Rpe.scale.map { Optional($0) }) { (v: Double?) in
+                        Button(v.map { jsNumberText($0) } ?? "None") { rpe = v }
+                            .buttonStyle(KeyButtonStyle(selected: rpe == v, size: 16))
                     }
                     Text("Type").eyebrow()
                     HStack(spacing: Tokens.s2) {
                         ForEach(SetType.allCases, id: \.self) { t in
-                            Button(t.rawValue.capitalized) { setType = t }.buttonStyle(KeyButtonStyle(selected: setType == t, size: 15))
+                            Button(t == .warmup ? "Warm-up" : t == .backoff ? "Back-off" : "Working") { setType = t }.buttonStyle(KeyButtonStyle(selected: setType == t, size: 15))
                         }
                     }
                     if let e = model.error { Text(e).font(Typeface.sans(14)).foregroundStyle(Theme.danger) }
                     Button("Save fix") {
-                        if model.correct(original, load: load, reps: reps, rpe: rpe, setType: setType) { dismiss() }
+                        if model.correct(original, load: load, reps: reps, seconds: isTimed ? seconds : nil, rpe: rpe, setType: setType) { dismiss() }
                     }
                     .buttonStyle(PrimaryButtonStyle(height: Tokens.tap, size: 20))
                     .accessibilityIdentifier("fix-save")
-                    Text("Fixing replaces this set and removes the original. Its place in the workout stays the same.")
-                        .font(Typeface.sans(13)).foregroundStyle(Theme.textDim)
+                    Button("Remove this set") { removing = true }
+                        .buttonStyle(LinkButtonStyle(color: Theme.danger))
+                        .frame(maxWidth: .infinity)
+                        .accessibilityIdentifier("fix-remove")
                 }
                 .padding(Theme.gutter)
             }
@@ -785,99 +865,74 @@ struct CorrectionSheet: View {
             .navigationTitle("Fix set")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+            .confirmationDialog("Remove this set?", isPresented: $removing, titleVisibility: .visible) {
+                Button("Remove set", role: .destructive) { if model.remove(original) { dismiss() } }
+            } message: {
+                Text("It no longer counts anywhere.")
+            }
             .onAppear {
-                load = SessionModel.correctionPrefill(original).text
+                load = model.correctionPrefill(original).text
                 reps = original.reps
+                seconds = original.durationSeconds ?? 0
                 rpe = original.rpe
                 setType = original.setType
             }
         }
         .presentationDetents([.large])
     }
+
+    /// Reps, or a timed set's seconds.
+    @ViewBuilder
+    var countCard: some View {
+        if isTimed {
+            NumberCard(minus: { seconds = max(1, seconds - 5) }, plus: { seconds = min(7200, seconds + 5) },
+                       caption: "sec", minusLabel: "Shorter", plusLabel: "Longer") {
+                Text("\(seconds)").font(Typeface.sans(40, .heavy).monospacedDigit()).foregroundStyle(Theme.text)
+                    .minimumScaleFactor(0.5).lineLimit(1)
+            }
+        } else {
+            NumberCard(minus: { reps = max(0, reps - 1) }, plus: { reps = min(100, reps + 1) },
+                       caption: "reps", minusLabel: "Fewer reps", plusLabel: "More reps") {
+                Text("\(reps)").font(Typeface.sans(40, .heavy).monospacedDigit()).foregroundStyle(Theme.text)
+            }
+        }
+    }
 }
 
-/// Finish: "That’s the session.", the server / phone receipt counts, the
-/// optional session RPE, End session. Mirrors pwa/src/screens/End.tsx.
+/// Finish: how long and how much, each lift beside its last time, then what
+/// only the lifter can say, with End session always in reach.
 struct EndView: View {
     @Bindable var model: SessionModel
-    let onEnded: () -> Void
+    /// The ended session, or nil when it was discarded.
+    let onEnded: (SessionSummary?) -> Void
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
-    @State private var rpe: Double?
-    /// An optional weigh-in on this session (`sessions.bodyweight_kg`).
-    @State private var bodyweight = ""
 
     /// The typed weigh-in as stored kg (two decimals); nil when blank.
     var bodyweightKg: Double? {
-        guard let v = Double(bodyweight.replacingOccurrences(of: ",", with: ".")) else { return nil }
+        guard let v = Double(model.end.bodyweight.replacingOccurrences(of: ",", with: ".")) else { return nil }
         return Bodyweight.storedKg(typed: v, unit: model.unit)
     }
-    var bodyweightProblem: Bool { !bodyweight.isEmpty && !(bodyweightKg.map(Bodyweight.isValid) ?? false) }
+    var bodyweightProblem: Bool { !model.end.bodyweight.isEmpty && !(bodyweightKg.map(Bodyweight.isValid) ?? false) }
+    var isEmpty: Bool { model.endCount?.confirmedEmpty == true }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Tokens.s8) {
-                Text("That’s the session.").font(Typeface.sans(34, .heavy, relativeTo: .largeTitle))
-                    .tracking(34 * Tokens.trackTight).foregroundStyle(Theme.text)
-                Text(summary).eyebrow(size: 13)
-                HStack(spacing: Tokens.s6) {
-                    countCard("✓ On server", saved)
-                    countCard("◐ On phone", model.sets.count - saved)
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: Tokens.s9) {
+                    Button("‹ Back") { dismiss() }.buttonStyle(LinkButtonStyle())
+                    lead
+                    if !model.sets.isEmpty || !model.skips.isEmpty { lifts }
+                    effort
+                    bodyweight
+                    note
                 }
-                Text("How hard was it overall?").font(Typeface.sans(18, .bold)).foregroundStyle(Theme.text)
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Tokens.s4), count: 6), spacing: Tokens.s4) {
-                    ForEach(0...10, id: \.self) { v in
-                        Button("\(v)") { rpe = rpe == Double(v) ? nil : Double(v) }
-                            .buttonStyle(KeyButtonStyle(selected: rpe == Double(v), height: 56, size: 18))
-                    }
-                }
-                HStack {
-                    Text("Bodyweight (optional)").font(Typeface.sans(16, .bold)).foregroundStyle(Theme.text)
-                    Spacer()
-                    TextField("—", text: $bodyweight).keyboardType(.decimalPad).multilineTextAlignment(.trailing)
-                        .font(Typeface.sans(20, .heavy).monospacedDigit()).frame(maxWidth: 110)
-                        .accessibilityIdentifier("end-bodyweight")
-                    Text(model.unit.rawValue).foregroundStyle(Theme.textDim)
-                }
-                if bodyweightProblem {
-                    Text("Bodyweight is between 1 and 400 kg.").font(Typeface.sans(14)).foregroundStyle(Theme.danger)
-                }
-                if let e = model.error { Text(e).font(Typeface.sans(14)).foregroundStyle(Theme.danger) }
-                if model.endCount?.confirmedEmpty == true {
-                    // An accidental start must not mark the planned day DONE:
-                    // with nothing logged AND the server agreeing, discard
-                    // leads. An unconfirmed zero never gets here.
-                    Text("The server confirms nothing was logged. Discard it, or end it and count the day as done.")
-                        .font(Typeface.sans(16)).foregroundStyle(Theme.text)
-                    Button(model.discardAttempt == nil ? "Discard empty session" : "Discard waiting for sync…") {
-                        Task {
-                            if case .discarded? = await model.discard() { discarded() }
-                        }
-                    }
-                    .buttonStyle(PrimaryButtonStyle(height: Tokens.tapLog, size: 22))
-                    .disabled(model.discardAttempt != nil)
-                    .accessibilityIdentifier("discard")
-                    Button("End anyway (counts as done)") {
-                        if !bodyweightProblem, model.finish(sessionRpe: rpe, bodyweightKg: bodyweightKg) { onEnded() }
-                    }
-                    .buttonStyle(KeyButtonStyle(height: Tokens.tap, size: 18))
-                    .disabled(model.discardAttempt != nil)
-                    .accessibilityIdentifier("finish")
-                } else {
-                    Button("End session") {
-                        if !bodyweightProblem, model.finish(sessionRpe: rpe, bodyweightKg: bodyweightKg) { onEnded() }
-                    }
-                    .buttonStyle(PrimaryButtonStyle(height: Tokens.tapLog, size: 22))
-                    .disabled(model.discardAttempt != nil)
-                    .accessibilityIdentifier("finish")
-                }
-                if let n = model.discardNotice {
-                    Text(n).font(Typeface.sans(14)).foregroundStyle(Theme.text).accessibilityIdentifier("discard-notice")
-                }
-                Text("Sets still on this phone keep sending after you end.").font(Typeface.sans(14)).foregroundStyle(Theme.textDim)
-                Button("‹ Back") { dismiss() }.buttonStyle(KeyButtonStyle(height: Tokens.tap, size: 18))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, Theme.gutter)
+                .padding(.bottom, Tokens.s9)
             }
-            .padding(Theme.gutter)
+            .scrollDismissesKeyboard(.interactively)
+            actions
         }
         .background(Theme.paper.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
@@ -888,29 +943,133 @@ struct EndView: View {
         }
     }
 
-    func discarded() {
-        app.notice = "Session discarded"
-        onEnded()
+    var lead: some View {
+        VStack(alignment: .leading, spacing: Tokens.s3) {
+            Text(model.session.label ?? "Workout").eyebrow(weight: .bold)
+            TimelineView(.periodic(from: .now, by: 30)) { ctx in
+                Text(model.finishLead(now: ctx.date)).font(Words.title).foregroundStyle(Theme.text)
+                    .accessibilityIdentifier("finish-lead")
+            }
+            if let line = model.receiptLine {
+                Text(line).font(Words.note).foregroundStyle(model.needReview > 0 ? Theme.danger : Theme.textDim)
+                    .accessibilityIdentifier("finish-receipts")
+            }
+        }
     }
 
-    var saved: Int { model.sets.filter { $0.receipt == .saved }.count }
-
-    var summary: String {
-        let started = ISOTime.date(model.session.startedAt) ?? Date()
-        let minutes = max(0, Int(Date().timeIntervalSince(started) / 60))
-        let exercises = Set(model.sets.map(\.row.exerciseId)).count
-        let n = model.sets.count
-        return "\(minutes) min · \(n) set\(n == 1 ? "" : "s") logged · \(exercises) of \(model.entries.count) exercises"
-    }
-
-    func countCard(_ title: String, _ n: Int) -> some View {
-        VStack(alignment: .leading, spacing: Tokens.s2) {
-            Text(title).eyebrow(Theme.text, size: 13)
-            Text("\(n)").font(Typeface.sans(34, .heavy)).foregroundStyle(Theme.text)
+    var lifts: some View {
+        VStack(alignment: .leading, spacing: Tokens.s8) {
+            ForEach(Array(model.finishedLifts.enumerated()), id: \.offset) { _, lift in
+                FinishedLiftRow(lift: lift, unit: model.unit)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(Tokens.s8)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: Tokens.rPanel))
+        .cardStyle(radius: Tokens.radiusCard)
+    }
+
+    var effort: some View {
+        VStack(alignment: .leading, spacing: Tokens.s6) {
+            Text("How hard was it overall?").font(Words.strong).foregroundStyle(Theme.text)
+            KeyGrid(values: Rpe.sessionChoices) { v in
+                Button("\(v)") { model.end.rpe = model.end.rpe == Double(v) ? nil : Double(v) }
+                    .buttonStyle(KeyButtonStyle(selected: model.end.rpe == Double(v), size: 18))
+                    .accessibilityLabel("\(v) of 10")
+            }
+        }
+    }
+
+    var bodyweight: some View {
+        VStack(alignment: .leading, spacing: Tokens.s4) {
+            HStack {
+                Text("Bodyweight (optional)").font(Words.strong).foregroundStyle(Theme.text)
+                Spacer()
+                TextField("—", text: $model.end.bodyweight).keyboardType(.decimalPad).multilineTextAlignment(.trailing)
+                    .font(Typeface.sans(20, .heavy).monospacedDigit()).foregroundStyle(Theme.text)
+                    .frame(maxWidth: 110, minHeight: Theme.minTarget)
+                    .accessibilityLabel("Bodyweight")
+                    .accessibilityIdentifier("end-bodyweight")
+                Text(model.unit.rawValue).font(Words.body).foregroundStyle(Theme.textDim)
+            }
+            if bodyweightProblem {
+                Text("Bodyweight is between 1 and 400 kg.").font(Words.note).foregroundStyle(Theme.danger)
+            }
+        }
+    }
+
+    var note: some View {
+        TextField("Note (optional)", text: $model.end.note, axis: .vertical)
+            .font(Words.body).foregroundStyle(Theme.text).lineLimit(1...5)
+            .padding(Tokens.s8)
+            .background(Theme.input, in: RoundedRectangle(cornerRadius: Tokens.rCard))
+            .overlay(RoundedRectangle(cornerRadius: Tokens.rCard).stroke(Theme.controlOutline, lineWidth: 1.5))
+            .accessibilityIdentifier("end-note")
+    }
+
+    var actions: some View {
+        VStack(alignment: .leading, spacing: Tokens.s6) {
+            if let e = model.error { Text(e).font(Words.note).foregroundStyle(Theme.danger) }
+            if isEmpty {
+                // An accidental start must not mark the planned day DONE: with
+                // nothing logged AND the server agreeing, discard leads. An
+                // unconfirmed zero never gets here.
+                Text("Nothing was logged. Discard it, or end it and count the day as done.")
+                    .font(Words.body).foregroundStyle(Theme.text)
+                Button(model.discardAttempt == nil ? "Discard empty session" : "Discard waiting for sync…") {
+                    Task {
+                        if case .discarded? = await model.discard() { discarded() }
+                    }
+                }
+                .buttonStyle(PrimaryButtonStyle(height: Tokens.tapLog, size: 22))
+                .disabled(model.discardAttempt != nil)
+                .accessibilityIdentifier("discard")
+                Button("End anyway (counts as done)", action: end)
+                    .buttonStyle(KeyButtonStyle(height: Tokens.tap, size: 18))
+                    .disabled(model.discardAttempt != nil)
+                    .accessibilityIdentifier("finish")
+            } else {
+                Button("End session", action: end)
+                    .buttonStyle(PrimaryButtonStyle(height: Tokens.tapLog, size: 22))
+                    .disabled(model.discardAttempt != nil)
+                    .accessibilityIdentifier("finish")
+            }
+            if let n = model.discardNotice {
+                Text(n).font(Words.note).foregroundStyle(Theme.text).accessibilityIdentifier("discard-notice")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, Theme.gutter)
+        .padding(.vertical, Tokens.s6)
+        .background(Theme.dock.ignoresSafeArea(edges: .bottom))
+    }
+
+    func end() {
+        guard !bodyweightProblem,
+              let summary = model.finish(sessionRpe: model.end.rpe, bodyweightKg: bodyweightKg, note: model.end.note)
+        else { return }
+        onEnded(summary)
+    }
+
+    func discarded() {
+        app.notice = "Session discarded"
+        onEnded(nil)
+    }
+}
+
+/// One lift on the finish: its sets, and last time's under them.
+struct FinishedLiftRow: View {
+    let lift: FinishedLift
+    let unit: LoadUnit
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Tokens.s1) {
+            Text(lift.name).font(Words.strong).foregroundStyle(Theme.text)
+            Text(lift.done(unit)).font(Words.body)
+                .foregroundStyle(lift.sets.isEmpty ? Theme.textDim : Theme.text)
+            if let rest = lift.skippedRest { Text(rest).font(Words.note).foregroundStyle(Theme.textDim) }
+            if let last = lift.lastTime(unit) { Text(last).font(Words.note).foregroundStyle(Theme.textDim) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -940,10 +1099,14 @@ struct NoteSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
 
+    var trimmed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+    var excess: Int { SessionWrites.setNoteExcess(trimmed) }
+    var canSave: Bool { !trimmed.isEmpty && excess == 0 }
+
     var body: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: Tokens.s8) {
-                Text("\(model.entryName(for: target.exerciseId)) · set \(model.ordinal(of: target)) · \(formatSet(target, unit: model.unit))")
+                Text(model.describe(target))
                     .font(Typeface.sans(17, .bold)).foregroundStyle(Theme.text)
                 TextField("How did it go?", text: $text, axis: .vertical)
                     .font(Typeface.sans(18)).lineLimit(3...6)
@@ -951,8 +1114,15 @@ struct NoteSheet: View {
                     .background(Theme.input, in: RoundedRectangle(cornerRadius: Tokens.rCard))
                     .overlay(RoundedRectangle(cornerRadius: Tokens.rCard).stroke(Theme.controlOutline, lineWidth: 1.5))
                     .accessibilityIdentifier("note-text")
+                if excess > 0 {
+                    Text("A note can be \(SessionWrites.setNoteMaxChars) characters. This is \(excess) over.")
+                        .font(Typeface.sans(14)).foregroundStyle(Theme.danger)
+                } else if let e = model.error {
+                    Text(e).font(Typeface.sans(14)).foregroundStyle(Theme.danger)
+                }
                 Button("Save note") { if model.saveNote(text, on: target) { dismiss() } }
-                    .buttonStyle(PrimaryButtonStyle(height: Tokens.tap, size: 20, enabled: !text.trimmingCharacters(in: .whitespaces).isEmpty))
+                    .buttonStyle(PrimaryButtonStyle(height: Tokens.tap, size: 20, enabled: canSave))
+                    .disabled(!canSave)
                     .accessibilityIdentifier("note-save")
                 Spacer()
             }
@@ -967,7 +1137,7 @@ struct NoteSheet: View {
     }
 }
 
-/// Skip this exercise (or only its warmups), with an optional reason the
+/// Skip this exercise (or only its warm-ups), with an optional reason the
 /// coach reads next time. Held on the phone; written at Finish.
 struct SkipSheet: View {
     @Bindable var model: SessionModel
@@ -1001,13 +1171,13 @@ struct SkipSheet: View {
                 .disabled(reason.count > 200)
                 .accessibilityIdentifier("skip-confirm")
                 if hasUnloggedWarmups {
-                    Button("Already warm · skip warmups only") {
+                    Button("Already warm · skip warm-ups only") {
                         model.skip(entry, scope: .warmups, reason: reason)
                         dismiss()
                     }
                     .buttonStyle(KeyButtonStyle(height: Tokens.tap))
                 }
-                Text("Skips are saved when you finish the workout, so the coach can plan around them.")
+                Text("Skips are saved when you finish the session, so the coach can plan around them.")
                     .font(Typeface.sans(14)).foregroundStyle(Theme.textDim)
                 Spacer()
             }

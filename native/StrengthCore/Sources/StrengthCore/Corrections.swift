@@ -67,4 +67,12 @@ public enum Corrections {
             && old.setType == next.setType
             && old.rpe == next.rpe
     }
+
+    /// How the number typed in a correction is meant. A set keeps its own
+    /// convention, but one logged at no load never had one ("total" is only
+    /// what a zero is stored as), so the exercise's speaks: 30 typed for a
+    /// pair of dumbbells is 60 (Session.tsx conventionForSet).
+    public static func entryMode(loadKg: Double, stored: String?, exercise: LoadEntryMode) -> LoadEntryMode {
+        loadKg == 0 ? exercise : stored.flatMap(LoadEntryMode.init(rawValue:)) ?? .total
+    }
 }

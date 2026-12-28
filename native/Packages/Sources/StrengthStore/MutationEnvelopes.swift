@@ -91,8 +91,10 @@ public enum MutationEnvelopes {
     }
 
     /// A correction void's replacement set: its `log_set` dependency's row.
+    /// A set simply removed waits behind its own `log_set`, which replaces nothing.
     public static func replacementSetId(for m: Mutation, in log: MutationLog) -> String? {
         guard m.name == .voidSet else { return nil }
-        return m.dependencies.lazy.compactMap { try? log.mutation($0) }.first { $0.name == .logSet }?.entityId
+        return m.dependencies.lazy.compactMap { try? log.mutation($0) }
+            .first { $0.name == .logSet && $0.entityId != m.entityId }?.entityId
     }
 }

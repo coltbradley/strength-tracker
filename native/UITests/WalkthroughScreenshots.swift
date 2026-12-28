@@ -101,7 +101,7 @@ final class WalkthroughScreenshots: XCTestCase {
         shot(app, "03-focus", mode)
 
         XCTAssertTrue(app.staticTexts["plate-text"].exists, "the plate picture is drawn for a barbell")
-        XCTAssertTrue(app.staticTexts["last-time"].exists, "Last time is shown")
+        XCTAssertTrue(app.staticTexts["last-time"].waitForExistence(timeout: 5), "Last time is shown")
         app.buttons["log-set"].tap()
         sleep(2) // the demo transport acknowledges after a moment: On this phone -> Saved
         shot(app, "04-rest-last-set", mode)
@@ -158,10 +158,13 @@ final class WalkthroughScreenshots: XCTestCase {
         sleep(1)
 
         tapWhenReady(app.buttons["session-menu"])
-        tapWhenReady(app.buttons["Finish workout"])
+        tapWhenReady(app.buttons["Finish session"])
         XCTAssertTrue(app.buttons["finish"].waitForExistence(timeout: 5))
         shot(app, "13-finish", mode)
         app.buttons["finish"].tap()
+        XCTAssertTrue(app.buttons["session-done"].waitForExistence(timeout: 5))
+        shot(app, "13a-finished", mode)
+        app.buttons["session-done"].tap()
 
         tapWhenReady(app.buttons["tab-record"])
         sleep(1)

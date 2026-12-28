@@ -170,4 +170,12 @@ public enum SessionFocus {
             roundOpenAfter: others.contains { !$0.finished && $0.progress <= mineProgress }
         )
     }
+
+    /// Whether skipping a member closes a round that was waiting only for it,
+    /// so the rest starts from the set already logged (Session.tsx
+    /// startRestAfterSkippedPartner). `others` are the rest of the round.
+    public static func skipClosesRound(mineProgress: Int, others: [RoundCount]) -> Bool {
+        let isAhead = { (m: RoundCount) in !m.skipped && m.progress > mineProgress }
+        return others.contains(where: isAhead) && others.allSatisfy { isAhead($0) || $0.finished }
+    }
 }

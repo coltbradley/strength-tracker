@@ -34,7 +34,9 @@ final class SettingsTests: XCTestCase {
         XCTAssertTrue(app.buttons["log-set"].waitForExistence(timeout: 10))
         // 60 kg on the 5 lb grid.
         XCTAssertEqual(app.textFields["load-field"].value as? String, "130")
-        app.buttons["log-set"].tap()
+        let log = app.buttons["log-set"]
+        wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: log)], timeout: 10)
+        log.tap()
         XCTAssertTrue(app.staticTexts["last-set-line"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["end-rest"].exists, "automatic rest is off, so no rest is on screen")
     }
