@@ -62,8 +62,10 @@ final class WalkthroughScreenshots: XCTestCase {
         tapWhenReady(app.buttons["impact-modified"])
         tapWhenReady(app.buttons["tag-slept_badly"])
         shot(app, "02b-check-in-pain", mode)
-        app.swipeUp()
         tapWhenReady(app.buttons["checkin-save"])
+        XCTAssertTrue(app.staticTexts["checkin-line"].waitForExistence(timeout: 5), "a check-in gives a line back")
+        shot(app, "02b-check-in-saved", mode)
+        tapWhenReady(app.buttons["checkin-done"])
         XCTAssertTrue(app.buttons["start-pw-fixture-1"].waitForExistence(timeout: 5))
 
         // Program tab: the coach's draft, then this week.
