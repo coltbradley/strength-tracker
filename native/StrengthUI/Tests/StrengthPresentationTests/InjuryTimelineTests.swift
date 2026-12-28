@@ -54,6 +54,16 @@ struct InjuryTimelineTests {
         #expect(InjuryTimeline.build(old, timeZone: utc).earlier.map(\.title) == ["Hip"])
     }
 
+    @Test("Body says which are open, the newest first, and nothing when none is")
+    func open() async throws {
+        var d = try await data()
+        #expect(d.episodes.allSatisfy { $0.closedOn != nil } && InjuryTimeline.open(d) == nil)
+        d.episodes[0].closedOn = nil
+        #expect(InjuryTimeline.open(d) == "Open injury: Left calf, since Tue 6 Oct")
+        d.episodes.append(InjuryEpisode(id: "hip", bodyRegion: "Hip", side: nil, openedOn: "2026-12-01", closedOn: nil))
+        #expect(InjuryTimeline.open(d) == "Open injuries: Hip, since Tue 1 Dec; Left calf, since Tue 6 Oct")
+    }
+
     @Test("no advice and no cause in its words")
     func words() async throws {
         let t = InjuryTimeline.build(try await data(), timeZone: utc)

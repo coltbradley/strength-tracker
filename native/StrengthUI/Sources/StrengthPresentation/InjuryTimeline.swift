@@ -149,6 +149,14 @@ public struct InjuryTimeline: Equatable, Sendable {
                               flags: flags, impacts: Impact.allCases.filter(drawn.contains), hasEstimates: bars.contains { $0.estimated > 0 })
     }
 
+    /// "Open injury: Left calf, since Mon 5 Oct", for the top of Body; nil when none is.
+    public static func open(_ d: InjuryTimelineData) -> String? {
+        let open = d.episodes.filter { $0.closedOn == nil }.sorted { $0.openedOn > $1.openedOn }
+        guard !open.isEmpty else { return nil }
+        return "Open \(open.count == 1 ? "injury" : "injuries"): "
+            + open.map { "\(name($0)), since \(Dates.day($0.openedOn, today: d.window.today))" }.joined(separator: "; ")
+    }
+
     static func name(_ e: InjuryEpisode) -> String {
         let region = e.bodyRegion.trimmingCharacters(in: .whitespaces)
         switch e.side {

@@ -11,6 +11,7 @@ import SwiftUI
 struct SeasonDetailView: View {
     let detail: SeasonDetail
     let gatesBanner: String?
+    let openBlock: ((BlockRow) -> Void)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -24,7 +25,7 @@ struct SeasonDetailView: View {
                 if let gatesBanner { NoteText("Conditions: \(gatesBanner)") }
                 ForEach(detail.phases) { phase in
                     if phase.id != detail.phases.first?.id { Divider() }
-                    PhaseDetailView(phase: phase)
+                    PhaseDetailView(phase: phase, openBlock: openBlock)
                 }
             }
             // With nothing to list there is nothing to close.
@@ -56,6 +57,7 @@ struct TagText: View {
 
 struct PhaseDetailView: View {
     let phase: PhaseDetail
+    let openBlock: ((BlockRow) -> Void)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -69,6 +71,7 @@ struct PhaseDetailView: View {
             if let note = phase.leadNote { NoteText(note) }
             if let focus = phase.focus { NoteText(focus) }
             Text(phase.status).font(Words.plain).fixedSize(horizontal: false, vertical: true)
+            if let openBlock, let block = phase.block { CardLink("What this block did") { openBlock(block) }.accessibilityIdentifier("open-phase-report") }
             if phase.isCurrent {
                 Text("Before moving on").font(Words.noteStrong).padding(.top, 2)
                 NoteText(phase.conditionsNote)

@@ -1,4 +1,4 @@
-// Your climbs: those gone up more than once, each with the best and the latest
+// Climbs: those gone up more than once, each with the best and the latest
 // time, and one of them time by time. Found on this device from the account's
 // own routes (Climbs.swift), which go nowhere.
 
@@ -15,7 +15,7 @@ public struct ClimbsScreen: View {
     let today: String
     let reload: Int
     let openRun: (String) -> Void
-    @AppStorage("climbs-range") private var range = FitnessRange.year
+    @AppStorage(LookBack.climbs.key) private var range = LookBack.climbs.start
     @State private var progress = FitnessProgress()
     /// The one that is open. The others stay in place, so going back finds the list as it was.
     @State private var opened: String?
@@ -32,7 +32,7 @@ public struct ClimbsScreen: View {
 
     public var body: some View {
         let reads = reads, range = range, today = today, zone = timeZone, progress = progress
-        ReadView(reload: reload * 10 + range.number, timeZone: timeZone,
+        ReadView(reload: range.key(reload), timeZone: timeZone,
                  load: { await FitnessLoad.climbs(reads, range: range, today: today, timeZone: zone) { done, all in progress.hear(done, all) } }) { page in
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
@@ -51,7 +51,7 @@ public struct ClimbsScreen: View {
                 .frame(maxWidth: .infinity)
             }
         }
-        .safeAreaInset(edge: .top, spacing: 0) { FitnessRangeBar(range: $range, progress: progress) }
+        .safeAreaInset(edge: .top, spacing: 0) { LookBackBar(page: LookBack.climbs, range: $range, progress: progress) }
         .screenTitle(Climbs.title)
     }
 

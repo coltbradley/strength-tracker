@@ -39,6 +39,16 @@ struct SeasonDetailTests {
         #expect(SeasonDetail.build(SeasonSnapshot(plan: nil, phases: [], state: []), gates: .loaded([]), today: "2026-11-10", unit: .kg, timeZone: denver) == nil)
     }
 
+    @Test("a phase that has started leads to its report, by the newest move into it")
+    func block() throws {
+        let d = try build(SeasonSnapshot(plan: plan(), phases: [phase("a"), phase("b"), phase("c"), phase("r", "running")], state: [], transitions: [
+            move("1", "start", from: nil, to: "a", on: "2026-10-01"), move("2", "extend", to: "a", on: "2026-10-20"), move("3", to: "b", on: "2026-11-01"),
+            move("4", "restart", to: "a", on: "2026-11-05"), move("5", to: "c", on: "2026-12-01"), move("6", to: "c", on: "2026-11-02", confirmed: nil), move("7", to: "r"),
+        ]))
+        #expect(d.phases.map { $0.block?.choice } == [.run(phaseId: "a", startedOn: "2026-11-05"), .run(phaseId: "b", startedOn: "2026-11-01"), nil, nil])
+        #expect(d.phases[0].block?.name == "A")
+    }
+
     @Test("a draft season says so; its phases are the draft's and no condition is claimed checked")
     func draft() throws {
         let d = try build(SeasonSnapshot(plan: plan(confirmed: false), phases: [phase("a")], state: []))
@@ -177,7 +187,7 @@ struct SeasonDetailTests {
     func fixture() async throws {
         let season = try #require(await FixtureReads().season()), gates = try #require(await FixtureReads().phaseGates())
         let d = try build(season.value, .loaded(gates.value), today: "2026-12-08")
-        #expect(d.proposals.count == 1 && d.moves.count == 3)
+        #expect(d.proposals.count == 1 && d.moves.count == 3 && d.phases.contains { $0.block != nil })
         #expect(d.phases.filter(\.isCurrent).allSatisfy { !$0.conditions.isEmpty && $0.conditionsNote.hasPrefix("Checked for Tue 8 Dec.") })
     }
 }

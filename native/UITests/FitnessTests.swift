@@ -1,4 +1,4 @@
-// Fitness, your climbs, and injuries week by week in -demo mode, from Trends:
+// Running, the climbs, and injuries week by week in -demo mode, from Trends:
 // each is reached, says its sentence, and a run opens from it. Light, dark and
 // very large text; screenshots are attached.
 import XCTest
@@ -15,7 +15,7 @@ final class FitnessTests: XCTestCase {
         app.launchArguments = ["-demo", theme == "dark" ? "-dark" : "-light"] + more
         app.launch()
         tapWhenReady(app.buttons["tab-trends"])
-        open("open-fitness", in: app)
+        open("open-running", in: app)
         let speed = app.staticTexts["fitness-speed"]
         XCTAssertTrue(speed.waitForExistence(timeout: 20))
         XCTAssertTrue(speed.label.contains("bpm"), speed.label)
@@ -78,8 +78,8 @@ final class FitnessTests: XCTestCase {
 
     private func reach(_ e: XCUIElement, in app: XCUIApplication) {
         // Down the page, then back up: what is looked for can stand above where the page was left.
-        for i in 0..<48 where !(e.waitForExistence(timeout: 1) && e.isHittable) {
-            if i < 24 { app.swipeUp(velocity: .slow) } else { app.swipeDown(velocity: .slow) }
+        for i in 0..<72 where !(e.waitForExistence(timeout: 1) && e.isHittable) {
+            if i < 36 { app.swipeUp(velocity: .slow) } else { app.swipeDown(velocity: .slow) }
         }
         XCTAssertTrue(e.exists && e.isHittable, "\(e) out of reach")
     }

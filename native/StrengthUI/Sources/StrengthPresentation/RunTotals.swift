@@ -156,7 +156,7 @@ public struct RunTotalsModel: Equatable, Sendable {
         /// A day's letter stands under the middle of its bar.
         public var isByDay: Bool
 
-        /// "This week: 72 min · 12.3 km · 2 runs", while its card is closed.
+        /// "4 weeks: 640 min · 98.2 km · 12 runs", all of it in a line.
         public func line(_ range: RunRange) -> String {
             "\(range.label): " + [RunTotals.words(time.pieces), RunTotals.words(distance.pieces), TrendsText.count(totals.runs, "run")].joined(separator: " · ")
         }

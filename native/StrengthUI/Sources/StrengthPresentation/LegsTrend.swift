@@ -37,6 +37,7 @@ public struct WeeklyChart: Equatable, Sendable, Identifiable {
     /// Newest first.
     public var weeks: [WeekText]
     public var spoken: String { "\(title), by week. \(headline)" }
+    public var isHills: Bool { id == "descent" || id == "ascent" }
 }
 
 public struct LegsTrendModel: Equatable, Sendable {
@@ -45,7 +46,13 @@ public struct LegsTrendModel: Equatable, Sendable {
     public var noRuns: String?
 
     public static func build(_ d: LegsTrendData) -> LegsTrendModel {
-        let axis = WeekAxis(d.window)
+        // "All" begins with the first week there is, a half year ago or earlier.
+        var window = d.window
+        if window.weeks > LookBack.year.weeks {
+            let end = Dates.weekStart(window.today).flatMap(Dates.dayNumber) ?? 0, start = d.weeks.compactMap { Dates.dayNumber($0.weekStart) }.min() ?? end
+            window = .ending(window.today, weeks: min(window.weeks, max(26, (end - start) / 7 + 1)))
+        }
+        let axis = WeekAxis(window)
         let rows = Dictionary(d.weeks.compactMap { w in Dates.dayNumber(w.weekStart).map { ($0, w) } }, uniquingKeysWith: { a, _ in a })
         // A week with neither a run nor a lower-body set has no row: nothing
         // was logged, from the first week that has one.
