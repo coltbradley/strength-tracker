@@ -52,8 +52,6 @@ extension FixtureReads: RaceReads {
         return raceRuns.filter { $0.startedAt.prefix(10) >= since && $0.startedAt.prefix(10) <= day }
     }
 
-    public func raceRunsBefore(_ day: String) async -> Cached<RaceBuild>? { wrap(RaceBuild(day: day, before: Self.before(day))) }
-
     public func raceRunInQuestion(id: String) async -> Cached<RaceBuild?>? {
         wrap(Self.raceRuns.first { $0.id == id }.map { run in
             let day = String(run.startedAt.prefix(10))

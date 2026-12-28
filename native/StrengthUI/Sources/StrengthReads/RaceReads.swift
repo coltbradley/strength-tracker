@@ -13,8 +13,6 @@ public protocol RaceReads: Sendable {
     func races() async -> Cached<[RaceEntry]>?
     /// The live race plan and the laps of the run that was the race.
     func raceRecord(id: String) async -> Cached<RaceRecord>?
-    /// The runs of the 12 weeks up to a day, that day included, newest first.
-    func raceRunsBefore(_ day: String) async -> Cached<RaceBuild>?
     /// One activity by its totals, and the runs of the 12 weeks before it. nil inside when it no longer counts.
     func raceRunInQuestion(id: String) async -> Cached<RaceBuild?>?
     /// The longest runs there are, longest first.

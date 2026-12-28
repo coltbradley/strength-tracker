@@ -48,19 +48,16 @@ struct PostgRESTRaceReadsTests {
         #expect(old.value == got && old.stale == .refused("busy"))
     }
 
-    @Test("a build is 12 weeks of runs; a run in question brings only those before it")
+    @Test("a run in question brings the 12 weeks of runs before it")
     func builds() async throws {
         let server = StubServer()
         func row(_ id: String, _ at: String) -> String { #"{"id":"\#(id)","sport":"run","started_at":"\#(at)","source":"garmin"}"# }
-        server.route("v_live_activities", 200, "[\(row("late", "2026-12-08T18:00:00+00:00")),\(row("me", "2026-12-08T08:00:00+00:00")),\(row("early", "2026-12-01T08:00:00+00:00"))]")
-        let build = try #require(await makeReads(server).raceRunsBefore("2026-12-08")).value
-        #expect(build.day == "2026-12-08" && build.before.count == 3 && build.run == nil)
-        #expect(server.query("v_live_activities")["started_at"] == ["gte.2026-09-15T00:00:00Z", "lt.2026-12-09T23:59:59Z"])
-        #expect(server.query("v_live_activities")["sport"] == ["in.(run,trail_run,treadmill_run,track)"])
         server.route("v_live_activities", 200, "[\(row("me", "2026-12-08T08:00:00+00:00")),\(row("late", "2026-12-08T18:00:00+00:00")),\(row("early", "2026-12-01T08:00:00+00:00"))]")
         let answer = try #require(await makeReads(server).raceRunInQuestion(id: "me"))
         let asked = try #require(answer.value)
         #expect(asked.run?.id == "me" && asked.before.map(\.id) == ["early"])
+        #expect(server.query("v_live_activities")["started_at"]?.first == "gte.2026-09-15T00:00:00Z")
+        #expect(server.query("v_live_activities")["sport"] == ["in.(run,trail_run,treadmill_run,track)"])
         server.route("v_live_activities", 200, "[]")
         let gone = try #require(await makeReads(server).raceRunInQuestion(id: "gone"))
         #expect(gone.value == nil)

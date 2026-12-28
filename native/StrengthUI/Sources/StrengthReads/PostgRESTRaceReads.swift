@@ -57,10 +57,6 @@ extension PostgRESTAnalysisReads: RaceReads {
         }
     }
 
-    public func raceRunsBefore(_ day: String) async -> Cached<RaceBuild>? {
-        await cached("race_build", "race-build") { try await RaceBuild(day: day, before: runs(before: Self.day(day, minus: -1), to: day)) }
-    }
-
     public func raceRunInQuestion(id: String) async -> Cached<RaceBuild?>? {
         await cached("race_run", "race-run:\(id)") {
             let rows = try await get([Activity].self, "v_live_activities", [
