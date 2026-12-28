@@ -1,0 +1,12 @@
+{
+  "about": "Whether a run's heart rate is taken for a chest strap's: the athlete's own word (activity_annotations.hr_source), else beat-to-beat times or left/right balance in the file. Replayed against run_facts (scripts/run-status.test.mjs) and HeartSource (RunStoryTests.swift).",
+  "cases": [
+    { "tag": "said, and nothing in the file", "said": "chest_strap", "beats": false, "balance": false, "strap": true },
+    { "tag": "beat times", "said": null, "beats": true, "balance": false, "strap": true },
+    { "tag": "balance", "said": null, "beats": false, "balance": true, "strap": true },
+    { "tag": "neither said nor in the file", "said": null, "beats": false, "balance": false, "strap": false },
+    { "tag": "said the wrist, whatever the file has", "said": "wrist", "beats": true, "balance": true, "strap": false },
+    { "tag": "an arm band is optical", "said": "arm_band", "beats": true, "balance": false, "strap": false },
+    { "tag": "said there was none", "said": "none", "beats": true, "balance": false, "strap": false }
+  ]
+}

@@ -16,7 +16,7 @@ extension PostgRESTAnalysisReads: RaceReads {
                 ("order", "event_on.desc,event_id.asc"),
             ])
             let events = try await pages([RaceEvent].self, "events", [
-                ("select", "id,name,event_on,priority,distance_km,ascent_m,descent_m,terrain,notes,activity_id"),
+                ("select", "id,name,event_on,priority,distance_km,ascent_m,descent_m,terrain,notes,goal_time_s,activity_id"),
                 ("kind", "eq.race"), ("discarded_at", "is.null"), ("order", "event_on.asc,id.asc"),
             ])
             let runs = try await countedRuns(of: Set(events.compactMap(\.activityId)).sorted())

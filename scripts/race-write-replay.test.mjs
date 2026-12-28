@@ -52,7 +52,7 @@ const update = (id, body, user = OWNER) => as(user, async () => (await db.query(
     where e.id = $2 and e.kind = 'race' and e.discarded_at is null returning e.id`,
   [JSON.stringify(body), id])).rows.length);
 
-const all = async () => (await db.query(`select id, user_id, kind, name, event_on::text, priority, distance_km::float8, ascent_m, descent_m, terrain, notes,
+const all = async () => (await db.query(`select id, user_id, kind, name, event_on::text, priority, distance_km::float8, ascent_m, descent_m, terrain, notes, goal_time_s,
   activity_id, discarded_at is not null as gone from events order by id`)).rows;
 
 const [next, ridge, change] = [0, 1, 2];
@@ -66,6 +66,47 @@ test("the athlete adds two races and changes one, and each is theirs", async () 
     { ...steps[change].update, kind: "race", user_id: OWNER, gone: false },
     { ...steps[ridge].insert, user_id: OWNER, gone: false },
   ].map((r) => ({ ...rows[0], ...r })));
+});
+
+test("the goal the app writes is the one the agent reads, and the other way round", async () => {
+  const id = steps[change].update.id;
+  const service = async (sql, args) => {
+    await db.exec("set role service_role");
+    try { return (await db.query(sql, args)).rows[0].r; } finally { await db.exec("reset role"); }
+  };
+  const ready = async () => (await service("select coach_race_readiness($1, $2) r", [OWNER, id]));
+  const row = async () => (await all()).find((r) => r.id === id);
+  const was = await row();
+  assert.deepEqual([was.goal_time_s, was.notes], [34200, "Bring poles"]);
+  assert.equal((await ready()).race.goal_min, 570);
+  const told = await service("select record_race($1, null, null, p_event => $2, p_just_finish => true, p_confirm => true) r", [OWNER, id]);
+  assert.equal(told.outcome, "updated");
+  // What RaceDraft reads: no time, and its own line first.
+  assert.deepEqual([(await row()).goal_time_s, (await row()).notes], [null, "Goal: just finish\nBring poles"]);
+  const now = await ready();
+  assert.deepEqual([now.race.goal_min, now.missing.includes("goal time")], ["just finish", false]);
+  // And the app's own way back.
+  assert.equal(await update(id, steps[change].update), 1);
+  assert.equal((await ready()).race.goal_min, 570);
+});
+
+test("a goal time in the notes, as the app wrote it before, is moved to its column, and nothing else is touched", async () => {
+  const sql = await readFile(join(root, "supabase/migrations/20261228210000_race_goal_time.sql"), "utf8");
+  const move = sql.match(/update public\.events e[\s\S]*?;/)[0];
+  const old = [["Goal: 9:30:00\nBring poles", 34200, "Bring poles"], ["Goal: 0:25:00", 1500, null], ["Goal: just finish", null, "Goal: just finish"],
+    ["Goal: 9:75:00", null, "Goal: 9:75:00"], ["Bring poles\nGoal: 9:30:00", null, "Bring poles\nGoal: 9:30:00"], ["Goal: 0:00:05", null, "Goal: 0:00:05"]];
+  const ids = [];
+  for (const [i, [notes]] of old.entries()) {
+    ids.push((await db.query(`insert into events (user_id, kind, name, event_on, priority, notes) values ($1, 'race', $2, '2027-01-01', 'C', $3) returning id`, [OWNER, `Old ${i}`, notes])).rows[0].id);
+  }
+  for (const time of [1, 2]) {
+    await db.exec(move);
+    for (const [i, [, goal, notes]] of old.entries()) {
+      const r = (await db.query("select goal_time_s, notes from events where id = $1", [ids[i]])).rows[0];
+      assert.deepEqual([r.goal_time_s, r.notes], [goal, notes], `${old[i][0]}, time ${time}`);
+    }
+  }
+  await db.query("delete from events where id = any($1)", [ids]);
 });
 
 test("sent again they add nothing, and an insert never undoes a later change", async () => {
@@ -106,7 +147,7 @@ test("taken away it is kept, but no longer there to change, and twice is the sam
 
 test("the table refuses what the form refuses", async () => {
   const row = { ...steps[next].insert, id: "00000000-0000-4000-8000-0000000000e7" };
-  for (const bad of [{ name: " " }, { name: "x".repeat(121) }, { distance_km: 0 }, { distance_km: 1001 }, { ascent_m: 30001 }, { notes: "x".repeat(501) }, { priority: "D" }]) {
+  for (const bad of [{ name: " " }, { name: "x".repeat(121) }, { goal_time_s: 59 }, { distance_km: 0 }, { distance_km: 1001 }, { ascent_m: 30001 }, { notes: "x".repeat(501) }, { priority: "D" }]) {
     await assert.rejects(insert({ ...row, ...bad }), { code: "23514" }, JSON.stringify(bad));
   }
 });

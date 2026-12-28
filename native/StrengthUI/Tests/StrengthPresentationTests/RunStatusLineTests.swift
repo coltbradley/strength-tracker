@@ -30,17 +30,28 @@ struct RunStatusLineTests {
     @Test("Today says the day, and stops after the day after the run")
     func days() {
         #expect(RunStatusLine(run)?.when == nil)
-        #expect(RunStatusLine(run, today: "2026-12-26")?.when == "Your run today")
+        #expect(RunStatusLine(run, today: "2026-12-26") != nil && RunStatusLine(run, today: "2026-12-26")?.when == nil)
         #expect(RunStatusLine(run, today: "2026-12-27")?.when == "Your run yesterday")
         #expect(RunStatusLine(run, today: "2026-12-28") == nil)
         #expect(RunStatusLine(run, today: "2026-12-25") == nil)
+    }
+
+    @Test("Today has findings only: a quiet run and a race are their own row")
+    func today() {
+        func shows(_ code: String) -> Bool { RunStatusLine.isForToday(RunStatus(activityId: "r", on: "2026-12-26", code: code, headline: "H")) }
+        #expect(!shows("quiet") && !shows("race") && shows("longest") && shows("faded"))
     }
 
     @Test("the server's answer decodes, and null is no run")
     func decodes() throws {
         let json = #"{"activity_id":"r","on":"2026-12-26","kind":"quiet","code":"quiet","headline":"Run, as usual. 34 min.","support":null,"also":[],"checked":{"held":"too_short_to_test","held_n":4}}"#
         let status = try JSONDecoder().decode(RunStatus?.self, from: Data(json.utf8))
-        #expect(status == RunStatus(activityId: "r", on: "2026-12-26", headline: "Run, as usual. 34 min."))
+        #expect(status == RunStatus(activityId: "r", on: "2026-12-26", headline: "Run, as usual. 34 min.", held: "too_short_to_test"))
+        let kept = try JSONDecoder().decode(RunStatus?.self, from: JSONEncoder().encode(status))
+        #expect(kept == status, "as the phone keeps it")
+        // As an earlier version kept it.
+        let old = try JSONDecoder().decode(RunStatus.self, from: Data(#"{"activity_id":"r","on":"2026-12-26","headline":"H"}"#.utf8))
+        #expect(old.held == nil && old.also.isEmpty)
         #expect(try JSONDecoder().decode(RunStatus?.self, from: Data("null".utf8)) == nil)
     }
 }

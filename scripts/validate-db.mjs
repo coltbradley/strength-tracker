@@ -19660,8 +19660,8 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
      o.up ?? null, o.down ?? null, o.rpe ?? null])).rows[0].id;
   const race = async (uid, o) => (await asService(
     `select record_race($1, $2, $3::date, p_distance_km => $4, p_ascent_m => $5, p_descent_m => $6, p_priority => $7, p_goal_time_s => $8,
-                        p_activity => $9, p_event => $10, p_confirm => $11) r`,
-    [uid, o.name ?? null, o.on ?? null, o.km ?? null, o.up ?? null, o.down ?? null, o.priority ?? null, o.goal ?? null, o.run ?? null, o.event ?? null, o.yes ?? false])).rows[0].r;
+                        p_activity => $9, p_event => $10, p_confirm => $11, p_just_finish => $12) r`,
+    [uid, o.name ?? null, o.on ?? null, o.km ?? null, o.up ?? null, o.down ?? null, o.priority ?? null, o.goal ?? null, o.run ?? null, o.event ?? null, o.yes ?? false, o.finish ?? false])).rows[0].r;
   const events = async (uid) => (await db.query(`select name, event_on::text as on, priority, distance_km::float8 km, ascent_m up, descent_m down, goal_time_s goal, activity_id run
      from events where user_id = $1 and discarded_at is null order by event_on`, [uid])).rows;
   const status = async (uid, id, via = asUser) => (via === asUser
@@ -19680,6 +19680,24 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     assertEq((await race(NEW, { on: day(100), up: 1800, yes: true })).outcome, "updated", "with their yes");
     const moved = await race(NEW, { name: "Spring 50", on: day(107) });
     assertEq([moved.outcome, moved.event_id], ["needs_confirm", a.event_id], "the same name on another day is the same race, moved");
+    // One goal at a time, whether the app or the agent wrote it; the rest of the notes stays.
+    const note = async (goal, notes) => db.query(`update events set goal_time_s = $2, notes = $3 where id = $1`, [a.event_id, goal, notes]);
+    const goal = async () => (await db.query(`select goal_time_s g, notes n from events where id = $1`, [a.event_id])).rows[0];
+    await note(null, "Goal: just finish\nBring poles");
+    const timed = await race(NEW, { on: day(100), goal: 25200 });
+    assertEq([timed.outcome, timed.changes], ["needs_confirm", { goal_time_s: { now: 25200, was: "just finish" } }], "a time in place of 'just finish' is asked about");
+    await race(NEW, { on: day(100), goal: 25200, yes: true });
+    assertEq(await goal(), { g: 25200, n: "Bring poles" }, "the line goes, the rest stays");
+    const over = await race(NEW, { on: day(100), finish: true });
+    assertEq([over.outcome, over.changes], ["needs_confirm", { goal_time_s: { now: "just finish", was: 25200 } }], "and the other way round");
+    await race(NEW, { on: day(100), finish: true, yes: true });
+    assertEq(await goal(), { g: null, n: "Goal: just finish\nBring poles" }, "as the app writes it");
+    assertEq((await race(NEW, { on: day(100), finish: true })).outcome, "unchanged", "twice is once");
+    const ready = (await asUser(NEW, `select race_readiness($1, $2) r`, [NEW, a.event_id])).rows[0].r;
+    assertEq([ready.race.goal_min, ready.missing.includes("goal time")], ["just finish", false], "just finish is an answer: not asked for again");
+    await note(null, "x".repeat(495));
+    assertEq((await race(NEW, { on: day(100), finish: true })).reason, "notes_full", "never cut");
+    await note(25200, null);
     const b = await race(NEW, { name: "Summer 100", on: day(200), km: 100 });
     assertEq([b.outcome, b.priority_why], ["created", "another A race is ahead"], "a second race does not take the lens");
     assertEq((await events(NEW)).map((e) => [e.name, e.priority, e.km, e.up, e.down, e.goal]),
@@ -19750,7 +19768,7 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     assertEq([r.race.name, r.race.days_to, r.lens, r.missing], ["Hilly 50", 60, "ultra", ["goal time", "race fuel plan"]], "the race");
     const by = Object.fromEntries(r.measures.map((m) => [m.measure, m]));
     assertEq(Object.keys(by), ["long_run_min", "descent_m", "fuel_g_per_h_gut", "decoupling", "ascent_m"], "the lens's measures, and climb because it was told");
-    assertEq([by.descent_m.now, by.descent_m.asks, by.descent_m.own], [560, 2400, 300], "now, the race, their own before");
+    assertEq([by.descent_m.now, by.descent_m.asks, by.descent_m.own], [560, 2400, 300], "now, the race, the 6 weeks before");
     assertEq([by.long_run_min.now, by.long_run_min.asks, by.long_run_min.asks_km], [130, "unknown", 50], "no goal time: what it asks in minutes is unknown");
     assertEq([by.fuel_g_per_h_gut.now, by.fuel_g_per_h_gut.n, by.decoupling.now], ["unknown", 0, "unknown"], "never a zero");
     assertEq((await asUser(B, `select race_readiness($1) r`, [B])).rows[0].r, null, "no race: nothing");
@@ -19817,12 +19835,13 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     assertEq(await status(B, id), null, "another athlete's run by id: nothing");
     assertEq((await asService(`select run_status($1, $2) s`, [B, id])).rows[0].s, null, "nor through the service role under the wrong owner");
     assertEq((await asUser(B, `select * from run_efforts($1, array[$2::uuid])`, [A, id])).rows, [], "nor its samples");
+    assertEq((await asUser(B, `select * from runs_held(array[$1::uuid])`, [id])).rows, [], "nor by the read the page has");
     await db.exec(`set role anon`);
     const anon = await codeOf(() => db.query(`select run_status($1::uuid)`, [A]));
     await db.exec(`reset role`);
     assertEq(anon, "42501", "anon");
     const definer = (await db.query(`select proname from pg_proc where pronamespace = 'public'::regnamespace and prosecdef
-      and proname in ('record_race', 'run_statuses', 'run_status', 'run_efforts', 'race_readiness', 'coach_race_readiness', 'coach_run_statuses', 'goal_race')`)).rows;
+      and proname in ('record_race', 'run_statuses', 'run_status', 'run_efforts', 'runs_held', 'race_readiness', 'coach_race_readiness', 'coach_run_statuses', 'goal_race')`)).rows;
     assertEq(definer, [], "all invoker");
   });
 }

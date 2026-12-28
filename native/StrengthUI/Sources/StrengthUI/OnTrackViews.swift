@@ -21,29 +21,28 @@ extension EnvironmentValues {
     }
 }
 
-/// The whole card. `raceId`: the race of the page it stands on, else the next
-/// one. `hold`: how well recent long runs were held, from "How it went".
+/// The whole card. `raceId`: the race of the page it stands on, else the next one.
 public struct OnTrackCard: View {
     let reads: any Sendable
     let timeZone: TimeZone
     let today: String
     let reload: Int
     let raceId: String?
-    let hold: [OnTrackHold]
 
     @Environment(\.trackWeekStart) private var weekStart
     /// What was chosen to compare with, on this device.
     @AppStorage("on-track-beside") private var choice = ""
     @State private var answer: Cached<BuildUpData>?
     @State private var model: OnTrack?
+    /// How the long runs held late, once it was read: it comes after the card.
+    @State private var hold: [OnTrackHold] = []
 
-    public init(reads: any Sendable, timeZone: TimeZone, today: String, reload: Int, raceId: String? = nil, hold: [OnTrackHold] = []) {
+    public init(reads: any Sendable, timeZone: TimeZone, today: String, reload: Int, raceId: String? = nil) {
         self.reads = reads
         self.timeZone = timeZone
         self.today = today
         self.reload = reload
         self.raceId = raceId
-        self.hold = hold
     }
 
     private struct Made: Equatable {
@@ -53,7 +52,6 @@ public struct OnTrackCard: View {
         var weekStart: Int
         var today: String
         var raceId: String?
-        var hold: [OnTrackHold]
     }
 
     public var body: some View {
@@ -73,11 +71,17 @@ public struct OnTrackCard: View {
             let new = await read()
             if let new, !Task.isCancelled { answer = new }
         }
-        .task(id: Made(at: answer?.fetchedAt, isStale: answer?.stale != nil, choice: choice, weekStart: weekStart, today: today, raceId: raceId, hold: hold)) {
+        .task(id: Made(at: answer?.fetchedAt, isStale: answer?.stale != nil, choice: choice, weekStart: weekStart, today: today, raceId: raceId)) {
             guard let data = answer?.value else { return }
-            let made = await OnTrack.make(OnTrackFacts(data: data, today: today, timeZone: timeZone, weekStartsOn: weekStart, raceId: raceId,
-                                                       choice: choice, hold: hold))
-            if !Task.isCancelled { model = made }
+            let facts = OnTrackFacts(data: data, today: today, timeZone: timeZone, weekStartsOn: weekStart, raceId: raceId, choice: choice, hold: hold)
+            let made = await OnTrack.make(facts)
+            guard !Task.isCancelled else { return }
+            model = made
+            guard let reads = reads as? any OnTrackReads, let more = await OnTrack.held(facts, reads) else { return }
+            let whole = await OnTrack.make(more)
+            guard !Task.isCancelled else { return }
+            hold = more.hold
+            model = whole
         }
     }
 }
@@ -225,7 +229,7 @@ public struct OnTrackRow: View {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(model.title).font(Words.strong).foregroundStyle(Theme.text)
-                            Text(model.headline).font(Words.note).foregroundStyle(Theme.textDim)
+                            if let brief = model.brief { Text(brief).font(Words.note).foregroundStyle(Theme.textDim) }
                         }
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)

@@ -11,6 +11,10 @@ extension FixtureReads: OnTrackReads {
                                  plan: asked.contains("-on-track-plan")))
     }
 
+    public func held(_ ids: [String]) async -> Cached<[HeldRun]>? {
+        wrap(ids.enumerated().map { HeldRun(activityId: $1, latePct: -4 - Double($0 % 3)) })
+    }
+
     /// The race is 59 days ahead, the earlier one 28 weeks before it.
     public static func buildUp(today: String, race: Bool, plan: Bool) -> BuildUpData {
         func day(_ n: Int) -> String { n < 0 ? PostgRESTAnalysisReads.day(today, minus: -n) : PostgRESTAnalysisReads.day(today, plus: n) ?? today }

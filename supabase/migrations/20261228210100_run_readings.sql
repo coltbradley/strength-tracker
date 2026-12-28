@@ -80,7 +80,8 @@ as $$
   select a.id, a.user_id, a.started_at, d.run_on, a.sport,
          -- Moving time, as fuel per hour is counted (v_fuel_history); elapsed when unknown.
          round(coalesce(a.moving_s, a.elapsed_s) / 60.0, 1),
-         round(a.elapsed_s / 60.0, 1),
+         -- Start to finish, as the app shows a run's time everywhere.
+         coalesce(a.elapsed_s, a.moving_s) / 60.0,
          round(a.distance_m / 1000.0, 2),
          round(a.ascent_m), round(a.descent_m), round(a.avg_hr)::int,
          -- Strap evidence: the athlete's word, else a channel only a strap or a
@@ -105,7 +106,7 @@ as $$
    where public.is_run_sport(a.sport)
 $$;
 comment on function public.run_facts(uuid, date, date) is
-  'The counted runs of some local days: moving minutes, distance, height, strap evidence (hr_source chest_strap, else beat intervals or left/right balance recorded) and whether it was a race. Null is unknown.';
+  'The counted runs of some local days: moving minutes, minutes from start to finish, distance, height, strap evidence (hr_source chest_strap, else beat intervals or left/right balance recorded) and whether it was a race. Null is unknown.';
 
 -- What the samples of some runs say. Only the runs asked for are read.
 --
@@ -192,6 +193,16 @@ as $$
 $$;
 comment on function public.run_efforts(uuid, uuid[]) is
   'Held on (late_pct, by like slope) and hill-adjusted metres per heartbeat (beat_m) of the runs asked for, from their samples. Null: the run cannot say. Definitions: docs/decisions.md 2026-12-28; vectors/server/run_efforts.json.';
+
+-- The same for the signed-in athlete's page "On track", which picks the runs.
+create function public.runs_held(p_activities uuid[]) returns table (activity_id uuid, late_pct double precision)
+language sql stable
+set search_path = public, pg_temp
+as $$
+  select e.activity_id, e.late_pct from public.run_efforts(auth.uid(), p_activities[1:24]) e where e.late_pct is not null
+$$;
+comment on function public.runs_held(uuid[]) is
+  'Held on (run_efforts.late_pct, minus is slower) of up to 24 of the caller''s own runs; a run that cannot say is absent.';
 
 -- Whether the newest values stand apart from the ones before them. Values are
 -- newest first, on a percent scale. The noise is the person's own: the spread
@@ -377,7 +388,7 @@ begin
                     when q.source_labels && array['easy'] then 'easy' end;
 
     -- LATELY: every counted run of the 12 weeks before, races too.
-    select count(*)::int as n, max(f.minutes) as minutes, max(f.ascent_m) as ascent, max(f.descent_m) as descent,
+    select count(*)::int as n, max(f.minutes) as minutes, max(f.elapsed_min) as elapsed, max(f.ascent_m) as ascent, max(f.descent_m) as descent,
            percentile_cont(0.5) within group (order by f.minutes) as median, min(f.run_on) as first_on,
            count(*) filter (where f.descent_m is null and f.minutes >= 0.6 * t.minutes)::int as no_descent,
            count(*) filter (where f.ascent_m is null and f.minutes >= 0.6 * t.minutes)::int as no_ascent
@@ -410,7 +421,7 @@ begin
       end if;
     end if;
 
-    -- LONGEST by time: clear of everything in 12 weeks by 5% and 5 min, and
+    -- LONGEST by time, moving and from start to finish (which is what is said): clear of everything in 12 weeks by 5% and 5 min, and
     -- moved on: past a half hour, or 10% clear.
     if not v_measures ?| array['long_run_min', 'long_run'] then
       v_checked := v_checked || '{"longest": "not_this_race"}';
@@ -418,19 +429,19 @@ begin
       v_checked := v_checked || jsonb_build_object('longest', 'too_few_runs', 'longest_n', x.n);
     elsif t.minutes < 45 or t.minutes < 1.2 * x.median then
       v_checked := v_checked || '{"longest": "not_a_long_run"}';
-    elsif t.minutes < x.minutes + greatest(5, 0.05 * x.minutes)
+    elsif t.elapsed_min <= x.elapsed or t.minutes < x.minutes + greatest(5, 0.05 * x.minutes)
        or (t.minutes < 1.10 * x.minutes and floor(t.minutes / 30) = floor(x.minutes / 30)) then
       v_checked := v_checked || '{"longest": "within_usual"}';
     else
-      select least(30, floor((t.run_on - coalesce(max(f.run_on) filter (where f.minutes >= t.minutes), min(f.run_on))) / 7.0))::int into v_n
+      select least(30, floor((t.run_on - coalesce(max(f.run_on) filter (where f.elapsed_min >= t.elapsed_min), min(f.run_on))) / 7.0))::int into v_n
         from unnest(v_facts) f where f.started_at < t.started_at;
       v_found := v_found || jsonb_build_object('code', 'longest', 'rank', 2,
-        'headline', format('Longest run in %s weeks: %s.', v_n, public.minutes_words(t.minutes)),
+        'headline', format('Longest run in %s weeks: %s.', v_n, public.minutes_words(t.elapsed_min)),
         'support', case when v_race.goal_time_s is not null then format('Your goal for the race is %s.', public.minutes_words(v_race.goal_time_s / 60.0))
                         when v_race.id is not null and v_race.distance_km is not null and t.km is not null
                           then format('It was {km:%s}; the race is {km:%s}.', round(t.km, 1), trim_scale(v_race.distance_km))
-                        else format('The longest before was %s.', public.minutes_words(x.minutes)) end,
-        'short', format('Longest run in %s weeks, too: %s.', v_n, public.minutes_words(t.minutes)));
+                        else format('The longest before was %s.', public.minutes_words(x.elapsed)) end,
+        'short', format('Longest run in %s weeks, too: %s.', v_n, public.minutes_words(t.elapsed_min)));
     end if;
 
     -- CLIMB AND DESCENT towards what the race asks: clear of 12 weeks by 10%
@@ -590,8 +601,8 @@ begin
       if t.minutes between 0.95 * q.duration_min and 1.15 * q.duration_min
          or (q.duration_min is null and t.km between 0.95 * q.distance_km and 1.15 * q.distance_km) then
         v_words := case when q.duration_min is not null
-          then format('The plan''s %s, done: %s, %s planned.', case v_label when 'key' then 'key session' else 'long run' end,
-                      public.minutes_words(t.minutes), public.minutes_words(q.duration_min))
+          then format('The plan''s %s, done: %s%s, %s planned.', case v_label when 'key' then 'key session' else 'long run' end,
+                      public.minutes_words(t.minutes), case when round(t.minutes) <> round(t.elapsed_min) then ' moving' else '' end, public.minutes_words(q.duration_min))
           else format('The plan''s %s, done: {km:%s}, {km:%s} planned.', case v_label when 'key' then 'key session' else 'long run' end,
                       round(t.km, 1), trim_scale(q.distance_km)) end;
         v_found := v_found || jsonb_build_object('code', 'as_planned', 'rank', 8, 'headline', v_words, 'short', v_words, 'support', null);
@@ -615,7 +626,7 @@ begin
       v_head := v_words || -- A planned key or long day that was not done at its length is only told.
                 case when x.n < 4 or v_label in ('key', 'long') or (v_label in ('easy', 'recovery') and not coalesce(v_easy, false)) then '. '
                      when v_easy then ', as expected. ' else ', as usual. ' end
-                || public.minutes_words(t.minutes) || '.';
+                || public.minutes_words(t.elapsed_min) || '.';
       v_support := null;
     end if;
     v_out := v_out || jsonb_build_object('activity_id', t.activity_id, 'on', t.run_on,
@@ -628,7 +639,7 @@ begin
       -- longest, held on, fuel) and the like runs whose samples were read.
       'basis_eligible', (select bool_and(f.model_eligible) from unnest(v_facts) f
                           where f.started_at <= t.started_at
-                            and (f.run_on >= t.run_on - 7 * c_weeks or f.minutes >= 90 or f.minutes >= t.minutes
+                            and (f.run_on >= t.run_on - 7 * c_weeks or f.minutes >= 90 or f.minutes >= t.minutes or f.elapsed_min >= t.elapsed_min
                                  or v_sel -> t.activity_id::text -> 'beat' ? f.activity_id::text)));
   end loop;
   return v_out;

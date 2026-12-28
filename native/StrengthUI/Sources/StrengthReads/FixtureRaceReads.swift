@@ -87,7 +87,7 @@ extension FixtureReads: RaceReads {
                                  lessons: "Walked the steepest climb and lost nothing by it."),
             run: routeEfforts.first { $0.id == "r-1" }),
         RaceEntry(event: RaceEvent(id: "race-next", name: "Spring 5 km", eventOn: "2027-03-28", distanceKm: 5, ascentM: 40, descentM: 40, terrain: "road",
-                                   notes: "Goal: 0:25:00")),
+                                   goalTimeS: 1_500)),
     ]
 
     static let nextRacePlan = RacePlan(pacing: [

@@ -221,6 +221,9 @@ struct ActivityDetailView: View {
     let reads: any EnduranceReads
     let timeZone: TimeZone
     @State private var ground: SameGround?
+    @State private var status: RunStatus?
+    /// What the status leaves for "How it went"; nil until it answered, or could not.
+    @State private var left: RunStatusLeft?
     /// The older run beside this one on the map.
     @State private var racing: String?
     /// The moment under the finger on the charts, shared with the route.
@@ -235,12 +238,12 @@ struct ActivityDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 ActivityHeader(model: model)
-                RunStatusView(reads: reads, id: id)
+                if let status { RunStatusText(status: status) }
                 switch showing {
                 case .overview:
                     line
                     // Under the map: it comes a moment later, and would push the map away.
-                    RunStoryView(id: id, reads: reads as? any RunStoryReads, timeZone: timeZone, above: 20)
+                    RunStoryView(id: id, reads: reads as? any RunStoryReads, left: left, timeZone: timeZone, above: 20)
                     if let ground { SameGroundView(ground: ground, racing: $racing) }
                     FactGrid(facts: model.facts)
                     if let fuel = model.fuel, let reads = reads as? any FuelReads { RunFuelView(subject: fuel, reads: reads, timeZone: timeZone) }
@@ -277,6 +280,13 @@ struct ActivityDetailView: View {
         .id(showing)
         .background { colors?.page.ignoresSafeArea() }
         .safeAreaInset(edge: .top, spacing: 0) { partPicker }
+        .task(id: id) {
+            guard left == nil else { return }
+            let answer = model.isRun ? await reads.runStatus(id: id) : nil
+            guard !Task.isCancelled else { return }
+            status = answer?.value
+            left = RunStatusLeft(status)
+        }
         // Beside the page, which does not wait for it. Without an answer there is no such part.
         .task(id: id) {
             guard ground == nil, let timeline = model.timeline, let routes = reads as? (any EnduranceReads & RouteMapReads) else { return }

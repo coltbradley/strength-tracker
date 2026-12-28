@@ -11,19 +11,18 @@ import Foundation
 import StrengthCore
 import StrengthReads
 
-/// How much slower the late part of a long run was than the early part, hill
-/// adjusted. Worked out by "How it went"; only set beside itself here.
+/// How much slower the late part of a long run was than the early part, hills
+/// allowed for: the measure behind a run's status (`run_efforts`), so the two
+/// never disagree. Only set beside itself here.
 public struct OnTrackHold: Hashable, Sendable {
     /// YYYY-MM-DD.
     public var day: String
     /// 4 is four percent slower late; below zero is faster.
     public var slowerLatePct: Double
-    public var isEnough: Bool
 
-    public init(day: String, slowerLatePct: Double, isEnough: Bool) {
+    public init(day: String, slowerLatePct: Double) {
         self.day = day
         self.slowerLatePct = slowerLatePct
-        self.isEnough = isEnough
     }
 }
 
@@ -139,6 +138,8 @@ public struct OnTrack: Equatable, Sendable {
     /// "About the same: strength, running time."
     public var same: String?
     public var note: String?
+    /// The one thing Today says of it: where these weeks fall short most, or are ahead. nil: nothing of note.
+    public var brief: String?
     /// "Next: Wed 9 Dec, Long run, 2:20."
     public var next: String?
     /// One line, when there is no race to look at.
@@ -155,6 +156,8 @@ public struct OnTrack: Equatable, Sendable {
 
     public static let ownWeeks = "own"
     static let span = 42, weeks = 6, most = 4
+    /// One long run moves the middle of them by some 3 points; fewer than this say nothing.
+    static let holdRuns = 3
     /// Farther away than this, a build has not begun: own weeks only.
     static let reach = 112
     /// `taper`'s own three weeks: hours come down then, so own weeks say nothing there.
@@ -175,7 +178,8 @@ public struct OnTrack: Equatable, Sendable {
             case .strength: (0, 0.5)
             // One gel an hour is about 25 g.
             case .fuel: (0, 10)
-            case .hold: (0, 2)
+            // The status's own bar for a change in it.
+            case .hold: (0, 4)
             }
         }
         static func standing(_ now: Double, _ then: Double, _ kind: Kind) -> Standing {

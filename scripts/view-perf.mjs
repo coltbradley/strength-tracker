@@ -1354,6 +1354,9 @@ export async function listProbes(db, userId = MAIN_USERS[0].id) {
   ].map(([f, work]) => ({
     name: `${f}, 7 h run and A race (${as})`, object: f, role: as === "rls" ? "authenticated" : "service_role", sql: raceAhead(work),
   }))));
+  // On track, once the card is up: the long runs of two stretches of 42 days, 24 at most.
+  probes.push({ name: "runs_held, 24 long runs (rls)", object: "runs_held", role: "authenticated",
+    sql: `select * from public.runs_held(array(select id from public.v_live_activities where user_id = ${U} order by moving_s desc nulls last limit 24))` });
   probes.push(...["rls", "service"].map((as) => ({
     name: `run_facts (${as})`, object: "run_facts", role: as === "rls" ? "authenticated" : "service_role",
     // The widest any reader asks for: a run's status, 210 days back.
