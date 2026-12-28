@@ -82,6 +82,7 @@ targets:
         product: Sentry
       - package: MapLibre
         product: MapLibre
+      # The Live Activity, and the widgets once they are switched on below.
       - target: RestActivity
     entitlements:
       path: App/StrengthApp.entitlements
@@ -159,17 +160,35 @@ targets:
     sources:
       - Widgets
       - Shared
+      # The app's type, in the extension's own bundle.
+      - App/Resources/Fonts
+    dependencies:
+      - package: StrengthUI
+        product: StrengthPresentation
+      - package: StrengthUI
+        product: StrengthStyle
+    # The Home and Lock Screen widgets are built but not offered: they read the
+    # app's snapshot from the app group, and this extension does not hold it.
+    # To switch them on: add the group to the App ID productions.graphite.strength.rest,
+    # and uncomment both parts. That changes the extension's signature and profile.
+    # entitlements:
+    #   path: Widgets/RestActivity.entitlements
+    #   properties:
+    #     com.apple.security.application-groups:
+    #       - group.productions.graphite.strength
     info:
       path: Widgets/Info.plist
       properties:
-        CFBundleDisplayName: Strength Rest
+        CFBundleDisplayName: Strength
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
+        UIAppFonts: [chivo-latin.ttf, chivo-mono-latin.ttf]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: productions.graphite.strength.rest
+        # SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) GLANCE_WIDGETS
         TARGETED_DEVICE_FAMILY: "1"
   StrengthAppUITests:
     type: bundle.ui-testing

@@ -45,7 +45,7 @@ struct PlayheadBar: View {
             if !timeline.highlights.isEmpty { highlights }
         }
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
-        .sensoryFeedback(.selection, trigger: at.flatMap { timeline.leg(at: $0)?.id })
+        .sensoryFeedback(.detent, trigger: at.flatMap { timeline.leg(at: $0)?.id })
         .task(id: isPlaying) { await play() }
         .onDisappear { isPlaying = false }
     }

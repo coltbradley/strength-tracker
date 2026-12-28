@@ -137,7 +137,7 @@ Why it looks the way it does: `docs/decisions.md` 2026-12-07 and
 | `project.yml` | XcodeGen spec. `StrengthApp.xcodeproj` is generated and gitignored. |
 | `Packages/` | SwiftPM: `StrengthStore` (mutation log, read cache, session writes, receipts), `StrengthSync` (upload worker, `MutationTransport`, PostgREST writes, `StrengthSync` reads), `CoreBridge` (StrengthCore under the app's call-site names; the temporary shim it replaced is gone). |
 | `App/` | SwiftUI app: sign-in, Today, Session, Fix last, Finish, History, queue, settings. |
-| `Widgets/`, `Shared/` | Rest timer Live Activity. |
+| `Widgets/`, `Shared/` | Rest timer Live Activity. The "Next workout" widgets are built but switched off until the extension holds the app group (`project.yml`, target `RestActivity`). They read `GlanceSnapshot`, which `App/Sources/GlanceKeeper.swift` writes. |
 | `UITests/` | XCUITest smoke: log a set offline, fix it, finish. |
 | `scripts/` | `write-secrets.sh`, `build.sh`, `archive.sh`, `check-release.sh`, `make-icon.swift`. |
 

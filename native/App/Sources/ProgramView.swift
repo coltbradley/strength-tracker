@@ -76,10 +76,12 @@ struct ProgramView: View {
             await load(refreshing: true)
         }
         .task(id: model.localDate) {
-            selected = model.localDate
+            selected = askedDay() ?? model.localDate
             await load()
         }
         .task(id: selected) { await loadRx() }
+        // A widget's next workout opens its own day.
+        .onChange(of: tabIsShown ? Asks.shared.place : nil) { if let day = askedDay() { selected = day } }
         .onChange(of: model.localRevision) { reloadWeek() }
         // A session started or finished, or another tab came back to this one.
         .onChange(of: model.activeSession?.id) { reloadWeek() }
@@ -97,6 +99,13 @@ struct ProgramView: View {
         .sheet(isPresented: $pickingTemplate) {
             TemplatePicker(date: selected, programId: plan?.value.workouts.first?.programId) { await load() }
         }
+    }
+
+    /// The day asked for from outside, taken once. Only this week's days are on this page.
+    private func askedDay() -> String? {
+        guard case .program(let day)? = Asks.shared.place else { return nil }
+        Asks.shared.place = nil
+        return week.contains(day) ? day : nil
     }
 
     private func reloadWeek() {

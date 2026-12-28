@@ -25,7 +25,7 @@ final class RunningPlanSide {
     private(set) var zone: TimeZone?
     /// The server's word on today, read only when a run is planned today.
     private(set) var picture: TrainingPicture?
-    private var askedHold = false
+    private(set) var askedHold = false
     /// Withdrawn here: a saved answer from before it must not bring it back.
     private var withdrawn: String?
 

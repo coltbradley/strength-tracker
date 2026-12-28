@@ -1,4 +1,5 @@
 import CoreBridge
+import StrengthPresentation
 import StrengthStore
 import StrengthSync
 import SwiftUI
@@ -34,7 +35,10 @@ struct StrengthApp: App {
                     if phase == .background { model.garmin.schedule() }
                 }
                 // A run or ski day, or a coach's workout files (ST-53), shared from Files or Mail.
-                .onOpenURL { model.activityFiles.opened($0) }
+                // Or a tap on one of the app's own widgets.
+                .onOpenURL { url in
+                    if let place = GlancePlace(url) { Asks.shared.place = place } else { model.activityFiles.opened(url) }
+                }
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
                     model.becameActive()
                 }
@@ -85,6 +89,7 @@ struct RootView: View {
             if let account = model.account {
                 SessionView(model: SessionModel(session: s, account: account, rest: rest,
                                                 deviceUnit: model.settings.unit))
+                    .modifier(AskedCheckIn())
             }
         }
     }
@@ -143,6 +148,30 @@ struct MainShell: View {
             planChanges += 1
         })
         .modifier(ActivityFilesHandoff { tab = .record })
+        .modifier(AskedCheckIn(isOnTop: model.presentedSession == nil && !showSettings))
+        .onChange(of: Asks.shared.place, initial: true) { _, place in if let place { go(place) } }
+        .onChange(of: Asks.shared.start, initial: true) { _, asked in if asked != nil { go(.today) } }
+    }
+
+    /// Asked for from outside the app. A workout on screen stays on screen.
+    private func go(_ place: GlancePlace) {
+        // Said by the sheet itself, over whatever is open (AskedCheckIn).
+        if place == .checkIn {
+            showSettings = false
+            return
+        }
+        guard model.presentedSession == nil else {
+            Asks.shared.place = nil
+            return
+        }
+        showSettings = false
+        if case .program = place {
+            tab = .program // It takes the day itself.
+            return
+        }
+        tab = .train
+        Asks.shared.place = nil
+        if place == .session { model.presentedSession = model.activeSession }
     }
 
     private func choose(_ t: MainTab) {

@@ -6,6 +6,7 @@ import ActivityKit
 import CoreBridge
 import Foundation
 import Observation
+import UIKit
 import UserNotifications
 
 struct RestState: Codable, Equatable {
@@ -14,6 +15,8 @@ struct RestState: Codable, Equatable {
     var endsAt: Date
     var exerciseName: String
     var next: String?
+    /// What the plan asks of the next set. nil from older builds.
+    var nextPlan: String?
     /// false: the clock only measures (automatic rest is off). nil from older builds.
     var shown: Bool?
     var sound: Bool?
@@ -52,10 +55,10 @@ final class RestController {
     }
 
     func start(sessionId: String, seconds: Int, shown: Bool, sound: Bool, exerciseName: String, next: String?,
-               startedAt now: Date = Date()) {
+               nextPlan: String? = nil, startedAt now: Date = Date()) {
         stop(cancelNotification: true)
         let r = RestState(sessionId: sessionId, startedAt: now, endsAt: now.addingTimeInterval(TimeInterval(seconds)),
-                          exerciseName: exerciseName, next: next, shown: shown && seconds > 0, sound: sound)
+                          exerciseName: exerciseName, next: next, nextPlan: nextPlan, shown: shown && seconds > 0, sound: sound)
         clock = r
         persist()
         watchForTheEnd()
@@ -116,10 +119,8 @@ final class RestController {
         persist()
         watchForTheEnd()
         scheduleNotification(r) // the same identifier: it replaces the one before
-        let state = RestActivityAttributes.ContentState(startedAt: r.startedAt, endsAt: r.endsAt,
-                                                        exerciseName: r.exerciseName, next: r.next)
-        let a = activity
-        Task { await a?.update(ActivityContent(state: state, staleDate: r.endsAt)) }
+        let content = content(r), a = activity
+        Task { await a?.update(content) }
     }
 
     /// Flips `isOver` once, at the end, so a screen need not ask every second.
@@ -137,6 +138,8 @@ final class RestController {
             try? await Task.sleep(for: .seconds(left))
             guard !Task.isCancelled else { return }
             self?.isOver = true
+            // Not on the way back to the app: the alert has said it by then.
+            if UIApplication.shared.applicationState == .active, r.endsAt.timeIntervalSinceNow > -2 { Haptics.restOver() }
         }
     }
 
@@ -168,10 +171,21 @@ final class RestController {
 
     private func startActivity(_ r: RestState) {
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
-        let state = RestActivityAttributes.ContentState(startedAt: r.startedAt, endsAt: r.endsAt,
-                                                        exerciseName: r.exerciseName, next: r.next)
-        activity = try? Activity.request(
-            attributes: RestActivityAttributes(sessionId: r.sessionId),
-            content: ActivityContent(state: state, staleDate: r.endsAt.addingTimeInterval(60)))
+        activity = try? Activity.request(attributes: RestActivityAttributes(sessionId: r.sessionId), content: content(r))
+    }
+
+    /// Stale at the end of the rest: that is when the system draws it again, as "Rest over".
+    private func content(_ r: RestState) -> ActivityContent<RestActivityAttributes.ContentState> {
+        ActivityContent(state: .init(startedAt: r.startedAt, endsAt: r.endsAt, exerciseName: r.exerciseName, next: r.next, plan: r.nextPlan),
+                        staleDate: r.endsAt)
+    }
+}
+
+extension SessionModel {
+    /// "3-5 @ 112.5 kg": what the plan asks of the next set, in this session's unit.
+    func nextSetPlan(_ e: Entry) -> String? {
+        let kind = nextKind(e)
+        guard let b = e.bracket(kind, after: count(e, kind)) else { return nil }
+        return PlanWords.oneSet(plannedLine(b), unit)
     }
 }
