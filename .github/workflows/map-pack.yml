@@ -23,6 +23,11 @@ on:
         type: choice
         options: ["2021", none]
         default: "2021"
+      facts:
+        description: "Trail surface, difficulty and fords, cut from OpenStreetMap by SliceOSM, or none to build without them"
+        type: choice
+        options: [latest, none]
+        default: latest
 
 permissions:
   contents: read
@@ -41,6 +46,7 @@ jobs:
       STREETS: ${{ inputs.streets }}
       OVERTURE: ${{ inputs.overture }}
       GROUND: ${{ inputs.ground }}
+      FACTS: ${{ inputs.facts }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -62,7 +68,7 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/py" && "$RUNNER_TEMP/py/bin/pip" install -q pyarrow==27.0.0
           echo "PYTHON=$RUNNER_TEMP/py/bin/python" >> "$GITHUB_ENV"
       - run: node --test scripts/map-pack/build.test.mjs
-      - run: node scripts/map-pack/build.mjs --region "$REGION" --streets "$STREETS" --ski "$OVERTURE" --ground "$GROUND" --out "$RUNNER_TEMP/pack"
+      - run: node scripts/map-pack/build.mjs --region "$REGION" --streets "$STREETS" --ski "$OVERTURE" --ground "$GROUND" --facts "$FACTS" --out "$RUNNER_TEMP/pack"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: pack

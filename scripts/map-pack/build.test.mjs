@@ -11,7 +11,8 @@ import { BARE, PARTS, style, THEMES } from "./style.mjs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { build, calm, checkBbox, metres, network, TERRAIN_ZOOM, tileRange } from "./build.mjs";
+import { build, calm, checkBbox, metres, network, TERRAIN_ZOOM, tileRange, wholeTiles } from "./build.mjs";
+import { ask, cut, tell, under } from "./facts.mjs";
 import { grow, spread, squares, srgb } from "./ground.mjs";
 
 const PMTILES = process.env.PMTILES ?? "pmtiles";
@@ -28,6 +29,9 @@ test("the shipped regions are valid boxes", () => {
 test("tile numbers and elevation decoding match the published schemes", () => {
   // Mount Diablo, 37.8816 N 121.9142 W.
   assert.deepEqual(tileRange([-121.9142, 37.8816, -121.9142, 37.8816], 11), { x0: 330, x1: 330, y0: 790, y1: 790 });
+  assert.deepEqual(wholeTiles([-100, -10, 100, 10], 1).map((v) => +v.toFixed(3)), [-180, -85.051, 180, 85.051]);
+  const [west, south, east, north] = wholeTiles([-121.9142, 37.8816, -121.9142, 37.8816], 11);
+  assert.ok(west < -121.9142 && east > -121.9142 && south < 37.8816 && north > 37.8816 && Math.abs(east - west - 360 / 2048) < 1e-9);
   assert.equal(metres(128, 0, 0), 0);
   assert.equal(metres(132, 151, 128), 1175.5);
 });
@@ -120,6 +124,48 @@ for kind, rows in json.loads(sys.argv[2]).items():
   const got = execFileSync("python3", ["-B", "-c", script, fileURLToPath(new URL(".", import.meta.url)), JSON.stringify(rows)], { encoding: "utf8" });
   assert.deepEqual(got.trim().split("\n"), ["lifts|Open||chair_lift", "lifts|No1 Pair Lift|第１ペア|chair_lift", "lifts|キング||chair_lift", "lifts|||chair_lift",
     "pistes|Pié||7a|novice|", "pistes|||||"]);
+});
+
+test("facts: a trail takes the tags of the way under it, and is unknown where there is none", () => {
+  const way = (kind, line, facts = {}) => ({ kind, line, facts: { surface: null, sac_scale: null, trail_visibility: null, ...facts } });
+  const ways = [way("trail", [[0, 0], [100, 0]], { surface: "dirt", sac_scale: "hiking" }), way("trail", [[100, 0], [200, 0]]),
+    way("track", [[0, 1], [200, 1]], { surface: "gravel" }), way("trail", [[50, -50], [50, 50]], { surface: "rock" })];
+  const trail = { line: [[0, 0.4], [200, 0.4]], properties: { name: "A", kind: "trail", closed: 0 } };
+  const told = tell([trail], { ways, fords: [{ at: [30, 1], kind: "yes" }, { at: [30, 40], kind: "yes" }] });
+  // The fire road beside it and the trail across it lie as near, and lend it nothing.
+  assert.deepEqual(told.trails, [
+    { properties: { name: "A", kind: "trail", closed: 0, surface: "dirt", sac_scale: "hiking" }, lines: [[[0, 0.4], [100, 0.4]]] },
+    { properties: { name: "A", kind: "trail", closed: 0 }, lines: [[[100, 0.4], [200, 0.4]]] }]);
+  assert.deepEqual([told.about, told.fords.length], [{ matched: 1, share: { surface: 0.5, sac_scale: 0.5, trail_visibility: 0 }, fords: 1 }, 1]);
+  assert.equal(under(ways)([20, 5], [1, 0]), null);
+  assert.throws(() => tell([{ ...trail, line: [[0, 900], [200, 900]] }], { ways, fords: [] }), /fit only 0%/);
+  // Cutting moves no corner and adds one only where the answer changes.
+  const bent = [[0, 0], [12, 0], [12, 9]];
+  assert.deepEqual(cut(bent, () => 1), [{ is: 1, line: bent }]);
+  assert.deepEqual(cut(bent, ([x]) => x < 8).map((r) => r.line), [[[0, 0], [8, 0]], [[8, 0], [12, 0], [12, 9]]]);
+});
+
+test("facts: a source that refuses, or sends its web page for the file, stops the build", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "map-facts-test-")), real = globalThis.fetch;
+  const box = [-1, 2, 3, 4], file = join(dir, "f"), id = "00000000-0000-4000-8000-000000000000";
+  try {
+    let asked;
+    const serve = (answers) => { globalThis.fetch = async (url, init) => { asked ??= init?.body; return new Response(...answers[new URL(url).pathname]); }; };
+    serve({ "/api/": ["no", { status: 503 }] });
+    await assert.rejects(ask("latest", box, file), /answered 503/);
+    assert.deepEqual(JSON.parse(asked), { Name: "none", RegionType: "bbox", RegionData: [2, -1, 4, 3] });
+    serve({ "/api/": ["Limit exceeded"] });
+    await assert.rejects(ask("latest", box, file), /did not take/);
+    const done = { "/api/": [id], [`/api/${id}`]: [JSON.stringify({ Complete: true, SizeBytes: 4, Timestamp: "2026-01-01T00:00:00Z" })] };
+    serve({ ...done, [`/files/${id}.osm.pbf`]: ["<!doctype html>"] });
+    await assert.rejects((await ask("latest", box, file))(), /did not arrive whole/);
+    serve({ ...done, [`/files/${id}.osm.pbf`]: ["data"] });
+    assert.equal(await (await ask("latest", box, file))(), "2026-01-01T00:00:00Z");
+    assert.equal(readFileSync(file, "utf8"), "data");
+  } finally {
+    globalThis.fetch = real;
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("ground: source squares, the nearest colour and the nearest plants", () => {
@@ -224,6 +270,19 @@ test("a pack holds unbroken contours, credits and matching hashes", { skip }, as
     writeFileSync(join(dir, "bare.json"), JSON.stringify({ type: "FeatureCollection", release: "2026-01-01.0", features: [] }));
     writeFileSync(join(dir, "credits.json"), '[{"source":"made up"}]');
 
+    // OpenStreetMap's own ways under them: the trail is dirt to the west and untagged to the east.
+    let node = 0;
+    const nodes = [], drawn = [];
+    const osmWay = (points, tags) => {
+      const ids = points.map(([x, y, ford]) => { nodes.push(`<node id="${++node}" version="1" lon="${x}" lat="${y}">${ford ? `<tag k="ford" v="${ford}"/>` : ""}</node>`); return node; });
+      drawn.push(`<way id="${drawn.length + 1}" version="1">${ids.map((i) => `<nd ref="${i}"/>`).join("")}${Object.entries(tags).map(([k, v]) => `<tag k="${k}" v="${v}"/>`).join("")}</way>`);
+    };
+    osmWay([[cx - 0.1, cy + 0.001], [cx - 0.02, cy + 0.001, "stepping_stones"], [cx, cy + 0.001]], { highway: "path", name: "Made Up Trail", surface: "dirt", sac_scale: "mountain_hiking", trail_visibility: "so-so" });
+    osmWay([[cx, cy + 0.001], [cx + 0.02, cy + 0.001, "no"], [cx + 0.1, cy + 0.001]], { highway: "path", name: "Made Up Trail" });
+    osmWay([[cx - 0.1, cy + 0.01], [cx + 0.01, cy + 0.01, "a big one"], [cx + 0.1, cy + 0.01]], { highway: "track", surface: "dirt;gravel" });
+    osmWay([[cx - 0.01, cy + 0.03, "yes"], [cx + 0.01, cy + 0.03]], { highway: "residential", surface: "asphalt" });
+    writeFileSync(join(dir, "facts.osm"), `<?xml version="1.0"?><osm version="0.6">${nodes.join("")}${drawn.join("")}</osm>`);
+
     const out = join(dir, "pack");
     const args = { id: "test", region: { name: "Test", bbox: [cx - 0.06, cy - 0.05, cx + 0.06, cy + 0.05] },
       streets: join(dir, "s.pmtiles"), terrain: join(dir, "t.pmtiles"), credits: join(dir, "credits.json"), ski: join(dir, "ski.json"), out };
@@ -282,9 +341,31 @@ test("a pack holds unbroken contours, credits and matching hashes", { skip }, as
       const east = Math.max(...pistes.flatMap((f) => f.geometry.coordinates.flat(Infinity).filter((_, i) => i % 2 === 0)));
       assert.ok(east < cx + 0.061, "cut to the box");
     }
+    assert.ok(!("trail_facts" in m || "trail_facts" in m.sources), "no facts asked for: none claimed");
     assert.ok(!/ground|WorldCover/i.test(JSON.stringify(m)), "no ground asked for: no file, no credit");
     const flat = await build({ ...args, out: join(dir, "flat"), ski: join(dir, "bare.json"), ground: madeUpGround(dir, [cx, cy]) });
     assert.ok(!/ski|Overture/.test(JSON.stringify(flat.files) + flat.credits + Object.keys(flat.sources)), "nowhere to ski: no file, no credit");
+
+    // The same trails, close up with what is known of them; far out, and in every other layer, as they were.
+    const told = await build({ ...args, out: join(dir, "told"), ski: "none", facts: join(dir, "facts.osm") });
+    const both = (layer, zoom) => ["pack", "told"].map((d) => JSON.parse(sh("ogr2ogr", "-f", "GeoJSON", "/vsistdout/", join(dir, d, "trails.pmtiles"), layer, "-oo", `ZOOM_LEVEL=${zoom}`)).features);
+    const east = (fs) => fs.flatMap((f) => f.geometry.coordinates.flat(Infinity).filter((_, i) => i % 2 === 0));
+    for (const [layer, zoom] of [["trail_name", 13], ["place", 13], ["leg", 13]]) assert.deepEqual(...both(layer, zoom), layer);
+    const [plain, far] = both("trail", 10);
+    assert.deepEqual(far.map((f) => [f.geometry, f.properties.name, f.properties.surface ?? null]), plain.map((f) => [f.geometry, f.properties.name, null]));
+    for (const zoom of [12, 14]) {
+      const [whole, pieces] = both("trail", zoom);
+      const say = (f) => [f.properties.kind, f.properties.surface, f.properties.sac_scale, f.properties.trail_visibility].map((v) => v ?? "?").join(" ");
+      assert.deepEqual([...new Set(pieces.map(say))].sort(), ["track ? ? ?", "trail ? ? ?", "trail dirt mountain_hiking ?"], `zoom ${zoom}`);
+      const dirt = pieces.filter((f) => f.properties.surface), rest = pieces.filter((f) => f.properties.kind === "trail" && !f.properties.surface);
+      const seam = ((cx * Math.PI) / 180) * 6378137;
+      assert.ok(Math.abs(Math.max(...east(dirt)) - seam) < 25 && Math.abs(Math.min(...east(rest)) - seam) < 25, "cut where the way ends");
+      assert.deepEqual([Math.min(...east(pieces)), Math.max(...east(pieces))], [Math.min(...east(whole)), Math.max(...east(whole))]);
+    }
+    const fords = JSON.parse(sh("ogr2ogr", "-f", "GeoJSON", "/vsistdout/", join(dir, "told", "trails.pmtiles"), "ford")).features.map((f) => f.properties.kind ?? null);
+    assert.deepEqual(fords.sort(), [null, "stepping_stones"], "on a trail, and never where the map says no");
+    assert.deepEqual([told.trail_facts.matched, told.trail_facts.fords, told.sources.trail_facts, told.trail_facts.share.trail_visibility], [1, 2, join(dir, "facts.osm"), 0]);
+    assert.deepEqual(told.licence.files, ["streets.pmtiles", "trails.pmtiles"]);
 
     // The ground: ESA's own numbers, meeting exactly where two tiles do.
     const g = flat.ground, land = join(dir, "flat", "ground.pmtiles");
