@@ -190,6 +190,14 @@ public enum PlanCells {
         }.get()
     }
 
+    /// "82.5" typed on a board in kg is "82.5 kg" on one in lb.
+    static func inUnit(_ text: String, _ unit: LoadUnit) -> String {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let number = t.prefix { $0.isNumber || $0 == "." || $0 == "," }, rest = t.dropFirst(number.count).trimmingCharacters(in: .whitespaces)
+        guard !number.isEmpty, ["", "each", "total"].contains(rest.lowercased()) else { return text }
+        return "\(number) \(unit.rawValue)" + (rest.isEmpty ? "" : " \(rest)")
+    }
+
     static let loadKeys: Set<String> = ["load_kg", "load_entry", "entered_load", "entered_unit", "load_pct_tm"]
 
     // MARK: Writing

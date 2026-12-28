@@ -1,5 +1,5 @@
-// The Mac's board of weeks: rows of weeks, Monday to Sunday, each day with its
-// lifting and the running coach's plan beside it. Pure: the board prints this.
+// The Mac's board of weeks: rows of weeks, each day with its lifting
+// and the running coach's plan beside it. Pure: the board prints this.
 //
 // States are the iPhone's words (ProgramView). A run is never called missed,
 // and a week's numbers are counts of what the plan asks for, never a ratio.
@@ -88,7 +88,7 @@ public struct PlanBand: Equatable, Sendable, Identifiable {
 }
 
 public struct PlanBoardWeek: Equatable, Sendable, Identifiable {
-    /// Its Monday.
+    /// Its first day.
     public var id: String
     /// "This week", "Next week", "4 to 10 Jan".
     public var title: String
@@ -111,16 +111,32 @@ public enum PlanBoard {
     public static let earlierStep = 8
     static let liftsShown = 5
 
-    public static let weekdays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+    /// The iPhone's setting of the same name, kept on each device for itself.
+    public static let weekStartKey = SettingKeys.weekStartsOn.name
+    public static let monday = 1
+    /// What the settings offer, as the iPhone does.
+    public static let weekStarts = [1, 6, 0]
+
+    /// The columns' names, from the day a week starts on (0 = Sunday ... 6 = Saturday).
+    public static func weekdays(startsOn: Int) -> [String] {
+        let names = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+        return (0..<7).map { names[(($0 + startsOn) % 7 + 7) % 7] }
+    }
+
+    /// The first day of `today`'s week, as a day number.
+    static func weekStart(_ today: String, _ startsOn: Int) -> Int? {
+        // 1970-01-01 was a Thursday: (n + 4) mod 7 is 0 on Sundays.
+        Dates.dayNumber(today).map { n in n - ((n + 4 - startsOn) % 7 + 7) % 7 }
+    }
 
     /// First and last day of what the board reads.
-    public static func window(today: String, before: Int, from: Int = weeksFrom) -> (from: String, to: String)? {
-        guard let monday = Dates.weekStart(today), let n = Dates.dayNumber(monday) else { return nil }
+    public static func window(today: String, before: Int, from: Int = weeksFrom, startsOn: Int = 1) -> (from: String, to: String)? {
+        guard let n = weekStart(today, startsOn) else { return nil }
         return (Dates.day(fromNumber: n - 7 * before), Dates.day(fromNumber: n + 7 * from - 1))
     }
 
-    public static func weeks(_ data: PlanBoardData, today: String, before: Int, from: Int = weeksFrom, unit: LoadUnit) -> [PlanBoardWeek] {
-        guard let monday = Dates.weekStart(today), let now = Dates.dayNumber(monday) else { return [] }
+    public static func weeks(_ data: PlanBoardData, today: String, before: Int, from: Int = weeksFrom, startsOn: Int = 1, unit: LoadUnit) -> [PlanBoardWeek] {
+        guard let now = weekStart(today, startsOn) else { return [] }
         let days = Dictionary(grouping: data.days, by: { $0.scheduledDate ?? "" })
         let runs = Dictionary(grouping: data.runs, by: \.content.plannedOn)
         return (-before..<from).map { offset in

@@ -133,7 +133,7 @@ struct PlanRowView: View {
             }
             if row.loadPctTm != nil { said(PlanCells.shown(row, .load, unit: desk.unit)) }
             value(.notes)
-            ForEach(problems, id: \.self) { Text($0).font(Words.note).foregroundStyle(Theme.danger).fixedSize(horizontal: false, vertical: true) }
+            ForEach(refused, id: \.self) { trouble($0) }
         }
         .padding(.vertical, Tokens.s1)
     }
@@ -143,7 +143,18 @@ struct PlanRowView: View {
             .font(Words.plainStrong).foregroundStyle(isNamed ? Theme.text : Theme.textDim)
     }
 
-    private var problems: [String] { PlanField.allCases.compactMap { desk.problems[PlanCell(row: row.id, field: $0)] } }
+    private var refused: [PlanCell] { PlanField.allCases.map { PlanCell(row: row.id, field: $0) }.filter { desk.problems[$0] != nil } }
+
+    private func trouble(_ which: PlanCell) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: Tokens.s4) {
+            Text(desk.problems[which] ?? "").font(Words.note).foregroundStyle(Theme.danger).fixedSize(horizontal: false, vertical: true)
+            if desk.canRetry(which) {
+                Button("Try again") { Task { await desk.commit(which) } }
+                    .buttonStyle(LinkButtonStyle())
+                    .accessibilityLabel("Try again, \(row.exerciseName), \(which.field.title.lowercased())")
+            }
+        }
+    }
 
     @ViewBuilder private func value(_ field: PlanField) -> some View {
         if canEdit, PlanCells.canType(row, field) {

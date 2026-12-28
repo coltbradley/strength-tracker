@@ -69,7 +69,8 @@ struct PaneRoot: View {
         case .today:
             TodayScreen(reads: d.reads, unit: d.unit, timeZone: d.timeZone, reload: d.reload, now: d.now) { desk.open($0) }
         case .program:
-            ProgramPane(reads: d.reads, account: d.account, timeZone: d.timeZone, unit: d.unit, today: day.today, reload: d.reload)
+            ProgramPane(reads: d.reads, account: d.account, timeZone: d.timeZone, unit: d.unit, today: day.today, reload: d.reload,
+                        opened: { desk.plan = $0 })
         case .record:
             EmptyView()
         case .trends:

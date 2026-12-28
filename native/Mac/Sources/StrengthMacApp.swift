@@ -13,6 +13,7 @@ import SwiftUI
 
 @main
 struct StrengthMacApp: App {
+    @NSApplicationDelegateAdaptor(QuitGuard.self) private var quitGuard
     @State private var account: MacAccount
 
     init() {
@@ -85,11 +86,16 @@ struct DeskCommands: Commands {
 
 struct MacSettingsView: View {
     @AppStorage("loadUnit") private var unitRaw = LoadUnit.kg.rawValue
+    /// The planning board's weeks; every count by week elsewhere is from Monday, as the server keeps it.
+    @AppStorage(PlanBoard.weekStartKey) private var weekStartsOn = PlanBoard.monday
 
     var body: some View {
         Form {
             Picker("Show loads in", selection: $unitRaw) {
                 ForEach(LoadUnit.allCases, id: \.rawValue) { Text($0.rawValue).tag($0.rawValue) }
+            }
+            Picker("Program weeks start on", selection: $weekStartsOn) {
+                ForEach(PlanBoard.weekStarts, id: \.self) { Text(Calendar.current.weekdaySymbols[$0]).tag($0) }
             }
         }
         .padding(20)
