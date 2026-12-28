@@ -96,8 +96,10 @@ public struct FilmPlan: Sendable {
     public static let fps = 30
     /// The shortest and the longest film: a run with more to show is shown for
     /// longer, not faster. Only a test's is shorter, and tells the same story quicker.
-    public static let seconds: Float = 19, longest: Float = 30
-    static let opening: Float = 2.6, closing: Float = 4.2
+    public static let seconds: Float = 21, longest: Float = 30
+    static let opening: Float = 2.6, closing: Float = 5.8
+    /// The last picture stands still for so long.
+    static let hold: Float = 2.7
     static let view: Float = 47 * .pi / 180
     static let words: Float = 19
 
@@ -141,7 +143,7 @@ public struct FilmPlan: Sendable {
             let far = Self.mix(24, max(9.5, path.distance * 1.7), pace.near(t, 0.5, 2.8, 0.4, 3))
             var signs: [SceneSigns.Shown] = []
             // Never over the title or the numbers, and never two over each other.
-            var taken: [(SIMD2<Float>, SIMD2<Float>)] = t > 1.6 ? [(SIMD2(0, 520), SIMD2(540, 760))] : [(SIMD2(0, 100), SIMD2(540, 215)), (SIMD2(0, 520), SIMD2(540, 760))]
+            var taken: [(SIMD2<Float>, SIMD2<Float>)] = t > 1.6 ? (t > last - Self.closing ? [(SIMD2(0, 100), SIMD2(540, 215))] : []) + [(SIMD2(0, 520), SIMD2(540, 760))] : [(SIMD2(0, 100), SIMD2(540, 215)), (SIMD2(0, 520), SIMD2(540, 760))]
             let fixed = taken.count, few = t < Self.opening || t > last - Self.closing + 0.2
             // A hill's name is not written across a tower, nor a landmark's across the middle of a nearer one.
             let towers = standing.compactMap { l -> (SIMD2<Float>, SIMD2<Float>, far: Float)? in
@@ -174,7 +176,7 @@ public struct FilmPlan: Sendable {
             }
             let end = Self.ease((t - (last - Self.closing + 0.7)) / 0.7)
             frames.append(FilmFrame(view: view, seconds: t, drawn: drawn, head: drawn > 0 && drawn < 1 ? line.point(drawn) : nil, signs: signs,
-                                    title: 1 - Self.ease((t - 1.7) / 0.6),
+                                    title: max(1 - Self.ease((t - 1.7) / 0.6), Self.ease((t - (last - Self.hold - 0.9)) / 0.8)),
                                     running: Self.ease((t - 2.3) / 0.5) * (1 - Self.ease((t - (last - Self.closing + 0.2)) / 0.5)),
                                     totals: max(end, 1 - Self.ease((t - 1.6) / 0.4))))
         }
@@ -244,20 +246,20 @@ public struct FilmPlan: Sendable {
         /// Where to stand so the whole line lies between the title and the
         /// numbers, and what to look at: between the middle of its room and where
         /// most of it lies, or a day with one long way out would hang to a side.
-        func fitting(_ turn: Float) -> TerrainCamera {
-            var c = TerrainCamera(target: middle, turn: turn, tilt: far, distance: 12)
+        func fitting(_ turn: Float, _ tilt: Float) -> TerrainCamera {
+            var c = TerrainCamera(target: middle, turn: turn, tilt: tilt, distance: 12)
             for _ in 0..<8 {
                 let view = lens.view(c), at = view.places(sample, width / height)
                 guard let left = at.map(\.x).min(), let right = at.map(\.x).max(), let top = at.map(\.y).min(), let foot = at.map(\.y).max() else { break }
                 let window = view.window(width / height), most = at.reduce(0) { $0 + $1.x } / Float(at.count), x = (left + right) / 4 + most / 2
-                c.target += window.right * ((2 * x - 1) * c.distance) - window.up * ((top + foot - 0.84) * c.distance)
-                c.distance = min(23, max(5, c.distance * max(2 * max(right - x, x - left) / 0.86, (foot - top) / 0.25)))
+                c.target += window.right * ((2 * x - 1) * c.distance) - window.up * ((top + foot - room.low.y - room.top.y) * c.distance)
+                c.distance = min(26, max(5, c.distance * max(2 * max(right - x, x - left) / (room.top.x - room.low.x), (foot - top) / (room.top.y - room.low.y))))
             }
             // Never from inside a hill.
             while c.tilt < 1, let ground = sight.ground(c.position.x, c.position.z), c.position.y < ground + 0.35 { c.tilt += 0.03 }
             return c
         }
-        let around = 24, all = (0..<around).map { fitting(Float($0) / Float(around) * 2 * .pi) }
+        let around = 24, all = (0..<around).map { fitting(Float($0) / Float(around) * 2 * .pi, far) }
         // Without the corners it has where another end of the run becomes the outermost.
         let round = ViewRound(all: all.indices.map { i in
             var c = all[i]
@@ -268,17 +270,49 @@ public struct FilmPlan: Sendable {
             return c
         })
         let few = stride(from: 0, to: sample.count, by: 4).map { sample[$0] }
-        let veiled = round.all.map { c in Float(few.filter { !sight.isClear($0, from: c.position) }.count) / Float(max(1, few.count)) }
+        func veiled(_ c: TerrainCamera, _ points: [SIMD3<Float>]) -> Float { Float(points.filter { !sight.isClear($0, from: c.position) }.count) / Float(max(1, points.count)) }
+
+        // The last picture, from thirty sides and a few heights.
+        let summit = model.labels.first { $0.kind == .summit }?.at ?? sample.max { $0.y < $1.y }!
+        func fault(_ c: TerrainCamera) -> Float {
+            let view = lens.view(c), at = view.places(sample, width / height), front = SIMD3<Float>(sine(c.turn), 0, cosine(c.turn))
+            guard let left = at.map(\.x).min(), let right = at.map(\.x).max(), let top = at.map(\.y).min(), let foot = at.map(\.y).max() else { return 100 }
+            // None of the line behind a hill, if any side allows it; then large, and spread out.
+            let filled = min(1, (right - left) / (room.top.x - room.low.x)) * min(1, (foot - top) / (room.top.y - room.low.y))
+            var out = 40 * veiled(c, sample) + 3 * (1 - filled) + 0.25 * c.distance
+            // Up the slope, with its main summit in the picture and behind the run, and the light from the side.
+            out -= 2 * (model.fall * front).sum()
+            if let p = view.place(summit, width / height), p.x > 0.08, p.x < 0.92, p.y > 0.05, p.y < room.top.y { out -= 0.8 * min(1, max(-1, ((middle - summit) * front).sum())) } else { out += 1 }
+            return out + 1.0 * (1 - cosine(c.turn - 0.74)) + 8 * abs(c.tilt - heroTilt)
+        }
+        let heroes = (0..<30).map { i in
+            [-0.1, 0, 0.1].map { fitting(Float(i) / 30 * 2 * .pi, heroTilt + $0) }.map { ($0, fault($0)) }.min { $0.1 < $1.1 }!
+        }
+        let best = heroes.map(\.1).min()!
+
         let count = FollowShot.count(pace.seconds), times = (0..<count).map { Float($0) / FollowShot.rate }, least = round.all.map(\.distance).min()!
+        // How it is told, without what is the same all along.
+        let told = times.map { t -> Float in
+            guard line.story.count > 1 else { return 0 }
+            let q = pace.pace(t) * Float(line.story.count - 1), i = min(line.story.count - 2, Int(q))
+            return line.story[i] + (line.story[i + 1] - line.story[i]) * (q - Float(i))
+        }
+        let usual = told.reduce(0, +) / Float(count), story = FollowPath.soft(told.map { min(1, max(-1, $0 - usual)) }, 1.3)
         // Its strands lie as far apart as they do from there.
         let radius = 7.5 / 2 * 2 * tangent(view / 2) / height * close
         return FollowPath(FollowShot(seconds: pace.seconds, dots: times.map { line.tip(max(0.0001, pace.pace($0)), radius: radius) },
                                      isShown: times.map { let p = pace.drawn($0); return $0 > opening * 0.85 && p < 1 }, near: times.map(pace.near),
-                                     home: round, veiled: veiled, closest: min(close, least * 0.9), farthest: max(close, least * 0.94), lens: lens.inner), sight)
+                                     home: round, veiled: round.all.map { veiled($0, few) }, closest: min(close, least * 0.9), farthest: max(close, least * 0.94), lens: lens.inner,
+                                     story: story, last: ViewRound(all: heroes.map(\.0)), faults: heroes.map { min(30, 4 * ($0.1 - best)) }, hold: hold,
+                                     turnedTo: times.map { ease(($0 - 6) / (pace.seconds - closing - 8)) }), sight)
     }
 
     /// How low the camera stands with the whole run in sight, and how near it comes.
-    static let far: Float = 0.30, close: Float = 5.6
+    static let far: Float = 0.42, close: Float = 5.6
+    /// How high it stands at the end: the shape of the run is plain and the hills still have sides.
+    static let heroTilt: Float = 50 * .pi / 180
+    /// Where the whole run lies: clear of the title above it and the numbers below.
+    static let room = (low: SIMD2<Float>(0.07, 0.245), top: SIMD2<Float>(0.93, 0.565))
     /// The dot stays clear of the title, the numbers and the edges.
     static let lens = FollowLens(angle: view, shape: width / height, lift: lift, low: SIMD2(0.16, 0.13), top: SIMD2(0.84, 0.52))
 

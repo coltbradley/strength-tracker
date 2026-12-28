@@ -10854,3 +10854,13 @@ with its heights and distances in this phone's unit: the one exception to "text 
   last picture have the route in their middle, by where most of it lies and not only by its ends.
 - **A film can be asked for on the activity's page** ("Make a film") and over any of the open map's grounds
   (`TerrainAsks.askForFilm`), without the 3D view. Without heights on the phone the page does not offer it.
+
+## 2026-12-28: A film breathes with the run and ends in a picture (iPhone)
+
+- **The camera comes closer and lower where something happens,** on a big climb, at the summit and beside a landmark, and stands
+  back and higher where the way turns round or runs level (`FilmStory`). It is read from the line alone and smoothed, never from
+  the noise of the heights. A run's film also goes a little slower where it is close.
+- **The last picture is chosen from thirty sides, 44 to 56 degrees up,** for the whole route being in sight, large, between the title and the
+  numbers, with the summit behind it and the light from the side. The camera eases into it and then stands still for 2.7 seconds.
+- **The limits stay,** except that tilting may now reach 8 degrees a second and no longer 5: rising into the last picture needs it.
+- **The shortest film is 21 seconds and no longer 19,** for the longer end.

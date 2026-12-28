@@ -1,5 +1,6 @@
 // When a film shows which part of the way: the whole of it first, then drawn
-// from the start on. A run goes at an even pace. A ski day gives its time to
+// from the start on. A run goes a little slower where the camera is close and
+// quicker where it stands back (FilmStory). A ski day gives its time to
 // the runs; lifts pass quickly, but are never cut out, so the eye keeps the place.
 
 import Foundation
@@ -12,13 +13,13 @@ struct FilmPace: Sendable {
 
     init(_ line: SceneLine, seconds: Float) {
         self.seconds = seconds
-        shares = Self.shares(line.legs)
+        shares = line.legs.isEmpty ? Self.shares(line.story) : Self.shares(line.legs)
     }
 
     private var drawing: Float { seconds - FilmPlan.opening - FilmPlan.closing + 0.7 }
 
     /// 0 with the whole run in sight, 1 along with the runner.
-    func near(_ t: Float) -> Float { near(t, 0.6, 4.7, 1.5, 4.7) }
+    func near(_ t: Float) -> Float { near(t, 0.2, 5.6, 2.9, FilmPlan.closing + 2.9 - FilmPlan.hold) }
 
     func near(_ t: Float, _ start: Float, _ long: Float, _ before: Float, _ back: Float) -> Float {
         func soft(_ x: Float) -> Float {
@@ -46,6 +47,23 @@ struct FilmPace: Sendable {
         if t < back { return max(0.0001, 1 - FilmPlan.ease((t - 1.35) / (back - 1.35))) }
         let p = pace(t)
         return p >= 0.9999 ? 1 : max(0.0001, p)
+    }
+
+    /// The share of the line at even times where each place is given time by the story.
+    private static func shares(_ story: [Float]) -> [Float] {
+        guard story.count > 1 else { return [] }
+        var times: [Float] = [0]
+        for (a, b) in zip(story, story.dropFirst()) {
+            let s = (a + b) / 2
+            times.append(times[times.count - 1] + 1 + (s > 0 ? 0.4 : 0.25) * s)
+        }
+        let whole = times[times.count - 1], count = 600
+        var i = 0
+        return (0...count).map { k in
+            let t = Float(k) / Float(count) * whole
+            while i < times.count - 2, times[i + 1] < t { i += 1 }
+            return (Float(i) + min(1, max(0, (t - times[i]) / (times[i + 1] - times[i])))) / Float(times.count - 1)
+        }
     }
 
     /// The share of the line at even times, each leg in its own; what lies

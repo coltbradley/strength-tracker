@@ -25,6 +25,8 @@ public struct SceneLine: Sendable {
     /// A ski day's runs, lifts and climbs in order; none on any other.
     let legs: [Leg]
     private let unitsPerMetre: Float
+    /// Where a film comes closer and where it stands back (FilmStory), -1 to 1 along it.
+    private(set) var story: [Float] = []
 
     struct Leg: Equatable, Sendable {
         var id: Int
@@ -66,6 +68,7 @@ public struct SceneLine: Sendable {
         }
         self = hideEnds ? whole.withoutEnds(model) : whole
         guard !pieces.isEmpty else { return nil }
+        story = told(model)
     }
 
     /// Bends rounded off sideways, then laid back on the ground.

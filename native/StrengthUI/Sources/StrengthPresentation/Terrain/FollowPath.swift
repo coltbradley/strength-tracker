@@ -11,7 +11,7 @@ public enum Calm {
     /// Radians a second round the run, and how quickly that may change.
     static let turn: Float = 12 * .pi / 180, turnChange: Float = 7 * .pi / 180
     /// Radians a second up and down.
-    static let tilt: Float = 5 * .pi / 180
+    static let tilt: Float = 8 * .pi / 180
     /// The share it may come closer or go away in a second.
     static let zoom: Float = 0.35
     /// How far the place it looks at may move over the ground in a second, in
@@ -54,6 +54,12 @@ struct FollowLens: Equatable, Sendable {
 struct ViewRound: Sendable {
     var all: [TerrainCamera]
 
+    /// The one that looks from about there.
+    func nearest(_ turn: Float) -> Int {
+        let i = Int((turn / (2 * .pi) * Float(all.count)).rounded()) % all.count
+        return (i + all.count) % all.count
+    }
+
     func at(_ turn: Float) -> TerrainCamera {
         guard all.count > 1 else { return all[0] }
         let whole = 2 * Float.pi, a = (turn / whole - (turn / whole).rounded(.down)) * Float(all.count), i = Int(a), w = FollowPath.weights(a - Float(i))
@@ -90,6 +96,22 @@ struct FollowShot {
     var farthest: Float
     var lens: FollowLens
 
+    /// Where it comes closer than usual, 1, and where it stands back and higher, -1.
+    var story: [Float] = []
+    /// The last picture from every side, and how much is wrong with each; it
+    /// comes to rest in one of them and stays there for `hold` seconds.
+    var last: ViewRound?
+    var faults: [Float] = []
+    var hold: Float = 0
+    /// How much of the whole view is the last one's and no longer the first one's.
+    var turnedTo: [Float] = []
+
+    /// How much further off, as a logarithm: a quarter closer, or a third further.
+    func reach(_ part: Float) -> [Float] {
+        guard !story.isEmpty else { return [Float](repeating: 0, count: dots.count) }
+        return story.indices.map { -0.36 * part * story[$0] * near[$0] }
+    }
+
     static func count(_ seconds: Float) -> Int { Int((seconds * rate).rounded(.up)) + 1 }
 }
 
@@ -101,6 +123,11 @@ public struct FollowPath: Sendable {
     /// where the dot is quicker than a calm view can follow, as on laps of one slope.
     private(set) var close: Float = 1
     private var home: ViewRound
+    /// The picture it ends in.
+    private(set) var hero: TerrainCamera?
+    private var turnedTo: [Float]
+    /// How much further off than usual, as a logarithm.
+    private(set) var reach: [Float]
 
     /// Of four neighbours, for a curve whose speed changes smoothly too.
     static func weights(_ u: Float) -> SIMD4<Float> {
@@ -110,7 +137,7 @@ public struct FollowPath: Sendable {
 
     public func camera(at t: Float) -> TerrainCamera {
         let a = min(seconds, max(0, t)) * FollowShot.rate, i = min(turns.count - 1, Int(a)), w = Self.weights(a - Float(i)), n = turns.count
-        var turn: Float = 0, tilt: Float = 0, target = SIMD3<Float>(0, 0, 0), z: Float = 0
+        var turn: Float = 0, tilt: Float = 0, target = SIMD3<Float>(0, 0, 0), z: Float = 0, end: Float = 0, off: Float = 0
         for j in 0..<4 {
             let k = i + j - 1, inside = min(n - 1, max(0, k))
             // Past an end it goes on as it went, or it would start with a jerk.
@@ -119,13 +146,29 @@ public struct FollowPath: Sendable {
             tilt += (tilts[inside] + (tilts[inside] - tilts[next]) * way * over) * w[j]
             target += targets[inside] * w[j]
             z += near[inside] * w[j]
+            end += turnedTo[inside] * w[j]
+            off += reach[inside] * w[j]
         }
-        return Self.blend(home.at(turn), turn, tilt, distance, target, z)
+        return Self.blend(whole(turn, end), turn, tilt, distance, target, z, off)
     }
 
-    private static func blend(_ home: TerrainCamera, _ turn: Float, _ tilt: Float, _ distance: Float, _ target: SIMD3<Float>, _ z: Float) -> TerrainCamera {
+    /// The whole run from this side, as the film opens or, more and more, as it ends.
+    private func whole(_ turn: Float, _ end: Float) -> TerrainCamera {
+        guard end > 0, let last = hero else { return home.at(turn) }
+        return Self.mixed(home.at(turn), last, end)
+    }
+
+    private static func mixed(_ first: TerrainCamera, _ last: TerrainCamera, _ end: Float) -> TerrainCamera {
+        var c = first
+        c.target += (last.target - c.target) * end
+        c.tilt += (last.tilt - c.tilt) * end
+        c.distance += (last.distance - c.distance) * end
+        return c
+    }
+
+    private static func blend(_ home: TerrainCamera, _ turn: Float, _ tilt: Float, _ distance: Float, _ target: SIMD3<Float>, _ z: Float, _ off: Float) -> TerrainCamera {
         TerrainCamera(target: home.target + (target - home.target) * z, turn: turn, tilt: tilt,
-                      distance: home.distance * Float(pow(Double(distance / home.distance), Double(z))))
+                      distance: home.distance * Float(pow(Double(distance / home.distance), Double(z)) * exp(Double(off))))
     }
 
     // MARK: the plan
@@ -139,13 +182,16 @@ public struct FollowPath: Sendable {
         tilts = [Float](repeating: Self.lowest, count: n)
         distance = shot.closest
         targets = Self.soft(shot.dots, 1.6)
+        turnedTo = shot.turnedTo.isEmpty ? [Float](repeating: 0, count: n) : shot.turnedTo
+        reach = shot.reach(0)
 
         var plan = Plan(shot, sight, calm: targets)
         var best: (path: FollowPath, bad: Float)?, isOut = false
         for round in 0..<10 {
             turns = plan.turns(self, isFirst: round == 0)
+            hero = shot.last.map { $0.all[$0.nearest(turns[n - 1])] }
             tilts = plan.tilts(self)
-            if round < 2 || isOut && round < 4 { (distance, close) = plan.distance(self) }
+            if round < 2 || isOut && round < 4 { (distance, close, reach) = plan.distance(self) }
             near = shot.near.map { $0 * close }
             targets = plan.targets(self, distance)
             let (bad, hidden, out) = plan.look(self)
@@ -157,10 +203,10 @@ public struct FollowPath: Sendable {
         self = best!.path
     }
 
-    static let lowest: Float = 18 * .pi / 180, highest: Float = 74 * .pi / 180
+    static let lowest: Float = 16 * .pi / 180, highest: Float = 74 * .pi / 180
 
     /// Each with its neighbours over a time; past an end it goes on as it went.
-    private static func soft(_ v: [Float], _ seconds: Float) -> [Float] {
+    static func soft(_ v: [Float], _ seconds: Float) -> [Float] {
         let wide = seconds * FollowShot.rate, reach = Int((wide * 3).rounded(.up)), n = v.count
         let weights = (-reach...reach).map { Float(exp(-Double($0 * $0) / Double(2 * wide * wide))) }, whole = weights.reduce(0, +)
         return (0..<n).map { k in
@@ -190,6 +236,11 @@ public struct FollowPath: Sendable {
         var weight: [Float]
         var margin: [Float]
 
+        /// How high it stands where nothing asks for more, by the story.
+        let heights: [Float]
+        /// From here on it neither turns nor rises.
+        let still: Int
+
         /// Half a second in which the speed of a turn stays the same.
         static let step = 4
         /// Turns are told apart this finely: at one of them a step it is 2.4 degrees a second.
@@ -205,6 +256,9 @@ public struct FollowPath: Sendable {
             weight = [Float](repeating: 1, count: shot.dots.count)
             margin = [Float](repeating: 0.07, count: shot.dots.count)
             let n = shot.dots.count
+            heights = shot.story.isEmpty ? [Float](repeating: FollowPath.lowest + 0.035, count: n) : shot.story.map { s -> Float in 0.42 - (s > 0 ? 0.13 : 0.24) * s }
+            // The last movement is rounded off over a second.
+            still = shot.last == nil ? n * 2 : Int((shot.seconds - shot.hold - 1) * FollowShot.rate)
             ways = (0..<n).map { k in
                 let d = calm[min(n - 1, k + 12)] - calm[max(0, k - 12)], long = flatLength(SIMD2(d.x, d.z))
                 return long > 0.05 ? SIMD2(d.x, d.z) / long : SIMD2(0, 0)
@@ -224,15 +278,15 @@ public struct FollowPath: Sendable {
                     out += 8 * x * x * weight[k]
                 }
             }
-            let high = (camera.tilt - FollowPath.lowest) * z / 0.45
+            let high = (camera.tilt - heights[k]) * z / 0.45
             let off = (camera.tilt - home.tilt) / 0.1
             out += 0.9 * high * high + 1.2 * off * off * (1 - z) + 0.2 * (1 - cosine(camera.turn - shot.best))
             // Across the picture the way is seen best; from behind or ahead least.
             let along = ways[k].x * sine(camera.turn) + ways[k].y * cosine(camera.turn)
-            out += 0.16 * along * along * z
+            out += (shot.story.isEmpty ? 0.16 : 0.3) * along * along * z
             if !shot.veiled.isEmpty {
                 let whole = 2 * Float.pi, a = (camera.turn / whole - (camera.turn / whole).rounded(.down)) * Float(shot.veiled.count)
-                out += 3 * shot.veiled[Int(a) % shot.veiled.count] * (1 - z)
+                out += 3 * shot.veiled[Int(a) % shot.veiled.count] * (1 - z) * (shot.turnedTo.isEmpty ? 1 : 1 - shot.turnedTo[k])
             }
             return out
         }
@@ -242,14 +296,14 @@ public struct FollowPath: Sendable {
             let n = shot.dots.count, around = Self.round / 3, round = Self.round, kinds = Self.speeds.count, steps = (n - 1 + Self.step - 1) / Self.step
             var nodes = [Float](repeating: 0, count: n * around)
             for a in 0..<around {
-                let turn = Float(a) / Float(around) * 2 * .pi, home = shot.home.at(turn)
+                let turn = Float(a) / Float(around) * 2 * .pi, open = shot.home.at(turn), last = shot.last?.at(turn)
                 for k in 0..<n {
-                    let z = now.near[k]
+                    let z = now.near[k], home = last.map { FollowPath.mixed(open, $0, now.turnedTo[k]) } ?? open
                     var least = Float.infinity
                     for i in 0..<(isFirst ? 6 : 3) {
                         // As high as it was, or somewhat higher if that helps; the first time any height.
                         let tilt = isFirst ? home.tilt + (FollowPath.lowest + Float(i) * 0.15 - home.tilt) * z : min(FollowPath.highest, now.tilts[k] + Float(i) * 0.09)
-                        let own = cost(k, FollowPath.blend(home, turn, tilt, now.distance, now.targets[k], z), home, z) + (isFirst ? 0 : Float(i * i) * 0.6)
+                        let own = cost(k, FollowPath.blend(home, turn, tilt, now.distance, now.targets[k], z, now.reach[k]), home, z) + (isFirst ? 0 : Float(i * i) * 0.6)
                         least = min(least, own)
                         if own < 1 { break }
                     }
@@ -267,11 +321,12 @@ public struct FollowPath: Sendable {
                 for s in 0..<kinds where first == nil ? abs(Self.speeds[s]) < 3 : Self.speeds[s] == 0 && (first! % round + round) % round == i { costs[i * kinds + s] = 0 }
             }
             // Never quite still, and the faster the dearer.
-            let dear: [Float] = [0.22, 0, 0.08, 0.26, 0.6, 1.2]
+            let dear: [Float] = shot.story.isEmpty ? [0.22, 0, 0.08, 0.26, 0.6, 1.2] : [0.22, 0, 0.06, 0.2, 0.5, 1.1]
             for j in 0..<steps {
                 var next = [Float](repeating: .infinity, count: round * kinds)
                 for s in 0..<kinds {
                     let speed = Self.speeds[s]
+                    if j * Self.step >= still, speed != 0 { continue }
                     for i in 0..<round {
                         var before = Float.infinity, which = 0
                         let left = ((i - speed) % round + round) % round
@@ -289,6 +344,10 @@ public struct FollowPath: Sendable {
                     }
                 }
                 costs = next
+            }
+            if let last = shot.last {
+                let each = round / last.all.count
+                for i in 0..<round { for s in 0..<kinds { costs[i * kinds + s] += i % each == 0 ? shot.faults[i / each] : .infinity } }
             }
             var at = costs.indices.min { costs[$0] < costs[$1] }!, i = at / kinds, all = [i]
             var s = at % kinds
@@ -310,14 +369,15 @@ public struct FollowPath: Sendable {
 
         /// How high over time, on that way round.
         func tilts(_ now: FollowPath) -> [Float] {
-            let n = shot.dots.count, levels = 29, unit = (FollowPath.highest - FollowPath.lowest) / Float(levels - 1), steps = (n - 1 + Self.step - 1) / Self.step
-            let homes = now.turns.map(shot.home.at)
+            let n = shot.dots.count, levels = 30, unit = (FollowPath.highest - FollowPath.lowest) / Float(levels - 1), steps = (n - 1 + Self.step - 1) / Self.step
+            let homes = now.turns.indices.map { now.whole(now.turns[$0], now.turnedTo[$0]) }
             var costs = [Float](repeating: 0, count: levels), from = [Int](repeating: 0, count: steps * levels)
             for j in 0..<steps {
                 var next = [Float](repeating: .infinity, count: levels)
                 for i in 0..<levels {
-                    for b in max(0, i - 1)...min(levels - 1, i + 1) {
-                        let c = costs[b] + (b == i ? 0 : 0.10)
+                    let most = j * Self.step >= still ? 0 : 2
+                    for b in max(0, i - most)...min(levels - 1, i + most) {
+                        let c = costs[b] + 0.08 * Float((b - i) * (b - i))
                         if c < next[i] {
                             next[i] = c
                             from[j * levels + i] = b
@@ -325,7 +385,7 @@ public struct FollowPath: Sendable {
                     }
                     for q in 1...Self.step {
                         let k = min(n - 1, j * Self.step + q)
-                        next[i] += cost(k, FollowPath.blend(homes[k], now.turns[k], FollowPath.lowest + Float(i) * unit, now.distance, now.targets[k], now.near[k]), homes[k], now.near[k]) / FollowShot.rate
+                        next[i] += cost(k, FollowPath.blend(homes[k], now.turns[k], FollowPath.lowest + Float(i) * unit, now.distance, now.targets[k], now.near[k], now.reach[k]), homes[k], now.near[k]) / FollowShot.rate
                     }
                 }
                 costs = next
@@ -345,10 +405,10 @@ public struct FollowPath: Sendable {
 
         /// From how far away the ground passes calmly with the dot in its part
         /// of the picture; and where no distance does, how much of the whole run to keep in it.
-        func distance(_ now: FollowPath) -> (Float, close: Float) {
+        func distance(_ now: FollowPath) -> (Float, close: Float, reach: [Float]) {
             // So near the whole run's own distance that coming closer is no rush.
-            let wide = shot.dots.indices.filter { shot.near[$0] < 0.5 }.map { shot.home.at(now.turns[$0]).distance }.max() ?? 0
-            let closest = max(shot.closest, wide / 2.3), farthest = max(closest, shot.farthest)
+            let wide = shot.dots.indices.filter { shot.near[$0] < 0.5 }.map { now.whole(now.turns[$0], now.turnedTo[$0]).distance }.max() ?? 0
+            let closest = max(shot.closest, wide / 2.9), farthest = max(closest, shot.farthest)
             var tries: [(Float, Float)] = [], far = closest
             while far < farthest {
                 tries.append((far, 1))
@@ -357,15 +417,37 @@ public struct FollowPath: Sendable {
             // With more of the whole run also from a little further away, so that the ends of it are not at the edges.
             tries += [(Float(1), [Float(1)]), (0.85, [1, 1.35]), (0.7, [1, 1.35, 1.8]), (0.55, [1, 1.35, 1.8]), (0.4, [1, 1.35, 1.8, 2.4]), (0.25, [1, 1.8, 2.4, 3])]
                 .flatMap { close, wider in wider.map { (farthest * $0, close) } }
-            for (distance, close) in tries {
+            func path(_ distance: Float, _ close: Float, _ part: Float) -> FollowPath {
                 var path = now
                 path.distance = distance
                 path.close = close
+                path.reach = shot.reach(part)
                 path.near = shot.near.map { $0 * close }
                 path.targets = targets(path, distance)
-                if isCalm(path) { return (distance, close) }
+                return path
             }
-            return tries[tries.count - 1]
+            // All of the story from somewhat further off is worth more than a part of it from close by.
+            var best: (path: FollowPath, worth: Float)?
+            for part in shot.story.isEmpty ? [0] : [1, 0.5, 0] as [Float] {
+                for (distance, close) in tries where close == 1 {
+                    let worth = 0.5 * part - Float(log(Double(distance)))
+                    if let best, best.worth >= worth { break }
+                    let path = path(distance, close, part)
+                    if isCalm(path) {
+                        best = (path, worth)
+                        break
+                    }
+                }
+            }
+            if let best { return (best.path.distance, 1, best.path.reach) }
+            for (distance, close) in tries where close < 1 {
+                for part in shot.story.isEmpty ? [0] : [1, 0] as [Float] {
+                    let path = path(distance, close, part)
+                    if isCalm(path) { return (distance, close, path.reach) }
+                }
+            }
+            let widest = tries[tries.count - 1]
+            return (widest.0, widest.1, shot.reach(0))
         }
 
         private func isCalm(_ path: FollowPath) -> Bool {
@@ -391,12 +473,15 @@ public struct FollowPath: Sendable {
             let low = SIMD2(2 * lens.low.x - 1, 1 - 2 * lens.top.y - lens.lift), top = SIMD2(2 * lens.top.x - 1, 1 - 2 * lens.low.y - lens.lift), middle = (low.y + top.y) / 2
             struct Side { var right: SIMD3<Float>, up: SIMD3<Float>, out: SIMD3<Float>, home: SIMD3<Float>, far: Float }
             let sides = (0..<n).map { k -> Side in
-                let turn = now.turns[k], c = FollowPath.blend(shot.home.at(turn), turn, now.tilts[k], distance, calm[k], now.near[k])
+                let turn = now.turns[k], whole = now.whole(turn, now.turnedTo[k]), c = FollowPath.blend(whole, turn, now.tilts[k], distance, calm[k], now.near[k], now.reach[k])
                 let out = (c.position - c.target) / c.distance
-                return Side(right: SIMD3(cosine(turn), 0, -sine(turn)), up: c.up, out: out, home: shot.home.at(turn).target, far: c.distance)
+                return Side(right: SIMD3(cosine(turn), 0, -sine(turn)), up: c.up, out: out, home: whole.target, far: c.distance)
             }
             // The more of the whole run is kept in it, the more it stays where that is best seen.
-            let rests = (0..<n).map { sides[$0].home + (calm[$0] - sides[$0].up * (middle * 0.35 * distance * high) - sides[$0].home) * now.close }
+            let rests = (0..<n).map { k -> SIMD3<Float> in
+                let s = sides[k], under = middle * 0.35 * distance * Float(exp(Double(now.reach[k]))) * high
+                return s.home + (calm[k] - s.up * under - s.home) * now.close
+            }
             var on = rests, held = [Bool](repeating: false, count: n * 4)
             let rate2 = FollowShot.rate * FollowShot.rate, bend: Float = 1.0 * rate2 * rate2, slide: Float = 0.35 * rate2, rest: Float = 0.12
             for _ in 0..<8 {

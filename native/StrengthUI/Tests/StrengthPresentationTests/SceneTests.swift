@@ -332,11 +332,11 @@ struct SceneFrameTests {
 
 @Suite("Film")
 struct FilmTests {
-    @Test("nineteen seconds that open and close on the whole line and its numbers")
+    @Test("twenty-one seconds that open and close on the whole line and its numbers")
     func story() throws {
         let film = try Scene().film()
-        #expect(film.frames.count == 570)
-        let first = film.frames[0], last = film.frames[569]
+        #expect(film.frames.count == 630)
+        let first = film.frames[0], last = film.frames[film.frames.count - 1]
         #expect(first.drawn == 1 && first.totals == 1 && first.title == 1 && first.running == 0)
         #expect(last.drawn == 1 && last.totals == 1 && last.running == 0 && last.head == nil)
         let middle = film.frames[250]
@@ -358,7 +358,7 @@ struct FilmTests {
                 }
             }
             for eye in eyes { if let h = s.model.height(x: eye.x, z: eye.z) { #expect(eye.y > h + 0.1) } }
-            for f in [film.frames[0], film.frames[569]] {
+            for f in [film.frames[0], film.frames[film.frames.count - 1]] {
                 for p in s.line.pieces.flatMap({ $0 }) {
                     let at = try #require(f.view.place(p, FilmPlan.width / FilmPlan.height))
                     #expect(at.x > 0 && at.x < 1 && at.y > 0.15 && at.y < 0.68)
