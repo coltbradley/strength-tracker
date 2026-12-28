@@ -280,6 +280,7 @@ struct ActivityDetailView: View {
                     line
                     if let ground { SameGroundView(ground: ground, racing: $racing) }
                     FactGrid(facts: model.facts)
+                    if model.isRun { RunFormCard(id: id, reads: reads, timeZone: timeZone, at: $at) }
                     ActivityNotes(notes: model.notes)
                 case .workout:
                     if let reps = model.reps { RepSessionView(session: reps, isTrack: model.isTrack, id: id, reads: reads, timeZone: timeZone, state: repState) }

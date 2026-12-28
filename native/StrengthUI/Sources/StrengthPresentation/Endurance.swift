@@ -371,6 +371,7 @@ public struct ActivityDetailModel: Equatable, Sendable {
     /// The workout read out of the pace; nil when it does not look like one.
     public var reps: RepSession?
     public var isTrack = false
+    public var isRun = false
 
     /// nil when the activity no longer counts.
     public static func build(_ d: ActivityDetail, timeZone: TimeZone) -> ActivityDetailModel? {
@@ -404,6 +405,7 @@ public struct ActivityDetailModel: Equatable, Sendable {
         model.climbs = profile.biggestClimbs()
         model.reps = RepSession.build(d)
         model.isTrack = a.sport == "track"
+        model.isRun = Sport.isRun(a.sport)
         if skis { model.ski = .build(a, d, route: route, charts: charts.charts) }
         if let route {
             model.track = RouteTrack.build(route, d.streams, distanceM: a.distanceM)
