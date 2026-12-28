@@ -195,7 +195,7 @@ struct PlanTodayTests {
         }
         let held = RunningHold.held(Verdict(row: 4, sentence: "Hold running."))
         #expect(saved(.clear, nil) == .clear && saved(.clear, .offline) == .unknown && saved(held, .offline) == held)
-        #expect(PlanToday.picture(nil) == nil)
+        #expect(PlanToday.picture(Cached<TrainingPicture>?.none) == nil)
     }
 
     @Test("the hold decodes as held, clear or not said, and is saved as it came")

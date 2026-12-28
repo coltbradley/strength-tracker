@@ -28,6 +28,14 @@ struct TodayView: View {
     @State private var filling: PlannedWorkout?
     /// Next week's workouts, read when nothing is left in this one.
     @State private var later: [PlannedWorkout] = []
+    @State private var side = TodayLineSide()
+    /// The plan on screen is this phone's copy, and nothing newer was read yet.
+    @State private var isPlanSaved = false
+    @State private var openLine: TodayLine?
+    /// What was chosen on the line's page, done once that page has closed.
+    @State private var chosen: TodayLine.Action?
+    /// The reasons put away today, on this phone only (TodayIgnored).
+    @AppStorage("today-line-ignored") private var ignored = ""
 
     var week: [String] { Self.weekDates(model.localDate, startsOn: model.settings[SettingKeys.weekStartsOn]) }
 
@@ -36,6 +44,11 @@ struct TodayView: View {
             VStack(alignment: .leading, spacing: Tokens.s8) {
                 top
                 said
+                if model.activeSession == nil && model.orphan == nil && plan != nil {
+                    let line = self.line
+                    // A hold above says it all: no place is kept under it.
+                    if line != nil || run?.hold == nil { TodayLineSlot(line: line) { openLine = $0 } }
+                }
                 if let active = model.activeSession {
                     resumeCard(active)
                 } else if loading && plan == nil {
@@ -45,6 +58,7 @@ struct TodayView: View {
                 } else {
                     ForEach(todays) { w in dayBlock(w) }
                 }
+                if canStart && plan != nil { startElse }
                 if let run { RunningTodayCard(today: run) }
                 DoneActivityRows(done: done, day: model.localDate)
                 InjuryProposalCard()
@@ -58,7 +72,8 @@ struct TodayView: View {
             loadBeside()
             await load(refreshing: true)
         }
-        .sheet(isPresented: $checkingIn) { CheckInSheet() }
+        .sheet(isPresented: $checkingIn, onDismiss: loadBeside) { CheckInSheet() }
+        .sheet(item: $openLine, onDismiss: actOnLine) { lineSheet($0) }
         .sheet(item: $opened) { FinishedSessionSheet(day: $0) }
         .sheet(item: $filling) { w in DayEditorView(workout: w) { await planChanged() } }
         .task(id: "\(model.localDate)|\(model.activeSession?.id ?? "")") { await load() }
@@ -78,6 +93,7 @@ struct TodayView: View {
             await done.load(model)
             keepGlance()
         }
+        .task(id: "\(model.account?.ownerId ?? "")|\(model.localDate)|line") { await side.load(model) }
         .task(id: Asks.shared.start) { await startAsked() }
         // The overnight sweep: on open, and again when the day changes (it
         // stands down then while a live session is held; AppModel.reconcile).
@@ -197,6 +213,39 @@ struct TodayView: View {
         }
     }
 
+    /// A session off the plan, or another of this week's days. No day is moved.
+    /// A day with nothing planned has "Start without a plan" as a button above.
+    @ViewBuilder
+    var startElse: some View {
+        let days = otherDays
+        if !todays.isEmpty || !days.isEmpty {
+            Menu("Start something else") {
+                if !todays.isEmpty { Button("Without a plan") { startAnother(nil) } }
+                ForEach(days) { day in Button(day.label) { startAnother(day.id) } }
+            }
+            .menuStyle(.button)
+            .buttonStyle(LinkButtonStyle(color: Theme.textDim))
+            .accessibilityIdentifier("start-something-else")
+        }
+    }
+
+    var otherDays: [StartElse] {
+        StartElse.days((plan?.value.workouts ?? []).map { w in
+            StartElse.Day(id: w.id, title: DayTitle.of(w.label, index: w.dayIndex), date: w.scheduledDate, isDone: isDone(w),
+                          isSkipped: w.skippedAt != nil, isDraft: (w.exerciseCount ?? 1) == 0)
+        }, today: model.localDate)
+    }
+
+    /// `id` nil: without a plan. A day that left the plan meanwhile starts nothing.
+    private func startAnother(_ id: String?) {
+        guard canStart else { return }
+        guard let id else {
+            model.startSession(nil)
+            return
+        }
+        if let w = plan?.value.workouts.first(where: { $0.id == id }) { model.startSession(w) }
+    }
+
     /// The first workout still to do after today.
     func upcoming(_ workouts: [PlannedWorkout]) -> PlannedWorkout? {
         let toDo = workouts.filter { w in
@@ -284,6 +333,64 @@ struct TodayView: View {
         }
     }
 
+    // MARK: the line
+
+    /// Read together, so it is not said and then changed: the running side
+    /// brings the server's word on today.
+    var line: TodayLine? {
+        guard let account = model.account, running.askedHold, side.asked else { return nil }
+        return TodayLine.decide(facts, ignored: TodayIgnored.ids(ignored, owner: account.ownerId, day: model.localDate))
+    }
+
+    var facts: TodayFacts {
+        let workouts = plan?.value.workouts ?? []
+        let open = workouts.filter { !isDone($0) && $0.skippedAt == nil && ($0.exerciseCount ?? 1) > 0 }
+        let before = week.last { $0 < model.localDate }
+        var f = TodayFacts(today: model.localDate, isPlanFresh: plan != nil && plan?.stale == nil && !isPlanSaved)
+        f.lifts = open.filter { $0.scheduledDate == model.localDate }.map(lift)
+        f.hasLifted = todays.contains(where: isDone)
+        f.missed = open.filter { ($0.scheduledDate ?? model.localDate) < model.localDate }.map(lift)
+        f.run = run
+        f.isRunRead = running.answer != nil
+        if let before {
+            f.yesterdayPlanned = running.shown([before], device: model.localDate)?.days.flatMap { $0.runs.map(\.planned) } ?? []
+            f.yesterdayDone = done.days[before] ?? []
+        }
+        f.picture = running.told
+        f.adaptations = side.adaptations
+        f.injuries = side.injuries
+        return f
+    }
+
+    private func lift(_ w: PlannedWorkout) -> TodayFacts.Lift {
+        let mine = rx.filter { $0.plannedWorkoutId == w.id }
+        return TodayFacts.Lift(id: w.id, title: DayTitle.of(w.label, index: w.dayIndex), date: w.scheduledDate ?? "",
+                               exercises: Dictionary(mine.map { ($0.exerciseId, $0.exerciseName) }, uniquingKeysWith: { a, _ in a }))
+    }
+
+    private func lineSheet(_ line: TodayLine) -> some View {
+        TodayLineSheet(line: line, canStart: canStart, decide: { try await side.decide(model, id: $0, accept: $1) },
+                       act: { chosen = $0 }, ignore: { ignore(line) })
+    }
+
+    private func ignore(_ line: TodayLine) {
+        guard let owner = model.account?.ownerId else { return }
+        ignored = TodayIgnored.adding(line.id, to: ignored, owner: owner, day: model.localDate)
+    }
+
+    /// One sheet cannot open over another that is leaving.
+    private func actOnLine() {
+        let action = chosen
+        chosen = nil
+        let workouts = plan?.value.workouts ?? []
+        switch action {
+        case .openDay(let id, _)?: filling = workouts.first { $0.id == id }
+        case .start(let id, _)?: if canStart, let w = workouts.first(where: { $0.id == id }) { model.startSession(w) }
+        case .checkIn?: checkingIn = true
+        case .decide?, nil: Task { await side.load(model) }
+        }
+    }
+
     // MARK: data
 
     /// Planned days whose session this phone finished (its end not yet confirmed by the server).
@@ -293,6 +400,7 @@ struct TodayView: View {
     func loadBeside() {
         Task { await running.load(model, days: week, verdict: true) }
         Task { await done.load(model) }
+        Task { await side.load(model) }
     }
 
     func load(refreshing: Bool = false) async {
@@ -365,6 +473,7 @@ struct TodayView: View {
         // The first look at the day is the copy this phone saved, while the server is asked.
         if plan == nil, let saved = account.reads.savedWeek(from: week.first!, to: week.last!) {
             plan = saved
+            isPlanSaved = true
             rx = todays.flatMap { account.reads.savedPrescriptions(plannedWorkoutId: $0.id)?.value ?? [] }
         }
         // The synced rows (ST-167). They leave the week in the cache too, so
@@ -373,6 +482,7 @@ struct TodayView: View {
            let answer = await rows.week(from: week.first!, to: week.last!, saving: account.cache) {
             guard mine == latest else { return }
             plan = Cached(value: answer.value.plan, fetchedAt: answer.fetchedAt, stale: answer.stale)
+            isPlanSaved = false
             rx = todays.flatMap { answer.value.prescriptions[$0.id] ?? [] }
             return
         }
@@ -381,6 +491,7 @@ struct TodayView: View {
         let read = await reads.week(from: week.first!, to: week.last!)
         guard mine == latest else { return }
         plan = read
+        isPlanSaved = false
         var all: [ResolvedPrescription] = []
         for w in todays {
             // Also warms the cache, so the session opens in a basement.

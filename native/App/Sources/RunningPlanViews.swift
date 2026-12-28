@@ -29,8 +29,10 @@ final class RunningPlanSide {
     private(set) var asked = false
     private(set) var source: RunReads.Source?
     private(set) var zone: TimeZone?
-    /// The server's word on today, read only when a run is planned today.
+    /// The server's word on today.
     private(set) var picture: TrainingPicture?
+    /// The same with its age, for the line on Today. nil when nothing answered.
+    private(set) var told: Cached<TrainingPicture>?
     private(set) var askedHold = false
     /// Withdrawn here: a saved answer from before it must not bring it back.
     private var withdrawn: String?
@@ -43,12 +45,13 @@ final class RunningPlanSide {
         if let days { wanted = days }
         guard let source = RunReads.source(for: app) else { return }
         self.source = source
+        async let told = Self.told(source, verdict)
         let new = await source.runningPlan(week: 0)
         guard !Task.isCancelled else { return }
         if let new, isCurrent(new) { answer = new }
         asked = true
         if zone == nil { zone = AccountDay.zone(await source.accountTimeZone()) }
-        if verdict { await loadVerdict(app, source) }
+        if verdict { keepVerdict(await told, app) }
         await loadOthers()
     }
 
@@ -76,20 +79,27 @@ final class RunningPlanSide {
         }
     }
 
-    private func loadVerdict(_ app: AppModel, _ source: RunReads.Source) async {
-        guard let today = today(device: app.localDate), !today.runs.isEmpty else { return }
-        let fresh = await Self.picture(source, day: day(device: app.localDate))
+    private func keepVerdict(_ new: Cached<TrainingPicture>?, _ app: AppModel) {
         guard !Task.isCancelled else { return }
+        told = new.map { Cached(value: Self.demo($0.value, day: day(device: app.localDate)), fetchedAt: $0.fetchedAt, stale: $0.stale) }
         // What was held stays held when nothing answered.
-        picture = fresh ?? picture
+        picture = PlanToday.picture(told) ?? picture
         askedHold = true
     }
 
-    /// `day` is only for the demo, whose made-up answer has a day of its own.
+    private static func told(_ source: RunReads.Source, _ wanted: Bool) async -> Cached<TrainingPicture>? {
+        wanted ? await source.picture() : nil
+    }
+
     static func picture(_ source: RunReads.Source, day: String) async -> TrainingPicture? {
-        let picture = PlanToday.picture(await source.today())
+        PlanToday.picture(await source.picture()).map { demo($0, day: day) }
+    }
+
+    /// `day` is only for the demo, whose made-up answer has a day of its own.
+    private static func demo(_ picture: TrainingPicture, day: String) -> TrainingPicture {
         #if DEBUG
-        if AppModel.isFixture, var demo = picture {
+        if AppModel.isFixture {
+            var demo = picture
             demo.asOf = day
             if ProcessInfo.processInfo.arguments.contains("-run-held") {
                 demo.runningHold = .held(Verdict(row: 4, sentence: "Hold running: left shin 4/10 today.", side: "running",

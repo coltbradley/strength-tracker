@@ -6,6 +6,8 @@
 import Foundation
 
 public protocol TrainingWeekReads: Sendable {
+    /// The server's answer for today alone, for a screen that has its own week.
+    func picture() async -> Cached<TrainingPicture>?
     /// The Today glance and the account's current week.
     func today() async -> Cached<TrainingWeek>?
     /// A whole week with its totals: 0 is the account's current week, -1 the

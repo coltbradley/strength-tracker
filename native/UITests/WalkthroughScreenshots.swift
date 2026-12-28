@@ -44,7 +44,18 @@ final class WalkthroughScreenshots: XCTestCase {
             .appendingPathComponent("MapPack", isDirectory: true).path
         app.launch()
         XCTAssertTrue(app.buttons["start-pw-fixture-1"].waitForExistence(timeout: 10))
+        // One line says what waits and why. A yes is saved and moves nothing.
+        let line = app.buttons["today-line"]
+        XCTAssertTrue(line.waitForExistence(timeout: 8))
+        XCTAssertTrue(line.label.contains("volume down 40%"), line.label)
         shot(app, "02-today", mode)
+        line.tap()
+        XCTAssertTrue(app.buttons["today-line-accept"].waitForExistence(timeout: 5))
+        shot(app, "02-today-line", mode)
+        app.buttons["today-line-accept"].tap()
+        XCTAssertTrue(app.staticTexts["today-line-answered"].waitForExistence(timeout: 5))
+        app.buttons["today-line-done"].tap()
+        XCTAssertTrue(app.buttons["today-line-done"].waitForNonExistence(timeout: 5))
 
         // The coach's proposed injury history: a yes/no, not a fact until yes.
         // It is asked under the workout, never over it.

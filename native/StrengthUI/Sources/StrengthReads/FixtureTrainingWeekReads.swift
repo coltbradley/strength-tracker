@@ -5,6 +5,8 @@
 import Foundation
 
 extension FixtureReads: TrainingWeekReads {
+    public func picture() async -> Cached<TrainingPicture>? { wrap(Self.picture) }
+
     public func today() async -> Cached<TrainingWeek>? { wrap(Self.trainingWeek) }
 
     public func week(offset: Int) async -> Cached<TrainingWeek>? {
