@@ -40,7 +40,10 @@ struct SessionView: View {
     /// Nothing is left and no extra set was asked for.
     var isDone: Bool { model.nothingLeft && !addingSet }
 
-    var body: some View {
+    var body: some View { screen.modifier(KeepsAwake(isOn: ended == nil)) }
+
+    @ViewBuilder
+    var screen: some View {
         if let ended {
             NavigationStack {
                 SessionDetailView(id: ended.id, summary: ended, title: model.session.label, unit: model.unit)
@@ -334,6 +337,19 @@ struct SessionView: View {
 }
 
 // MARK: - pieces
+
+/// The phone does not lock itself between sets. Off again once the session is
+/// ended, its screen is left, or the app is not in front.
+private struct KeepsAwake: ViewModifier {
+    let isOn: Bool
+    @Environment(\.scenePhase) private var phase
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: isOn && phase == .active, initial: true) { _, isAwake in UIApplication.shared.isIdleTimerDisabled = isAwake }
+            .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
+    }
+}
 
 /// One segment per planned set: done, current, future.
 struct SetSegments: View {
