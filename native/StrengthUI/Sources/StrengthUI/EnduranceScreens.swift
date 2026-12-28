@@ -147,12 +147,13 @@ public struct EnduranceScreen: View {
 
 /// The list's weeks, made again only for another answer or another kind.
 @MainActor private final class MadeWeeks {
-    private var last: (page: ActivityPage, kind: ActivityKind, zone: TimeZone, weeks: [ActivityWeek])?
+    private var last: (page: ActivityPage, kind: ActivityKind, zone: TimeZone, unit: DistanceUnit, weeks: [ActivityWeek])?
 
     func weeks(_ page: ActivityPage, _ kind: ActivityKind, _ zone: TimeZone) -> [ActivityWeek] {
-        if let last, last.kind == kind, last.zone == zone, last.page == page { return last.weeks }
+        let unit = DistanceUnit.current
+        if let last, last.kind == kind, last.zone == zone, last.unit == unit, last.page == page { return last.weeks }
         let weeks = ActivityListModel.weeks(page, only: kind, timeZone: zone)
-        last = (page, kind, zone, weeks)
+        last = (page, kind, zone, unit, weeks)
         return weeks
     }
 }
@@ -512,7 +513,7 @@ public struct RouteView: View {
                 draw(strands(route.legs.filter { $0.kind == .run }.flatMap { $0.pieces(route) }, side), left, side, route.strands == nil ? 3 : 2).opacity(picked == nil ? 1 : 0.4)
                 draw(route.legs.filter { $0.id == picked }.flatMap(\.lines), left, side, 5)
                 ForEach(route.markers) { m in
-                    Text("\(m.km)")
+                    Text("\(m.number)")
                         .font(Words.small.monospacedDigit())
                         .padding(2)
                         .background(.background, in: RoundedRectangle(cornerRadius: 3))
@@ -592,7 +593,8 @@ private struct ChannelPlot: View, Equatable {
     var body: some View {
         Chart {
             ForEach(chart.points) { p in
-                LineMark(x: .value("Time", p.t), y: .value(chart.title, p.value), series: .value("Run", p.run))
+                // No axis is drawn, but VoiceOver reads a point's value.
+                LineMark(x: .value("Time", p.t), y: .value(chart.title, chart.kind == .elevation ? DistanceUnit.current.high(p.value) : p.value), series: .value("Run", p.run))
                     .foregroundStyle(.primary)
                     .lineStyle(StrokeStyle(lineWidth: 1.5))
             }
@@ -619,7 +621,7 @@ struct LapTable: View {
             Text("Laps").font(Words.strong)
             Grid(alignment: .trailing, horizontalSpacing: 18, verticalSpacing: 5) {
                 GridRow {
-                    ForEach(["Lap", "Time", "km", "/km", "bpm", "↑ m", "↓ m"], id: \.self) { Text($0).foregroundStyle(Theme.textDim) }
+                    ForEach(LapRow.heads, id: \.self) { Text($0).foregroundStyle(Theme.textDim) }
                 }
                 ForEach(laps) { lap in
                     GridRow {

@@ -727,7 +727,7 @@ struct IntensityCard: View {
             AxisMarks(values: .automatic(desiredCount: 3)) { value in
                 AxisGridLine()
                 AxisValueLabel {
-                    if let s = value.as(Double.self), s > 0 { Text(EnduranceText.pace(1000 / s) ?? "").font(Words.note) }
+                    if let s = value.as(Double.self), s > 0 { Text(DistanceUnit.current.pace(seconds: s)).font(Words.note) }
                 }
             }
         }

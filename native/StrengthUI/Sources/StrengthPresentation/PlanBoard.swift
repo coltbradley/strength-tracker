@@ -205,7 +205,7 @@ public enum PlanBoard {
         let silent = runs.count - timed.count - far.count
         var out: [String] = []
         if !timed.isEmpty { out.append(length(timed.reduce(0, +))) }
-        if !far.isEmpty { out.append((timed.isEmpty ? "" : "and ") + EnduranceText.km(far.reduce(0, +) * 1000)) }
+        if !far.isEmpty { out.append((timed.isEmpty ? "" : "and ") + EnduranceText.distance(far.reduce(0, +) * 1000)) }
         if silent > 0, !out.isEmpty { out.append("\(silent) with no length given") }
         return out
     }

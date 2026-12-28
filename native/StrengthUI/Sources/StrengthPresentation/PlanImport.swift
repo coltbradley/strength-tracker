@@ -4,6 +4,7 @@
 // is refused only for what happened elsewhere, never for its shape.
 
 import Foundation
+import StrengthCore
 import StrengthReads
 
 /// Why something cannot be written yet, in words the athlete can act on.
@@ -67,7 +68,7 @@ public enum PlanImportText {
 
     /// "400 m", "1,200 m", "12.0 km".
     static func stepDistance(_ metres: Double) -> String {
-        metres < 5000 ? "\(EnduranceText.whole(metres)) m" : EnduranceText.km(metres)
+        DistanceUnit.current.step(metres, from: 5000)
     }
 
     /// The step's own name, as the correction sheet labels it.
@@ -107,7 +108,7 @@ public enum PlanImportText {
     static func facts(_ run: RunContent) -> String {
         let steps = run.steps ?? []
         var parts: [String] = []
-        if let km = run.distanceKm, km != PlanStepTotals.km(steps) { parts.append("\(number(km, 2)) km") }
+        if let km = run.distanceKm, km != PlanStepTotals.km(steps) { parts.append(DistanceUnit.current.trimmedDistance(km * 1000, 2)) }
         if let min = run.durationMin, min != PlanStepTotals.minutes(steps) { parts.append(time(minutes: min)) }
         if let target = run.target { parts.append(target) }
         parts += steps.prefix(4).map(step)
@@ -346,7 +347,7 @@ public enum PlanImportEdit {
         r.description = run.description.map { PlanImportText.cut($0, 1000) }.flatMap { $0.isEmpty ? nil : $0 }
         r.distanceKm = run.distanceKm.map { ($0 * 100).rounded() / 100 }
         r.durationMin = run.durationMin.map { ($0 * 10).rounded() / 10 }
-        if let km = r.distanceKm, !(km > 0 && km <= 500) { throw PlanImportProblem("A distance is more than 0 and at most 500 km.") }
+        if let km = r.distanceKm, !(km > 0 && km <= 500) { throw PlanImportProblem("A distance is more than 0 and at most \(DistanceUnit.current.mostPlanned).") }
         if let min = r.durationMin, !(min > 0 && min <= 6000) { throw PlanImportProblem("A time is more than 0 and at most 100 hours.") }
         if let steps = run.steps, steps.isEmpty { r.steps = nil }
         r.sourceLabels = PlanRunForm.labels.filter(run.sourceLabels.contains)
@@ -416,10 +417,13 @@ public struct PlanRunForm: Equatable, Sendable {
     public var target: String
     public var called: Set<String>
     public private(set) var steps: [PlanStep]
+    /// What `distance` is typed in. Kept by the form, so one that is open never changes its meaning.
+    public let unit: DistanceUnit
     /// The run it started from. What the form does not show stays as it is here.
     public let original: RunContent?
 
-    public init(day: String?) {
+    public init(day: String?, unit: DistanceUnit = .current) {
+        self.unit = unit
         self.day = day
         title = ""
         distance = ""
@@ -430,10 +434,11 @@ public struct PlanRunForm: Equatable, Sendable {
         original = nil
     }
 
-    public init(_ run: RunContent) {
+    public init(_ run: RunContent, unit: DistanceUnit = .current) {
+        self.unit = unit
         day = run.plannedOn
         title = run.title
-        distance = Self.shown(km: run.distanceKm)
+        distance = Self.shown(km: run.distanceKm, unit)
         time = Self.shown(minutes: run.durationMin)
         target = run.target ?? ""
         called = Set(run.sourceLabels)
@@ -477,7 +482,7 @@ public struct PlanRunForm: Equatable, Sendable {
     /// A total that was only the steps added up follows them. One the coach
     /// gave on its own stays.
     private mutating func replaceSteps(_ new: [PlanStep]) {
-        if let km = PlanStepTotals.km(steps), distance == Self.shown(km: km) { distance = Self.shown(km: PlanStepTotals.km(new)) }
+        if let km = PlanStepTotals.km(steps), distance == Self.shown(km: km, unit) { distance = Self.shown(km: PlanStepTotals.km(new), unit) }
         if let min = PlanStepTotals.minutes(steps), time == Self.shown(minutes: min) { time = Self.shown(minutes: PlanStepTotals.minutes(new)) }
         steps = new
     }
@@ -487,7 +492,11 @@ public struct PlanRunForm: Equatable, Sendable {
         var r = original ?? RunContent(plannedOn: day, title: title)
         r.plannedOn = day
         r.title = title
-        if distance != Self.shown(km: r.distanceKm) { r.distanceKm = try Self.km(distance) }
+        if distance != Self.shown(km: r.distanceKm, unit) {
+            // The steps added up are saved as they are, not as they were rounded to be read.
+            let added = PlanStepTotals.km(steps)
+            r.distanceKm = added != nil && distance == Self.shown(km: added, unit) ? added : try Self.km(distance, unit)
+        }
         if time != Self.shown(minutes: r.durationMin) { r.durationMin = try Self.minutes(time) }
         r.target = target.isEmpty ? nil : target
         r.sourceLabels = Self.labels.filter(called.contains)
@@ -498,10 +507,15 @@ public struct PlanRunForm: Equatable, Sendable {
     /// Nothing typed over: saving would write the same draft again.
     public var isUnchanged: Bool {
         guard let original else { return false }
-        return self == PlanRunForm(original)
+        return self == PlanRunForm(original, unit: unit)
     }
 
-    static func shown(km: Double?) -> String { km.map { PlanImportText.number($0, 2) } ?? "" }
+    /// "Distance, km": over what is typed.
+    public var distanceLabel: String { "Distance, \(unit.symbol)" }
+
+    /// Two decimals. A plan keeps a hundredth of a kilometre, finer than a
+    /// hundredth of a mile, so what was typed comes back as it was typed.
+    static func shown(km: Double?, _ unit: DistanceUnit = .km) -> String { km.map { PlanImportText.number(unit.far($0 * 1000), 2) } ?? "" }
 
     static func shown(minutes: Double?) -> String {
         guard let m = minutes else { return "" }
@@ -516,11 +530,11 @@ public struct PlanRunForm: Equatable, Sendable {
         return Double(t)
     }
 
-    static func km(_ text: String) throws -> Double? {
+    static func km(_ text: String, _ unit: DistanceUnit = .km) throws -> Double? {
         let t = text.trimmingCharacters(in: .whitespaces)
         guard !t.isEmpty else { return nil }
-        guard let v = plain(t), v > 0 else { throw PlanImportProblem("Write the distance in km, like 12.5, or leave it empty.") }
-        return v
+        guard let v = plain(t), v > 0 else { throw PlanImportProblem("Write the distance in \(unit.symbol), like 12.5, or leave it empty.") }
+        return unit == .km ? v : v * unit.metres / 1000
     }
 
     static func minutes(_ text: String) throws -> Double? {

@@ -4,6 +4,7 @@
 // touches the disk or the graphics chip.
 
 import Foundation
+import StrengthCore
 
 /// What was asked for. It names the activity and never where it was.
 public struct FilmSpec: Codable, Equatable, Sendable {
@@ -18,8 +19,10 @@ public struct FilmSpec: Codable, Equatable, Sendable {
     /// Changes with anything else the pictures show: the run's title and
     /// numbers, its line, the map it lies on.
     public var content: String
+    /// What its numbers are in; none is kilometres, as every film was before there was a choice.
+    public private(set) var distance: String?
 
-    public init(activity: String, owner: String, hidesEnds: Bool, look: MapLook, isDark: Bool, place: Place? = nil, frames: Int, content: [String]) {
+    public init(activity: String, owner: String, hidesEnds: Bool, look: MapLook, isDark: Bool, place: Place? = nil, frames: Int, content: [String], unit: DistanceUnit = .current) {
         self.activity = activity
         self.owner = owner
         self.hidesEnds = hidesEnds
@@ -28,14 +31,21 @@ public struct FilmSpec: Codable, Equatable, Sendable {
         self.place = place?.rawValue
         self.frames = frames
         self.content = Self.mark(content)
+        distance = unit == .km ? nil : unit.rawValue
     }
 
     /// Raised when the pictures change, so an update never joins old pieces to new.
     static let version = 3
 
     public var hash: String {
-        Self.mark(["\(Self.version)", activity, owner, "\(hidesEnds)", look, "\(isDark)", place ?? "", "\(frames)", content])
+        Self.mark(["\(Self.version)", activity, owner, "\(hidesEnds)", look, "\(isDark)", place ?? "", "\(frames)", content] + (distance.map { [$0] } ?? []))
     }
+
+    /// The film is made in it to the end, also when the setting changes on the way.
+    public var unit: DistanceUnit { distance.flatMap(DistanceUnit.init) ?? .km }
+
+    /// Whatever is read or worded for it, in its own unit.
+    public func inItsUnit<T>(_ work: () throws -> T) rethrows -> T { try DistanceUnit.$override.withValue(unit, operation: work) }
 
     public var chosen: Place? { place.flatMap(Place.init) }
 

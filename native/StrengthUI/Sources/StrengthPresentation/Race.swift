@@ -285,7 +285,7 @@ public struct SameGround: Equatable, Sendable {
             rows.append(Row(id: r.id, title: r.day, time: EnduranceText.duration(time), against: against(r.later), isThis: false,
                             isFastest: own > fastest && time <= fastest, fill: time / slowest))
         }
-        let km = EnduranceText.km(mine.steps[to].metres - mine.steps[from].metres)
+        let km = EnduranceText.distance(mine.steps[to].metres - mine.steps[from].metres)
         return SameGround(title: "The same \(km), \(rows.count) times", rows: rows, rivals: rivals)
     }
 

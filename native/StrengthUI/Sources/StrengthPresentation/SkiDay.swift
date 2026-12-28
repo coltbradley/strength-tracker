@@ -67,7 +67,7 @@ public struct SkiDay: Equatable, Sendable {
     public func height(at t: Double, of end: Double) -> String? {
         guard let p = profile?.points.min(by: { abs($0.t - t) < abs($1.t - t) }),
               abs(p.t - t) <= end / Double(ActivityCharts.maxPoints) * 2 else { return nil }
-        return "\(EnduranceText.duration(p.t)) · \(EnduranceText.whole(p.value)) m"
+        return "\(EnduranceText.duration(p.t)) · \(EnduranceText.height(p.value))"
     }
 
     static func build(_ a: Activity, _ d: ActivityDetail, route: RouteDrawing?, charts: [ChannelChart]) -> SkiDay {
@@ -81,11 +81,11 @@ public struct SkiDay: Equatable, Sendable {
             if let start, let from, let to, to > from { span = from.timeIntervalSince(start)...to.timeIntervalSince(start) }
             let detail = [
                 seconds(leg).map(EnduranceText.duration),
-                kind != .lift ? leg.distanceM.map(EnduranceText.km) : nil,
-                kind == .run ? leg.maxSpeedMps.map { "top \(speed($0))" } : nil,
+                kind != .lift ? leg.distanceM.map(EnduranceText.distance) : nil,
+                kind == .run ? leg.maxSpeedMps.map { "top \(EnduranceText.speed($0))" } : nil,
             ].compactMap { $0 }
             return SkiRow(id: leg.legIndex, kind: kind, number: numbers[kind],
-                          vertical: leg.verticalM.map { "\(EnduranceText.whole($0)) m" },
+                          vertical: leg.verticalM.map(EnduranceText.height),
                           detail: detail.isEmpty ? nil : detail.joined(separator: " · "), span: span, isPlaced: placed.contains(leg.legIndex))
         }
         let figures = a.ski.map(Figures.init) ?? derived(a, d, d.skiLegs == nil ? nil : legs)
@@ -109,9 +109,9 @@ public struct SkiDay: Equatable, Sendable {
     /// activity's own climb may be a lift's, so it stands in only for a server
     /// without the day's figures.
     static func short(_ a: Activity) -> String? {
-        let down = down(a).map { "↓\(EnduranceText.whole($0)) m" }
+        let down = down(a).map { "↓\(EnduranceText.height($0))" }
         guard isTouring(a) else { return down }
-        let up = up(a).map { "↑\(EnduranceText.whole($0)) m" }
+        let up = up(a).map { "↑\(EnduranceText.height($0))" }
         return [up ?? "↑ unknown", down ?? "↓ unknown"].joined(separator: " ")
     }
 
@@ -130,10 +130,10 @@ public struct SkiDay: Equatable, Sendable {
     }
 
     private static func headlines(_ a: Activity, _ f: Figures) -> [Fact] {
-        let down = f.down.map { Fact(label: "Total descent", value: "\(EnduranceText.whole($0.metres)) m", detail: $0.source) }
+        let down = f.down.map { Fact(label: "Total descent", value: EnduranceText.height($0.metres), detail: $0.source) }
         guard isTouring(a) else { return down.map { [$0] } ?? [] }
         return [
-            Fact(label: "Total climb", value: f.up.map { "\(EnduranceText.whole($0.metres)) m" } ?? "Unknown", detail: f.up?.source),
+            Fact(label: "Total climb", value: f.up.map { EnduranceText.height($0.metres) } ?? "Unknown", detail: f.up?.source),
             down ?? Fact(label: "Total descent", value: "Unknown", detail: nil),
         ]
     }
@@ -170,7 +170,7 @@ public struct SkiDay: Equatable, Sendable {
         }
         // On a touring day the climb is a headline.
         if !isTouring(a), (f.climbs ?? 0) > 0, let up = f.up {
-            out.append(Fact(label: "Climbed", value: "\(EnduranceText.whole(up.metres)) m", detail: "without a lift"))
+            out.append(Fact(label: "Climbed", value: EnduranceText.height(up.metres), detail: "without a lift"))
         }
         func time(_ label: String, _ s: Double?) {
             if let s, s > 0 { out.append(Fact(label: label, value: EnduranceText.duration(s), detail: nil)) }
@@ -179,7 +179,7 @@ public struct SkiDay: Equatable, Sendable {
         time("On lifts", f.riding)
         time("Climbing", f.climbing)
         time("Start to finish", a.elapsedS)
-        if let top = f.top { out.append(Fact(label: "Top speed", value: speed(top), detail: nil)) }
+        if let top = f.top { out.append(Fact(label: "Top speed", value: EnduranceText.speed(top), detail: nil)) }
         if let hr = a.avgHr {
             out.append(Fact(label: "Heart rate", value: "\(EnduranceText.whole(hr)) bpm avg", detail: a.maxHr.map { "max \(EnduranceText.whole($0))" }))
         }
@@ -198,8 +198,6 @@ public struct SkiDay: Equatable, Sendable {
         guard let from = Dates.instant(leg.startedAt), let to = leg.endedAt.flatMap(Dates.instant), to > from else { return nil }
         return to.timeIntervalSince(from)
     }
-
-    static func speed(_ metresPerSecond: Double) -> String { "\(EnduranceText.whole(metresPerSecond * 3.6)) km/h" }
 }
 
 extension SkiDay.Figures {

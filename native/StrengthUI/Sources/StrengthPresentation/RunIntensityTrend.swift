@@ -4,6 +4,7 @@
 // run: no view sums them by week, and this file does not either.
 
 import Foundation
+import StrengthCore
 import StrengthReads
 
 public struct RunIntensityModel: Equatable, Sendable {
@@ -131,7 +132,7 @@ public struct RunIntensityModel: Equatable, Sendable {
             let known = rows.compactMap { r -> (speed: Double, effort: Effort)? in
                 guard let speed = r.bestSpeedMps, let pace = EnduranceText.pace(speed), let day = day(r.startedAt, tz), let n = Dates.dayNumber(day)
                 else { return nil }
-                return (speed, Effort(id: r.activityId, day: n, pace: 1000 / speed,
+                return (speed, Effort(id: r.activityId, day: n, pace: DistanceUnit.current.seconds(speed),
                                       title: "\(Dates.shortDay(day)) · \(Sport.label(r.sport))", text: pace))
             }
             guard let best = known.max(by: { $0.speed < $1.speed })?.effort else { return nil }

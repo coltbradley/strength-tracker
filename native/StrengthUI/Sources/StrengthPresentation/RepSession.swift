@@ -6,6 +6,7 @@
 // says so. A run without clear reps gives nothing.
 
 import Foundation
+import StrengthCore
 import StrengthReads
 
 public struct RepSession: Equatable, Sendable {
@@ -322,7 +323,8 @@ public struct RepSession: Equatable, Sendable {
         return names
     }
 
-    static func lengthLabel(_ m: Double) -> String { m >= 2_000 || m == 1_000 ? "\(TrainingDays.trimmed((m / 100).rounded() / 10)) km" : "\(EnduranceText.whole(m)) m" }
+    /// Metres whatever is chosen, as every track is (`DistanceUnit.track`).
+    static func lengthLabel(_ m: Double) -> String { m >= 2_000 || m == 1_000 ? DistanceUnit.km.trimmedDistance(m, 1) : DistanceUnit.track(m) }
 
     static func timeLabel(_ s: Int) -> String { s < 60 ? "\(s) s" : s % 60 == 0 ? "\(s / 60) min" : EnduranceText.duration(Double(s)) }
 
@@ -357,7 +359,7 @@ public struct RepSession: Equatable, Sendable {
             let unit = a.split(separator: " ").last, isSame = a.contains(" ") && unit == b.split(separator: " ").last
             return "\(isSame ? String(a.split(separator: " ")[0]) : a) to \(b)"
         }
-        let what = isTimed ? span(reps.map(\.metres)) { "\(EnduranceText.whole(($0 / 5).rounded() * 5)) m" } : span(reps.map(\.shownSeconds), clock)
+        let what = isTimed ? span(reps.map(\.metres)) { DistanceUnit.track(($0 / 5).rounded() * 5) } : span(reps.map(\.shownSeconds), clock)
         var trend: String?
         if reps.count >= 3, let first = reps.first, let last = reps.last {
             // Reps of no known length are compared over the first one's.

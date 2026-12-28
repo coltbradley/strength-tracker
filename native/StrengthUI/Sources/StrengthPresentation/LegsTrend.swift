@@ -4,6 +4,7 @@
 // `v_legs_weekly`. A sum that skipped an unknown says so and is a floor.
 
 import Foundation
+import StrengthCore
 import StrengthReads
 
 /// Weekly bars with an optional mark and range per week.
@@ -79,21 +80,22 @@ public struct LegsTrendModel: Equatable, Sendable {
             )
         }
 
+        let unit = DistanceUnit.current
         let ran: (LegsWeek) -> Bool = { $0.runs > 0 }
         let running = [
             chart("longest", "Longest run, minutes", value: \.longRunMin, applies: ran, text: longest, nothing: "no runs",
                   mark: \.longRunMinCap,
                   caption: "The dashed tick is the longest the spike cap allowed on the day of that run. Races are left out of both."),
             chart("volume", "Running time, minutes", value: \.runMovingMin, applies: ran, text: volume, nothing: "no runs"),
-            chart("distance", "Distance, km", value: \.runKm, floor: { $0.runsWithoutDistance > 0 }, applies: ran,
-                  text: { total($0.runKm.map { TrendsText.short($0) + " km" }, $0.runsWithoutDistance, $0.runs) }, nothing: "no runs"),
-            chart("descent", "Descent, metres", value: \.descentM, floor: { $0.runsWithoutDescent > 0 }, applies: ran,
+            chart("distance", "Distance, \(unit.symbol)", value: { $0.runKm.map { unit.far($0 * 1000) } }, floor: { $0.runsWithoutDistance > 0 }, applies: ran,
+                  text: { total($0.runKm.map { unit.trimmedDistance($0 * 1000, 1) }, $0.runsWithoutDistance, $0.runs) }, nothing: "no runs"),
+            chart("descent", "Descent, \(unit.heightWord)", value: { $0.descentM.map(unit.high) }, floor: { $0.runsWithoutDescent > 0 }, applies: ran,
                   text: { climb("↓", $0.descentM, $0.runsWithoutDescent, $0.runs, $0.descentUsualMin, $0.descentUsualMax, $0.descentUsualWeeks) },
-                  nothing: "no runs", band: { w in w.descentUsualMin.flatMap { l in w.descentUsualMax.map { (l, $0) } } },
-                  caption: "Raw metres, standing in for how hard descending was on the legs."),
-            chart("ascent", "Ascent, metres", value: \.ascentM, floor: { $0.runsWithoutAscent > 0 }, applies: ran,
+                  nothing: "no runs", band: { w in w.descentUsualMin.flatMap { l in w.descentUsualMax.map { (unit.high(l), unit.high($0)) } } },
+                  caption: "Raw \(unit.heightWord), standing in for how hard descending was on the legs."),
+            chart("ascent", "Ascent, \(unit.heightWord)", value: { $0.ascentM.map(unit.high) }, floor: { $0.runsWithoutAscent > 0 }, applies: ran,
                   text: { climb("↑", $0.ascentM, $0.runsWithoutAscent, $0.runs, $0.ascentUsualMin, $0.ascentUsualMax, $0.ascentUsualWeeks) },
-                  nothing: "no runs", band: { w in w.ascentUsualMin.flatMap { l in w.ascentUsualMax.map { (l, $0) } } }),
+                  nothing: "no runs", band: { w in w.ascentUsualMin.flatMap { l in w.ascentUsualMax.map { (unit.high(l), unit.high($0)) } } }),
         ]
         let anyRuns = rows.values.contains(where: ran)
         return LegsTrendModel(running: anyRuns ? running : [], noRuns: anyRuns ? nil : "No runs in this time.")
@@ -115,7 +117,7 @@ public struct LegsTrendModel: Equatable, Sendable {
     }
 
     static func climb(_ arrow: String, _ value: Double?, _ missing: Int, _ runs: Int, _ low: Double?, _ high: Double?, _ n: Int) -> String {
-        let usual = if let low, let high { "usual week \(TrendsText.range(low, high)) m, from \(TrendsText.count(n, "week"))" } else { "no usual range yet, only \(TrendsText.count(n, "week"))" }
-        return "\(total(value.map { "\(arrow)\(EnduranceText.whole($0)) m" }, missing, runs)) · \(usual)"
+        let usual = if let low, let high { "usual week \(DistanceUnit.current.heightNumber(low)) to \(EnduranceText.height(high)), from \(TrendsText.count(n, "week"))" } else { "no usual range yet, only \(TrendsText.count(n, "week"))" }
+        return "\(total(value.map { "\(arrow)\(EnduranceText.height($0))" }, missing, runs)) · \(usual)"
     }
 }

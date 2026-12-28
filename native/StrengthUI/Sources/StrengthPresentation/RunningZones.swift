@@ -5,6 +5,7 @@
 // from one. Read-only.
 
 import Foundation
+import StrengthCore
 import StrengthReads
 
 public struct ThresholdCard: Identifiable, Equatable, Sendable {
@@ -87,7 +88,7 @@ public struct RunningZonesModel: Equatable, Sendable {
     }
 
     static func reserve(_ dPrimeM: Double?, _ wPrimeJ: Double?) -> String? {
-        dPrimeM.map { "Reserve above it (D′): \(EnduranceText.whole($0)) m." } ?? wPrimeJ.map { "Reserve above it (W′): \(EnduranceText.whole($0)) J." }
+        dPrimeM.map { "Reserve above it (D′): \(EnduranceText.height($0))." } ?? wPrimeJ.map { "Reserve above it (W′): \(EnduranceText.whole($0)) J." }
     }
 
     static func source(_ anchor: String, _ power: String?) -> String? {
@@ -197,7 +198,7 @@ public struct RunningZonesModel: Equatable, Sendable {
         return switch (slow, fast) {
         case (nil, let fast?): "slower than \(fast)"
         case (let slow?, nil): "\(slow) and faster"
-        case (let slow?, let fast?): "\(slow.replacingOccurrences(of: " /km", with: "")) to \(fast)"
+        case (_?, let fast?): "\(DistanceUnit.current.paceNumber(z.low) ?? "") to \(fast)"
         case (nil, nil): "unknown"
         }
     }

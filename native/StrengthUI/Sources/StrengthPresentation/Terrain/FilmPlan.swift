@@ -4,6 +4,7 @@
 // first picture is drawn, so any piece can be made at any time and fits.
 
 import Foundation
+import StrengthCore
 
 /// Whose map a picture is made of. Their licences ask to be named on it.
 public enum MapSource: String, CaseIterable, Sendable {
@@ -95,10 +96,11 @@ public struct FilmPlan: Sendable {
         var metres: Double?
         var climbed: Double?
         var credit: [String]
+        var unit = DistanceUnit.km
     }
 
-    public init(model: TerrainModel, line: SceneLine, card: RunCard, sources: [MapSource] = MapSource.ground, seconds: Float = FilmPlan.seconds) {
-        texts = Texts(title: card.title, day: card.day, metres: card.metres, climbed: card.climbed, credit: MapSource.credit(sources))
+    public init(model: TerrainModel, line: SceneLine, card: RunCard, sources: [MapSource] = MapSource.ground, unit: DistanceUnit = .current, seconds: Float = FilmPlan.seconds) {
+        texts = Texts(title: card.title, day: card.day, metres: card.metres, climbed: card.climbed, credit: MapSource.credit(sources), unit: unit)
         heights = (0...240).map { line.point(Float($0) / 240).y }
         var up: [Float] = [0]
         for (a, b) in zip(heights, heights.dropFirst()) { up.append(up[up.count - 1] + max(0, b - a)) }
@@ -277,23 +279,26 @@ public struct FilmPlan: Sendable {
     static func credit(_ s: String) -> WordItem { WordItem(s, size: 32, weight: 700, edge: 6, soft: true) }
 
     static func items(_ t: Texts) -> [WordItem] {
-        var out = [title(t.title), small("km"), small("m up"), small("distance"), small("climbed")]
+        var out = [title(t.title), small(t.unit.symbol), small(up(t.unit)), small("distance"), small("climbed")]
         out += t.credit.map(credit)
         if let day = t.day { out.append(small(day)) }
         out += "0123456789.,".flatMap { [big(String($0)), small(String($0)), total(String($0))] }
-        return out + [total("km"), total("m")]
+        return out + [total(t.unit.symbol), total(t.unit.heightSymbol)]
     }
 
     static func title(_ s: String) -> WordItem { WordItem(s, size: 108, weight: 800, edge: 9, soft: true) }
 
+    /// "m up".
+    static func up(_ unit: DistanceUnit) -> String { "\(unit.heightSymbol) up" }
+
     /// "24.3" and "1,221", however the phone writes numbers elsewhere.
-    static func kilometres(_ m: Double) -> String {
-        let tenths = Int((m / 100).rounded())
+    static func kilometres(_ m: Double, _ unit: DistanceUnit = .km) -> String {
+        let tenths = Int((unit.far(m) * 10).rounded())
         return "\(tenths / 10).\(tenths % 10)"
     }
 
-    static func metres(_ m: Double) -> String {
-        let n = Int(m.rounded())
+    static func metres(_ m: Double, _ unit: DistanceUnit = .km) -> String {
+        let n = Int(unit.high(m).rounded())
         return n < 1000 ? "\(n)" : "\(n / 1000)," + String(repeating: "0", count: 3 - "\(n % 1000)".count) + "\(n % 1000)"
     }
 
@@ -334,7 +339,7 @@ public struct FilmPlan: Sendable {
             return end
         }
 
-        let left: Float = 36
+        let left: Float = 36, unit = texts.unit
         if f.title > 0.005 {
             let item = Self.title(texts.title), wide = (words.places[item]?.advance ?? 0) / Self.scale
             _ = write([item], left, 176, f.title, shrink: min(1, (Self.width - left * 2) / max(wide, 1)))
@@ -343,23 +348,23 @@ public struct FilmPlan: Sendable {
         if f.running > 0.005 {
             let climbed = texts.climbed.map { $0 * Double(climb(f.drawn)) }
             if let all = texts.metres {
-                let end = write(Self.kilometres(all * Double(f.drawn)).map { Self.big(String($0)) }, left, 596, f.running)
-                _ = write([Self.small("km")], end + 7, 596, f.running)
+                let end = write(Self.kilometres(all * Double(f.drawn), unit).map { Self.big(String($0)) }, left, 596, f.running)
+                _ = write([Self.small(unit.symbol)], end + 7, 596, f.running)
                 if let climbed {
-                    let end = write(Self.metres(climbed).map { Self.small(String($0)) }, left, 632, f.running)
-                    _ = write([Self.small("m up")], end + 6, 632, f.running)
+                    let end = write(Self.metres(climbed, unit).map { Self.small(String($0)) }, left, 632, f.running)
+                    _ = write([Self.small(Self.up(unit))], end + 6, 632, f.running)
                 }
             } else if let climbed {
-                let end = write(Self.metres(climbed).map { Self.big(String($0)) }, left, 596, f.running)
-                _ = write([Self.small("m up")], end + 7, 596, f.running)
+                let end = write(Self.metres(climbed, unit).map { Self.big(String($0)) }, left, 596, f.running)
+                _ = write([Self.small(Self.up(unit))], end + 7, 596, f.running)
             }
         }
         if f.totals > 0.005 {
             var x = left
-            for (number, unit, label) in [(texts.metres.map(Self.kilometres), "km", "distance"), (texts.climbed.map(Self.metres), "m", "climbed")] {
+            for (number, symbol, label) in [(texts.metres.map { Self.kilometres($0, unit) }, unit.symbol, "distance"), (texts.climbed.map { Self.metres($0, unit) }, unit.heightSymbol, "climbed")] {
                 guard let number else { continue }
                 let end = write(number.map { Self.total(String($0)) }, x, 598, f.totals)
-                let whole = write([Self.total(unit)], end + 9, 598, f.totals)
+                let whole = write([Self.total(symbol)], end + 9, 598, f.totals)
                 x = max(whole, write([Self.small(label)], x, 632, f.totals)) + 30
             }
         }

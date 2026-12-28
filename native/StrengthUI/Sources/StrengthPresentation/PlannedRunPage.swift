@@ -61,7 +61,7 @@ public enum PlannedRunDone: Equatable, Sendable {
             return plannedOn < today ? .note("No finished run is matched to this one.") : nil
         }
         let day = zone.flatMap { z in Dates.instant(a.startedAt).map { Dates.shortDay(Dates.localDate($0, z)) } }
-        let facts = [day, (a.elapsedS ?? a.movingS).map(EnduranceText.duration), a.distanceM.map(EnduranceText.km)]
+        let facts = [day, (a.elapsedS ?? a.movingS).map(EnduranceText.duration), a.distanceM.map(EnduranceText.distance)]
         return .run(id: a.id, title: ActivityListModel.title(a), facts: facts.compactMap { $0 }.joined(separator: " · "),
                     why: answer.value.matchedBy == "athlete" ? "You matched it to this plan." : "Matched because you ran it that day.")
     }

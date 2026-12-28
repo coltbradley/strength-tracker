@@ -4,6 +4,7 @@
 // each total, never added in as zero.
 
 import Foundation
+import StrengthCore
 import StrengthReads
 
 /// Which winter a day belongs to. A season starts with autumn: 1 September
@@ -107,25 +108,25 @@ public struct SkiSeason: Identifiable, Equatable, Sendable {
         func coverage(_ known: Int) -> String? {
             known == all.count ? nil : "from \(known) of \(all.count) \(noun)s, \(all.count - known) unknown"
         }
-        func total(_ label: String, _ values: [Double?], _ unit: String) -> Fact {
+        func total(_ label: String, _ values: [Double?], _ text: (Double) -> String = EnduranceText.whole) -> Fact {
             let known = values.compactMap { $0 }
-            return Fact(label: label, value: known.isEmpty ? "Unknown" : EnduranceText.whole(known.reduce(0, +)) + unit,
+            return Fact(label: label, value: known.isEmpty ? "Unknown" : text(known.reduce(0, +)),
                         detail: known.isEmpty ? nil : coverage(known.count))
         }
 
-        let down = total("Total descent", activities.map(SkiDay.down), " m")
+        let down = total("Total descent", activities.map(SkiDay.down), EnduranceText.height)
         let climbs = activities.map(Self.climbed), tours = activities.filter(SkiDay.isTouring).count
         let touring = tours * 2 > all.count
         let up = tours > 0 || climbs.contains { ($0 ?? 0) > 0 }
-            ? total(touring ? "Total climb" : "Climbed without a lift", climbs, " m") : nil
+            ? total(touring ? "Total climb" : "Climbed without a lift", climbs, EnduranceText.height) : nil
 
         self.winter = winter
         self.noun = noun
         count = "\(days) ski \(days == 1 ? "day" : "days")" + (days == all.count ? "" : " in \(all.count) recordings")
         headlines = touring ? [up, down].compactMap { $0 } : [down]
         facts = [
-            total("Runs found", activities.map { $0.ski?.runs.map(Double.init) }, ""),
-            total("Lifts", activities.map { $0.ski?.lifts.map(Double.init) }, ""),
+            total("Runs found", activities.map { $0.ski?.runs.map(Double.init) }),
+            total("Lifts", activities.map { $0.ski?.lifts.map(Double.init) }),
             touring ? nil : up,
         ].compactMap { $0 }
         runs = activities.compactMap { $0.ski?.runs }.reduce(0, +)
@@ -133,7 +134,7 @@ public struct SkiSeason: Identifiable, Equatable, Sendable {
         let speeds = all.compactMap { d in d.activity.ski?.maxSpeedMps.map { (d, $0) } }
         // Of two alike, the first time it was reached.
         top = speeds.reversed().max { $0.1 < $1.1 }.map { d, speed in
-            Top(speed: SkiDay.speed(speed), date: Dates.longDay(d.day), coverage: coverage(speeds.count), activityId: d.activity.id)
+            Top(speed: EnduranceText.speed(speed), date: Dates.longDay(d.day), coverage: coverage(speeds.count), activityId: d.activity.id)
         }
         self.days = all.map { Self.row($0.day, $0.activity) }
     }
@@ -148,8 +149,8 @@ public struct SkiSeason: Identifiable, Equatable, Sendable {
         func some(_ n: Int?, _ one: String) -> String? { n.flatMap { $0 == 0 ? nil : "\($0) \(one)\($0 == 1 ? "" : "s")" } }
         let runs = a.ski?.runs.map { $0 == 0 ? "no runs found" : "\($0) \($0 == 1 ? "run" : "runs")" }
         let detail = [runs ?? "runs and lifts unknown", some(a.ski?.lifts, "lift"), some(a.ski?.climbs, "climb"),
-                      a.ski?.maxSpeedMps.map { "top \(SkiDay.speed($0))" }].compactMap { $0 }
-        func metres(_ value: Double?, _ way: String) -> String { value.map { "\(EnduranceText.whole($0)) m \(way)" } ?? "metres \(way) unknown" }
+                      a.ski?.maxSpeedMps.map { "top \(EnduranceText.speed($0))" }].compactMap { $0 }
+        func metres(_ value: Double?, _ way: String) -> String { value.map { "\(EnduranceText.height($0)) \(way)" } ?? "\(DistanceUnit.current.heightWord) \(way) unknown" }
         let title = ActivityListModel.title(a), date = Dates.longDay(day)
         let height = (SkiDay.isTouring(a) ? [metres(SkiDay.up(a), "up")] : []) + [metres(SkiDay.down(a), "down")]
         return SkiSeasonDay(id: a.id, date: date, title: title, height: SkiDay.short(a) ?? "↓ unknown", detail: detail.joined(separator: " · "),
