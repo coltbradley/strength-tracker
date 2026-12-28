@@ -5,6 +5,56 @@ import XCTest
 final class LogASetSmokeTests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
+    /// The rack is taken: Squat, then a superset, then Row, in another order.
+    func testDoLaterAndChangeOrder() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uitest"]
+        app.launch()
+
+        let start = app.buttons["start-pw-fixture-1"]
+        XCTAssertTrue(start.waitForExistence(timeout: 10))
+        start.tap()
+
+        let title = app.staticTexts["focus-title"]
+        func waitForTitle(_ name: String) {
+            wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", name), object: title)], timeout: 10)
+        }
+        let later = app.buttons["do-later"]
+        XCTAssertTrue(later.waitForExistence(timeout: 10))
+        waitForTitle("Barbell Squat")
+        later.tap()
+        waitForTitle("Romanian Deadlift")
+        // The next rack is taken too: on to the lift not yet put off. The superset goes whole.
+        later.tap()
+        waitForTitle("Dumbbell Row")
+
+        // Now Row, the superset, Squat. Squat comes back to the top by the arrows, past the superset in one step.
+        app.buttons["mode-list"].tap()
+        app.buttons["change-order"].tap()
+        let up = app.buttons["move-up-ex-squat"]
+        XCTAssertTrue(up.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["log-set"].exists, "nothing is logged while the order is changed")
+        XCTAssertFalse(app.buttons["move-down-ex-squat"].isEnabled)
+        XCTAssertFalse(app.buttons["move-up-ex-facepull"].exists, "a superset moves as one")
+        up.tap()
+        XCTAssertTrue(app.buttons["move-down-ex-squat"].isEnabled)
+        up.tap()
+        wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == false"), object: up)], timeout: 5)
+        app.buttons["order-done"].tap()
+
+        // Nothing was begun, so the lift now first is the one on screen, with its own plan.
+        app.buttons["mode-focus"].tap()
+        waitForTitle("Barbell Squat")
+        XCTAssertEqual(app.textFields["load-field"].value as? String, "60")
+        app.buttons["log-set"].tap()
+        XCTAssertTrue(app.staticTexts["last-set-line"].waitForExistence(timeout: 5))
+        // Begun, it can still wait, and keeps its set.
+        later.tap()
+        waitForTitle("Dumbbell Row")
+        XCTAssertTrue(app.staticTexts["last-set-line"].label.contains("Barbell Squat"))
+        XCTAssertTrue(app.buttons["session-menu"].label.contains("0/12"), "the count is the same in any order")
+    }
+
     func testLogASetOfflineThenFixAndFinish() throws {
         let app = XCUIApplication()
         app.launchArguments = ["-uitest"]

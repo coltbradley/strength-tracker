@@ -10187,3 +10187,19 @@ one small mark. It is the same page in Record.
   `SetFixes`): a new row at the same place with the old one's void held behind it, or a void alone after one question.
 - **Refused** for another account's sets, and for sets known only from a saved copy: one of them may have been fixed
   elsewhere since, and a second fix would leave two.
+
+## 2026-12-28: The order of a workout can be changed while it is under way (iPhone)
+
+The rack is taken, so another lift comes first. "Do later" on the current lift does it in one tap; List has "Change order",
+a short list with drag handles and arrows.
+
+- **As in the web app:** the order is this session's, on this phone (`session_order:<session>`): never synced, never the
+  plan's, and forgotten at Finish or Discard. What moves is the entry: a lift with its ramp, or a whole superset. A section
+  is only a heading, and two runs the plan kept apart are never joined (`SessionOrder`, the vectored port).
+- **Done and skipped lifts stay put** and the others change places around them (`LiftOrder`). An arrow goes to the nearest
+  place that is allowed, so it can reach all that a drag can.
+- **"Do later" brings the next lift ahead**, so the one put off comes right after it and not after the accessories. Tapped
+  again before a set is logged, it passes over lifts already put off: otherwise two taken racks would only change places.
+- **The lift on screen** gives way to the one now first only if nothing was logged or entered on it. The web app never
+  changes it. A rest goes on, and its alert and the lock screen name the lift that comes next now.
+- Nothing is logged while the order is being changed: the dock is away until Done.

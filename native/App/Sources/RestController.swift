@@ -118,6 +118,21 @@ final class RestController {
         clock = r
         persist()
         watchForTheEnd()
+        announce(r)
+    }
+
+    /// Another lift comes after this rest now. The clock and its end do not move.
+    func rename(sessionId: String, next: String, nextPlan: String?) {
+        guard var r = rest, r.sessionId == sessionId, r.endsAt > Date() else { return }
+        r.next = next
+        r.nextPlan = nextPlan
+        clock = r
+        persist()
+        announce(r)
+    }
+
+    /// Say a running rest afresh, in its alert and on the lock screen.
+    private func announce(_ r: RestState) {
         scheduleNotification(r) // the same identifier: it replaces the one before
         let content = content(r), a = activity
         Task { await a?.update(content) }

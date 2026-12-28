@@ -137,6 +137,10 @@ final class WalkthroughScreenshots: XCTestCase {
 
         tapWhenReady(app.buttons["mode-list"])
         shot(app, "06-list", mode)
+        tapWhenReady(app.buttons["change-order"])
+        XCTAssertTrue(app.buttons["move-down-ex-squat"].waitForExistence(timeout: 5))
+        shot(app, "06b-order", mode)
+        tapWhenReady(app.buttons["order-done"])
 
         // Superset: Romanian Deadlift (A1) then Face Pull (A2), member by member.
         tapWhenReady(app.descendants(matching: .any)["entry-ex-rdl"].firstMatch)

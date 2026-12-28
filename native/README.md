@@ -44,6 +44,7 @@ StrengthCore/
     Sections.swift              sections.ts (a planned day's ramp/superset/section structure)
     Entries.swift               entries.ts (a session's exercises and which sets are theirs)
     SessionOrder.swift          sessionOrder.ts (today's order: blocks move, runs never join)
+    LiftOrder.swift             what the phone does with it: done lifts keep their place, "Do later"
     LoadStyle.swift             loadStyle.ts (plates or pin stack)
     SetReceiptRules.swift       setReceipt.ts (what LAST SET may claim; renamed, see below)
   Tests/StrengthCoreTests/

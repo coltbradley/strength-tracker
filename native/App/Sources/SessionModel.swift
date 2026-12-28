@@ -243,6 +243,14 @@ final class SessionModel: FixableSession {
     private var exerciseInfo: [String: ExerciseInfo] = [:]
     /// Exercises added mid-session (session-local until they have sets).
     private var extras: [ExtraExercise] = []
+    /// The workout as the plan has it, stand-ins beside their lift. `entries` is today's order of it.
+    private var planned: [Entry] = []
+    /// Today's order as entry ids, once it was changed. This session's, on this phone: never synced, never the plan's.
+    private var order: [String]?
+    /// Lifts put off since the last set.
+    private var putOff: Set<String> = []
+    /// Counts the changes of order, for what is felt.
+    private(set) var orderChanges = 0
     private var planLoaded = false
     /// The day's plan could be read neither from the server nor from this phone.
     private(set) var isPlanMissing = false
@@ -257,6 +265,7 @@ final class SessionModel: FixableSession {
         extras = (try? account.log.value([ExtraExercise].self, for: "session_extras:\(session.id)")) ?? []
         for x in extras { exerciseInfo[x.id] = ExerciseInfo(id: x.id, name: x.name, equipment: x.equipment) }
         skips = (try? account.log.value([String: SkipRecord].self, for: "session_skips:\(session.id)")) ?? [:]
+        order = (try? account.log.value([String].self, for: "session_order:\(session.id)")) ?? order
         let reads = account.reads, sessionId = session.id
         async let setsRead = reads.sessionSets(sessionId: sessionId)
 
@@ -371,7 +380,17 @@ final class SessionModel: FixableSession {
                          supersetGroup: rows.first?.supersetGroup, section: rows.first?.section,
                          equipment: exerciseInfo[c.exerciseId]?.equipment)
         }
-        entries = Self.placed(built, extras)
+        planned = Self.placed(built, extras)
+        entries = inTodaysOrder(planned)
+    }
+
+    /// Order only: which sets are whose, and each lift's prescriptions, are the plan's still.
+    private func inTodaysOrder(_ planned: [Entry]) -> [Entry] {
+        guard let order else { return planned }
+        let standIns = Set(extras.filter { !($0.scheme ?? []).isEmpty }.map { "extra:\($0.id)" })
+        let keys = SessionOrder.placing(standIns, in: order, planned: planned.map(\.id))
+        let byId = Dictionary(planned.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        return SessionOrder.reconcileEntryOrder(planned.map(\.core), keys).compactMap { byId[$0.key] }
     }
 
     /// A stand-in goes right after the lift it replaced, taking its turn in the
@@ -824,6 +843,7 @@ final class SessionModel: FixableSession {
         next.isTyped = false
         next.repsAreSet = false
         chosenKinds[e.id] = nil
+        putOff = []
         // A set logged on a skipped exercise means it happened after all
         // (Session.tsx); the decision above already counted it as unskipped.
         if skips[e.id]?.scope == .exercise || (kind == .warmup && warmupsSkipped(e)) { unskip(e) }
@@ -945,6 +965,7 @@ final class SessionModel: FixableSession {
         extras.removeAll { $0.id == e.exerciseId }
         try? account.log.setValue(extras, for: "session_extras:\(session.id)")
         drafts[e.id] = nil
+        dropFromOrder(e.id)
         // Added again, it must not arrive skipped.
         if skips[e.id] != nil {
             skips[e.id] = nil
@@ -1180,6 +1201,7 @@ final class SessionModel: FixableSession {
             discardAttempt = nil
             discardNotice = nil
             rest.stop(cancelNotification: true)
+            forgetOrder()
         case .queued:
             discardNotice = "Discard is waiting to sync. The session stays open until the server confirms it."
         case .refused(let hasSets, _):
@@ -1242,11 +1264,147 @@ final class SessionModel: FixableSession {
         }
         end = EndDraft()
         keepEnd()
+        forgetOrder()
         rest.stop(cancelNotification: true)
         Haptics.finished()
         account.flushSoon()
         return SessionSummary(id: session.id, plannedWorkoutId: session.plannedWorkoutId, startedAt: session.startedAt,
                               endedAt: ISOTime.string(endedAt), sessionRpe: sessionRpe, notes: note)
+    }
+}
+
+/// What moves as one when the order is changed: a lift with its ramp, or a whole superset.
+struct LiftUnit: Identifiable {
+    var entries: [Entry]
+    /// Its place in the list.
+    var place: Int
+    /// Done or skipped: it stays where it is.
+    var isDone: Bool
+    var canMoveUp: Bool
+    var canMoveDown: Bool
+    var id: String { entries.first?.id ?? "" }
+    var names: [String] { entries.map(\.name) }
+}
+
+// MARK: - today's order (the rack is taken)
+
+extension SessionModel {
+    private var lifts: LiftOrder<RxRow> {
+        LiftOrder(planned.map(\.core), shown: entries.map(\.id), finished: Set(entries.filter(isFinished).map(\.id)))
+    }
+
+    var canReorder: Bool { ready && lifts.canReorder }
+
+    var liftUnits: [LiftUnit] {
+        let lifts = lifts
+        let byId = Dictionary(entries.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        return lifts.units.enumerated().map { i, unit in
+            let key = unit.first?.key ?? ""
+            return LiftUnit(entries: unit.compactMap { byId[$0.key] }, place: i, isDone: lifts.isDone[i],
+                            canMoveUp: lifts.moved(key, .up) != nil, canMoveDown: lifts.moved(key, .down) != nil)
+        }
+    }
+
+    /// The heading over `e`: its part of the day, where that differs from what is above it.
+    func heading(_ e: Entry) -> String? {
+        guard let i = entries.firstIndex(where: { $0.id == e.id }) else { return nil }
+        let above = i > 0 ? entries[i - 1].section : nil
+        guard e.section != above else { return nil }
+        return e.section ?? "Main work"
+    }
+
+    /// One place up or down. What was said about it, or nil when it stays.
+    func move(_ unit: LiftUnit, _ direction: SessionOrder.Direction) -> String? {
+        arrange(lifts.moved(unit.id, direction), saying: unit)
+    }
+
+    /// Dropped where the lift at `place` stands.
+    func move(from: Int, to place: Int) -> String? {
+        let units = liftUnits
+        guard units.indices.contains(from) else { return nil }
+        return arrange(lifts.moved(from: from, to: place), saying: units[from])
+    }
+
+    private func arrange(_ keys: [String]?, saying unit: LiftUnit) -> String? {
+        guard ready, let keys else { return nil }
+        let was = lifts.current ?? []
+        guard setOrder(keys) else { return nil }
+        // The lift the workout was at, untouched, gives way to the one now
+        // ahead of it. One begun, or with numbers entered, stays open.
+        if let open = openEntryId, was.contains(open), let now = lifts.current, !now.contains(open),
+           entries.filter({ was.contains($0.id) }).allSatisfy(isUntouched), let first = now.first {
+            openTurn(in: first)
+        }
+        let units = liftUnits
+        let place = units.firstIndex { $0.id == unit.id } ?? unit.place
+        return SessionWords.moved(unit.names, to: place + 1, of: units.count)
+    }
+
+    private func isUntouched(_ e: Entry) -> Bool {
+        setsFor(e).isEmpty && drafts[e.id] == nil && chosenKinds[e.id] == nil && holdStart(e) == nil
+    }
+
+    func canDoLater(_ e: Entry) -> Bool {
+        ready && lifts.puttingOff(e.id, later: putOff) != nil
+    }
+
+    /// What goes with `e` when it is put off.
+    func unitNames(_ e: Entry) -> [String] {
+        liftUnits.first { $0.entries.contains { $0.id == e.id } }?.names ?? [e.name]
+    }
+
+    /// The rack is taken: do the next lift now, and `e` after it. Its sets and
+    /// staged numbers stay as they are. What was said about it, or nil.
+    func doLater(_ e: Entry) -> String? {
+        guard ready, let off = lifts.puttingOff(e.id, later: putOff) else { return nil }
+        let names = unitNames(e)
+        guard off.keys == entries.map(\.id) || setOrder(off.keys) else { return nil }
+        putOff = off.later
+        dropHold(e)
+        openTurn(in: off.next)
+        return SessionWords.putOff(names, now: entries.first { $0.id == off.next }.map(unitNames) ?? [])
+    }
+
+    private func setOrder(_ keys: [String]) -> Bool {
+        guard identityMatches else {
+            error = "This workout belongs to a different account than the one signed in, so its order was not changed."
+            return false
+        }
+        error = nil
+        order = keys
+        rebuildEntries()
+        orderChanges += 1
+        keepOrder()
+        return true
+    }
+
+    private func keepOrder() {
+        do {
+            try account.log.setValue(order, for: "session_order:\(session.id)")
+        } catch {
+            self.error = "The new order could not be saved. It may be lost if the app closes."
+        }
+    }
+
+    /// Open the unit `key` begins: in a superset, whoever's turn it is. A rest
+    /// that is running goes on, and names what comes after it now.
+    private func openTurn(in key: String) {
+        guard let e = entries.first(where: { $0.id == key }) else { return }
+        openEntryId = SupersetRounds.now(round(of: e, .warmup).members) ?? SupersetRounds.now(round(of: e, .working).members) ?? key
+        guard let now = entries.first(where: { $0.id == openEntryId }) else { return }
+        rest.rename(sessionId: session.id, next: "\(now.name), \(nextSetLabel(now))", nextPlan: nextSetPlan(now))
+    }
+
+    /// Gone from the workout: put back later, it takes its place afresh.
+    private func dropFromOrder(_ id: String) {
+        guard order?.contains(id) == true else { return }
+        order?.removeAll { $0 == id }
+        keepOrder()
+    }
+
+    /// The workout is over, and its order with it.
+    private func forgetOrder() {
+        try? account.log.setValue([String]?.none, for: "session_order:\(session.id)")
     }
 }
 
@@ -1325,6 +1483,7 @@ extension SessionModel {
         extras.removeAll { $0.id == unused.exerciseId }
         try? account.log.setValue(extras, for: "session_extras:\(session.id)")
         drafts[unused.id] = nil
+        dropFromOrder(unused.id)
         rebuildEntries()
         if openEntryId == unused.id { openEntryId = e.id }
     }

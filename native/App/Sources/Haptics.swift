@@ -15,6 +15,7 @@ enum Haptics {
 }
 
 extension SensoryFeedback {
-    /// The playhead passes from one part of the day into the next.
+    /// Something passes from one place to the next: the playhead between two
+    /// parts of the day, a lift in today's order.
     static var detent: SensoryFeedback { .selection }
 }
