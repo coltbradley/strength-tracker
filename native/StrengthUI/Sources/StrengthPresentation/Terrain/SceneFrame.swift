@@ -101,7 +101,7 @@ public struct SceneFrame: Sendable {
             ("ahead", of(window.middle, Self.opened(lineRadius, model.unitsPerMetre))),
             ("ground", SIMD4(model.reach.x, model.reach.z, top, model.unitsPerMetre * TerrainModel.exaggeration)),
             ("sunAt", SIMD4(sunAt?.x ?? 0, sunAt?.y ?? 0, sunAt == nil ? 0 : max(0, facing - 0.6), shape)),
-            ("size", SIMD4(width, height, lineRadius, pixel)),
+            ("size", SIMD4(width, height, lineRadius * look.lineWide, pixel)),
             ("head", of(head, drawn)),
             ("steps", SIMD4(Float(airSteps), Float(raySteps), Float(model.box.columns), Float(model.box.rows))),
             ("paint", SIMD4(contours ? look.contours : 0, hills ? 1 : 0, model.lowest, pixelsPerPoint)),
@@ -136,6 +136,8 @@ public struct SceneFrame: Sendable {
         out += PlantShape.sides.enumerated().map { ("shapes\($0)", $1.1) }
         out += zip(look.back, SceneLook.heights).enumerated().map { ("back\($0)", of($1.0, $1.1)) }
         out += (0..<32).map { ("names\($0)", four($0 * 4)) }
+        out += [("style", SIMD4(look.style.rawValue, look.cloudShade, 0, 0))]
+        out += look.inks.enumerated().map { ("inks\($0)", of($1)) }
         return out
     }
 

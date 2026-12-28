@@ -57,6 +57,23 @@ struct MapLookTests {
         }
     }
 
+    @Test("a look saved as Park poster or Ink opens as what took its place, on the same flat map")
+    func saved3D() {
+        #expect(MapLook(rawValue: "poster") == .tabletop && MapLook.tabletop.file(phone: true) == "topo-poster.json")
+        #expect(MapLook(rawValue: "ink") == .ink && MapLook.ink.label == "Ink and wash")
+        #expect(MapLook.allCases.map(\.label) == ["Standard", "Tabletop", "Ink and wash", "Sunlight"])
+    }
+
+    @Test("a drawing and a model offer no switch that would do nothing, and the flat map keeps them all")
+    func offered() {
+        for look in [MapLook.tabletop, .ink] {
+            let solid = MapPart.offered(ski: true, solid: true, look: look)
+            #expect(!solid.contains(.contours) && !solid.contains(.flakes) && solid.contains(.hills) && solid.contains(.buildings))
+            #expect(MapPart.offered(ski: true, look: look) == MapPart.offered(ski: true))
+        }
+        #expect(MapPart.offered(ski: true, solid: true, look: .sunlight) == MapPart.allCases)
+    }
+
     @Test("the choice is saved as words, and an unknown one is dropped")
     func saved() {
         #expect(MapPart.write([.hills, .names]) == "names,hills")

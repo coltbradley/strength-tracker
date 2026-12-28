@@ -1,14 +1,22 @@
 // The painted map itself: snow in soft steps of light, a wood of small trees,
-// lakes with the sun on them, clouds, and air that fades what is far. The two
-// looks are the ones the owner chose (docs/decisions.md, 2026-12-28).
+// lakes with the sun on them, clouds, and air that fades what is far. Golden
+// hour and Frost are the ones the owner chose (docs/decisions.md, 2026-12-28);
+// Tabletop and Ink and wash are the 3D view's looks (SceneLook) on this map.
 
 import Foundation
 
 public enum PaintedLook: String, CaseIterable, Sendable, Identifiable {
-    case golden, frost
+    case golden, frost, tabletop, ink
 
     public var id: String { rawValue }
-    public var label: String { self == .golden ? "Golden hour" : "Frost" }
+    public var label: String {
+        switch self {
+        case .golden: "Golden hour"
+        case .frost: "Frost"
+        case .tabletop: "Tabletop"
+        case .ink: "Ink and wash"
+        }
+    }
 }
 
 struct PaintedStyle: Sendable {
@@ -24,6 +32,9 @@ struct PaintedStyle: Sendable {
     var boards: [Colour], window: Colour
     /// What the lines and words are written in.
     var ink: String, track: String, trackCore: String, cable: String, plate: String
+    var hasClouds = true
+    /// A pen's outline round ridges and trees, on paper.
+    var pen: Colour?
 
     static func of(_ look: PaintedLook) -> PaintedStyle {
         func c(_ hex: String) -> Colour {
@@ -44,6 +55,18 @@ struct PaintedStyle: Sendable {
                                 air: c("#e6eff7"), glint: c("#ffffff"), shadow: c("#a6bfdf"), beam: c("#ffffff"),
                                 steps: 3, softness: 0.5, lit: -0.12, sun: SIMD2(0.74, 0.36), treeSize: 1.15, mist: 0.5, clearFor: 6_500, beams: 0.45, glows: false, boards: all("#b4544a", "#6f3a4a"), window: c("#ffe3a6"),
                                 ink: "#23456f", track: "#e84824", trackCore: "#ff925c", cable: "#1d3557", plate: "#a11d33")
+        case .tabletop:
+            return PaintedStyle(floor: all("#3d6b62", "#5b9080"), snow: all("#bccbe0", "#ffffff"), lake: all("#7fc0d6", "#3f9fc0", "#6db6cf"),
+                                tree: all("#24534c", "#4b8a78", "#2f6b62", "#5fa08c"), cloud: all("#e6edf3", "#ffffff"), sky: all("#d3dde6", "#dfe7ee", "#ece9e6"),
+                                air: c("#e3eaf0"), glint: c("#e8f6fb"), shadow: c("#8fa6c8"), beam: c("#ffffff"),
+                                steps: 6, softness: 0.9, lit: -0.05, sun: SIMD2(0.86, 0.30), treeSize: 1.1, mist: 0.35, clearFor: 9_000, beams: 0, glows: false, boards: all("#fbf3e6", "#d9a58a"), window: c("#8a6a58"),
+                                ink: "#3a2f2a", track: "#e63a10", trackCore: "#ff8a5c", cable: "#3a2f2a", plate: "#a11d33", hasClouds: false)
+        case .ink:
+            return PaintedStyle(floor: all("#a3b8bd", "#ccd8d6"), snow: all("#c3d0e4", "#fbfaf5"), lake: all("#dbe8ee", "#8dbcd0", "#b7d6e2"),
+                                tree: all("#2c3648", "#c4d2d2", "#38445a", "#dbe3e0"), cloud: all("#dfe6ea", "#fbfaf5"), sky: all("#bdd2e2", "#dfe8ea", "#fbfaf5"),
+                                air: c("#f3f3ef"), glint: c("#fbfaf5"), shadow: c("#8f9db8"), beam: c("#ffffff"),
+                                steps: 3, softness: 0.25, lit: 0.1, sun: SIMD2(0.86, 0.30), treeSize: 1.15, mist: 0.45, clearFor: 7_000, beams: 0, glows: false, boards: all("#f3e6d2", "#c9b6a4"), window: c("#38445a"),
+                                ink: "#1c1c24", track: "#d8231a", trackCore: "#f4705a", cable: "#222a3a", plate: "#a11d33", hasClouds: false, pen: c("#222a3a"))
         }
     }
 }
@@ -88,12 +111,13 @@ private struct Brush {
         picture.initialize(repeating: .zero, count: w * h)
         land(picture, far)
         water(picture, far)
-        clouds(picture, far)
+        if style.hasClouds { clouds(picture, far) }
         let line = stamp(trail, far, 15 * unit), trees = opened(trees(far), stamp(trail, far, 2.5 * unit))
         var front = [UInt8](repeating: 0, count: w * h)
         front.withUnsafeMutableBufferPointer { front in
             line.withUnsafeBufferPointer { wood(picture, far, trees, line: $0.baseAddress!, front: front.baseAddress!) }
         }
+        if let pen = style.pen { outlines(picture, far, pen) }
         return (finish(picture), front)
     }
 
@@ -469,6 +493,23 @@ private struct Brush {
     }
 
     /// The low sun, its beams through the air, and out to bytes.
+    /// A line wherever the ground behind is suddenly much further away, thicker
+    /// and thinner as a hand presses, and the tooth of the paper over all of it.
+    private func outlines(_ picture: UnsafeMutablePointer<Colour>, _ far: UnsafePointer<Float>, _ pen: Colour) {
+        each(h) { r in
+            for c in 0..<w {
+                let i = r * w + c, x = Float(c) / unit, y = Float(r) / unit
+                picture[i] *= 1 + 0.05 * fine.at(x / 5, y / 5)
+                let d = far[i], wide = max(1, Int((2.4 + 1.8 * large.at(x / 70, y / 70)) * unit + 0.5))
+                guard d < 1e8, r >= wide, c >= wide, c + wide < w else { continue }
+                // What is just over it, and at both sides.
+                let past = max(far[i - wide * w], max(far[i - wide], far[i + wide])), step = (min(past, 60_000) - d) / d
+                guard step > 0.06 else { continue }
+                picture[i] = mix(picture[i], pen, min(1, (step - 0.06) / 0.10) * 0.85 * (1 - 0.6 * min(1, d / 30_000)))
+            }
+        }
+    }
+
     private func finish(_ picture: UnsafeMutablePointer<Colour>) -> [UInt8] {
         var out = [UInt8](repeating: 255, count: w * h * 4)
         let curve = (0...4_096).map { UInt8((pow(Float($0) / 4_096, 1 / 2.2) * 255).rounded()) }, unit = unit

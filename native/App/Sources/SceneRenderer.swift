@@ -14,7 +14,7 @@ enum SceneFailure: Error { case noMetal, noShaders, noMemory, stopped }
 /// What every scene shares: the graphics chip, the compiled shaders, the grain.
 /// Nothing in it changes once it is made, so any thread may use it.
 final class SceneShop: @unchecked Sendable {
-    static let solid = MTLPixelFormat.rgba16Float, near = MTLPixelFormat.r16Float, depth = MTLPixelFormat.depth32Float
+    static let solid = MTLPixelFormat.rgba16Float, near = MTLPixelFormat.rg16Float, depth = MTLPixelFormat.depth32Float
     static let shown = MTLPixelFormat.bgra8Unorm_srgb
     /// Clear of the slot the shaders read the uniforms from.
     static let vertices = 20
@@ -139,6 +139,8 @@ final class SceneShop: @unchecked Sendable {
             "trailEdge": try pipeline("trail_edge_v", "trail_edge_f", strip, solid: true),
             "trail": try pipeline("trail_v", "trail_f", strip, solid: true),
             "street": try pipeline("street_v", "street_f", strip, solid: true),
+            // The cut sides of a model, made from their number alone.
+            "side": try pipeline("side_v", "side_f", solid: true),
             "block": try pipeline("block_v", "block_f", [4], solid: true),
             "touch": try pipeline("touch_v", "touch_f", strip, solid: true),
             "letter": try pipeline("letter_v", "letter_f", [4, 2], solid: true),
@@ -151,6 +153,7 @@ final class SceneShop: @unchecked Sendable {
             "soft": try pipeline("whole_v", "soft_f"),
             "rays": try pipeline("whole_v", "rays_f"),
             "last": try pipeline("whole_v", "last_f", to: [SceneShop.shown]),
+            "print": try pipeline("whole_v", "print_f", to: [SceneShop.shown]),
             "flake": try pipeline("flake_v", "flake_f", over: true, to: [SceneShop.shown]),
             "card": try pipeline("card_v", "card_f", [4, 4, 2], over: true, to: [SceneShop.shown]),
         ]
@@ -413,7 +416,7 @@ enum SceneRenderer {
             guard let e = commands.makeRenderCommandEncoder(descriptor: pass) else { throw SceneFailure.noMemory }
             e.setVertexBytes(&numbers, length: size, index: 0)
             e.setFragmentBytes(&numbers, length: size, index: 0)
-            for (i, texture) in [(1, set.base.shade), (2, shop.grain), (3, set.base.cover), (4, set.base.colour), (5, set.base.light), (6, set.wordsPicture), (14, set.base.tint), (16, set.feet)] {
+            for (i, texture) in [(1, set.base.shade), (2, shop.grain), (3, set.base.cover), (4, set.base.colour), (5, set.base.light), (6, set.wordsPicture), (11, set.base.more), (14, set.base.tint), (16, set.feet)] {
                 e.setVertexTexture(texture, index: i)
                 e.setFragmentTexture(texture, index: i)
             }
@@ -453,6 +456,10 @@ enum SceneRenderer {
         e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         begin("ground", shop.writes, cull: .back)
         fill(SceneSet.Shape(corners: set.base.ground, triangles: set.base.triangles, count: set.base.count))
+        if set.base.look.hasSides {
+            begin("side", shop.writes)
+            e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: SceneLook.sideCorners)
+        }
         // Streets lie under all that stands; blocks hide them and each other.
         if let streets = set.streets {
             begin("street", shop.reads)
@@ -509,6 +516,17 @@ enum SceneRenderer {
             try more(e)
             e.endEncoding()
         }
+        func cards(_ e: MTLRenderCommandEncoder) throws {
+            guard !now.cards.isEmpty else { return }
+            e.setRenderPipelineState(shop.pipeline("card"))
+            e.setVertexBuffer(try shop.buffer(now.cards), offset: 0, index: SceneShop.vertices)
+            e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: now.cards.count / 10)
+        }
+        // A drawing and a model have no air.
+        guard set.base.look.isLight else {
+            try whole("print", to: picture, [(7, t.solid), (8, t.near)], then: cards)
+            return
+        }
         try whole("air", to: t.air, [(8, t.near)])
         try whole("soft", to: t.soft, [(9, t.air)])
         try whole("rays", to: t.rays, [(8, t.near), (9, t.soft)])
@@ -517,10 +535,7 @@ enum SceneRenderer {
                 e.setRenderPipelineState(shop.pipeline("flake"))
                 e.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: set.base.look.flakes.count)
             }
-            guard !now.cards.isEmpty else { return }
-            e.setRenderPipelineState(shop.pipeline("card"))
-            e.setVertexBuffer(try shop.buffer(now.cards), offset: 0, index: SceneShop.vertices)
-            e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: now.cards.count / 10)
+            try cards(e)
         }
     }
 }

@@ -5,6 +5,11 @@
 // Drawn in five passes: the solid things, the air at half size, that air
 // softened, the light drawn out from the sun, and all of it together. The line
 // and every name are among the solid things, so clouds and fog cover them.
+//
+// Two looks are made of something else than light and air: ink and wash on
+// paper, and a model on a table (`style.x`). They share the ground, the plants,
+// the line and the words, are shaded in "drawn and modelled" near the end, and
+// have one pass after the solid things, `print_f`.
 
 struct Frame {
     clip: mat4x4f,
@@ -66,6 +71,8 @@ struct Frame {
     back6: vec4f,
     back7: vec4f,
     names: array<vec4f, 32>, // how strongly each name on the ground shows, four to each
+    style: vec4f,      // 0 light and air, 1 ink and wash, 2 a model; how much clouds shade its ground
+    inks: array<vec4f, 5>, // ink: the paper, the ink, the washes of woods, of shade and of the sky; model: the table, the wall behind it, two layers of soil, snow
 }
 
 @group(0) @binding(0) var<uniform> f: Frame;
@@ -80,7 +87,7 @@ struct Frame {
 // Letters: their fill and their edge.
 @group(0) @binding(6) var wordsT: texture_2d<f32>;
 @group(0) @binding(7) var solidT: texture_2d<f32>;
-// One over the distance; 0 is the sky.
+// One over the distance, 0 is the sky; and 1 where a word or the run is.
 @group(0) @binding(8) var nearT: texture_2d<f32>;
 @group(0) @binding(9) var airT: texture_2d<f32>;
 @group(0) @binding(10) var rayT: texture_2d<f32>;
@@ -154,7 +161,7 @@ fn lit(p: vec3f) -> f32 { return mix(1.0, smoothstep(-0.02, 0.05, p.y - shade(p.
 fn under(p: vec3f) -> f32 {
     let q = p + f.sun.xyz * ((f.clouds.x + 0.3 - p.y) / max(f.sun.y, 0.15));
     let n = noise(vec3f(q.x + f.eye.w * 0.10, (f.clouds.x + 0.3) * 1.1, q.z + f.eye.w * 0.045) * 0.115).x;
-    return 1.0 - 0.62 * smoothstep(-0.02, 0.16, n - (1.0 - f.clouds.y * 0.80) + 0.04);
+    return 1.0 - 0.62 * smoothstep(-0.02, 0.16, n - (1.0 - max(f.clouds.y, f.style.y) * 0.80) + 0.04);
 }
 
 fn around(up: f32) -> vec3f { return mix(f.bounce.rgb * 0.6, f.skyC.rgb, up) * f.sunC.w; }
@@ -172,6 +179,12 @@ fn tone(x: vec3f) -> vec3f {
 fn painted(c: vec3f, l: vec3f) -> vec3f { return tone(c * max(l, vec3f(0.98, 0.89, 0.85))); }
 
 fn solid(c: vec3f, a: f32, p: vec3f) -> Solid { return Solid(vec4f(c, a), vec4f(1.0 / distance(p, f.eye.xyz), 0.0, 0.0, a)); }
+
+/// The same for the run and for words: the pen draws no outline over them.
+fn crisp(c: vec3f, a: f32, p: vec3f) -> Solid { return Solid(vec4f(c, a), vec4f(1.0 / distance(p, f.eye.xyz), 1.0, 0.0, a)); }
+
+fn isStyled() -> bool { return f.style.x > 0.5; }
+fn isInk() -> bool { return isStyled() && f.style.x < 1.5; }
 
 /// On the screen where it is, but `by` closer to the camera when it is asked
 /// what is in front: lines and letters then never sink into a fold of the ground.
@@ -264,6 +277,8 @@ struct Baked {
     let reach = lit(vec3f(xz.x, s.y + 0.012, xz.y));
     // Without hill shading every slope is lit alike.
     let sun = mix(0.45, facing(n) * reach, f.paint.y);
+    // A drawing needs no light here, but where the pen goes.
+    if (isInk()) { return Baked(vec4f(a, 1.0), vec4f(strokes(xz, 1.0), strokes(xz, 2.3), 0.0, 1.0)); }
     return Baked(vec4f(a, textureSampleLevel(openT, held, corner(xz), 0.0).r), vec4f(sun, n.y * 0.5 + 0.5, 0.0, 1.0));
 }
 
@@ -271,6 +286,7 @@ struct Baked {
 
 @fragment fn sky_f(v: Whole) -> Solid {
     let d = ray(v.uv);
+    if (isStyled()) { return Solid(vec4f(backdrop(d, v.uv), 1.0), vec4f(0.0)); }
     var c = f.back0.rgb;
     c = mix(c, f.back1.rgb, smoothstep(f.back0.w, f.back1.w, d.y));
     c = mix(c, f.back2.rgb, smoothstep(f.back1.w, f.back2.w, d.y));
@@ -328,6 +344,7 @@ fn lake(p: vec3f, uv: vec2f, sun: f32) -> vec3f {
 }
 
 @fragment fn ground_f(v: Ground) -> Solid {
+    if (isStyled()) { return land(v.p); }
     let uv = v.p.xz / f.ground.xy * 0.5 + 0.5;
     let own = textureSample(colourT, held, uv);
     var a = own.rgb;
@@ -431,13 +448,17 @@ struct Tree {
         tint = mix(tint, t.rgb * 0.92, t.a * f.earth.x);
     }
     // Snow on the upper side only: a wood stays darker than a piste.
-    let white = f.clouds.w * 0.62 * smoothstep(0.55, 1.05, kind.z * 0.55 + n.y * 0.7);
-    tint = mix(tint, tint * vec3f(0.42, 0.62, 0.86), f.clouds.w);
+    let snow = f.clouds.w * select(1.0, 0.0, isInk());
+    let white = snow * 0.62 * smoothstep(0.55, 1.05, kind.z * 0.55 + n.y * 0.7);
+    tint = mix(tint, tint * vec3f(0.42, 0.62, 0.86), snow);
     let reach = mix(0.18, 1.0, lit(place.xyz + vec3f(0.0, y * place.w * 1.3 + 0.02, 0.0)));
     return Tree(f.clip * vec4f(p, 1.0), p, mix(tint, vec3f(0.88, 0.93, 1.0), white), light(n, reach * under(place.xyz)), open);
 }
 
-@fragment fn tree_f(v: Tree) -> Solid { return solid(tone(v.colour * v.light) * v.open, 1.0, v.p); }
+@fragment fn tree_f(v: Tree) -> Solid {
+    if (isStyled()) { return stood(v.colour, v.light, v.open, v.p); }
+    return solid(tone(v.colour * v.light) * v.open, 1.0, v.p);
+}
 
 // MARK: where things stand, once
 
@@ -497,6 +518,7 @@ struct Lift {
 @fragment fn lift_f(v: Lift) -> Solid {
     let e = abs(v.p.xz) / f.ground.xy;
     if (max(e.x, e.y) > 0.95) { discard; }
+    if (isStyled()) { return thing(v.colour, normalize(v.n), 1.0, 0.0, v.p); }
     let l = light(normalize(v.n), mix(0.5, 1.0, lit(v.p + vec3f(0.0, 0.02, 0.0))) * under(v.p));
     return solid(tone(v.colour * max(l, vec3f(0.62))), 1.0, v.p);
 }
@@ -527,6 +549,7 @@ fn worn(v: Strip, c: vec4f) -> Solid {
     let l = light(vec3f(0.0, 1.0, 0.0), lit(v.p + vec3f(0.0, 0.012, 0.0)) * under(v.p));
     let e = abs(v.p.xz) / f.ground.xy;
     let soft = 1.0 - smoothstep(1.0 - fwidth(v.across) * 1.2, 1.0, abs(v.across));
+    if (isStyled()) { return solid(path(c.rgb, v.p), c.a * v.faint * soft * (1.0 - step(EDGE - 0.005, max(e.x, e.y))), v.p); }
     return solid(painted(c.rgb, l), c.a * v.faint * soft * (1.0 - smoothstep(0.86, 0.95, max(e.x, e.y))), v.p);
 }
 
@@ -568,6 +591,7 @@ struct Block {
     let e = abs(v.p.xz) / f.ground.xy;
     if (max(e.x, e.y) > 0.95) { discard; }
     let roof = step(0.5, v.n.y);
+    if (isStyled()) { return house(v, roof); }
     // From afar a block is smaller than a pixel or two: there its sides and its
     // colour come closer to its neighbours', and the town reads as one ground.
     let pixel = distance(v.p, f.eye.xyz) * f.size.w;
@@ -616,6 +640,7 @@ struct Dark {
 @fragment fn touch_f(v: Dark) -> Solid {
     if (v.along > f.head.w) { discard; }
     let a = 1.0 - v.across * v.across;
+    if (isStyled()) { return solid(vec3f(0.10, 0.09, 0.12), 0.5 * a * a, v.p); }
     return solid(vec3f(0.03, 0.02, 0.03), 0.60 * a, v.p);
 }
 
@@ -641,6 +666,7 @@ struct Letter {
     let w = textureSample(wordsT, held, v.uv).rg;
     let l = light(vec3f(0.0, 1.0, 0.0), lit(v.p + vec3f(0.0, 0.012, 0.0)) * under(v.p));
     let a = max(w.x, w.y * f.nameEdge.w);
+    if (isStyled()) { return crisp(mix(f.nameEdge.rgb, f.nameInk.rgb, w.x), a * v.strength, v.p); }
     // Full sun would wash out the dark of the two.
     return solid(painted(mix(f.nameEdge.rgb, f.nameInk.rgb, w.x), min(l, vec3f(1.3))), a * v.strength, v.p);
 }
@@ -709,6 +735,7 @@ fn band(a: vec4f, side: vec4f, up: vec4f, c: vec4f, more: f32, by: f32) -> Line 
     let n = normalize(v.n);
     let l = light(n, mix(0.55, 1.0, lit(v.p + vec3f(0.0, 0.03, 0.0))) * under(v.p));
     let head = smoothstep(f.head.w - 0.012, f.head.w, v.along) * step(f.head.w, 0.999);
+    if (isStyled()) { return crisp(mix(run(v.colour, n), vec3f(1.0), head * 0.6), 1.0, v.p); }
     var c = tone(v.colour * max(l * 0.75, vec3f(0.8)) + v.colour * 0.75 * (0.6 + 0.4 * n.y));
     // Round: darker down both its sides, with a thin light along the one to the sun.
     c *= mix(0.66, 1.03, smoothstep(0.0, 0.75, n.y));
@@ -718,7 +745,7 @@ fn band(a: vec4f, side: vec4f, up: vec4f, c: vec4f, more: f32, by: f32) -> Line 
 
 @fragment fn line_edge_f(v: Line) -> Solid {
     if (v.along > f.head.w || v.seen < 0.5) { discard; }
-    return solid(v.colour, 0.96, v.p);
+    return crisp(v.colour, 0.96, v.p);
 }
 
 struct Sign {
@@ -740,8 +767,8 @@ struct Sign {
 
 @fragment fn sign_f(v: Sign) -> Solid {
     let w = textureSample(wordsT, held, max(v.uv, vec2f(0.0))).rg;
-    if (v.uv.x < 0.0) { return solid(v.ink.rgb, v.ink.a * 0.75, v.p); }
-    return solid(mix(v.edge.rgb, v.ink.rgb, w.x), max(w.x * v.ink.a, w.y * v.edge.a), v.p);
+    if (v.uv.x < 0.0) { return crisp(v.ink.rgb, v.ink.a * 0.75, v.p); }
+    return crisp(mix(v.edge.rgb, v.ink.rgb, w.x), max(w.x * v.ink.a, w.y * v.edge.a), v.p);
 }
 
 /// The light at the end of the line while it is drawn.
@@ -755,6 +782,8 @@ struct Sign {
 @fragment fn spark_f(v: Whole) -> Solid {
     let r = length(v.uv);
     let core = 1.0 - smoothstep(0.15, 0.24, r);
+    // Light does not show on white paper: there it is a dot with a ring.
+    if (isStyled()) { return crisp(mix(f.nameInk.rgb, vec3f(1.0), core), 1.0 - smoothstep(0.30, 0.36, r), f.head.xyz); }
     let glow = 0.75 * pow(max(0.0, 1.0 - r), 1.6);
     return solid(mix(vec3f(1.0, 0.62, 0.25), vec3f(1.0), core), max(core, glow), f.head.xyz);
 }
@@ -918,6 +947,226 @@ fn sky_seen(uv: vec2f) -> f32 {
     c *= 1.0 - dot(q, q) * 0.22;
     c += (hash(v.at.xy + fract(f.eye.w) * 31.0) - 0.5) * 0.012;
     return vec4f(max(c, vec3f(0.0)), 1.0);
+}
+
+// MARK: drawn and modelled
+
+/// How far a model reaches towards the rim of the ground, and the table's height.
+const EDGE = 0.95;
+const FLOOR = -0.42;
+
+/// Marks that run down the slope, as an engraver's do: noise smeared along the
+/// fall of the ground.
+fn strokes(xz: vec2f, k: f32) -> f32 {
+    var s = 0.0;
+    for (var side = 0; side < 2; side++) {
+        var p = xz;
+        for (var i = 0; i < 9; i++) {
+            let g = shade(p).zw;
+            let long = length(g);
+            p += select(vec2f(0.7, 0.7), g / max(long, 1e-4), long > 0.02) * (f32(side) * 2.0 - 1.0) * 0.016 / k;
+            s += grain(p * 46.0 * k);
+        }
+    }
+    return clamp((s / 18.0 - 0.5) * 2.6 + 0.5, 0.0, 1.0);
+}
+
+struct Kind { wood: f32, rock: f32, snow: f32, water: f32, town: f32, lawn: f32, sand: f32, scrub: f32 }
+
+/// What covers the ground, in shapes with an edge. `rag` is how uneven it is.
+fn kind(xz: vec2f, up: f32, rag: f32) -> Kind {
+    let j = (noise(vec3f(xz * 1.3, 0.37)).xy - 0.5) + (noise(vec3f(xz * 5.1, 0.11)).yx - 0.5) * 0.5;
+    let uv = xz / f.ground.xy * 0.5 + 0.5 + j * rag * 0.02;
+    let m = textureSampleLevel(coverT, held, uv, 0.0);
+    let more = textureSampleLevel(moreT, held, uv, 0.0);
+    let dry = 1.0 - smoothstep(0.42, 0.58, m.z);
+    let town = smoothstep(0.25, 0.5, more.z) * dry;
+    let wood = smoothstep(0.42, 0.55, m.x) * dry;
+    let rock = max(smoothstep(0.70, 0.58, up + j.x * rag * 0.25), smoothstep(0.4, 0.55, m.y)) * (1.0 - town) * dry * (1.0 - wood * 0.6);
+    let snow = max(f.clouds.w, smoothstep(0.4, 0.6, m.w)) * smoothstep(0.36, 0.48, up + j.x * rag * 0.2) * dry * (1.0 - wood * 0.92);
+    return Kind(wood, rock, snow, 1.0 - dry, town, smoothstep(0.4, 0.55, more.w) * dry, smoothstep(0.4, 0.55, more.x) * dry, smoothstep(0.4, 0.55, more.y) * dry);
+}
+
+/// Open and bare ground in this land's colours.
+fn bare(k: Kind) -> vec3f {
+    return mix(mix(mix(f.grassA.rgb, f.scrubA.rgb, k.scrub), f.sandA.rgb, k.sand), f.rockA.rgb, k.rock * (1.0 - k.sand * 0.8));
+}
+
+/// One flat colour for each kind of ground, as card and paint have.
+fn coloured(k: Kind) -> vec3f {
+    var c = mix(bare(k), f.paving.rgb, k.town);
+    c = mix(c, f.lawn.rgb, k.lawn);
+    c = mix(c, f.forestA.rgb, k.wood);
+    c = mix(c, f.inks[4].rgb, k.snow);
+    return mix(c, f.water.rgb, k.water);
+}
+
+/// `facing` for a style; every slope is alike without hill shading.
+fn sloped(n: vec3f) -> f32 { return mix(0.7, facing(n), f.paint.y); }
+
+struct Side {
+    @builtin(position) at: vec4f,
+    @location(0) p: vec3f,
+    @location(1) @interpolate(flat) n: vec3f,
+}
+
+/// The four cut sides of the model, from the ground down to the table. Made
+/// from their number alone: 256 pieces a side.
+@vertex fn side_v(@builtin(vertex_index) i: u32) -> Side {
+    let piece = i / 6u;
+    let k = i % 6u;
+    let face = piece / 256u;
+    let along = (f32(piece % 256u) + select(0.0, 1.0, k == 1u || k == 3u || k == 4u)) / 256.0 * 2.0 - 1.0;
+    let q = select(select(select(vec2f(-1.0, along), vec2f(1.0, along), face == 1u), vec2f(along, -1.0), face == 2u), vec2f(along, 1.0), face == 3u);
+    let n = select(select(select(vec3f(-1.0, 0.0, 0.0), vec3f(1.0, 0.0, 0.0), face == 1u), vec3f(0.0, 0.0, -1.0), face == 2u), vec3f(0.0, 0.0, 1.0), face == 3u);
+    let xz = q * f.ground.xy * EDGE;
+    let p = vec3f(xz.x, select(FLOOR, shade(xz).y, k == 2u || k == 4u || k == 5u), xz.y);
+    return Side(f.clip * vec4f(p, 1.0), p, n);
+}
+
+/// What grows on it, then two layers of soil.
+@fragment fn side_f(v: Side) -> Solid {
+    let l = 0.62 + 0.38 * max(0.0, dot(normalize(v.n.xz), normalize(f.sun.xz)));
+    let deep = shade(v.p.xz).y - v.p.y;
+    let wave = noise(vec3f(v.p.x * 0.6, 0.2, v.p.z * 0.6)).x - 0.5;
+    let k = kind(v.p.xz * 0.998, 1.0, 0.0);
+    let soil = mix(f.inks[2].rgb, f.inks[3].rgb, step(0.16 + wave * 0.16, deep));
+    let top = mix(coloured(k) * 0.85, f.water.rgb * 0.75, k.water);
+    return solid(mix(top, soil, step(0.035, deep) * (1.0 - k.water * (1.0 - step(0.10, deep)))) * l, 1.0, v.p);
+}
+
+/// Behind a drawing its paper, with a wash for the sky that stays where it is
+/// while the ground turns. Behind a model the table, which turns into a wall,
+/// and the model's shade on it.
+fn backdrop(d: vec3f, uv: vec2f) -> vec3f {
+    if (isInk()) {
+        let up = 1.0 - uv.y / 0.46;
+        let wobble = (noise(vec3f(uv.x * 1.1, 0.3, uv.y * 0.7)).x - 0.5) * 0.07 + (noise(vec3f(uv.x * 6.0, 0.8, uv.y * 3.0)).y - 0.5) * 0.03;
+        return f.inks[0].rgb * mix(vec3f(1.0), f.inks[4].rgb, 0.75 * smoothstep(0.25, 0.8, up + wobble * 1.6) * (0.5 + 0.5 * noise(vec3f(uv * 2.0, 0.2)).x));
+    }
+    var c = mix(f.inks[0].rgb, f.inks[1].rgb, smoothstep(-0.75, 0.25, d.y));
+    if (d.y < -0.02) {
+        let q = f.eye.xyz + d * ((FLOOR - f.eye.y) / d.y);
+        let away = max(abs(q.xz + normalize(f.sun.xz) * 0.35) - f.ground.xy * EDGE, vec2f(0.0));
+        c *= 1.0 - 0.45 * exp(-length(away) * 1.9);
+    }
+    return c;
+}
+
+fn land(p: vec3f) -> Solid {
+    let e = abs(p.xz) / f.ground.xy;
+    let far = max(e.x, e.y);
+    let s = shade(p.xz);
+    let n = vec3f(s.z, sqrt(max(0.0, 1.0 - s.z * s.z - s.w * s.w)), s.w);
+    let uv = p.xz / f.ground.xy * 0.5 + 0.5;
+    let feet = textureSample(feetT, held, uv).r;
+    let baked = textureSample(lightT, held, uv).rg;
+    let open = textureSample(colourT, held, uv).a;
+    let reach = lit(vec3f(p.x, s.y + 0.012, p.z)) * under(p);
+    if (!isInk()) {
+        if (far > EDGE) { discard; }
+        let k = kind(p.xz, n.y, 0.35);
+        let own = coloured(k);
+        var l = mix(f.inks[1].rgb * 0.42, vec3f(1.04, 1.0, 0.94), clamp(sloped(n) * 1.25, 0.0, 1.0) * mix(0.12, 1.0, reach));
+        l = mix(l, max(l, mix(vec3f(0.60, 0.70, 0.86), vec3f(1.0), 0.6 * reach)), k.snow);
+        // A thin glaze on the water.
+        let shine = pow(max(0.0, dot(reflect(normalize(p - f.eye.xyz), vec3f(0.0, 1.0, 0.0)), normalize(f.disc.xyz + vec3f(0.0, 0.3, 0.0)))), 6.0) * k.water;
+        return solid(own * l * mix(1.0, depth(open, feet, own), 0.6) + shine * 0.25, 1.0, p);
+    }
+    let k = kind(p.xz, n.y, 1.2);
+    let wet = noise(vec3f(p.xz * 0.8, 0.45)).x * 0.6 + noise(vec3f(p.xz * 3.1, 0.15)).y * 0.4;
+    let pool = 0.45 + 1.1 * wet;
+    var c = mix(vec3f(1.0), bare(k), (0.35 + 0.65 * wet) * (1.0 - k.snow) * (1.0 - k.water));
+    c = mix(c, f.paving.rgb, k.town);
+    c *= mix(vec3f(1.0), f.inks[2].rgb, max(k.wood, k.lawn * 0.6) * pool * 0.85);
+    c *= mix(vec3f(1.0), f.water.rgb, k.water * (0.55 + 0.45 * wet));
+    // Colour gathers where a wash dries.
+    c *= 1.0 - 0.22 * clamp(4.0 * k.wood * (1.0 - k.wood) + 4.0 * k.water * (1.0 - k.water), 0.0, 1.0);
+    c *= f.inks[0].rgb * mix(f.inks[3].rgb, vec3f(1.0), mix(0.45 * k.snow, 1.0, reach * mix(0.4, 1.0, feet)));
+    // The steeper and darker a slope, the wider the pen's strokes on it.
+    let steep = smoothstep(0.985, 0.80, n.y) * f.paint.y;
+    let dark = clamp((1.0 - facing(n) * 1.25) * 0.62 + steep * 0.22 - 0.10, 0.0, 0.78) * steep * (1.0 - k.water) * mix(1.0, 0.45, k.wood);
+    let hatch = mix(baked.y, baked.x, smoothstep(0.0035, 0.008, distance(p, f.eye.xyz) * f.size.w));
+    c = mix(c, f.inks[1].rgb, smoothstep(-0.10, 0.10, hatch - (1.0 - dark)) * 0.88);
+    // The sheet ends in a torn edge, not in a line.
+    return solid(c, 1.0 - smoothstep(0.925, 0.935, far + (noise(vec3f(p.xz * 1.4, 0.8)).x - 0.5) * 0.045), p);
+}
+
+/// Trees and stones. `open` is as in `Tree`.
+fn stood(own: vec3f, l: vec3f, open: f32, p: vec3f) -> Solid {
+    let e = abs(p.xz) / f.ground.xy;
+    if (max(e.x, e.y) > EDGE) { discard; }
+    let t = clamp(dot(l, vec3f(0.34)) / max(f.sun.w * 0.62, 0.1), 0.0, 1.0);
+    if (isInk()) {
+        let c = f.inks[0].rgb * own;
+        return solid(mix(mix(c, f.inks[1].rgb, 0.80), c, smoothstep(0.38, 0.5, t)), 1.0, p);
+    }
+    return solid(own * mix(vec3f(0.42, 0.44, 0.52), vec3f(1.08), t) * mix(0.78, 1.08, clamp((open - 0.4) / 0.86, 0.0, 1.0)), 1.0, p);
+}
+
+/// Lifts, landmarks and walls. `up` is how high on it, 0 to 1; `glass` a window.
+fn thing(own: vec3f, n: vec3f, up: f32, glass: f32, p: vec3f) -> Solid {
+    let e = abs(p.xz) / f.ground.xy;
+    if (max(e.x, e.y) > EDGE - 0.003) { discard; }
+    let t = facing(n) * mix(0.35, 1.0, lit(p + vec3f(0.0, 0.03, 0.0))) * under(p);
+    if (isInk()) {
+        let c = f.inks[0].rgb * mix(vec3f(1.0), own, 0.55) * mix(f.inks[3].rgb, vec3f(1.0), smoothstep(0.15, 0.5, t));
+        return solid(mix(c, f.inks[1].rgb, 0.5 * glass), 1.0, p);
+    }
+    return solid(own * mix(vec3f(0.50, 0.51, 0.60), vec3f(1.03), clamp(t * 1.3, 0.0, 1.0)) * mix(0.80, 1.0, smoothstep(0.0, 0.5, up)), 1.0, p);
+}
+
+fn house(v: Block, roof: f32) -> Solid {
+    let far = smoothstep(0.004, 0.016, distance(v.p, f.eye.xyz) * f.size.w);
+    let grid = vec2f(dot(v.p.xz, vec2f(-v.n.z, v.n.x)) / f.ground.w / 6.5, v.p.y / f.ground.w / 6.0);
+    let q = abs(fract(grid) - 0.5);
+    let glass = (1.0 - roof) * smoothstep(0.32, 0.26, q.x) * smoothstep(0.28, 0.22, q.y) * smoothstep(0.5, 0.2, max(fwidth(grid.x), fwidth(grid.y)));
+    var c = mix(mix(f.wallA.rgb, f.wallB.rgb, mix(v.tone / 7.0, 0.4, far * 0.6)), f.roof.rgb, roof);
+    c = mix(c, vec3f(0.96, 0.97, 1.0), f.clouds.w * roof);
+    // A model's houses are blocks without windows.
+    return thing(c, v.n, v.up, select(0.0, glass, isInk()), v.p);
+}
+
+/// A trail or a street, in the light of the ground it lies on.
+fn path(c: vec3f, p: vec3f) -> vec3f {
+    return c * mix(select(vec3f(0.78, 0.80, 0.90), vec3f(0.86), isInk()), vec3f(1.0), lit(p + vec3f(0.0, 0.015, 0.0)));
+}
+
+/// The run: a painted cord on a model, a brush stroke of two tones on paper.
+fn run(own: vec3f, n: vec3f) -> vec3f {
+    let t = facing(n);
+    if (isInk()) { return own * mix(0.86, 1.04, smoothstep(0.35, 0.45, t)); }
+    return own * (0.80 + 0.32 * t) + 0.10 * smoothstep(0.80, 0.98, t);
+}
+
+fn nearer(uv: vec2f) -> vec2f { return textureSampleLevel(nearT, held, uv, 0.0).xy; }
+
+/// How much of a ridge or a corner is here. One over the distance is a plane on
+/// the screen wherever the ground is one, so only a real bend or gap shows.
+fn outline(uv: vec2f, wide: f32) -> f32 {
+    let px = wide * f.paint.w / f.size.xy;
+    let c = nearer(uv);
+    let l = nearer(uv - vec2f(px.x, 0.0));
+    let r = nearer(uv + vec2f(px.x, 0.0));
+    let u = nearer(uv - vec2f(0.0, px.y));
+    let d = nearer(uv + vec2f(0.0, px.y));
+    let most = max(c, max(max(l, r), max(u, d)));
+    // Words and the run have edges of their own.
+    let free = 1.0 - smoothstep(0.0, 0.03, most.y);
+    return free * (abs(l.x + r.x - 2.0 * c.x) + abs(u.x + d.x - 2.0 * c.x)) / max(most.x, 0.5 / f.look.w);
+}
+
+/// The last pass of both: a drawing gets its outlines, from a hand that shakes
+/// a little, and the tooth of its paper; a model only darker corners.
+@fragment fn print_f(v: Whole) -> @location(0) vec4f {
+    let c = textureSampleLevel(solidT, held, v.uv, 0.0).rgb;
+    let q = v.uv - 0.5;
+    if (!isInk()) { return vec4f(c * (1.0 - dot(q, q) * 0.25), 1.0); }
+    let point = v.at.xy / f.paint.w;
+    let shake = (vec2f(grain(point * 0.09), grain(point * 0.09 + 50.0)) - 0.5) * 2.2 * f.paint.w / f.size.xy;
+    let o = outline(v.uv + shake, 0.65) * (0.55 + 0.6 * grain(point * 0.05 + 7.0));
+    let calm = 1.0 - clamp(nearer(v.uv).y, 0.0, 1.0);
+    return vec4f(mix(c * (0.955 + 0.07 * grain(point * 1.1)), f.inks[1].rgb, 0.9 * smoothstep(0.045, 0.16, o) * calm), 1.0);
 }
 
 // MARK: snow, dust and pollen in the air
