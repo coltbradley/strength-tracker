@@ -42,6 +42,8 @@ public struct RouteTint: Equatable, Sendable, Identifiable {
         /// Which of `bands`.
         public var band: Int
         public var line: [RouteDrawing.Point]
+        /// Where on the route it is.
+        var on: RouteSpan?
     }
 
     public var kind: TintKind
@@ -58,7 +60,7 @@ public struct RouteTint: Equatable, Sendable, Identifiable {
         kind = .steepness
         let all = GradeBand.allCases
         bands = all.map { TintBand(id: $0.rawValue, label: $0.label, range: $0.range, colours: ($0.hex(dark: false), $0.hex(dark: true))) }
-        lines = grades.lines.map { Line(band: all.firstIndex(of: $0.band)!, line: $0.line) }
+        lines = grades.lines.map { Line(band: all.firstIndex(of: $0.band)!, line: $0.line, on: $0.on) }
         notes = grades.notes
     }
 
@@ -69,7 +71,7 @@ public struct RouteTint: Equatable, Sendable, Identifiable {
         self.notes = notes
         bands = names.enumerated().map { TintBand(id: "\(kind.rawValue)-\($0)", label: $1.0, range: $1.1, colours: TintBand.heat[$0]) }
         lines = Self.stretches(samples.map { s in (s.metres, s.value.map { v in edges.filter { v >= $0 }.count }) }).flatMap { s in
-            route.stretch(from: s.from, to: s.to).map { Line(band: s.band, line: $0) }
+            route.stretch(from: s.from, to: s.to).map { Line(band: s.band, line: $0.line, on: $0.on) }
         }
         if lines.isEmpty { return nil }
     }
@@ -101,13 +103,13 @@ public struct RouteTint: Equatable, Sendable, Identifiable {
 
 extension RouteDrawing {
     /// What lies between two distances run, as far as it can be told.
-    func stretch(from: Double, to: Double) -> [[Point]] {
+    func stretch(from: Double, to: Double) -> [(line: [Point], on: RouteSpan)] {
         guard to > from else { return [] }
-        var out: [[Point]] = [], open: (line: Int, from: Double, to: Double)?
+        var out: [(line: [Point], on: RouteSpan)] = [], open: (line: Int, from: Double, to: Double)?
         func close() {
             if let o = open, o.to > o.from {
                 let line = piece(o.line, o.from, o.to)
-                if line.count > 1 { out.append(line) }
+                if line.count > 1 { out.append((line, RouteSpan(line: o.line, from: o.from, to: o.to))) }
             }
             open = nil
         }

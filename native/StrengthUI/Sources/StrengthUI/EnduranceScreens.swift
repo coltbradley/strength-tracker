@@ -211,8 +211,12 @@ public struct ActivityScreen: View {
     public var body: some View {
         let reads = reads
         let id = id
-        ReadView(reload: reload, timeZone: timeZone, load: { await reads.activity(id: id) }) { detail in
-            if let model = ActivityDetailModel.build(detail, timeZone: timeZone) {
+        let zone = timeZone
+        // Made here, away from the main thread and once for each answer.
+        ReadView(reload: reload, timeZone: timeZone, load: {
+            await reads.activity(id: id).map { Cached(value: ActivityDetailModel.build($0.value, timeZone: zone), fetchedAt: $0.fetchedAt, stale: $0.stale) }
+        }) { model in
+            if let model {
                 if let ski = model.ski {
                     SkiDayView(model: model, day: ski)
                 } else {
@@ -440,9 +444,9 @@ public struct RouteView: View {
             ZStack {
                 RoundedRectangle(cornerRadius: 10).fill(.quaternary.opacity(0.5))
                 // On a ski day the whole line is thin; over it what was skied is solid and what was climbed dashed.
-                draw(route.lines, left, side, route.legs.isEmpty ? 2.5 : 1).opacity(picked == nil ? 1 : 0.4)
+                draw(strands(route.pieces, side), left, side, route.legs.isEmpty ? (route.strands == nil ? 2.5 : 2) : 1).opacity(picked == nil ? 1 : 0.4)
                 draw(route.legs.filter { $0.kind == .climb }.flatMap(\.lines), left, side, 3, dash: [6, 4]).opacity(picked == nil ? 1 : 0.4)
-                draw(route.legs.filter { $0.kind == .run }.flatMap(\.lines), left, side, 3).opacity(picked == nil ? 1 : 0.4)
+                draw(strands(route.legs.filter { $0.kind == .run }.flatMap { $0.pieces(route) }, side), left, side, route.strands == nil ? 3 : 2).opacity(picked == nil ? 1 : 0.4)
                 draw(route.legs.filter { $0.id == picked }.flatMap(\.lines), left, side, 5)
                 ForEach(route.markers) { m in
                     Text("\(m.km)")
@@ -461,6 +465,11 @@ public struct RouteView: View {
         }
         .accessibilityElement()
         .accessibilityLabel("Route line, north at the top")
+    }
+
+    /// Beside each other where the same ground was gone over again.
+    private func strands(_ pieces: [RouteStrands.Piece], _ side: CGFloat) -> [[RouteDrawing.Point]] {
+        pieces.map { $0.moved(by: 4 / max(1, side)) }
     }
 
     private func draw(_ lines: [[RouteDrawing.Point]], _ left: CGFloat, _ side: CGFloat, _ width: CGFloat, dash: [CGFloat] = []) -> some View {

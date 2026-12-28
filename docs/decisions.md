@@ -10118,3 +10118,14 @@ or discarded. A planned day that is not done can be trained on any date and keep
   without a route says its line falls in the part left off near the start.
 - **The bug button** floats on every tab and over the workout's body, never over its dock, as the PWA's did (hold, then
   drag). A map carries it in the bar. UI tests show it only when they ask (`-bug-button`).
+
+## 2026-12-28: Ground gone over twice is drawn as strands, and a hill hides the route
+
+- **Strands.** Each further time over the same ground (within 16 m, for at least 80 m, the same or the opposite way, and
+  the same kind of going) is drawn beside the first, on the first one's line, up to four; more only fill the band
+  (`RouteStrands`). The 3D view, the flat map, the painted trail map and the small sketch draw from the same strands. Only
+  drawing moves: distance, time, taps and the playhead keep the recorded places. The painted map draws no strands for a
+  lift, whose two cables would then say something false.
+- **Hidden means hidden.** The faint line through a hill is gone from the 3D view. Whether a hill hides a point of the line
+  is asked of the ground itself (`seen` in `scene.wgsl`), so it ends on the ridge. Trees close to the line no longer cut it.
+- The activity's page is worked out once for each answer, off the main thread.

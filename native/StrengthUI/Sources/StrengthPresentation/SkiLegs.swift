@@ -14,6 +14,8 @@ public struct RouteLeg: Identifiable, Equatable, Sendable {
     public var id: Int
     public var kind: SkiKind
     public var lines: [[RouteDrawing.Point]]
+    /// Where on the route each of them is.
+    var on: [RouteSpan] = []
 }
 
 extension RouteDrawing {
@@ -22,22 +24,26 @@ extension RouteDrawing {
     func placed(_ legs: [SkiLeg]) -> [RouteLeg] {
         legs.compactMap { leg in
             guard let kind = SkiKind(rawValue: leg.kind), let from = leg.startFraction, let to = leg.endFraction else { return nil }
-            let lines = part(from: from, to: to)
-            return lines.isEmpty ? nil : RouteLeg(id: leg.legIndex, kind: kind, lines: lines)
+            let parts = spans(from: from, to: to).map { ($0, piece($0.line, $0.from, $0.to)) }.filter { $0.1.count > 1 }
+            return parts.isEmpty ? nil : RouteLeg(id: leg.legIndex, kind: kind, lines: parts.map(\.1), on: parts.map(\.0))
         }
     }
 
     /// What lies between two shares of the whole line's length. A gap in the
     /// GPS has no length.
     func part(from: Double, to: Double) -> [[Point]] {
+        spans(from: from, to: to).map { piece($0.line, $0.from, $0.to) }.filter { $0.count > 1 }
+    }
+
+    private func spans(from: Double, to: Double) -> [RouteSpan] {
         guard from >= 0, to <= 1, from < to else { return [] }
         let lengths = lines.map(metres), whole = lengths.reduce(0, +)
-        var before = 0.0, out: [[Point]] = []
+        var before = 0.0, out: [RouteSpan] = []
         for (i, length) in lengths.enumerated() {
             let low = max(0, from * whole - before), high = min(length, to * whole - before)
             before += length
-            if high > low { out.append(piece(i, low, high)) }
+            if high > low { out.append(RouteSpan(line: i, from: low, to: high)) }
         }
-        return out.filter { $0.count > 1 }
+        return out
     }
 }

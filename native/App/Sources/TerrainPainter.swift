@@ -98,8 +98,8 @@ final class TerrainPainter {
     private func moment(_ camera: TerrainCamera, _ width: Float, _ height: Float, _ type: CGFloat, _ shop: SceneShop) throws -> SceneMoment {
         let line = worn.dressing.line, look = worn.base.look
         if band == nil {
-            let parts = (tint.flatMap { model.tints[$0] } ?? []).map { (SceneLook.colour($0.band.hex(dark: gradesAreDark)), $0.line) }
-            band = try SceneSet.shape(shop, line.band(look.line, over: parts))
+            let parts = tint.map { SceneLine.parts(model, $0) { SceneLook.colour($0.hex(dark: gradesAreDark)) } } ?? []
+            band = try SceneSet.shape(shop, line.band(look.line, over: parts, on: model))
         }
         if letters == nil {
             let corners = PaintedName.letters(worn.dressing.names, words: worn.words)

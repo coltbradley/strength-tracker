@@ -93,9 +93,9 @@ async function measure({ source, looks, grounds }) {
   const any = Object.keys(looks.looks)[0], [X, Z] = field(any, "ground"), [W, H] = field(any, "size");
   const ground = buffer(new Float32Array([-X, 0, -Z, -X, 0, Z, X, 0, -Z, X, 0, -Z, -X, 0, Z, X, 0, Z]), B.VERTEX);
   // The run, straight across every ground, as SceneLine.band writes it.
-  const lineZ = (i) => 0.05 + i * 0.35, nameZ = -0.4, around = 8, turned = (k) => [Math.cos((k * 2 * Math.PI) / around), Math.sin((k * 2 * Math.PI) / around)];
+  const lineZ = (i) => 0.05 + i * 0.35, nameZ = -0.4, around = 8, turned = (k) => (k * 2 * Math.PI) / around;
   const line = (c, i) => {
-    const out = [], corner = (x, k) => out.push(x, 0, lineZ(i), 0, 0, 0, 1, turned(k)[0], 0, 1, 0, turned(k)[1], c[0], c[1], c[2], 1);
+    const out = [], corner = (x, k) => out.push(x, 0, lineZ(i), 0, 0, 0, 1, 0, 0, 1, 0, turned(k), c[0], c[1], c[2], 1);
     for (let k = 0; k < around; k++) for (const [x, j] of [[-X, k], [X, k + 1], [-X, k + 1], [-X, k], [X, k], [X, k + 1]]) corner(x, j);
     return buffer(new Float32Array(out), B.VERTEX);
   };
