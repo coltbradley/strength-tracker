@@ -201,12 +201,15 @@ jobs:
           fi
           echo "SIMULATOR=$id" >> "$GITHUB_ENV"
           (xcrun simctl bootstatus "$id" -b && date +%s > "$RUNNER_TEMP/simulator-up") > "$RUNNER_TEMP/simulator.log" 2>&1 &
+      # Still the Debug app, with its demo modes, but its code optimised as the
+      # shipped app's is: unoptimised, painting a ski map took every core for
+      # most of a minute and a test beside it timed out (2026-12-28).
       - name: Build
         run: |
           cd native
           xcodebuild -project StrengthApp.xcodeproj -scheme StrengthApp \
             -destination "platform=iOS Simulator,id=$SIMULATOR" -derivedDataPath "$RUNNER_TEMP/ios" \
-            CODE_SIGNING_ALLOWED=NO build-for-testing
+            CODE_SIGNING_ALLOWED=NO SWIFT_OPTIMIZATION_LEVEL=-O build-for-testing
       - name: Let the simulator settle
         run: |
           xcrun simctl bootstatus "$SIMULATOR" -b
