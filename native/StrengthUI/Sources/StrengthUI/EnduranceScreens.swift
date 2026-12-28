@@ -13,15 +13,13 @@ import SwiftUI
 
 // MARK: List and detail
 
+#if os(macOS)
+/// The Mac's. The iPhone lists these beside the workouts (App/Sources/RecordView.swift).
 public struct EnduranceScreen: View {
     @Environment(\.screenColors) private var colors
     let reads: any EnduranceReads
     let timeZone: TimeZone
     let reload: Int
-    /// An activity to open, set from outside and cleared once it is open.
-    @Binding var opening: String?
-    /// What the app puts over the list. It scrolls away with it.
-    private let top: AnyView?
 
     /// How many activities the list asks for. It asks for more when its end is reached.
     @State private var asked = 200
@@ -34,41 +32,18 @@ public struct EnduranceScreen: View {
 
     private static let skiSeason = "ski-season"
 
-    public init(reads: any EnduranceReads, timeZone: TimeZone, reload: Int, opening: Binding<String?> = .constant(nil), top: AnyView? = nil) {
-        self.top = top
+    public init(reads: any EnduranceReads, timeZone: TimeZone, reload: Int) {
         self.reads = reads
         self.timeZone = timeZone
         self.reload = reload
-        _opening = opening
     }
 
     public var body: some View {
-        #if os(macOS)
         HSplitView {
             list.scrollContentBackground(.hidden).frame(minWidth: 300, idealWidth: 340, maxWidth: 460)
             detail.frame(minWidth: 420, maxWidth: .infinity, maxHeight: .infinity)
         }
         .screenTitle("Endurance")
-        #else
-        list
-            .screenTitle("Endurance")
-            .navigationDestination(item: $selected) { id in
-                Group {
-                    if id == Self.skiSeason {
-                        SkiSeasonScreen(reads: reads, timeZone: timeZone, reload: reload)
-                    } else {
-                        ActivityScreen(reads: reads, id: id, timeZone: timeZone, reload: reload)
-                    }
-                }
-                .pageTitle(opened: true)
-                .toolbar(.visible, for: .navigationBar)
-            }
-            .onChange(of: opening, initial: true) { _, id in
-                guard let id else { return }
-                selected = id
-                opening = nil
-            }
-        #endif
     }
 
     var list: some View {
@@ -77,14 +52,10 @@ public struct EnduranceScreen: View {
         return ReadView(reload: reload &+ asked, timeZone: timeZone, keepsLast: true, load: { await reads.activities(limit: asked) }) { page in
             let weeks = made.weeks(page, kind, timeZone)
             if page.activities.isEmpty {
-                top.padding(.horizontal, 16)
                 ContentUnavailableView("No activities yet", systemImage: "figure.run",
                                        description: Text("Runs, ski days, walks and hikes from your watch appear here after a sync."))
             } else {
                 List(selection: $selected) {
-                    if let top {
-                        Section { top.listRowInsets(EdgeInsets()).listRowBackground(Color.clear).listRowSeparator(.hidden) }
-                    }
                     Section {
                         Picker("Show", selection: $kind) {
                             ForEach(ActivityKind.allCases) { Text($0.rawValue).tag($0) }
@@ -172,21 +143,9 @@ struct SkiSeasonEntry: View {
             Spacer(minLength: 0)
             Image(systemName: "chevron.right").foregroundStyle(Theme.textDim).accessibilityHidden(true)
         }
-        .rowInk()
         .frame(minHeight: 44)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("ski-season")
-    }
-}
-
-private extension View {
-    /// The app's ink. The Mac's list turns a picked row's words light itself.
-    @ViewBuilder func rowInk() -> some View {
-        #if os(macOS)
-        self
-        #else
-        foregroundStyle(Theme.text)
-        #endif
     }
 }
 
@@ -209,11 +168,11 @@ struct ActivityRowView: View {
             Text("\(row.rating) · \(row.source)").foregroundStyle(Theme.textDim)
         }
         .font(Words.plain)
-        .rowInk()
         .padding(.vertical, 3)
         .accessibilityElement(children: .combine)
     }
 }
+#endif
 
 public struct ActivityScreen: View {
     let reads: any EnduranceReads

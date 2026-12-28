@@ -299,39 +299,35 @@ enum TintLayer {
 
 // MARK: - Without a run
 
-/// The way to the map of every run from the Endurance list: each region on this
-/// phone, or the offer to download it. Nothing when no region is listed.
-struct MapRows: View {
+/// The way to the map of every run from the Record tab, over whichever region
+/// is on this phone. Nothing while there is none.
+struct MapLink: View {
     let reads: RunReads.Source
     let timeZone: TimeZone
-    @State private var packs = MapPacks.shared
-    @State private var areas = MapAreas.shared
     @State private var open: MapRegion?
 
+    /// The regions on this phone.
+    static var places: [MapRegion] { MapPacks.shared.regions.filter { MapPacks.shared.folder($0) != nil } + MapAreas.shared.regions }
+
     var body: some View {
-        let here = packs.regions.filter { packs.folder($0) != nil } + areas.regions
-        if !packs.regions.isEmpty || !here.isEmpty {
-            VStack(alignment: .leading, spacing: Tokens.s4) {
-                // One row however many places there are.
+        let here = Self.places
+        if !here.isEmpty {
+            Group {
+                // One link however many places there are.
                 if here.count == 1 {
-                    Button { open = here[0] } label: { row(here[0].name) }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("open-map")
-                } else if !here.isEmpty {
+                    Button { open = here[0] } label: { face }.buttonStyle(RowButtonStyle())
+                } else {
                     Menu {
                         ForEach(Array(here.enumerated()), id: \.element.id) { i, region in
                             Button(Self.name(i, here)) { open = region }
                         }
-                    } label: { row("\(here[0].name) and \(here.count - 1) more") }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("open-map")
+                    } label: { face }
                 }
-                ForEach(packs.regions) { MapOffer(region: $0) }
             }
-            // A list's row gives its tap to any button without a style of its own.
-            .buttonStyle(.borderless)
+            .accessibilityLabel("Everywhere you’ve run")
+            .accessibilityIdentifier("open-map")
             .fullScreenCover(item: $open) { region in
-                if let folder = packs.folder(region) { AllRunsMap(reads: reads, timeZone: timeZone, folder: folder, region: region) }
+                if let folder = MapPacks.shared.folder(region) { AllRunsMap(reads: reads, timeZone: timeZone, folder: folder, region: region) }
             }
         }
     }
@@ -342,20 +338,13 @@ struct MapRows: View {
         return before == 0 ? all[i].name : "\(all[i].name) \(before + 1)"
     }
 
-    private func row(_ place: String) -> some View {
-        HStack {
-            VStack(alignment: .leading, spacing: Tokens.s1) {
-                Label("Everywhere you’ve run", systemImage: "map").font(Typeface.sans(17, .bold))
-                Text(place).font(Typeface.sans(15)).foregroundStyle(Theme.textDim)
-            }
-            Spacer()
-            Image(systemName: "chevron.right").foregroundStyle(Theme.textDim).accessibilityHidden(true)
-        }
-        .foregroundStyle(Theme.text)
-        .frame(minHeight: Theme.minTarget)
-        .cardStyle()
-        .contentShape(Rectangle())
-    }
+    private var face: some View { RecordLinkFace(title: "Map", symbol: "map") }
+}
+
+/// The regions that can be downloaded, and one on its way.
+struct MapOffers: View {
+    @State private var packs = MapPacks.shared
+    var body: some View { ForEach(packs.regions) { MapOffer(region: $0) } }
 }
 
 // MARK: - How it looks

@@ -69,7 +69,7 @@ struct RunTotalsTests {
     func nearlyAll() throws {
         let many = (0..<49).map { _ in run("2026-12-08", 10, 2) }, before = [run("2026-12-01", 10, 2)]
         let p = try page(.week, "2026-12-09", many + before + [run("2026-12-08", 10, nil)])
-        #expect(p.distance.missing == "+ 1 run without distance" && p.distance.change == "96 km more" && !p.against.contains("not compared"))
+        #expect(p.distance.missing == "+ 1 run without distance" && p.distance.change == "96.0 km more" && !p.against.contains("not compared"))
         #expect(p.line(.week) == "This week: 500 min · 98.0 km · 50 runs")
     }
 
