@@ -63,6 +63,11 @@ public enum Dates {
         dayNumber(day) == nil ? day : "\(shortDay(day)) \(day.prefix(4))"
     }
 
+    /// "Wed 3 Dec", with the year only where it is not this one: "Wed 3 Dec 2025".
+    public static func day(_ day: String, today: String) -> String {
+        day.prefix(4) == today.prefix(4) ? shortDay(day) : longDay(day)
+    }
+
     /// "Wed 3 Dec" for a "YYYY-MM-DD" day, in English, independent of locale.
     public static func shortDay(_ day: String) -> String {
         guard let n = dayNumber(day) else { return day }
