@@ -31,7 +31,10 @@ final class DistanceSettingTests: XCTestCase {
         for _ in 0..<10 where !pace.waitForExistence(timeout: 2) { app.swipeUp(velocity: .slow) }
         XCTAssertTrue(pace.exists)
         XCTAssertTrue(says("15.3 mi", app).exists)
-        XCTAssertTrue(says("4,429 ft", app).exists)
+        // Lower on the page, and not made yet either.
+        let down = says("4,429 ft", app)
+        for _ in 0..<5 where !down.waitForExistence(timeout: 2) { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(down.exists)
         XCTAssertFalse(says("/km", app).exists)
         shot(app, "run-in-miles")
 
