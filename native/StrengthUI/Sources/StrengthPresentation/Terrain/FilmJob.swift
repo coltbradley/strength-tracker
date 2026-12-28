@@ -105,6 +105,8 @@ public struct FilmJob: Equatable, Sendable {
     private var failures = 0
     /// Kept apart: pieces that are made well say nothing about the joining.
     private var joinFailures = 0
+    /// Joining went wrong while the app was away, so it waits for the app.
+    private var joinWaits = false
     /// As far as it was ever said to be.
     private var reached = 0.0
 
@@ -135,8 +137,8 @@ public struct FilmJob: Equatable, Sendable {
         guard end == nil else { return .nothing }
         guard let missing = (0..<pieces).first(where: { !manifest.done.contains($0) }) else {
             // Joining copies what is there and draws nothing, so it may finish
-            // while the app is away.
-            return .join
+            // while the app is away. Once: tried over and over it would never end.
+            return joinWaits && around.isAway ? .wait(.away) : .join
         }
         return around.wait.map(Step.wait) ?? .make(missing)
     }
@@ -175,6 +177,9 @@ public struct FilmJob: Equatable, Sendable {
         if joinFailures > 2 { end = .failed }
         manifest.done.subtract(unreadable)
     }
+
+    /// The joining was cut off by leaving, which is no fault of the pieces.
+    public mutating func joinCutOff() { joinWaits = true }
 
     public mutating func joined() {
         manifest.isJoined = true

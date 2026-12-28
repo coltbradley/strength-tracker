@@ -309,7 +309,11 @@ final class FilmExporter {
                     return
                 } catch {
                     guard turn == mine else { return }
-                    if around.isAway { stage = .waiting(.away); return }
+                    if around.isAway {
+                        self.job?.joinCutOff()
+                        stage = .waiting(.away)
+                        return
+                    }
                     note("film_join", error)
                     var lost: Set<Int> = []
                     for i in 0..<job.pieces where await !FilmStudio.isWhole(Self.piece(i), job.frames(i).count) { lost.insert(i) }
