@@ -10620,3 +10620,16 @@ Mapterhorn and Overture ask for no place on the map itself.
   than "about the same". The load range, the spike cap and a hold are the server's; it adds no limit.
 - **Where:** the season page, which is empty without a plan and where the question belongs; Program already holds the days, a
   draft and the coach's plan. Today has one line when a race is within 16 weeks. Nothing is stored and no migration was needed.
+
+## 2026-12-28: Depth on the maps is baked once, and clouds stay behind the run
+
+- **Shade in the folds, once per map.** How open each place is comes from the heights alone, near and wide, measured from the
+  slope it lies on, so a hillside is not dark for being steep. The dark at the feet of trees, houses and lifts is drawn once
+  into one more picture (up to 2,048 by 2,048, about 5.6 MB). A frame reads one picture more and draws nothing more; a pass over the whole
+  screen would cost every frame and shimmer in a film. Ground that is dark by itself keeps more of its light.
+- **The line keeps its colour in the middle.** Its sides are darker, a thin light runs along the sunny one, and its shade lies on the
+  ground beside it.
+- **Clouds and fog keep out of a circle around the run,** and of everything nearer than what the camera looks at. Fog begins below the
+  block's edge and rises further off. `scripts/scene-air.test.mjs` measures that along a film's way and from low and high.
+- **The painted ski map** has the same: shade in gullies and beside the pistes, darker feet of trees, mist only far from the
+  pistes. Shade there is cooler than light, because grey shade made the snow look dirty.
