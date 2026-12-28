@@ -10,7 +10,7 @@ import SwiftUI
 
 struct TrendsTab: View {
     enum Page: Hashable, Identifiable {
-        case lift(OpenLift), strength, load, running, body, season, review, year, bothSides, race(String)
+        case lift(OpenLift), strength, load, running, fitness, body, season, review, year, bothSides, race(String)
         var id: Self { self }
     }
 
@@ -36,7 +36,7 @@ struct TrendsTab: View {
             let unit = model.settings.unit
             TrainingTrendsScreen(reads: reads, timeZone: zone, unit: unit, today: day.today, reload: reload,
                                  openLift: { page = .lift(OpenLift(id: $0, name: $1)) }, openStrength: { page = .strength },
-                                 openLoad: { page = .load }, openRunning: { page = .running }, openBody: { page = .body },
+                                 openLoad: { page = .load }, openRunning: { page = .running }, openFitness: { page = .fitness }, openBody: { page = .body },
                                  openSeason: { page = .season }, openReview: { page = .review }, openYear: { page = .year },
                                  openBothSides: { page = .bothSides })
                 .paperBar()
@@ -47,8 +47,8 @@ struct TrendsTab: View {
                         case .strength: StrengthPlace(reads: reads, zone: zone, unit: unit, today: day.today, reload: reload)
                         case .load: TrainingLoadScreen(reads: reads, timeZone: zone, today: day.today, reload: reload)
                         case .running: RunningPage(reads: reads, zone: zone, today: day.today, reload: reload)
-                        case .body:
-                            WellnessScreen(reads: reads, timeZone: zone, unit: unit, now: Self.now, reload: reload)
+                        case .fitness: FitnessPlace(reads: reads, zone: zone, today: day.today, reload: reload)
+                        case .body: BodyPlace(reads: reads, zone: zone, unit: unit, today: day.today, reload: reload)
                         case .season:
                             SeasonScreen(reads: reads, timeZone: zone, unit: unit, today: day.today,
                                          calendarFrom: day.adding(-14), calendarTo: day.adding(28), reload: reload)
@@ -168,6 +168,51 @@ private struct WeekReviewPlace: View {
     }
 }
 
+/// Fitness, and what it leads to: your climbs, a run, the zones.
+private struct FitnessPlace: View {
+    let reads: RunReads.Source
+    let zone: TimeZone
+    let today: String
+    let reload: Int
+    @State private var zones = false
+    @State private var climbs = false
+    @State private var run: String?
+
+    var body: some View {
+        FitnessScreen(reads: reads, timeZone: zone, today: today, reload: reload, openRun: { run = $0 }, openClimbs: { climbs = true }, openZones: { zones = true })
+            .navigationDestination(isPresented: $zones) { RunningZonesScreen(reads: reads, timeZone: zone, reload: reload).openedPage() }
+            .navigationDestination(isPresented: $climbs) { ClimbsPlace(reads: reads, zone: zone, today: today, reload: reload).openedPage() }
+            .navigationDestination(item: $run) { ActivityScreen(reads: reads, id: $0, timeZone: zone, reload: reload).openedPage() }
+    }
+}
+
+struct ClimbsPlace: View {
+    let reads: RunReads.Source
+    let zone: TimeZone
+    let today: String
+    let reload: Int
+    @State private var run: String?
+
+    var body: some View {
+        ClimbsScreen(reads: reads, timeZone: zone, today: today, reload: reload, openRun: { run = $0 })
+            .navigationDestination(item: $run) { ActivityScreen(reads: reads, id: $0, timeZone: zone, reload: reload).openedPage() }
+    }
+}
+
+private struct BodyPlace: View {
+    let reads: RunReads.Source
+    let zone: TimeZone
+    let unit: LoadUnit
+    let today: String
+    let reload: Int
+    @State private var injuries = false
+
+    var body: some View {
+        WellnessScreen(reads: reads, timeZone: zone, unit: unit, now: TrendsTab.now, reload: reload, openInjuries: { injuries = true })
+            .navigationDestination(isPresented: $injuries) { InjuryTimelineScreen(reads: reads, timeZone: zone, today: today, reload: reload).openedPage() }
+    }
+}
+
 private struct RunningPage: View {
     let reads: RunReads.Source
     let zone: TimeZone
@@ -181,8 +226,8 @@ private struct RunningPage: View {
     }
 }
 
-private extension View {
-    func paperBar() -> some View {
+extension View {
+    fileprivate func paperBar() -> some View {
         toolbarBackground(Theme.paper, for: .navigationBar).toolbarBackground(.visible, for: .navigationBar)
     }
 

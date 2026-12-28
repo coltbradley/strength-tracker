@@ -10771,3 +10771,34 @@ with its heights and distances in this phone's unit: the one exception to "text 
 - **A block** is `block_review_evidence`, with sets, bests and bodyweight beside it. Workouts done and planned are two counts.
 - **"Did it help?" reads `adaptation_outcomes` as frozen** and works nothing out again. It gives before and after, not a verdict: it
   shows what came after a change, not what caused it.
+
+## 2026-12-28: Fitness, your climbs, a fuller ski season and injuries week by week (iPhone and Mac)
+
+- **Fitness** (Trends, under running) is separate facts with no score: speed at one heart rate, heart rate over long runs, best
+  efforts, and critical speed where the athlete confirmed one. Over 3 months, 6 months, a year or all. The best efforts of the
+  last 8 weeks under "How hard the runs were" are gone, so there is one list. The watch's VO2 max is not shown: the sync does
+  not save it.
+- **Heart rate only from runs with evidence of a chest strap,** by the rule of a run's own page (`HeartSource`).
+- **Speed at the same heart rate** uses level running (under 2.5%) after the first ten minutes and within the first 70, without
+  stops, at the heart rate the athlete ran most at in that time, to 5 bpm. A run needs six minutes within 7.5 bpm of it. Road
+  and trail are never mixed; the one with more runs is shown. **Long runs** use the metres per beat of like slopes, late against
+  early, as a run's own page does.
+- **A change is said only** when the first and last third of the time, four runs each and eight weeks between the ends, differ
+  by more than 2% of speed (3 points for long runs), 1.25 times what one run differs from the next, and chance 1 in 100. In
+  20,000 made-up half years without a change it was said in at most 1 of 100. Where form came and went by half the usual scatter
+  over six weeks, it was said in 1 to 6 of 100. A true change of three scatters from start to end was found in 8 of 10 with 25
+  runs, but 3 of 10 with 14 and 1 of 20 with 10: with few runs it stays silent.
+- **Best efforts** count stops as time, leave out treadmills and anything over 7.5 m/s, and leave out a stretch that ends more
+  than 1% lower than it began. Where heights are unknown that is said beside the effort.
+- **Your climbs** (from Fitness, and from Record under Endurance) are those of at least 50 m gone up twice or more. A run went up
+  it when it passed within 35 m of a place every 100 m, in order. Times are over exactly that piece, stops included; its height
+  is measured once. From there a run opens, whose page has the comparison on the same ground.
+- **Privacy.** Runs are worked down on the device to a few kilobytes and kept in the account's read cache. A summary holds
+  distances along the run, never a place. Routes stay in the copy the map already keeps. Nothing went to a view, a tool, the
+  coach or a sync stream, and there is no migration. Another rule for the summary needs another key (`fitnessKey`).
+- **Ski season** also has the day with the most descent and the lifts ridden most often, by the names on the map. Only the six
+  newest days are open when there are many.
+- **Injuries, week by week** (from Body) sets each confirmed injury above the training load of the same weeks: the most serious
+  answer at a check-in, the worst pain, and the weekly questions as the server scored them for their version. Two versions are
+  named and not compared. Red flags are a list of their own. The scores' view does not leave out unconfirmed proposals, so only
+  what belongs to an episode in `v_injury_state` is asked for or shown. It gives no advice and says that side by side is no cause.

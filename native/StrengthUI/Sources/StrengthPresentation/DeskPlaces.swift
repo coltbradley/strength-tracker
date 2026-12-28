@@ -43,7 +43,7 @@ public enum DeskPage: Hashable, Sendable {
     case activity(String)
     /// The name where the row that led here had it.
     case lift(id: String, name: String?)
-    case allLifts, load, running, zones, body, year, bothSides, strength
+    case allLifts, load, running, zones, body, year, bothSides, strength, fitness, climbs, injuries
     /// A block of training, by its name.
     case block(name: String, choice: BlockChoice)
     /// nil is the next main race.
@@ -63,6 +63,9 @@ public enum DeskPage: Hashable, Sendable {
         case .bothSides: BothSides.title
         case .strength: "Strength"
         case .block(let name, _): name
+        case .fitness: Fitness.title
+        case .climbs: Climbs.title
+        case .injuries: InjuryTimeline.title
         }
     }
 
@@ -81,6 +84,9 @@ public enum DeskPage: Hashable, Sendable {
         case .bothSides: "both-sides"
         case .strength: "strength"
         case .block(_, let choice): "block:\(choice.key)"
+        case .fitness: "fitness"
+        case .climbs: "climbs"
+        case .injuries: "injuries"
         case .race(let id): "race:\(id ?? "next")"
         }
     }

@@ -54,10 +54,10 @@ public struct SkiSeasonDay: Identifiable, Equatable, Sendable {
 }
 
 public struct SkiSeason: Identifiable, Equatable, Sendable {
-    /// The fastest run and where to see it.
+    /// The fastest run, or the day with the most descent, and where to see it.
     public struct Top: Equatable, Sendable {
-        /// "63 km/h".
-        public var speed: String
+        /// "63 km/h", "2,840 m down".
+        public var value: String
         /// "Sat 28 Nov 2026".
         public var date: String
         /// "from 3 of 4 days, 1 unknown"; nil when every day's is known.
@@ -73,6 +73,8 @@ public struct SkiSeason: Identifiable, Equatable, Sendable {
     public var facts: [Fact]
     /// nil when no day's speed is known.
     public var top: Top?
+    /// The day with the most descent; nil with one day, or where it is not known.
+    public var best: Top?
     /// Newest first.
     public var days: [SkiSeasonDay]
     /// The runs found on the days where somebody looked.
@@ -134,7 +136,11 @@ public struct SkiSeason: Identifiable, Equatable, Sendable {
         let speeds = all.compactMap { d in d.activity.ski?.maxSpeedMps.map { (d, $0) } }
         // Of two alike, the first time it was reached.
         top = speeds.reversed().max { $0.1 < $1.1 }.map { d, speed in
-            Top(speed: EnduranceText.speed(speed), date: Dates.longDay(d.day), coverage: coverage(speeds.count), activityId: d.activity.id)
+            Top(value: EnduranceText.speed(speed), date: Dates.longDay(d.day), coverage: coverage(speeds.count), activityId: d.activity.id)
+        }
+        let downs = all.compactMap { d in SkiDay.down(d.activity).map { (d, $0) } }
+        best = downs.count < 2 ? nil : downs.reversed().max { $0.1 < $1.1 }.map { d, metres in
+            Top(value: "\(EnduranceText.height(metres)) down", date: Dates.longDay(d.day), coverage: coverage(downs.count), activityId: d.activity.id)
         }
         self.days = all.map { Self.row($0.day, $0.activity) }
     }

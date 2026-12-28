@@ -23,6 +23,7 @@ public struct TrainingTrendsScreen: View {
     let openStrength: () -> Void
     let openLoad: () -> Void
     let openRunning: () -> Void
+    let openFitness: () -> Void
     let openBody: () -> Void
     let openSeason: (() -> Void)?
     let openReview: (() -> Void)?
@@ -48,7 +49,7 @@ public struct TrainingTrendsScreen: View {
     /// passes `openSeason` too, and one with the page of a week `openReview`.
     public init(reads: any TrainingTrendsReads, timeZone: TimeZone, unit: LoadUnit, today: String, reload: Int,
                 openLift: ((String, String) -> Void)? = nil, openStrength: @escaping () -> Void, openLoad: @escaping () -> Void,
-                openRunning: @escaping () -> Void, openBody: @escaping () -> Void, openSeason: (() -> Void)? = nil,
+                openRunning: @escaping () -> Void, openFitness: @escaping () -> Void, openBody: @escaping () -> Void, openSeason: (() -> Void)? = nil,
                 openReview: (() -> Void)? = nil, openYear: (() -> Void)? = nil, openBothSides: (() -> Void)? = nil) {
         self.reads = reads
         self.timeZone = timeZone
@@ -59,6 +60,7 @@ public struct TrainingTrendsScreen: View {
         self.openStrength = openStrength
         self.openLoad = openLoad
         self.openRunning = openRunning
+        self.openFitness = openFitness
         self.openBody = openBody
         self.openSeason = openSeason
         self.openReview = openReview
@@ -223,6 +225,8 @@ public struct TrainingTrendsScreen: View {
             RunTotalsView(reads: reads, range: $runRange, timeZone: timeZone, today: today, reload: reload, isOpen: isOpen,
                           holds: holds(360, isOpen), settled: { settled.insert(.running) })
             if isOpen {
+                Divider()
+                CardLink("Fitness: heart rate, best efforts, climbs", action: openFitness).accessibilityIdentifier("open-fitness")
                 Divider()
                 CardLink("More about running", action: openRunning).accessibilityIdentifier("open-running")
             }
@@ -696,15 +700,12 @@ struct WeeklyChartView: View {
 struct IntensityCard: View {
     let model: RunIntensityModel
     @State private var at: Double?
-    @State private var duration = 600
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             NoteText(RunIntensityModel.span)
             Text("Minutes in each run").font(Words.strong)
             if model.runs.isEmpty { NoteText(RunIntensityModel.noRuns) } else { domains }
-            Text("Best efforts").font(Words.strong).padding(.top, 6)
-            if model.durations.isEmpty { NoteText(RunIntensityModel.noEfforts) } else { efforts }
             Text("Your thresholds").font(Words.strong).padding(.top, 6)
             ForEach(model.anchors) { FactView(fact: $0, prominent: false) }
             if let note = model.anchorNote { NoteText(note) }
@@ -732,35 +733,6 @@ struct IntensityCard: View {
         }
         ForEach(model.notes, id: \.self) { NoteText($0) }
         TextList(label: "Run by run", one: "run", chart: "intensity", rows: model.runs.reversed().map { WeekText(monday: $0.index, title: $0.title, text: $0.text) })
-    }
-
-    @ViewBuilder var efforts: some View {
-        let shown = model.durations.first { $0.id == duration } ?? model.durations[model.durations.count - 1]
-        Picker("Over", selection: Binding(get: { shown.id }, set: { duration = $0 })) {
-            ForEach(model.durations) { Text($0.label).tag($0.id) }
-        }
-        .pickerStyle(.segmented)
-        Text(shown.headline).font(Words.plain).monospacedDigit().fixedSize(horizontal: false, vertical: true)
-        Chart(shown.efforts) { e in
-            PointMark(x: .value("Day", Double(e.day) + 0.5), y: .value("Pace", e.pace))
-                .symbolSize(28)
-                .foregroundStyle(TrendInk.run)
-        }
-        .weekAxis(model.axis)
-        // Faster is higher.
-        .chartYScale(domain: .automatic(includesZero: false, reversed: true))
-        .chartYAxis {
-            AxisMarks(values: .automatic(desiredCount: 3)) { value in
-                AxisGridLine()
-                AxisValueLabel {
-                    if let s = value.as(Double.self), s > 0 { Text(DistanceUnit.current.pace(seconds: s)).font(Words.note) }
-                }
-            }
-        }
-        .frame(height: 120)
-        .chartSpoken("Best \(shown.label) pace in each run. \(shown.headline)")
-        NoteText(RunIntensityModel.effortsNote)
-        TextList(label: "Run by run", one: "run", chart: "efforts", rows: shown.efforts.enumerated().reversed().map { WeekText(monday: $0.offset, title: $0.element.title, text: $0.element.text) })
     }
 
     /// One hue, darker with intensity; stripes for what could not be placed.
