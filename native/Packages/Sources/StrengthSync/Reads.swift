@@ -51,9 +51,11 @@ public struct ResolvedPrescription: Codable, Equatable, Sendable, Identifiable {
     public var tracking: String?
     /// primary / accessory / prehab / optional; nil = unspecified. Carried so a copy keeps it.
     public var role: String?
+    /// The coach's target RPE, for the same reason.
+    public var targetRpe: Double?
 
     enum CodingKeys: String, CodingKey {
-        case id, position, sets, notes, section, tracking, role
+        case id, position, sets, notes, section, tracking, role, targetRpe = "target_rpe"
         case plannedWorkoutId = "planned_workout_id", exerciseId = "exercise_id", exerciseName = "exercise_name"
         case repsMin = "reps_min", repsMax = "reps_max", restSeconds = "rest_seconds", loadKg = "load_kg"
         case loadPctTm = "load_pct_tm", resolvedLoadKg = "resolved_load_kg", supersetGroup = "superset_group"
@@ -83,6 +85,7 @@ public struct ResolvedPrescription: Codable, Equatable, Sendable, Identifiable {
         section = try c.decodeIfPresent(String.self, forKey: .section)
         tracking = try c.decodeIfPresent(String.self, forKey: .tracking)
         role = try c.decodeIfPresent(String.self, forKey: .role)
+        targetRpe = Self.lossy(c, .targetRpe)
     }
 
     static func lossy(_ c: KeyedDecodingContainer<CodingKeys>, _ k: CodingKeys) -> Double? {

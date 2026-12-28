@@ -48,6 +48,7 @@
           "set_type" : "warmup",
           "sets" : 1,
           "superset_group" : null,
+          "target_rpe" : null,
           "tracking" : "reps"
         },
         {
@@ -69,6 +70,7 @@
           "set_type" : "working",
           "sets" : 3,
           "superset_group" : null,
+          "target_rpe" : null,
           "tracking" : "reps"
         }
       ],
@@ -95,6 +97,7 @@
           "set_type" : "working",
           "sets" : 3,
           "superset_group" : 1,
+          "target_rpe" : null,
           "tracking" : "reps"
         },
         {
@@ -116,6 +119,7 @@
           "set_type" : "working",
           "sets" : 3,
           "superset_group" : 1,
+          "target_rpe" : null,
           "tracking" : "reps"
         }
       ],
@@ -142,6 +146,7 @@
           "set_type" : "working",
           "sets" : 2,
           "superset_group" : null,
+          "target_rpe" : null,
           "tracking" : "reps"
         }
       ],
@@ -168,6 +173,7 @@
           "set_type" : "working",
           "sets" : 2,
           "superset_group" : null,
+          "target_rpe" : null,
           "tracking" : "time"
         }
       ],
@@ -314,6 +320,7 @@
               "set_type" : "warmup",
               "sets" : 1,
               "superset_group" : null,
+              "target_rpe" : null,
               "tracking" : "reps"
             },
             {
@@ -335,6 +342,7 @@
               "set_type" : "working",
               "sets" : 4,
               "superset_group" : null,
+              "target_rpe" : null,
               "tracking" : "reps"
             },
             {
@@ -356,6 +364,7 @@
               "set_type" : "working",
               "sets" : 3,
               "superset_group" : 1,
+              "target_rpe" : null,
               "tracking" : "reps"
             },
             {
@@ -377,6 +386,7 @@
               "set_type" : "working",
               "sets" : 3,
               "superset_group" : 1,
+              "target_rpe" : null,
               "tracking" : "reps"
             },
             {
@@ -398,6 +408,7 @@
               "set_type" : "working",
               "sets" : 2,
               "superset_group" : null,
+              "target_rpe" : null,
               "tracking" : "time"
             }
           ],
