@@ -93,6 +93,7 @@ jobs:
           cd "$RUNNER_TEMP/pack" && cat manifest.json
           ski=(); credit=""
           if [ -f ski.pmtiles ]; then ski=(ski.pmtiles); credit=" Ski lifts and runs © OpenStreetMap contributors (ODbL), via the Overture Maps Foundation."; fi
+          if grep -q '"trail_facts"' manifest.json; then credit="$credit Trail surface, difficulty, visibility and fords © OpenStreetMap contributors (ODbL), cut by SliceOSM of OpenStreetMap US."; fi
           ground=(); if [ -f ground.pmtiles ]; then ground=(ground.pmtiles); credit="$credit Ground cover and colour © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium; plant regions: RESOLVE Ecoregions 2017."; fi
           licence="Streets, trails and ski files: Open Database License (ODbL) 1.0, https://opendatacommons.org/licenses/odbl/1-0/, made by scripts/map-pack in this repository."
           if [ -f ground.pmtiles ]; then licence="$licence Ground file: Creative Commons Attribution 4.0 International (CC BY 4.0), https://creativecommons.org/licenses/by/4.0/, cut to the region, resampled and combined."; fi
