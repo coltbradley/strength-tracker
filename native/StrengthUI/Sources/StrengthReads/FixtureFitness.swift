@@ -41,6 +41,16 @@ extension FixtureReads: FitnessReads {
         return wrap(out)
     }
 
+    public func fitnessHeart(today: String) async -> Cached<FitnessHeart>? {
+        let peaks = [186.0, 184, 183, 181].enumerated().map { i, bpm -> LongRun in
+            var run = LongRun(id: "fit-peak-\(i)", sport: "run", startedAt: "2026-10-0\(i + 1)T06:40:00+00:00")
+            run.hrSource = "chest_strap"
+            run.maxHr = bpm
+            return run
+        }
+        return wrap(FitnessHeart(resting: (0..<30).map { Double(49 + $0 % 3) }, peaks: peaks))
+    }
+
     /// One of those runs, for its own page.
     static func fitnessDetail(_ id: String) -> ActivityDetail? {
         fitness.first { $0.run.id == id }.map { f in

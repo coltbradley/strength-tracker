@@ -10922,3 +10922,27 @@ The athlete asked for VO2 max and any other reading worth having, as signal and 
   (VO2 max again); heat and altitude acclimatisation (no evidence it can be acted on, and only sent with a new VO2 max); the activity
   list's VO2 max (whole numbers, a second series); cycling VO2 max; Apple Health's (the app reads nothing from Health, and Garmin does not
   write it there). A second source would be a line of its own, never mixed in.
+
+## 2026-12-28: Our own VO2 max, beside the watch's (feat/vo2max)
+
+The owner asked for calculations that do not rest on Garmin's. One of the two routes earned its place. Figures: `scripts/vo2max-noise.mjs`,
+4,000 made-up runners whose true value is known, with economy 6% apart, their own heart-rate line, noise and summer heat.
+
+- **Kept: the speed held at one heart rate** (level road, chest strap, after the warm-up and within 70 minutes), the oxygen it costs
+  (Léger and Mercier 1984), and the share of VO2 max at that share of heart rate reserve (treadmill running, PMC9779181, Table 3). It needs
+  a resting heart rate (14 nights) and the highest that two strap runs reached. Both are measurements; neither is guessed from age. No
+  Garmin VO2 max, threshold, zone or training effect goes in. Level ground instead of a correction for grade; trail runs are left out.
+- **It is shown as a range, 0.93 to 1.2 times the estimate,** which held the truth for 8 in 10. The estimate read 5% low on average, 10% apart
+  (one standard deviation); a highest heart rate 10 beats too low makes it 10% low. The width is mostly economy, which no run shows.
+- **It is not a second opinion on fitness.** With both heart rates fixed, it is speed at the same heart rate in other units, so it takes
+  that card's verdict and never makes one. The sentence therefore names one side to go by, ours, because it counts only level ground with a strap.
+- **Heat is the weak point, and it is the speed card's too.** `MonthsChange` says a change that is not there in 1 of 100 years without
+  heat, but in 24 of 100 when summer adds 5 beats and one end of the year is warm (19 of 100 quarters). `HeldTrend`
+  (feat/zones-over-time) evens out warm air. When both are merged ours must be fed from it.
+- **Dropped: best efforts** (Daniels and Gilbert). An all-out race gave a good level (7% apart), but a run does not say whether it was all out:
+  a mean heart rate over 90% of the highest seen let through 57 of 100 hard runs that were not, and over 94% still 27 while losing 30
+  of 100 races. Two all-out races with no change between them lay over 4% apart 43 times in 100, so it has no trend either. With their
+  own cost of running it read 12% low, as others found against a laboratory (Scudamore 2018).
+- **On this device, not in a view.** The digests already hold the level running of every run and are read through
+  `v_live_activities` under RLS. Going over a year of samples in SQL again would cost more and say the same. Nothing is stored on the server.
+- **Threshold:** `threshold_from_runs` and `threshold_opinions` (feat/zones-over-time) already set ours beside `watch_estimate`. No second one was made.

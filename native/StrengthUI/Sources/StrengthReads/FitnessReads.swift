@@ -22,6 +22,19 @@ public protocol FitnessReads: Sendable {
     func fitnessAnchors() async -> Cached<[RunAnchor]>?
     /// The watch's running VO2 max on the days it made a new one, on or after `since`; oldest first.
     func fitnessVO2Max(since: String?) async -> Cached<[VO2MaxReading]>?
+    /// The athlete's own resting and highest heart rates, as measured.
+    func fitnessHeart(today: String) async -> Cached<FitnessHeart>?
+}
+
+public struct FitnessHeart: Codable, Sendable, Equatable {
+    /// Beats a minute at rest on the nights of the last 90 days.
+    public var resting: [Double]
+    /// The runs of two years with the highest heart rates, each with what says how it was measured.
+    public var peaks: [LongRun]
+    public init(resting: [Double], peaks: [LongRun]) {
+        self.resting = resting
+        self.peaks = peaks
+    }
 }
 
 /// ml/kg/min, the watch's own estimate.
@@ -133,6 +146,19 @@ private struct FitnessVO2MaxRow: Decodable, Sendable {
     enum CodingKeys: String, CodingKey { case day, value = "vo2max_running" }
 }
 
+private struct FitnessRestRow: Decodable, Sendable {
+    @LossyNumber var restingHr: Double?
+    enum CodingKeys: String, CodingKey { case restingHr = "resting_hr" }
+}
+
+private struct FitnessPeakRow: Decodable, Sendable {
+    var id: String
+    var sport: String
+    var startedAt: String
+    @LossyNumber var maxHr: Double?
+    enum CodingKeys: String, CodingKey { case id, sport, startedAt = "started_at", maxHr = "max_hr" }
+}
+
 private struct FitnessRunRow: Decodable, Sendable {
     var id: String
     var sport: String
@@ -226,6 +252,40 @@ extension PostgRESTAnalysisReads: FitnessReads {
             } catch ReadError.refused(_, _, let code, _) where code == "42703" {
                 return [] // a server from before it kept any
             }
+        }
+    }
+
+    public func fitnessHeart(today: String) async -> Cached<FitnessHeart>? {
+        await cached("fitness_heart", "mac:fitness-heart") {
+            async let nights = get([FitnessRestRow].self, "wellness_daily", [
+                ("select", "resting_hr"), ("source", "eq.garmin"), ("resting_hr", "not.is.null"),
+                ("day", "gte.\(Self.day(today, minus: 90))"), ("order", "day.desc"),
+            ])
+            let rows = try await get([FitnessPeakRow].self, "v_live_activities", [
+                ("select", "id,sport,started_at,max_hr"), ("sport", "in.(\(LongRun.sports.joined(separator: ",")))"), ("max_hr", "not.is.null"),
+                ("started_at", "gte.\(Self.day(today, minus: 730))T00:00:00Z"), ("order", "max_hr.desc,id.desc"), ("limit", "60"),
+            ])
+            async let found = getByIds(rows.map(\.id)) { ids in
+                try await self.get([FitnessChannel].self, "activity_streams", [
+                    ("select", "activity_id,channel,sample_count"), ("activity_id", ids), ("channel", "in.(rr,gct_balance)"),
+                ])
+            }
+            async let said = getByIds(rows.map(\.id)) { ids in
+                try await self.get([FitnessSaid].self, "v_activity_annotations", [
+                    ("select", "activity_id,hr_source"), ("activity_id", ids), ("hr_source", "not.is.null"),
+                ])
+            }
+            let channels = Dictionary(grouping: try await found, by: \.activityId)
+            let source = Dictionary(try await said.map { ($0.activityId, $0.hrSource) }, uniquingKeysWith: { a, _ in a })
+            let peaks = rows.map { r -> LongRun in
+                var run = LongRun(id: r.id, sport: r.sport, startedAt: r.startedAt)
+                run.maxHr = r.maxHr
+                run.hrSource = source[r.id] ?? nil
+                run.beats = channels[r.id]?.first { $0.channel == "rr" }?.sampleCount
+                run.hasBalance = channels[r.id]?.contains { $0.channel == "gct_balance" && $0.sampleCount > 0 } ?? false
+                return run
+            }
+            return FitnessHeart(resting: try await nights.compactMap(\.restingHr), peaks: peaks)
         }
     }
 

@@ -65,7 +65,9 @@ public struct Fitness: Equatable, Sendable {
     /// Which runs heart rate was taken from.
     public var hearts: String
     public var criticalSpeed: Fact?
-    /// The watch's own VO2 max, held against `speed`.
+    /// What `speed` is made of, for our own VO2 max.
+    var steady: OwnVO2Max.Steady?
+    /// VO2 max two ways, held against `speed`.
     public var watch: WatchVO2Max?
     public var runs: Int
 
@@ -110,6 +112,8 @@ public struct Fitness: Equatable, Sendable {
         if let (trail, s) = found, s.runs.count >= fewest {
             out.bpm = "\(s.bpm) bpm"
             out.speed = speed(s, isTrail: trail, today, timeZone)
+            // On a trail the ground, and not the lungs, decides how fast one runs.
+            if !trail { out.steady = .init(bpm: Double(s.bpm), runs: s.runs.map { .init(day: $0.run.day, speed: $0.speed) }) }
         }
         let long = straps.compactMap { r in r.digest.perBeat.map { (r, $0) } }
         if long.count >= fewest { out.drift = drift(long, today, timeZone) }

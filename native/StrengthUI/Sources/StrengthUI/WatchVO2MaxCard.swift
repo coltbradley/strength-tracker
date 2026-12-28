@@ -1,4 +1,4 @@
-// The card for the watch's VO2 max on the Running page. Read-only; words and
+// The card for VO2 max, the watch's and ours, on the Running page. Read-only; words and
 // numbers are decided in StrengthPresentation (WatchVO2Max.swift).
 
 #if canImport(SwiftUI)
@@ -20,8 +20,9 @@ struct WatchVO2MaxCard: View {
                 // Without a line there is nothing to see in a few dots.
                 if !model.line.isEmpty {
                     chart
-                    NoteText(WatchVO2Max.key)
+                    NoteText(WatchVO2Max.key + (model.own.isEmpty ? "" : WatchVO2Max.ownKey))
                 }
+                NoteText(model.ours)
                 if let last = model.last { NoteText(last) }
             }
         }
@@ -37,8 +38,13 @@ struct WatchVO2MaxCard: View {
                 PointMark(x: .value("Day", Double(d.day)), y: .value("Reading", d.value)).symbolSize(12).foregroundStyle(TrendInk.run.opacity(0.55))
             }
             ForEach(model.line) { p in
-                LineMark(x: .value("Day", Double(p.day)), y: .value("Average", p.mean))
+                LineMark(x: .value("Day", Double(p.day)), y: .value("Average", p.mean), series: .value("Whose", "watch"))
                     .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
+                    .foregroundStyle(TrendInk.run)
+            }
+            ForEach(model.own) { p in
+                LineMark(x: .value("Day", Double(p.day)), y: .value("Average", p.mean), series: .value("Whose", "ours"))
+                    .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round, dash: [6, 5]))
                     .foregroundStyle(Theme.text)
             }
         }

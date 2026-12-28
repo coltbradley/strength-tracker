@@ -601,3 +601,7 @@ about, never refused, edited or moved.
   (`vo2max_ask_after`, `threshold_ask_after`) and in the result's `fitness`, and is
   never an error of the run. A server that does not name `vo2max_through` in its
   progress is not asked to store it.
+- Our own VO2 max (`OwnVO2Max.swift`) takes nothing Garmin worked out. It is
+  always a range, never called a test, needs a measured resting and highest
+  heart rate, and takes its direction from the page's own answer. It never
+  has a verdict of its own.
