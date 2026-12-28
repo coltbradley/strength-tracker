@@ -133,9 +133,9 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   presentation only: no view, derived metric or MCP tool reads it, and none
   may.
 - The second exception is the athlete's fuel presets, `fuel_presets`
-  (20261209100000, TP-10, `docs/decisions.md` 2026-12-09): a label and grams
-  of carbohydrate, tapped to build a run's `carbs_g` total in the post-run
-  prompt. They sync because a preset made on the phone after one run must be
+  (20261209100000, TP-10, `docs/decisions.md` 2026-12-09): a label and what
+  one holds (carbohydrate in g, and since 20261228100000 fluid in ml and
+  sodium in mg, both optional), tapped to build a run's totals. They sync because a preset made on the phone after one run must be
   there after the next, on whichever device asks. An owner table in the
   `my_endurance` stream, written only from the athlete's own session, so no
   service caller (the MCP server, the coach) can put a label on the prompt.

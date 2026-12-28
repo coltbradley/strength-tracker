@@ -504,6 +504,14 @@ about, never refused, edited or moved.
   rate built on it) when it is false, never the athlete's own totals and
   taps, as `get_race_debriefs` keeps the debrief and withholds the splits.
 - Fuel presets are the second synced setting (`docs/rules/offline.md`).
+- An athlete's client writes fuel through `log_run_fuel` (20261228100000,
+  SECURITY INVOKER) and nothing else: it changes only the fuel fields named
+  and keeps gear, HR source and note as they are when it runs. Never queue an
+  insert into `activity_annotations` with "ignore duplicates": the guard
+  retires the live row before the conflict is seen, so a replay leaves the
+  run with no answer (validate-db, "run fuel: the trap").
+- Counts per product are not stored on the server. The phone that wrote them
+  keeps them in its own log; every other device has the totals.
 
 ## Fuel rules (TP-11)
 

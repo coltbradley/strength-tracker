@@ -16,7 +16,7 @@ import Supabase
 import SwiftUI
 
 enum RunReads {
-    typealias Source = any EnduranceReads & AccountReads & AnalysisReads & TrainingWeekReads & TrainingTrendsReads & RunningZonesReads & RunningPlanReads & RunningPlanWrites & PlannedRunReads & RouteMapReads & CheckinReads & AdaptationReads
+    typealias Source = any EnduranceReads & AccountReads & AnalysisReads & TrainingWeekReads & TrainingTrendsReads & RunningZonesReads & RunningPlanReads & RunningPlanWrites & PlannedRunReads & RouteMapReads & CheckinReads & AdaptationReads & FuelReads
 
     static let folder = AppModel.dataDirectory.appendingPathComponent("run-reads", isDirectory: true)
     static let cache = AccountCache(directory: folder)

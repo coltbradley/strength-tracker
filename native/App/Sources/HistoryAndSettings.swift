@@ -420,6 +420,10 @@ struct QueueView: View {
         case .editBodyweight: "Weigh-in correction"
         case .deleteBodyweight: "Weigh-in removed"
         case .sendFeedback: "Problem report"
+        case .logRunFuel: "Fuel on a run"
+        case .addFuelPreset: "New fuel product"
+        case .retireFuelPreset: "Fuel product removed"
+        case .skipFuelPrompt: "Fuel question put away"
         }
     }
 

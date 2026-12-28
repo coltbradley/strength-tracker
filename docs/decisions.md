@@ -10294,3 +10294,19 @@ It opens from Trends, and from one line on Today on Sunday from 17:00 and on Mon
   whole feet, not round ones. A trail's length is there to a tenth of a kilometre, and is turned into miles from that.
 - **Typed miles** are saved to a hundredth of a kilometre, all the plan's column holds. That is finer than a hundredth of a
   mile, so what was typed comes back as typed.
+
+## 2026-12-28: Fuel is entered on the run's page (iPhone)
+
+- **Taps on the person's own products**, and plain fields for the rest. The server keeps totals on the run's annotation, as
+  TP-10 decided. "Took nothing" is three zeros; a field left alone stays unknown.
+- **One function writes it, `log_run_fuel`** (20261228100000, SECURITY INVOKER, no policy changed). It takes only the fuel
+  fields that changed and keeps the rest of the live row, read under the athlete's lock. The usual queued insert that ignores
+  duplicates cannot be used: replayed, it retires the row it had written and leaves the run with none.
+- **Presets gain fluid and sodium, both optional, and may hold 0 g of carbs** (water). They must hold something.
+- **Per hour is `v_activity_annotations`' own figure:** moving time, elapsed only when the watch gave no moving time. The app
+  works a rate out itself only while tapping or waiting to send, by the view's own steps; validate-db compares the two rules.
+- **Counts per product stay on the phone that tapped them.** Another device shows the totals. A `fuel_items` column on the
+  annotation would carry them and is proposed, not built.
+- **The app asks through Today's line,** last of its reasons, for a run of today or yesterday that `v_fuel_history` calls due.
+  "Don't ask about this run" is the recorded skip. No notification.
+- "Fuel on long runs" shows the person's own rates and no target. The gut-training rules belong to a plan, not to this page.

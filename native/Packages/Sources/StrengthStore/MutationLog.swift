@@ -58,6 +58,14 @@ public enum MutationName: String, Codable, Sendable, CaseIterable {
     case deleteBodyweight = "delete_bodyweight"
     /// `feedback` upsert on id, ignore duplicates (a problem report, BugReport.swift).
     case sendFeedback = "send_feedback"
+    /// `log_run_fuel` RPC: what was taken during a run (RunFuelLog.swift).
+    case logRunFuel = "log_run_fuel"
+    /// `fuel_presets` upsert on id, ignore duplicates.
+    case addFuelPreset = "add_fuel_preset"
+    /// `fuel_presets` update of retired_at.
+    case retireFuelPreset = "retire_fuel_preset"
+    /// `report_prompts` upsert on id, ignore duplicates: do not ask about this run's fuel.
+    case skipFuelPrompt = "skip_fuel_prompt"
 
     /// An online plan edit, which has no direct-write path at all.
     public var isPlanEdit: Bool {
