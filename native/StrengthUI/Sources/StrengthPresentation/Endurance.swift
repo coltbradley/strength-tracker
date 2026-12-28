@@ -232,6 +232,12 @@ public struct Fact: Identifiable, Equatable, Sendable {
     public var label: String
     public var value: String
     public var detail: String?
+
+    public init(label: String, value: String, detail: String? = nil) {
+        self.label = label
+        self.value = value
+        self.detail = detail
+    }
 }
 
 public struct LapRow: Identifiable, Equatable, Sendable {
