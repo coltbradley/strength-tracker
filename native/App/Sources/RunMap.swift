@@ -125,6 +125,7 @@ struct FullMap: View {
             VStack(spacing: 0) {
                 stage
                 // Beside the map, never on it.
+                FilmChip()
                 if let timeline { panel(timeline) }
             }
             .background(Theme.paper)
@@ -176,7 +177,6 @@ struct FullMap: View {
             }
             .overlay(alignment: .bottomTrailing) {
                 VStack(alignment: .trailing, spacing: 0) {
-                    FilmChip()
                     if shows == .flat || !tints.isEmpty { MapControls(tools: tools, tints: tints, skis: timeline?.skis ?? false, ground: shows) }
                     MapCredits(folder: folder)
                 }
