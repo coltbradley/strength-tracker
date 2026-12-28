@@ -36,13 +36,17 @@ final class RunningPlanSide {
     private(set) var askedHold = false
     /// Withdrawn here: a saved answer from before it must not bring it back.
     private var withdrawn: String?
+    private var lastRead = LastRead()
 
     var importing = false
     var withdrawing: PlanWithdrawal?
 
     /// `days` are the ones shown; `verdict` also reads whether the server holds running today.
-    func load(_ app: AppModel, days: [String]? = nil, verdict: Bool = false) async {
+    /// `isShownAgain`: the page came back into sight, and reads only what is not known from a moment ago.
+    func load(_ app: AppModel, days: [String]? = nil, verdict: Bool = false, isShownAgain: Bool = false) async {
         if let days { wanted = days }
+        let key = app.readKey
+        if isShownAgain, lastRead.holds(key) { return }
         guard let source = RunReads.source(for: app) else { return }
         self.source = source
         async let told = Self.told(source, verdict)
@@ -53,6 +57,7 @@ final class RunningPlanSide {
         if zone == nil { zone = AccountDay.zone(await source.accountTimeZone()) }
         if verdict { keepVerdict(await told, app) }
         await loadOthers()
+        if !Task.isCancelled { lastRead.keep(key) }
     }
 
     private func isCurrent(_ new: Cached<RunningPlanState>) -> Bool {

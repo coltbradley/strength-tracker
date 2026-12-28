@@ -112,6 +112,7 @@ struct RecordView: View {
     @State private var e1rms: Cached<[SessionE1rm]>?
     /// The last load or look to start, so an earlier one's answer is not shown over it.
     @State private var latest = 0
+    @State private var lastRead = LastRead()
 
     /// What the lists are made of, worked out when `Basis` changes and never in `body`.
     @State private var entries: [RecordIndexEntry] = []
@@ -178,7 +179,7 @@ struct RecordView: View {
             .task { await load() }
             .onChange(of: model.localRevision) { Task { await load() } }
             // The tab is kept: read again when it is shown again.
-            .onChange(of: tabIsShown) { _, isShown in if isShown { Task { await load() } } }
+            .onChange(of: tabIsShown) { _, isShown in if isShown, !lastRead.holds(model.readKey) { Task { await load() } } }
             .onChange(of: model.logRevision) { Task { await look() } }
             .onChange(of: model.presentedSession) { Task { await look() } }
         }
@@ -533,7 +534,8 @@ struct RecordView: View {
     func load(refreshing: Bool = false) async {
         guard let account = model.account else { return }
         latest += 1
-        let mine = latest
+        let mine = latest, key = model.readKey
+        defer { if mine == latest, !Task.isCancelled { lastRead.keep(key) } }
         if let rows = await account.localRows(refreshing: refreshing, online: model.isOnline), let answer = await rows.record() {
             if mine == latest { show(answer) }
             async let goalsDone: Void = board.load(account.records)

@@ -139,6 +139,17 @@ final class AppModel {
     /// Bumped when a pull has ended, so views read the synced rows again.
     private(set) var localRevision = 0
     var localDate = AppModel.today()
+
+    /// All that makes a page read again when it is shown again a moment later
+    /// (`LastRead`): the account, the day, the log, a pull, a return to the
+    /// app, a file or a watch's sync, a write, and a read that failed.
+    var readKey: String {
+        #if DEBUG
+        if Self.isFixture { return UUID().uuidString } // Its writes are sent nowhere, so nothing counts them.
+        #endif
+        return "\(account?.ownerId ?? "")|\(localDate)|\(logRevision)|\(localRevision)|\(activityFiles.changes)|"
+            + "\(garmin.status.lastSync?.timeIntervalSince1970 ?? 0)|\(Unsettled.count)"
+    }
     /// This phone's settings (SettingsView.swift). Every change is saved here.
     var settings = DeviceSettings.load() {
         didSet {

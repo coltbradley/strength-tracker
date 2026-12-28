@@ -281,6 +281,7 @@ public final class SupabaseReads: StrengthSync, @unchecked Sendable {
             if let data = try? JSONEncoder().encode(value) { try? cache.put(key, data, at: now) }
             return Cached(value: value, fetchedAt: now, stale: nil)
         } catch {
+            Unsettled.mark()
             let reason: StaleReason
             switch error {
             case let ReadError.refused(m, status, code):

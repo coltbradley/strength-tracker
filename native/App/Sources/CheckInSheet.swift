@@ -488,6 +488,7 @@ struct CheckinStrip: View {
 struct InjuryProposalCard: View {
     @Environment(AppModel.self) private var model
     @Environment(\.tabIsShown) private var tabIsShown
+    @State private var lastRead = LastRead()
     @State private var proposals: [InjuryProposal] = []
     @State private var error: String?
 
@@ -515,11 +516,13 @@ struct InjuryProposalCard: View {
             }
             if let error { Text(error).font(Typeface.sans(14)).foregroundStyle(Theme.danger) }
         }
-        .task(id: tabIsShown) { if tabIsShown { await load() } }
+        .task(id: tabIsShown) { if tabIsShown, !lastRead.holds(model.readKey) { await load() } }
     }
 
     func load() async {
         guard let a = model.account else { return }
+        let key = model.readKey
+        defer { if !Task.isCancelled { lastRead.keep(key) } }
         proposals = (try? await a.proposals.proposals(ownerId: a.ownerId)) ?? []
     }
 

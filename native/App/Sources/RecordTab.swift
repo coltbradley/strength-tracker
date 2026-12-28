@@ -158,6 +158,7 @@ struct RunReadsView<Content: View>: View {
     @State private var isZoneRead = false
     @State private var asked = false
     @State private var reload = 0
+    @State private var lastRead = LastRead()
 
     var body: some View {
         NavigationStack {
@@ -170,7 +171,7 @@ struct RunReadsView<Content: View>: View {
                     } description: {
                         Text("This needs a connection the first time. Your workouts do not.")
                     } actions: {
-                        Button("Try again") { reload += 1 }
+                        Button("Try again") { readAgain() }
                     }
                 } else {
                     ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -183,13 +184,16 @@ struct RunReadsView<Content: View>: View {
             .accessibilityHidden(!tabIsShown)
             .toolbar(top == nil ? .automatic : .hidden, for: .navigationBar)
             .pageTitle(opened: isSheet)
-            .refreshable { reload += 1 }
+            .refreshable { readAgain() }
         }
         // Another day, or the app coming back on one: read again.
-        .onChange(of: model.localDate) { reload += 1 }
-        .onChange(of: tabIsShown) { _, isShown in if isShown { reload += 1 } }
+        .onChange(of: model.localDate) { readAgain() }
+        .onChange(of: tabIsShown) { _, isShown in if isShown, !lastRead.holds(model.readKey) { readAgain() } }
         .task(id: reload) {
-            if reads == nil { reads = RunReads.source(for: model) }
+            if reads == nil {
+                reads = RunReads.source(for: model)
+                lastRead.keep(model.readKey)
+            }
             guard !isZoneRead else { return }
             let source = reads
             // The account's calendar as last read, so that the page need not wait for it.
@@ -206,7 +210,12 @@ struct RunReadsView<Content: View>: View {
             let before = zone
             zone = answer
             // Drawn on another calendar: everything is read again on the right one.
-            if let before, before != answer { reload += 1 }
+            if let before, before != answer { readAgain() }
         }
+    }
+
+    private func readAgain() {
+        lastRead.keep(model.readKey)
+        reload += 1
     }
 }

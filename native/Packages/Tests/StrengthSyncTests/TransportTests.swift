@@ -36,6 +36,22 @@ private func transport(_ s: Script, token: @escaping HTTPClient.Token = { "t" },
                        wait: { d in s.waits.append(d) })
 }
 
+/// The count every page asks before it trusts what it read a moment ago. The
+/// suites run side by side and share it, so only its rising can be told.
+@Suite struct UnsettledTests {
+    @Test func aWriteAndAFailedReadRaiseIt() async {
+        let client = HTTPClient(anonKey: "anon", token: { "t" }, load: { try await Script([(-1, "")]).load($0) }, wait: { _ in })
+        var write = URLRequest(url: config.url)
+        write.httpMethod = "POST"
+        var before = Unsettled.count
+        _ = await client.send(write)
+        #expect(Unsettled.count >= before + 2)
+        before = Unsettled.count
+        _ = await client.send(URLRequest(url: config.url))
+        #expect(Unsettled.count > before)
+    }
+}
+
 @Suite struct ClockSkewTests {
     @Test func recognisesOnlyTheIssuedAtFutureRefusal() {
         #expect(isClockSkew(message: "JWT issued at future", status: 401))

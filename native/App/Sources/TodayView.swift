@@ -17,6 +17,7 @@ struct TodayView: View {
     @State private var loading = true
     /// The last load to start, so an earlier one's answer is not shown over it.
     @State private var latest = 0
+    @State private var lastRead = LastRead()
     @State private var checkingIn = false
     /// The orphan card's Discard is two taps: the first arms it.
     @State private var orphanArmed: String?
@@ -72,7 +73,7 @@ struct TodayView: View {
             loadBeside()
             await load(refreshing: true)
         }
-        .sheet(isPresented: $checkingIn, onDismiss: loadBeside) { CheckInSheet() }
+        .sheet(isPresented: $checkingIn, onDismiss: { loadBeside() }) { CheckInSheet() }
         .sheet(item: $openLine, onDismiss: actOnLine) { lineSheet($0) }
         .sheet(item: $opened) { FinishedSessionSheet(day: $0) }
         .sheet(item: $filling) { w in DayEditorView(workout: w) { await planChanged() } }
@@ -82,8 +83,8 @@ struct TodayView: View {
         // Shown again: another tab may have changed the plan.
         .onChange(of: tabIsShown) { _, isShown in
             guard isShown else { return }
-            loadBeside()
-            Task { await load() }
+            loadBeside(isShownAgain: true)
+            if !lastRead.holds(model.readKey) { Task { await load() } }
         }
         .task(id: "\(model.account?.ownerId ?? "")|\(model.localDate)|run") {
             await running.load(model, days: week, verdict: true)
@@ -400,16 +401,17 @@ struct TodayView: View {
     var finishedOnThisPhone: Set<String> { model.finishedHere(readAt: plan?.fetchedAt) }
 
     /// The running side and the watch's record, each in a task of its own.
-    func loadBeside() {
-        Task { await running.load(model, days: week, verdict: true) }
-        Task { await done.load(model) }
-        Task { await side.load(model) }
+    func loadBeside(isShownAgain: Bool = false) {
+        Task { await running.load(model, days: week, verdict: true, isShownAgain: isShownAgain) }
+        Task { await done.load(model, isShownAgain: isShownAgain) }
+        Task { await side.load(model, isShownAgain: isShownAgain) }
     }
 
     func load(refreshing: Bool = false) async {
         loading = true
         latest += 1
-        let mine = latest
+        let mine = latest, key = model.readKey
+        defer { if mine == latest, !Task.isCancelled { lastRead.keep(key) } }
         await loadPlan(refreshing: refreshing, mine)
         guard mine == latest else { return }
         loading = false

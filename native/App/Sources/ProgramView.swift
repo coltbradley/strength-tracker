@@ -23,6 +23,7 @@ struct ProgramView: View {
     @State private var missing: Set<String> = []
     /// The last load to start, so an earlier one's answer is not shown over it.
     @State private var latest = 0
+    @State private var lastRead = LastRead()
     @State private var loading = true
     @State private var editingDay: PlannedWorkout?
     @State private var pickingTemplate = false
@@ -108,8 +109,8 @@ struct ProgramView: View {
         .onChange(of: model.activeSession?.id) { reloadWeek() }
         .onChange(of: tabIsShown) { _, isShown in
             guard isShown else { return }
-            Task { await running.load(model, days: week) }
-            Task { await load() }
+            Task { await running.load(model, days: week, isShownAgain: true) }
+            if !lastRead.holds(model.readKey) { Task { await load() } }
         }
         .task(id: "\(model.account?.ownerId ?? "")|\(model.localDate)") { await running.load(model, days: week) }
         .modifier(RunningPlanSheets(running: running))
@@ -228,6 +229,8 @@ struct ProgramView: View {
 
     func load(refreshing: Bool = false) async {
         guard let account = model.account else { return }
+        let key = model.readKey
+        defer { if !Task.isCancelled { lastRead.keep(key) } }
         await loadWeek(refreshing: refreshing)
         await loadRx(again: true)
         do {
