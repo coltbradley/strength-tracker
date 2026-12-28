@@ -37,7 +37,7 @@ struct SkiPicture {
     @ObservationIgnored private var landscape: (key: String, made: Task<Landscape?, Never>)?
 
     /// Raised when the painting changes, so kept pictures are painted again.
-    nonisolated private static let version = 3
+    nonisolated private static let version = 4
     /// Decoded, a picture is 25 MB.
     private static let kept = 2
 
@@ -106,7 +106,7 @@ struct SkiPicture {
         work[key] = Task {
             let made = await Task.detached(priority: .userInitiated) { () -> SkiPicture? in
                 guard let on = await landscape.value else { return nil }
-                return PaintedType.picture(on.image, on.way.shown(on.marks, off: off, tint: tint), front: on.front)
+                return PaintedType.picture(on.image, on.way.shown(on.marks, off: off, tint: tint, strands: route.strands), front: on.front)
                     .map { SkiPicture(key: key, image: $0, day: Self.points(on.day), way: on.way, name: name) }
             }.value
             guard !Task.isCancelled else { return }

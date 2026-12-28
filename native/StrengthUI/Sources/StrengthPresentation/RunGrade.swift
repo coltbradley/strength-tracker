@@ -63,6 +63,8 @@ public enum GradeBand: String, CaseIterable, Sendable, Identifiable {
 public struct GradeLine: Equatable, Sendable {
     public var band: GradeBand
     public var line: [RouteDrawing.Point]
+    /// Where on the route it is.
+    var on: RouteSpan?
 }
 
 /// The route's bands and what the legend has to say about them.
@@ -321,7 +323,7 @@ extension RouteGrades {
             var open: (line: Int, from: Double, to: Double)?
             func close() {
                 if let o = open, o.to > o.from {
-                    lines.append(GradeLine(band: band, line: route.piece(o.line, o.from, o.to)))
+                    lines.append(GradeLine(band: band, line: route.piece(o.line, o.from, o.to), on: RouteSpan(line: o.line, from: o.from, to: o.to)))
                     drawn += o.to - o.from
                 }
                 open = nil

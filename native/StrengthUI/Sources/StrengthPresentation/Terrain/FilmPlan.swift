@@ -142,6 +142,8 @@ public struct FilmPlan: Sendable {
                                     running: Self.ease((t - 2.3) / 0.5) * (1 - Self.ease((t - (last - Self.closing + 0.2)) / 0.5)),
                                     totals: max(end, 1 - Self.ease((t - 1.6) / 0.4))))
         }
+        // The light sits on the end of the line as it is drawn.
+        for i in frames.indices where frames[i].head != nil { frames[i].head = line.tip(frames[i].drawn, radius: frames[i].scene(steps: 1).lineRadius) }
         self.frames = frames
         items = Self.items(texts) + peaks.map(\.1)
     }

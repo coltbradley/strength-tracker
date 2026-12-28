@@ -138,7 +138,6 @@ final class SceneShop: @unchecked Sendable {
             "touch": try pipeline("touch_v", "touch_f", strip, solid: true),
             "letter": try pipeline("letter_v", "letter_f", [4, 2], solid: true),
             // Seen through a hill the line is no nearer than the hill is.
-            "behind": try pipeline("line_v", "line_behind_f", band, solid: true, far: false),
             "lineEdge": try pipeline("line_edge_v", "line_edge_f", band, solid: true),
             "line": try pipeline("line_v", "line_f", band, solid: true),
             "sign": try pipeline("sign_v", "sign_f", band, solid: true),
@@ -418,8 +417,6 @@ enum SceneRenderer {
             e.setVertexBuffer(now.letters, offset: 0, index: SceneShop.vertices)
             e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: now.letterCount)
         }
-        begin("behind", shop.ignores)
-        fill(now.band)
         begin("lineEdge", shop.reads)
         fill(now.band, times: 2)
         begin("line", shop.writes)

@@ -137,13 +137,13 @@ struct SceneLineTests {
     func band() throws {
         let s = try Scene()
         for p in s.line.pieces.flatMap({ $0 }) { #expect(abs((s.model.height(x: p.x, z: p.z) ?? -9) - p.y) < 1e-3) }
-        let b = s.line.band(SIMD3(1, 0, 0))
+        let b = s.line.band(SIMD3(1, 0, 0), on: s.model)
         #expect(b.corners.count % 16 == 0 && !b.corners.contains { $0.isNaN })
         #expect(b.triangles.max()! < UInt32(b.corners.count / 16))
         // Blown up to a real thickness, each triangle looks away from the middle.
         func corner(_ i: UInt32) -> (SIMD3<Float>, SIMD3<Float>) {
             let c = Array(b.corners[(Int(i) * 16)..<(Int(i) * 16 + 16)]), middle = SIMD3(c[0], c[1], c[2])
-            let out = SIMD3(c[4], c[5], c[6]) * c[7] + SIMD3(c[8], c[9], c[10]) * c[11]
+            let out = SIMD3(c[4], c[5], c[6]) * cosine(c[11]) + SIMD3(c[8], c[9], c[10]) * sine(c[11])
             return (middle + out * (0.004 * min(1, c[15])), out)
         }
         var wrong = 0, seen = 0

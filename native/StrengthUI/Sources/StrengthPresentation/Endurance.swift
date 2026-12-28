@@ -409,6 +409,7 @@ public struct ActivityDetailModel: Equatable, Sendable {
             model.track = RouteTrack.build(route, d.streams, distanceM: a.distanceM)
             model.timeline = RouteTimeline(a, d, route: route, charts: charts.charts, timeZone: timeZone)
             model.route?.tints = model.timeline?.tints(grades: route.grades, zones: d.hrZones) ?? [RouteTint(route.grades)].compactMap { $0 }
+            model.route?.strands = route.passes()
         }
         return model
     }
@@ -712,6 +713,8 @@ public struct RouteDrawing: Equatable, Sendable {
     public internal(set) var tints: [RouteTint] = []
     /// A ski day's runs and lifts, those that can be placed; empty otherwise.
     public internal(set) var legs: [RouteLeg] = []
+    /// How ground gone over more than once is drawn; nil when there is none.
+    public internal(set) var strands: RouteStrands?
     /// What a film of this run says about it.
     public internal(set) var card: RunCard?
     /// Metres in one unit of the square.
