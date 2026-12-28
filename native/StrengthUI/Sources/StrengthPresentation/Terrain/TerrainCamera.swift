@@ -162,6 +162,8 @@ public enum TerrainText {
     public static let building = "Building the 3D view"
     public static let whole = "Show the whole run"
     public static let failed = "The 3D view could not be made from this map. The flat map still works."
+    /// Where there is no flat map.
+    public static let failedAlone = "The 3D view could not be made from this map."
     public static let label = "3D model of the ground around the run, with the run drawn on it. Everything it shows is also on the run's page."
 }
 

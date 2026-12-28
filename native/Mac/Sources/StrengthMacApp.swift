@@ -68,15 +68,15 @@ struct DeskCommands: Commands {
         }
         CommandMenu("Go") {
             ForEach(DeskPane.allCases) { pane in
-                Button(pane.title) { desk?.places.show(pane) }
+                Button(pane.title) { desk?.show(pane) }
                     .keyboardShortcut(KeyEquivalent(Character("\(pane.number)")))
             }
             .disabled(desk == nil)
             Divider()
-            Button("Back") { desk?.places.goBack() }
+            Button("Back") { desk?.goBack() }
                 .keyboardShortcut("[")
-                .disabled(desk?.places.canGoBack != true)
-            Button("Forward") { desk?.places.goForward() }
+                .disabled(desk?.canGoBack != true)
+            Button("Forward") { desk?.goForward() }
                 .keyboardShortcut("]")
                 .disabled(desk?.places.canGoForward != true)
         }

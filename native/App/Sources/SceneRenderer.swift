@@ -3,10 +3,11 @@
 // in native/shaders/scene.wgsl and shipped as Metal's own source, compiled the
 // first time they are needed.
 
+import CoreGraphics
 import CoreText
+import Foundation
 import Metal
 import StrengthPresentation
-import UIKit
 
 enum SceneFailure: Error { case noMetal, noShaders, noMemory, stopped }
 
@@ -167,7 +168,12 @@ final class SceneShop: @unchecked Sendable {
                  samples: Int = 1, storage: MTLStorageMode = .shared) throws -> MTLTexture {
         let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: width, height: height, mipmapped: mips)
         d.usage = usage
+        #if os(macOS)
+        // Memory both chips share is Apple silicon's; an Intel Mac keeps two copies.
+        d.storageMode = storage == .shared && !device.supportsFamily(.apple1) ? .managed : storage
+        #else
         d.storageMode = storage
+        #endif
         if samples > 1 {
             d.textureType = .type2DMultisample
             d.sampleCount = samples
@@ -310,6 +316,8 @@ final class SceneTargets {
         // Never leaves the chip's own tiles, so it costs no memory.
         #if targetEnvironment(simulator)
         let passing = MTLStorageMode.private
+        #elseif os(macOS)
+        let passing = shop.device.supportsFamily(.apple1) ? MTLStorageMode.memoryless : .private
         #else
         let passing = MTLStorageMode.memoryless
         #endif

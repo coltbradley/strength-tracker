@@ -16,7 +16,9 @@ typealias MacReads = AnalysisReads & EnduranceReads & PlannedRunReads & RecordRe
 /// One window's state, reached by the menu bar through the focused scene.
 @MainActor @Observable
 final class Desk {
-    var places: DeskPlaces
+    private(set) var places: DeskPlaces
+    /// The map that has a whole pane, on each.
+    private(set) var maps: [DeskPane: OpenMap] = [:]
     /// Goes up to read everything again.
     var reload = 0
     /// Goes up when the record's search is asked for.
@@ -26,8 +28,39 @@ final class Desk {
 
     func find() {
         if places.pane != .record { places.show(.record) }
+        maps[.record] = nil
         searches += 1
     }
+
+    func show(_ pane: DeskPane) {
+        // Asked for again, a pane goes back to its first page.
+        if pane == places.pane { maps[pane] = nil }
+        places.show(pane)
+    }
+
+    func open(_ page: DeskPage, in pane: DeskPane? = nil) {
+        maps[pane ?? places.pane] = nil
+        places.open(page, in: pane)
+    }
+
+    func select(_ page: DeskPage) { places.select(page) }
+
+    func open(_ map: OpenMap) { maps[places.pane] = map }
+    func closeMap(_ pane: DeskPane) { maps[pane] = nil }
+
+    var canGoBack: Bool { maps[places.pane] != nil || places.canGoBack }
+
+    /// An open map closes first.
+    func goBack() {
+        if maps[places.pane] != nil { maps[places.pane] = nil } else { places.goBack() }
+    }
+
+    func goForward() {
+        maps[places.pane] = nil
+        places.goForward()
+    }
+
+    func restore(_ pane: DeskPane) { if pane != places.pane { places = DeskPlaces(pane) } }
 }
 
 struct DeskKey: FocusedValueKey { typealias Value = Desk }
@@ -92,7 +125,7 @@ struct MacRootView: View {
         .toolbar { DeskToolbar(desk: desk) }
         .focusedSceneValue(\.desk, desk)
         .onReceive(NotificationCenter.default.publisher(for: .strengthRefresh)) { _ in desk.reload += 1 }
-        .onAppear { if let pane = DeskPane(rawValue: savedPane), pane != desk.places.pane { desk.places = DeskPlaces(pane) } }
+        .onAppear { if let pane = DeskPane(rawValue: savedPane) { desk.restore(pane) } }
         .onChange(of: desk.places.pane) { _, pane in savedPane = pane.rawValue }
     }
 
@@ -151,7 +184,7 @@ struct DeskSidebar: View {
 
     var selection: Binding<DeskPane?> {
         Binding(get: { desk.places.pane }, set: { pane in
-            if let pane, pane != desk.places.pane { desk.places.show(pane) }
+            if let pane, pane != desk.places.pane { desk.show(pane) }
         })
     }
 }
@@ -161,10 +194,10 @@ struct DeskToolbar: ToolbarContent {
 
     var body: some ToolbarContent {
         ToolbarItemGroup(placement: .navigation) {
-            Button("Back", systemImage: "chevron.left") { desk.places.goBack() }
+            Button("Back", systemImage: "chevron.left") { desk.goBack() }
                 .help("Back (⌘[)")
-                .disabled(!desk.places.canGoBack)
-            Button("Forward", systemImage: "chevron.right") { desk.places.goForward() }
+                .disabled(!desk.canGoBack)
+            Button("Forward", systemImage: "chevron.right") { desk.goForward() }
                 .help("Forward (⌘])")
                 .disabled(!desk.places.canGoForward)
         }

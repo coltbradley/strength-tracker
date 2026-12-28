@@ -67,7 +67,7 @@ final class MapPacks {
         }
         #if DEBUG
         // The UI test's small region, read from the Mac's own disk.
-        if AppModel.isFixture, let path = ProcessInfo.processInfo.environment["DEMO_MAP"] {
+        if MapHome.isFixture, let path = ProcessInfo.processInfo.environment["DEMO_MAP"] {
             let demo = MapRegion(id: "demo", name: "Mount Tamalpais", bbox: [-122.63, 37.89, -122.57, 37.942],
                                  release: URL(fileURLWithPath: path), files: [], skiSigns: "north-america")
             regions = [demo]
@@ -86,9 +86,13 @@ final class MapPacks {
             Task { @MainActor in self?.heard(item, event) }
         }
         #if DEBUG
-        if AppModel.isFixture { return }
+        if MapHome.isFixture { return }
         #endif
         store.dropUnlisted()
+        #if os(macOS)
+        // Its maps are the ones it makes around a run (`MapAreas`).
+        if found.isEmpty { return }
+        #endif
         let config = URLSessionConfiguration.background(withIdentifier: "productions.graphite.strength.maps")
         // Wi-Fi only. "Expensive" alone would let 5G through.
         config.allowsCellularAccess = false
@@ -237,7 +241,7 @@ final class MapStore: NSObject, URLSessionDownloadDelegate, @unchecked Sendable 
     }
 
     private static var root: URL {
-        AppModel.dataDirectory.deletingLastPathComponent().appendingPathComponent("Maps", isDirectory: true)
+        MapHome.dataDirectory.deletingLastPathComponent().appendingPathComponent("Maps", isDirectory: true)
     }
 
     private func folder(_ r: MapRegion) -> URL {
@@ -355,7 +359,7 @@ final class MapStore: NSObject, URLSessionDownloadDelegate, @unchecked Sendable 
                 report?(item, .ready(done))
             }
         } catch {
-            report?(item, .failed("The map could not be saved. Check the free space on this phone."))
+            report?(item, .failed("The map could not be saved. Check the free space on this \(MapHome.device)."))
         }
     }
 

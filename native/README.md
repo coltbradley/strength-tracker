@@ -385,6 +385,7 @@ StrengthUI/
     Season.swift LiftTrends.swift Freshness.swift Dates.swift
     LiftPage.swift SessionPage.swift RecordPages.swift
                                     a lift's page and a past session's, on every device
+    PictureWindow.swift             moving around the trail map on the Mac
     RecordTimeline.swift DeskPlaces.swift
                                     the Mac's one list of everything done, and its way around
     Endurance.swift Wellness.swift  the activity list, one activity, the wellness tiles
@@ -407,6 +408,8 @@ Mac/
   Sources/Desk.swift                the window: sidebar, kept panes, back and forward (`DeskPlaces`)
   Sources/Panes.swift               what each pane holds, and the pages opened on one
   Sources/Plan/                     the Program pane
+  Sources/Maps/                     the trail map, the 3D view and the playhead under the pointer; what
+                                    makes and draws them is App/Sources', listed in project.yml
   Sources/MacAccount.swift          configuration, session and reads; what each state shows
   Sources/SignInView.swift          email, then the six-digit code
   Sources/AccountWindow.swift       waits for the account's zone, turns the day over

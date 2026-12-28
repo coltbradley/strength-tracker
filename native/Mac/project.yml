@@ -17,7 +17,10 @@ configFiles:
   Release: Config/Mac.xcconfig
 settings:
   base:
-    SWIFT_VERSION: "6.0"
+    # The iPhone target's, whose map files are compiled here too; the checks of
+    # Swift 6 stay on as warnings.
+    SWIFT_VERSION: "5.0"
+    SWIFT_STRICT_CONCURRENCY: complete
     MARKETING_VERSION: "0.1.0"
     CURRENT_PROJECT_VERSION: "1"
     CODE_SIGN_STYLE: Automatic
@@ -44,10 +47,27 @@ targets:
       - Assets.xcassets
       # The Sentry binding, shared with the iPhone app (ST-159).
       - ../CrashReporting
+      # The maps: the iPhone's own files, which compile for both. What differs
+      # is in MapHome.swift and in Sources/Maps.
+      - path: ../App/Sources/MapHome.swift
+      - path: ../App/Sources/MapAreas.swift
+      - path: ../App/Sources/MapPacks.swift
+      - path: ../App/Sources/MapLooks.swift
+      - path: ../App/Sources/MapCredits.swift
+      - path: ../App/Sources/SkiFiles.swift
+      - path: ../App/Sources/SkiPicture.swift
+      - path: ../App/Sources/HeightTrack.swift
+      - path: ../App/Sources/RunTerrain.swift
+      - path: ../App/Sources/TerrainPainter.swift
+      - path: ../App/Sources/SceneRenderer.swift
       # Privacy manifest (ST-159): UserDefaults/CA92.1, crash and diagnostic data.
       - PrivacyInfo.xcprivacy
       # The type, shared with the iPhone app and copied as Resources/Fonts.
       - path: ../App/Resources/Fonts
+        type: folder
+        buildPhase: resources
+      # The 3D view's shaders as source, compiled on the Mac the first time.
+      - path: ../App/Shaders
         type: folder
         buildPhase: resources
     dependencies:

@@ -54,7 +54,11 @@ final class MacAccount {
                 for await state in session.states {
                     guard let self else { return }
                     switch state {
-                    case .signedOut: self.phase = .signedOut
+                    case .signedOut:
+                        self.phase = .signedOut
+                        do { try MacMaps.forget() } catch {
+                            self.signOutProblem = "You’re signed out, but the maps of your runs could not be removed from this Mac: \(error.localizedDescription)"
+                        }
                     case .unreadable(let why): self.phase = .unreadable(why)
                     case .signedIn(let account):
                         // nil: signed out again already; that state is next.

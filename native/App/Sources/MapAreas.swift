@@ -1,11 +1,11 @@
 // The map around a run or ski day, fetched by the phone itself when the page is
 // opened, wherever in the world that was (docs/decisions.md, 2026-12-27 "The map
 // comes with the run"). Made once, kept, and used by every run inside it.
+// Shared with the Mac app, which makes its own.
 
 import Foundation
 import Observation
 import StrengthPresentation
-import UIKit
 
 @MainActor @Observable
 final class MapAreas {
@@ -45,12 +45,12 @@ final class MapAreas {
     private static let most: Int64 = 1_500_000_000
 
     private static var root: URL {
-        AppModel.dataDirectory.deletingLastPathComponent().appendingPathComponent("MapAreas", isDirectory: true)
+        MapHome.dataDirectory.deletingLastPathComponent().appendingPathComponent("MapAreas", isDirectory: true)
     }
 
     private init() {
         #if DEBUG
-        if AppModel.isFixture, !Self.isLive { return }
+        if MapHome.isFixture, !Self.isLive { return }
         #endif
         let files = FileManager.default
         let folders = (try? files.contentsOfDirectory(at: Self.root, includingPropertiesForKeys: nil)) ?? []
@@ -102,7 +102,7 @@ final class MapAreas {
     /// `again` is the person asking.
     func want(_ route: RouteDrawing, again: Bool = false) {
         #if DEBUG
-        if AppModel.isFixture, !Self.isLive { return }
+        if MapHome.isFixture, !Self.isLive { return }
         #endif
         guard let area = MapArea(around: route) else { return }
         let skis = !route.legs.isEmpty, here = best(area)
@@ -125,9 +125,9 @@ final class MapAreas {
     private func fetch(_ area: MapArea, skis: Bool, onto old: Kept?) {
         let folder = Self.root.appendingPathComponent("\(area.id)_\(UUID().uuidString.prefix(8))", isDirectory: true), id = area.id, name = old?.region.name, asker = owner
         // Enough to end what was begun when the phone is put away.
-        let left = UIApplication.shared.beginBackgroundTask(withName: "map")
+        let release = MapHome.hold("map")
         Task {
-            defer { if left != .invalid { UIApplication.shared.endBackgroundTask(left) } }
+            defer { release() }
             do {
                 let made = try await Self.make(area, skis: skis, from: old?.region.release, name: name, in: folder) { done in
                     Task { @MainActor [weak self] in
@@ -193,7 +193,7 @@ final class MapAreas {
         case .notConnectedToInternet, .dataNotAllowed, .networkConnectionLost: String(localized: "There is no connection. The map comes when there is one.")
         case .timedOut: String(localized: "The map servers took too long.")
         default:
-            (error as NSError).domain == NSCocoaErrorDomain ? String(localized: "The map could not be saved. Check the free space on this phone.")
+            (error as NSError).domain == NSCocoaErrorDomain ? String(localized: "The map could not be saved. Check the free space on this \(MapHome.device).")
                 : String(localized: "The map servers did not answer.")
         }
     }

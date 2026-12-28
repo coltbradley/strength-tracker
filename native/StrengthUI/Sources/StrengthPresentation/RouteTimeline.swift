@@ -42,12 +42,23 @@ public struct RouteTimeline: Equatable, Sendable {
         public var at: Double
     }
 
+    /// A line under the heights, on the same time.
+    public struct Track: Equatable, Sendable, Identifiable {
+        public var id: String { label }
+        /// As the moment's facts call it.
+        public var label: String
+        /// Higher is faster, or a faster heart.
+        public var points: [ChartPoint]
+    }
+
     static let unknown = "–"
 
     /// Seconds from the start to the last sample.
     public let end: Double
     /// The heights on the same axis; empty where none were recorded.
     public let heights: [ChartPoint]
+    /// Pace, or speed on a ski day, then heart rate; only what was recorded.
+    public let tracks: [Track]
     public private(set) var legs: [Leg]
     public private(set) var highlights: [Highlight] = []
 
@@ -94,6 +105,9 @@ public struct RouteTimeline: Equatable, Sendable {
         power = channel("power")
         grades = GradeProfile(d.streams, distanceM: a.distanceM)
         heights = charts.first { $0.kind == .elevation }?.points ?? []
+        tracks = [(ChannelChart.Kind.pace, a.sport == "ski" ? "Speed" : "Pace"), (.heartRate, "Heart rate")].compactMap { kind, label in
+            charts.first { $0.kind == kind && !$0.points.isEmpty }.map { Track(label: label, points: $0.points) }
+        }
         // Long days are stored thinned out: a gap is several usual steps, and at least ten seconds.
         let steps = zip(time, time.dropFirst()).map { $1 - $0 }.sorted()
         reach = max(10, steps[steps.count / 2] * 3)
@@ -114,6 +128,12 @@ public struct RouteTimeline: Equatable, Sendable {
         out.legs = Self.legs(day, places: places)
         out.highlights = out.found()
         return out
+    }
+
+    /// Where an arrow key takes the playhead: a hundredth of the way, or a tenth.
+    public func step(from t: Double?, back: Bool, far: Bool) -> Double {
+        guard let t else { return back ? end : 0 }
+        return min(end, max(0, t + end / (far ? 10 : 100) * (back ? -1 : 1)))
     }
 
     public func leg(at t: Double) -> Leg? { legs.first { $0.span.contains(t) } }

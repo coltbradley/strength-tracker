@@ -23,12 +23,25 @@ struct PaneView: View {
     let pane: DeskPane
     let desk: Desk
     let desktop: DeskContext
+    @Environment(\.paneIsShown) private var isShown
 
     var body: some View {
+        let map = desk.maps[pane]
+        ZStack {
+            // Kept behind an open map, which moves its playhead when it closes.
+            content.environment(\.paneIsShown, isShown && map == nil).kept(map == nil)
+            if let map { RouteStage(map: map) { desk.closeMap(pane) }.id(map.id) }
+        }
+        .environment(\.openPage, OpenPage { desk.open($0) })
+        .environment(\.openMap, OpenMapAction { desk.open($0) })
+        .routeMaps()
+    }
+
+    private var content: some View {
         Group {
             if pane == .record {
                 RecordScreen(reads: desktop.reads, timeZone: desktop.timeZone, today: desktop.day.today, reload: desktop.reload,
-                             page: desk.places.page(.record), search: desk.searches, select: { desk.places.select($0) }) { page in
+                             page: desk.places.page(.record), search: desk.searches, select: { desk.select($0) }) { page in
                     PageView(page: page, desktop: desktop)
                 }
             } else {
@@ -41,7 +54,6 @@ struct PaneView: View {
                 }
             }
         }
-        .environment(\.openPage, OpenPage { desk.places.open($0) })
     }
 }
 
@@ -63,8 +75,8 @@ struct PaneRoot: View {
         case .trends:
             TrainingTrendsScreen(
                 reads: d.reads, timeZone: d.timeZone, unit: d.unit, today: day.today, reload: d.reload,
-                openLift: { id, name in desk.places.open(.lift(id: id, name: name)) }, openLifts: { desk.places.open(.allLifts) },
-                openLoad: { desk.places.open(.load) }, openRunning: { desk.places.open(.running) }, openBody: { desk.places.open(.body) })
+                openLift: { id, name in desk.open(.lift(id: id, name: name)) }, openLifts: { desk.open(.allLifts) },
+                openLoad: { desk.open(.load) }, openRunning: { desk.open(.running) }, openBody: { desk.open(.body) })
         case .runs:
             EnduranceScreen(reads: d.reads, timeZone: d.timeZone, reload: d.reload)
         case .season:

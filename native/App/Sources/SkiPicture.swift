@@ -1,18 +1,19 @@
 // A ski day on the painted map of its resort: made on this phone from the map's
 // own files, kept as a picture, and shown on the day's page and full screen.
-// What is painted is decided in StrengthPresentation (Painted/).
+// What is painted is decided in StrengthPresentation (Painted/). Shared with the
+// Mac app, whose own stage is in Mac/Sources/Maps.
 
 import CoreText
 import CryptoKit
 import StrengthPresentation
+import StrengthStyle
 import StrengthUI
 import SwiftUI
-import UIKit
 
 /// A finished picture and where the day's runs lie on it, in its pixels.
 struct SkiPicture {
     let key: String
-    let image: UIImage
+    let image: PlatformImage
     let day: [Int: [[CGPoint]]]
     let way: PaintedWay
     /// "Frost, without Peaks", for VoiceOver.
@@ -137,7 +138,7 @@ struct SkiPicture {
     nonisolated private static func read(_ key: String) -> Landscape? {
         let (picture, drawn, before) = files(key)
         guard let data = try? Data(contentsOf: drawn), let on = try? JSONDecoder().decode(Drawn.self, from: data),
-              let image = UIImage(contentsOfFile: picture.path)?.cgImage,
+              let image = PlatformImage(contentsOfFile: picture.path)?.cgImage,
               let front = try? (Data(contentsOf: before) as NSData).decompressed(using: .lz4) as Data else { return nil }
         return Landscape(image: image, front: PaintedType.mask(front, image.width, image.height), marks: on.marks, day: on.day, way: on.way)
     }
@@ -153,7 +154,7 @@ struct SkiPicture {
         let (file, drawn, before) = files(key), front = Data(map.front)
         // A picture that could not be kept is still shown.
         try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        if !Task.isCancelled, let jpeg = UIImage(cgImage: image).jpegData(compressionQuality: 0.92),
+        if !Task.isCancelled, let jpeg = PlatformImage(cgImage: image).jpegData(compressionQuality: 0.92),
            let json = try? JSONEncoder().encode(Drawn(marks: map.marks, day: map.day, way: map.way)) {
             try? jpeg.write(to: file, options: .atomic)
             try? json.write(to: drawn, options: .atomic)
@@ -182,7 +183,7 @@ enum PaintedType {
     }
 
     /// `front` is what stands before the day's line, painted again once the line is drawn.
-    static func picture(_ landscape: CGImage, _ marks: [PaintedMark], front: CGImage?) -> UIImage? {
+    static func picture(_ landscape: CGImage, _ marks: [PaintedMark], front: CGImage?) -> PlatformImage? {
         let w = landscape.width, h = landscape.height
         guard let g = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
                                 space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
@@ -204,7 +205,7 @@ enum PaintedType {
             g.draw(landscape, in: whole)
             g.restoreGState()
         }
-        return g.makeImage().map { UIImage(cgImage: $0) }
+        return g.makeImage().map { PlatformImage(cgImage: $0) }
     }
 
     private static func colour(_ hex: String, _ strength: Float = 1) -> CGColor {
@@ -259,9 +260,17 @@ struct SkiPicturePreview: View {
     let picked: Int?
     let here: RouteDrawing.Point?
 
+    private static func image(_ image: PlatformImage) -> Image {
+        #if os(iOS)
+        Image(uiImage: image)
+        #else
+        Image(nsImage: image)
+        #endif
+    }
+
     var body: some View {
         let size = picture.image.size, place = here.flatMap(picture.way.place)
-        Image(uiImage: picture.image)
+        Self.image(picture.image)
             .resizable()
             .aspectRatio(size.width / size.height, contentMode: .fit)
             .overlay {
@@ -292,6 +301,7 @@ struct SkiPicturePreview: View {
     }
 }
 
+#if os(iOS)
 /// The picture to move around and come close to.
 struct SkiPictureStage: UIViewRepresentable {
     let picture: SkiPicture
@@ -419,6 +429,7 @@ final class SkiPictureBox: UIScrollView, UIScrollViewDelegate {
         zoom(to: CGRect(x: at.x - size.width / 2, y: at.y - size.height / 2, width: size.width, height: size.height), animated: true)
     }
 }
+#endif
 
 /// The full screen's picture: still being painted, there, or not to be had.
 struct SkiPictureGround: View {
@@ -435,6 +446,12 @@ struct SkiPictureGround: View {
     /// The last picture that was ready, shown while the next one is made.
     @State private var last: SkiPicture?
 
+    #if os(iOS)
+    private static let instead = "The 2D map shows the day."
+    #else
+    private static let instead = "The 3D view shows the day."
+    #endif
+
     var body: some View {
         let key = SkiPictures.key(route, folder, signs, look, PaintedPart.read(off), tint?.kind)
         Group {
@@ -446,7 +463,7 @@ struct SkiPictureGround: View {
                     }
                     .onChange(of: picture.key, initial: true) { last = picture }
             case .absent:
-                Text("The trail map could not be painted. The 2D map shows the day.").multilineTextAlignment(.center).padding(32)
+                Text("The trail map could not be painted. \(Self.instead)").multilineTextAlignment(.center).padding(32)
             case .painting: ProgressView { Text("Painting the resort") }
             }
         }
@@ -457,52 +474,38 @@ struct SkiPictureGround: View {
     }
 }
 
-/// Golden hour or Frost, and what is drawn on it. Half the screen, so the map
-/// changes in sight; remembered on this phone.
-struct SkiPictureSheet: View {
+/// Golden hour or Frost, and what is drawn on it; remembered on this device.
+struct SkiPictureChoices: View {
     @AppStorage(SkiChoice.look) private var look = PaintedLook.golden
     @AppStorage(SkiChoice.off) private var saved = SkiChoice.usuallyOff
-    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         let off = PaintedPart.read(saved)
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Tokens.s8) {
-                    Picker("Trail map style", selection: $look) { ForEach(PaintedLook.allCases) { Text($0.label).tag($0) } }
-                        .pickerStyle(.segmented)
-                        .accessibilityIdentifier("ski-picture-look")
-                    VStack(spacing: 0) {
-                        ForEach(PaintedPart.allCases) { part in
-                            Toggle(part.label, isOn: shown(part))
-                                .frame(minHeight: Theme.minTarget)
-                                .disabled(part == .chairs && off.contains(.lifts))
-                                .accessibilityIdentifier("ski-part-\(part.rawValue)")
-                        }
-                    }
-                    .cardStyle()
-                    HStack {
-                        Text("Remembered on this phone.").font(Typeface.sans(13, relativeTo: .footnote)).foregroundStyle(Theme.textDim)
-                        Spacer()
-                        if off != PaintedPart.usuallyOff {
-                            Button("Back to the usual") { saved = SkiChoice.usuallyOff }
-                                .buttonStyle(LinkButtonStyle())
-                                .accessibilityIdentifier("ski-parts-usual")
-                        }
-                    }
+        VStack(alignment: .leading, spacing: Tokens.s8) {
+            Picker("Trail map style", selection: $look) { ForEach(PaintedLook.allCases) { Text($0.label).tag($0) } }
+                .pickerStyle(.segmented)
+                .accessibilityIdentifier("ski-picture-look")
+            VStack(spacing: 0) {
+                ForEach(PaintedPart.allCases) { part in
+                    Toggle(part.label, isOn: shown(part))
+                        .frame(minHeight: Theme.minTarget)
+                        .disabled(part == .chairs && off.contains(.lifts))
+                        .accessibilityIdentifier("ski-part-\(part.rawValue)")
                 }
-                .font(Typeface.sans(16))
-                .foregroundStyle(Theme.text)
-                .padding(Theme.gutter)
             }
-            .accessibilityIdentifier("ski-picture-sheet")
-            .background(Theme.paper)
-            .navigationTitle("Trail map")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Close") { dismiss() } } }
+            .cardStyle()
+            HStack {
+                Text("Remembered on this \(MapHome.device).").font(Typeface.sans(13, relativeTo: .footnote)).foregroundStyle(Theme.textDim)
+                Spacer()
+                if off != PaintedPart.usuallyOff {
+                    Button("Back to the usual") { saved = SkiChoice.usuallyOff }
+                        .buttonStyle(LinkButtonStyle())
+                        .accessibilityIdentifier("ski-parts-usual")
+                }
+            }
         }
-        .presentationDetents([.medium, .large])
-        .presentationBackgroundInteraction(.enabled(upThrough: .medium))
+        .font(Typeface.sans(16))
+        .foregroundStyle(Theme.text)
     }
 
     private func shown(_ part: PaintedPart) -> Binding<Bool> {
@@ -513,3 +516,23 @@ struct SkiPictureSheet: View {
         })
     }
 }
+
+#if os(iOS)
+/// Half the screen, so the map changes in sight.
+struct SkiPictureSheet: View {
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView { SkiPictureChoices().padding(Theme.gutter) }
+                .accessibilityIdentifier("ski-picture-sheet")
+                .background(Theme.paper)
+                .navigationTitle("Trail map")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Close") { dismiss() } } }
+        }
+        .presentationDetents([.medium, .large])
+        .presentationBackgroundInteraction(.enabled(upThrough: .medium))
+    }
+}
+#endif

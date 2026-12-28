@@ -45,6 +45,23 @@ struct RouteTimelineTests {
         #expect(m.spoken.hasPrefix("10:04, at 08:10, Distance 1.5 km, Pace 6:40 /km"))
     }
 
+    @Test("the lines under the heights are the ones recorded, under the names of the figures")
+    func tracks() async throws {
+        let line = try #require(try Self.timeline(try await Self.run()))
+        #expect(line.tracks.map(\.label) == ["Pace", "Heart rate"])
+        #expect(line.tracks.allSatisfy { t in line.moment(at: 0).facts.contains { $0.label == t.label } })
+        let bare = try #require(try Self.timeline(try await Self.run { d in d.streams.removeAll { $0.channel == "heart_rate" } }))
+        #expect(bare.tracks.map(\.label) == ["Pace"])
+    }
+
+    @Test("an arrow key moves the playhead along the route and never past its ends")
+    func steps() async throws {
+        let line = try #require(try Self.timeline(try await Self.run()))
+        #expect(line.step(from: nil, back: false, far: false) == 0 && line.step(from: nil, back: true, far: false) == 2_400)
+        #expect(line.step(from: 100, back: false, far: false) == 124 && line.step(from: 1_000, back: true, far: true) == 760)
+        #expect(line.step(from: 10, back: true, far: false) == 0 && line.step(from: 2_390, back: false, far: true) == 2_400)
+    }
+
     @Test("a gap is a dash and the same figures stay in the same places")
     func gaps() async throws {
         let line = try #require(try Self.timeline(try await Self.run())), m = line.moment(at: 1_100)
