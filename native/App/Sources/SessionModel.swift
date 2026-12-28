@@ -943,6 +943,26 @@ final class SessionModel {
         readHistories()
     }
 
+    /// Added today by the lifter, not as a stand-in, and nothing logged on it.
+    func canRemove(_ e: Entry) -> Bool {
+        extras.contains { $0.id == e.exerciseId && $0.insteadOf == nil } && e.id == "extra:\(e.exerciseId)" && setsFor(e).isEmpty
+    }
+
+    /// Take back an exercise added by mistake. The plan and the record never knew of it.
+    func removeExtra(_ e: Entry) {
+        guard canRemove(e) else { return }
+        extras.removeAll { $0.id == e.exerciseId }
+        try? account.log.setValue(extras, for: "session_extras:\(session.id)")
+        drafts[e.id] = nil
+        // Added again, it must not arrive skipped.
+        if skips[e.id] != nil {
+            skips[e.id] = nil
+            try? account.log.setValue(skips, for: "session_skips:\(session.id)")
+        }
+        rebuildEntries()
+        if openEntryId == e.id { openEntryId = firstUnfinished()?.id ?? entries.first?.id }
+    }
+
     /// An added lift says what was done last time too, once that is read.
     private func readLastTime(_ id: String) {
         guard lastActuals[id] == nil else { return }

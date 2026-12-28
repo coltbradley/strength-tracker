@@ -189,6 +189,7 @@ struct SessionView: View {
                         .accessibilityIdentifier("show-demo")
                     }
                     if let from = model.replaced(by: e) { standingIn(e, for: from) }
+                    if model.canRemove(e) { added(e) }
                     progress(e)
                     if let skip = model.skips[e.id], skip.scope == .exercise {
                         skippedBlock(e, skip)
@@ -263,6 +264,18 @@ struct SessionView: View {
                     .accessibilityLabel("Go back to \(from.name)")
                     .accessibilityIdentifier("swap-undo")
             }
+        }
+    }
+
+    /// Not in the plan, and nothing logged yet: it can still go.
+    func added(_ e: Entry) -> some View {
+        HStack(spacing: Tokens.s4) {
+            Text("Added today").font(Words.body).foregroundStyle(Theme.textDim)
+            Spacer(minLength: 0)
+            Button("Remove") { model.removeExtra(e) }.buttonStyle(LinkButtonStyle())
+                .disabled(!model.ready)
+                .accessibilityLabel("Remove \(e.name) from this workout")
+                .accessibilityIdentifier("remove-added")
         }
     }
 
