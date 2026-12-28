@@ -29,7 +29,7 @@ public struct PastWeek: Equatable, Sendable, Identifiable {
         /// Days since 1970, on the lifter's calendar.
         var day: Int
         public var id: String { session.id }
-        public var title: String { SessionPage.title(label: session.label, lifts: session.lifts) }
+        public var title: String { SessionPage.title(session: session.id, label: session.label, lifts: session.lifts) }
         /// "Tue 22 Dec · 70 min · 18 sets". Asked for by the rows on screen only.
         public func line(today: String) -> String {
             SessionPage.line(day: Dates.day(fromNumber: day), started: session.started, ended: session.ended, sets: session.sets, rpe: nil, today: today)

@@ -10294,3 +10294,22 @@ It opens from Trends, and from one line on Today on Sunday from 17:00 and on Mon
   whole feet, not round ones. A trail's length is there to a tenth of a kilometre, and is turned into miles from that.
 - **Typed miles** are saved to a hundredth of a kilometre, all the plan's column holds. That is finer than a hundredth of a
   mile, so what was typed comes back as typed.
+
+## 2026-12-28: The person names their runs, ski days and workouts
+
+- **An activity's rename is `name is distinct from source_name`** (20261228090000), as a corrected sport is. `source_name`
+  is what the watch or file called it, set at import and never by the owner. A re-sync, an attached file and a title changed
+  at Garmin already left a rename alone; a regrouping in which another copy won did not, and now carries it. The app goes
+  back to `source_name`. Typing the source's own title is not seen as a rename.
+- **A workout has a name of its own,** `sessions.name`, null for its plan's. The plan keeps its label: a day a session points
+  at stays locked. A day still ahead can be renamed in the day editor (`rename_planned_workout`, online, under the program's
+  lock), which offers nothing until it knows the day is free.
+- **Both are queued on the phone** (`rename_activity`, `rename_session`) and go through `apply_mutation` or wait there, with no
+  table path, so the server must have the migration before a rename leaves the phone. The later of two to arrive stands.
+- **One place lays names over what was read,** `GivenNames`. A saved page keeps the old title for up to 90 days, so an
+  activity's rename is matched on the titles it replaced; a workout's names are read apart from the lists, which never fail for
+  them. A view that asks for a title is drawn again when a name changes.
+- **80 characters, one line, nothing invisible,** as `exercises.name`: the coach reads both, as JSON and called the lifter's
+  words. An imported title keeps its 200.
+- **Not done:** renaming on the Mac, which has no queue, and session names in the PWA, which is frozen. Program and the
+  widgets' coming days show the plan, so they keep the plan's name.

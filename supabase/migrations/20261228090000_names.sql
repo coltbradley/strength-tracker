@@ -390,6 +390,35 @@ begin
 end
 $$;
 
+-- --- rename_planned_workout v1: {planned_workout_id, name} --------------------------------
+-- A day still ahead, online as every plan edit. The program first, then the
+-- day; one a session points at is refused by its own trigger (55000).
+create function mutations.rename_planned_workout_v1(p_mutation_id uuid, p_args jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path = pg_catalog, pg_temp
+as $$
+declare
+  v_id uuid;
+  v_name text;
+  v_program uuid;
+begin
+  perform mutations.check_keys(p_args, array['planned_workout_id'], array['name']);
+  v_id := mutations.arg_uuid(p_args, 'planned_workout_id');
+  v_name := mutations.arg_name(p_args);
+  select w.program_id into v_program from public.planned_workouts w
+   where w.id = v_id and w.user_id = auth.uid() and w.discarded_at is null;
+  if not found then
+    raise exception using errcode = 'MRREJ', message = 'planned_workout_not_found',
+      detail = 'This day is not on the server.';
+  end if;
+  update public.programs p set revision = p.revision + 1 where p.id = v_program and p.user_id = auth.uid();
+  update public.planned_workouts w set label = v_name where w.id = v_id and w.user_id = auth.uid();
+  return jsonb_build_object('planned_workout_id', v_id, 'renamed', true);
+end
+$$;
+
 do $$
 declare
   f text;
@@ -397,7 +426,8 @@ begin
   foreach f in array array[
     'mutations.arg_name(jsonb)',
     'mutations.rename_activity_v1(uuid, jsonb)',
-    'mutations.rename_session_v1(uuid, jsonb)'
+    'mutations.rename_session_v1(uuid, jsonb)',
+    'mutations.rename_planned_workout_v1(uuid, jsonb)'
   ] loop
     execute format('alter function %s owner to app_mutator', f);
     execute format('revoke all on function %s from public', f);
@@ -407,7 +437,8 @@ $$;
 
 insert into public.mutation_versions (name, min_version, max_version, mode) values
   ('rename_activity', 1, 1, 'queued'),
-  ('rename_session', 1, 1, 'queued');
+  ('rename_session', 1, 1, 'queued'),
+  ('rename_planned_workout', 1, 1, 'online');
 
 revoke create on schema mutations from app_mutator;
 

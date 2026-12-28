@@ -157,7 +157,7 @@ struct ProgramView: View {
             return
         }
         planError = nil
-        opened = FinishedDay(summary: s, title: DayTitle.of(w.label, index: w.dayIndex), sets: nil)
+        opened = FinishedDay(summary: s, label: DayTitle.of(w.label, index: w.dayIndex), sets: nil)
     }
 
     private func reloadWeek() {

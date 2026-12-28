@@ -130,7 +130,7 @@ public struct RecordTimeline: Equatable, Sendable {
             guard let started = Dates.instant(s.startedAt) else { return nil }
             let day = Dates.localDate(started, timeZone)
             let label = s.plannedWorkoutId.flatMap { days[$0] }, done = (lifts?.lifts[s.id] ?? []).compactMap { names[$0] }
-            let title = SessionPage.title(label: label, lifts: done)
+            let title = SessionPage.title(session: s.id, label: label, lifts: done)
             // The server answered, so a session with no row in the counts has no sets.
             let line = SessionPage.line(day: day, started: started, ended: s.endedAt.flatMap(Dates.instant), sets: counts[s.id] ?? 0, rpe: s.sessionRpe, today: today)
             return Row(id: "session:\(s.id)", source: s.id, kind: .lifting, title: title, line: line,

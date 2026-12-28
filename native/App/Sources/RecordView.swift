@@ -423,7 +423,7 @@ struct RecordView: View {
     /// Read again when a search begins, a file was added, or it is another day.
     var lookingFor: String? {
         guard isSearching, tabIsShown else { return nil }
-        return "\(model.account?.ownerId ?? "")|\(model.localDate)|\(model.activityFiles.changes)"
+        return "\(model.account?.ownerId ?? "")|\(model.localDate)|\(model.activityFiles.changes)|\(GivenNames.revision)"
     }
 
     /// The Endurance page's own list, from the same reads and in the account's

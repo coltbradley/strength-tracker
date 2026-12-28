@@ -9027,7 +9027,7 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
       "delete_cycle_event:queued", "discard_program_draft:online", "dismiss_block_review:queued", "dismiss_cost_label:queued", "dismiss_external_plan:online", "dismiss_injury_proposal:queued", "edit_bodyweight:queued", "import_external_plan:online",
       "log_bodyweight:queued", "log_checkin:queued", "log_cycle_event:queued", "log_set:queued", "match_effort:queued",
       "open_prompt:queued", "open_symptom_episode:queued", "read_block_review:queued", "record_pain_check:queued", "record_red_flags:queued",
-      "remove_cost_label:queued", "rename_activity:queued", "set_cost_label:queued", "set_cycle_context:queued", "set_exercise_note:queued", "set_exercise_pref:queued", "set_set_note:queued",
+      "remove_cost_label:queued", "rename_activity:queued", "rename_planned_workout:online", "set_cost_label:queued", "set_cycle_context:queued", "set_exercise_note:queued", "set_exercise_pref:queued", "set_set_note:queued",
       "skip_entries:queued", "stop_cycle_tracking:queued", "swap_day_order:online", "void_set:queued", "withdraw_external_plan:online",
     ], "registry rows");
   });
@@ -9264,6 +9264,21 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     assertEq([owner.status, owner.code], ["rejected", "invalid_args"], "no owner argument");
     const second = await createDay(SU, RW(22), [presc(RP(3), 0)], r.data.program_id);
     assertEq(second.status, "accepted", JSON.stringify(second));
+  });
+
+  await check("rename_planned_workout: a day ahead is renamed under its program's lock; one a session points at is refused", async () => {
+    const id = RW(170);
+    await run(SU, "create_planned_workout", { operation_id: id, create_confirmed_program: true,
+      workout: { label: "Upper", scheduled_date: null, notes: null, plan_note: null, is_template: false }, prescriptions: [presc(RP(170), 0)] });
+    const day = async () => (await db.query(`select w.label, p.revision::int as rev from planned_workouts w join programs p on p.id = w.program_id where w.id = $1`, [id])).rows[0];
+    const was = await day();
+    assertEq((await run(SU, "rename_planned_workout", { planned_workout_id: id, name: " Push day " })).status, "accepted", "renamed");
+    assertEq(await day(), { label: "Push day", rev: was.rev + 1 }, "trimmed, and a draft confirm sees a change");
+    assertEq((await run(SO, "rename_planned_workout", { planned_workout_id: id, name: "Theirs" })).code, "planned_workout_not_found", "not another account's");
+    await run(SU, "start_session", { session_id: MS(170), planned_workout_id: id, started_at: iso(3600_000) });
+    const locked = await run(SU, "rename_planned_workout", { planned_workout_id: id, name: "Too late" });
+    assertEq([locked.status, locked.code, await day()], ["rejected", "55000", { label: "Push day", rev: was.rev + 1 }], "locked, and nothing half done");
+    assertEq((await run(SU, "rename_session", { session_id: MS(170), name: "Mine" })).status, "accepted", "the session takes its own name");
   });
 
   await check("apply_plan_edit / swap_day_order: wrap the locking RPCs and meet the same plan locks", async () => {
@@ -9750,6 +9765,7 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
         program_id: results.create.data?.program_id, workout: { label: "M5b" }, prescriptions: [] });
       await go("edit", "apply_plan_edit", { planned_workout_id: RW(42), ordered_ids: [RP(43), RP(42)], target_id: RP(42), patch: { reps_max: 8 } });
       await go("delete", "apply_plan_edit", { planned_workout_id: RW(42), ordered_ids: [], delete_id: RP(43) });
+      await go("name_day", "rename_planned_workout", { planned_workout_id: RW(42), name: "M5" });
       await go("swap", "swap_day_order", { first_id: RW(42), second_id: RW(43) });
       await go("episode", "open_symptom_episode", { id: RW(140), body_region: "Knee", opened_on: "2026-12-01" });
       await go("checkin", "log_checkin", checkin(RW(141), { tags: ["pain"], episode_id: RW(140), session_id: MS(40), note: "m5" }));

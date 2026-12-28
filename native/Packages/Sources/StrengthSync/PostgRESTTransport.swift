@@ -77,8 +77,8 @@ public final class PostgRESTTransport: MutationTransport, @unchecked Sendable {
             return await editBodyweight(m)
         case .deleteBodyweight:
             return await deleteBodyweight(m)
-        case .applyPlanEdit, .swapDayOrder, .createPlannedWorkout:
-            // A plan edit has no direct write: it goes through apply_mutation
+        case .applyPlanEdit, .swapDayOrder, .createPlannedWorkout, .renamePlannedWorkout, .renameActivity, .renameSession:
+            // A plan edit or a rename has no direct write: it goes through apply_mutation
             // or it waits (docs/rules/offline.md, "native holds").
             return .held(HeldAnswer(code: "no_contract"))
         }
