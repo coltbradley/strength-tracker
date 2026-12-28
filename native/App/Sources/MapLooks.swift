@@ -10,6 +10,7 @@ import SwiftUI
 struct TintLegend: View {
     let tint: RouteTint
     let ground: MapGround
+    var font = Typeface.sans(12, relativeTo: .caption)
     @Environment(\.colorScheme) private var scheme
     @AppStorage(MapChoice.look) private var look = MapLook.standard
 
@@ -40,7 +41,7 @@ struct TintLegend: View {
             }
             ForEach(tint.notes, id: \.self) { Text($0).foregroundStyle(Theme.textDim) }
         }
-        .font(Typeface.sans(12, relativeTo: .caption))
+        .font(font)
         .foregroundStyle(Theme.text)
         .frame(maxWidth: .infinity, alignment: .leading)
         .cardStyle()
@@ -74,6 +75,8 @@ extension Color {
 enum MapChoice {
     static let look = "map-look", off = "map-parts-off"
     static let tint = "map-tint", skiTint = "map-tint-ski"
+    /// The open map's playhead was put away.
+    static let playheadIsAway = "map-playhead-away"
     /// A ski day's own, and what it starts from.
     static let skiOff = "map-parts-off-ski", usualSkiOff = MapPart.write(MapPart.usuallyOff(skiDay: true))
 }

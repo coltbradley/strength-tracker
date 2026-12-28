@@ -330,9 +330,11 @@ struct SkiPictureStage: UIViewRepresentable {
     let picture: SkiPicture
     let picked: Int?
     let here: RouteDrawing.Point?
+    let tapped: () -> Void
 
     func makeUIView(context: Context) -> SkiPictureBox { SkiPictureBox() }
     func updateUIView(_ view: SkiPictureBox, context: Context) {
+        view.tapped = tapped
         view.show(picture, picked: picked)
         view.mark(here.flatMap(picture.way.place))
     }
@@ -340,7 +342,12 @@ struct SkiPictureStage: UIViewRepresentable {
 
 final class SkiPictureBox: UIScrollView, UIScrollViewDelegate {
     private let image = UIImageView(), shade = CAShapeLayer(), edge = CAShapeLayer(), line = CAShapeLayer()
+    /// One tap; two come closer.
+    var tapped: (() -> Void)?
     private var framed = CGSize.zero
+    /// As it was first shown, and where it was last moved to, in a window of `framed`.
+    private var first: (zoom: CGFloat, offset: CGPoint)?
+    private var last = CGPoint.zero
     private let dot = PlayheadDot()
     private var marked: (at: CGPoint, isSeen: Bool)?
 
@@ -368,6 +375,9 @@ final class SkiPictureBox: UIScrollView, UIScrollViewDelegate {
         let twice = UITapGestureRecognizer(target: self, action: #selector(closer))
         twice.numberOfTapsRequired = 2
         addGestureRecognizer(twice)
+        let once = UITapGestureRecognizer(target: self, action: #selector(tappedOnce))
+        once.require(toFail: twice)
+        addGestureRecognizer(once)
         isAccessibilityElement = true
         accessibilityTraits = .image
         accessibilityLabel = "Painted trail map of the resort with the day's runs"
@@ -387,9 +397,14 @@ final class SkiPictureBox: UIScrollView, UIScrollViewDelegate {
         var to = contentOffset
         to.x += at.x - min(room.maxX, max(room.minX, at.x))
         to.y += at.y - min(room.maxY, max(room.minY, at.y))
-        to.x = max(-contentInset.left, min(to.x, max(-contentInset.left, contentSize.width - bounds.width)))
-        to.y = max(-contentInset.top, min(to.y, max(-contentInset.top, contentSize.height - bounds.height)))
+        to = kept(to)
         if to != contentOffset { contentOffset = to }
+    }
+
+    /// Never past the picture's edges.
+    private func kept(_ to: CGPoint) -> CGPoint {
+        CGPoint(x: max(-contentInset.left, min(to.x, max(-contentInset.left, contentSize.width - bounds.width))),
+                y: max(-contentInset.top, min(to.y, max(-contentInset.top, contentSize.height - bounds.height))))
     }
 
     /// The same size however close the picture is.
@@ -424,12 +439,24 @@ final class SkiPictureBox: UIScrollView, UIScrollViewDelegate {
         super.layoutSubviews()
         guard let size = image.image?.size, bounds.width > 0, bounds.height > 0 else { return }
         if framed != bounds.size {
+            // Another window, turned or full screen: what was in its middle stays there, as close as it was.
+            let wasMoved = first.map { abs($0.zoom - zoomScale) > 0.001 || hypot($0.offset.x - last.x, $0.offset.y - last.y) > 1 } ?? false
+            let hold = framed != .zero && wasMoved ? PictureHold(picture: size, window: framed, zoom: zoomScale, offset: last) : nil
             framed = bounds.size
-            // As large as the screen is high, so the names can be read at once.
             minimumZoomScale = min(bounds.width / size.width, bounds.height / size.height)
             maximumZoomScale = max(2, minimumZoomScale * 4)
-            zoomScale = max(bounds.width / size.width, bounds.height / size.height)
-            contentOffset = CGPoint(x: max(0, (contentSize.width - bounds.width) / 2), y: 0)
+            if let hold {
+                let to = hold.placed(size, in: bounds.size)
+                zoomScale = min(maximumZoomScale, max(minimumZoomScale, to.zoom))
+                centre()
+                contentOffset = kept(to.offset)
+            } else {
+                // As large as the screen is high, so the names can be read at once.
+                zoomScale = PictureHold.filling(size, bounds.size)
+                contentOffset = CGPoint(x: max(0, (contentSize.width - bounds.width) / 2), y: 0)
+                first = (zoomScale, contentOffset)
+            }
+            last = contentOffset
         }
         centre()
         putDot()
@@ -440,10 +467,17 @@ final class SkiPictureBox: UIScrollView, UIScrollViewDelegate {
     }
 
     func viewForZooming(in scrollView: UIScrollView) -> UIView? { image }
+    func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        // Not what the system makes of the offset while the window changes.
+        if framed == bounds.size { last = contentOffset }
+    }
+
     func scrollViewDidZoom(_ scrollView: UIScrollView) {
         centre()
         putDot()
     }
+
+    @objc private func tappedOnce() { tapped?() }
 
     @objc private func closer(_ tap: UITapGestureRecognizer) {
         let near = max(bounds.width / image.bounds.width, bounds.height / image.bounds.height) * 2
@@ -463,6 +497,10 @@ struct SkiPictureGround: View {
     let here: RouteDrawing.Point?
     /// The route's colours, drawn under the names.
     var tint: RouteTint?
+    #if os(iOS)
+    /// A tap on the map, also while it is still being painted.
+    let tapped: () -> Void
+    #endif
     @AppStorage(SkiChoice.look) private var look = PaintedLook.golden
     @AppStorage(SkiChoice.off) private var off = SkiChoice.usuallyOff
     @State private var pictures = SkiPictures.shared
@@ -480,20 +518,40 @@ struct SkiPictureGround: View {
         Group {
             switch pictures.shown(key, else: last) {
             case .ready(let picture):
-                SkiPictureStage(picture: picture, picked: picked, here: here)
+                stage(picture)
                     .overlay {
                         if picture.key != key { ProgressView().controlSize(.large).padding(Tokens.s8).background(Theme.raised.opacity(0.9), in: Circle()).allowsHitTesting(false) }
                     }
                     .onChange(of: picture.key, initial: true) { last = picture }
             case .absent:
-                Text("The trail map could not be painted. \(Self.instead)").multilineTextAlignment(.center).padding(32)
-            case .painting: ProgressView { Text("Painting the resort") }
+                waits { Text("The trail map could not be painted. \(Self.instead)").multilineTextAlignment(.center).padding(32) }
+            case .painting:
+                waits { ProgressView { Text("Painting the resort") } }
             }
         }
         .foregroundStyle(Theme.text)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.paper)
         .task(id: key) { pictures.want(route, folder: folder, signs: signs, look: look, off: PaintedPart.read(off), tint: tint) }
+    }
+
+    private func stage(_ picture: SkiPicture) -> SkiPictureStage {
+        #if os(iOS)
+        SkiPictureStage(picture: picture, picked: picked, here: here, tapped: tapped)
+        #else
+        SkiPictureStage(picture: picture, picked: picked, here: here)
+        #endif
+    }
+
+    private func waits(@ViewBuilder _ words: () -> some View) -> some View {
+        #if os(iOS)
+        words()
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .onTapGesture(perform: tapped)
+        #else
+        words()
+        #endif
     }
 }
 

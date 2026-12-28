@@ -10314,3 +10314,24 @@ page, off the main thread. Nothing is stored, and no server, coach or MCP change
   stay, first, with a switch "Laps | Splits". A track session read as reps has no splits.
 - **The last part** has its own length for a name; under a twentieth of a kilometre or mile it is left out.
 - **A tap goes to the map** with the playhead at the split's start. After ten rows, "Show all".
+
+## 2026-12-28: An open map can have the whole screen, and turns (iPhone)
+
+- **One tap on the map puts everything over it away,** the status bar too, and the next brings it back. A small button does
+  the same, so it is found without being told. A double tap still zooms: the tap waits until it is sure there is no second.
+  On the map of every run a tap on a line opens its runs and never hides anything. A map always opens with its controls.
+- **Out of sight, not taken down.** The controls keep their places and only fade, so a playhead that plays goes on. With
+  VoiceOver or Switch Control they never go away, and come back if either is switched on: there would be nothing to go to.
+- **The playhead has a switch of its own,** on itself, which is remembered. The rest of the controls stay.
+- **Nothing on the map moves** when it is made larger: the same ground stays at the same place on the glass. Turned, a run
+  nobody moved is framed again, and a map someone moved keeps its middle and its scale. The painted map always fills the screen.
+- **Only an open map turns.** The plist allows sideways, and the app delegate answers iOS with one object (`MapRotation`),
+  where an open map takes a seat. A workout, a check-in, or a page opened over a map is upright. The pages under a map are
+  held at their upright size, and a map closed sideways turns back first, so no page is seen or laid out sideways.
+- **The rotate button** allows only the way it was asked for, which works with the rotation lock on. The phone is followed
+  again once it was held that way and turned back.
+- **The open map has its own bar** instead of the system's: that one cannot stand at the side of a sideways map, and moves the
+  map when it goes. Words over the map grow by a third at most, or at the largest text sizes they would cover it; the run's
+  page has them all at any size.
+- **Where a map ends it is blank paper.** It was the colour of water, so the edge of a downloaded piece looked like a bay. The
+  sea is a shape of its own in the tiles.

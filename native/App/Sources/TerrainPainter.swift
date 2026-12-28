@@ -66,13 +66,15 @@ final class TerrainPainter {
     }
 
     /// `type` is how much larger than usual the person reads. `drawn` is told once the picture is there.
-    func draw(_ camera: TerrainCamera, width: Float, height: Float, type: CGFloat, drawn: @escaping @MainActor (SceneSet) -> Void) {
+    /// `atOnce`: with the view's new size, not a moment later, or the old picture would be seen pulled out of shape.
+    func draw(_ camera: TerrainCamera, width: Float, height: Float, type: CGFloat, atOnce: Bool = false, drawn: @escaping @MainActor (SceneSet) -> Void) {
         let size = view.drawableSize
         guard width > 80, height > 80, size.width > 80, size.height > 80, let shop = try? SceneShop.open() else { return }
-        guard room.wait(timeout: .now()) == .success else { return }
+        guard room.wait(timeout: atOnce ? .now() + 0.05 : .now()) == .success else { return }
         do {
             if targets?.width != Int(size.width) || targets?.height != Int(size.height) { targets = try SceneTargets(shop, width: Int(size.width), height: Int(size.height)) }
             let now = try moment(camera, width, height, type, shop)
+            if view.presentsWithTransaction != atOnce { view.presentsWithTransaction = atOnce }
             guard let drawable = view.currentDrawable, let commands = shop.queue.makeCommandBuffer() else {
                 room.signal()
                 return
@@ -85,8 +87,14 @@ final class TerrainPainter {
                 let isGood = done.status == .completed
                 DispatchQueue.main.async { if isGood { drawn(shown) } }
             }
-            commands.present(drawable)
-            commands.commit()
+            if atOnce {
+                commands.commit()
+                commands.waitUntilScheduled()
+                drawable.present()
+            } else {
+                commands.present(drawable)
+                commands.commit()
+            }
         } catch {
             room.signal()
             #if DEBUG

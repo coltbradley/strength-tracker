@@ -59,6 +59,7 @@ struct PlannedRunSheet: View {
                 if let source = RunReads.source(for: model), let zone { ActivityScreen(reads: source, id: id, timeZone: zone, reload: 0) }
             }
         }
+        .staysUpright()
         // Outside the navigation stack, as on Record.
         .routeMaps()
         .environment(\.screenColors, ScreenColors(page: Theme.paper, card: Theme.card))
