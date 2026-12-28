@@ -50,7 +50,7 @@ struct ProgramView: View {
                 if let stale = plan?.stale, let at = plan?.fetchedAt { StaleNote(stale: stale, asOf: at) }
                 dayChips
                 ForEach(workouts(on: selected)) { w in dayCard(w) }
-                if workouts(on: selected).isEmpty {
+                if workouts(on: selected).isEmpty, plan != nil || !loading {
                     let nothing = running.speaks(on: selected) ? "No lifting" : "Nothing"
                     Text(plan == nil && !loading ? "Couldn’t load this week. Pull down to try again." : "\(nothing) planned on \(Self.short(selected)).")
                         .font(Words.body).foregroundStyle(Theme.textDim)
