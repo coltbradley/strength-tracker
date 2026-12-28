@@ -186,6 +186,7 @@ public enum FilmText {
     public static let make = "Make film"
     public static let goOn = "You can close this and go on. If you leave the app, the film waits and goes on when you are back."
     public static let ready = "Film ready"
+    public static let film = "Film"
     public static let delete = "Delete film"
     public static let failed = "The film could not be made. Try again."
     public static let other = "Another film is being made. One at a time."
