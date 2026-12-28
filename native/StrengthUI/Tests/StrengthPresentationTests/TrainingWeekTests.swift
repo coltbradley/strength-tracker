@@ -64,6 +64,29 @@ struct TodayTests {
         #expect(m.sides[0].counts == "Lifts this week 1 · your minimum 3 · next: Thu 10 Dec, Upper B")
     }
 
+    @Test("what was recorded opens, and a planned day names lifts that open")
+    func pages() async throws {
+        let w = try await base(), m = today(w), lift = try #require(m.sides[0].items.first)
+        #expect(lift.page == nil && lift.lifts.map(\.name) == ["Barbell Squat", "Barbell Deadlift"])
+        #expect(m.sides[1].items.first?.page == .activity("tr-2"))
+        var done = w
+        done.sessions.append(session("a", plan: "tw-2", "2026-12-08T07:00:00+00:00", ended: "2026-12-08T08:00:00+00:00"))
+        #expect(today(done).sides[0].items.first?.page == .session("a"))
+    }
+
+    @Test("a planned run stands in for the empty line, and its hold is the day's first sentence")
+    func plannedRun() async throws {
+        var w = try await base()
+        w.activities.removeAll { $0.id == "tr-2" }
+        let hold = PlanHold(sentence: "Hold running. Talk to your running coach before Easy.", message: "…")
+        var plan = PlanToday(runs: [], unread: "Not read", source: nil, hold: nil, holdUnknown: nil)
+        let calm = TodayModel.build(w, unit: .kg, now: noon, plan: plan)
+        #expect(calm.sides[1].empty == nil && calm.plan == plan && calm.verdict == w.picture.verdict.sentence)
+        plan.hold = hold
+        let held = TodayModel.build(w, unit: .kg, now: noon, plan: plan)
+        #expect(held.verdict == hold.sentence && held.isSafety)
+    }
+
     @Test("a second session of either kind keeps its own slot")
     func second() async throws {
         var w = try await base()
@@ -87,7 +110,8 @@ struct TodayTests {
         var m = today(w)
         #expect(m.sides.map(\.empty) == ["Nothing planned today", "No run recorded today"])
         #expect(m.sides.flatMap(\.items).isEmpty)
-        #expect(m.sides[1].note == "Planned runs are not shown on this screen yet.")
+        #expect(m.sides[1].note == nil && m.plan == nil)
+        #expect(TodayModel.build(w, unit: .kg, now: noon, planFailed: true).sides[1].note == "Could not check for a planned run.")
         #expect(m.sides[0].counts.hasSuffix("next: Thu 10 Dec, Upper B"))
         #expect(m.strip[1].spoken == "Tue 8 Dec: nothing planned or recorded")
 

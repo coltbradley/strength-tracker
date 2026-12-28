@@ -1,4 +1,4 @@
-// Today and Week (ST-133; frames T1 to T8, W1 to W3, M1 to M3 in
+// Week, and what Today shares with it (ST-133; frames T1 to T8, W1 to W3, M1 to M3 in
 // docs/design-log/2026-12-08-native-frames). Read-only. Every word, number and
 // order shown is decided in StrengthPresentation. Modality is a shape: a
 // square is a lift, a circle a run; filled is done, an outline is planned.
@@ -10,133 +10,12 @@ import StrengthReads
 import StrengthStyle
 import SwiftUI
 
-// MARK: Today
-
-public struct TodayScreen: View {
-    let reads: any TrainingWeekReads
-    let unit: LoadUnit
-    /// Only for the "saved at" time in the freshness banner.
-    let timeZone: TimeZone
-    let reload: Int
-
-    @State private var dayChanges = 0
-
-    public init(reads: any TrainingWeekReads, unit: LoadUnit, timeZone: TimeZone, reload: Int) {
-        self.reads = reads
-        self.unit = unit
-        self.timeZone = timeZone
-        self.reload = reload
-    }
-
-    public var body: some View {
-        let reads = reads
-        ReadView(reload: reload + dayChanges, timeZone: timeZone, load: { await reads.today() }) { week in
-            // Left open overnight, the account's day moves on: read again.
-            TimelineView(.everyMinute) { context in
-                TodayView(model: TodayModel.build(week, unit: unit, now: context.date))
-                    .onChange(of: TodayModel.accountDay(week, now: context.date)) { dayChanges += 1 }
-            }
-        }
-        .screenTitle("Today")
-    }
-}
-
-struct TodayView: View {
-    let model: TodayModel
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(model.date).font(Words.note).foregroundStyle(Theme.textDim)
-                    if let old = model.outOfDate { Text(old).font(Words.plainStrong) }
-                    HStack(alignment: .firstTextBaseline) {
-                        if model.isSafety { Image(systemName: "exclamationmark.triangle.fill").accessibilityLabel("Safety") }
-                        Text(model.verdict).font(Words.title)
-                    }
-                    if let detail = model.verdictDetail { Text(detail).font(Words.plain).foregroundStyle(Theme.textDim) }
-                    FocusView(focus: model.focus).padding(.top, 6)
-                }
-                WeekStrip(days: model.strip)
-                ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .top, spacing: 20) {
-                        sides.frame(minWidth: 360, maxWidth: .infinity)
-                        glance.frame(minWidth: 320, maxWidth: .infinity)
-                    }
-                    VStack(alignment: .leading, spacing: 20) {
-                        sides
-                        glance
-                    }
-                }
-            }
-            .padding(16)
-            .frame(maxWidth: 1100, alignment: .leading)
-            .textSelection(.enabled)
-        }
-    }
-
-    var sides: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            ForEach(model.sides) { TodaySideView(side: $0) }
-        }
-    }
-
-    var glance: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("At a glance").font(Words.strong)
-            ForEach(model.glance) { GlanceLineView(line: $0) }
-        }
-    }
-}
-
 struct FocusView: View {
     let focus: FocusLine
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(focus.title).font(Words.noteStrong)
             Text(focus.detail).font(Words.plain).foregroundStyle(Theme.textDim)
-        }
-    }
-}
-
-struct TodaySideView: View {
-    let side: TodaySide
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(side.title).font(Words.smallStrong).foregroundStyle(Theme.textDim)
-            if side.items.isEmpty {
-                Text(side.empty).font(side.leads ? Words.heading : Words.strong)
-            }
-            ForEach(side.items) { TrainingItemView(item: $0, prominent: side.leads) }
-            if let note = side.note { Text(note).font(Words.plain).foregroundStyle(Theme.textDim) }
-            Text(side.counts).font(Words.plain).monospacedDigit()
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .screenCard()
-    }
-}
-
-struct WeekStrip: View {
-    let days: [StripDay]
-
-    var body: some View {
-        HStack(spacing: 4) {
-            ForEach(days) { day in
-                VStack(spacing: 4) {
-                    Text(day.letter).font(Words.smallStrong)
-                    HStack(spacing: 3) {
-                        ForEach(Array(day.marks.enumerated()), id: \.offset) { ModalityMark(modality: $1.modality, filled: $1.filled) }
-                    }
-                    .frame(height: 10)
-                    Text(day.number).font(Words.small).monospacedDigit()
-                }
-                .frame(maxWidth: 64)
-                .padding(.vertical, 6)
-                .background(day.isToday ? AnyShapeStyle(Theme.key) : AnyShapeStyle(.clear), in: RoundedRectangle(cornerRadius: 8))
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(day.spoken)
-            }
         }
     }
 }

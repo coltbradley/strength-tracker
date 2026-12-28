@@ -116,12 +116,15 @@ public struct SessionLiftCard: View {
     let name: String?
     /// What a line about sets that need looking at ends with; only a device that logs has them.
     let review: String?
+    /// What the session set as a best, in words.
+    let best: String?
     let open: () -> Void
 
-    public init(lift: SessionPage.Lift, name: String?, review: String? = nil, open: @escaping () -> Void) {
+    public init(lift: SessionPage.Lift, name: String?, review: String? = nil, best: String? = nil, open: @escaping () -> Void) {
         self.lift = lift
         self.name = name
         self.review = review
+        self.best = best
         self.open = open
     }
 
@@ -139,6 +142,7 @@ public struct SessionLiftCard: View {
             .buttonStyle(RowButtonStyle())
             .accessibilityIdentifier("session-lift-\(lift.id)")
             ForEach(lift.lines) { line($0) }
+            if let best { Text(best).font(Words.noteStrong).foregroundStyle(Theme.accent).accessibilityIdentifier("session-best") }
             if let planned = lift.planned { dim(planned) }
             ForEach(lift.notes) { n in
                 VStack(alignment: .leading, spacing: 0) {

@@ -432,8 +432,8 @@ Rules this code is held to:
   is "unrated"; week totals are `v_weekly_endurance`, with what they leave out.
 - **Today and Week follow the server's day and lead** (`TrainingWeekReads`).
   The account's day is `as_of`, never the device's. The side that does not lead
-  still has its card. The Mac's screens do not read a coach's running plan yet
-  and say so.
+  still has its card. Today shows the planned run too; Week says that it does
+  not yet.
 - **A running coach's plan** (ST-53) is laid out in the iPhone app's
   `RunningPlanViews.swift` and `PlanImport.swift`. Each screen reads it in a task
   of its own, so lifting never waits for it. Its FIT and ZIP files also arrive from

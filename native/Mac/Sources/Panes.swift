@@ -67,7 +67,7 @@ struct PaneRoot: View {
         let d = desktop, day = d.day
         switch pane {
         case .today:
-            TodayScreen(reads: d.reads, unit: d.unit, timeZone: d.timeZone, reload: d.reload)
+            TodayScreen(reads: d.reads, unit: d.unit, timeZone: d.timeZone, reload: d.reload, now: d.now) { desk.open($0) }
         case .program:
             ProgramPane(reads: d.reads, account: d.account, timeZone: d.timeZone, unit: d.unit, today: day.today, reload: d.reload)
         case .record:
