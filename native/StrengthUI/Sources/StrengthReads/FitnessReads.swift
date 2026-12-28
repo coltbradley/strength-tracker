@@ -20,6 +20,18 @@ public protocol FitnessReads: Sendable {
     func fitnessRoutes() async -> Cached<[RecordedRoute]>?
     /// The thresholds the athlete confirmed.
     func fitnessAnchors() async -> Cached<[RunAnchor]>?
+    /// The watch's running VO2 max on the days it made a new one, on or after `since`; oldest first.
+    func fitnessVO2Max(since: String?) async -> Cached<[VO2MaxReading]>?
+}
+
+/// ml/kg/min, the watch's own estimate.
+public struct VO2MaxReading: Codable, Sendable, Equatable {
+    public var day: String
+    public var value: Double
+    public init(day: String, value: Double) {
+        self.day = day
+        self.value = value
+    }
 }
 
 /// The run with its samples, and its line where it has one.
@@ -115,6 +127,12 @@ public struct FitnessDigest: Codable, Sendable, Equatable, Identifiable {
 
 // MARK: PostgREST
 
+private struct FitnessVO2MaxRow: Decodable, Sendable {
+    var day: String
+    @LossyNumber var value: Double?
+    enum CodingKeys: String, CodingKey { case day, value = "vo2max_running" }
+}
+
 private struct FitnessRunRow: Decodable, Sendable {
     var id: String
     var sport: String
@@ -194,6 +212,19 @@ extension PostgRESTAnalysisReads: FitnessReads {
                 run.beats = has.first { $0.channel == "rr" }?.sampleCount
                 run.hasBalance = has.contains { $0.channel == "gct_balance" && $0.sampleCount > 0 }
                 return run
+            }
+        }
+    }
+
+    public func fitnessVO2Max(since: String?) async -> Cached<[VO2MaxReading]>? {
+        await cached("fitness_vo2max", "mac:fitness-vo2max:\(since?.prefix(7) ?? "all")") {
+            do {
+                return try await pages([FitnessVO2MaxRow].self, "wellness_daily", [
+                    // Garmin's alone: another maker's estimate would be another line.
+                    ("select", "day,vo2max_running"), ("source", "eq.garmin"), ("vo2max_running", "not.is.null"), ("order", "day.asc"),
+                ] + (since.map { [("day", "gte.\($0)")] } ?? [])).compactMap { r in r.value.map { VO2MaxReading(day: r.day, value: $0) } }
+            } catch ReadError.refused(_, _, let code, _) where code == "42703" {
+                return [] // a server from before it kept any
             }
         }
     }

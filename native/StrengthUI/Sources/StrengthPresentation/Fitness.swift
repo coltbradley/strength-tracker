@@ -65,6 +65,8 @@ public struct Fitness: Equatable, Sendable {
     /// Which runs heart rate was taken from.
     public var hearts: String
     public var criticalSpeed: Fact?
+    /// The watch's own VO2 max, held against `speed`.
+    public var watch: WatchVO2Max?
     public var runs: Int
 
     static let fewest = 3
@@ -84,8 +86,7 @@ public struct Fitness: Equatable, Sendable {
         "Heat, tired legs, coffee and rough ground move it too, so single dots say little.",
         "Over long runs, the last third is held against the first on slopes that are alike, as on a run's own page. A long run is an hour and a half or more.",
         "A change is only said when the first and last third of this time differ by more than your runs usually differ from each other, and by more than chance would give 1 time in 100.",
-        "Your watch's VO2 max is not here: it is not among what is saved from it.",
-    ]
+    ] + WatchVO2Max.meaning
 
     /// `runs` are those of the range, `digests` what is known of them.
     public static func build(_ digests: [FitnessDigest], runs: [LongRun], anchors: [RunAnchor] = [], range: LookBack, today: String, timeZone: TimeZone) -> Fitness {

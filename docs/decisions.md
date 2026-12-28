@@ -10868,3 +10868,34 @@ page: Program has them, and there they can be opened.
 - **An open injury** stands at the top of Body. A failed read is not "none": the line that was there stays.
 - **Words.** "Your heart worked about 4% harder for the same speed late on" is the same share as before (metres to a heartbeat, on
   like slopes). A threshold from training bests is "Probably a little low": such runs are seldom all out.
+
+## 2026-12-28: VO2 max and threshold heart rate from the watch (feat/vo2max)
+
+The athlete asked for VO2 max and any other reading worth having, as signal and not as more data. Two came in. Migration
+`20261229110000_watch_fitness.sql`; rules in `docs/rules/endurance-and-wellbeing.md`, "What the watch works out".
+
+- **VO2 max is kept because its change can be used, not its level.** Against a laboratory a Garmin was 4 to 10% off on average and too
+  low in the highly trained, but gave nearly the same answer twice (ICC 0.99; Forerunner 245, 35 athletes, PMC12881131). Heat, hills
+  and a wrist sensor move it for a while. No study was found that follows its change beside a laboratory's over months, or on trails.
+- **One answer on the page.** "Speed at the same heart rate" stays the answer to "are you getting fitter"; VO2 max stands under it and
+  says whether it agrees. Where they differ it says to go by the speed, and why. It gives one thing to do: up and agreeing, test the
+  threshold again; down, look at heat, illness, a break or a missing strap first.
+- **When a change is said:** the first and last third differ by 2 points or more, by twice the usual scatter, and by what
+  `MonthsChange` asks. Simulated for an estimate that wanders by 1 point over three weeks and is read three times a week, with no
+  real change: said in about 1 of 100 years and 6 of 100 quarters. A true change of 4 points in a year is said about 3 times in 4,
+  of 2 points seldom. An estimate that wanders wider or slower is said to have moved more often (up to about 1 in 5), and it has:
+  the sentence is about the estimate, and the line under it says what the speed shows. The band is the usual scatter, at least a point.
+- **The threshold arrives as a proposal** (`zone_sets`, `lthr`, method `watch_estimate`, low confidence, `propose_watch_threshold`), by
+  the rules of the nightly engine, and never over a tested value that is not stale. It is what Garmin uses for its zones, so it can also be
+  a number someone typed; it has no date of measurement, and the note says both. Heart rate only: in one study it was 11 bpm out on
+  average and the threshold pace 26% (Lu et al. 2025), and Garmin's personal API gives no pace.
+- **The coach is not given either.** No tool reads `vo2max_running`, and `get_zone_sets` leaves out a waiting `watch_estimate`. Once the
+  athlete confirms it, it is their anchor and is read like any other. This follows how `data_origin_policy` treats Garmin's readings.
+- **The names are not proven.** The paths are in Garmin's own client; the field names come from other people's code. So both are asked
+  last, on 10 seconds, only after a run Garmin otherwise answered. A refusal or an unreadable answer is remembered for a week, a
+  passing failure for a day, and neither is an error of the run. `scripts/garmin-mac/run.sh fields` prints which names are there, never a value.
+- **Left out:** training readiness, Body Battery and stress (composite scores); endurance and hill score, race predictions and
+  threshold pace (not in the personal API; the predictions are VO2 max again, and this app has a race readiness of its own); fitness age
+  (VO2 max again); heat and altitude acclimatisation (no evidence it can be acted on, and only sent with a new VO2 max); the activity
+  list's VO2 max (whole numbers, a second series); cycling VO2 max; Apple Health's (the app reads nothing from Health, and Garmin does not
+  write it there). A second source would be a line of its own, never mixed in.

@@ -44,6 +44,20 @@ struct PostgRESTFitnessReadsTests {
         #expect(offline.digests.count == 1 && samples() == 2)
     }
 
+    @Test("VO2 max: only days with one, and a server without the column answers none")
+    func vo2Max() async throws {
+        let s = StubServer()
+        s.route("wellness_daily", 200, #"[{"day":"2026-12-01","vo2max_running":51.2},{"day":"2026-12-04","vo2max_running":"51.6"}]"#)
+        let got = try #require(await makeReads(s).fitnessVO2Max(since: "2026-09-08")).value
+        #expect(got == [VO2MaxReading(day: "2026-12-01", value: 51.2), VO2MaxReading(day: "2026-12-04", value: 51.6)])
+        let q = s.query("wellness_daily")
+        #expect(q["day"] == ["gte.2026-09-08"] && q["vo2max_running"] == ["not.is.null"] && q["source"] == ["eq.garmin"])
+        s.route("wellness_daily", 400, #"{"code":"42703","message":"column wellness_daily.vo2max_running does not exist"}"#)
+        #expect(try #require(await makeReads(s).fitnessVO2Max(since: nil)).value == [])
+        s.route("wellness_daily", 500, "{}")
+        #expect(await makeReads(s).fitnessVO2Max(since: nil) == nil)
+    }
+
     @Test("a run that does not come is counted as missing")
     func missing() async throws {
         let s = server(), reads = makeReads(s), runs = try #require(await reads.fitnessRuns(since: nil)).value

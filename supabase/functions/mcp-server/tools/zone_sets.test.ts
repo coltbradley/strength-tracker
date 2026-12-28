@@ -230,6 +230,7 @@ Deno.test("TP-6 get_zone_sets: anchors, waiting proposals and zones, for the own
   assertEquals(body.data.zones.hr.basis, "measured_aet");
   assertEquals(body.data.anchors.length, 1);
   assertEquals(body.data.proposals_waiting.length, 1);
+  assertEquals(t.calls.find((c) => c.table === "v_zone_set_proposals")!.filters.includes("neq:method=watch_estimate"), true, "the watch's own figure waits for the athlete, not the model");
   assertEquals(t.rpcCalls.find((c) => c.name === "zone_set_zones")!.args, { p_user: TEST_USER });
   for (const c of t.calls) {
     assertEquals(c.filters.includes(`eq:user_id=${TEST_USER}`), true, `${c.table} scoped to the owner`);

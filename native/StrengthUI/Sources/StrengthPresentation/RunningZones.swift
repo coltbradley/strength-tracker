@@ -83,8 +83,9 @@ public struct RunningZonesModel: Equatable, Sendable {
     /// an estimate, never a measurement.
     static func how(_ method: String, _ confidence: String, _ day: String) -> String {
         let words = method == "maf" ? "Estimated from your age (180 minus age)"
+            : method == "watch_estimate" ? "Estimated by your Garmin watch, read"
             : RunIntensityModel.methods[method].map { "Measured \($0)" } ?? "Measured in a way this version does not know"
-        return "\(words), \(Dates.longDay(day)). \(RunIntensityModel.sureness(method, confidence))."
+        return "\(words)\(method == "watch_estimate" ? "" : ",") \(Dates.longDay(day)). \(RunIntensityModel.sureness(method, confidence))."
     }
 
     static func reserve(_ dPrimeM: Double?, _ wPrimeJ: Double?) -> String? {
@@ -100,6 +101,7 @@ public struct RunningZonesModel: Equatable, Sendable {
         let confirmed = Dates.instant(a.confirmedAt).map { " \(Dates.longDay(Dates.localDate($0, tz)))" } ?? ""
         let origin = switch a.proposedBy {
         case "coach": "Proposed by the coach, confirmed by you\(confirmed)."
+        case "engine" where a.method == "watch_estimate": "Taken from your watch, confirmed by you\(confirmed)."
         case "engine": "Worked out from your runs, confirmed by you\(confirmed)."
         default: "Entered by you\(confirmed)."
         }
@@ -233,7 +235,7 @@ public struct RunningZonesModel: Equatable, Sendable {
             id: p.id, name: name(p.anchor), proposed: "Proposed: \(value(p.anchor, p.value))", current: current,
             lines: [
                 how(p.method, p.confidence, p.measuredOn), source(p.anchor, p.powerSource), reserve(p.dPrimeM, p.wPrimeJ),
-                p.proposedBy == "coach" ? "Proposed by the coach\(day)." : "Worked out from your runs\(day).",
+                p.proposedBy == "coach" ? "Proposed by the coach\(day)." : p.method == "watch_estimate" ? "Taken from your watch\(day)." : "Worked out from your runs\(day).",
                 p.note.map { "Note: \($0)" },
             ].compactMap { $0 }
         )

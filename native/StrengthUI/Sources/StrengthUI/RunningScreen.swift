@@ -81,6 +81,7 @@ public struct RunningScreen: View {
         CardFrame(title: Fitness.speedTitle) {
             if let t = f.speed { MonthsChart(trend: t, id: "fitness-speed", isPace: true, open: openRun) } else { NoteText(f.speedMissing) }
         }
+        if let watch = f.watch { WatchVO2MaxCard(model: watch) }
         CardFrame(title: Fitness.driftTitle) {
             if let t = f.drift { MonthsChart(trend: t, id: "fitness-drift", isPace: false, open: openRun) } else { NoteText(f.driftMissing) }
         }

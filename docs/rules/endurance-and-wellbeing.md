@@ -579,3 +579,25 @@ about, never refused, edited or moved.
   Its figures and On track's are the same (`vectors/server/race_build.json`).
 - Decision and measured error rates: `docs/decisions.md` 2026-12-28 "What a run
   says, and where the person stands for the race".
+
+## What the watch works out
+
+- `wellness_daily.vo2max_running` is Garmin's estimate on a day it made a new
+  one. NULL is a day without one: never zero, never carried forward in SQL. It
+  has the row's `origin`, so what may go to a model is `data_origin_policy`'s to
+  say; no tool reads it today.
+- It is read as a change over months, never as a level, a grade or a fitness
+  age, and never put into a score. On the Running page it stands under speed at
+  the same heart rate and says how it compares. It may never give an
+  answer of its own that differs without saying which to go by.
+- The watch's threshold heart rate enters only through
+  `propose_watch_threshold` (service role): an unconfirmed `lthr` row, method
+  `watch_estimate`, confidence low. It is not proposed while another waits, not
+  within `zones.change_threshold` of the value in use or of one dismissed in the
+  last 56 days, and not over a tested value that is not stale. A waiting one
+  is not shown to the coach.
+- The pull asks for both last, in `runGarmin` and in `GarminRun` alike. A
+  refusal, an unreadable answer or a failed write is kept in `integration_status`
+  (`vo2max_ask_after`, `threshold_ask_after`) and in the result's `fitness`, and is
+  never an error of the run. A server that does not name `vo2max_through` in its
+  progress is not asked to store it.

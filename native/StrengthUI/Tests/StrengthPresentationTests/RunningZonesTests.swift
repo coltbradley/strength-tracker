@@ -86,6 +86,17 @@ struct RunningZonesTests {
         #expect(m.thresholds[1].isSet && m.thresholds[2].isSet)
     }
 
+    @Test("the watch's own threshold is said to be the watch's, waiting and confirmed, and never measured")
+    func watch() {
+        var p = waiting("lthr", 168)
+        p.method = "watch_estimate"
+        p.confidence = "low"
+        let w = model([], [p]).proposals[0].lines, t = model([anchor("lthr", 168, method: "watch_estimate", by: "engine")]).thresholds[2].lines
+        #expect(w[0].hasPrefix("Estimated by your Garmin watch, read ") && w[0].hasSuffix("Low confidence."), "\(w)")
+        #expect(w.contains("Taken from your watch Sat 5 Dec 2026."), "\(w)")
+        #expect(t[0].hasPrefix("Estimated by your Garmin watch, read Sun 1 Nov 2026.") && t[1] == "Taken from your watch, confirmed by you Sun 1 Nov 2026.", "\(t)")
+    }
+
     @Test("a waiting proposal stays out of the thresholds and the zones, beside what it would replace")
     func proposal() {
         let m = model([anchor("lthr", 168)], [waiting("critical_speed", 4.0), waiting("lthr", 172, current: 168, by: "coach")])
