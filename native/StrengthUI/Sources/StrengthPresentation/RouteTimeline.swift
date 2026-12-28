@@ -52,6 +52,8 @@ public struct RouteTimeline: Equatable, Sendable {
     public private(set) var highlights: [Highlight] = []
 
     let route: RouteDrawing
+    /// The older run beside this one, when one was picked.
+    public internal(set) var rival: Rival?
     private let started: Date?
     private let timeZone: TimeZone
     public let skis: Bool
@@ -138,11 +140,15 @@ public struct RouteTimeline: Equatable, Sendable {
             facts.append(Fact(label: "Steepness", value: leg?.kind == .lift ? Self.unknown : here.flatMap(grade) ?? Self.unknown, detail: nil))
         }
         add("Power", power, 10) { "\(EnduranceText.whole($0)) W" }
+        if let rivalFact { facts.append(rivalFact(t)) }
         return RouteMoment(elapsed: EnduranceText.duration(t), clock: started.map { EnduranceText.clock($0.addingTimeInterval(t), timeZone) },
                            place: here.flatMap(route.point), title: leg?.title, facts: facts)
     }
 
     public func place(at t: Double) -> RouteDrawing.Point? { distance(at: t).flatMap(route.point) }
+
+    /// Where every sample was; nil where that is not known.
+    func places() -> [(t: Double, at: RouteDrawing.Point?)] { time.map { ($0, place(at: $0)) } }
 
     // MARK: between samples
 

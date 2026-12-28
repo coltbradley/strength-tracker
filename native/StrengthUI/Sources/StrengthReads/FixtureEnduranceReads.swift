@@ -14,6 +14,10 @@ extension FixtureReads: EnduranceReads {
         if id == skiEffort.id { return wrap(skiDetail) }
         if let day = skiSeason.first(where: { $0.activity.id == id }) { return wrap(ActivityDetail(activity: day.activity)) }
         guard let a = (Self.efforts + Self.routeEfforts).first(where: { $0.id == id }) else { return wrap(ActivityDetail(activity: nil)) }
+        if id == "r-1" {
+            return wrap(ActivityDetail(activity: a, streams: Self.streams(5_400, hilly: true, metres: 13_100),
+                                       route: ActivityRoute(segments: [Self.line(of: id)], kmMarkers: Array(Self.demoKm.prefix(12)), trimRadiusM: 200)))
+        }
         guard id == "a-trail" else {
             let indoor = a.sport == "treadmill_run"
             return wrap(ActivityDetail(
@@ -169,7 +173,7 @@ extension FixtureReads: EnduranceReads {
         ActivityLap(lapIndex: 2, elapsedS: 1_865, movingS: 1_850, distanceM: 5_000, ascentM: 180, descentM: 330, avgHr: 139, avgSpeedMps: 2.68),
     ]
 
-    static func streams(_ seconds: Int, hilly: Bool) -> [ActivityStream] {
+    static func streams(_ seconds: Int, hilly: Bool, metres whole: Double = 24_600) -> [ActivityStream] {
         let time = stride(from: 0, through: seconds, by: 12).map(Double.init)
         func wave(_ base: Double, _ size: Double, _ period: Double) -> [Double?] { time.map { base + size * sin($0 / period) } }
         var out = [
@@ -178,10 +182,10 @@ extension FixtureReads: EnduranceReads {
             ActivityStream(channel: "speed", samples: wave(2.6, 0.5, 700)),
         ]
         if hilly {
-            // The run's 24.6 km at that speed, and the ground at each point.
+            // The run's own distance at that speed, and the ground at each point.
             var metres: [Double] = [0]
             for v in out[2].samples.dropFirst() { metres.append(metres[metres.count - 1] + (v ?? 0) * 12) }
-            let distance = metres.map { $0 * 24_600 / metres[metres.count - 1] }
+            let distance = metres.map { $0 * whole / metres[metres.count - 1] }
             out.append(ActivityStream(channel: "distance", samples: distance.map { $0 }))
             out.append(ActivityStream(channel: "altitude", samples: distance.map { m in
                 let i = min(Self.demoAltitude.count - 2, Int(m / 150)), f = m / 150 - Double(i)

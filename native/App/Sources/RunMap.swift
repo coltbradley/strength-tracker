@@ -14,6 +14,8 @@ struct RunMap: View {
     private var route: RouteDrawing { asked.route }
     private var picked: Int? { asked.picked }
     private var here: RouteDrawing.Point? { asked.at.wrappedValue.flatMap { asked.timeline?.place(at: $0) } }
+    /// The older run beside this one.
+    private var rival: RouteDrawing.Place? { asked.at.wrappedValue.flatMap { asked.timeline?.rivalPlace(at: $0) } }
 
     @State private var packs = MapPacks.shared
     @State private var open = false
@@ -78,7 +80,7 @@ extension RunMap {
                     .frame(maxWidth: .infinity).frame(height: 260)
                     .background(Theme.raised)
             default:
-                TopoMap(route: route, here: here, folder: folder, signs: signs, moves: false, picked: picked)
+                TopoMap(route: route, here: here, rival: rival, folder: folder, signs: signs, moves: false, picked: picked)
                     .allowsHitTesting(false)
                     .frame(maxWidth: .infinity).frame(height: 320)
             }
@@ -160,6 +162,7 @@ struct FullMap: View {
     }
 
     private var here: RouteDrawing.Point? { at.flatMap { timeline?.place(at: $0) } }
+    private var rival: RouteDrawing.Place? { at.flatMap { timeline?.rivalPlace(at: $0) } }
     /// One run brought out of the day has the map's whole attention.
     private var tints: [RouteTint] { picked == nil ? route?.tints ?? [] : [] }
     private var tint: RouteTint? { tints.first { $0.kind == tools.tint } }
@@ -192,9 +195,9 @@ struct FullMap: View {
         if shows == .painted, let route {
             SkiPictureGround(route: route, folder: folder, signs: SkiSigns(region: region.skiSigns), picked: picked, here: here, tint: tint)
         } else if shows == .solid, let route {
-            RunTerrain(route: route, folder: folder, tint: tint?.kind, here: here)
+            RunTerrain(route: route, folder: folder, tint: tint?.kind, here: here, rival: rival)
         } else {
-            TopoMap(route: route, here: here, folder: folder, signs: SkiSigns(region: region.skiSigns), moves: true, tint: tint?.kind, picked: picked, tools: tools)
+            TopoMap(route: route, here: here, rival: rival, folder: folder, signs: SkiSigns(region: region.skiSigns), moves: true, tint: tint?.kind, picked: picked, tools: tools)
                 .accessibilityIdentifier("full-map")
         }
     }
@@ -308,6 +311,7 @@ struct MapCredits: View {
 struct TopoMap: UIViewRepresentable {
     let route: RouteDrawing?
     let here: RouteDrawing.Point?
+    var rival: RouteDrawing.Place?
     let folder: URL
     /// The trail signs of the region's ski runs.
     let signs: SkiSigns
@@ -341,7 +345,7 @@ struct TopoMap: UIViewRepresentable {
         view.show(off: MapPart.read(off))
         view.paint(tint: tint)
         view.bring(out: picked)
-        if let route { view.mark(here.map(route.place)) }
+        if let route { view.mark(here.map(route.place), rival: rival) }
     }
 
     /// The shipped style with this phone's files and this run put into it.
@@ -410,6 +414,7 @@ final class MapBox: UIView, MLNMapViewDelegate {
     private var off: Set<MapPart>
     private var framed = false
     private var point: RouteDrawing.Place?
+    private var rival: RouteDrawing.Place?
     private var tint: TintKind?
     private var picked: Int?
     private let tools: MapTools?
@@ -504,9 +509,10 @@ final class MapBox: UIView, MLNMapViewDelegate {
     }
     #endif
 
-    func mark(_ place: RouteDrawing.Place?) {
-        guard place != point else { return }
+    func mark(_ place: RouteDrawing.Place?, rival other: RouteDrawing.Place?) {
+        guard place != point || other != rival else { return }
         point = place
+        rival = other
         if let style = map.style { draw(style) }
         guard let place, map.isUserInteractionEnabled, bounds.width > 160, bounds.height > 160 else { return }
         // Come close, the playhead takes the map along.
@@ -520,9 +526,21 @@ final class MapBox: UIView, MLNMapViewDelegate {
         MapSymbols.add(to: style, dark: dark)
         SkiGround.addMarks(signs, to: style)
         SkiGround.bring(out: picked, of: route, in: style)
+        addRival(style)
         draw(style)
         colour(style)
         showParts(style)
+    }
+
+    /// The older run's dot: hollow, under this one's.
+    private func addRival(_ style: MLNStyle) {
+        let source = MLNShapeSource(identifier: "rival", shape: nil, options: nil), layer = MLNCircleStyleLayer(identifier: "rival", source: source)
+        layer.circleRadius = NSExpression(forConstantValue: 7)
+        layer.circleColor = NSExpression(forConstantValue: UIColor.white)
+        layer.circleStrokeColor = NSExpression(forConstantValue: UIColor(Theme.accent).resolvedColor(with: UITraitCollection(userInterfaceStyle: dark ? .dark : .light)))
+        layer.circleStrokeWidth = NSExpression(forConstantValue: 4)
+        style.addSource(source)
+        if let mine = style.layer(withIdentifier: "here") { style.insertLayer(layer, below: mine) } else { style.addLayer(layer) }
     }
 
     /// The parts of the map someone turned off, or on again.
@@ -579,10 +597,13 @@ final class MapBox: UIView, MLNMapViewDelegate {
 
     private func draw(_ style: MLNStyle) {
         guard let source = style.source(withIdentifier: "here") as? MLNShapeSource else { return }
-        source.shape = point.map { p in
-            let mark = MLNPointFeature()
-            mark.coordinate = CLLocationCoordinate2D(latitude: p.lat, longitude: p.lon)
-            return mark
-        }
+        source.shape = point.map(Self.dot)
+        (style.source(withIdentifier: "rival") as? MLNShapeSource)?.shape = rival.map(Self.dot)
+    }
+
+    private static func dot(_ p: RouteDrawing.Place) -> MLNPointFeature {
+        let mark = MLNPointFeature()
+        mark.coordinate = CLLocationCoordinate2D(latitude: p.lat, longitude: p.lon)
+        return mark
     }
 }

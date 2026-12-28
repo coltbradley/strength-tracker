@@ -50,6 +50,7 @@ struct RunTerrain: View {
     let tint: TintKind?
     /// The playhead's place on the route.
     var here: RouteDrawing.Point?
+    var rival: RouteDrawing.Place?
 
     private enum Stage {
         case building
@@ -94,7 +95,7 @@ struct RunTerrain: View {
                 .padding(32)
                 .accessibilityIdentifier("terrain-failed")
         case .ready(let set):
-            TerrainView(set: set, tint: tint, gradesAreDark: SceneLook.gradesAreDark(look), returns: returns, here: here.map(route.place))
+            TerrainView(set: set, tint: tint, gradesAreDark: SceneLook.gradesAreDark(look), returns: returns, here: here.map(route.place), rival: rival)
                 .overlay(alignment: .topLeading) { scale }
                 .overlay(alignment: .topTrailing) { actions }
         }
@@ -175,13 +176,14 @@ private struct TerrainView: UIViewRepresentable {
     let gradesAreDark: Bool
     let returns: Int
     let here: RouteDrawing.Place?
+    let rival: RouteDrawing.Place?
 
     func makeUIView(context: Context) -> TerrainStage { TerrainStage(set, tint: tint, gradesAreDark: gradesAreDark, returns: returns) }
 
     func updateUIView(_ view: TerrainStage, context: Context) {
         view.wear(set, tint: tint, gradesAreDark: gradesAreDark)
         view.whole(returns)
-        view.mark(here)
+        view.mark(here, rival: rival)
     }
 
     static func dismantleUIView(_ view: TerrainStage, coordinator: ()) { view.close() }
@@ -197,7 +199,7 @@ private final class TerrainStage: UIView, UIGestureRecognizerDelegate, MTKViewDe
     }
 
     private let view = MTKView(frame: .zero)
-    private let dot = PlayheadDot()
+    private let dot = PlayheadDot(), rivalDot = PlayheadDot(isRival: true)
     private var marked: RouteDrawing.Place?
     private var worn: SceneSet
     private var tint: TintKind?
@@ -241,6 +243,7 @@ private final class TerrainStage: UIView, UIGestureRecognizerDelegate, MTKViewDe
         view.delegate = self
         view.isUserInteractionEnabled = false
         addSubview(view)
+        addSubview(rivalDot)
         addSubview(dot)
         listen()
         isAccessibilityElement = true
@@ -359,14 +362,20 @@ private final class TerrainStage: UIView, UIGestureRecognizerDelegate, MTKViewDe
 
     // MARK: the playhead
 
-    func mark(_ place: RouteDrawing.Place?) {
-        guard place != marked else { return }
+    func mark(_ place: RouteDrawing.Place?, rival other: RouteDrawing.Place?) {
+        guard place != marked || other != rival else { return }
         marked = place
+        rival = other
         putDot()
     }
 
     /// Over the picture, where the ground of that moment is in it.
     private func putDot() {
+        put(dot, at: marked)
+        put(rivalDot, at: rival)
+    }
+
+    private func put(_ dot: PlayheadDot, at marked: RouteDrawing.Place?) {
         guard let marked, let camera = camera?.above(model), let spot = model.ground(at: marked),
               let at = camera.screen(spot, width: width, height: height) else { return dot.put(nil, isSeen: false) }
         dot.put(CGPoint(x: CGFloat(at.x), y: CGFloat(at.y)), isSeen: !camera.hides(spot, model))

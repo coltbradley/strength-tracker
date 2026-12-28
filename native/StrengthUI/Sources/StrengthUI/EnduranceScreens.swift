@@ -185,7 +185,7 @@ public struct ActivityScreen: View {
                 if let ski = model.ski {
                     SkiDayView(model: model, day: ski)
                 } else {
-                    ActivityDetailView(model: model)
+                    ActivityDetailView(model: model, id: id, reads: reads, timeZone: timeZone)
                 }
             } else {
                 ContentUnavailableView("No longer counted", systemImage: "figure.run",
@@ -202,6 +202,12 @@ public struct ActivityScreen: View {
 
 struct ActivityDetailView: View {
     let model: ActivityDetailModel
+    let id: String
+    let reads: any EnduranceReads
+    let timeZone: TimeZone
+    @State private var ground: SameGround?
+    /// The older run beside this one on the map.
+    @State private var racing: String?
     /// The moment under the finger on the charts, shared with the route.
     @State private var at: Double?
     @Environment(\.routeMap) private var routeMap
@@ -214,13 +220,14 @@ struct ActivityDetailView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     if let route = model.route {
                         if let routeMap {
-                            routeMap(RouteMapRequest(route: route, at: $at, timeline: model.timeline))
+                            routeMap(RouteMapRequest(route: route, at: $at, timeline: timeline))
                         } else {
                             RouteView(route: route, here: at.flatMap(model.routePoint)).frame(maxWidth: .infinity).frame(height: 260)
                         }
                     }
                     Text(model.routeCaption).font(Words.plain).foregroundStyle(Theme.textDim)
                 }
+                if let ground { SameGroundView(ground: ground, racing: $racing) }
                 FactGrid(facts: model.facts)
                 if !model.charts.isEmpty { ActivityChartsView(model: model, at: $at) }
                 if !model.climbs.isEmpty {
@@ -246,6 +253,16 @@ struct ActivityDetailView: View {
             .textSelection(.enabled)
         }
         .background { colors?.page.ignoresSafeArea() }
+        // Beside the page, which does not wait for it. Without an answer there is no such part.
+        .task(id: id) {
+            guard ground == nil, let timeline = model.timeline, let routes = reads as? (any EnduranceReads & RouteMapReads) else { return }
+            let found = await SameGroundLoad.load(id, timeline, routes, timeZone)
+            if !Task.isCancelled { ground = found }
+        }
+    }
+
+    private var timeline: RouteTimeline? {
+        model.timeline?.racing(ground?.rivals.first { $0.id == racing })
     }
 }
 

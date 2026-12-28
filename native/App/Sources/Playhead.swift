@@ -259,7 +259,11 @@ private struct Scrub: UIGestureRecognizerRepresentable {
 
 /// The marker on the painted map and the 3D view: solid in sight, a ring behind a hill.
 final class PlayheadDot: UIView {
-    init() {
+    /// The older run beside this one: hollow.
+    private let isRival: Bool
+
+    init(isRival: Bool = false) {
+        self.isRival = isRival
         super.init(frame: CGRect(x: 0, y: 0, width: 24, height: 24))
         isUserInteractionEnabled = false
         isAccessibilityElement = false
@@ -279,8 +283,9 @@ final class PlayheadDot: UIView {
         isHidden = at == nil
         guard let at else { return }
         center = at
-        let fill = UIColor(Theme.accent).resolvedColor(with: traitCollection)
+        let accent = UIColor(Theme.accent).resolvedColor(with: traitCollection)
+        let fill = isRival ? UIColor.white : accent, edge = isRival ? accent : UIColor.white
         backgroundColor = isSeen ? fill : fill.withAlphaComponent(0.2)
-        layer.borderColor = isSeen ? UIColor.white.cgColor : UIColor.white.withAlphaComponent(0.8).cgColor
+        layer.borderColor = isSeen ? edge.cgColor : edge.withAlphaComponent(0.8).cgColor
     }
 }
