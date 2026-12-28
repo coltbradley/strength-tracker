@@ -128,7 +128,13 @@ struct MacRootView: View {
         .focusedSceneValue(\.desk, desk)
         .onReceive(NotificationCenter.default.publisher(for: .strengthRefresh)) { _ in desk.reload += 1 }
         .modifier(AsksBeforeClosing(plan: desk.plan))
-        .onAppear { if let pane = DeskPane(rawValue: savedPane) { desk.restore(pane) } }
+        .onAppear {
+            #if DEBUG
+            // `-pane program`, for a picture of each (screenshots.sh).
+            if isSample, let asked = UserDefaults.standard.string(forKey: "pane").flatMap(DeskPane.init) { return desk.restore(asked) }
+            #endif
+            if let pane = DeskPane(rawValue: savedPane) { desk.restore(pane) }
+        }
         .onChange(of: desk.places.pane) { _, pane in savedPane = pane.rawValue }
     }
 
