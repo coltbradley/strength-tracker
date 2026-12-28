@@ -93,11 +93,26 @@ public actor GarminAccount {
         var failures = 0
         /// Garmin refused this key: nothing but a new key, or being asked, tries again.
         var keyRefused = false
+        var routes: Routes?
+    }
+
+    /// Runs that came in before the server drew routes get theirs from the files
+    /// it holds, once. Nothing is asked of Garmin.
+    struct Routes: Codable, Equatable {
+        /// The last page's end; nil is the start.
+        var after: String?
+        var missed = false
+        var passes = 0
+        var done = false
     }
 
     /// Runs nobody asked for are at least this far apart.
     static let interval: TimeInterval = 15 * 60
     static let longestWait: TimeInterval = 6 * 3600
+    /// Each is a stored file the server reads, within one request's minute.
+    static let routePage = 5
+    /// A file that cannot be read today may be tomorrow, but not for ever.
+    static let routePasses = 3
 
     private let secrets: SecretStore
     private let memory: GarminMemory
@@ -262,9 +277,11 @@ public actor GarminAccount {
             if case .asked = reason { scheduled = false }
             let run = GarminRun(key: s.key, ingestToken: s.ingestToken, bearer: s.bearer, garmin: garmin, server: server, limits: reason.limits,
                                 clock: clock, saveBearer: { [weak self] in try await self?.keep($0, for: s.ingestToken) })
-            let result = try await run.run(scheduled: scheduled)
+            let began = clock(), result = try await run.run(scheduled: scheduled)
             try Task.checkCancellation()
+            if result.status != .notConnected, result.status != .disabled { try await drawRoutes(s.ingestToken, reason, since: began) }
             Self.note(result, in: &m, keyLength: s.key.count, at: now())
+            m.workLeft = m.workLeft || remembered.routes?.done != true
         } catch let e as GarminFailure {
             if e.source == .server, e.status == 401 || e.status == 409 {
                 // The server knows another device now, or none.
@@ -286,8 +303,40 @@ public actor GarminAccount {
             m.workLeft = true
         }
         // Signed out or set up again meanwhile: that record stands.
-        if (try? secret())?.ingestToken == s.ingestToken { remembered = m }
+        if (try? secret())?.ingestToken == s.ingestToken {
+            m.routes = remembered.routes
+            remembered = m
+        }
         return finished()
+    }
+
+    /// A server that does not answer is tried again by the next sync; what came
+    /// in from Garmin stands either way.
+    private func drawRoutes(_ token: String, _ reason: Reason, since began: TimeInterval) async throws {
+        if case .refresh = reason { return }
+        var at = remembered.routes ?? Routes()
+        while !at.done, clock() - began < reason.limits.seconds {
+            let page: JSON
+            do {
+                page = try await server.op("routes", ["after": .text(at.after), "limit": .int(Self.routePage)], token: token)
+            } catch {
+                try Task.checkCancellation()
+                return
+            }
+            guard (try? secret())?.ingestToken == token else { return }
+            if page["failed"]?.array.isEmpty == false { at.missed = true }
+            let next = page["next"]?.string
+            if let next, next != at.after {
+                at.after = next
+            } else {
+                at.passes += 1
+                at.done = !at.missed || at.passes >= Self.routePasses
+                (at.after, at.missed) = (nil, false)
+                remembered.routes = at
+                return
+            }
+            remembered.routes = at
+        }
     }
 
     private func finished() -> GarminStatus {

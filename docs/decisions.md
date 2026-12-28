@@ -9448,6 +9448,17 @@ written once.
 - **The demo's made-up run moved from open ocean to public paths on Mount
   Tamalpais**, so the walkthrough draws a real piece of map.
 
+## 2026-12-28: The phone asks for the routes of its older runs (ST-179)
+
+A run that came in before the server drew routes showed "No route for this
+activity" until somebody ran `run.sh routes` on the Mac, and nobody had.
+
+- **A Garmin sync on the phone now does it**, after its own work and in the time
+  left, five stored files at a time. It asks nothing of Garmin.
+- **It remembers how far it got**, so a closed app goes on from there, and stops
+  asking once every file was read. A file that fails is tried in three passes.
+- **It never fails a sync**, and the 20-second background refresh leaves it out.
+
 ## 2026-12-27: What an offline map does when its download is disturbed (ST-179)
 
 From a review of the map code, before the first region is published.
