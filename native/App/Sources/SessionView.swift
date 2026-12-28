@@ -444,6 +444,10 @@ struct LastSetCard: View {
                 Text(line)
                     .font(Typeface.sans(17, .bold)).foregroundStyle(Theme.text)
                     .accessibilityIdentifier("last-set-line")
+                if let best = model.bestText(last.row) {
+                    Text(best).font(Words.noteStrong).foregroundStyle(Theme.accent)
+                        .accessibilityIdentifier("last-set-best")
+                }
                 if let note = model.notes[last.row.id] {
                     Text("Note · \(note)").font(Typeface.sans(14)).foregroundStyle(Theme.text)
                         .accessibilityIdentifier("last-set-note")
@@ -1089,6 +1093,7 @@ struct FinishedLiftRow: View {
             Text(lift.name).font(Words.strong).foregroundStyle(Theme.text)
             Text(lift.done(unit)).font(Words.body)
                 .foregroundStyle(lift.sets.isEmpty ? Theme.textDim : Theme.text)
+            if let best = Bests.words(lift.bests) { Text(best).font(Words.noteStrong).foregroundStyle(Theme.accent) }
             if let rest = lift.skippedRest { Text(rest).font(Words.note).foregroundStyle(Theme.textDim) }
             if let last = lift.lastTime(unit) { Text(last).font(Words.note).foregroundStyle(Theme.textDim) }
         }

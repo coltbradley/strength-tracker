@@ -23,6 +23,8 @@ struct SessionDetailView: View {
     @State private var names: [String: String] = [:]
     @State private var namesFailed = false
     @State private var openLift: String?
+    /// "Most you have done for 5", for the lifts that have one.
+    @State private var bests: [String: String] = [:]
 
     init(id: String, summary: SessionSummary? = nil, title: String? = nil) {
         self.id = id
@@ -102,6 +104,9 @@ struct SessionDetailView: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier("session-lift-\(lift.id)")
             ForEach(lift.lines) { setLine($0) }
+            if let best = bests[lift.id] {
+                Text(best).font(Words.noteStrong).foregroundStyle(Theme.accent).accessibilityIdentifier("session-best")
+            }
             if let planned = lift.planned { dim(planned) }
             ForEach(lift.notes) { n in
                 VStack(alignment: .leading, spacing: 0) {
@@ -154,6 +159,20 @@ struct SessionDetailView: View {
         await nameDay(account)
         // Only said when it is known: a session without it is still whole.
         if let answer = await account.records.planned(sessionId: id) { planned = answer.value }
+        await findBests(account)
+    }
+
+    /// Each lift's bests as they stood that day, from the reads its own page is made of.
+    private func findBests(_ account: Account) async {
+        let ids = page.lifts.map(\.id), log = (try? account.log.all()) ?? []
+        guard !ids.isEmpty else { return }
+        let info = await account.reads.exercises(ids: ids.sorted())?.value ?? []
+        for lift in ids {
+            let done = sets.map(\.row).filter { $0.exerciseId == lift }.compactMap { PastSet($0) }
+            let history = await account.records.history(of: lift, besides: id, log: log)
+            let kit = info.first { $0.id == lift }
+            bests[lift] = Bests.words(Bests.standing(session: done, history: history, isHandHeld: Bests.isHandHeld(equipment: kit?.equipment, name: kit?.name ?? "")))
+        }
     }
 
     /// The session's own row, for a page opened by its id alone.

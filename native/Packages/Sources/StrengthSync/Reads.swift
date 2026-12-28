@@ -3,6 +3,7 @@
 // no response serves the cache as "offline"; a read the server ANSWERED with
 // an error serves the cache as "couldn't refresh" (never as offline).
 
+import CoreBridge
 import ErrorReports
 import Foundation
 #if canImport(FoundationNetworking)

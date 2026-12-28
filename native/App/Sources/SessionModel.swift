@@ -187,6 +187,9 @@ final class SessionModel {
     var settings = DeviceSettings()
     /// "Last time" per exercise (the previous session's run).
     var lastActuals: [String: LastActual] = [:]
+    /// What each lift's bests are read against; none for one that could not be read.
+    private var histories: [String: LiftHistory] = [:]
+    private var readingHistory: Set<String> = []
     /// Entries skipped in THIS session (written as session_skips at Finish).
     var skips: [String: SkipRecord] = [:]
     /// The newest note on each set this phone wrote.
@@ -278,6 +281,7 @@ final class SessionModel {
         // The sets can say the first exercise is already done, unless the lifter has moved on.
         if openEntryId == opening { openEntryId = firstUnfinished()?.id ?? openEntryId ?? entries.first?.id }
         ready = true
+        readHistories()
         await readServerNotes()
     }
 
@@ -726,6 +730,7 @@ final class SessionModel {
         let nk = nextKind(e)
         drafts[e.id] = nk == kind && e.bracket(nk, after: count(e, nk))?.id == bracket?.id ? next : nil
         account.flushSoon()
+        readHistories()
 
         if isFinished(e) { drafts[e.id] = nil }
         // Warming up keeps the lifter where they are, with no countdown: the
@@ -874,6 +879,7 @@ final class SessionModel {
         if exerciseInfo[x.id] == nil { exerciseInfo[x.id] = ExerciseInfo(id: x.id, name: x.name, equipment: x.equipment) }
         rebuildEntries()
         readLastTime(x.id)
+        readHistories()
     }
 
     /// An added lift says what was done last time too, once that is read.
@@ -984,6 +990,46 @@ final class SessionModel {
         }
     }
 
+    // MARK: bests
+
+    /// One lift at a time, the open one first, behind everything else. One
+    /// that could not be read is asked for again when the next set is logged.
+    private func readHistories() {
+        let ids = [openEntryId.flatMap { id in entries.first { $0.id == id }?.exerciseId }].compactMap { $0 } + entries.map(\.exerciseId)
+        var seen: Set<String> = []
+        let wanted = ids.filter { histories[$0] == nil && !readingHistory.contains($0) && seen.insert($0).inserted }
+        guard !wanted.isEmpty else { return }
+        readingHistory.formUnion(wanted)
+        let records = account.records, sessionId = session.id
+        Task {
+            let log = (try? account.log.all()) ?? []
+            for id in wanted {
+                if let h = await records.history(of: id, besides: sessionId, log: log) { histories[id] = h }
+                readingHistory.remove(id)
+            }
+        }
+    }
+
+    private func session(of exerciseId: String) -> [PastSet] {
+        sets.map(\.row).filter { $0.exerciseId == exerciseId }.compactMap { PastSet($0) }
+    }
+
+    private func isHandHeld(_ exerciseId: String) -> Bool {
+        Bests.isHandHeld(equipment: exerciseInfo[exerciseId]?.equipment, name: exerciseInfo[exerciseId]?.name ?? "")
+    }
+
+    /// "Most you have done for 5", when `s` was.
+    func bestText(_ s: SetRow) -> String? {
+        guard let set = PastSet(s) else { return nil }
+        return Bests.reps(of: set, session: session(of: s.exerciseId), history: histories[s.exerciseId], isHandHeld: isHandHeld(s.exerciseId))
+            .flatMap { Bests.words([$0]) }
+    }
+
+    /// The bests of this session that still stand.
+    func bests(_ exerciseId: String) -> [Int] {
+        Bests.standing(session: session(of: exerciseId), history: histories[exerciseId], isHandHeld: isHandHeld(exerciseId))
+    }
+
     // MARK: warming up
 
     /// The way up to `e`'s first working set, where the plan names none, on
@@ -1083,7 +1129,8 @@ final class SessionModel {
             return FinishedLift(exerciseId: e.exerciseId, name: e.name,
                                 sets: own.filter { $0.setType != .warmup }.map(writtenSet),
                                 warmups: own.filter { $0.setType == .warmup }.map(writtenSet),
-                                last: last.map(writtenSet), isSkipped: skips[e.id]?.scope == .exercise, reason: skipReason(e.id))
+                                last: last.map(writtenSet), isSkipped: skips[e.id]?.scope == .exercise, reason: skipReason(e.id),
+                                bests: isFirst ? bests(e.exerciseId) : [])
         }
     }
 

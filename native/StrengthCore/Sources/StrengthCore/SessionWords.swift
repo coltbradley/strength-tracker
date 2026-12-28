@@ -96,9 +96,11 @@ public struct FinishedLift: Equatable, Sendable {
     public var last: [WrittenSet]
     public var isSkipped: Bool
     public var reason: String?
+    /// The reps this session has the lifter's heaviest set for (`Bests`).
+    public var bests: [Int]
 
     public init(exerciseId: String, name: String, sets: [WrittenSet], warmups: [WrittenSet], last: [WrittenSet],
-                isSkipped: Bool = false, reason: String? = nil) {
+                isSkipped: Bool = false, reason: String? = nil, bests: [Int] = []) {
         self.exerciseId = exerciseId
         self.name = name
         self.sets = sets
@@ -106,6 +108,7 @@ public struct FinishedLift: Equatable, Sendable {
         self.last = last
         self.isSkipped = isSkipped
         self.reason = reason
+        self.bests = bests
     }
 
     /// What was done: "112.5 kg × 5, 5, 4", "Warm-up only · 60 kg × 15",
