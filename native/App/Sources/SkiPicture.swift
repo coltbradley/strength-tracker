@@ -51,8 +51,8 @@ struct SkiPicture {
         return state
     }
 
-    static func key(_ route: RouteDrawing, _ folder: URL, _ signs: SkiSigns, _ look: PaintedLook, _ off: Set<PaintedPart>) -> String {
-        "\(landscapeKey(route, folder, signs, look)) \(PaintedPart.write(off))"
+    static func key(_ route: RouteDrawing, _ folder: URL, _ signs: SkiSigns, _ look: PaintedLook, _ off: Set<PaintedPart>, _ tint: TintKind? = nil) -> String {
+        "\(landscapeKey(route, folder, signs, look)) \(PaintedPart.write(off)) \(tint?.rawValue ?? "")"
     }
 
     private static func landscapeKey(_ route: RouteDrawing, _ folder: URL, _ signs: SkiSigns, _ look: PaintedLook) -> String {
@@ -64,8 +64,8 @@ struct SkiPicture {
         return hash.finalize().prefix(12).map { String(format: "%02x", $0) }.joined()
     }
 
-    func want(_ route: RouteDrawing, folder: URL, signs: SkiSigns, look: PaintedLook, off: Set<PaintedPart>) {
-        let ground = Self.landscapeKey(route, folder, signs, look), key = Self.key(route, folder, signs, look, off)
+    func want(_ route: RouteDrawing, folder: URL, signs: SkiSigns, look: PaintedLook, off: Set<PaintedPart>, tint: RouteTint? = nil) {
+        let ground = Self.landscapeKey(route, folder, signs, look), key = Self.key(route, folder, signs, look, off, tint?.kind)
         recent.removeAll { $0 == key }
         recent.append(key)
         while recent.count > Self.kept {
@@ -94,7 +94,7 @@ struct SkiPicture {
         work[key] = Task {
             let made = await Task.detached(priority: .userInitiated) { () -> SkiPicture? in
                 guard let on = await landscape.value else { return nil }
-                return PaintedType.picture(on.image, on.marks.filter { PaintedPart.shows($0.part, off: off) })
+                return PaintedType.picture(on.image, on.way.shown(on.marks, off: off, tint: tint))
                     .map { SkiPicture(key: key, image: $0, day: Self.points(on.day), way: on.way, name: name) }
             }.value
             guard !Task.isCancelled else { return }
@@ -404,6 +404,8 @@ struct SkiPictureGround: View {
     let signs: SkiSigns
     let picked: Int?
     let here: RouteDrawing.Point?
+    /// The route's colours, drawn under the names.
+    var tint: RouteTint?
     @AppStorage(SkiChoice.look) private var look = PaintedLook.golden
     @AppStorage(SkiChoice.off) private var off = SkiChoice.usuallyOff
     @State private var pictures = SkiPictures.shared
@@ -411,7 +413,7 @@ struct SkiPictureGround: View {
     @State private var last: SkiPicture?
 
     var body: some View {
-        let key = SkiPictures.key(route, folder, signs, look, PaintedPart.read(off))
+        let key = SkiPictures.key(route, folder, signs, look, PaintedPart.read(off), tint?.kind)
         Group {
             switch pictures.shown(key, else: last) {
             case .ready(let picture):
@@ -428,7 +430,7 @@ struct SkiPictureGround: View {
         .foregroundStyle(Theme.text)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.paper)
-        .task(id: key) { pictures.want(route, folder: folder, signs: signs, look: look, off: PaintedPart.read(off)) }
+        .task(id: key) { pictures.want(route, folder: folder, signs: signs, look: look, off: PaintedPart.read(off), tint: tint) }
     }
 }
 

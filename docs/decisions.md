@@ -9956,3 +9956,23 @@ route I was and see some instant stats at that point".
   hill the marker is a ring. A ski day shows speed and which run or lift it is; no distance,
   which is partly lifts, and no steepness on a lift.
 - Unproven: how it feels under a finger on an iPhone, and how fast a switch redraws there.
+
+## 2026-12-28: The route in colour, and the day's best moments (ST-179)
+
+The owner chose these two from a list of what else a map could show.
+
+- **One control, "Colour", for every map:** steepness, pace (speed on skis) or heart rate, in five
+  steps with their ranges in the legend. It replaces the Steepness button. Only what the activity
+  has samples for is offered; the choice is kept on this phone, ski days apart from runs.
+- **What is unknown stays the plain line, and a lift is never coloured** (`RouteTint`). A stretch
+  under 40 m joins the one before it, so a stumble is not a stripe.
+- **The steps:** pace runs from slow to fast within that run, since a trail and a track share no
+  scale; ski speed has the same steps every day; heart rate uses the athlete's own five zones when
+  they are set, else low to high within the activity. No step is called good or bad.
+- **On the painted map the colours take the place of the day's line, under the names.**
+- **Highlights are places to go to, not scores:** one tap moves the playhead. The fastest minute
+  is over a whole minute, as one sample of a watch is easily wrong. None is on a lift, or where
+  the route is left out near home.
+- One ski run brought out of the day keeps its own colour; the day's map has the others.
+- **Racing an earlier self** is wanted too, on one condition: the app finds the same route by
+  itself, with nothing to tag. Not built.

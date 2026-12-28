@@ -46,8 +46,8 @@ struct MapDimension: View {
 struct RunTerrain: View {
     let route: RouteDrawing
     let folder: URL
-    /// The run painted by how steep it was.
-    let graded: Bool
+    /// What the route is coloured by.
+    let tint: TintKind?
     /// The playhead's place on the route.
     var here: RouteDrawing.Point?
 
@@ -94,7 +94,7 @@ struct RunTerrain: View {
                 .padding(32)
                 .accessibilityIdentifier("terrain-failed")
         case .ready(let set):
-            TerrainView(set: set, graded: graded, gradesAreDark: SceneLook.gradesAreDark(look), returns: returns, here: here.map(route.place))
+            TerrainView(set: set, tint: tint, gradesAreDark: SceneLook.gradesAreDark(look), returns: returns, here: here.map(route.place))
                 .overlay(alignment: .topLeading) { scale }
                 .overlay(alignment: .topTrailing) { actions }
         }
@@ -171,15 +171,15 @@ struct RunTerrain: View {
 
 private struct TerrainView: UIViewRepresentable {
     let set: SceneSet
-    let graded: Bool
+    let tint: TintKind?
     let gradesAreDark: Bool
     let returns: Int
     let here: RouteDrawing.Place?
 
-    func makeUIView(context: Context) -> TerrainStage { TerrainStage(set, graded: graded, gradesAreDark: gradesAreDark, returns: returns) }
+    func makeUIView(context: Context) -> TerrainStage { TerrainStage(set, tint: tint, gradesAreDark: gradesAreDark, returns: returns) }
 
     func updateUIView(_ view: TerrainStage, context: Context) {
-        view.wear(set, graded: graded, gradesAreDark: gradesAreDark)
+        view.wear(set, tint: tint, gradesAreDark: gradesAreDark)
         view.whole(returns)
         view.mark(here)
     }
@@ -200,7 +200,7 @@ private final class TerrainStage: UIView, UIGestureRecognizerDelegate, MTKViewDe
     private let dot = PlayheadDot()
     private var marked: RouteDrawing.Place?
     private var worn: SceneSet
-    private var graded: Bool
+    private var tint: TintKind?
     private var gradesAreDark: Bool
     private var targets: SceneTargets?
     private var band: SceneSet.Shape?
@@ -224,9 +224,9 @@ private final class TerrainStage: UIView, UIGestureRecognizerDelegate, MTKViewDe
     private var width: Float { Float(bounds.width) }
     private var height: Float { Float(bounds.height) }
 
-    init(_ set: SceneSet, graded: Bool, gradesAreDark: Bool, returns: Int) {
+    init(_ set: SceneSet, tint: TintKind?, gradesAreDark: Bool, returns: Int) {
         worn = set
-        self.graded = graded
+        self.tint = tint
         self.gradesAreDark = gradesAreDark
         self.returns = returns
         super.init(frame: .zero)
@@ -262,17 +262,17 @@ private final class TerrainStage: UIView, UIGestureRecognizerDelegate, MTKViewDe
 
     // MARK: the scene
 
-    /// Another look, parts of the map turned off or on, or the run painted by
-    /// steepness. The camera stays.
-    func wear(_ new: SceneSet, graded nowGraded: Bool, gradesAreDark nowDark: Bool) {
-        guard new !== worn || nowGraded != graded || nowDark != gradesAreDark else { return }
+    /// Another look, parts of the map turned off or on, or the route in
+    /// other colours. The camera stays.
+    func wear(_ new: SceneSet, tint nowTint: TintKind?, gradesAreDark nowDark: Bool) {
+        guard new !== worn || nowTint != tint || nowDark != gradesAreDark else { return }
         if new !== worn {
             letters = nil
             names = NameFade()
             accessibilityValue = nil
         }
         worn = new
-        graded = nowGraded
+        tint = nowTint
         gradesAreDark = nowDark
         band = nil
         show()
@@ -287,7 +287,7 @@ private final class TerrainStage: UIView, UIGestureRecognizerDelegate, MTKViewDe
     private func moment(_ camera: TerrainCamera, _ shop: SceneShop) throws -> SceneMoment {
         let line = worn.dressing.line, look = worn.base.look
         if band == nil {
-            let parts = graded ? model.bands.map { (SceneLook.colour($0.band.hex(dark: gradesAreDark)), $0.line) } : []
+            let parts = (tint.flatMap { model.tints[$0] } ?? []).map { (SceneLook.colour($0.band.hex(dark: gradesAreDark)), $0.line) }
             band = try SceneSet.shape(shop, line.band(look.line, over: parts))
         }
         if letters == nil {

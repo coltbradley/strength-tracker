@@ -108,11 +108,13 @@ final class RunTerrainTests: XCTestCase {
         Thread.sleep(forTimeInterval: 1)
         shot(app, "terrain-turned", theme)
 
-        tapWhenReady(app.buttons["map-steepness"])
+        tapWhenReady(app.buttons["map-tint"])
+        tapWhenReady(app.buttons["Steepness"].firstMatch)
         tapWhenReady(app.buttons["terrain-whole"])
         Thread.sleep(forTimeInterval: 2)
         shot(app, "terrain-steepness", theme)
-        app.buttons["map-steepness"].tap()
+        app.buttons["map-tint"].tap()
+        tapWhenReady(app.buttons["One colour"].firstMatch)
 
         // Another look, drawn on the same ground.
         tapWhenReady(app.buttons["map-look"])

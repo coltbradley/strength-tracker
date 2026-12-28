@@ -88,4 +88,68 @@ struct RouteTimelineTests {
         line = line.named(day, [run.id: SkiPlace(name: "Iron Horse", difficulty: .advanced)])
         #expect(middle(run).title?.contains("Iron Horse") == true)
     }
+
+    @Test("highlights are the moments they say, on the map, and off the lifts")
+    func highlights() async throws {
+        let line = try #require(try Self.timeline(try await Self.run { d in
+            // One quick minute at 25:00, and one bad sample that is no minute.
+            d.streams[2].samples = d.streams[0].samples.map { t in t.map { $0 * 2.5 + (min(max($0 - 1_470, 0), 60)) * 0.5 } }
+            d.activity?.distanceM = 6_030
+        }))
+        let by = Dictionary(uniqueKeysWithValues: line.highlights.map { ($0.label, $0) })
+        #expect(line.highlights.map(\.label) == ["Fastest minute", "Steepest climb", "Biggest climb", "Highest heart rate", "Highest point"])
+        #expect(by["Fastest minute"]?.at == 1_500 && by["Fastest minute"]?.value == "5:33 /km")
+        #expect(by["Steepest climb"]?.value == "5% up" && by["Highest point"]?.value == "250 m")
+        #expect(line.highlights.allSatisfy { line.place(at: $0.at) != nil })
+
+        let day = try #require(await FixtureReads().activity(id: "a-ski")).value
+        let ski = try #require(try Self.timeline(day))
+        #expect(ski.highlights.map(\.label).starts(with: ["Fastest", "Steepest", "Biggest run"]))
+        for h in ski.highlights { #expect(ski.leg(at: h.at)?.kind != .lift, "\(h.label)") }
+    }
+
+    @Test("the route is coloured where a figure is known, in five steps that say their range")
+    func tints() async throws {
+        let d = try await Self.run { d in
+            d.streams[1].samples = d.streams[0].samples.map { ($0 ?? 0) < 1_200 ? 2 : 3 }
+            d.hrZones = nil
+        }
+        let model = try #require(ActivityDetailModel.build(d, timeZone: utc)), route = try #require(model.route)
+        #expect(route.tints.map(\.kind) == TintKind.allCases && route.tints.allSatisfy { $0.bands.count == 5 })
+        let pace = route.tints[1], heart = route.tints[2]
+        #expect(pace.lines.first?.band == 0 && pace.lines.last?.band == 4 && Set(pace.lines.map(\.band)).count <= 5)
+        #expect(pace.bands[0].range.hasPrefix("over ") && pace.bands[4].range.hasPrefix("under "))
+        // No heart rate for 200 s of it, which is 500 m left plain.
+        func metres(_ t: RouteTint) -> Double { t.lines.reduce(0) { $0 + route.metres($1.line) } }
+        #expect(abs(metres(pace) - 5_600) < 30 && metres(heart) < 5_200 && metres(heart) > 4_900, "\(metres(pace)) \(metres(heart))")
+        #expect(heart.lines.map(\.band) == heart.lines.map(\.band).sorted(), "it only rises")
+    }
+
+    @Test("a lift is never coloured, and speed on snow has the same steps every day")
+    func skiTints() async throws {
+        let d = try #require(await FixtureReads().activity(id: "a-ski")).value
+        let m = try #require(ActivityDetailModel.build(d, timeZone: utc)), route = try #require(m.route)
+        let speed = try #require(route.tints.first { $0.kind == .speed }), all = route.lines.reduce(0) { $0 + route.metres($1) }
+        let runs = route.legs.filter { $0.kind != .lift }.flatMap(\.lines).reduce(0) { $0 + route.metres($1) }
+        let drawn = speed.lines.reduce(0) { $0 + route.metres($1.line) }
+        #expect(drawn <= runs * 1.05 && drawn > runs * 0.8 && drawn < all * 0.9, "\(drawn) of \(runs), \(all)")
+        #expect(speed.bands.map(\.range) == ["under 15 km/h", "15 to 30", "30 to 45", "45 to 60", "over 60"])
+    }
+
+    @Test("the steps from little to much go on in lightness and stand out from the line's edge")
+    func heat() {
+        for dark in [false, true] {
+            let edge = GradeBand.edge(dark: dark), steps = TintBand.heat.map { GradeTests.contrast(dark ? $0.dark : $0.light, edge) }
+            #expect(steps == steps.sorted() && steps.allSatisfy { $0 >= 2.8 }, "\(steps)")
+        }
+    }
+
+    @Test("the demo's run and ski day offer what the screens are tested with", arguments: ["a-trail", "a-ski"])
+    func demo(id: String) async throws {
+        let d = try #require(await FixtureReads().activity(id: id)).value
+        let m = try #require(ActivityDetailModel.build(d, timeZone: utc)), route = try #require(m.route), line = try #require(m.timeline)
+        // The demo's ski day has no heart rate, so it is not offered.
+        #expect(route.tints.map(\.kind) == (id == "a-ski" ? [.steepness, .speed] : TintKind.allCases))
+        #expect(line.highlights.contains { $0.label == (id == "a-ski" ? "Fastest" : "Fastest minute") }, "\(line.highlights.map { "\($0.label) \($0.value)" })")
+    }
 }

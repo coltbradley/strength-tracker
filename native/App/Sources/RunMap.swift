@@ -114,7 +114,7 @@ struct FullMap: View {
         self.timeline = timeline
         pageAt = at
         _at = State(initialValue: at.wrappedValue)
-        _tools = State(initialValue: MapTools(region: region))
+        _tools = State(initialValue: MapTools(region: region, skiDay: route?.legs.isEmpty == false))
         _shows = State(initialValue: route.map { SkiGround.isPainted($0, folder) } == true ? .painted : .flat)
     }
 
@@ -160,6 +160,9 @@ struct FullMap: View {
     }
 
     private var here: RouteDrawing.Point? { at.flatMap { timeline?.place(at: $0) } }
+    /// One run brought out of the day has the map's whole attention.
+    private var tints: [RouteTint] { picked == nil ? route?.tints ?? [] : [] }
+    private var tint: RouteTint? { tints.first { $0.kind == tools.tint } }
 
     private var stage: some View {
         ground
@@ -171,7 +174,7 @@ struct FullMap: View {
             .overlay(alignment: .bottomTrailing) {
                 VStack(alignment: .trailing, spacing: 0) {
                     FilmChip()
-                    if shows != .painted { MapControls(tools: tools, grades: route?.grades, locates: shows == .flat, solid: shows == .solid) }
+                    if shows == .flat || !tints.isEmpty { MapControls(tools: tools, tints: tints, skis: timeline?.skis ?? false, ground: shows) }
                     MapCredits(folder: folder)
                 }
             }
@@ -187,11 +190,11 @@ struct FullMap: View {
 
     @ViewBuilder private var ground: some View {
         if shows == .painted, let route {
-            SkiPictureGround(route: route, folder: folder, signs: SkiSigns(region: region.skiSigns), picked: picked, here: here)
+            SkiPictureGround(route: route, folder: folder, signs: SkiSigns(region: region.skiSigns), picked: picked, here: here, tint: tint)
         } else if shows == .solid, let route {
-            RunTerrain(route: route, folder: folder, graded: tools.graded, here: here)
+            RunTerrain(route: route, folder: folder, tint: tint?.kind, here: here)
         } else {
-            TopoMap(route: route, here: here, folder: folder, signs: SkiSigns(region: region.skiSigns), moves: true, graded: tools.graded, picked: picked, tools: tools)
+            TopoMap(route: route, here: here, folder: folder, signs: SkiSigns(region: region.skiSigns), moves: true, tint: tint?.kind, picked: picked, tools: tools)
                 .accessibilityIdentifier("full-map")
         }
     }
@@ -311,7 +314,7 @@ struct TopoMap: UIViewRepresentable {
     /// Whether a finger can move it.
     let moves: Bool
     /// The run painted by how steep it was.
-    var graded = false
+    var tint: TintKind?
     /// The ski run brought out of the list.
     var picked: Int?
     /// The full map's; none on the run's page.
@@ -328,7 +331,7 @@ struct TopoMap: UIViewRepresentable {
     private var file: String { look.file(phone: scheme == .dark) }
 
     func makeUIView(context: Context) -> MapBox {
-        MapBox(style: style, file: file, dark: dark, off: MapPart.read(off), moves: moves, route: route, folder: folder, signs: signs, graded: graded, picked: picked, tools: tools)
+        MapBox(style: style, file: file, dark: dark, off: MapPart.read(off), moves: moves, route: route, folder: folder, signs: signs, tint: tint, picked: picked, tools: tools)
     }
 
     static func dismantleUIView(_ view: MapBox, coordinator: ()) { view.close() }
@@ -336,7 +339,7 @@ struct TopoMap: UIViewRepresentable {
     func updateUIView(_ view: MapBox, context: Context) {
         view.wear(file: file, dark: dark, route: route, folder: folder, signs: signs) { style }
         view.show(off: MapPart.read(off))
-        view.paint(graded: graded)
+        view.paint(tint: tint)
         view.bring(out: picked)
         if let route { view.mark(here.map(route.place)) }
     }
@@ -349,14 +352,16 @@ struct TopoMap: UIViewRepresentable {
                 let at = route.place(p)
                 return [at.lon, at.lat]
             }
-            // The bands lie over the plain line, which shows where none is known.
-            let bands = (route.grades?.lines ?? []).map { feature("LineString", $0.line.map(pair), ["band": $0.band.rawValue]) }
+            // The colours lie over the plain line, which shows where nothing is known.
+            let bands = route.tints.flatMap { tint in
+                tint.lines.map { feature("LineString", $0.line.map(pair), ["tint": tint.kind.rawValue, "band": tint.bands[$0.band].id]) }
+            }
             sources["route"] = collection([feature("MultiLineString", route.lines.map { $0.map(pair) })] + bands + SkiGround.legs(route))
             sources["km"] = collection(route.markers.map { feature("Point", pair($0.at), ["km": $0.km]) })
         }
         json["sources"] = sources
         if let layers = json["layers"] as? [[String: Any]] {
-            json["layers"] = GradeLayer.added(to: layers, dark: dark, shown: graded)
+            json["layers"] = TintLayer.added(route?.tints ?? [], to: layers, dark: dark)
         }
         if let file = SkiGround.file(in: folder) { json = SkiStyle.withRegion(json, address: file.absoluteString, signs: signs) }
         if let route, !route.legs.isEmpty { json = SkiStyle.withDay(json) }
@@ -405,11 +410,11 @@ final class MapBox: UIView, MLNMapViewDelegate {
     private var off: Set<MapPart>
     private var framed = false
     private var point: RouteDrawing.Place?
-    private var graded: Bool
+    private var tint: TintKind?
     private var picked: Int?
     private let tools: MapTools?
 
-    init(style: String, file: String, dark: Bool, off: Set<MapPart>, moves: Bool, route: RouteDrawing?, folder: URL, signs: SkiSigns, graded: Bool, picked: Int?, tools: MapTools?) {
+    init(style: String, file: String, dark: Bool, off: Set<MapPart>, moves: Bool, route: RouteDrawing?, folder: URL, signs: SkiSigns, tint: TintKind?, picked: Int?, tools: MapTools?) {
         map = MLNMapView(frame: .zero, styleJSON: style)
         self.file = file
         self.dark = dark
@@ -417,7 +422,7 @@ final class MapBox: UIView, MLNMapViewDelegate {
         self.route = route
         self.folder = folder
         self.signs = signs
-        self.graded = graded
+        self.tint = tint
         self.picked = picked
         self.tools = tools
         super.init(frame: .zero)
@@ -516,7 +521,7 @@ final class MapBox: UIView, MLNMapViewDelegate {
         SkiGround.addMarks(signs, to: style)
         SkiGround.bring(out: picked, of: route, in: style)
         draw(style)
-        style.layers.filter { GradeLayer.ids.contains($0.identifier) }.forEach { $0.isVisible = graded }
+        colour(style)
         showParts(style)
     }
 
@@ -535,10 +540,16 @@ final class MapBox: UIView, MLNMapViewDelegate {
         for (id, shown) in MapPart.layers(layers + SkiStyle.layers, off: off) { style.layer(withIdentifier: id)?.isVisible = shown }
     }
 
-    func paint(graded now: Bool) {
-        guard now != graded else { return }
-        graded = now
-        map.style?.layers.filter { GradeLayer.ids.contains($0.identifier) }.forEach { $0.isVisible = now }
+    func paint(tint now: TintKind?) {
+        guard now != tint else { return }
+        tint = now
+        if let style = map.style { colour(style) }
+    }
+
+    private func colour(_ style: MLNStyle) {
+        for kind in TintKind.allCases {
+            for id in TintLayer.ids(kind) { style.layer(withIdentifier: id)?.isVisible = kind == tint }
+        }
     }
 
     func bring(out now: Int?) {

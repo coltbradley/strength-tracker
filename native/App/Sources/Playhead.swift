@@ -42,6 +42,7 @@ struct PlayheadBar: View {
                     at = min(timeline.end, max(0, way == .increment ? now + step : now - step))
                 }
                 .accessibilityIdentifier("playhead")
+            if !timeline.highlights.isEmpty { highlights }
         }
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .sensoryFeedback(.selection, trigger: at.flatMap { timeline.leg(at: $0)?.id })
@@ -108,6 +109,39 @@ struct PlayheadBar: View {
         .buttonStyle(.plain)
         .accessibilityLabel(name)
         .accessibilityIdentifier(id)
+    }
+
+    /// The day's best moments; one tap and the playhead stands there.
+    private var highlights: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: Tokens.s4) {
+                ForEach(timeline.highlights) { h in
+                    let isHere = at == h.at
+                    Button {
+                        isPlaying = false
+                        at = h.at
+                    } label: {
+                        HStack(spacing: Tokens.s4) {
+                            Image(systemName: h.symbol).font(.system(size: 14, weight: .semibold))
+                            VStack(alignment: .leading, spacing: 0) {
+                                Text(h.label).font(Typeface.sans(12, relativeTo: .caption))
+                                Text(h.value).font(Typeface.mono(14, .bold, relativeTo: .callout))
+                            }
+                        }
+                        .foregroundStyle(isHere ? Theme.onAccent : Theme.text)
+                        .padding(.horizontal, Tokens.s8)
+                        .frame(minHeight: Theme.minTarget)
+                        .background(isHere ? Theme.accent : Theme.raised, in: Capsule())
+                        .overlay(Capsule().stroke(Theme.rule, lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Shows where that was")
+                    .accessibilityAddTraits(isHere ? .isSelected : [])
+                    .accessibilityIdentifier("highlight-\(h.label)")
+                }
+            }
+            .padding(.vertical, 1)
+        }
     }
 
     private var hint: some View {

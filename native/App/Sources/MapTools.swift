@@ -17,8 +17,9 @@ final class MapTools {
     enum Note { case denied, outside }
 
     let region: MapRegion
-    /// The run painted by grade.
-    var graded = false
+    /// What the route is coloured by, remembered on this phone; ski days keep their own.
+    var tint: TintKind? { didSet { UserDefaults.standard.set(tint?.rawValue, forKey: tintKey) } }
+    private let tintKey: String
     private(set) var locating = Locating.off
     private(set) var note: Note?
 
@@ -28,8 +29,10 @@ final class MapTools {
     /// say where the phone was.
     @ObservationIgnored private var wentToPhone = false
 
-    init(region: MapRegion) {
+    init(region: MapRegion, skiDay: Bool = false) {
         self.region = region
+        tintKey = skiDay ? MapChoice.skiTint : MapChoice.tint
+        tint = UserDefaults.standard.string(forKey: tintKey).flatMap(TintKind.init)
     }
 
     // MARK: where the phone is
@@ -134,39 +137,47 @@ final class MapTools {
 /// The controls over the full map, at its bottom edge above the credits.
 struct MapControls: View {
     let tools: MapTools
-    let grades: RouteGrades?
-    /// The 3D view has no dot for the phone.
-    var locates = true
-    /// The 3D view's ground is dark under a light phone too.
-    var solid = false
+    /// The ways this route can be coloured.
+    let tints: [RouteTint]
+    let skis: Bool
+    var ground = MapGround.flat
+
+    /// Only the flat map has a dot for the phone.
+    private var locates: Bool { ground == .flat }
+    private var shown: RouteTint? { tints.first { $0.kind == tools.tint } }
 
     var body: some View {
         VStack(alignment: .trailing, spacing: Tokens.s4) {
             if locates, let note = tools.note { MapNote(note: note) }
             HStack(alignment: .bottom) {
-                if grades != nil { steepness }
+                if !tints.isEmpty { colour }
                 Spacer(minLength: 0)
                 if locates { locate }
             }
-            if tools.graded, let grades { GradeLegend(notes: grades.notes, solid: solid) }
+            if let shown { TintLegend(tint: shown, ground: ground) }
         }
         .padding(Theme.gutter)
     }
 
-    private var steepness: some View {
-        Button { tools.graded.toggle() } label: {
-            Label("Steepness", systemImage: "chart.line.uptrend.xyaxis")
+    private var colour: some View {
+        @Bindable var tools = tools
+        return Menu {
+            Picker("Colour the route by", selection: $tools.tint) {
+                Text("One colour").tag(TintKind?.none)
+                ForEach(tints) { Text($0.kind.label(skis: skis)).tag(Optional($0.kind)) }
+            }
+        } label: {
+            Label(shown?.kind.label(skis: skis) ?? "Colour", systemImage: "paintpalette")
                 .font(Typeface.sans(16, .bold))
                 .padding(.horizontal, Tokens.s8)
                 .frame(minHeight: Theme.minTarget)
-                .foregroundStyle(tools.graded ? Theme.onAccent : Theme.text)
-                .background(tools.graded ? Theme.accent : Theme.raised, in: Capsule())
+                .foregroundStyle(shown == nil ? Theme.text : Theme.onAccent)
+                .background(shown == nil ? Theme.raised : Theme.accent, in: Capsule())
                 .overlay(Capsule().stroke(Theme.rule, lineWidth: 1))
         }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(tools.graded ? .isSelected : [])
-        .accessibilityHint("Colours the run by how steep it was")
-        .accessibilityIdentifier("map-steepness")
+        .accessibilityLabel("Colour the route by")
+        .accessibilityValue(shown?.kind.label(skis: skis) ?? "One colour")
+        .accessibilityIdentifier("map-tint")
     }
 
     private var locate: some View {
@@ -225,11 +236,11 @@ struct MapNote: View {
     }
 }
 
-/// What the colours mean, from steep down to steep up. In a row while the
+/// What the colours mean, in the order of their steps. In a row while the
 /// words fit, one under the other when the type is large.
-struct GradeLegend: View {
-    let notes: [String]
-    var solid = false
+struct TintLegend: View {
+    let tint: RouteTint
+    let ground: MapGround
     @Environment(\.colorScheme) private var scheme
     @AppStorage(MapChoice.look) private var look = MapLook.standard
 
@@ -237,10 +248,10 @@ struct GradeLegend: View {
         VStack(alignment: .leading, spacing: Tokens.s4) {
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .top, spacing: Tokens.s4) {
-                    ForEach(GradeBand.allCases) { band in
+                    ForEach(tint.bands) { band in
                         VStack(alignment: .leading, spacing: 2) {
                             swatch(band).frame(height: 6)
-                            Text(band.label).fontWeight(.semibold)
+                            if let label = band.label { Text(label).fontWeight(.semibold) }
                             Text(band.range).foregroundStyle(Theme.textDim)
                         }
                         .fixedSize()
@@ -248,28 +259,37 @@ struct GradeLegend: View {
                     }
                 }
                 VStack(alignment: .leading, spacing: 2) {
-                    ForEach(GradeBand.allCases) { band in
+                    ForEach(tint.bands) { band in
                         HStack(spacing: Tokens.s4) {
                             swatch(band).frame(width: 28, height: 6)
-                            Text(band.label).fontWeight(.semibold)
+                            if let label = band.label { Text(label).fontWeight(.semibold) }
                             Text(band.range).foregroundStyle(Theme.textDim)
                         }
                         .accessibilityElement(children: .combine)
                     }
                 }
             }
-            ForEach(notes, id: \.self) { Text($0).foregroundStyle(Theme.textDim) }
+            ForEach(tint.notes, id: \.self) { Text($0).foregroundStyle(Theme.textDim) }
         }
         .font(Typeface.sans(12, relativeTo: .caption))
         .foregroundStyle(Theme.text)
         .frame(maxWidth: .infinity, alignment: .leading)
         .cardStyle()
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("grade-legend")
+        .accessibilityIdentifier("tint-legend")
     }
 
-    private func swatch(_ band: GradeBand) -> some View {
-        Capsule().fill(Color(mapHex: band.hex(dark: solid ? SceneLook.gradesAreDark(look) : look.isDark(phone: scheme == .dark))))
+    /// As the lines themselves: the painted map is bright in both its styles.
+    private var isDark: Bool {
+        switch ground {
+        case .painted: false
+        case .flat: look.isDark(phone: scheme == .dark)
+        case .solid: SceneLook.gradesAreDark(look)
+        }
+    }
+
+    private func swatch(_ band: TintBand) -> some View {
+        Capsule().fill(Color(mapHex: band.hex(dark: isDark)))
     }
 }
 
@@ -281,34 +301,38 @@ extension Color {
     }
 }
 
-/// The route's bands as features and a layer of the map's style.
-enum GradeLayer {
-    static let id = "route-grade", edge = "route-grade-edge", ids = [edge, id]
+/// The coloured route as features and layers of the map's style, two for each way to colour it.
+enum TintLayer {
+    static func ids(_ kind: TintKind) -> [String] { ["route-\(kind.rawValue)-edge", "route-\(kind.rawValue)"] }
 
-    /// The style's layers with two more, the bands and their edge, right over the plain route.
-    static func added(to layers: [[String: Any]], dark: Bool, shown: Bool) -> [[String: Any]] {
+    /// The style's layers with the colours and their edges right over the plain route, none of them in sight yet.
+    static func added(_ tints: [RouteTint], to layers: [[String: Any]], dark: Bool) -> [[String: Any]] {
         guard let at = layers.firstIndex(where: { $0["id"] as? String == "route" }) else { return layers }
-        var layer = layers[at], paint = layer["paint"] as? [String: Any] ?? [:], layout = layer["layout"] as? [String: Any] ?? [:]
+        var out = layers
+        out.insert(contentsOf: tints.flatMap { pair($0, like: layers[at], dark: dark) }, at: at + 1)
+        return out
+    }
+
+    private static func pair(_ tint: RouteTint, like route: [String: Any], dark: Bool) -> [[String: Any]] {
+        var layer = route, paint = layer["paint"] as? [String: Any] ?? [:], layout = layer["layout"] as? [String: Any] ?? [:]
         var color: [Any] = ["match", ["get", "band"]]
-        for band in GradeBand.allCases { color += [band.rawValue, band.hex(dark: dark)] as [Any] }
-        color.append(GradeBand.flat.hex(dark: dark)) // never used: the filter wants a band
+        for band in tint.bands { color += [band.id, band.hex(dark: dark)] as [Any] }
+        color.append(tint.bands[0].hex(dark: dark)) // never used: the filter wants a band
         paint["line-color"] = color
         // A little wider than the plain line, which a look may make thicker.
         let width = paint["line-width"] as? Double ?? 4
         paint["line-width"] = width + 1
-        layout["visibility"] = shown ? "visible" : "none"
-        layer["id"] = id
-        layer["filter"] = ["has", "band"]
+        layout["visibility"] = "none"
+        layer["id"] = ids(tint.kind)[1]
+        layer["filter"] = ["==", ["get", "tint"], tint.kind.rawValue] as [Any]
         layer["paint"] = paint
         layer["layout"] = layout
         var under = layer
-        under["id"] = edge
+        under["id"] = ids(tint.kind)[0]
         paint["line-color"] = GradeBand.edge(dark: dark)
         paint["line-width"] = width + 4
         under["paint"] = paint
-        var out = layers
-        out.insert(contentsOf: [under, layer], at: at + 1)
-        return out
+        return [under, layer]
     }
 }
 
@@ -367,6 +391,7 @@ struct MapRows: View {
 /// The look and the parts turned off, kept on this phone and used by every map.
 enum MapChoice {
     static let look = "map-look", off = "map-parts-off"
+    static let tint = "map-tint", skiTint = "map-tint-ski"
     /// A ski day's own, and what it starts from.
     static let skiOff = "map-parts-off-ski", usualSkiOff = MapPart.write(MapPart.usuallyOff(skiDay: true))
 }

@@ -77,6 +77,31 @@ public struct PaintedWay: Sendable, Equatable, Codable {
 
     var lines: [[Stop]]
 
+    /// What to draw: the marks that are not turned off, and the day's line in the colours of `tint`
+    /// instead of its own, still under the lifts and the names.
+    public func shown(_ marks: [PaintedMark], off: Set<PaintedPart>, tint: RouteTint?) -> [PaintedMark] {
+        let kept = marks.filter { PaintedPart.shows($0.part, off: off) }
+        guard let tint, let place = marks.lastIndex(where: { $0.part == .day }) else { return kept }
+        // The widest solid line of the day is its white edge.
+        let edge = marks.compactMap { m -> Float? in
+            if m.part == .day, case .line(_, let width, _, 1) = m.ink { width } else { nil }
+        }.max() ?? 18
+        let pieces = tint.lines.flatMap { piece in seen(piece.line).map { (piece.band, $0) } }
+        let coloured = pieces.map { PaintedMark(part: .day, ink: .line($0.1, width: edge, colour: SkiSign.edge, strength: 1)) }
+            + pieces.map { PaintedMark(part: .day, ink: .line($0.1, width: edge * 0.68, colour: tint.bands[$0.0].hex(dark: false), strength: 1)) }
+        let before = marks[...place].filter { PaintedPart.shows($0.part, off: off) }.count
+        return Array(kept[..<before]) + coloured + Array(kept[before...])
+    }
+
+    /// The parts of a line that no hill hides, in the picture.
+    private func seen(_ line: [RouteDrawing.Point]) -> [[SIMD2<Float>]] {
+        var out: [[SIMD2<Float>]] = [[]]
+        for p in line {
+            if let at = place(p), at.isSeen { out[out.count - 1].append(at.at) } else if out.last?.isEmpty == false { out.append([]) }
+        }
+        return out.filter { $0.count > 1 }
+    }
+
     /// The place in the picture of a point of the route; nil when it is not in the picture.
     public func place(_ p: RouteDrawing.Point) -> (at: SIMD2<Float>, isSeen: Bool)? {
         var best: (at: SIMD2<Float>, isSeen: Bool)?, nearest = Double.infinity

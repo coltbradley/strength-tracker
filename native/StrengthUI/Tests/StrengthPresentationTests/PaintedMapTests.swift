@@ -150,6 +150,23 @@ struct PaintedMapTests {
 
 @Suite("Lifts in the 3D view")
 struct SceneLiftTests {
+    @Test("the colours take the place of the day's line, under the names, and stop at a hill")
+    func colours() throws {
+        func stop(_ x: Double, _ isSeen: Bool) -> PaintedWay.Stop { .init(x: x, y: 0.5, at: SIMD2(Float(x) * 1_000, 50), isSeen: isSeen) }
+        let way = PaintedWay(lines: [[stop(0.1, true), stop(0.2, true), stop(0.3, true), stop(0.4, false), stop(0.5, false)]])
+        func mark(_ part: PaintedPart, _ width: Float) -> PaintedMark { PaintedMark(part: part, ink: .line([], width: width, colour: "#000000", strength: 1)) }
+        let marks = [mark(.runs, 1), mark(.day, 20), mark(.day, 13), mark(.lifts, 2), mark(.dayNames, 3)]
+        #expect(way.shown(marks, off: [.lifts], tint: nil) == [marks[0], marks[1], marks[2], marks[4]])
+        let line = [0.1, 0.2, 0.3, 0.4, 0.5].map { RouteDrawing.Point(x: $0, y: 0.5) }
+        let tint = try #require(RouteTint(RouteGrades(lines: [GradeLine(band: .up, line: line)], notes: [])))
+        for off in [Set<PaintedPart>(), [.day]] {
+            let all = way.shown(marks, off: off, tint: tint)
+            #expect(all.map(\.part) == [.runs] + (off.isEmpty ? [.day, .day] : []) + [.day, .day, .lifts, .dayNames])
+            let colour = all[all.count - 3]
+            #expect(colour.ink == .line([SIMD2(100, 50), SIMD2(200, 50), SIMD2(300, 50)], width: 13.6, colour: GradeBand.up.hex(dark: false), strength: 1))
+        }
+    }
+
     @Test("a lift stands over the ground on its whole way, and a stub is left out")
     func stands() throws {
         let route = try #require(RouteDrawing(ActivityRoute(segments: [FixtureReads.demoRun], kmMarkers: [], trimRadiusM: 200))), (sw, ne) = route.corners

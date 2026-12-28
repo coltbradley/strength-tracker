@@ -38,7 +38,7 @@ final class TrailMapTests: XCTestCase {
         let locate = app.buttons["map-locate"]
         XCTAssertTrue(locate.waitForExistence(timeout: 8))
         XCTAssertGreaterThanOrEqual(locate.frame.height, 44)
-        XCTAssertFalse(app.buttons["map-steepness"].exists)
+        XCTAssertFalse(app.buttons["map-tint"].exists)
         shot(app, "trail-map", theme)
 
         // Another look, and a part turned off and on again.
@@ -73,14 +73,25 @@ final class TrailMapTests: XCTestCase {
         XCTAssertTrue(map.waitForExistence(timeout: 8))
         XCTAssertTrue(app.staticTexts["Biggest climbs"].waitForExistence(timeout: 5))
         tapWhenReady(map)
-        let steepness = app.buttons["map-steepness"]
-        XCTAssertTrue(steepness.waitForExistence(timeout: 8))
-        let legend = app.descendants(matching: .any)["grade-legend"].firstMatch
+        let colour = app.buttons["map-tint"], legend = app.descendants(matching: .any)["tint-legend"].firstMatch
+        XCTAssertTrue(colour.waitForExistence(timeout: 8))
         XCTAssertFalse(legend.exists, "the map opens plain")
-        steepness.tap()
-        XCTAssertTrue(legend.waitForExistence(timeout: 5))
-        shot(app, "trail-map-steepness", theme)
-        steepness.tap()
+        for kind in ["Pace", "Heart rate", "Steepness"] {
+            colour.tap()
+            tapWhenReady(app.buttons[kind].firstMatch)
+            XCTAssertTrue(legend.waitForExistence(timeout: 5))
+            shot(app, "trail-map-\(kind.lowercased().replacingOccurrences(of: " ", with: "-"))", theme)
+        }
+        // One tap and the playhead is at the day's best.
+        tapWhenReady(app.buttons["highlight-Fastest minute"])
+        XCTAssertTrue((app.descendants(matching: .any)["playhead"].firstMatch.value as? String ?? "").contains("Pace"))
+        shot(app, "trail-map-highlight", theme)
+        // Remembered, until it is one colour again.
+        app.buttons["Done"].tap()
+        tapWhenReady(map)
+        XCTAssertTrue(legend.waitForExistence(timeout: 8), "the choice is remembered")
+        colour.tap()
+        tapWhenReady(app.buttons["One colour"].firstMatch)
         XCTAssertTrue(legend.waitForNonExistence(timeout: 5))
         app.buttons["Done"].tap()
 

@@ -46,15 +46,10 @@ public struct TerrainModel: Sendable {
     public let ground: TerrainMesh
     /// The line on the ground, one run of points per unbroken piece.
     public let line: [[SIMD3<Float>]]
-    /// The same ground by how steep the run was; empty where that is not known.
-    public let bands: [Band]
+    /// The line on the ground in each way to colour it, a run of points for each `TintBand`.
+    public let tints: [TintKind: [(band: TintBand, line: [[SIMD3<Float>]])]]
     /// Most important first: a later one gives way where two would overlap.
     public let labels: [TerrainLabel]
-
-    public struct Band: Sendable {
-        public var band: GradeBand
-        public var line: [[SIMD3<Float>]]
-    }
 
     let box: TerrainBox
     /// Heights in the model's units; NaN in a gap.
@@ -91,10 +86,12 @@ public struct TerrainModel: Sendable {
         let line = route.lines.flatMap(laid)
         guard let first = line.first?.first, let last = line.last?.last else { return nil }
         self.line = line
-        bands = GradeBand.allCases.compactMap { band in
-            let pieces = (route.grades?.lines ?? []).filter { $0.band == band }.flatMap { laid($0.line) }
-            return pieces.isEmpty ? nil : Band(band: band, line: pieces)
-        }
+        tints = Dictionary(route.tints.map { tint in
+            (tint.kind, tint.bands.enumerated().compactMap { i, band in
+                let pieces = tint.lines.filter { $0.band == i }.flatMap { laid($0.line) }
+                return pieces.isEmpty ? nil : (band, pieces)
+            })
+        }, uniquingKeysWith: { a, _ in a })
 
         var labels: [TerrainLabel] = []
         if Self.flat(first, last) < Self.size * 0.03 {

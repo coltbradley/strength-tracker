@@ -118,7 +118,7 @@ final class SkiDayTests: XCTestCase {
         shot(app, "ski-trail-map-frost", theme)
         tapWhenReady(app.buttons["map-2d"])
         XCTAssertTrue(app.buttons["map-locate"].waitForExistence(timeout: 8))
-        XCTAssertFalse(app.buttons["map-steepness"].exists, "steepness is for a run on foot")
+        XCTAssertFalse(app.buttons["map-tint"].exists, "one run brought out keeps its own colour")
         shot(app, "ski-map", theme, after: 4)
         tapWhenReady(app.buttons["map-look"])
         let part = app.switches["map-part-ski"].firstMatch
@@ -135,6 +135,17 @@ final class SkiDayTests: XCTestCase {
 
         tapWhenReady(whole)
         XCTAssertTrue(whole.waitForNonExistence(timeout: 5))
+
+        // The whole day on the painted map, by speed.
+        tapWhenReady(app.buttons["run-map"])
+        tapWhenReady(app.buttons["map-tint"])
+        tapWhenReady(app.buttons["Speed"].firstMatch)
+        XCTAssertTrue(app.descendants(matching: .any)["tint-legend"].firstMatch.waitForExistence(timeout: 5))
+        tapWhenReady(app.buttons["highlight-Fastest"])
+        shot(app, "ski-trail-map-speed", theme, after: 2)
+        app.buttons["map-tint"].tap()
+        tapWhenReady(app.buttons["One colour"].firstMatch)
+        app.buttons["Done"].tap()
         app.terminate()
     }
 }

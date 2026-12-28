@@ -50,7 +50,7 @@ struct AllRunsMap: View {
                 .overlay(alignment: .top) { filters }
                 .overlay(alignment: .bottomTrailing) {
                     VStack(alignment: .trailing, spacing: 0) {
-                        MapControls(tools: tools, grades: nil)
+                        MapControls(tools: tools, tints: [], skis: false)
                         card.padding(.horizontal, Theme.gutter).padding(.bottom, Tokens.s4)
                         MapCredits(folder: folder)
                     }

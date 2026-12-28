@@ -33,6 +33,15 @@ public struct RouteTimeline: Equatable, Sendable {
         public var title: String
     }
 
+    /// A moment worth going to.
+    public struct Highlight: Equatable, Sendable, Identifiable {
+        public var id: String { label }
+        public var label: String
+        public var value: String
+        public var symbol: String
+        public var at: Double
+    }
+
     static let unknown = "–"
 
     /// Seconds from the start to the last sample.
@@ -40,11 +49,12 @@ public struct RouteTimeline: Equatable, Sendable {
     /// The heights on the same axis; empty where none were recorded.
     public let heights: [ChartPoint]
     public private(set) var legs: [Leg]
+    public private(set) var highlights: [Highlight] = []
 
-    private let route: RouteDrawing
+    let route: RouteDrawing
     private let started: Date?
     private let timeZone: TimeZone
-    private let skis: Bool
+    public let skis: Bool
     private let grades: GradeProfile
     /// Samples with a time, in order; each channel has one value for each.
     private let time: [Double]
@@ -89,6 +99,7 @@ public struct RouteTimeline: Equatable, Sendable {
         if skis { legs = Self.legs(SkiDay.build(a, d, route: route, charts: charts), places: [:]) }
         // Without a single place there is nothing to mark on a map.
         guard stride(from: 0, through: 1, by: 0.01).contains(where: { place(at: $0 * last) != nil }) else { return nil }
+        highlights = found()
     }
 
     private static func legs(_ day: SkiDay, places: [Int: SkiPlace]) -> [Leg] {
@@ -99,6 +110,7 @@ public struct RouteTimeline: Equatable, Sendable {
     public func named(_ day: SkiDay, _ places: [Int: SkiPlace]) -> RouteTimeline {
         var out = self
         out.legs = Self.legs(day, places: places)
+        out.highlights = out.found()
         return out
     }
 
@@ -197,7 +209,78 @@ public struct RouteTimeline: Equatable, Sendable {
         return n > 0 ? sum / n : nearest?.value
     }
 
+    func speed(at t: Double) -> Double? { mean(speed, t, skis ? 3 : 10) }
+    func heart(at t: Double) -> Double? { mean(heart, t, 5) }
+
+    /// A value at every sample whose place is known; none on a lift.
+    func along(_ value: (Double, Double) -> Double?) -> [(metres: Double, value: Double?)] {
+        var out: [(metres: Double, value: Double?)] = [], leg = 0
+        let lifts = legs.filter { $0.kind == .lift }.map(\.span)
+        for i in time.indices {
+            guard let m = metres[i] else { continue }
+            while leg < lifts.count, lifts[leg].upperBound < time[i] { leg += 1 }
+            let rides = leg < lifts.count && lifts[leg].contains(time[i])
+            // Across a gap nothing is known, though both ends are.
+            if i > 0, time[i] - time[i - 1] > reach { out.append((m, nil)) }
+            out.append((m, rides ? nil : value(time[i], m)))
+        }
+        return out
+    }
+
+    // MARK: highlights
+
+    private func found() -> [Highlight] {
+        var out: [Highlight] = []
+        let lifts = legs.filter { $0.kind == .lift }.map(\.span)
+        /// The best moment that has a place on the map, off the lifts.
+        func best(_ value: (Int) -> Double?) -> (t: Double, value: Double)? {
+            var all: [(t: Double, value: Double)] = []
+            for i in time.indices {
+                if let v = value(i) { all.append((time[i], v)) }
+            }
+            return all.sorted { $0.value > $1.value }.first { b in !lifts.contains { $0.contains(b.t) } && place(at: b.t) != nil }
+        }
+        if skis {
+            if let b = best({ self.mean(speed, time[$0], 3) }), b.value > 2 { out.append(Highlight(label: "Fastest", value: "\(EnduranceText.whole(b.value * 3.6)) km/h", symbol: "hare", at: b.t)) }
+            if let b = best({ metres[$0].flatMap(self.slope).map { -$0 } }), b.value >= 0.05 { out.append(Highlight(label: "Steepest", value: "\(Int((b.value * 100).rounded()))% down", symbol: "arrow.down.right", at: b.t)) }
+            let runs = legs.filter { $0.kind == .run }.compactMap { l -> (Leg, Double)? in
+                guard let a = between(altitude, l.span.lowerBound), let b = between(altitude, l.span.upperBound), a > b else { return nil }
+                return (l, a - b)
+            }
+            if runs.count > 1, let long = runs.max(by: { $0.1 < $1.1 }) {
+                out.append(Highlight(label: "Biggest run", value: "\(EnduranceText.whole(long.1)) m down", symbol: "mountain.2", at: long.0.span.lowerBound))
+            }
+        } else {
+            // Over a whole minute: a single sample of a watch is easily wrong.
+            let minute = best { i in
+                let t = self.time[i]
+                guard let a = self.between(self.metres, t - 30), let b = self.between(self.metres, t + 30) else { return nil }
+                return (b - a) / 60
+            }
+            if let minute, let pace = EnduranceText.pace(minute.value) { out.append(Highlight(label: "Fastest minute", value: pace, symbol: "hare", at: minute.t)) }
+            if let b = best({ metres[$0].flatMap(self.slope) }), b.value >= 0.05 { out.append(Highlight(label: "Steepest climb", value: "\(Int((b.value * 100).rounded()))% up", symbol: "arrow.up.right", at: b.t)) }
+            if let climb = grades.climbs().max(by: { $0.gain < $1.gain }), let i = time.indices.first(where: { i in
+                // From where it is on the map, when it began in the part that is left out.
+                metres[i].map { $0 >= climb.from && $0 <= climb.to } == true && place(at: time[i]) != nil
+            }) {
+                out.append(Highlight(label: "Biggest climb", value: "\(EnduranceText.whole(climb.gain)) m up", symbol: "mountain.2", at: time[i]))
+            }
+        }
+        if let b = best({ self.mean(heart, time[$0], 5) }) { out.append(Highlight(label: "Highest heart rate", value: "\(EnduranceText.whole(b.value)) bpm", symbol: "heart", at: b.t)) }
+        if let low = heights.map(\.value).min(), let b = best({ altitude[$0] }), b.value - low >= 20 {
+            out.append(Highlight(label: "Highest point", value: "\(EnduranceText.whole(b.value)) m", symbol: "flag", at: b.t))
+        }
+        return out
+    }
+
     private func grade(_ metres: Double) -> String? {
+        guard let g = slope(at: metres) else { return nil }
+        let percent = Int((g * 100).rounded())
+        return percent == 0 ? "Flat" : "\(abs(percent))% \(percent > 0 ? "up" : "down")"
+    }
+
+    /// Rise over distance, over about 100 m.
+    func slope(at metres: Double) -> Double? {
         let steps = grades.steps
         var low = 0, high = steps.count
         while low < high {
@@ -206,7 +289,6 @@ public struct RouteTimeline: Equatable, Sendable {
         }
         guard let i = [low - 1, low].filter(steps.indices.contains).min(by: { abs(steps[$0].metres - metres) < abs(steps[$1].metres - metres) }),
               abs(steps[i].metres - metres) <= GradeProfile.reach, let g = grades.grade(i) else { return nil }
-        let percent = Int((g * 100).rounded())
-        return percent == 0 ? "Flat" : "\(abs(percent))% \(percent > 0 ? "up" : "down")"
+        return g
     }
 }

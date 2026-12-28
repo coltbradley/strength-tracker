@@ -372,6 +372,7 @@ public struct ActivityDetailModel: Equatable, Sendable {
         if let route {
             model.track = RouteTrack.build(route, d.streams, distanceM: a.distanceM)
             model.timeline = RouteTimeline(a, d, route: route, charts: charts.charts, timeZone: timeZone)
+            model.route?.tints = model.timeline?.tints(grades: route.grades, zones: d.hrZones) ?? [RouteTint(route.grades)].compactMap { $0 }
         }
         return model
     }
@@ -669,6 +670,8 @@ public struct RouteDrawing: Equatable, Sendable {
     public var markers: [Marker]
     /// How steep each part was, or nil when it is not known.
     public internal(set) var grades: RouteGrades?
+    /// The ways to colour it that this activity has the samples for.
+    public internal(set) var tints: [RouteTint] = []
     /// A ski day's runs and lifts, those that can be placed; empty otherwise.
     public internal(set) var legs: [RouteLeg] = []
     /// What a film of this run says about it.

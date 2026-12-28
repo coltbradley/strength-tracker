@@ -298,15 +298,16 @@ struct TerrainModelTests {
 
     @Test("the bands lie on the same ground as the line, and are none when unknown")
     func bands() throws {
-        #expect(try model { _, _ in 1 }.bands.isEmpty)
+        #expect(try model { _, _ in 1 }.tints.isEmpty)
         var route = try demoRoute()
         let line = route.lines[0], half = line.count / 2
-        route.grades = RouteGrades(lines: [GradeLine(band: .up, line: Array(line[...half])), GradeLine(band: .down, line: Array(line[half...]))], notes: [])
+        route.tints = [RouteTint(RouteGrades(lines: [GradeLine(band: .up, line: Array(line[...half])), GradeLine(band: .down, line: Array(line[half...]))], notes: []))].compactMap { $0 }
         let box = try box(route)
         let m = try #require(TerrainModel(route: route, grid: madeUp(box) { x, _ in Float(x * 700) }))
-        #expect(m.bands.map(\.band) == [.down, .up])
-        for p in m.bands.flatMap(\.line).flatMap({ $0 }) { #expect(abs((m.height(x: p.x, z: p.z) ?? -9) - p.y) < 1e-3) }
-        #expect(m.bands[1].line[0].first == m.line[0].first)
+        let bands = try #require(m.tints[.steepness])
+        #expect(bands.map(\.band.id) == ["down", "up"])
+        for p in bands.flatMap(\.line).flatMap({ $0 }) { #expect(abs((m.height(x: p.x, z: p.z) ?? -9) - p.y) < 1e-3) }
+        #expect(bands[1].line[0].first == m.line[0].first)
     }
 
     @Test("a gap in the ground breaks the line")
