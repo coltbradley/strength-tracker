@@ -25,25 +25,30 @@ public enum FitnessLoad {
 
     public static func fitness(_ reads: any FitnessReads, range: LookBack, today: String, timeZone: TimeZone, progress: @escaping @Sendable (Int, Int) -> Void = { _, _ in }) async -> Cached<FitnessPage<Fitness>>? {
         async let anchors = reads.fitnessAnchors()
-        guard let runs = await reads.fitnessRuns(since: range.since(today)) else { return nil }
-        let wanted = within(runs.value, range, today)
+        async let zones = reads.fitnessZones()
+        // What changed since a year ago is said whatever the range, so those runs are always read.
+        let year = Dates.dayNumber(today).map { Dates.day(fromNumber: $0 - Fitness.heldDays) }, since = range.since(today).flatMap { s in year.map { min(s, $0) } }
+        guard let runs = await reads.fitnessRuns(since: since) else { return nil }
+        let wanted = within(runs.value, since)
         let found = await reads.fitnessDigests(of: wanted, digest: RunFitness.digest, progress: progress)
-        let model = Fitness.build(found.digests, runs: wanted, anchors: await anchors?.value ?? [], range: range, today: today, timeZone: timeZone)
-        return Cached(value: FitnessPage(model: model, missing: found.missing, runs: wanted.count), fetchedAt: runs.fetchedAt, stale: runs.stale)
+        let own = await zones?.value
+        var model = Fitness.build(found.digests, runs: wanted, anchors: await anchors?.value ?? [], zones: own?.zones, range: range, today: today, timeZone: timeZone)
+        model.suggestion = own.flatMap(RunningZonesModel.suggestion)
+        return Cached(value: FitnessPage(model: model, missing: found.missing, runs: within(runs.value, range.since(today)).count), fetchedAt: runs.fetchedAt, stale: runs.stale)
     }
 
     public static func climbs(_ reads: any FitnessReads, range: LookBack, today: String, timeZone: TimeZone, progress: @escaping @Sendable (Int, Int) -> Void = { _, _ in }) async -> Cached<FitnessPage<Climbs>>? {
         async let lines = reads.fitnessRoutes()
         guard let runs = await reads.fitnessRuns(since: range.since(today)), let routes = await lines else { return nil }
-        let has = Set(routes.value.map(\.id)), wanted = within(runs.value, range, today).filter { has.contains($0.id) }
+        let has = Set(routes.value.map(\.id)), wanted = within(runs.value, range.since(today)).filter { has.contains($0.id) }
         let found = await reads.fitnessDigests(of: wanted, digest: RunFitness.digest, progress: progress)
         let model = Climbs.build(found.digests, runs: wanted, routes: routes.value, range: range, today: today, timeZone: timeZone)
         return Cached(value: FitnessPage(model: model, missing: found.missing, runs: wanted.count), fetchedAt: min(runs.fetchedAt, routes.fetchedAt), stale: runs.stale ?? routes.stale)
     }
 
     /// A saved list can hold more than was asked for; a day early in UTC is every zone's.
-    private static func within(_ runs: [LongRun], _ range: LookBack, _ today: String) -> [LongRun] {
-        guard let first = range.since(today).flatMap(Dates.dayNumber) else { return runs }
+    private static func within(_ runs: [LongRun], _ since: String?) -> [LongRun] {
+        guard let first = since.flatMap(Dates.dayNumber) else { return runs }
         let since = Dates.day(fromNumber: first - 1)
         return runs.filter { $0.startedAt.prefix(10) >= since }
     }

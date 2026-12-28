@@ -100,14 +100,15 @@ extension PostgRESTAnalysisReads: TrainingTrendsReads {
 
     public func runIntensity(_ window: TrendWindow) async -> Cached<RunIntensityData>? {
         await cached("run_intensity", "mac:training-trends:run") {
-            async let runs = pages([RunDomains].self, "v_run_domain_time", [
-                ("select", "activity_id,started_at,sport,moderate_s,heavy_s,severe_s,not_evaluable_s,lower_basis,upper_basis"),
-                ("order", "started_at.asc,activity_id.asc"),
+            async let runs = pages([RunDomains].self, "v_run_domain_time_zones", [
+                ("select", "zones_of,activity_id,started_at,sport,moderate_s,heavy_s,severe_s,not_evaluable_s,lower_basis,upper_basis"),
+                ("order", "started_at.asc,activity_id.asc,zones_of.asc"),
             ])
             async let anchors = get([RunAnchor].self, "v_zone_sets", [
                 ("select", "anchor,method,confidence,value,power_source,in_use,measured_on,stale,stale_reason"),
             ])
-            return try await RunIntensityData(window: window, runs: runs, anchors: anchors)
+            let all = try await runs
+            return try await RunIntensityData(window: window, runs: all.filter { $0.zonesOf != "now" }, anchors: anchors, inTodays: all.filter { $0.zonesOf == "now" })
         }
     }
 

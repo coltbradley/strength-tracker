@@ -652,20 +652,25 @@ struct WeeklyChartView: View {
 // MARK: Running intensity
 
 struct IntensityCard: View {
-    let model: RunIntensityModel
+    let data: RunIntensityData
+    let timeZone: TimeZone
     @State private var at: Double?
+    @State private var inTodays = false
+    private var model: RunIntensityModel { RunIntensityModel.build(data, timeZone: timeZone, inTodays: inTodays) }
 
     var body: some View {
+        let model = model
         VStack(alignment: .leading, spacing: 10) {
             NoteText(RunIntensityModel.span)
             Text("Minutes in each run").font(Words.strong)
-            if model.runs.isEmpty { NoteText(RunIntensityModel.noRuns) } else { domains }
+            if model.runs.isEmpty { NoteText(RunIntensityModel.noRuns) } else { domains(model) }
+            if model.canCompare { Toggle(RunIntensityModel.compare, isOn: $inTodays).font(Words.plain).frame(minHeight: 44).accessibilityIdentifier("todays-zones") }
             // The thresholds themselves are on the zones page; without any, no run can be placed.
             if model.anchors.isEmpty, let note = model.anchorNote { NoteText(note) }
         }
     }
 
-    @ViewBuilder var domains: some View {
+    @ViewBuilder private func domains(_ model: RunIntensityModel) -> some View {
         let picked = at.flatMap { x in model.runs.first { $0.index == Int(x.rounded(.down)) } }
         Text((picked ?? model.runs.last).map { "\($0.title): \($0.text)" } ?? model.headline)
             .font(Words.plain).monospacedDigit().fixedSize(horizontal: false, vertical: true)

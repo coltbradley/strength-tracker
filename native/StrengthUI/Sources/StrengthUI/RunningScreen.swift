@@ -46,11 +46,11 @@ public struct RunningScreen: View {
                 }
                 CardFrame(title: "How hard the runs were") {
                     BlockRead(reload: key, timeZone: timeZone, holds: 240, load: { await reads.runIntensity(window) }) { data in
-                        IntensityCard(model: RunIntensityModel.build(data, timeZone: timeZone))
+                        IntensityCard(data: data, timeZone: timeZone)
                     }
                 }
                 VStack(alignment: .leading, spacing: 4) {
-                    CardLink("Your thresholds and zones", action: openZones).accessibilityIdentifier("open-zones")
+                    CardLink("Your zones", action: openZones).accessibilityIdentifier("open-zones")
                     Divider()
                     CardLink(Climbs.title, action: openClimbs).accessibilityIdentifier("open-climbs")
                 }
@@ -78,11 +78,18 @@ public struct RunningScreen: View {
     }
 
     @ViewBuilder private func cards(_ f: Fitness) -> some View {
-        CardFrame(title: Fitness.speedTitle) {
-            if let t = f.speed { MonthsChart(trend: t, id: "fitness-speed", isPace: true, open: openRun) } else { NoteText(f.speedMissing) }
+        if f.held.isEmpty { CardFrame(title: Fitness.heldTitle) { NoteText(f.heldMissing) } }
+        ForEach(f.held) { h in
+            CardFrame(title: h.title) {
+                HeldPaceCard(held: h, open: openRun)
+                if h.kind == .easy, let suggestion = f.suggestion {
+                    Divider()
+                    CardLink(suggestion, action: openZones).accessibilityIdentifier("zone-suggestion")
+                }
+            }
         }
         CardFrame(title: Fitness.driftTitle) {
-            if let t = f.drift { MonthsChart(trend: t, id: "fitness-drift", isPace: false, open: openRun) } else { NoteText(f.driftMissing) }
+            if let t = f.drift { MonthsChart(trend: t, id: "fitness-drift", open: openRun) } else { NoteText(f.driftMissing) }
         }
         if !f.distances.isEmpty || !f.times.isEmpty { CardFrame(title: Fitness.effortsTitle) { BestEfforts(fitness: f, open: openRun) } }
         if let fact = f.criticalSpeed {
@@ -118,7 +125,6 @@ struct MeaningFold: View {
 private struct MonthsChart: View {
     let trend: Fitness.Trend
     let id: String
-    let isPace: Bool
     let open: (String) -> Void
 
     var body: some View {
@@ -135,13 +141,13 @@ private struct MonthsChart: View {
                         .foregroundStyle(Theme.text)
                 }
             }
-            // Quicker, and holding better, is higher.
-            .chartYScale(domain: .automatic(includesZero: !isPace, reversed: true))
+            // Holding better is higher.
+            .chartYScale(domain: .automatic(includesZero: true, reversed: true))
             .chartYAxis {
                 AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { value in
                     AxisGridLine()
                     AxisValueLabel {
-                        if let v = value.as(Double.self) { Text(isPace ? DistanceUnit.current.pace(seconds: v) : "\(Int(v.rounded()))%").font(Words.note) }
+                        if let v = value.as(Double.self) { Text("\(Int(v.rounded()))%").font(Words.note) }
                     }
                 }
             }

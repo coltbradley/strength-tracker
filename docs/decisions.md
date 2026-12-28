@@ -10868,3 +10868,24 @@ page: Program has them, and there they can be opened.
 - **An open injury** stands at the top of Body. A failed read is not "none": the line that was there stays.
 - **Words.** "Your heart worked about 4% harder for the same speed late on" is the same share as before (metres to a heartbeat, on
   like slopes). A threshold from training bests is "Probably a little low": such runs are seldom all out.
+
+## 2026-12-28: Zones over time, and zones that can be changed (iPhone, Mac and coach)
+
+- **Getting faster is said at one heart rate.** The Running page shows the pace at the top of zone 2 now, and what it was one, three,
+  six and twelve months ago. It takes the level minutes with a chest strap that the fitness digest already had, after the warm-up, and
+  evens out warm air, the time into the run and the beats between the run and the edge. It replaces the earlier "speed at the same
+  heart rate" card: one method and one verdict. Road and trail are never mixed.
+- **A change is said only past twice its error and 1.5%.** Otherwise the card says there is no clear change, and how large one would
+  have to be to show. Where few runs come near the top of zone 2, it is the heart rate run most at, and says so. Threshold stands
+  beside it only where enough runs were held there. The rates are measured in `HeldTrendTests` (`HELD_CASES=1000`).
+- **A run counts in the zones of its own day.** Domain time and time in zone read the anchors live now until this change (2026-12-08
+  and later entries), so confirming a threshold rewrote every older run. `zone_set_on` now picks the set of the day; the first of a
+  kind counts for all runs before it. "Show all in today's zones" is a choice on the card, offered only where the two differ.
+- **An edit is a new set.** `set_zone_sets` writes confirmed rows from the athlete's own session, from a chosen day, all or none;
+  nothing is overwritten. Two methods are new, `by_hand` and `max_hr`, both of low confidence. Shares of a highest heart rate are a rough
+  guide, and the sheet says so. An edge moved by hand sends where its zone starts, so that what is seen is what counts.
+- **The suggestion is the nightly proposal,** which already needs two runs and a difference beyond the noise, and is not repeated within
+  56 days of a no. It is one line on the Running page and is taken or refused on the zones page. Nothing changes by itself.
+- **The coach** can propose a number the athlete names and read the history. There is still no tool that confirms.
+- **Planned runs** marked easy or recovery, or called threshold, show the range from the current zones unless the coach gave a figure.
+  Afterwards the page says how long that was held, by the zones of that day and only with a chest strap.

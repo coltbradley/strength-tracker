@@ -44,10 +44,17 @@ public struct RunIntensityModel: Equatable, Sendable {
     public var notes: [String]
     public var anchors: [Fact]
     public var anchorNote: String?
+    /// The zones changed within these runs, so the same runs by today's zones look different.
+    public var canCompare = false
+    public static let compare = "Show all in today's zones"
     public static let noRuns = "No runs in the last 8 weeks."
     public static let span = "The last 8 weeks, whichever time you chose above."
 
-    public static func build(_ d: RunIntensityData, timeZone: TimeZone) -> RunIntensityModel {
+    public static func build(_ d: RunIntensityData, timeZone: TimeZone, inTodays: Bool = false) -> RunIntensityModel {
+        func bare(_ runs: [RunDomains]) -> Set<RunDomains> { Set(runs.map { var r = $0; r.zonesOf = nil; return r }) }
+        let canCompare = d.inTodays.map { !$0.isEmpty && bare($0) != bare(d.runs) } ?? false
+        var d = d
+        if canCompare, inTodays { d.runs = d.inTodays ?? d.runs }
         var segments: [Segment] = [], runs: [Run] = []
         for r in d.runs.sorted(by: { ($0.startedAt, $0.activityId) < ($1.startedAt, $1.activityId) }) {
             guard let day = day(r.startedAt, timeZone) else { continue }
@@ -64,6 +71,9 @@ public struct RunIntensityModel: Equatable, Sendable {
         let newest = d.runs.max { ($0.startedAt, $0.activityId) < ($1.startedAt, $1.activityId) }
         let unplaced = d.runs.filter { ($0.notEvaluableS ?? 30) >= 30 }.count
         var notes: [String] = []
+        if canCompare {
+            notes.append(inTodays ? "Every run is counted in the zones you have today." : "Your zones changed in this time. Each run is counted in the zones you had that day.")
+        }
         if unplaced > 0 {
             notes.append("\(unplaced) of \(TrendsText.count(d.runs.count, "run")) \(unplaced == 1 ? "has" : "have") time that could not be placed. It is never counted as easy.")
         }
@@ -72,7 +82,7 @@ public struct RunIntensityModel: Equatable, Sendable {
         return RunIntensityModel(
             segments: segments, runs: runs, domains: Domain.allCases.filter { x in segments.contains { $0.domain == x } },
             headline: runs.last.map { "\($0.title): \($0.text)" } ?? noRuns, notes: notes,
-            anchors: anchors, anchorNote: anchorNote
+            anchors: anchors, anchorNote: anchorNote, canCompare: canCompare
         )
     }
 
@@ -135,5 +145,6 @@ public struct RunIntensityModel: Equatable, Sendable {
         "lab": "from a lab test", "dfa_a1": "from heart rate variability on a run", "hr_drift": "from a drift test",
         "maf": "from 180 minus age", "tt_30min": "from a 30-minute time trial", "race_effort": "from a race effort",
         "cp_efforts": "from hard 3 to 12 minute efforts", "cp_bests": "from training bests",
+        "by_hand": "by hand", "max_hr": "from your highest heart rate",
     ]
 }

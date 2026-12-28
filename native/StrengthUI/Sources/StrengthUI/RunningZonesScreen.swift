@@ -1,90 +1,325 @@
-// Running zones: proposed updates first, then the confirmed thresholds, then
-// the zones they give. Read-only, and every word is RunningZonesModel's.
-// Confirming or declining a proposal is the athlete's, on a screen not built
-// yet.
+// Zones: a change that waits for the athlete, the zones they have by heart rate
+// and pace, how those have changed, and how each threshold was measured. The
+// words are RunningZonesModel's and ZoneHistory's; every edge is the server's.
+// Nothing here changes but by the athlete's own hand.
 
 #if canImport(SwiftUI)
+import Charts
+import StrengthCore
 import StrengthPresentation
 import StrengthReads
 import StrengthStyle
 import SwiftUI
 
 public struct RunningZonesScreen: View {
-    let reads: any RunningZonesReads
+    let reads: any RunningZonesReads & RunningZonesWrites
     let timeZone: TimeZone
+    let today: String
     let reload: Int
+    /// Changes made here, so they are read back.
+    @State private var changes = 0
 
-    public init(reads: any RunningZonesReads, timeZone: TimeZone, reload: Int) {
+    /// `today` is the athlete's local date.
+    public init(reads: any RunningZonesReads & RunningZonesWrites, timeZone: TimeZone, today: String, reload: Int) {
         self.reads = reads
         self.timeZone = timeZone
+        self.today = today
         self.reload = reload
     }
 
     public var body: some View {
         let reads = reads
-        ReadView(reload: reload, timeZone: timeZone, load: { await reads.runningZones() }) { data in
-            RunningZonesView(model: RunningZonesModel.build(data, timeZone: timeZone))
+        ReadView(reload: reload * 1_000 + changes, timeZone: timeZone, load: { await reads.runningZones() }) { data in
+            RunningZonesView(data: data, model: RunningZonesModel.build(data, timeZone: timeZone), history: data.timeline.flatMap { ZoneHistory.build($0, today: today) },
+                             today: today, writes: reads) { changes += 1 }
         }
         .screenTitle("Zones")
     }
 }
 
 struct RunningZonesView: View {
+    let data: RunningZones
     let model: RunningZonesModel
-    private let columns = cardColumns(minimum: 340)
+    let history: ZoneHistory?
+    let today: String
+    let writes: any RunningZonesWrites
+    let changed: () -> Void
+    @State private var draft: ZoneForm?
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                if !model.proposals.isEmpty {
-                    CardFrame(title: "Waiting for you") {
-                        NoteText(RunningZonesModel.proposalNote)
-                        ForEach(model.proposals) { proposal in
-                            Divider()
-                            VStack(alignment: .leading, spacing: 4) {
-                                HStack(alignment: .firstTextBaseline) {
-                                    TagText(RunningZonesModel.proposalLabel)
-                                    Text(proposal.name).font(Words.strong)
-                                }
-                                Text(proposal.proposed).monospacedDigit()
-                                Text(proposal.current).monospacedDigit()
-                                ForEach(proposal.lines, id: \.self) { NoteText($0) }
-                            }
-                        }
-                    }
+                if !model.proposals.isEmpty { proposals }
+                CardFrame(title: "Your zones") {
+                    if model.zones.isEmpty { NoteText(RunningZonesModel.none) } else { ZoneRows(rows: model.zones) }
+                    ForEach(model.basis, id: \.self) { NoteText($0) }
+                    Button(model.zones.isEmpty ? "Set your zones" : "Change your zones") { draft = ZoneForm(draft: ZoneDraft(data, today: today)) }
+                        .font(Words.strong)
+                        .foregroundStyle(Theme.accent)
+                        .frame(minHeight: 44)
+                        .accessibilityIdentifier("change-zones")
                 }
-                Text("Your thresholds").font(Words.title).accessibilityAddTraits(.isHeader)
-                LazyVGrid(columns: columns, spacing: 16) {
-                    ForEach(model.thresholds) { t in
-                        CardFrame(title: t.name) {
-                            HStack(alignment: .firstTextBaseline) {
-                                Text(t.value).font(Words.heading).monospacedDigit().foregroundStyle(t.isSet ? Theme.text : Theme.textDim)
-                                if t.isStale { TagText("Stale") }
-                            }
-                            if let staleness = t.staleness { Text(staleness).font(Words.plain).fixedSize(horizontal: false, vertical: true) }
-                            ForEach(t.lines, id: \.self) { NoteText($0) }
-                        }
-                    }
-                }
-                Text("The zones they give").font(Words.title).accessibilityAddTraits(.isHeader)
-                LazyVGrid(columns: columns, spacing: 16) {
-                    ForEach(model.tables) { table in
-                        CardFrame(title: table.title) {
-                            ForEach(table.rows) { row in
-                                HStack {
-                                    Text(row.label)
-                                    Spacer()
-                                    Text(row.range).monospacedDigit()
-                                }
-                                .accessibilityElement(children: .combine)
-                            }
-                            ForEach(table.lines, id: \.self) { NoteText($0) }
-                        }
-                    }
+                if let history { CardFrame(title: ZoneHistory.title) { ZoneHistoryView(history: history) } }
+                FoldSection("How each was measured", line: nil, fold: .list("zone-thresholds")) {
+                    LazyVGrid(columns: cardColumns(minimum: 340), spacing: 16) { ForEach(model.thresholds) { threshold($0) } }
                 }
             }
             .foregroundStyle(Theme.text)
             .padding(16)
+            .frame(maxWidth: 760, alignment: .leading)
+            .frame(maxWidth: .infinity)
+        }
+        .sheet(item: $draft) { ZoneSheet(writes: writes, form: $0, saved: changed) }
+    }
+
+    private var proposals: some View {
+        CardFrame(title: "Waiting for you") {
+            NoteText(RunningZonesModel.proposalNote)
+            ForEach(model.proposals) { p in
+                Divider()
+                ProposalRow(proposal: p, writes: writes, answered: changed)
+            }
+        }
+    }
+
+    private func threshold(_ t: ThresholdCard) -> some View {
+        CardFrame(title: t.name) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(t.value).font(Words.heading).monospacedDigit().foregroundStyle(t.isSet ? Theme.text : Theme.textDim)
+                if t.isStale { TagText("Stale") }
+            }
+            if let staleness = t.staleness { Text(staleness).font(Words.plain).fixedSize(horizontal: false, vertical: true) }
+            ForEach(t.lines, id: \.self) { NoteText($0) }
+        }
+    }
+}
+
+private struct ProposalRow: View {
+    let proposal: ZoneProposalCard
+    let writes: any RunningZonesWrites
+    let answered: () -> Void
+    @State private var isSending = false
+    @State private var problem: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(proposal.name).font(Words.strong)
+            Text(proposal.proposed).monospacedDigit()
+            Text(proposal.current).monospacedDigit().foregroundStyle(Theme.textDim)
+            ForEach(proposal.lines, id: \.self) { NoteText($0) }
+            NoteText("Taken, it counts from today. Earlier runs keep the zones they had.")
+            HStack(spacing: 24) {
+                Button("Use it") { answer(true) }.fontWeight(.semibold).accessibilityIdentifier("zone-take-\(proposal.id)")
+                Button("Not now") { answer(false) }.accessibilityIdentifier("zone-leave-\(proposal.id)")
+            }
+            .foregroundStyle(Theme.accent)
+            .frame(minHeight: 44)
+            .disabled(isSending)
+            if let problem { Text(problem).font(Words.plain).foregroundStyle(Theme.danger) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func answer(_ takes: Bool) {
+        isSending = true
+        problem = nil
+        Task {
+            do {
+                try await writes.answerZoneProposal(id: proposal.id, takes: takes)
+                answered()
+            } catch let error as ZoneWriteError {
+                problem = error.message
+            } catch {
+                problem = "That was not saved. Try again."
+            }
+            isSending = false
+        }
+    }
+}
+
+/// Zone, heart rate and pace side by side; under each other in large type.
+private struct ZoneRows: View {
+    let rows: [RunningZonesModel.Zone]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(rows) { z in
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        name(z).frame(width: 64, alignment: .leading)
+                        Spacer(minLength: 0)
+                        VStack(alignment: .trailing, spacing: 1) { ranges(z) }
+                    }
+                    VStack(alignment: .leading, spacing: 1) {
+                        name(z)
+                        ranges(z)
+                    }
+                }
+                .padding(.vertical, 6)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .combine)
+                if z.id != rows.last?.id { Divider() }
+            }
+        }
+    }
+
+    private func name(_ z: RunningZonesModel.Zone) -> some View { Text("Zone \(z.id)").font(Words.strong) }
+    private func ranges(_ z: RunningZonesModel.Zone) -> some View {
+        ForEach(z.ranges, id: \.self) { r in
+            Text(r).font(r == z.ranges.first ? Words.plain : Words.note).foregroundStyle(r == z.ranges.first ? Theme.text : Theme.textDim).monospacedDigit()
+        }
+    }
+}
+
+struct ZoneHistoryView: View {
+    let history: ZoneHistory
+    @State private var kind = ZoneHistory.Chart.Kind.heart
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(history.sentence).font(Words.plainStrong).monospacedDigit().fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("zone-history")
+            if history.charts.count > 1 {
+                Picker("Zones by", selection: $kind) { ForEach(history.charts) { Text($0.title).tag($0.kind) } }
+                    .pickerStyle(.segmented).labelsHidden().frame(minHeight: 44)
+            }
+            if let chart = history.charts.first(where: { $0.kind == kind }) ?? history.charts.first { picture(chart) }
+            ForEach(history.entries) { e in
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(e.day).font(Words.noteStrong)
+                    ForEach(e.lines, id: \.self) { Text($0).font(Words.plain).monospacedDigit().fixedSize(horizontal: false, vertical: true) }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .combine)
+            }
+            NoteText(ZoneHistory.note)
+        }
+    }
+
+    private func picture(_ c: ZoneHistory.Chart) -> some View {
+        Chart {
+            ForEach(c.moved, id: \.self) { d in
+                RuleMark(x: .value("Changed", Double(d))).lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3])).foregroundStyle(Theme.textDim.opacity(0.6))
+            }
+            ForEach(c.steps) { s in
+                RuleMark(xStart: .value("From", Double(s.from)), xEnd: .value("To", Double(s.to)), y: .value("Edge", s.value))
+                    .lineStyle(StrokeStyle(lineWidth: s.edge == 2 ? 3 : 1.5, lineCap: .round))
+                    .foregroundStyle(s.edge == 2 ? TrendInk.run : Theme.textDim)
+                    .annotation(position: .top, alignment: .trailing, spacing: 1) {
+                        if let name = c.names[s.id] { Text("\(name) \(c.label(s.value))").font(Words.note).monospacedDigit() }
+                    }
+            }
+        }
+        .chartYScale(domain: .automatic(includesZero: false, reversed: c.kind == .pace))
+        .chartYAxis {
+            AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { value in
+                AxisGridLine()
+                AxisValueLabel { if let v = value.as(Double.self) { Text(c.label(v)).font(Words.note) } }
+            }
+        }
+        .monthAxis(history.axis)
+        .frame(height: 190)
+        .chartSpoken(c.spoken)
+    }
+}
+
+// MARK: changing them
+
+struct ZoneForm: Identifiable {
+    let id = UUID()
+    let draft: ZoneDraft
+}
+
+struct ZoneSheet: View {
+    let writes: any RunningZonesWrites
+    let saved: () -> Void
+    @State private var draft: ZoneDraft
+    @State private var highest = 185
+    @State private var problem: String?
+    @State private var isSaving = false
+    @Environment(\.dismiss) private var dismiss
+
+    init(writes: any RunningZonesWrites, form: ZoneForm, saved: @escaping () -> Void) {
+        self.writes = writes
+        self.saved = saved
+        _draft = State(initialValue: form.draft)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if let problem { Text(problem).foregroundStyle(Theme.danger).accessibilityIdentifier("zones-problem") }
+                Section {
+                    edge("Zone 2 ends at", 2)
+                    edge("Threshold", 4)
+                } header: { Text("Heart rate") } footer: { Text("Zone 2 ends where you can still talk in sentences. Threshold is what you could hold for about an hour.") }
+                Section {
+                    ForEach(draft.rows) { r in LabeledContent(r.label, value: r.range).monospacedDigit() }
+                    DisclosureGroup("Move the other two edges") {
+                        edge("Zone 1 ends at", 1)
+                        edge("Zone 3 ends at", 3)
+                    }
+                    DisclosureGroup("Fill in from your highest heart rate") {
+                        Stepper("\(highest) bpm", value: $highest, in: 140...220).monospacedDigit()
+                        Button("Fill in the zones") { draft.fill(highest: highest) }.accessibilityIdentifier("zones-fill")
+                    }
+                    if let warns = draft.warns { Text(warns).font(Words.note).foregroundStyle(Theme.textDim) }
+                } header: { Text("The zones") }
+                Section {
+                    if let pace = draft.pace {
+                        Stepper(value: Binding(get: { -pace }, set: { draft.pace = -$0 }), in: -900 ... -120) {
+                            LabeledContent("Threshold pace", value: DistanceUnit.current.pace(seconds: Double(pace)))
+                        }
+                        .monospacedDigit()
+                        .accessibilityIdentifier("zones-pace")
+                    } else {
+                        Button("Add a threshold pace") { draft.pace = Int((DistanceUnit.current.metres / 3.33).rounded()) }.frame(minHeight: 44)
+                    }
+                } header: { Text("Pace") } footer: { Text("Your pace zones are shares of this. For flat ground.") }
+                Section {
+                    CivilDayPicker(title: "From", day: $draft.from, latest: draft.today).accessibilityIdentifier("zones-from")
+                } footer: { Text(draft.counts) }
+            }
+            .formStyle(.grouped)
+            .disabled(isSaving)
+            .onChange(of: draft) { problem = nil }
+            .navigationTitle("Change your zones")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(isSaving) }
+                ToolbarItem(placement: .confirmationAction) { Button("Save") { save() }.disabled(isSaving).accessibilityIdentifier("zones-save") }
+            }
+        }
+        .interactiveDismissDisabled(isSaving)
+        #if os(macOS)
+        .frame(width: 460, height: 620)
+        #endif
+    }
+
+    private func edge(_ title: String, _ zone: Int) -> some View {
+        Stepper(value: Binding(get: { draft.edges[zone - 1] }, set: { draft.move(zone, to: $0) }), in: ZoneDraft.beats) {
+            LabeledContent(title, value: "\(draft.edges[zone - 1]) bpm")
+        }
+        .monospacedDigit()
+        .accessibilityIdentifier("zone-edge-\(zone)")
+    }
+
+    private func save() {
+        if let why = draft.problem {
+            problem = why
+            return
+        }
+        isSaving = true
+        let edits = draft.edits, day = draft.from
+        Task {
+            do {
+                try await writes.setZones(edits, from: day)
+                saved()
+                dismiss()
+            } catch let error as ZoneWriteError {
+                problem = error.message
+            } catch {
+                problem = "Your zones were not saved. Try again."
+            }
+            isSaving = false
         }
     }
 }

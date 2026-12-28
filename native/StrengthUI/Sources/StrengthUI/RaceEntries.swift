@@ -191,7 +191,7 @@ struct RaceFormSheet: View {
                 }
                 Section {
                     TextField("Name", text: $draft.name).accessibilityIdentifier("race-name")
-                    RaceDayPicker(day: $draft.day)
+                    CivilDayPicker(title: "Date", day: $draft.day).accessibilityIdentifier("race-date")
                 }
                 Section {
                     figure("Distance, \(draft.unit.symbol)", $draft.distance, "race-distance", decimal: true)
@@ -280,8 +280,10 @@ struct RaceFormSheet: View {
 }
 
 /// A civil day: picked and kept in UTC, so no zone moves it.
-private struct RaceDayPicker: View {
+struct CivilDayPicker: View {
+    let title: String
     @Binding var day: String
+    var latest: String?
     private static let utc = TimeZone(identifier: "UTC")!
     private static let calendar: Calendar = {
         var c = Calendar(identifier: .gregorian)
@@ -291,12 +293,13 @@ private struct RaceDayPicker: View {
     }()
 
     var body: some View {
-        DatePicker("Date", selection: Binding(
-            get: { Date(timeIntervalSince1970: Double(Dates.dayNumber(day) ?? 0) * 86_400) },
-            set: { day = Dates.localDate($0, Self.utc) }), displayedComponents: .date)
+        DatePicker(title, selection: Binding(
+            get: { Self.date(day) },
+            set: { day = Dates.localDate($0, Self.utc) }), in: Date.distantPast...(latest.map(Self.date) ?? .distantFuture), displayedComponents: .date)
             .environment(\.timeZone, Self.utc)
             .environment(\.calendar, Self.calendar)
-            .accessibilityIdentifier("race-date")
     }
+
+    private static func date(_ day: String) -> Date { Date(timeIntervalSince1970: Double(Dates.dayNumber(day) ?? 0) * 86_400) }
 }
 #endif

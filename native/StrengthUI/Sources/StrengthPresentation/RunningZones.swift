@@ -2,7 +2,7 @@
 // thresholds, the zones they give, how each was measured, when it goes stale,
 // and the proposed updates waiting. Every value, zone edge and stale flag is
 // the server's. A proposal is only ever in `proposals`, and no zone is drawn
-// from one. Read-only.
+// from one.
 
 import Foundation
 import StrengthCore
@@ -48,6 +48,36 @@ public struct RunningZonesModel: Equatable, Sendable {
     public var thresholds: [ThresholdCard]
     public var tables: [ZoneTable]
 
+    /// One zone by everything the athlete has a threshold for.
+    public struct Zone: Identifiable, Equatable, Sendable {
+        public var id: Int
+        /// "143 to 150 bpm", "5:20 to 4:52 /km", "210 to 235 W": heart rate first.
+        public var ranges: [String]
+    }
+    public var zones: [Zone] {
+        (1...5).compactMap { n in
+            let ranges = tables.compactMap { t in t.rows.first { $0.id == n }?.range }
+            return ranges.isEmpty ? nil : Zone(id: n, ranges: ranges)
+        }
+    }
+    /// What they rest on, each thing said once.
+    public var basis: [String] {
+        var seen = Set<String>()
+        return tables.filter { !$0.rows.isEmpty || $0.id == "Heart rate zones" && !zones.isEmpty }.flatMap(\.lines).filter { seen.insert($0).inserted }
+    }
+    public static let none = "No zones yet. Set them from your highest heart rate or your own numbers, or confirm a threshold your runs suggest."
+
+    /// One line for the Running page when the newest proposal is waiting; the numbers are on the zones page.
+    static func suggestion(_ d: RunningZones) -> String? {
+        guard let p = d.proposals.first else { return nil }
+        let by = p.proposedBy == "coach" ? "Your coach suggests" : "Your recent runs suggest", v = value(p.anchor, p.value), now = p.currentValue.map { ", not \(value(p.anchor, $0))" } ?? ""
+        return switch p.anchor {
+        case "aet_hr": "\(by) that your zone 2 ends at \(v)\(now)."
+        case "lthr", "critical_speed", "critical_power": "\(by) a threshold of \(v)\(now)."
+        default: nil
+        }
+    }
+
     public static let proposalLabel = "Proposal, not in use"
     public static let proposalNote = "Your zones stay as they are until you confirm one."
 
@@ -82,7 +112,7 @@ public struct RunningZonesModel: Equatable, Sendable {
     /// "Measured from a race, Sun 1 Nov 2026. Low confidence." 180 minus age is
     /// an estimate, never a measurement.
     static func how(_ method: String, _ confidence: String, _ day: String) -> String {
-        let words = method == "maf" ? "Estimated from your age (180 minus age)"
+        let words = method == "maf" ? "Estimated from your age (180 minus age)" : method == "by_hand" ? "Set by hand" : method == "max_hr" ? "Estimated from your highest heart rate"
             : RunIntensityModel.methods[method].map { "Measured \($0)" } ?? "Measured in a way this version does not know"
         return "\(words), \(Dates.longDay(day)). \(RunIntensityModel.sureness(method, confidence))."
     }

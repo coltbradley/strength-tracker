@@ -430,14 +430,30 @@ about, never refused, edited or moved.
   (20261208162000) read streams of runs started in the last 56 days only,
   inside a per-run LATERAL, so a caller's user filter reaches the run before
   an array is unnested. Domain time resolves each boundary from the anchors
-  live now and names its basis; a run, a boundary or a sample that cannot be
+  of the run's own day (below) and names its basis; a run, a boundary or a sample that cannot be
   placed is `not_evaluable_s`, never moderate. Without a confirmed AeT the
   lower boundary is 0.90 x LTHR, labelled `lthr_default`.
 - `activity_hr_zone_time(activity)` (20261222300000) is seconds per HR zone for
-  one counted activity, from `zone_set_zones`. An interval over 15 s
+  one counted activity, from the zones of its own day; `zones_differ` says
+  those of today have other edges. An interval over 15 s
   (`v_run_domain_time`'s limit; the stride when that is longer), or without a
   30-250 bpm reading, is `uncovered_s`, never the previous zone; the zones and it add up to the elapsed time. No service-role
   grant: it is not a coach or MCP read.
+- **Zones over time** (20261229210000). A set counts from `zone_set_from`: its
+  `starts_on`, else the day it was confirmed; the first of its kind counts for
+  all runs before it too. `zone_set_on(user, anchor, source, day)` is the one
+  place that picks the set of a day, and every time in zone goes through it,
+  so confirming a new set never rewrites an old run. "The same runs by today's
+  zones" is a view choice (`v_run_domain_time_zones.zones_of = 'now'`), never
+  stored and never the default.
+- The athlete's own edit is `set_zone_sets(sets, starts_on)`: new confirmed
+  rows, idempotent by id, all or none, from their own session only. Methods
+  `by_hand` and `max_hr` are low confidence and the engine never proposes
+  them. `zone_floor` is where the zone below the anchor's edge starts, sent by
+  the editor so that what was shown is what counts.
+- A change of zones is not a change of fitness. Whether the athlete got faster
+  is said only by pace at one fixed heart rate (`HeldTrend`, one method, beside
+  no other verdict), and only past twice its error and 1.5%.
 - The `rr` stream (20261208160000) is beat-to-beat intervals in ms, one per
   heartbeat: NOT index-aligned with `time`; its clock is its own running sum.
   An invalid beat is NULL and keeps its place; beats are never decimated.

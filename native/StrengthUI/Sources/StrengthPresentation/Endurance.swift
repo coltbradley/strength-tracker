@@ -340,7 +340,8 @@ public struct ZoneTimeModel: Equatable, Sendable {
             z.aetBpm.map { "aerobic \($0) bpm (\(dated(z.aetMethod == "maf" ? "estimated from your age" : "measured", z.aetMeasuredOn)))" },
             z.lthrBpm.map { "lactate \($0) bpm (\(dated("measured", z.lthrMeasuredOn)))" },
         ].compactMap { $0 }
-        var out = ["Zones use the thresholds you have now, not those of the day: \(anchors.joined(separator: ", "))."]
+        var out = ["In the zones you had that day: \(anchors.joined(separator: ", "))."]
+        if z.zonesDiffer == true { out.append("They have changed since.") }
         if z.boundaryEstimated == true {
             out.append(estimatedLine)
         }

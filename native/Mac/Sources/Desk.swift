@@ -10,7 +10,7 @@ import StrengthUI
 import SwiftUI
 
 /// Every read the Mac's panes use; the account's and the sample data both have them all.
-typealias MacReads = AnalysisReads & EnduranceReads & NameReads & PlannedRunReads & RaceReads & RaceWrites & RecordReads & RouteMapReads & RunningPlanReads & RunningZonesReads
+typealias MacReads = AnalysisReads & EnduranceReads & NameReads & PlannedRunReads & RaceReads & RaceWrites & RecordReads & RouteMapReads & RunningPlanReads & RunningZonesReads & RunningZonesWrites
     & TrainingTrendsReads & TrainingWeekReads & BothSidesReads & StrengthPageReads & FitnessReads & InjuryTimelineReads
 
 /// One window's state, reached by the menu bar through the focused scene.

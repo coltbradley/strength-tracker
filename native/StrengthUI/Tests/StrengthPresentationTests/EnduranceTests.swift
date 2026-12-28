@@ -130,7 +130,7 @@ struct ActivityDetailTests {
         #expect(z.rows[2].fill == 1 && z.rows[4].fill == 0)
         #expect(z.lines == [
             "8:12 of 2:40:12 had no usable heart rate and is in no zone.",
-            "Zones use the thresholds you have now, not those of the day: aerobic 140 bpm (measured Sat 21 Nov 2026), lactate 165 bpm (measured Sat 24 Oct 2026).",
+            "In the zones you had that day: aerobic 140 bpm (measured Sat 21 Nov 2026), lactate 165 bpm (measured Sat 24 Oct 2026).",
         ])
         #expect(try await model("a-tread").zoneTime.lines.count == 1)
     }

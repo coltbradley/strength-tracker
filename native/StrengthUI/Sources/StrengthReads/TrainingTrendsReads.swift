@@ -354,9 +354,11 @@ public struct RunDomains: Codable, Hashable, Sendable {
     public var lowerBasis: String?
     /// power, speed, hr_proxy or nil (no anchor).
     public var upperBasis: String?
+    /// day or now: which zones it was counted in.
+    public var zonesOf: String?
 
     enum CodingKeys: String, CodingKey {
-        case sport
+        case sport, zonesOf = "zones_of"
         case activityId = "activity_id", startedAt = "started_at", moderateS = "moderate_s", heavyS = "heavy_s"
         case severeS = "severe_s", notEvaluableS = "not_evaluable_s", lowerBasis = "lower_basis", upperBasis = "upper_basis"
     }
@@ -383,8 +385,11 @@ public struct RunAnchor: Codable, Hashable, Sendable {
 
 public struct RunIntensityData: Codable, Sendable, Equatable {
     public var window: TrendWindow
+    /// By the zones of each run's own day.
     public var runs: [RunDomains]
     public var anchors: [RunAnchor]
+    /// The same runs by the zones of today; nil in an older saved copy.
+    public var inTodays: [RunDomains]?
 }
 
 // MARK: Body

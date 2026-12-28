@@ -14,8 +14,22 @@ import Testing
                 "domain": [t.axis.domain.lowerBound, t.axis.domain.upperBound], "ticks": t.axis.ticks.map { ["day": $0.day, "label": $0.label] }, "rows": t.rows.map { [$0.title, $0.text] }]
     }
     func pass(_ p: Climbs.Pass) -> [String: Any] { ["day": p.day, "s": p.seconds, "when": p.when, "time": p.time, "rate": p.rate, "against": p.against ?? ""] }
+    func axis(_ a: MonthAxis) -> [String: Any] { ["domain": [a.domain.lowerBound, a.domain.upperBound], "ticks": a.ticks.map { ["day": $0.day, "label": $0.label] }] }
+    func held(_ h: Fitness.Held) -> [String: Any] {
+        ["title": h.title, "sentence": h.sentence, "note": h.note ?? "", "key": h.key, "dots": h.dots.map { [Double($0.day), $0.value] }, "axis": axis(h.axis), "runs": h.rows.count,
+         "steps": h.steps.map { [$0.when, $0.pace, $0.change, $0.isClear ? "1" : ""] }, "lines": h.lines.map { $0.levels.map { [Double($0.day), $0.value, $0.quick, $0.slow] } }]
+    }
+    let own = FixtureReads.zones, model = RunningZonesModel.build(own), history = try #require(ZoneHistory.build(FixtureReads.zoneTimeline, today: today))
+    var draft = ZoneDraft(own, today: today)
+    draft.move(2, to: 149)
+    let zones: [String: Any] = [
+        "zones": model.zones.map { ["\($0.id)"] + $0.ranges }, "basis": model.basis, "sentence": history.sentence, "axis": axis(history.axis), "note": ZoneHistory.note,
+        "charts": history.charts.map { c in ["title": c.title, "steps": c.steps.map { [Double($0.edge), Double($0.from), Double($0.to), $0.value] }, "names": c.steps.compactMap { s in c.names[s.id].map { [$0, "\(s.value)"] } }] as [String: Any] },
+        "entries": history.entries.map { [$0.day] + $0.lines }, "edges": draft.edges, "rows": draft.rows.map { [$0.label, $0.range] }, "counts": draft.counts,
+    ]
     let out: [String: Any] = [
-        "speed": trend(f.speed), "drift": trend(f.drift), "hearts": f.hearts, "effortsNote": Fitness.effortsNote,
+        "zones": zones,
+        "held": f.held.map(held), "heldMissing": f.heldMissing, "suggestion": f.suggestion ?? "", "drift": trend(f.drift), "hearts": f.hearts, "effortsNote": Fitness.effortsNote,
         "distances": f.distances.map { [$0.id, $0.value, $0.pace, $0.when] }, "times": f.times.map { [$0.id, $0.value, $0.pace, $0.when] },
         "critical": f.criticalSpeed.map { [$0.label, $0.value, $0.detail ?? ""] } ?? [],
         "climbs": c.climbs.map { x in ["title": x.title, "about": x.about, "count": x.count, "best": pass(x.best), "latest": pass(x.latest), "passes": x.passes.map(pass),
