@@ -455,24 +455,46 @@ struct ActivityChartsView: View {
             ForEach(model.charts) { chart in
                 VStack(alignment: .leading, spacing: 2) {
                     Text("\(chart.title): \(chart.caption)").font(Words.small).foregroundStyle(Theme.textDim)
-                    if !chart.points.isEmpty { plot(chart) }
+                    if !chart.points.isEmpty {
+                        ChannelPlot(chart: chart, end: model.chartEnd, at: $at).equatable()
+                            .overlay { line }
+                            .frame(height: 90)
+                            .accessibilityLabel("\(chart.title): \(chart.caption)")
+                    }
                 }
             }
         }
     }
 
-    func plot(_ chart: ChannelChart) -> some View {
+    /// Drawn over the charts, so a drag moves one line and not every point.
+    private var line: some View {
+        GeometryReader { box in
+            if let at, model.chartEnd > 0 {
+                Rectangle().fill(Theme.textDim).frame(width: 1, height: max(0, box.size.height - 18))
+                    .offset(x: box.size.width * min(1, max(0, at / model.chartEnd)))
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+/// One channel's line. It reads no finger, so it is drawn once.
+private struct ChannelPlot: View, Equatable {
+    let chart: ChannelChart
+    let end: Double
+    @Binding var at: Double?
+
+    nonisolated static func == (a: ChannelPlot, b: ChannelPlot) -> Bool { a.chart == b.chart && a.end == b.end }
+
+    var body: some View {
         Chart {
             ForEach(chart.points) { p in
                 LineMark(x: .value("Time", p.t), y: .value(chart.title, p.value), series: .value("Run", p.run))
                     .foregroundStyle(.primary)
                     .lineStyle(StrokeStyle(lineWidth: 1.5))
             }
-            if let at {
-                RuleMark(x: .value("Time", at)).foregroundStyle(Theme.textDim)
-            }
         }
-        .chartXScale(domain: 0...model.chartEnd)
+        .chartXScale(domain: 0...end)
         .chartYScale(domain: .automatic(includesZero: false))
         .chartYAxis(.hidden)
         .chartXAxis {
@@ -484,8 +506,6 @@ struct ActivityChartsView: View {
             }
         }
         .chartXSelection(value: $at)
-        .frame(height: 90)
-        .accessibilityLabel("\(chart.title): \(chart.caption)")
     }
 }
 

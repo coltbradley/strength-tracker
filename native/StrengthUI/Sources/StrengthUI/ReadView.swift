@@ -50,6 +50,8 @@ public struct ReadView<T: Sendable, Content: View>: View {
             }
         }
         .task(id: reload) {
+            // What was read before is on screen at once; the answer replaces it.
+            if case .loading = phase, let saved = await SavedCopy.of(load), !Task.isCancelled { phase = .loaded(saved) }
             let result = await load()
             // A refresh that replaced this one may finish first; never let
             // the older answer overwrite it.

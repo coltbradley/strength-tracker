@@ -23,6 +23,16 @@ public enum StaleReason: Equatable, Sendable {
     case refused(String)
 }
 
+/// "Only what is saved": a read made inside this answers from its saved copy,
+/// or with nil, and never asks the server. For a first look while the real
+/// read, which does say why it could not refresh, is on its way.
+public enum SavedCopy {
+    @TaskLocal static var only = false
+    public static func of<T: Sendable>(_ read: @Sendable () async -> Cached<T>?) async -> Cached<T>? {
+        await $only.withValue(true) { await read() }
+    }
+}
+
 /// Where a read keeps its last good answer. The iPhone's GRDB `ReadCache`
 /// (one SQLite file per account) has exactly this `put`/`get` pair, so it
 /// conforms without changes; `InMemoryReadCache` is for tests and previews.

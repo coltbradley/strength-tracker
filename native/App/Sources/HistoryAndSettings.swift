@@ -153,9 +153,10 @@ struct SessionDetailView: View {
         await loadSets(account)
         await nameExercises(account)
         read = true
+        async let plan = account.records.planned(sessionId: id)
         await nameDay(account)
         // Only said when it is known: a session without it is still whole.
-        if let answer = await account.records.planned(sessionId: id) { planned = answer.value }
+        if let answer = await plan { planned = answer.value }
         await findBests(account)
     }
 
@@ -164,9 +165,12 @@ struct SessionDetailView: View {
         let ids = page.lifts.map(\.id), log = (try? account.log.all()) ?? []
         guard !ids.isEmpty else { return }
         for x in await account.reads.exercises(ids: ids.sorted())?.value ?? [] { kits[x.id] = x }
-        for lift in ids {
+        // All asked for together: a session of eight lifts is one wait, not eight.
+        let records = account.records, session = id
+        let asked = ids.map { lift in (lift, Task { await records.history(of: lift, besides: session, log: log) }) }
+        for (lift, answer) in asked {
             let done = sets.map(\.row).filter { $0.exerciseId == lift }.compactMap { PastSet($0) }
-            let history = await account.records.history(of: lift, besides: id, log: log)
+            let history = await answer.value
             let kit = kits[lift]
             bests[lift] = Bests.standing(session: done, history: history, isHandHeld: Bests.isHandHeld(equipment: kit?.equipment, name: kit?.name ?? ""))
         }
@@ -201,8 +205,9 @@ struct SessionDetailView: View {
         let server = await account.reads.sessionSets(sessionId: id)
         sets = (try? SessionWrites.liveSets(account.log, sessionId: id, serverSets: server?.value ?? [],
                                             identityMatches: account.worker.identityMatches())) ?? []
-        let savedNotes = await account.records.setNotes(sessionId: id, setIds: sets.map(\.id))
-        let savedSkips = await account.records.skips(sessionId: id)
+        async let notesAnswer = account.records.setNotes(sessionId: id, setIds: sets.map(\.id))
+        async let skipsAnswer = account.records.skips(sessionId: id)
+        let savedNotes = await notesAnswer, savedSkips = await skipsAnswer
         stale = server?.stale == nil ? nil : server
         // Begun here, all of it is in this phone's log: nothing is missing offline.
         let begunHere = ((try? account.log.forSession(id)) ?? []).contains { $0.name == .insertSession }
