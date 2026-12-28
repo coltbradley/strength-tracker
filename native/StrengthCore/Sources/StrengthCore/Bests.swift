@@ -87,10 +87,10 @@ public enum Bests {
     }
 
     /// "Most you have done for 5", "Most you have done for 3 and 8".
-    public static func words(_ reps: [Int]) -> String? {
+    public static func words(_ reps: [Int], on lead: String = "Most you have done for ") -> String? {
         guard let last = reps.last else { return nil }
         let first = reps.dropLast().map(String.init).joined(separator: ", ")
-        return "Most you have done for " + (first.isEmpty ? "" : "\(first) and ") + "\(last)"
+        return lead + (first.isEmpty ? "" : "\(first) and ") + "\(last)"
     }
 
     /// Work done for reps: a warm-up, a hold or a tick is not.

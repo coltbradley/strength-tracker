@@ -79,6 +79,15 @@ public enum Typeface {
         font("ChivoMono-Medium", size, weight, style)
     }
 
+    /// For a picture, which is the same size whatever the phone's text size is.
+    public static func fixed(_ size: CGFloat, _ weight: Font.Weight = .regular, isMono: Bool = false) -> Font {
+        #if canImport(UIKit)
+        Font(plain(isMono ? "ChivoMono-Medium" : "Chivo-Medium", size, weight))
+        #else
+        .system(size: size, weight: weight, design: isMono ? .monospaced : .default)
+        #endif
+    }
+
     #if canImport(UIKit)
     private static func wght(_ w: Font.Weight) -> CGFloat {
         switch w {
@@ -114,6 +123,10 @@ public enum Typeface {
     }
 
     static func uiFont(_ postscript: String, _ size: CGFloat, _ weight: Font.Weight, _ style: Font.TextStyle) -> UIFont {
+        UIFontMetrics(forTextStyle: uiStyle(style)).scaledFont(for: plain(postscript, size, weight))
+    }
+
+    private static func plain(_ postscript: String, _ size: CGFloat, _ weight: Font.Weight) -> UIFont {
         let base = max(size, 11)
         let wghtTag = 0x7767_6874 // 'wght'
         let descriptor = UIFontDescriptor(fontAttributes: [
@@ -122,9 +135,9 @@ public enum Typeface {
         ])
         let ui = UIFont(descriptor: descriptor, size: base)
         guard ui.fontName.hasPrefix(postscript.split(separator: "-")[0]) else {
-            return UIFontMetrics(forTextStyle: uiStyle(style)).scaledFont(for: .systemFont(ofSize: base, weight: weight == .regular ? .regular : .bold)) // font missing: never invisible text
+            return .systemFont(ofSize: base, weight: weight == .regular ? .regular : .bold) // font missing: never invisible text
         }
-        return UIFontMetrics(forTextStyle: uiStyle(style)).scaledFont(for: ui)
+        return ui
     }
     #else
     private static func font(_ postscript: String, _ size: CGFloat, _ weight: Font.Weight, _ style: Font.TextStyle) -> Font {

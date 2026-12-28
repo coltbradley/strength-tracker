@@ -23,8 +23,11 @@ struct SessionDetailView: View {
     @State private var names: [String: String] = [:]
     @State private var namesFailed = false
     @State private var openLift: String?
-    /// "Most you have done for 5", for the lifts that have one.
-    @State private var bests: [String: String] = [:]
+    /// The reps each lift was the most ever for, where it was.
+    @State private var bests: [String: [Int]] = [:]
+    /// What each lift uses, to draw its bar.
+    @State private var kits: [String: ExerciseInfo] = [:]
+    @State private var sharing: SharedSession?
 
     init(id: String, summary: SessionSummary? = nil, title: String? = nil) {
         self.id = id
@@ -53,6 +56,18 @@ struct SessionDetailView: View {
         .background(Theme.paper)
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(item: $openLift) { LiftView(exerciseId: $0, name: names[$0]) }
+        .toolbar {
+            if read, summary?.endedAt != nil, picture(page) != nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { sharing = picture(page).map { SharedSession(picture: $0, bar: heaviestBar) } } label: {
+                        Image(systemName: "square.and.arrow.up")
+                    }
+                    .accessibilityLabel("Share a picture")
+                    .accessibilityIdentifier("session-share")
+                }
+            }
+        }
+        .sheet(item: $sharing) { SessionPictureSheet(shared: $0) }
         .task { await load() }
         .onChange(of: model.localRevision) { Task { await load() } }
         .onChange(of: model.logRevision) {
@@ -71,6 +86,25 @@ struct SessionDetailView: View {
         if let note = summary?.notes, !note.isEmpty {
             Text(note).font(Words.body).foregroundStyle(Theme.text)
         }
+    }
+
+    func picture(_ page: SessionPage) -> SessionPicture? {
+        let started = summary.flatMap { ISOTime.date($0.startedAt) }
+        return SessionPicture.build(page: page, title: SessionPage.title(label: title, lifts: page.lifts.compactMap { names[$0.id] }),
+                                    names: names, bests: bests, day: started.map { Dates.localDate($0, .current) } ?? model.localDate,
+                                    started: started, ended: summary?.endedAt.flatMap(ISOTime.date))
+    }
+
+    /// The heaviest bar of the session as this gym loads it, when there was one.
+    var heaviestBar: PlateLoadout? {
+        let prefs = model.account?.prefs.state().prefs ?? [:], gym = GymInventory(model.settings, unit)
+        let bars = sets.map(\.row).filter { $0.setType != .warmup && kits[$0.exerciseId]?.equipment == "barbell" }
+        guard let top = bars.max(by: { $0.loadKg < $1.loadKg }), let kit = kits[top.exerciseId] else { return nil }
+        let p = LoadPresentation.resolve(equipment: kit.equipment, name: kit.name, prescribed: nil,
+                                         overrides: LoadOverrides(barKg: prefs[top.exerciseId]?.barKg), unit: unit, gym: gym)
+        guard let split = p.plateSplit(totalKg: top.loadKg, inventoryKg: gym.platesKg, unit: unit), split.exact, !split.plates.isEmpty
+        else { return nil }
+        return PlateLoadout(split: split, baseKg: p.baseKg, unit: unit, baseName: p.baseName)
     }
 
     var line: String? {
@@ -104,7 +138,7 @@ struct SessionDetailView: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier("session-lift-\(lift.id)")
             ForEach(lift.lines) { setLine($0) }
-            if let best = bests[lift.id] {
+            if let best = Bests.words(bests[lift.id] ?? []) {
                 Text(best).font(Words.noteStrong).foregroundStyle(Theme.accent).accessibilityIdentifier("session-best")
             }
             if let planned = lift.planned { dim(planned) }
@@ -166,12 +200,12 @@ struct SessionDetailView: View {
     private func findBests(_ account: Account) async {
         let ids = page.lifts.map(\.id), log = (try? account.log.all()) ?? []
         guard !ids.isEmpty else { return }
-        let info = await account.reads.exercises(ids: ids.sorted())?.value ?? []
+        for x in await account.reads.exercises(ids: ids.sorted())?.value ?? [] { kits[x.id] = x }
         for lift in ids {
             let done = sets.map(\.row).filter { $0.exerciseId == lift }.compactMap { PastSet($0) }
             let history = await account.records.history(of: lift, besides: id, log: log)
-            let kit = info.first { $0.id == lift }
-            bests[lift] = Bests.words(Bests.standing(session: done, history: history, isHandHeld: Bests.isHandHeld(equipment: kit?.equipment, name: kit?.name ?? "")))
+            let kit = kits[lift]
+            bests[lift] = Bests.standing(session: done, history: history, isHandHeld: Bests.isHandHeld(equipment: kit?.equipment, name: kit?.name ?? ""))
         }
     }
 
