@@ -25,6 +25,9 @@ final class SkiDayTests: XCTestCase {
     /// The page under an open map has a playhead of its own.
     private func topmost(_ all: XCUIElementQuery) -> XCUIElement {
         XCTAssertTrue(all.firstMatch.waitForExistence(timeout: 8))
+        // The map's own comes a moment after the map: until then the last is the page's.
+        let both = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in all.count > 1 }, object: nil)
+        _ = XCTWaiter().wait(for: [both], timeout: 10)
         return all.element(boundBy: all.count - 1)
     }
 

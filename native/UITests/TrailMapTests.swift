@@ -90,6 +90,9 @@ final class TrailMapTests: XCTestCase {
         // The page under the map has a playhead of its own.
         let best = app.buttons.matching(identifier: "highlight-Fastest minute")
         XCTAssertTrue(best.firstMatch.waitForExistence(timeout: 8))
+        // The map's own comes a moment after the map: until then the last is the page's.
+        let both = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in best.count > 1 }, object: nil)
+        XCTAssertEqual(XCTWaiter().wait(for: [both], timeout: 10), .completed)
         best.element(boundBy: best.count - 1).tap()
         let playheads = app.descendants(matching: .any).matching(identifier: "playhead")
         XCTAssertTrue((playheads.element(boundBy: playheads.count - 1).value as? String ?? "").contains("Pace"))
