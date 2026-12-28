@@ -73,8 +73,9 @@ struct DemoReads: StrengthSync {
             Self.day("pw-a", -6, "Upper A"), Self.day("pw-b", -5, "Lower B"), Self.day("pw-c", -4, "Upper B", skipped: true),
             Self.day(Self.workoutId, 0, "Full Body · Squat Focus", count: 5),
         ] + FixturePlans.shared.extraDays).filter { ($0.scheduledDate ?? "") >= from && ($0.scheduledDate ?? "") <= to }
+        // Read before anything the demo logs, as recentSessions is: it never gains a finished day.
         return Cached(value: TodayPlan(workouts: days, doneWorkoutIds: ["pw-a"], programNames: ["p1": "Off-season block 2"]),
-                      fetchedAt: Date(), stale: nil)
+                      fetchedAt: .distantPast, stale: nil)
     }
 
     func prescriptions(plannedWorkoutId: String) async -> Cached<[ResolvedPrescription]>? {
@@ -84,7 +85,8 @@ struct DemoReads: StrengthSync {
     static let squatFocus: [ResolvedPrescription] = [
         rx("rx1", "ex-squat", "Barbell Squat", pos: 0, sets: 1, reps: (8, 15), kg: 60, rest: 120, setType: "warmup",
            notes: "Top set is the session. Stop at a hard 3 if speed drops."),
-        rx("rx2", "ex-squat", "Barbell Squat", pos: 1, sets: 3, reps: (3, 5), kg: 112.5, rest: 180),
+        rx("rx2", "ex-squat", "Barbell Squat", pos: 1, sets: 3, reps: (3, 5), kg: 112.5, rest: 180,
+           notes: "Pause the first rep of each set."),
         rx("rx3", "ex-rdl", "Romanian Deadlift", pos: 2, sets: 3, reps: (8, 10), kg: 100, group: 1),
         rx("rx4", "ex-facepull", "Face Pull", pos: 3, sets: 3, reps: (12, 15), kg: 25, group: 1),
         rx("rx5", "ex-row", "Dumbbell Row", pos: 4, sets: 3, reps: (10, 12), kg: 58.97, rest: 90,

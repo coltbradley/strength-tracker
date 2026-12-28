@@ -6,6 +6,7 @@ import ErrorReports
 import Foundation
 import Network
 import Observation
+import StrengthPresentation
 import StrengthStore
 import StrengthSync
 import Supabase
@@ -549,6 +550,19 @@ final class AppModel {
             // Offline or refused: the next run reconciles.
         }
     }
+
+    /// Planned days finished on this phone that a plan read at `readAt` cannot show yet.
+    func finishedHere(readAt: Date?) -> Set<String> {
+        // Read here, so a change to the log redraws what asks.
+        let key = "\(logRevision)|\(readAt?.timeIntervalSince1970 ?? 0)|\(account?.ownerId ?? "")"
+        if let finishedDays, finishedDays.key == key { return finishedDays.days }
+        guard let log = try? account?.log.all() else { return [] }
+        let days = SessionHistory.finishedDays(log, readAt: readAt)
+        finishedDays = (key, days)
+        return days
+    }
+    /// The last answer: a screen asks once for every day it draws.
+    @ObservationIgnored private var finishedDays: (key: String, days: Set<String>)?
 
     private func startedHere(_ account: Account) -> Set<String> {
         Set(((try? account.log.all()) ?? []).filter { $0.name == .insertSession }.compactMap(\.sessionId))

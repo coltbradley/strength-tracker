@@ -179,7 +179,7 @@ struct GarminSettingsView: View {
 
     var body: some View {
         let garmin = model.garmin, status = garmin.status
-        Form {
+        FormPage {
             if let sentence = problem ?? status.problem {
                 Section { Text(sentence).foregroundStyle(Theme.text).accessibilityIdentifier("garmin-problem") }
             }
@@ -199,9 +199,9 @@ struct GarminSettingsView: View {
                     }
                     .disabled(status.syncing || busy)
                     .accessibilityIdentifier("garmin-sync")
-                } footer: {
+                } footer: { FormFoot {
                     Text("Opening the app always syncs, at most every 15 minutes and never during a lifting session. In between, iOS decides when, and may not for hours.\(status.workLeft ? " There is more to fetch; it carries on each time." : "")")
-                }
+                } }
             }
             Section {
                 PasteButton(payloadType: String.self) { pasted in
@@ -211,9 +211,9 @@ struct GarminSettingsView: View {
                 .frame(minHeight: Theme.minTarget)
                 .accessibilityIdentifier("garmin-paste")
                 if busy { ProgressView("Asking Garmin…") }
-            } header: { Text(status.connected ? "Use a new key" : "Set up") } footer: {
+            } header: { FormHead(status.connected ? "Use a new key" : "Set up") } footer: { FormFoot {
                 Text("Copy your Garmin Personal API key, all \(GarminKey.usualLength) characters, then tap Paste. It is kept in this phone's Keychain, sent only to Garmin, and removed when you disconnect or sign out.\(status.connected ? "" : " This phone then takes over from a Mac that syncs Garmin for you.")")
-            }
+            } }
             if status.connected {
                 Section {
                     Button("Disconnect", role: .destructive) { confirmDisconnect = true }

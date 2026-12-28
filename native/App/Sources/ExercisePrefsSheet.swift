@@ -25,7 +25,7 @@ struct ExercisePrefsSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            FormPage {
                 if p.style != nil { baseSection }
                 if p.style != nil && (p.canSwitchStyle || pref.loadStyle != nil) {
                     Section {
@@ -37,9 +37,9 @@ struct ExercisePrefsSheet: View {
                         }
                         .pickerStyle(.segmented)
                         .accessibilityIdentifier("pref-style")
-                    } header: { Text("Plates or stack") } footer: {
+                    } header: { FormHead("Plates or stack") } footer: { FormFoot {
                         Text("A pin stack shows the number on the pin; plates show what to load per side.")
-                    }
+                    } }
                 }
                 if p.canToggleEntry {
                     Section {
@@ -51,9 +51,9 @@ struct ExercisePrefsSheet: View {
                         }
                         .pickerStyle(.segmented)
                         .accessibilityIdentifier("pref-entry")
-                    } header: { Text("One or two \(p.bellWord ?? "implement")s") } footer: {
+                    } header: { FormHead("One or two \(p.bellWord ?? "implement")s") } footer: { FormFoot {
                         Text("With two, you type the weight of one and the log stores both.")
-                    }
+                    } }
                 }
                 restSection
                 stepSection
@@ -61,15 +61,15 @@ struct ExercisePrefsSheet: View {
                     Section {
                         Button("Reset \(entry.name)", role: .destructive) { model.clearPrefs(entry) }
                             .accessibilityIdentifier("pref-reset")
-                    } footer: {
+                    } footer: { FormFoot {
                         Text("Goes back to the gym settings and the guess from the equipment.")
-                    }
+                    } }
                 }
                 Section {
                     EmptyView()
-                } footer: {
+                } footer: { FormFoot {
                     Text("Saved to your account, so your other devices use it too. It changes how a load is typed and drawn, never the weight logged.")
-                }
+                } }
             }
             .navigationTitle(entry.name)
             .navigationBarTitleDisplayMode(.inline)
@@ -112,11 +112,11 @@ struct ExercisePrefsSheet: View {
                     baseText = model.presentation(entry).baseKnown ? jsNumberText(shown(model.presentation(entry).baseKg)) : ""
                 }
             }
-        } header: { Text(p.baseName == .bar ? "Bar" : "Sled") } footer: {
+        } header: { FormHead(p.baseName == .bar ? "Bar" : "Sled") } footer: { FormFoot {
             Text(p.baseName == .bar
                  ? "The plate calculator loads onto this bar."
                  : "What the empty sled or carriage weighs, so the plates per side add up. 0 if the number you load is plates only.")
-        }
+        } }
     }
 
     func saveBase() {
@@ -134,9 +134,9 @@ struct ExercisePrefsSheet: View {
                         value: Binding(get: { r }, set: { model.setRest(entry, $0) }), in: 15...600, step: 15)
                     .accessibilityIdentifier("pref-rest")
             }
-        } header: { Text("Rest") } footer: {
+        } header: { FormHead("Rest") } footer: { FormFoot {
             Text("A rest the coach wrote into the plan still comes first.")
-        }
+        } }
     }
 
     var stepSection: some View {
@@ -153,8 +153,8 @@ struct ExercisePrefsSheet: View {
                         in: grid...50, step: grid)
                     .accessibilityIdentifier("pref-step")
             }
-        } header: { Text("Load step") } footer: {
+        } header: { FormHead("Load step") } footer: { FormFoot {
             Text("What the ± buttons add, and the grid a planned load is staged on.")
-        }
+        } }
     }
 }

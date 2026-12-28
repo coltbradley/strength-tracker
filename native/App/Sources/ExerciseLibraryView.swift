@@ -101,20 +101,20 @@ struct NewExerciseSheet: View {
     var body: some View {
         let near = ExerciseLibrary.near(library, new.name)
         NavigationStack {
-            Form {
+            FormPage {
                 Section {
                     TextField("Name", text: $new.name).accessibilityIdentifier("new-exercise-name")
-                } footer: {
+                } footer: { FormFoot {
                     if !new.trimmedName.isEmpty, let problem = new.nameProblem { Text(problem).foregroundStyle(Theme.danger) }
-                }
+                } }
                 if !near.isEmpty {
                     Section {
                         ForEach(near) { x in
                             Button { done(x) } label: { ExerciseRowLabel(x) }.accessibilityIdentifier("near-\(x.id)")
                         }
-                    } header: { Text("Already in your library?") } footer: {
+                    } header: { FormHead("Already in your library?") } footer: { FormFoot {
                         Text("Tap one to use it instead. Two entries for one movement split its history and the weight it suggests.")
-                    }
+                    } }
                 }
                 Section {
                     choice("What it uses", $new.equipment, NewExercise.equipmentChoices).accessibilityIdentifier("new-exercise-equipment")
@@ -123,15 +123,15 @@ struct NewExerciseSheet: View {
                         Text("Isolation").tag(false)
                         Text("Compound").tag(true)
                     }
-                } footer: {
+                } footer: { FormFoot {
                     Text("What it uses sets the plate maths and whether you type one side. Choose Other if you’re unsure.")
-                }
+                } }
                 Section {
                     if let error { Text(error).foregroundStyle(Theme.danger).accessibilityIdentifier("new-exercise-error") }
                     Button(saving ? "Adding…" : near.isEmpty ? "Add to library" : "None of those, add it") { Task { await save() } }
                         .disabled(saving || !new.isComplete)
                         .accessibilityIdentifier("new-exercise-save")
-                } footer: { Text("Only you can see it.") }
+                } footer: { FormFoot { Text("Only you can see it.") } }
             }
             .navigationTitle("New exercise")
             .navigationBarTitleDisplayMode(.inline)

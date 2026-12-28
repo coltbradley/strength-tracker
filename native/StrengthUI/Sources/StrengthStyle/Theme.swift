@@ -206,7 +206,8 @@ extension View {
     }
 }
 
-/// The aubergine (ochre in dark) primary: Go, LOG SET, End session.
+/// The aubergine (ochre in dark) primary: Start session, LOG SET, End session.
+/// Unable, it is a flat key with dim words, so it never looks ready in either theme.
 public struct PrimaryButtonStyle: ButtonStyle {
     public var height: CGFloat = Tokens.tapMd
     public var size: CGFloat = 18
@@ -222,15 +223,26 @@ public struct PrimaryButtonStyle: ButtonStyle {
         self.enabled = enabled
     }
 
-    public func makeBody(configuration: Configuration) -> some View {
+    public func makeBody(configuration: Configuration) -> some View { PrimaryFace(style: self, configuration: configuration) }
+}
+
+/// A view of its own, because only a view can read whether its button is disabled.
+private struct PrimaryFace: View {
+    let style: PrimaryButtonStyle
+    let configuration: ButtonStyleConfiguration
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        let isReady = style.enabled && isEnabled
         configuration.label
-            .font(Typeface.sans(size, weight, relativeTo: .headline))
-            .textCase(uppercase ? .uppercase : nil)
+            .font(Typeface.sans(style.size, style.weight, relativeTo: .headline))
+            .textCase(style.uppercase ? .uppercase : nil)
             .padding(.horizontal, Tokens.s9)
-            .frame(maxWidth: .infinity, minHeight: height)
-            .foregroundStyle(Theme.onAccent)
-            .background(enabled ? (configuration.isPressed ? Theme.accentPress : Theme.accent) : Theme.completed,
+            .frame(maxWidth: .infinity, minHeight: style.height)
+            .foregroundStyle(isReady ? Theme.onAccent : Theme.textDim)
+            .background(isReady ? (configuration.isPressed ? Theme.accentPress : Theme.accent) : Theme.key,
                         in: RoundedRectangle(cornerRadius: Tokens.rPanel))
+            .overlay(RoundedRectangle(cornerRadius: Tokens.rPanel).stroke(isReady ? Color.clear : Theme.rule, lineWidth: 1))
     }
 }
 

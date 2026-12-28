@@ -1,4 +1,5 @@
 import CoreBridge
+import StrengthPresentation
 import StrengthStore
 import StrengthSync
 import SwiftUI
@@ -10,6 +11,7 @@ import SwiftUI
 /// under the lifting (RunningPlanViews.swift) and never holds it up.
 struct ProgramView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.tabIsShown) private var tabIsShown
     @State private var drafts: [CoachDraft] = []
     @State private var plan: Cached<TodayPlan>?
     @State private var selected: String = AppModel.today()
@@ -17,8 +19,11 @@ struct ProgramView: View {
     /// `rx` is the synced rows' (ST-167): all of the week, and not to be kept
     /// beside days read from the server.
     @State private var rxIsLocal = false
+    /// Days whose exercises gave neither an answer nor a saved copy.
+    @State private var missing: Set<String> = []
     /// The last load to start, so an earlier one's answer is not shown over it.
     @State private var latest = 0
+    @State private var loading = true
     @State private var editingDay: PlannedWorkout?
     @State private var pickingTemplate = false
     @State private var planError: String?
@@ -38,22 +43,18 @@ struct ProgramView: View {
                     DraftCard(draft: d) { await load() }
                 }
                 VStack(alignment: .leading, spacing: Tokens.s3) {
-                    Text("Today · \(TodayView.longDate(model.localDate))").eyebrow(Theme.accent, weight: .bold)
-                    if let name = plan?.value.programNames.values.first {
-                        Text(name).font(Typeface.sans(16)).foregroundStyle(Theme.textDim)
-                    }
+                    Text(["This week", summary].filter { !$0.isEmpty }.joined(separator: " · ")).eyebrow(weight: .bold)
+                    if let name = programName { Text(name).font(Words.heading).foregroundStyle(Theme.text) }
                 }
-                .padding(.top, drafts.isEmpty ? Tokens.s9 : 0)
+                .padding(.top, drafts.isEmpty ? Tokens.s8 : 0)
                 if let stale = plan?.stale, let at = plan?.fetchedAt { StaleNote(stale: stale, asOf: at) }
-                TrainingWeekRow { showWeek = true }
-                Text("This week").eyebrow(Theme.accent, weight: .bold)
-                Text(summary).eyebrow(size: 13)
                 dayChips
                 ForEach(workouts(on: selected)) { w in dayCard(w) }
                 if workouts(on: selected).isEmpty {
                     let nothing = running.speaks(on: selected) ? "No lifting" : "Nothing"
-                    Text("\(nothing) planned on \(Self.short(selected)).").font(Typeface.sans(16)).foregroundStyle(Theme.textDim)
-                    HStack(spacing: Tokens.s4) {
+                    Text(plan == nil && !loading ? "Couldn’t load this week. Pull down to try again." : "\(nothing) planned on \(Self.short(selected)).")
+                        .font(Words.body).foregroundStyle(Theme.textDim)
+                    FlowLayout(spacing: Tokens.s4) {
                         Button("Plan a workout") { Task { await planDay() } }
                             .buttonStyle(KeyButtonStyle(height: Tokens.tap, size: 17)).fixedSize()
                             .accessibilityIdentifier("plan-day")
@@ -63,6 +64,7 @@ struct ProgramView: View {
                     }
                 }
                 if let planError { Text(planError).font(Typeface.sans(14)).foregroundStyle(Theme.danger) }
+                TrainingWeekRow { showWeek = true }
                 RunningPlanSection(running: running)
             }
             .padding(.horizontal, Theme.gutter)
@@ -78,11 +80,13 @@ struct ProgramView: View {
             await load()
         }
         .task(id: selected) { await loadRx() }
-        .onChange(of: model.localRevision) {
-            Task {
-                await loadWeek()
-                await loadRx()
-            }
+        .onChange(of: model.localRevision) { reloadWeek() }
+        // A session started or finished, or another tab came back to this one.
+        .onChange(of: model.activeSession?.id) { reloadWeek() }
+        .onChange(of: tabIsShown) { _, isShown in
+            guard isShown else { return }
+            Task { await running.load(model) }
+            Task { await load() }
         }
         .task(id: "\(model.account?.ownerId ?? "")|\(model.localDate)") { await running.load(model) }
         .modifier(RunningPlanSheets(running: running))
@@ -93,6 +97,19 @@ struct ProgramView: View {
         .sheet(isPresented: $pickingTemplate) {
             TemplatePicker(date: selected, programId: plan?.value.workouts.first?.programId) { await load() }
         }
+    }
+
+    private func reloadWeek() {
+        Task {
+            await loadWeek()
+            await loadRx(again: true)
+        }
+    }
+
+    /// The program of the week, when there is one to name.
+    var programName: String? {
+        guard let plan else { return nil }
+        return plan.value.workouts.first.flatMap { plan.value.programNames[$0.programId] } ?? plan.value.programNames.values.sorted().first
     }
 
     /// After an edit: drop this day's rows and read the week again.
@@ -125,27 +142,36 @@ struct ProgramView: View {
         (plan?.value.workouts ?? []).filter { $0.scheduledDate == date }
     }
 
-    func isDone(_ w: PlannedWorkout) -> Bool { plan?.value.doneWorkoutIds.contains(w.id) ?? false }
+    /// Done to the server, or finished on this phone and not confirmed yet.
+    func isDone(_ w: PlannedWorkout) -> Bool {
+        plan?.value.doneWorkoutIds.contains(w.id) == true || model.finishedHere(readAt: plan?.fetchedAt).contains(w.id)
+    }
+
+    /// Its day has passed. A draft is never missed.
+    func isMissed(_ w: PlannedWorkout) -> Bool {
+        !isDone(w) && w.skippedAt == nil && (w.exerciseCount ?? 1) > 0 && (w.scheduledDate ?? "") < model.localDate
+    }
 
     var summary: String {
         let days = (plan?.value.workouts ?? []).filter { ($0.exerciseCount ?? 1) > 0 }
         let done = days.filter(isDone).count
         let skipped = days.filter { !isDone($0) && $0.skippedAt != nil }.count
-        let missed = days.filter { !isDone($0) && $0.skippedAt == nil && ($0.scheduledDate ?? "") < model.localDate }.count
-        let toGo = days.count - done - skipped - missed
-        return "\(done) done · \(toGo) to go · \(missed) missed · \(skipped) skipped"
+        let missed = days.filter(isMissed).count
+        return PlanWords.week(done: done, toGo: days.count - done - skipped - missed, missed: missed, skipped: skipped)
     }
 
     func load(refreshing: Bool = false) async {
         guard let account = model.account else { return }
         await loadWeek(refreshing: refreshing)
+        await loadRx(again: true)
         drafts = (try? await account.drafts.drafts(ownerId: account.ownerId, today: model.localDate)) ?? []
-        await loadRx()
     }
 
     /// The week from the synced rows when they answer, or from the server.
     private func loadWeek(refreshing: Bool = false) async {
         guard let account = model.account else { return }
+        loading = true
+        defer { loading = false }
         latest += 1
         let mine = latest, week = self.week
         if let rows = await account.localRows(refreshing: refreshing, online: model.isOnline),
@@ -167,10 +193,19 @@ struct ProgramView: View {
         }
     }
 
-    func loadRx() async {
-        guard let reads = model.account?.reads else { return }
-        for w in workouts(on: selected) where rx[w.id] == nil {
-            if let r = await reads.prescriptions(plannedWorkoutId: w.id) { rx[w.id] = r.value }
+    /// The chosen day's exercises. `again` reads what is already held once more;
+    /// other days are dropped then, and read when they are opened.
+    func loadRx(again: Bool = false) async {
+        guard let reads = model.account?.reads, !rxIsLocal else { return }
+        let days = workouts(on: selected)
+        if again { rx = rx.filter { id, _ in days.contains { $0.id == id } } }
+        for w in days where again || rx[w.id] == nil {
+            if let r = await reads.prescriptions(plannedWorkoutId: w.id) {
+                rx[w.id] = r.value
+                missing.remove(w.id)
+            } else if rx[w.id] == nil {
+                missing.insert(w.id)
+            }
         }
     }
 
@@ -181,7 +216,7 @@ struct ProgramView: View {
             ForEach(week, id: \.self) { d in
                 let ws = workouts(on: d)
                 let done = ws.contains(where: isDone)
-                let missed = !ws.isEmpty && !done && d < model.localDate && ws.allSatisfy { $0.skippedAt == nil }
+                let missed = !done && ws.contains(where: isMissed)
                 let skipped = !ws.isEmpty && ws.allSatisfy { $0.skippedAt != nil }
                 Button { selected = d } label: {
                     VStack(spacing: Tokens.s2) {
@@ -198,6 +233,9 @@ struct ProgramView: View {
                         .stroke(d == selected ? Theme.accent : Theme.ruleHair, lineWidth: d == selected ? 2 : 1))
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel([Self.short(d), ws.isEmpty ? "no lifting" : done ? "done" : missed ? "missed" : skipped ? "skipped" : "planned"]
+                    .joined(separator: ", "))
+                .accessibilityAddTraits(d == selected ? .isSelected : [])
                 .accessibilityIdentifier("day-\(d)")
             }
         }
@@ -206,54 +244,48 @@ struct ProgramView: View {
     func dayCard(_ w: PlannedWorkout) -> some View {
         let list = (rx[w.id] ?? []).sorted { $0.position < $1.position }
         let entries = buildEntries(list, equipment: [:])
-        let unit = model.settings.unit
+        let isDone = self.isDone(w)
         let isToday = w.scheduledDate == model.localDate
         return VStack(alignment: .leading, spacing: Tokens.s6) {
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: Tokens.s2) {
                     Text(Self.short(w.scheduledDate ?? "")).eyebrow(Theme.accent, weight: .bold)
-                    Text(w.label ?? "Day").font(Typeface.sans(22, .bold)).foregroundStyle(Theme.text)
+                    Text(DayTitle.of(w.label, index: w.dayIndex)).font(Typeface.sans(22, .bold)).foregroundStyle(Theme.text)
                 }
                 Spacer()
-                Text(isDone(w) ? "Done" : w.skippedAt != nil ? "Skipped" : isToday ? "Today" : "").eyebrow(size: 13)
+                Text(isDone ? "Done" : w.skippedAt != nil ? "Skipped" : isMissed(w) ? "Missed" : isToday ? "Today" : "").eyebrow(size: 13)
                 Button("Edit") { editingDay = w }
                     .buttonStyle(LinkButtonStyle())
                     .accessibilityIdentifier("edit-\(w.id)")
             }
-            if isToday && !isDone(w) && w.skippedAt == nil && model.activeSession == nil && (w.exerciseCount ?? 1) > 0 {
-                Button("Start session") { model.startSession(w) }
+            if isToday && !isDone && w.skippedAt == nil && model.activeSession == nil && model.orphan == nil && (w.exerciseCount ?? 1) > 0 {
+                Button("Start session") { planError = model.startSession(w) ? nil : model.notice }
                     .buttonStyle(PrimaryButtonStyle(height: Tokens.tap, size: 20))
                     .accessibilityIdentifier("program-start")
             }
-            ForEach(entries) { e in
-                VStack(alignment: .leading, spacing: Tokens.s2) {
-                    Rectangle().fill(Theme.ruleHair).frame(height: 1)
-                    HStack(alignment: .firstTextBaseline) {
-                        if let g = e.supersetGroup {
-                            Text(String(UnicodeScalar(UInt8(64 + min(max(g, 1), 26)))))
-                                .font(Typeface.mono(14, .bold)).foregroundStyle(Theme.textDim)
-                        }
-                        Text(e.name).font(Typeface.sans(17, .bold)).foregroundStyle(Theme.text)
-                        Spacer()
-                        if e.brackets.count == 1 {
-                            Text(schemeText(e.brackets[0], unit: unit)).font(Typeface.mono(14)).foregroundStyle(Theme.textDim)
-                        }
-                    }
-                    if e.brackets.count > 1 {
-                        Text(e.brackets.map { schemeText($0, unit: unit) }.joined(separator: " · "))
-                            .font(Typeface.mono(14)).foregroundStyle(Theme.textDim)
-                    }
-                    if let n = e.brackets.first?.notes, !n.isEmpty {
-                        (Text("Note · ").font(Typeface.sans(15, .bold)).foregroundStyle(Theme.info)
-                         + Text(n).font(Typeface.sans(15)).foregroundStyle(Theme.text))
-                    }
+            if !entries.isEmpty { Text(planCounts(entries)).eyebrow(size: 13) }
+            ForEach(entries) { e in entryRow(e) }
+            if list.isEmpty {
+                if (w.exerciseCount ?? 1) == 0 {
+                    Text("A draft. Nothing is in it yet.").font(Words.plain).foregroundStyle(Theme.textDim)
+                } else if missing.contains(w.id) {
+                    Text("Its exercises are not saved on this phone. Pull down to try again.").font(Words.plain).foregroundStyle(Theme.textDim)
+                } else {
+                    ProgressView()
                 }
             }
-            if list.isEmpty && (w.exerciseCount ?? 0) > 0 { ProgressView() }
         }
-        .padding(Tokens.s8)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: Tokens.radiusCard))
-        .overlay(RoundedRectangle(cornerRadius: Tokens.radiusCard).stroke(Theme.accent, lineWidth: 1.5))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .cardStyle(radius: Tokens.radiusCard)
+    }
+
+    /// A lift, its plan, and every different note its sets carry.
+    private func entryRow(_ e: Entry) -> some View {
+        VStack(alignment: .leading, spacing: Tokens.s4) {
+            Rectangle().fill(Theme.ruleHair).frame(height: 1)
+            PlanLiftRow(entry: e, unit: model.settings.unit)
+            ForEach(PlanWords.notes(e.brackets.map(\.notes)), id: \.self) { CoachNote(text: $0) }
+        }
     }
 
     static func short(_ date: String) -> String {

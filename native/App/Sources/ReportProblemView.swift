@@ -17,7 +17,7 @@ struct ReportProblemView: View {
     var body: some View {
         let rows = BugReport.rows(model.bugFacts(screen: screen))
         let count = text.unicodeScalars.count
-        Form {
+        FormPage {
             if sent {
                 Section {
                     Text("Report saved. It sends as soon as there’s a connection. Thank you.").accessibilityIdentifier("report-sent")
@@ -28,10 +28,10 @@ struct ReportProblemView: View {
                     TextField("What were you doing, and what happened instead?", text: $text, axis: .vertical)
                         .lineLimit(4...10)
                         .accessibilityIdentifier("report-text")
-                } header: { Text("What went wrong?") } footer: {
+                } header: { FormHead("What went wrong?") } footer: { FormFoot {
                     Text("\(count) of \(BugReport.maxDetail) characters")
                         .foregroundStyle(count > BugReport.maxDetail ? Theme.danger : Theme.textDim)
-                }
+                } }
                 Section {
                     if let error { Text(error).foregroundStyle(Theme.danger) }
                     Button("Send report") { send(rows) }
@@ -46,9 +46,9 @@ struct ReportProblemView: View {
                         }
                         .accessibilityElement(children: .combine)
                     }
-                } header: { Text("Sent with it") } footer: {
+                } header: { FormHead("Sent with it") } footer: { FormFoot {
                     Text("This includes your account and workout ids. Workout names and errors may contain text you typed.")
-                }
+                } }
             }
         }
         .navigationTitle("Report a problem")

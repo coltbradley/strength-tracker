@@ -10,6 +10,7 @@ import SwiftUI
 
 struct BodyweightCard: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.tabIsShown) private var tabIsShown
     @State private var points: [BodyweightPoint] = []
     @State private var fresh = false
     @State private var loaded = false
@@ -58,7 +59,7 @@ struct BodyweightCard: View {
             if showHistory { history }
         }
         .cardStyle(radius: Tokens.rPanel)
-        .task(id: "\(model.account?.ownerId ?? "")|\(model.logRevision)") { await load() }
+        .task(id: "\(model.account?.ownerId ?? "")|\(model.logRevision)|\(tabIsShown)") { if tabIsShown { await load() } }
     }
 
     func editor(_ e: Editing) -> some View {

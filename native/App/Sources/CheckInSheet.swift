@@ -175,6 +175,7 @@ struct CheckInSheet: View {
 /// only once the athlete says yes. Online; a failed read shows nothing.
 struct InjuryProposalCard: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.tabIsShown) private var tabIsShown
     @State private var proposals: [InjuryProposal] = []
     @State private var error: String?
 
@@ -202,7 +203,7 @@ struct InjuryProposalCard: View {
             }
             if let error { Text(error).font(Typeface.sans(14)).foregroundStyle(Theme.danger) }
         }
-        .task { await load() }
+        .task(id: tabIsShown) { if tabIsShown { await load() } }
     }
 
     func load() async {

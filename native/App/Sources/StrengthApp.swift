@@ -71,7 +71,8 @@ struct RootView: View {
             case .misconfigured(let message):
                 Text(message).font(Typeface.sans(16)).padding(Theme.gutter).foregroundStyle(Theme.text)
             case .signedIn:
-                MainShell()
+                // One account's tabs, and what they hold, are never another's.
+                MainShell().id(model.account?.ownerId)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -89,30 +90,40 @@ struct RootView: View {
 
 enum MainTab: String, CaseIterable { case train, program, record, trends }
 
+extension EnvironmentValues {
+    /// False inside a tab that is kept but not on screen. A tab is built once,
+    /// so what must be fresh when it is shown again reads this.
+    @Entry var tabIsShown = true
+}
+
 /// The PWA's shell: a header with the wordmark and the sync mark, the screen,
 /// and a bottom bar of mono tabs (TRAIN · PROGRAM · RECORD · TRENDS) with a dot over the current.
+/// A tab is built when first opened and kept from then on: its scroll, its
+/// search and its open page are there on the way back. Tapping the current tab
+/// builds it anew, at its first page.
 struct MainShell: View {
     @Environment(AppModel.self) private var model
     @State private var tab: MainTab = .train
     @State private var showSettings = false
     /// Bumped when an import from shared files changed the running plan.
     @State private var planChanges = 0
+    @State private var visited: Set<MainTab> = [.train]
+    /// Bumped to send a tab back to its first page.
+    @State private var roots: [MainTab: Int] = [:]
 
     var body: some View {
         VStack(spacing: 0) {
             AppHeader(showSettings: $showSettings)
-            Group {
-                switch tab {
-                case .train: TodayView()
-                case .program: ProgramView().id(planChanges)
-                case .record: RecordTab()
-                case .trends: TrendsTab()
+            ZStack {
+                ForEach(MainTab.allCases, id: \.self) { t in
+                    if t == tab || visited.contains(t) { kept(t) }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             FilmChip()
-            BottomTabs(tab: $tab)
+            BottomTabs(tab: tab, choose: choose)
         }
+        .onChange(of: tab) { _, t in visited.insert(t) }
         // A film goes on whatever screen is open, but never while lifting.
         .task(id: model.account?.ownerId) { FilmExporter.shared.attach(model) }
         .onChange(of: model.activeSession != nil) { _, isLifting in FilmExporter.shared.lifting(isLifting) }
@@ -124,6 +135,31 @@ struct MainShell: View {
         })
         .modifier(ActivityFilesHandoff { tab = .record })
     }
+
+    private func choose(_ t: MainTab) {
+        if t == tab { roots[t, default: 0] += 1 } else { tab = t }
+    }
+
+    /// One tab, out of sight, out of reach and out of VoiceOver's way unless it is the current one.
+    private func kept(_ t: MainTab) -> some View {
+        let isShown = t == tab
+        return screen(t)
+            .id(roots[t, default: 0])
+            .environment(\.tabIsShown, isShown)
+            .opacity(isShown ? 1 : 0)
+            .allowsHitTesting(isShown)
+            .accessibilityHidden(!isShown)
+            .zIndex(isShown ? 1 : 0)
+    }
+
+    @ViewBuilder private func screen(_ t: MainTab) -> some View {
+        switch t {
+        case .train: TodayView()
+        case .program: ProgramView().id(planChanges)
+        case .record: RecordTab()
+        case .trends: TrendsTab()
+        }
+    }
 }
 
 struct AppHeader: View {
@@ -131,7 +167,7 @@ struct AppHeader: View {
     @State private var showCoach = false
 
     var body: some View {
-        HStack(spacing: Tokens.s6) {
+        HStack(spacing: Tokens.s4) {
             Text("SET").font(Typeface.mono(16, .bold)).tracking(16 * Tokens.track2).foregroundStyle(Theme.text)
             Spacer()
             SyncChip()
@@ -149,25 +185,26 @@ struct AppHeader: View {
             .accessibilityLabel("Settings")
         }
         .padding(.horizontal, Theme.gutter)
-        .frame(minHeight: 64)
+        .frame(minHeight: 48)
         .overlay(alignment: .bottom) { Rectangle().fill(Theme.rule).frame(height: 1) }
     }
 }
 
 struct BottomTabs: View {
-    @Binding var tab: MainTab
+    let tab: MainTab
+    let choose: (MainTab) -> Void
 
     var body: some View {
         HStack {
             ForEach(MainTab.allCases, id: \.self) { t in
-                Button { tab = t } label: {
+                Button { choose(t) } label: {
                     VStack(spacing: 4) {
                         Circle().fill(tab == t ? Theme.accent : .clear).frame(width: 5, height: 5)
                         Text(t.rawValue.uppercased())
                             .font(Typeface.mono(15, .bold)).tracking(15 * Tokens.track2)
                             .foregroundStyle(tab == t ? Theme.text : Theme.textDim)
                     }
-                    .frame(maxWidth: .infinity, minHeight: 56)
+                    .frame(maxWidth: .infinity, minHeight: 50)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -189,16 +226,20 @@ struct SyncChip: View {
     var body: some View {
         Button { showQueue = true } label: {
             Text(mark)
-                .font(Typeface.mono(model.counts.pending > 0 ? 14 : 18, .bold))
-                .foregroundStyle(model.counts.dead > 0 ? Theme.danger : Theme.text)
-                .frame(width: 44, height: 44)
-                .overlay(Circle().stroke(model.counts.dead > 0 ? Theme.danger : Theme.rule, lineWidth: 1.5))
+                .font(Typeface.mono(model.counts.pending > 0 ? 13 : 17, .bold)).lineLimit(1).minimumScaleFactor(0.8)
+                .foregroundStyle(model.counts.dead > 0 ? Theme.danger : isWaiting ? Theme.text : Theme.textDim)
+                .frame(width: 30, height: 30)
+                // Ringed only while something waits or is wrong.
+                .overlay(Circle().stroke(model.counts.dead > 0 ? Theme.danger : isWaiting ? Theme.controlOutline : .clear, lineWidth: 1.5))
+                .frame(minWidth: Theme.minTarget, minHeight: Theme.minTarget)
+                .contentShape(Rectangle())
         }
         .accessibilityIdentifier("sync-chip")
         .accessibilityLabel(label)
         .sheet(isPresented: $showQueue) { QueueView() }
     }
 
+    var isWaiting: Bool { model.counts.pending + model.counts.dead + model.counts.held > 0 }
     var held: Bool { model.uploadStatus.state == .held && model.counts.pending > 0 }
 
     var mark: String {

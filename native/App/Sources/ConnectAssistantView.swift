@@ -22,7 +22,7 @@ struct ConnectAssistantView: View {
     @State private var copied = false
 
     var body: some View {
-        Form {
+        FormPage {
             Section {
                 Text(AssistantConnection.intro).foregroundStyle(Theme.text)
                 Text(AssistantConnection.access).foregroundStyle(Theme.text)
@@ -41,7 +41,7 @@ struct ConnectAssistantView: View {
                 } else {
                     Text("This build has no server address.").foregroundStyle(Theme.textDim)
                 }
-            } header: { Text("Address") } footer: { Text(AssistantConnection.safety) }
+            } header: { FormHead("Address") } footer: { FormFoot { Text(AssistantConnection.safety) } }
             ForEach(AssistantConnection.clients) { client in
                 Section {
                     ForEach(Array(client.steps.enumerated()), id: \.offset) { i, step in
@@ -51,11 +51,11 @@ struct ConnectAssistantView: View {
                         }
                         .accessibilityElement(children: .combine)
                     }
-                } header: { Text(client.name) }
+                } header: { FormHead(client.name) }
             }
             Section {
                 EmptyView()
-            } footer: { Text(AssistantConnection.footer) }
+            } footer: { FormFoot { Text(AssistantConnection.footer) } }
         }
         .navigationTitle("Connect an assistant")
         .navigationBarTitleDisplayMode(.inline)
