@@ -106,7 +106,7 @@ final class SkiSeasonTests: XCTestCase {
         let choose = app.buttons["ski-season-choose"]
         XCTAssertTrue(choose.waitForExistence(timeout: 8))
         for _ in 0..<8 where !choose.isHittable { app.swipeDown() }
-        XCTAssertGreaterThanOrEqual(choose.frame.height, 44)
+        XCTAssertGreaterThanOrEqual(choose.frame.height, 44 - 0.001) // 43.99999999999999 is 44
         // "Season, 2026/27": the one before it is "2025/26".
         let year = Int(choose.label.suffix(7).prefix(4)) ?? 0
         choose.tap()
