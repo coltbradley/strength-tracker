@@ -116,6 +116,20 @@ struct DeviceSettingsTests {
         #expect(s != DeviceSettings())
     }
 
+    @Test("distances are in kilometres until miles are chosen, whatever loads are in")
+    func distance() throws {
+        var s = stored(#"{"v":2,"values":{"unit":"lb"}}"#)
+        #expect(s.distance == .km)
+        s.set(SettingKeys.distance, .mi)
+        #expect(s.distance == .mi && s.unit == .lb)
+        #expect(DeviceSettings(envelope: try s.envelope()) == s)
+        s.setUnit(.kg)
+        #expect(s.distance == .mi)
+        s.resetAll()
+        #expect(s.distance == .km)
+        #expect(stored(#"{"v":2,"values":{"distance":"furlong"}}"#).distance == .km)
+    }
+
     /// Off until someone turns it on; "Reset settings" is not how it goes off.
     @Test func theLocalStoreIsOffByDefault() {
         #expect(!DeviceSettings().localStoreOn)
