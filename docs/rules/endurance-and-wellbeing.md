@@ -552,3 +552,24 @@ about, never refused, edited or moved.
   refuses calorie counting, macro tracking, food diaries, meal photos and
   protein logging. validate-db fails on any table or column that captures
   intake, and on any base-table column that stores a rate.
+
+## What a run says, and race readiness
+
+- One definition for the phone and the agent: `run_statuses` (one run or the
+  latest: `run_status`; for a model: `coach_run_statuses`). At most one headline
+  and one line. Nothing is stored. A client words the `{m:}` and `{km:}` tokens
+  and changes nothing else.
+- A finding is said only when the race's lens asks about it, the run could test
+  it, it clears the person's own spread (`stands_apart`), its data can be
+  trusted, and it was not just said. The usual answer is the quiet one. Do not
+  loosen a bar, or add a finding, without `node scripts/run-status-noise.mjs`:
+  false claims of change stay under 1 run in 20 (`scripts/run-status.test.mjs`).
+- Heart-rate findings need strap evidence: the athlete's `hr_source` of
+  `chest_strap`, else beat intervals or left/right balance recorded. An average
+  that looks right is not evidence.
+- Like slope, held on and ground per heartbeat are defined once, in
+  `run_efforts`, with vectors in `vectors/server/run_efforts.json`.
+- `race_readiness` says what the race asks only from the race itself, its goal
+  time or the athlete's plan, never inferred. No score, percentage or finish time.
+- Decision and measured error rates: `docs/decisions.md` 2026-12-28 "What a run
+  says, and where the person stands for the race".

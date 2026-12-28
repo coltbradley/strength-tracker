@@ -162,7 +162,8 @@ export function registerGetActivity(server: McpServer, db: Db, ctx: RequestConte
     {
       title: "Get one endurance activity",
       description:
-        "One activity in detail: its summary, laps (with lap averages of " +
+        "One activity in detail: for a run, status (what the app says it showed, at most one finding, " +
+        "already tested against their own variation: lead with it), its summary, laps (with lap averages of " +
         "ground-contact time and balance, vertical oscillation and ratio, step " +
         "length), whole-run running dynamics, descent from the source beside " +
         "descent computed from the altitude stream (method named; the two are " +
@@ -217,7 +218,7 @@ export function registerGetActivity(server: McpServer, db: Db, ctx: RequestConte
           );
         }
 
-        const [laps, dynamics, descent, streams, annotation, proposals] = await Promise.all([
+        const [laps, dynamics, descent, streams, annotation, proposals, statuses] = await Promise.all([
           db.client.from("activity_laps").select("*").eq("user_id", db.ownerId).eq("activity_id", id)
             .order("lap_index", { ascending: true }),
           db.client.from("v_activity_running_dynamics").select(
@@ -237,10 +238,13 @@ export function registerGetActivity(server: McpServer, db: Db, ctx: RequestConte
           ).eq("user_id", db.ownerId).eq("activity_id", id).maybeSingle(),
           db.client.from("v_activity_annotation_proposals").select("annotation_id")
             .eq("user_id", db.ownerId).eq("canonical_activity_id", id),
+          // What the app says this run says (run_statuses, as a model may read it).
+          db.client.rpc("coach_run_statuses", { p_user: db.ownerId, p_activities: [id] }),
         ]);
         const lapRows = (must(laps, "laps") as unknown as Record<string, unknown>[])
           .map(({ activity_id: _a, user_id: _u, ...rest }) => rest);
         const streamRows = must(streams, "streams") as unknown as StoredStream[];
+        const [status] = must(statuses, "run status") as unknown as { code: string; headline?: string; support?: string | null }[];
         const time = streamRows.find((s) => s.channel === "time")?.samples ?? null;
         const points = args.series_points ?? 30;
         const summarized = streamRows
@@ -250,6 +254,10 @@ export function registerGetActivity(server: McpServer, db: Db, ctx: RequestConte
 
         return jsonResult({
           data: {
+            // A run's own line, first: null for a ride, a swim or a ski.
+            status: status
+              ? status.code === "withheld" ? "withheld" : { headline: status.headline, support: status.support ?? null }
+              : null,
             activity: { ...activity, attribution: e.attribution, origins: e.origins },
             laps: lapRows,
             running_dynamics: maybe(dynamics, "running dynamics"),

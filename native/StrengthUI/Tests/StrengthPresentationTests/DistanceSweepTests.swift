@@ -15,6 +15,8 @@ struct DistanceSweepTests {
         ("SkiPicture.swift", "km", "compares the setting's stored word"),
         ("RunMap.swift", "km", "a source and a tag of the map's style, never read by a person"),
         ("SkiStyle.swift", "km", "a layer of the map's style"),
+        ("RunStatusLine.swift", "m", "the mark of a height in the server's text, which EnduranceText then words"),
+        ("RunStatusLine.swift", "km", "the mark of a distance there"),
         ("AreaTrails.swift", "km", "a tag in the map's tiles; MapUnits words it"),
     ]
 

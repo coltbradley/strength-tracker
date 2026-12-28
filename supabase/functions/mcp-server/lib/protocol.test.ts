@@ -488,6 +488,9 @@ const EXPECTED_ANNOTATIONS: Record<
   propose_cost_label: { readOnly: false, destructive: false },
   add_exercise: { readOnly: false, destructive: false },
   set_goal: { readOnly: false, destructive: true },
+  // Can replace a race's date or distance, with confirm_change.
+  set_race: { readOnly: false, destructive: true },
+  get_race_readiness: { readOnly: true, destructive: false },
   set_training_plan: { readOnly: false, destructive: true },
   set_training_max: { readOnly: false, destructive: true },
   set_exercise_note: { readOnly: false, destructive: true },

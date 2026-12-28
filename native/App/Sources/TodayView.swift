@@ -63,6 +63,7 @@ struct TodayView: View {
                 if canStart && plan != nil { startElse }
                 if let run { RunningTodayCard(today: run) }
                 DoneActivityRows(items: done.days[model.localDate] ?? [], source: done.source, zone: done.zone)
+                if let reads = done.source { RunStatusView(reads: reads, today: model.localDate, reload: done.newest).id(done.owner) }
                 if model.activeSession == nil { WeekReviewRow(zone: done.zone) }
                 OnTrackToday(zone: done.zone)
                 InjuryProposalCard()

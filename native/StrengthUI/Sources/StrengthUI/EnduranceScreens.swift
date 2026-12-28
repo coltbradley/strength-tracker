@@ -235,6 +235,7 @@ struct ActivityDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 ActivityHeader(model: model)
+                RunStatusView(reads: reads, id: id)
                 switch showing {
                 case .overview:
                     line
