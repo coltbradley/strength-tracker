@@ -55,7 +55,7 @@ extension FixtureReads: TrainingTrendsReads {
 
     public func strengthPanel(_ window: TrendWindow) async -> Cached<StrengthPanelData>? {
         var rows: [PrimaryLiftWeek] = []
-        for (id, base, step) in [("Barbell_Squat", 134.0, 0.3), ("Romanian_Deadlift", 108.0, 0.9)] {
+        for (id, base, step) in [("Barbell_Squat", 134.0, 0.3), ("Romanian_Deadlift", 108.0, 0.9), ("Barbell_Bench_Press", 104.0, -0.1)] {
             for i in 0..<Self.trainedWeeks - 1 where !(13...15).contains(i) {
                 let kg = base + step * Double(i) + Double((i * 5) % 3)
                 rows.append(PrimaryLiftWeek(
@@ -74,6 +74,7 @@ extension FixtureReads: TrainingTrendsReads {
                 PrimaryLift(exerciseId: "Barbell_Squat", exerciseName: "Barbell Squat", slot: 1, pinned: true, chart: "e1rm", fixedKind: nil, fixedLoadKg: nil),
                 PrimaryLift(exerciseId: "Romanian_Deadlift", exerciseName: "Romanian Deadlift", slot: 2, pinned: false, chart: "e1rm", fixedKind: nil, fixedLoadKg: nil),
                 PrimaryLift(exerciseId: "Split_Squat", exerciseName: "Dumbbell Split Squat", slot: 3, pinned: false, chart: "fixed_load", fixedKind: "unilateral", fixedLoadKg: 48),
+                PrimaryLift(exerciseId: "Barbell_Bench_Press", exerciseName: "Barbell Bench Press", slot: 4, pinned: false, chart: "e1rm", fixedKind: nil, fixedLoadKg: nil),
             ],
             weeks: rows.sorted { ($0.weekStart, $0.exerciseId) < ($1.weekStart, $1.exerciseId) },
             fixed: [

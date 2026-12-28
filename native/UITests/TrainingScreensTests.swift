@@ -118,7 +118,17 @@ final class TrainingScreensTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Trends"].waitForExistence(timeout: 5))
     }
 
-    private func lifts(_ theme: String) { behind("open-lift-trends", "All lifts", theme) }
+    private func lifts(_ theme: String) {
+        behind("open-strength", "Strength", theme) { app in
+            let all = app.buttons["open-lift-trends"]
+            reveal(all, app)
+            press(all, app)
+            XCTAssertTrue(app.navigationBars["All lifts"].waitForExistence(timeout: 8))
+            shot(app, "open-lift-trends", theme)
+            back(app)
+            XCTAssertTrue(app.navigationBars["Strength"].waitForExistence(timeout: 5))
+        }
+    }
     /// Two deep: the running page, then the zones on top of it.
     private func zones(_ theme: String) {
         behind("open-running", "Running", theme) { app in

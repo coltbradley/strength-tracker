@@ -20,7 +20,7 @@ public struct TrainingTrendsScreen: View {
     let today: String
     let reload: Int
     let openLift: ((String, String) -> Void)?
-    let openLifts: () -> Void
+    let openStrength: () -> Void
     let openLoad: () -> Void
     let openRunning: () -> Void
     let openBody: () -> Void
@@ -47,7 +47,7 @@ public struct TrainingTrendsScreen: View {
     /// and name; without it a lift is not a button. An app with no sidebar
     /// passes `openSeason` too, and one with the page of a week `openReview`.
     public init(reads: any TrainingTrendsReads, timeZone: TimeZone, unit: LoadUnit, today: String, reload: Int,
-                openLift: ((String, String) -> Void)? = nil, openLifts: @escaping () -> Void, openLoad: @escaping () -> Void,
+                openLift: ((String, String) -> Void)? = nil, openStrength: @escaping () -> Void, openLoad: @escaping () -> Void,
                 openRunning: @escaping () -> Void, openBody: @escaping () -> Void, openSeason: (() -> Void)? = nil,
                 openReview: (() -> Void)? = nil, openYear: (() -> Void)? = nil, openBothSides: (() -> Void)? = nil) {
         self.reads = reads
@@ -56,7 +56,7 @@ public struct TrainingTrendsScreen: View {
         self.today = today
         self.reload = reload
         self.openLift = openLift
-        self.openLifts = openLifts
+        self.openStrength = openStrength
         self.openLoad = openLoad
         self.openRunning = openRunning
         self.openBody = openBody
@@ -170,7 +170,7 @@ public struct TrainingTrendsScreen: View {
             }
             if isOpen {
                 Divider()
-                CardLink("All lifts", action: openLifts).accessibilityIdentifier("open-lift-trends")
+                CardLink("More about strength", action: openStrength).accessibilityIdentifier("open-strength")
             }
         }
     }
