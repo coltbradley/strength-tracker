@@ -362,6 +362,11 @@ struct TodayView: View {
     private func loadPlan(refreshing: Bool, _ mine: Int) async {
         guard let account = model.account else { return }
         let week = self.week
+        // The first look at the day is the copy this phone saved, while the server is asked.
+        if plan == nil, let saved = account.reads.savedWeek(from: week.first!, to: week.last!) {
+            plan = saved
+            rx = todays.flatMap { account.reads.savedPrescriptions(plannedWorkoutId: $0.id)?.value ?? [] }
+        }
         // The synced rows (ST-167). They leave the week in the cache too, so
         // the session opens in a basement.
         if let rows = await account.localRows(refreshing: refreshing, online: model.isOnline),

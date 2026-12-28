@@ -246,6 +246,11 @@ struct ProgramView: View {
         let mine = latest, week = self.week
         // A read that was overtaken leaves this to the one that overtook it.
         defer { if mine == latest { loading = false } }
+        // The first look at a week is the copy this phone saved, while the server is asked.
+        if plan == nil, let saved = account.reads.savedWeek(from: week.first!, to: week.last!) {
+            plan = saved
+            for w in saved.value.workouts { rx[w.id] = account.reads.savedPrescriptions(plannedWorkoutId: w.id)?.value }
+        }
         if let rows = await account.localRows(refreshing: refreshing, online: model.isOnline),
            let answer = await rows.week(from: week.first!, to: week.last!, saving: account.cache) {
             guard mine == latest else { return }

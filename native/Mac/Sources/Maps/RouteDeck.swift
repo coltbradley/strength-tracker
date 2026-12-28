@@ -129,7 +129,8 @@ struct RouteDeck: View {
                         if isPlaying { playsOn = true }
                         stop(timeline.end * min(1, max(0, Double(drag.location.x / box.size.width))))
                     }.onEnded { _ in
-                        if playsOn { isPlaying = true }
+                        // Let go at the end, the day is over: it does not begin again.
+                        if playsOn, (at ?? 0) < timeline.end * 0.995 { isPlaying = true }
                         playsOn = false
                     })
             }

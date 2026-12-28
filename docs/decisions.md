@@ -10062,3 +10062,29 @@ A swap in a session is a skip plus an added lift: the plan is never edited and t
 stand-in's sets carry no prescription id. Suggested warm-ups are computed, never stored, and logged as warm-up sets. A
 best is a fact read from live sets and the record views, and is not shown if any of that was not read afresh. The share
 picture leaves out notes, ratings and skips. Record's search covers only what the phone holds.
+
+## 2026-12-28: Saved first, one search, one day mark
+
+- **Saved first:** Today and Program show the plan this phone saved while they ask the server. The saved copy says how old
+  it is; a read that then fails says why. The live session still keeps LOG off until its sets are read.
+- **Program** can look at any week. A running plan's runs are matched to the days on screen by date, whichever of the
+  plan's Monday weeks they are in; a week that gave no answer is said to be unread, never to have no runs. Today and
+  Program take a day's mark from one place (`PlanDayMark`). A plan written on the phone refreshes the widget's snapshot.
+- **Record** has one search over lifting and activities. Strength results never wait for the activities. A planned day is
+  counted in exercises on every device (`PlanWords.day`); "lifts" as a count is for chairlifts. A session with no plan
+  stores no name; `SessionPage.title` names it from its lifts. Weeks the server totals stay on Monday.
+- **Trends** shows once its notices and first two blocks are read, or after two seconds. Notices that come later stand
+  last until the page is opened again, so nothing being read is pushed.
+- **Check-in** is one tap for energy and one per tag; the note and the place of a pain open when wanted. After saving it
+  says at most one line, a count from history read in the last ten minutes: never a score, a mean or advice. Check-ins
+  still feed no daily trend. Siri opens the sheet and does not save by itself.
+- **The Mac's plan** keeps no queue. Typed text not in the plan stays on screen, waits behind an unsettled change, and is
+  asked about before a window closes (macOS 15 and later) or the app quits. On macOS 14 closing sends it.
+
+## 2026-12-28: The MCP server guides its reader
+
+The server returns `instructions` and four argument-free prompts (`lib/guidance.ts`). They are signposts, not gates: the
+tools and the database still enforce every rule, and no prompt counts as approval. The in-app coach sees neither, so
+nothing it needs may live only there. Answers are compact JSON. `get_program` takes optional `from` and `to`, and a
+partial answer says so. Reads that do not need each other's answer run together, each still scoped to `db.ownerId`
+(`lib/roundTrips.test.ts`). The tools and the coach's allowlist are unchanged. Not done: merging tools, output schemas.
