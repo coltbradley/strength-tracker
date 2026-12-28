@@ -23,6 +23,8 @@ struct CheckInSheet: View {
     @State private var tags: [String] = []
     @State private var energy: Int?
     @State private var pain = PainAnswer()
+    /// Opened by the alert that asks how a pain feels this morning.
+    @State private var isMorning = false
     /// False when the pain is one already tracked, so where it is needs no asking.
     @State private var placing = true
     @State private var injuries: [InjuryState] = []
@@ -77,6 +79,11 @@ struct CheckInSheet: View {
         // Saved and pocketed: the next check-in starts empty.
         .onChange(of: scenePhase) { _, phase in if phase == .background, saved != nil { dismiss() } }
         .onChange(of: Asks.shared.place) { _, place in takeAsk(place) }
+        .onChange(of: Asks.shared.isMorningPain, initial: true) { _, asked in
+            guard asked else { return }
+            Asks.shared.isMorningPain = false
+            isMorning = true
+        }
     }
 
     // MARK: Asking
@@ -218,6 +225,7 @@ struct CheckInSheet: View {
         VStack(alignment: .leading, spacing: Tokens.s6) {
             if !injuriesKnown { injuriesMissing }
             if placing { painPlace }
+            if pain.region != nil { painNumber }
             Text("Did it change training?").eyebrow(weight: .bold)
             HStack(spacing: Tokens.s4) {
                 ForEach(TrainingImpact.allCases, id: \.self) { i in
@@ -251,6 +259,23 @@ struct CheckInSheet: View {
             Button("Try again") { Task { await loadInjuries() } }.buttonStyle(KeyButtonStyle()).fixedSize()
         } else {
             Text("Loading your injury history…").font(Words.note).foregroundStyle(Theme.textDim)
+        }
+    }
+
+    /// Asked of a pain with a place, the one it is kept with. The words are
+    /// the server's own for it (`health_instrument_catalogue`).
+    var painNumber: some View {
+        VStack(alignment: .leading, spacing: Tokens.s4) {
+            Text(isMorning ? "How does it feel this morning?" : "How much does it hurt?").eyebrow(weight: .bold)
+            KeyGrid(values: Array(0...10)) { n in
+                Button("\(n)") { pain.number = pain.number == n ? nil : n }
+                    .buttonStyle(KeyButtonStyle(selected: pain.number == n, size: 18))
+                    .accessibilityLabel("Pain \(n) of 10\(n == 0 ? ", no pain" : n == 10 ? ", worst pain" : "")")
+                    .accessibilityAddTraits(pain.number == n ? .isSelected : [])
+                    .accessibilityIdentifier("pain-\(n)")
+            }
+            Text("0 is no pain, 10 is the worst pain. Optional.")
+                .font(Words.note).foregroundStyle(Theme.textDim)
         }
     }
 
@@ -340,6 +365,7 @@ struct CheckInSheet: View {
         tags = []
         energy = nil
         pain = PainAnswer()
+        isMorning = false
         placing = true
         answered = []
         error = nil
@@ -365,9 +391,9 @@ struct CheckInSheet: View {
         let now = Date()
         let matched = match.map(Self.tracked)
         let w = Injuries.checkinWrites(ownerId: account.ownerId, now: ISOTime.string(now), today: model.localDate,
-                                       note: note, tags: tags, energy: energy, pain: pain, injuries: injuries)
+                                       note: note, tags: tags, energy: energy, pain: pain, phase: isMorning ? .nextMorning : .post, injuries: injuries)
         do {
-            try SessionWrites.checkIn(account.log, episode: w.episode, checkin: w.checkin)
+            try SessionWrites.checkIn(account.log, episode: w.episode, checkin: w.checkin, painCheck: w.painCheck)
         } catch {
             self.error = error.localizedDescription
             return

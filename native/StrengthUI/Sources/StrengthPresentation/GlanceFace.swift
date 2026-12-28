@@ -215,7 +215,7 @@ public enum GlancePlace: Equatable, Sendable {
     case session
     case program(String)
     case checkIn
-    /// The running card in the record, and the ski season.
+    /// The record, all of it, with this week at its top; and the ski season.
     case runs, skiSeason
     /// One run or ski day.
     case activity(String)

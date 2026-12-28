@@ -29,8 +29,9 @@ public enum FitnessLoad {
         guard let runs = await reads.fitnessRuns(since: range.since(today)) else { return nil }
         let wanted = within(runs.value, range, today)
         let found = await reads.fitnessDigests(of: wanted, digest: RunFitness.digest, progress: progress)
-        var model = Fitness.build(found.digests, runs: wanted, anchors: await anchors?.value ?? [], range: range, today: today, timeZone: timeZone)
-        model.watch = WatchVO2Max.build(await watch?.value ?? [], speed: model.speed, range: range, today: today)
+        let known = await anchors?.value ?? []
+        var model = Fitness.build(found.digests, runs: wanted, anchors: known, range: range, today: today, timeZone: timeZone)
+        model.watch = WatchVO2Max.build(await watch?.value ?? [], speed: model.speed, anchors: known, range: range, today: today)
         return Cached(value: FitnessPage(model: model, missing: found.missing, runs: wanted.count), fetchedAt: runs.fetchedAt, stale: runs.stale)
     }
 

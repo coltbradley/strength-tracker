@@ -9,8 +9,8 @@ private func run(_ at: String, _ minutes: Double?, _ km: Double?, _ sport: Strin
               elapsedS: elapsed.map { $0 * 60 }, distanceM: km.map { $0 * 1000 }, ascentM: climb)
 }
 
-private func page(_ range: RunRange, _ today: String, _ runs: [RunRecord], _ zone: TimeZone = utc) throws -> RunTotalsModel.Page {
-    try #require(RunTotalsModel.build(RunHistory(today: today, runs: runs), timeZone: zone)?.page(range))
+private func page(_ range: RunRange, _ today: String, _ runs: [RunRecord], _ zone: TimeZone = utc, startsOn: Int = 1) throws -> RunTotalsModel.Page {
+    try #require(RunTotalsModel.build(RunHistory(today: today, runs: runs), timeZone: zone, startsOn: startsOn)?.page(range))
 }
 
 private func said(_ m: RunTotalsModel.Measure) -> String { RunTotals.words(m.pieces) }
@@ -39,6 +39,23 @@ struct RunTotalsTests {
         #expect(said(sunday.time) == "130 min" && sunday.span == "30 Nov to 6 Dec")
         #expect(sunday.against == "Compared with last week, which had no runs." && !sunday.time.spoken.contains("so far"))
         #expect(said(monday.time) == "35 min" && monday.time.change == "5 min less")
+    }
+
+    @Test("weeks begin on the chosen day in every range: the sums, what they stand beside, and the days' letters")
+    func chosenStart() throws {
+        // Sunday 6 December belongs to the week of Wednesday 9 when weeks begin on Sunday.
+        let runs = week + [run("2026-12-06", 20, 3), run("2026-11-29", 10, 2)]
+        let sunday = try page(.week, "2026-12-09", runs, startsOn: 0)
+        #expect(said(sunday.time) == "100 min" && sunday.time.change == "50 min more" && sunday.span == "6 to 9 Dec, so far")
+        #expect(sunday.ticks.map(\.label) == ["S", "M", "T", "W", "T", "F", "S"] && sunday.time.bars.map(\.value) == [20, 35, 0, 45.4])
+        #expect(said(try page(.week, "2026-12-09", runs).time) == "80 min", "Monday's week is not touched")
+        let saturday = try page(.week, "2026-12-09", runs, startsOn: 6)
+        #expect(saturday.span == "5 to 9 Dec, so far" && saturday.ticks.first?.label == "S" && saturday.totals.runs == 3)
+        #expect(try page(.week, "2026-12-05", runs, startsOn: 0).against == "Compared with last week, which had no runs.", "a Saturday then ends its week")
+        let four = try page(.month, "2026-12-09", runs, startsOn: 0)
+        #expect(four.ticks.map(\.label) == ["15 Nov", "22 Nov", "29 Nov", "6 Dec"] && four.time.texts.last?.title == "Week of Sun 6 Dec, so far (to Wed 9 Dec)")
+        let year = try page(.year, "2026-12-09", runs, startsOn: 0)
+        #expect(year.time.texts[0].title == "From Thu 1 Jan" && year.time.texts[1].title == "Week of Sun 4 Jan")
     }
 
     @Test("a run belongs to the account's day, not to UTC's")
@@ -97,8 +114,8 @@ struct RunTotalsTests {
     func noRuns() throws {
         let p = try page(.week, "2026-12-15", week)
         #expect(said(p.time) == "0 min" && said(p.distance) == "0.0 km" && p.time.change == "35 min less" && p.facts == "No runs")
-        #expect(RunTotalsModel.build(RunHistory(today: "2026-12-09", runs: []), timeZone: utc) == nil)
-        #expect(RunTotalsModel.build(RunHistory(today: "2026-12-09", runs: [run("2026-12-08", 30, 5, "walk")]), timeZone: utc) == nil)
+        #expect(RunTotalsModel.build(RunHistory(today: "2026-12-09", runs: []), timeZone: utc, startsOn: 1) == nil)
+        #expect(RunTotalsModel.build(RunHistory(today: "2026-12-09", runs: [run("2026-12-08", 30, 5, "walk")]), timeZone: utc, startsOn: 1) == nil)
     }
 
     @Test("four and thirteen weeks hold this one and stand beside as many before, to the same day")

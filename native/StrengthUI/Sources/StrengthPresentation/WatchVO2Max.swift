@@ -30,25 +30,26 @@ public struct WatchVO2Max: Equatable, Sendable {
     public var spoken: String
 
     public static let title = "VO2 max from your watch"
-    public static let key = "Each dot is a day your watch made a new estimate. The line is the average of the four weeks around that day, and the band how far one reading usually lies from it."
+    public static let key = "Each dot is one estimate. The line is a four-week average, the band the usual wobble."
     /// Read under "How this is worked out".
     static let meaning = [
         "VO2 max is Garmin's estimate, from your speed against your heart rate, and is shown when your watch has sent one. In studies its level was 3 to 10% off a laboratory's, and lower than the truth in the fittest, but it repeats well. So its level says little, and its change over months more.",
-        "Heat, hills, trail, a heart rate read at the wrist and a new watch move it without your fitness changing. A change is said when the first and last third of this time differ by 2 points or more, and by twice what readings usually differ.",
+        "Heat, hills, trail, illness, a heart rate read at the wrist and a new watch move it without your fitness changing. Speed at the same heart rate only counts level ground and a chest strap, so go by that where the two differ.",
+        "A change in VO2 max is said when the first and last third of this time differ by 2 points or more, or 3 in under nine months, and by twice what readings usually differ.",
     ]
 
-    /// Worth a word, and how many times the usual scatter.
-    static let least = 2.0, scatters = 2.0
+    /// Worth a word, and how many times the usual scatter. In less than `long` days a slow wander passes for a change more easily.
+    static let least = 2.0, leastSoon = 3.0, long = 270, scatters = 2.0
     /// Days in the average, and after which a reading is old.
     static let window = 28, old = 28
 
-    /// `speed` is the page's own answer over the same time. nil without readings.
-    public static func build(_ readings: [VO2MaxReading], speed: Fitness.Trend?, range: LookBack, today: String) -> WatchVO2Max? {
+    /// `speed` is the page's own answer over the same time, `anchors` the thresholds in use. nil without readings.
+    public static func build(_ readings: [VO2MaxReading], speed: Fitness.Trend?, anchors: [RunAnchor] = [], range: LookBack, today: String) -> WatchVO2Max? {
         let since = range.since(today).flatMap(Dates.dayNumber) ?? .min
         let dots = readings.compactMap { r in Dates.dayNumber(r.day).map { Fitness.Dot(id: r.day, day: $0, value: r.value) } }
             .filter { $0.day >= since }.sorted { $0.day < $1.day }
         guard let newest = dots.last else { return nil }
-        let change = MonthsChange.of(dots.map { .init(day: $0.day, value: $0.value) }, least: least)
+        let change = MonthsChange.of(dots.map { .init(day: $0.day, value: $0.value) }, least: newest.day - dots[0].day < long ? leastSoon : least)
         let lately = mean(dots.filter { $0.day > newest.day - window })
         func whole(_ v: Double) -> Int { Int(v.rounded()) }
 
@@ -64,7 +65,12 @@ public struct WatchVO2Max: Equatable, Sendable {
         } else {
             sentence = "Around \(whole(lately)). Too few readings yet to say whether it changes."
         }
-        let (beside, next) = change == nil ? (nil, nil) : words(up, speed)
+        let quicker = Self.quicker(speed)
+        let beside = change == nil ? nil : Self.beside(up, quicker, speed)
+        // Not when one was tested since it rose; the watch's own figure and an age are no test.
+        let rose = change?.late.days.lowerBound ?? .max
+        let isTested = anchors.contains { !["watch_estimate", "maf"].contains($0.method) && (Dates.dayNumber($0.measuredOn) ?? .min) >= rose }
+        let next = up == true && quicker == true && !isTested ? "Time to test your threshold again." : nil
         let scatter = change?.scatter ?? 0
         // The watch itself shows whole points, so the band is never narrower than one.
         let half = max(1, scatter)
@@ -81,25 +87,21 @@ public struct WatchVO2Max: Equatable, Sendable {
 
     private static func mean(_ d: [Fitness.Dot]) -> Double { d.reduce(0) { $0 + $1.value } / Double(max(1, d.count)) }
 
-    /// Never a second answer: each case says how it stands to the first.
-    private static func words(_ up: Bool?, _ speed: Fitness.Trend?) -> (String?, String?) {
-        let compared = speed.map { MonthsChange.of($0.dots.map { .init(day: $0.day, value: $0.value) }, least: 0) != nil } ?? false
+    /// Whether the page's own answer is quicker or slower; nil without a clear change.
+    private static func quicker(_ speed: Fitness.Trend?) -> Bool? {
         // Seconds to the kilometre or mile: fewer is quicker.
-        let quicker = speed.flatMap { s in s.levels.count == 2 ? s.levels[1].value < s.levels[0].value : nil }
-        let lowers = "Heat, illness, a break from running or runs without a chest strap each lower it for a while, so look there first."
-        switch (up, quicker) {
-        case (nil, nil): return (nil, nil)
-        case (nil, let q?):
-            return ("Your speed at the same heart rate got \(q ? "better" : "worse"). Go by that: it moves before this does, and leaves out hills and wrist readings.", nil)
-        case (true?, true?):
-            return ("It agrees with your speed at the same heart rate.", "Thresholds measured before this may now be too low. A new time trial would bring your zones up to date.")
-        case (false?, false?):
-            return ("It agrees with your speed at the same heart rate.", lowers)
-        case (let u?, _?):
-            return ("Your speed at the same heart rate went the other way. Go by that: it only counts level ground and a chest strap, and this one also moves with heat, hills and wrist readings.", u ? nil : lowers)
-        case (let u?, nil):
-            return (compared ? "Your speed at the same heart rate shows no clear change, so take this as a hint and not as an answer."
-                        : "There are too few runs with a chest strap to hold it against your speed at the same heart rate.", u ? nil : lowers)
+        speed.flatMap { s in s.levels.count == 2 ? s.levels[1].value < s.levels[0].value : nil }
+    }
+
+    /// Never a second answer: one sentence on how it stands to the first.
+    private static func beside(_ up: Bool?, _ quicker: Bool?, _ speed: Fitness.Trend?) -> String? {
+        if let up, let quicker {
+            return up == quicker ? "It agrees with your speed at the same heart rate." : "Your speed at the same heart rate went the other way: go by that."
         }
+        if let quicker { return "Your speed at the same heart rate got \(quicker ? "better" : "worse"): go by that." }
+        guard up != nil else { return nil }
+        let compared = speed.map { MonthsChange.of($0.dots.map { .init(day: $0.day, value: $0.value) }, least: 0) != nil } ?? false
+        return compared ? "Your speed at the same heart rate shows no clear change, so take this as a hint."
+            : "Too few runs with a chest strap to check it against your speed."
     }
 }

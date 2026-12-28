@@ -54,6 +54,19 @@ struct InjuryTimelineTests {
         #expect(InjuryTimeline.build(old, timeZone: utc).earlier.map(\.title) == ["Hip"])
     }
 
+    @Test("the weekly questions are told of only where a score is shown, and which way pain goes only where a pain is")
+    func scales() async throws {
+        var d = try await data()
+        let full = InjuryTimeline.build(d, timeZone: utc)
+        #expect(full.meaning.contains { $0.contains("weekly questions") } && full.painScale == "Pain is as you gave it: 0 is no pain, 10 is the worst pain.")
+        // One of an injury that is not shown is no reason to explain them.
+        d.scores = [InjuryScore(episodeId: "proposed", instrument: "ostrc_o2", recallEnd: "2026-12-01", severity: 99)]
+        d.pains = []
+        let bare = InjuryTimeline.build(d, timeZone: utc)
+        let words = bare.meaning + bare.episodes.flatMap { $0.rows.map(\.text) + [$0.note ?? ""] }
+        #expect(!words.contains { $0.contains("questions") || $0.contains("of 100") } && bare.painScale == nil && bare.meaning.count == full.meaning.count - 1)
+    }
+
     @Test("Body says which are open, the newest first, and nothing when none is")
     func open() async throws {
         var d = try await data()
@@ -67,7 +80,7 @@ struct InjuryTimelineTests {
     @Test("no advice and no cause in its words")
     func words() async throws {
         let t = InjuryTimeline.build(try await data(), timeZone: utc)
-        let all = (t.episodes.map(\.spoken) + t.episodes.flatMap { $0.rows.map(\.text) } + InjuryTimeline.meaning).joined(separator: " ").lowercased()
+        let all = (t.episodes.map(\.spoken) + t.episodes.flatMap { $0.rows.map(\.text) } + t.meaning).joined(separator: " ").lowercased()
         for w in ["because", "you should", "risk", "rest ", "led to", "healed", "ratio"] { #expect(!all.contains(w), "\(w)") }
     }
 }

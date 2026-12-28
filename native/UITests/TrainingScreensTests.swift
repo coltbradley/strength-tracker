@@ -164,7 +164,8 @@ final class TrainingScreensTests: XCTestCase {
         XCTAssertTrue(distance.isSelected && !time.isSelected)
         for range in ["4 weeks", "3 months", "Year"] {
             let before = time.label
-            app.buttons[range].firstMatch.tap()
+            // Not the way to the year, which has the same name.
+            app.buttons.matching(NSPredicate(format: "label == %@ AND identifier != 'open-year'", range)).firstMatch.tap()
             XCTAssertTrue(time.waitForExistence(timeout: 5))
             XCTAssertNotEqual(time.label, before)
             XCTAssertTrue(distance.isSelected, "the chart keeps to the number that was tapped")

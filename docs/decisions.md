@@ -10869,6 +10869,26 @@ page: Program has them, and there they can be opened.
 - **Words.** "Your heart worked about 4% harder for the same speed late on" is the same share as before (metres to a heartbeat, on
   like slopes). A threshold from training bests is "Probably a little low": such runs are seldom all out.
 
+## 2026-12-28: The finish says how it went, and a pain can be given a number (iPhone)
+
+- **One line of counts** stands at the top of the finish and of the workout's page in the Record: "3 lifts up on last time, 1 the
+  same · 1 new best". Both take it from `LastTime.summary` over the same reads (`WorkoutPast`). It is no score, ratio or praise, and
+  it is absent where nothing was compared. A new best is said apart, since that lift is mostly one of those already counted.
+- **A lift is counted once,** by its best set against last time's, as its own card reads it. More load for fewer reps is "heavier
+  for fewer reps", neither up nor lower. Fewer sets with the same best set are "the same": the plan often asks for fewer. A lighter
+  week reads "4 lifts lower than last time", and nothing more. First times are named only beside a lift that was compared. Lifts
+  that cannot be compared, or whose past could not be read, are left out, and the second is said.
+- **Pain, 0 to 10,** is asked at a check-in about a pain that has a place, and it is optional. It goes through the queue as
+  `record_pain_check` into `pain_checks`, which was there already: no migration. It is `post`, "pain now", except when the check-in
+  was opened by the alert "How does it feel this morning?", when it is `next_morning`; otherwise that alert would ask again the
+  next day. Nothing given writes nothing; a 0 given is a 0. The running verdict already reads these: over 3 holds running.
+- **An alert that asks how something feels opens the check-in** when tapped (`next_morning_pain`, `ostrc_weekly`). The weekly
+  injury questions themselves are still not built (their wording is
+  still to be checked, see 2026-12-24); the injuries page speaks of them only where a score is shown.
+- **The "This week" widget opens the whole Record,** unfiltered, with this week at its top. It used to leave the Record on Endurance.
+- **Run totals begin the week on the chosen day,** as the Record does, and so does that widget. They are added up on the device from
+  single runs. Weeks that the server adds up (`v_legs_weekly`, `v_weekly_summary`) still begin on Monday.
+
 ## 2026-12-28: VO2 max and threshold heart rate from the watch (feat/vo2max)
 
 The athlete asked for VO2 max and any other reading worth having, as signal and not as more data. Two came in. Migration
@@ -10878,12 +10898,13 @@ The athlete asked for VO2 max and any other reading worth having, as signal and 
   low in the highly trained, but gave nearly the same answer twice (ICC 0.99; Forerunner 245, 35 athletes, PMC12881131). Heat, hills
   and a wrist sensor move it for a while. No study was found that follows its change beside a laboratory's over months, or on trails.
 - **One answer on the page.** "Speed at the same heart rate" stays the answer to "are you getting fitter"; VO2 max stands under it and
-  says whether it agrees. Where they differ it says to go by the speed, and why. It gives one thing to do: up and agreeing, test the
-  threshold again; down, look at heat, illness, a break or a missing strap first.
-- **When a change is said:** the first and last third differ by 2 points or more, by twice the usual scatter, and by what
-  `MonthsChange` asks. Simulated for an estimate that wanders by 1 point over three weeks and is read three times a week, with no
-  real change: said in about 1 of 100 years and 6 of 100 quarters. A true change of 4 points in a year is said about 3 times in 4,
-  of 2 points seldom. An estimate that wanders wider or slower is said to have moved more often (up to about 1 in 5), and it has:
+  says in one sentence whether it agrees. Where they differ it says to go by the speed; why is under "How this is worked out". It gives
+  one thing to do, and only when it applies: up, agreeing and no threshold tested since, test it again.
+- **When a change is said:** the first and last third differ by 2 points or more (3 when the readings span under nine months), by twice the
+  usual scatter, and by what `MonthsChange` asks. Simulated for an estimate that wanders by 1 point over three weeks and is read three
+  times a week, with no real change: said in about 1 of 100 years, 2 of 100 spans of nine months and 1 of 100 quarters (with 2 points a
+  quarter was wrong 6 times in 100). A true change of 4 points is said about 3 times in 4 over a year and 1 in 3 over a quarter. An
+  estimate that wanders wider or slower is said to have moved more often (up to about 1 in 15), and it has:
   the sentence is about the estimate, and the line under it says what the speed shows. The band is the usual scatter, at least a point.
 - **The threshold arrives as a proposal** (`zone_sets`, `lthr`, method `watch_estimate`, low confidence, `propose_watch_threshold`), by
   the rules of the nightly engine, and never over a tested or hand-set value that is not stale. It is what Garmin uses for its zones, so it can also be

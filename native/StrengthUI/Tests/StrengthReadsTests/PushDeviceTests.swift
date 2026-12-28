@@ -126,4 +126,10 @@ struct PushDeviceTests {
         #expect(PushAlert.showsWhileOpen(kind: "ostrc_weekly"))
         #expect(PushAlert.showsWhileOpen(kind: nil))
     }
+
+    @Test func anAlertThatAsksHowItFeelsOpensTheCheckIn() {
+        #expect(PushAlert.opensCheckIn(kind: "next_morning_pain") && PushAlert.opensCheckIn(kind: "ostrc_weekly"))
+        #expect(!PushAlert.opensCheckIn(kind: "rest") && !PushAlert.opensCheckIn(kind: "workout") && !PushAlert.opensCheckIn(kind: nil))
+        #expect(PushAlert.asksOfTheMorning(kind: "next_morning_pain") && !PushAlert.asksOfTheMorning(kind: "ostrc_weekly"))
+    }
 }

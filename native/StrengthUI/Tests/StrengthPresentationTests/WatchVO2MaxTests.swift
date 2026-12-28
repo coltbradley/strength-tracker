@@ -37,18 +37,18 @@ struct WatchVO2MaxTests {
 
         let both = try build(up, quicker)
         #expect(both.sentence == "Up about 4 over this time: around 48 then, 52 now.", "\(both.sentence)")
-        #expect(both.beside == "It agrees with your speed at the same heart rate." && both.next?.contains("time trial") == true)
+        #expect(both.beside == "It agrees with your speed at the same heart rate." && both.next == "Time to test your threshold again.")
         let fell = try build(down, slower)
-        #expect(fell.sentence.hasPrefix("Down about 4") && fell.beside?.hasPrefix("It agrees") == true && fell.next?.contains("look there first") == true)
+        #expect(fell.sentence.hasPrefix("Down about 4") && fell.beside?.hasPrefix("It agrees") == true && fell.next == nil)
 
         for (r, s) in [(up, slower), (down, quicker)] {
             let m = try build(r, s)
-            #expect(m.beside?.contains("went the other way. Go by that") == true)
-            #expect(m.next?.contains("time trial") != true, "no advice from the one not to go by")
+            #expect(m.beside?.contains("went the other way: go by that.") == true)
+            #expect(m.next == nil, "no advice from the one not to go by")
         }
-        for r in [up, down] { #expect(try build(r, same).beside?.contains("a hint and not") == true) }
-        for s in [nil, speed(from: 330, to: 300, runs: 3)] { #expect(try build(up, s).beside?.contains("too few runs with a chest strap") == true) }
-        #expect(try build(flat, quicker).beside?.contains("got better. Go by that") == true)
+        for r in [up, down] { #expect(try build(r, same).beside?.contains("as a hint") == true) }
+        for s in [nil, speed(from: 330, to: 300, runs: 3)] { #expect(try build(up, s).beside?.contains("Too few runs with a chest strap") == true) }
+        #expect(try build(flat, quicker).beside?.contains("got better: go by that") == true)
         #expect(try build(flat, slower).beside?.contains("got worse") == true)
         let quiet = try build(flat, same)
         #expect(quiet.sentence == "No clear change over this time: around 50." && quiet.beside == nil && quiet.next == nil)
@@ -58,6 +58,25 @@ struct WatchVO2MaxTests {
     func wobble() throws {
         #expect(try build(readings(from: 49, to: 51.5, wobble: 0.2), nil).sentence.hasPrefix("No clear change"))
         #expect(try build(readings(from: 48, to: 52, wobble: 2), nil).sentence.hasPrefix("No clear change"))
+    }
+
+    @Test("a threshold tested since it rose is not asked for again; the watch's own is no test")
+    func tested() throws {
+        func next(_ method: String, _ day: String) -> String? {
+            let a = RunAnchor(anchor: "lthr", method: method, confidence: "high", value: 168, inUse: true, measuredOn: day, stale: false)
+            return WatchVO2Max.build(readings(from: 47, to: 53), speed: speed(from: 330, to: 300), anchors: [a], range: .year, today: today)?.next
+        }
+        #expect(next("tt_30min", "2026-11-20") == nil)
+        #expect(next("tt_30min", "2026-03-01") != nil && next("watch_estimate", "2026-11-20") != nil)
+    }
+
+    @Test("under nine months it asks for three points")
+    func soon() throws {
+        // Thirds differ by two thirds of the whole.
+        #expect(try build(readings(from: 48, to: 51.9, days: 85), nil, .quarter).sentence.hasPrefix("No clear change"))
+        #expect(try build(readings(from: 48, to: 51.9), nil).sentence.hasPrefix("Up about"))
+        let m = try build(readings(from: 47, to: 52.4, days: 85), nil, .quarter)
+        #expect(m.sentence.hasPrefix("Up about") && !m.line.isEmpty, "\(m.sentence)")
     }
 
     @Test("few readings are one number and no picture; none is no card")
@@ -101,20 +120,20 @@ struct WatchVO2MaxTests {
         }
         func normal() -> Double { (-2 * log(max(1e-12, unit()))).squareRoot() * cos(2 * .pi * unit()) }
         let end = Dates.dayNumber(today)!, keep = exp(-1.0 / 21)
-        func said(_ change: Double) -> Double {
+        func said(_ change: Double, _ days: Int = 364) -> Double {
             var n = 0
             for _ in 0..<300 {
                 var x = normal(), r: [VO2MaxReading] = []
-                for d in 0..<364 {
+                for d in 0..<days {
                     x = keep * x + (1 - keep * keep).squareRoot() * normal()
-                    if unit() < 3.0 / 7 { r.append(VO2MaxReading(day: Dates.day(fromNumber: end - 363 + d), value: ((50 + x + change * Double(d) / 363) * 10).rounded() / 10)) }
+                    if unit() < 3.0 / 7 { r.append(VO2MaxReading(day: Dates.day(fromNumber: end - days + 1 + d), value: ((50 + x + change * Double(d) / Double(days - 1)) * 10).rounded() / 10)) }
                 }
                 if let s = WatchVO2Max.build(r, speed: nil, range: .year, today: today)?.sentence, !s.hasPrefix("No clear") { n += 1 }
             }
             return Double(n) / 300
         }
-        let none = said(0), five = said(5)
-        #expect(none <= 0.04, "\(none)")
+        let none = said(0), five = said(5), quarter = said(0, 91)
+        #expect(none <= 0.03 && quarter <= 0.03, "\(none) \(quarter)")
         #expect(five >= 0.8, "\(five)")
     }
 }

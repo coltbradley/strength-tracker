@@ -28,11 +28,17 @@ extension FixtureReads: FitnessReads {
 
     /// Better by about four over the same months, with a hot spell in the middle.
     public func fitnessVO2Max(since: String?) async -> Cached<[VO2MaxReading]>? {
-        wrap(stride(from: 177, through: 1, by: -3).map { ago in
-            let share = Double(177 - ago) / 176, hot = max(0, 1 - abs(Double(ago) - 120) / 18) * 1.6
-            let value = 47.6 + 5.6 * share - hot + [0.3, -0.4, 0.1, 0.5, -0.2, -0.3, 0][ago / 3 % 7]
-            return VO2MaxReading(day: PostgRESTAnalysisReads.day("2026-12-07", minus: ago), value: (value * 10).rounded() / 10)
-        }.filter { r in since.map { r.day >= $0 } ?? true })
+        let wobble: [Double] = [0.3, -0.4, 0.1, 0.5, -0.2, -0.3, 0]
+        var out: [VO2MaxReading] = []
+        for ago in stride(from: 177, through: 1, by: -3) {
+            let share: Double = Double(177 - ago) / 176
+            let hot: Double = 1.6 * max(0, 1 - abs(Double(ago) - 120) / 18)
+            let value: Double = 47.6 + 5.6 * share - hot + wobble[(ago / 3) % 7]
+            let day = PostgRESTAnalysisReads.day("2026-12-07", minus: ago)
+            if let since, day < since { continue }
+            out.append(VO2MaxReading(day: day, value: (value * 10).rounded() / 10))
+        }
+        return wrap(out)
     }
 
     /// One of those runs, for its own page.

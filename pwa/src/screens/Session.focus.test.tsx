@@ -2286,9 +2286,14 @@ describe("Session per-set receipts", () => {
     fireEvent(window, new Event("online"));
     expect(await screen.findByRole("note", { name: R.synced })).toBeTruthy();
     expect(reports()).toBe(1);
-    const proven = vi.mocked(getExactSetReceiptIds).mock.calls.length;
+    // A read asked for while it was failing may still be on its way: count once none is.
+    let proven = -1;
+    while (proven !== vi.mocked(getExactSetReceiptIds).mock.calls.length) {
+      proven = vi.mocked(getExactSetReceiptIds).mock.calls.length;
+      await act(async () => { await new Promise((r) => setTimeout(r, 100)); });
+    }
     fireEvent(document, new Event("visibilitychange"));
-    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 100)); });
     expect(vi.mocked(getExactSetReceiptIds).mock.calls.length).toBe(proven);
   });
 

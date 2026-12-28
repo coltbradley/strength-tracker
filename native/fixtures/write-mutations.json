@@ -88,7 +88,7 @@
           "exercise_id" : "Dumbbell_Row",
           "id" : "00000000-0000-4000-8000-000000000103",
           "load_entry" : "per_side",
-          "load_kg" : 58.969999999999999,
+          "load_kg" : 58.97,
           "performed_at" : "2026-12-06T10:00:00.000Z",
           "prescription_id" : null,
           "reps" : 12,
@@ -311,7 +311,7 @@
             "session_rpe" : "2026-12-06T11:00:00.000Z"
           },
           "patch" : {
-            "bodyweight_kg" : 81.650000000000006,
+            "bodyweight_kg" : 81.65,
             "ended_at" : "2026-12-06T11:00:00.000Z",
             "session_rpe" : 7
           },
@@ -403,6 +403,26 @@
       "name" : "insert_checkin"
     },
     {
+      "body" : {
+        "args" : {
+          "captured_at" : "2026-12-06T09:30:00.000Z",
+          "episode_id" : "00000000-0000-4000-8000-000000000301",
+          "id" : "00000000-0000-4000-8000-000000000304",
+          "nrs_0_10" : 4,
+          "phase" : "post"
+        },
+        "client" : {
+          "build" : "fixture",
+          "platform" : "ios"
+        },
+        "issued_at" : "2026-12-06T10:00:00.000Z",
+        "mutation_id" : "00000000-0000-4000-9100-000000000017",
+        "name" : "record_pain_check",
+        "version" : 1
+      },
+      "kind" : "mutation"
+    },
+    {
       "args" : {
         "closed_on" : "2026-12-06",
         "id" : "00000000-0000-4000-8000-000000000301"
@@ -428,7 +448,7 @@
           "platform" : "ios"
         },
         "issued_at" : "2026-12-06T10:00:00.000Z",
-        "mutation_id" : "00000000-0000-4000-9100-000000000017",
+        "mutation_id" : "00000000-0000-4000-9100-000000000018",
         "name" : "set_exercise_pref",
         "version" : 1
       },
@@ -452,7 +472,7 @@
           "platform" : "ios"
         },
         "issued_at" : "2026-12-06T10:00:00.000Z",
-        "mutation_id" : "00000000-0000-4000-9100-000000000018",
+        "mutation_id" : "00000000-0000-4000-9100-000000000019",
         "name" : "set_exercise_pref",
         "version" : 1
       },
@@ -476,7 +496,7 @@
           "platform" : "ios"
         },
         "issued_at" : "2026-12-06T10:00:00.000Z",
-        "mutation_id" : "00000000-0000-4000-9100-000000000019",
+        "mutation_id" : "00000000-0000-4000-9100-000000000020",
         "name" : "set_exercise_pref",
         "version" : 1
       },
@@ -494,7 +514,7 @@
           "platform" : "ios"
         },
         "issued_at" : "2026-12-06T10:00:00.000Z",
-        "mutation_id" : "00000000-0000-4000-9100-000000000020",
+        "mutation_id" : "00000000-0000-4000-9100-000000000021",
         "name" : "log_bodyweight",
         "version" : 1
       },
@@ -504,14 +524,14 @@
       "body" : {
         "args" : {
           "id" : "00000000-0000-4000-8000-000000000501",
-          "weight_kg" : 81.799999999999997
+          "weight_kg" : 81.8
         },
         "client" : {
           "build" : "fixture",
           "platform" : "ios"
         },
         "issued_at" : "2026-12-06T10:00:00.000Z",
-        "mutation_id" : "00000000-0000-4000-9100-000000000021",
+        "mutation_id" : "00000000-0000-4000-9100-000000000022",
         "name" : "edit_bodyweight",
         "version" : 1
       },
@@ -529,7 +549,7 @@
           "platform" : "ios"
         },
         "issued_at" : "2026-12-06T10:00:00.000Z",
-        "mutation_id" : "00000000-0000-4000-9100-000000000022",
+        "mutation_id" : "00000000-0000-4000-9100-000000000023",
         "name" : "log_bodyweight",
         "version" : 1
       },
@@ -545,7 +565,7 @@
           "platform" : "ios"
         },
         "issued_at" : "2026-12-06T10:00:00.000Z",
-        "mutation_id" : "00000000-0000-4000-9100-000000000023",
+        "mutation_id" : "00000000-0000-4000-9100-000000000024",
         "name" : "delete_bodyweight",
         "version" : 1
       },
@@ -562,7 +582,7 @@
           "platform" : "ios"
         },
         "issued_at" : "2026-12-06T10:00:00.000Z",
-        "mutation_id" : "00000000-0000-4000-9100-000000000024",
+        "mutation_id" : "00000000-0000-4000-9100-000000000025",
         "name" : "rename_session",
         "version" : 1
       },
@@ -579,7 +599,7 @@
           "platform" : "ios"
         },
         "issued_at" : "2026-12-06T10:00:00.000Z",
-        "mutation_id" : "00000000-0000-4000-9100-000000000025",
+        "mutation_id" : "00000000-0000-4000-9100-000000000026",
         "name" : "rename_activity",
         "version" : 1
       },
@@ -596,7 +616,7 @@
           "platform" : "ios"
         },
         "issued_at" : "2026-12-06T10:00:00.000Z",
-        "mutation_id" : "00000000-0000-4000-9100-000000000026",
+        "mutation_id" : "00000000-0000-4000-9100-000000000027",
         "name" : "rename_activity",
         "version" : 1
       },
