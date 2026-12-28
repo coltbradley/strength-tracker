@@ -1,6 +1,6 @@
 // The Record tab's two segments (frames N1 and N2, ST-179): Strength is this
 // app's own screen; Endurance is the Mac app's, over the same reads. Body is
-// under Trends, which also draws it with `BodySignals` below.
+// under Trends (`WellnessScreen`).
 //
 // Those reads keep what they fetched (routes, heart rate, sleep) in one folder
 // that belongs to one account: another account's sign-in empties it, and so
@@ -132,22 +132,6 @@ struct RecordTab: View {
 
     private var opening: Binding<String?> {
         Binding(get: { model.activityFiles.opening }, set: { model.activityFiles.opening = $0 })
-    }
-}
-
-/// Twenty-eight days of body signals ending today; a day early on the
-/// instant, so no zone's first day is cut.
-struct BodySignals: View {
-    let reads: RunReads.Source
-    let timeZone: TimeZone
-    let unit: LoadUnit
-    let reload: Int
-
-    var body: some View {
-        let now = Date()
-        let day = AccountDay(now, timeZone)
-        WellnessScreen(reads: reads, timeZone: timeZone, unit: unit, today: day.today, since: day.adding(-27),
-                       weighedSince: now.addingTimeInterval(-29 * 86_400).ISO8601Format(), reload: reload)
     }
 }
 

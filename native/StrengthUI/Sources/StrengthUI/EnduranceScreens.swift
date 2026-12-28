@@ -566,50 +566,7 @@ struct LapTable: View {
     }
 }
 
-// MARK: Wellness
-
-public struct WellnessScreen: View {
-    let reads: any EnduranceReads
-    let timeZone: TimeZone
-    let unit: LoadUnit
-    let today: String
-    let since: String
-    let weighedSince: String
-    let reload: Int
-
-    /// `today` and `since` are local dates (YYYY-MM-DD); `weighedSince` is an
-    /// ISO 8601 instant at or before the start of `since`.
-    public init(reads: any EnduranceReads, timeZone: TimeZone, unit: LoadUnit, today: String, since: String, weighedSince: String, reload: Int) {
-        self.reads = reads
-        self.timeZone = timeZone
-        self.unit = unit
-        self.today = today
-        self.since = since
-        self.weighedSince = weighedSince
-        self.reload = reload
-    }
-
-    public var body: some View {
-        let reads = reads
-        let since = since
-        let weighedSince = weighedSince
-        ReadView(reload: reload, timeZone: timeZone, load: { await reads.wellness(since: since, weighedSince: weighedSince) }) { snapshot in
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 16)], spacing: 16) {
-                        ForEach(WellnessModel.tiles(snapshot, today: today, unit: unit, timeZone: timeZone)) { WellnessTileView(tile: $0) }
-                    }
-                    if snapshot.signals.isEmpty {
-                        Text("Sleep, resting heart rate and HRV appear here once your watch syncs.").foregroundStyle(Theme.textDim)
-                    }
-                    Text(WellnessModel.footer).font(Words.plain).foregroundStyle(Theme.textDim)
-                }
-                .padding(16)
-            }
-        }
-        .screenTitle("Body")
-    }
-}
+// MARK: Weight (the Body page itself is BodyScreen.swift)
 
 struct WellnessTileView: View {
     let tile: WellnessTile
@@ -643,7 +600,7 @@ struct WellnessTileView: View {
                 .chartXAxis(.hidden)
                 .frame(height: 90)
                 HStack {
-                    Text("28 days")
+                    Text("\(tile.days.count) days")
                     Spacer()
                     Text("today")
                 }

@@ -50,6 +50,17 @@ extension FixtureReads: EnduranceReads {
         wrap(WellnessSnapshot(signals: Self.signals, nights: Self.nights.filter { $0.day >= since }, weighIns: Self.weighIns))
     }
 
+    /// Made up: one short night, and a harder day every fifth.
+    public func bodyContext(since: String) async -> Cached<BodyContext>? {
+        let days = Self.nights.map(\.day)
+        let load = days.enumerated().compactMap { i, day -> DayLoad? in
+            i % 5 == 1 ? DayLoad(localDate: day, sessions: 1, ratedSessions: 1, loadAu: 700)
+                : i % 5 > 2 ? DayLoad(localDate: day, sessions: 1, ratedSessions: 1, loadAu: 300) : nil
+        }
+        return wrap(BodyContext(checkIns: [DayTags(localDate: days[25], tags: ["slept_badly"])].filter { $0.localDate >= since },
+                                load: load.filter { $0.localDate >= since }))
+    }
+
     static let demoRun = "k|jfFv~dkV`DbBp@uCcBcB|Ip@q@cBbB?p@cBp@p@p@gEbB?q@fE?bBbBp@cBxFp@p@bByFp@?q@uCp@cBfEuCp@yFbB?uC|Ip@p@q@p@p@p@?xFyFdPbBxFcBtC?xFuCbB?nKp@p@q@p@bB?p@gEp@??tCuCtCp@p@gEfE?bByFbBcBfEcBp@?bBuCp@cBtCq@q@q@tC?bBfEjHq@bBbB?p@xFjHbBfExFyF?gEuCbBbBp@cBbBbBbBq@?bB|IxFq@?q@fEcBp@?fEq@?q@fEcBp@q@nKuCfEtCp@?tCtCq@bBuCfEtC?tCbBbBq@bBp@jHuCbBp@bBtC?q@xFbBq@bBbBq@p@oKbBuCgEkHuC?gEgEcBcBrN?|Ip@p@kHp@kHkHyFp@q@gEcB?q@cB?cBjHkH?yFq@??uCuCtCq@cBq@p@q@yF}IgEbBuCq@yFcB?q@bBgEcBkHbByFfEyF?gEgEoKgEq@oKgEgEcB?uCfEuCcBq@p@q@q@p@cBoKgE?yFcBcBuCq@q@tCgEp@}Iq@?cBfE??cBq@?p@kHxF?bBcBp@gEnK}Iq@gEq@?fEkH?yFbBgE?uCfEgEfE?fEgEfEp@q@p@p@tCfEyFfEcBtCfEp@xFhSfEp@tCgEjHnKtCyF`M?bBbB?q@jHfE?tCcBp@tCbB?q@fEp@??|IfEcBbBbBp@kHbBcBfEp@bB`MxFcBxFp@bBcB`M?fEbBp@yFxFgEp@??fEtCp@bBkHbB?tCgEfEcBq@cBbBkH?uCgEkH?gEcBq@p@cBuCcB?cBuCcBq@uCp@uCbBq@kAyF"
     static let demoKm: [[Double]] = [
         [1, 37.90475, -122.581], [2, 37.90225, -122.57968], [3, 37.90325, -122.58731], [4, 37.90404, -122.59329], [5, 37.9081,
