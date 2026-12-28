@@ -4,9 +4,12 @@
 -- person stands for the race".
 --
 -- One row per measure of the race's own lens (coach_goal_lens), plus climb and
--- descent when the race's are known: `now` (the last 28 days), `asks` (only
+-- descent when the race's are known: `now` (the last 6 weeks), `asks` (only
 -- what the race or the athlete's own plan says, never inferred), `own` (their
--- own earlier figure and which one), `n` and `trust`. 'unknown' is said, never
+-- own earlier figure and which one), `n` and `trust`. The weeks, the earlier
+-- build and what counts as the longest run are those of the app's card "On
+-- track" (OnTrackBuild.swift), so the agent and the page say one figure:
+-- vectors/server/race_build.json holds both to it. 'unknown' is said, never
 -- a zero. No readiness score, no percentage, no predicted time.
 
 create function public.race_readiness(p_user uuid default auth.uid(), p_event uuid default null) returns jsonb
@@ -14,7 +17,8 @@ language plpgsql stable
 set search_path = public, pg_temp
 as $$
 declare
-  c_days constant int := 28;
+  c_days constant int := 42;   -- OnTrack.span
+  c_reach constant int := 112; -- OnTrack.reach: farther out than this no build has begun
   v_today date;
   v_race events%rowtype;
   v_ref events%rowtype;
@@ -27,7 +31,12 @@ declare
   v_own_ok boolean;
   v_ids uuid[];
   v_efforts jsonb := '{}';
+  v_to date;
+  v_from date;
   v_ref_to date;
+  v_ref_from date;
+  v_finishes boolean;
+  v_first timestamptz;  -- their first recorded run
   v_rows jsonb := '[]';
   v_goal_speed numeric;
   n record;
@@ -43,11 +52,13 @@ begin
    where e.id = coalesce(p_event, public.goal_race(p_user, v_today)) and e.user_id = p_user
      and e.kind = 'race' and e.discarded_at is null;
   if v_race.id is null then return null; end if;
+  -- The app's line for a race with no time in mind (RaceGoal).
+  v_finishes := v_race.goal_time_s is null and split_part(coalesce(v_race.notes, ''), E'\n', 1) = 'Goal: just finish';
   v_head := jsonb_build_object('event_id', v_race.id, 'name', v_race.name, 'on', v_race.event_on,
     'days_to', v_race.event_on - v_today, 'priority', v_race.priority, 'km', coalesce(to_jsonb(v_race.distance_km), '"unknown"'),
     'ascent_m', coalesce(to_jsonb(v_race.ascent_m), '"unknown"'), 'descent_m', coalesce(to_jsonb(v_race.descent_m), '"unknown"'),
     'terrain', coalesce(v_race.terrain, 'unknown'),
-    'goal_min', coalesce(to_jsonb(round(v_race.goal_time_s / 60.0)), '"unknown"'));
+    'goal_min', coalesce(to_jsonb(round(v_race.goal_time_s / 60.0)), case when v_finishes then '"just finish"'::jsonb else '"unknown"' end));
   if v_race.event_on < v_today then
     return jsonb_build_object('as_of', v_today, 'race', v_head, 'lens', 'race_is_past', 'measures', '[]'::jsonb, 'missing', '[]'::jsonb);
   end if;
@@ -60,26 +71,39 @@ begin
   if v_race.ascent_m is not null then v_names := v_names || 'ascent_m'::text; end if;
   v_goal_speed := round(v_race.distance_km * 1000 / nullif(v_race.goal_time_s, 0), 2);
 
-  -- THEIR OWN REFERENCE: the same weeks out before their last like race (within
-  -- 20% of the distance, done), else the best of the 12 weeks before these four.
-  select e.* into v_ref from events e
-   where e.user_id = p_user and e.kind = 'race' and e.discarded_at is null and e.event_on < v_today - 84
-     and abs(e.distance_km - v_race.distance_km) <= 0.2 * v_race.distance_km
-     and (select count(*) from v_live_activities a
-           where a.user_id = p_user and public.is_run_sport(a.sport)
-             and a.started_at >= (e.event_on - (v_race.event_on - v_today) - c_days) and a.started_at < (e.event_on - (v_race.event_on - v_today) + 1)) >= 6
-   order by e.event_on desc limit 1;
-  v_ref_to := case when v_ref.id is not null then v_ref.event_on - (v_race.event_on - v_today) else v_today - c_days end;
-  v_own_from := case when v_ref.id is not null then 'same weeks before ' || v_ref.event_on else 'best of the 12 weeks before' end;
+  -- THE WEEKS: to today once a run was recorded today, else to yesterday, so a
+  -- day still running is never a day off.
+  v_to := v_today - case when v_race.event_on > v_today and exists (select 1 from public.run_facts(p_user, v_today, v_today)) then 0 else 1 end;
+  v_from := v_to - c_days + 1;
+  -- THEIR OWN REFERENCE: the same weeks before their last race of half this
+  -- distance or more, where runs were recorded by then, else the 6 weeks before these.
+  select min(r.started_at) into v_first from v_live_activities r where r.user_id = p_user and public.is_run_sport(r.sport);
+  if v_race.event_on - v_today <= c_reach then
+    select e.* into v_ref from events e
+     where e.user_id = p_user and e.kind = 'race' and e.discarded_at is null and e.event_on < v_today and e.event_on <= v_race.event_on - c_days
+       -- A length nobody typed is the counted run's, looked up for such a race alone.
+       and coalesce(coalesce(e.distance_km, (select a.distance_m / 1000.0 from activities a
+                                              where a.id = any (array(select activity_copies(p_user, e.activity_id))) and a.user_id = p_user
+                                              order by a.duplicate_of is not null limit 1)) >= 0.5 * v_race.distance_km, true)
+       and v_first < ((v_from - (v_race.event_on - e.event_on) + 1)::timestamp at time zone app_tz(p_user))
+     order by e.event_on desc, e.id limit 1;
+  end if;
+  v_ref_to := v_to - case when v_ref.id is not null then v_race.event_on - v_ref.event_on else c_days end;
+  v_ref_from := v_ref_to - c_days + 1;
+  v_own_from := case when v_ref.id is not null then format('same weeks before %s of %s', v_ref.name, v_ref.event_on)
+                     when v_race.event_on - v_today <= 21 then 'the 6 weeks before these; less is normal in the last 3 weeks'
+                     else 'the 6 weeks before these' end;
 
-  select array_agg(f order by f.started_at desc) into v_now
-    from public.run_facts(p_user, v_today - c_days + 1, v_today) f where not f.is_race;
-  select array_agg(f order by f.started_at desc) into v_own
-    from public.run_facts(p_user, v_ref_to - case when v_ref.id is null then 84 else c_days end + 1, v_ref_to) f where not f.is_race;
+  select array_agg(f order by f.started_at desc) into v_now from public.run_facts(p_user, v_from, v_to) f;
+  if v_first < ((v_ref_from + 1)::timestamp at time zone app_tz(p_user)) then
+    select array_agg(f order by f.started_at desc) into v_own from public.run_facts(p_user, v_ref_from, v_ref_to) f;
+  else
+    v_own_from := 'no run recorded that far back';
+  end if;
 
   if v_names && array['decoupling'] then
-    v_ids := array(select f.activity_id from unnest(v_now) f where f.minutes >= 90 and f.sport <> 'treadmill_run' order by f.started_at desc limit 8)
-          || array(select f.activity_id from unnest(v_own) f where f.minutes >= 90 and f.sport <> 'treadmill_run' order by f.started_at desc limit 12);
+    v_ids := array(select f.activity_id from unnest(v_now) f where f.minutes >= 90 and not f.is_race and f.sport <> 'treadmill_run' order by f.started_at desc limit 12)
+          || array(select f.activity_id from unnest(v_own) f where f.minutes >= 90 and not f.is_race and f.sport <> 'treadmill_run' order by f.started_at desc limit 12);
     select coalesce(jsonb_object_agg(e.activity_id::text, e.late_pct), '{}'::jsonb) into v_efforts
       from public.run_efforts(p_user, v_ids) e where e.late_pct is not null;
   end if;
@@ -87,13 +111,13 @@ begin
   foreach v_name in array v_names loop
     x := null;
     if v_name in ('long_run_min', 'long_run', 'descent_m', 'ascent_m') then
-      select max(case v_name when 'descent_m' then f.descent_m when 'ascent_m' then f.ascent_m else round(f.minutes) end) as v,
-             max(f.km) as km, count(*)::int as n,
-             count(*) filter (where (v_name = 'descent_m' and f.descent_m is null) or (v_name = 'ascent_m' and f.ascent_m is null))::int as blank,
+      select max(case v_name when 'descent_m' then f.descent_m when 'ascent_m' then f.ascent_m else round(f.elapsed_min) end) as v,
+             (array_agg(f.km order by f.elapsed_min desc nulls last, f.started_at desc))[1] as km, count(*)::int as n,
+             count(*) filter (where f.sport not in ('treadmill_run', 'track') and ((v_name = 'descent_m' and f.descent_m is null) or (v_name = 'ascent_m' and f.ascent_m is null)))::int as blank,
              coalesce(bool_and(f.model_eligible), true) as ok
         into n from unnest(v_now) f;
-      select max(case v_name when 'descent_m' then f.descent_m when 'ascent_m' then f.ascent_m else round(f.minutes) end) as v,
-             max(f.km) as km, coalesce(bool_and(f.model_eligible), true) as ok
+      select max(case v_name when 'descent_m' then f.descent_m when 'ascent_m' then f.ascent_m else round(f.elapsed_min) end) as v,
+             (array_agg(f.km order by f.elapsed_min desc nulls last, f.started_at desc))[1] as km, coalesce(bool_and(f.model_eligible), true) as ok
         into o from unnest(v_own) f;
       x := jsonb_build_object('measure', case when v_name = 'long_run' then 'long_run_min' else v_name end, 'what', 'most in one run',
         'now', n.v, 'own', o.v, 'n', n.n, 'n_of', 'runs',
@@ -101,19 +125,18 @@ begin
         || case v_name
              when 'descent_m' then jsonb_build_object('asks', v_race.descent_m, 'asks_from', 'race')
              when 'ascent_m' then jsonb_build_object('asks', v_race.ascent_m, 'asks_from', 'race')
-             else jsonb_build_object('asks', round(v_race.goal_time_s / 60.0), 'asks_from', 'goal time',
+             else jsonb_build_object('asks', round(v_race.goal_time_s / 60.0), 'asks_from', case when v_finishes then 'no goal time: just finish' else 'goal time' end,
                                      'now_km', n.km, 'asks_km', v_race.distance_km, 'own_km', o.km) end;
       v_own_ok := n.ok and o.ok;
     elsif v_name = 'fuel_g_per_h_gut' then
       select (rp.fuelling ->> 'carbs_g_per_h')::numeric into v_plan_g from race_plans rp
        where rp.event_id = v_race.id and rp.user_id = p_user and rp.superseded_at is null and jsonb_typeof(rp.fuelling -> 'carbs_g_per_h') = 'number';
-      select max(h.carbs_g_per_h) filter (where h.local_date > v_today - c_days) as v,
+      select max(h.carbs_g_per_h) filter (where h.local_date >= v_from) as v,
              max(h.carbs_g_per_h) filter (where h.local_date <= v_ref_to) as own,
-             count(*) filter (where h.local_date > v_today - c_days)::int as n, coalesce(bool_and(h.model_eligible), true) as ok
+             count(*) filter (where h.local_date >= v_from)::int as n, coalesce(bool_and(h.model_eligible), true) as ok
         into n from v_fuel_history h
-       where h.user_id = p_user and h.gi_symptoms <= 1 and h.carbs_g_per_h is not null and h.local_date <= v_today
-         and (h.local_date > v_today - c_days
-              or h.local_date <= v_ref_to and h.local_date > v_ref_to - case when v_ref.id is null then 84 else c_days end);
+       where h.user_id = p_user and h.gi_symptoms <= 1 and h.carbs_g_per_h is not null
+         and (h.local_date between v_from and v_to or h.local_date between v_ref_from and v_ref_to);
       x := jsonb_build_object('measure', v_name, 'what', 'most taken well (gut 0 or 1) on a long run', 'now', round(n.v), 'own', round(n.own),
         'asks', v_plan_g, 'asks_from', 'their race plan', 'n', n.n, 'n_of', 'long runs reported', 'trust', 'as they reported it');
       v_own_ok := n.ok;
@@ -139,16 +162,16 @@ begin
         'trust', n.trust);
       v_own_ok := true;  -- the athlete's own confirmed anchor, as coach_state shows it
     elsif v_name in ('heavy_min', 'severe_min') then
-      select round(sum(z.s) filter (where z.run_on > v_today - c_days) / 60.0) as v,
-             round(sum(z.s) filter (where z.run_on <= v_today - c_days) / 60.0) as own,
-             count(*) filter (where z.run_on > v_today - c_days and z.s is not null)::int as n, coalesce(bool_and(z.model_eligible), true) as ok
+      select round(sum(z.s) filter (where z.run_on >= v_from) / 60.0) as v,
+             round(sum(z.s) filter (where z.run_on < v_from) / 60.0) as own,
+             count(*) filter (where z.run_on >= v_from and z.s is not null)::int as n, coalesce(bool_and(z.model_eligible), true) as ok
         into n
         from (select f.run_on, f.model_eligible, -- The view says 0 without anchors; that is unknown, not none.
                      case when d.upper_basis is null or (v_name = 'heavy_min' and d.lower_basis is null) then null
                           when v_name = 'heavy_min' then d.heavy_s else d.severe_s end as s
-                from v_run_domain_time d join public.run_facts(p_user, v_today - 2 * c_days + 1, v_today) f on f.activity_id = d.activity_id
+                from v_run_domain_time d join public.run_facts(p_user, v_from - c_days, v_to) f on f.activity_id = d.activity_id
                where d.user_id = p_user) z;
-      x := jsonb_build_object('measure', v_name, 'what', 'minutes over 28 days', 'now', n.v, 'own', n.own, 'own_from', 'the 28 days before',
+      x := jsonb_build_object('measure', v_name, 'what', 'minutes over 6 weeks', 'now', n.v, 'own', n.own, 'own_from', 'the 6 weeks before these',
         'asks', null, 'asks_from', 'no figure', 'n', n.n, 'n_of', 'runs with confirmed anchors', 'trust', 'from their confirmed anchors');
       v_own_ok := n.ok;
     elsif v_name in ('5k_tt', '10k_tt') then
@@ -177,7 +200,7 @@ begin
     if v_race.ascent_m is null then v_missing := v_missing || 'climb'::text; end if;
     if v_race.descent_m is null then v_missing := v_missing || 'descent'::text; end if;
   end if;
-  if v_race.goal_time_s is null then v_missing := v_missing || 'goal time'::text; end if;
+  if v_race.goal_time_s is null and not v_finishes then v_missing := v_missing || 'goal time'::text; end if;
   if 'fuel_g_per_h_gut' = any (v_names) and v_plan_g is null then v_missing := v_missing || 'race fuel plan'::text; end if;
   return jsonb_build_object('as_of', v_today,
     'race', v_head,
@@ -185,7 +208,7 @@ begin
 end
 $$;
 comment on function public.race_readiness(uuid, uuid) is
-  'The next A race (or one named) and each measure of its lens: now (28 days), what the race asks (never inferred), their own earlier figure, n and trust. unknown is spelled out. Null: no such race. Never a score or a prediction.';
+  'The next A race (or one named) and each measure of its lens: now (the last 6 weeks), what the race asks (never inferred), their own earlier figure, n and trust. unknown is spelled out. Null: no such race. Never a score or a prediction.';
 
 -- THE MODEL'S READS --------------------------------------------------------------
 -- The same two answers with everything that rests on a run it may not see withheld.
@@ -223,7 +246,7 @@ do $$
 declare f text;
 begin
   foreach f in array array[
-    'run_facts(uuid, date, date)', 'hill_cost(double precision)', 'goal_lens_name(text, numeric, numeric)', 'goal_race(uuid, date)', 'run_efforts(uuid, uuid[])',
+    'run_facts(uuid, date, date)', 'hill_cost(double precision)', 'goal_lens_name(text, numeric, numeric)', 'goal_race(uuid, date)', 'run_efforts(uuid, uuid[])', 'runs_held(uuid[])',
     'stands_apart(double precision[], int, int, double precision, double precision, double precision)',
     'minutes_words(numeric)', 'metric_words(text)', 'late_words(double precision)', 'same_ground(text, numeric, numeric, text, numeric, numeric)',
     'run_statuses(uuid, uuid[])', 'run_status(uuid, uuid)', 'race_readiness(uuid, uuid)',

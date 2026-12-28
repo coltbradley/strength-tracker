@@ -113,29 +113,3 @@ public enum DayState: String, Equatable, Sendable {
         return date > today ? .upcoming : .notDone
     }
 }
-
-public struct PlanDayRow: Identifiable, Equatable, Sendable {
-    public var id: String
-    public var date: String
-    public var title: String
-    public var exerciseCount: Int?
-    public var state: DayState
-}
-
-public enum PlanCalendarModel {
-    public static func rows(_ calendar: PlanCalendar, today: String) -> [PlanDayRow] {
-        let done = Set(calendar.doneDayIds)
-        return calendar.days
-            .filter { $0.scheduledDate != nil }
-            .sorted { a, b in
-                a.scheduledDate! != b.scheduledDate! ? a.scheduledDate! < b.scheduledDate! : (a.dayIndex ?? 0) < (b.dayIndex ?? 0)
-            }
-            .map { d in
-                PlanDayRow(
-                    id: d.id, date: d.scheduledDate!,
-                    title: DayTitle.of(d.label, index: d.dayIndex),
-                    exerciseCount: d.exerciseCount, state: DayState.of(d, done: done, today: today)
-                )
-            }
-    }
-}

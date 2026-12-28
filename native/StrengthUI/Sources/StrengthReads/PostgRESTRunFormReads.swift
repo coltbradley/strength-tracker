@@ -19,7 +19,7 @@ extension PostgRESTAnalysisReads: RunFormReads {
             async let streams = formStreams(of: id)
             // Only that they are there: an hour of beats is as big as a channel, and none is shown.
             async let beats = get([FormChannel].self, "activity_streams", [
-                ("select", "activity_id"), ("activity_id", "eq.\(id)"), ("channel", "eq.rr"),
+                ("select", "activity_id"), ("activity_id", "eq.\(id)"), ("channel", "eq.rr"), ("sample_count", "gt.0"),
             ])
             async let said = get([FormHeartSource].self, "v_activity_annotations", [
                 ("select", "hr_source"), ("activity_id", "eq.\(id)"),

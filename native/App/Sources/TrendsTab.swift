@@ -50,8 +50,7 @@ struct TrendsTab: View {
                         case .fitness: FitnessPlace(reads: reads, zone: zone, today: day.today, reload: reload)
                         case .body: BodyPlace(reads: reads, zone: zone, unit: unit, today: day.today, reload: reload)
                         case .season:
-                            SeasonScreen(reads: reads, timeZone: zone, unit: unit, today: day.today,
-                                         calendarFrom: day.adding(-14), calendarTo: day.adding(28), reload: reload)
+                            SeasonScreen(reads: reads, timeZone: zone, unit: unit, today: day.today, reload: reload)
                         case .review: WeekReviewPlace(reads: reads, zone: zone, reload: reload)
                         case .year: YearView()
                         case .race(let id):

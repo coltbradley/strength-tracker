@@ -24,7 +24,7 @@ import { dbError, guard, jsonResult, type RequestContext, ToolError } from "../l
 import { trimmedSingleLineName } from "../lib/writeValidation.ts";
 
 export const RACE_READING =
-  "measures are the ones this race's lens cares about, each with now (the last 28 days), asks (what the race or " +
+  "measures are the ones this race's lens cares about, each with now (the last 6 weeks), asks (what the race or " +
   "their own plan says), own (their own earlier figure, own_from says which) and n. Say the one or two that matter " +
   "most now, in plain words; do not list them all. 'unknown' was not recorded or not told: ask, never guess, and " +
   "never read it as zero. 'withheld' rests on a run whose source may not reach you (it counts in the app). " +
@@ -57,6 +57,8 @@ function refusal(w: Written): string {
       return `That race is tied to the run of ${w.on}, so its date stays. For a new race, use another name or date.`;
     case "several_races":
       return `More than one race fits. Ask which, then pass its event_id: ${JSON.stringify(w.races)}`;
+    case "notes_full":
+      return "Their notes on that race are full, so 'just finish' does not fit. They can shorten them in the app.";
     default:
       return "The race was not recorded.";
   }
@@ -93,8 +95,10 @@ export function registerSetRace(server: McpServer, db: Db, ctx: RequestContext):
           .describe("Total descent in metres, only if they said it. Never copied from the climb."),
         terrain: z.enum(["road", "trail", "track", "mixed", "treadmill"]).optional(),
         priority: z.enum(["A", "B", "C"]).optional().describe("A is the race they train for."),
-        goal_time_s: z.number().int().min(300).max(1000000).optional()
+        goal_time_s: z.number().int().min(60).max(1000000).optional()
           .describe("Their own goal time in seconds, only if they said one. Never your estimate."),
+        just_finish: z.boolean().optional()
+          .describe("True when they said they only want to finish. Takes the place of a goal time."),
         activity_id: z.string().guid().optional().describe("A past run of theirs that was this race."),
         event_id: z.string().guid().optional().describe("The race to change, when a name or date is not enough."),
         confirm_change: z.boolean().optional().describe("True only after they said yes to the was and now you showed."),
@@ -102,6 +106,7 @@ export function registerSetRace(server: McpServer, db: Db, ctx: RequestContext):
     },
     (args) =>
       guard(ctx, "set_race", async () => {
+        if (args.just_finish && args.goal_time_s) throw new ToolError("Pass goal_time_s or just_finish, not both.");
         const on = args.on ? assertIsoDate(args.on, "on") : null;
         const w = must(
           await db.client.rpc("record_race", {
@@ -117,6 +122,7 @@ export function registerSetRace(server: McpServer, db: Db, ctx: RequestContext):
             p_activity: args.activity_id ?? null,
             p_event: args.event_id ?? null,
             p_confirm: args.confirm_change ?? false,
+            p_just_finish: args.just_finish ?? false,
           }),
           "record_race",
         ) as unknown as Written;

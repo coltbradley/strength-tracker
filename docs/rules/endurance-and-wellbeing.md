@@ -566,10 +566,16 @@ about, never refused, edited or moved.
   false claims of change stay under 1 run in 20 (`scripts/run-status.test.mjs`).
 - Heart-rate findings need strap evidence: the athlete's `hr_source` of
   `chest_strap`, else beat intervals or left/right balance recorded. An average
-  that looks right is not evidence.
+  that looks right is not evidence. The app's `HeartSource` is the same rule
+  (`vectors/server/heart_strap.json`).
+- One verdict a run: "How it went" says only what the status left to say
+  (`RunStatusLeft`), and calls nothing a change that the status found usual.
+- A goal time lives in `events.goal_time_s` alone; "Goal: just finish" is the
+  first line of `events.notes`. Never both.
 - Like slope, held on and ground per heartbeat are defined once, in
   `run_efforts`, with vectors in `vectors/server/run_efforts.json`.
 - `race_readiness` says what the race asks only from the race itself, its goal
   time or the athlete's plan, never inferred. No score, percentage or finish time.
+  Its figures and On track's are the same (`vectors/server/race_build.json`).
 - Decision and measured error rates: `docs/decisions.md` 2026-12-28 "What a run
   says, and where the person stands for the race".

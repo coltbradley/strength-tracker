@@ -19,7 +19,7 @@ public enum DeskPane: String, CaseIterable, Identifiable, Sendable {
         case .record: "Record"
         case .trends: "Trends"
         case .runs: "Runs and ski days"
-        case .season: "Season"
+        case .season: "Races and season"
         }
     }
 

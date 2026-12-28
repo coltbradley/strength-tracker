@@ -218,7 +218,7 @@ export const TRAINING_STATE_READING =
   "`latest_runs` is what the app says about their newest runs, word for word: at most one finding a run, already " +
   "tested against their own run-to-run variation. When they ask about a run, lead with it; a quiet one means nothing " +
   "stood out, which is a good answer: do not go looking for more ('none': no run in 14 days). `race` is the next A " +
-  "race by measure: now (28 days), asks (what the race asks; absent when nobody has said, and missing names it), own " +
+  "race by measure: now (6 weeks), asks (what the race asks; absent when nobody has said, and missing names it), own " +
   "(their own earlier figure) and n; a bare 'unknown' or 'withheld' is the whole measure. decoupling is late against " +
   "early pace on like slopes, percent, minus is slower. Fuelling is in fuel. Never turn it into a score, a share of " +
   "the race or a predicted time. " +

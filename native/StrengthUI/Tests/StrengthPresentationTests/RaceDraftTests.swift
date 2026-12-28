@@ -39,16 +39,38 @@ struct RaceDraftTests {
         #expect(RaceDraft.from(ultra, id: "new", races: [RaceEntry(event: taken)], timeZone: utc, unit: .km).isNew)
     }
 
-    @Test("a goal is the first line of the notes, and the notes stay")
+    @Test("a goal time is its own column, 'just finish' the first line of the notes, one of the two at a time")
     func goal() throws {
+        var c = RaceDraft.change(RaceEvent(id: "e", name: "N", eventOn: today, notes: "Bring poles", goalTimeS: 34_200), unit: .km)
+        #expect(c.goal == .time && c.hours == "9" && c.minutes == "30" && c.seconds == "00")
+        #expect(try saved(c) == RaceEvent(id: "e", name: "N", eventOn: today, notes: "Bring poles", goalTimeS: 34_200))
+        c.goal = .finish
+        #expect(try saved(c).goalTimeS == nil && saved(c).notes == "Goal: just finish\nBring poles")
+        c = RaceDraft.change(try saved(c), unit: .km)
+        #expect(c.goal == .finish)
+        (c.goal, c.hours, c.minutes) = (.time, "10", "")
+        #expect(try saved(c).goalTimeS == 36_000 && saved(c).notes == "Bring poles")
+        c.goal = .none
+        #expect(try saved(c).goalTimeS == nil && saved(c).notes == "Bring poles")
+        // Both at once, from an older app: the column wins, and the next save has one.
+        let both = RaceDraft.change(RaceEvent(id: "e", name: "N", eventOn: today, notes: "Goal: just finish", goalTimeS: 34_200), unit: .km)
+        #expect(both.goal == .time)
+        #expect(try saved(both).notes == nil && saved(both).goalTimeS == 34_200)
+    }
+
+    @Test("a goal time in the notes, as it was written before, is read and moved by the next save")
+    func oldGoal() throws {
         var d = RaceDraft.change(RaceEvent(id: "e", name: "N", eventOn: today, notes: "Goal: 9:30:00\nBring poles"), unit: .km)
         #expect(d.goal == .time && d.hours == "9" && d.minutes == "30" && d.seconds == "00")
         d.minutes = "05"
-        #expect(try saved(d).notes == "Goal: 9:05:00\nBring poles")
+        #expect(try saved(d).notes == "Bring poles" && saved(d).goalTimeS == 32_700)
         d.goal = .none
-        #expect(try saved(d).notes == "Bring poles")
+        #expect(try saved(d).notes == "Bring poles" && saved(d).goalTimeS == nil)
         d.goal = .time
         d.minutes = "75"
+        #expect(throws: RaceWriteError("Check the goal time.")) { try saved(d) }
+        // Less than a minute is a slip, and the table takes none.
+        (d.hours, d.minutes, d.seconds) = ("", "", "59")
         #expect(throws: RaceWriteError("Check the goal time.")) { try saved(d) }
         #expect(RaceGoal.split("Goal: go hard").goal == nil && RaceGoal.split("Goal: go hard").rest == "Goal: go hard")
         #expect(RaceGoal.split("Goal: just finish").goal == .finish && RaceGoal.finish.words == "Just finish" && RaceGoal.time(34_200).words == "9:30:00")

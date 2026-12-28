@@ -13,12 +13,12 @@ struct RunStatusLineTests {
     func units() {
         DistanceUnit.$override.withValue(.km) {
             let line = RunStatusLine(run)
-            #expect(line?.headline == "Most climbing and descending in 12 weeks: 1,240 m up, 1,300 m down.")
-            #expect(line?.support == "It was \(EnduranceText.distance(28_100)); the race is \(EnduranceText.distance(50_000)).")
+            #expect(line.headline == "Most climbing and descending in 12 weeks: 1,240 m up, 1,300 m down.")
+            #expect(line.support == "It was \(EnduranceText.distance(28_100)); the race is \(EnduranceText.distance(50_000)).")
         }
         DistanceUnit.$override.withValue(.mi) {
-            #expect(RunStatusLine(run)?.support?.contains("km") == false)
-            #expect(RunStatusLine(run)?.headline.contains("ft up") == true)
+            #expect(RunStatusLine(run).support?.contains("km") == false)
+            #expect(RunStatusLine(run).headline.contains("ft up") == true)
         }
     }
 
@@ -27,20 +27,28 @@ struct RunStatusLineTests {
         #expect(RunStatusLine.words(text) == text)
     }
 
-    @Test("Today says the day, and stops after the day after the run")
-    func days() {
-        #expect(RunStatusLine(run)?.when == nil)
-        #expect(RunStatusLine(run, today: "2026-12-26")?.when == "Your run today")
-        #expect(RunStatusLine(run, today: "2026-12-27")?.when == "Your run yesterday")
-        #expect(RunStatusLine(run, today: "2026-12-28") == nil)
-        #expect(RunStatusLine(run, today: "2026-12-25") == nil)
+    @Test("Today has findings only, on the run's own row, for that day and the next")
+    func today() {
+        func status(_ code: String, _ id: String = "r") -> RunStatus { RunStatus(activityId: id, on: "2026-12-26", code: code, headline: "{km:28.1}") }
+        #expect(RunStatusLine.finding(nil) == nil && RunStatusLine.finding(status("quiet")) == nil && RunStatusLine.finding(status("race")) == nil)
+        #expect(RunStatusLine.finding(status("longest")) == EnduranceText.distance(28_100))
+        let run = DoneActivity(id: "r", title: "Trail run", facts: nil, symbol: "s", word: "Run", spoken: "run done"), days = ["2026-12-26": [run]]
+        #expect(DoneActivities.yesterday(days, status("longest"), today: "2026-12-27") == run)
+        for (code, id, today) in [("quiet", "r", "2026-12-27"), ("longest", "other", "2026-12-27"), ("longest", "r", "2026-12-26"), ("longest", "r", "2026-12-28")] {
+            #expect(DoneActivities.yesterday(days, status(code, id), today: today) == nil)
+        }
     }
 
     @Test("the server's answer decodes, and null is no run")
     func decodes() throws {
         let json = #"{"activity_id":"r","on":"2026-12-26","kind":"quiet","code":"quiet","headline":"Run, as usual. 34 min.","support":null,"also":[],"checked":{"held":"too_short_to_test","held_n":4}}"#
         let status = try JSONDecoder().decode(RunStatus?.self, from: Data(json.utf8))
-        #expect(status == RunStatus(activityId: "r", on: "2026-12-26", headline: "Run, as usual. 34 min."))
+        #expect(status == RunStatus(activityId: "r", on: "2026-12-26", headline: "Run, as usual. 34 min.", held: "too_short_to_test"))
+        let kept = try JSONDecoder().decode(RunStatus?.self, from: JSONEncoder().encode(status))
+        #expect(kept == status, "as the phone keeps it")
+        // As an earlier version kept it.
+        let old = try JSONDecoder().decode(RunStatus.self, from: Data(#"{"activity_id":"r","on":"2026-12-26","headline":"H"}"#.utf8))
+        #expect(old.held == nil && old.also.isEmpty)
         #expect(try JSONDecoder().decode(RunStatus?.self, from: Data("null".utf8)) == nil)
     }
 }
