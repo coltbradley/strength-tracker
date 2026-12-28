@@ -14,6 +14,8 @@ struct PlayheadBar: View {
     @State private var isPlaying = false
     /// The handle was taken while it played, so it plays on from where it is let go.
     @State private var playsOn = false
+    /// Bumped to play on from a new place.
+    @State private var starts = 0
     @Environment(\.dynamicTypeSize) private var type
 
     var body: some View {
@@ -32,7 +34,10 @@ struct PlayheadBar: View {
                         Color.clear
                             .contentShape(Rectangle())
                             .gesture(Scrub(moved: { drag(to: $0, of: box.size.width) }, ended: letGo))
-                            .onTapGesture { move(to: $0.x, of: box.size.width) }
+                            .onTapGesture {
+                                drag(to: $0.x, of: box.size.width)
+                                letGo()
+                            }
                     }
                 }
                 .accessibilityElement()
@@ -48,8 +53,11 @@ struct PlayheadBar: View {
         }
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .sensoryFeedback(.detent, trigger: at.flatMap { timeline.leg(at: $0)?.id })
-        .task(id: isPlaying) { await play() }
-        .onDisappear { isPlaying = false }
+        .task(id: isPlaying ? starts : -1) { await play() }
+        .onDisappear {
+            isPlaying = false
+            playsOn = false
+        }
     }
 
     // MARK: moving
@@ -60,7 +68,11 @@ struct PlayheadBar: View {
     }
 
     private func letGo() {
-        if playsOn { isPlaying = true }
+        // Let go at the end, it is over: it does not begin again by itself.
+        if playsOn, !isAtEnd {
+            starts += 1
+            isPlaying = true
+        }
         playsOn = false
     }
 
@@ -70,10 +82,12 @@ struct PlayheadBar: View {
         at = timeline.end * min(1, max(0, Double(x / width)))
     }
 
+    private var isAtEnd: Bool { at.map { $0 >= timeline.end * 0.995 } ?? false }
+
     /// The whole day in 30 seconds, from where the playhead stands.
     private func play() async {
         guard isPlaying else { return }
-        let from = at.map { $0 >= timeline.end * 0.995 ? 0 : $0 } ?? 0, clock = ContinuousClock(), start = clock.now
+        let from = isAtEnd ? 0 : at ?? 0, clock = ContinuousClock(), start = clock.now
         while !Task.isCancelled {
             let gone = start.duration(to: clock.now) / .seconds(1), now = from + timeline.end * gone / 30
             at = min(timeline.end, now)
@@ -87,7 +101,12 @@ struct PlayheadBar: View {
 
     private func head(_ moment: RouteMoment) -> some View {
         HStack(spacing: Tokens.s4) {
-            round(isPlaying ? "pause.fill" : "play.fill", isPlaying ? "Pause" : "Play the day along the map", "playhead-play") { isPlaying.toggle() }
+            // Held while it plays, it still says Pause.
+            let plays = isPlaying || playsOn
+            round(plays ? "pause.fill" : "play.fill", plays ? "Pause" : "Play the day along the map", "playhead-play") {
+                isPlaying = !plays
+                playsOn = false
+            }
             VStack(alignment: .leading, spacing: 1) {
                 Text(at == nil ? "Any moment" : moment.elapsed + (moment.clock.map { " · \($0)" } ?? ""))
                     .font(Typeface.mono(16, .bold, relativeTo: .body))
