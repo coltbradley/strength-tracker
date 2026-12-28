@@ -10006,3 +10006,34 @@ Logged sets are written one way (`SetWords`: "110 kg × 5, 5, 4", "65 lb each ×
 ## 2026-12-28: Older runs of the same way are found, not marked
 
 A run's page compares it with the older runs that went over the same ground in the same direction. Nobody draws a course: the lines say which runs share at least half of this one (or 5 km of a long one), and each time is of the stretch all of them share, at least a kilometre. Times include stops, as the watch has them. One can be picked to run beside this one on the map, with how many seconds ahead or behind. It is worked out on the phone from the account's own routes (ST-177); the newest five are compared, since each is a whole recording. Ski days are left out: a day is many short runs, and the season's page already counts those. Rejected: courses the athlete names and saves (another thing to look after), and matching runs in SQL (the routes would have to be compared on the server for a picture only the phone shows).
+## 2026-12-27: A pack can say what the ground is
+
+- **`ground.pmtiles` holds what covers the ground, bare ground's own colour and the
+  ecoregion**, from ESA WorldCover 2021, its Sentinel-2 picture and RESOLVE Ecoregions
+  2017. All are CC BY 4.0, so it is a file of its own beside the ODbL ones, with its own
+  licence, credit and list of ecoregions in the manifest and in the file.
+- **512-pixel lossless WebP, like the elevation**, so the phone needs no new decoder.
+  Zoom 12 is class (red) and ecoregion number (green) on the elevation's own grid; zoom
+  10 is colour. The two never share a picture. Bay Area: 7.7 MB, 5.7 of it classes.
+- **Classes are ESA's numbers, untouched.** Snow and ice is where 2021 had it, never a
+  claim about a day, and no place name decides anything.
+- **Colour comes only from ground that is bare all through**, not under snow or in blue
+  shade, and spreads 2 to 4 km so that thin soil under scrub has one. Black is unknown.
+  The snow mark, 0.25, rests on White Sands, Handies Peak and the Mer de Glace.
+- **A source that does not answer fails the build**, before the long steps. Only
+  `--ground none`, a choice in the workflow, leaves the file out; the app then draws as
+  before.
+
+## 2026-12-28: The iPhone's strength screens lead with one fact and one action
+
+The owner asked for the app to feel like one design, with strength and analytics cared for as much as endurance, and no complexity.
+
+- **Today** puts the workout and Start above everything except safety and problems. A finish shows as done from the phone's log only until a later server read can answer.
+- **Visited tabs stay alive** and read again when shown; tapping the current tab returns it to its start. All of it resets with the account.
+- **A plan's per-hand load reads "65 lb each"**, as a logged set does.
+- **The live session** keeps the plan, last time and the coach's words on screen while resting. "End rest" hides the countdown and cancels its alert but keeps the clock, so the next set records the real rest. After a superset's last set, or when nothing is left, the clock only measures, and the dock leads with "Finish session".
+- **Removing a set is a void with no replacement.** Removing the newest also stops its clock. A set logged on another device cannot be fixed until its note has been read, so the note is never lost.
+- **Finish** says what was done beside last time, as plain facts, then opens the finished session.
+- **Record opens on past sessions**, with lifts behind a switch. Every lift and every session has one page, opened by its id from anywhere. What was planned stands beside what was done, never as a score. Body signals live only under Trends.
+- **Trends is six short blocks**, each a question, one sentence, one picture and one way in: worth noticing, lifts, muscles, week, running, body. This replaces the "Load first" order of frames R1 to R3; with an endurance lead, running follows the first block. Flags are separate facts, never combined, and the block is absent when there are none. Lifts show two server values side by side, with no difference worked out on the phone. Load lines, medians and estimates moved to a page of their own.
+- **Muscles are a heatmap** of eight weeks (`v_weekly_fractional_sets`): bars with a minimum tick were compared, and showed only one week. The running week is never outlined as too little.
