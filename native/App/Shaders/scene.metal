@@ -1,5 +1,5 @@
 // Written by native/scripts/shaders.sh from native/shaders/scene.wgsl. Do not edit.
-// source sha256 123190f27693a363c111d3959e02a9c264f48308ba6ca75dedc305bdab2366f4
+// source sha256 872c585b10c7728e47f412449bd2c627a6466f2afe70bb1be9cf982cd4b5daa8
 // language: metal2.4
 #include <metal_stdlib>
 #include <simd/simd.h>
@@ -287,7 +287,7 @@ float depth(
 ) {
     float k_4 = open_1 / 0.75;
     float left = (metal::mix(0.5, 1.0, metal::min(k_4, 1.0)) + (0.5 * metal::max(k_4 - 1.0, 0.0))) * metal::mix(0.46, 1.0, feet);
-    return metal::mix(left, 1.0, 0.5 * metal::smoothstep(0.16, 0.03, metal::dot(own, metal::float3(0.21, 0.72, 0.07))));
+    return metal::mix(left, 1.0 + (1.25 * left), metal::smoothstep(0.16, 0.03, metal::dot(own, metal::float3(0.21, 0.72, 0.07))));
 }
 
 float lit(
@@ -1096,7 +1096,7 @@ vertex tree_vOutput tree_v(
         uint _e67 = corner;
         y = (_e67 == 2u) ? (_e65 + tall) : _e64;
         uint _e77 = corner;
-        open = (_e77 == 2u) ? (upper ? 1.26 : 0.98) : (upper ? 0.64 : 0.4);
+        open = (_e77 == 2u) ? (upper ? 1.8 : 1.58) : (upper ? 1.04 : 0.55);
         uint _e81 = corner;
         if (_e81 == 2u) {
             wide = 0.0;
@@ -1139,7 +1139,7 @@ vertex tree_vOutput tree_v(
             wide = above ? form.y : form.x;
             y = above ? form.z : 0.0;
             lean = above ? 0.8 : 0.25;
-            open = above ? 0.95 : 0.42;
+            open = above ? 1.5 : 0.55;
         } else {
             side = naga_div(i_1 - 36u, 3u);
             corner = naga_mod(i_1, 3u);
@@ -1150,7 +1150,7 @@ vertex tree_vOutput tree_v(
             uint _e168 = corner;
             lean = (_e168 == 2u) ? 9.0 : 0.8;
             uint _e174 = corner;
-            open = (_e174 == 2u) ? 1.22 : 0.95;
+            open = (_e174 == 2u) ? 1.74 : 1.5;
         }
         if (shape_1 == 4u) {
             uint _e182 = side;
@@ -1162,51 +1162,54 @@ vertex tree_vOutput tree_v(
             y = _e206 * (0.8 + (0.4 * _e199));
         }
     }
-    uint _e212 = corner;
-    if (_e212 == 2u) {
-        float _e217 = wide;
-        local_5 = _e217 == 0.0;
+    float _e212 = open;
+    float _e216 = f.clouds.w;
+    open = _e212 * (1.0 - (0.18 * _e216));
+    uint _e222 = corner;
+    if (_e222 == 2u) {
+        float _e227 = wide;
+        local_5 = _e227 == 0.0;
     } else {
         local_5 = false;
     }
     bool tip = local_5;
-    uint _e222 = side;
-    uint _e225 = corner;
-    float turn = (static_cast<float>(_e222 + ((_e225 == 1u) ? 1u : 0u)) * 1.0471976) + kind.x;
+    uint _e232 = side;
+    uint _e235 = corner;
+    float turn = (static_cast<float>(_e232 + ((_e235 == 1u) ? 1u : 0u)) * 1.0471976) + kind.x;
     metal::float2 out = metal::float2(metal::cos(turn), -(metal::sin(turn)));
-    float _e239 = wide;
-    float _e241 = y;
-    metal::float3 local_13 = metal::float3(out * _e239, _e241).xzy;
-    metal::float3 _e247 = stretch;
-    metal::float3 p_18 = place.xyz + ((local_13 * place.w) * _e247);
-    uint _e250 = side;
-    float half_side = ((static_cast<float>(_e250) * 1.0471976) + 0.5235988) + kind.x;
-    float _e263 = lean;
-    metal::float3 n_10 = metal::normalize(metal::float3(tip ? metal::float2(metal::cos(half_side), -(metal::sin(half_side))) : out, _e263).xzy);
-    metal::float4 _e274 = f.plants.inner[naga_f2u32(kind.y) & 7u];
-    tint = _e274.xyz;
+    float _e249 = wide;
+    float _e251 = y;
+    metal::float3 local_13 = metal::float3(out * _e249, _e251).xzy;
+    metal::float3 _e257 = stretch;
+    metal::float3 p_18 = place.xyz + ((local_13 * place.w) * _e257);
+    uint _e260 = side;
+    float half_side = ((static_cast<float>(_e260) * 1.0471976) + 0.5235988) + kind.x;
+    float _e273 = lean;
+    metal::float3 n_10 = metal::normalize(metal::float3(tip ? metal::float2(metal::cos(half_side), -(metal::sin(half_side))) : out, _e273).xzy);
+    metal::float4 _e284 = f.plants.inner[naga_f2u32(kind.y) & 7u];
+    tint = _e284.xyz;
     if (shape_1 == 4u) {
-        metal::float4 _e282 = f.ground;
-        metal::float4 _e290 = measured(((place.xz / _e282.xy) * 0.5) + metal::float2(0.5), tintT, held);
-        metal::float3 _e291 = tint;
-        float _e299 = f.earth.x;
-        tint = metal::mix(_e291, _e290.xyz * 0.92, _e290.w * _e299);
+        metal::float4 _e292 = f.ground;
+        metal::float4 _e300 = measured(((place.xz / _e292.xy) * 0.5) + metal::float2(0.5), tintT, held);
+        metal::float3 _e301 = tint;
+        float _e309 = f.earth.x;
+        tint = metal::mix(_e301, _e300.xyz * 0.92, _e300.w * _e309);
     }
-    float _e305 = f.clouds.w;
-    float white = (_e305 * 0.62) * metal::smoothstep(0.55, 1.05, (kind.z * 0.55) + (n_10.y * 0.7));
-    metal::float3 _e319 = tint;
-    metal::float3 _e320 = tint;
-    float _e329 = f.clouds.w;
-    tint = metal::mix(_e319, _e320 * metal::float3(0.42, 0.62, 0.86), _e329);
-    float _e332 = y;
-    float _e343 = lit(place.xyz + metal::float3(0.0, ((_e332 * place.w) * 1.3) + 0.02, 0.0), f, shadeT, held);
-    float reach_2 = metal::mix(0.18, 1.0, _e343);
-    metal::float4x4 _e349 = f.clip;
-    metal::float3 _e353 = tint;
-    float _e360 = under(place.xyz, f, noiseT, tiled);
-    metal::float3 _e362 = light(n_10, reach_2 * _e360, f);
-    float _e363 = open;
-    const auto _tmp_5 = Tree {_e349 * metal::float4(p_18, 1.0), p_18, metal::mix(_e353, metal::float3(0.88, 0.93, 1.0), white), _e362, _e363};
+    float _e315 = f.clouds.w;
+    float white = (_e315 * 0.62) * metal::smoothstep(0.55, 1.05, (kind.z * 0.55) + (n_10.y * 0.7));
+    metal::float3 _e329 = tint;
+    metal::float3 _e330 = tint;
+    float _e339 = f.clouds.w;
+    tint = metal::mix(_e329, _e330 * metal::float3(0.42, 0.62, 0.86), _e339);
+    float _e342 = y;
+    float _e353 = lit(place.xyz + metal::float3(0.0, ((_e342 * place.w) * 1.3) + 0.02, 0.0), f, shadeT, held);
+    float reach_2 = metal::mix(0.18, 1.0, _e353);
+    metal::float4x4 _e359 = f.clip;
+    metal::float3 _e363 = tint;
+    float _e370 = under(place.xyz, f, noiseT, tiled);
+    metal::float3 _e372 = light(n_10, reach_2 * _e370, f);
+    float _e373 = open;
+    const auto _tmp_5 = Tree {_e359 * metal::float4(p_18, 1.0), p_18, metal::mix(_e363, metal::float3(0.88, 0.93, 1.0), white), _e372, _e373};
     return tree_vOutput { _tmp_5.at, _tmp_5.p, _tmp_5.colour, _tmp_5.light, _tmp_5.open };
 }
 

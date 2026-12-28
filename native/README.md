@@ -642,5 +642,6 @@ flat map's; the 3D view and its film use `SceneLook`, where Sunlight is Standard
 film. After changing `native/shaders/scene.wgsl`, run `native/scripts/shaders.sh`;
 `node --test scripts/scene-shaders.test.mjs` checks the result. The Metal source ships
 in `App/Shaders` and is compiled on first use. `-short-film` (debug builds) makes a 3 s
-film for the UI test. The tests on real heights run on a Mac; on Linux set
+film for the UI test. `-demo -demo-city` (debug builds) adds a made-up run through San Francisco
+and fetches its map from the map servers, to try a city by hand. The tests on real heights run on a Mac; on Linux set
 `TERRAIN_RGBA` to a folder of unpacked tiles.

@@ -140,12 +140,12 @@ fn shade(xz: vec2f) -> vec4f { return textureSampleLevel(shadeT, held, corner(xz
 const LEVEL = 0.75;
 
 /// How much of the light is left: a little more on a crest, less in a hollow,
-/// least at a foot. Ground that is dark by itself keeps more of it, or a wood
-/// would read as a hole.
+/// least at a foot. Ground that is dark by itself keeps more of it and is lit
+/// a little more, or a wood would read as a hole.
 fn depth(open: f32, feet: f32, own: vec3f) -> f32 {
     let k = open / LEVEL;
     let left = (mix(0.50, 1.0, min(k, 1.0)) + 0.5 * max(k - 1.0, 0.0)) * mix(0.46, 1.0, feet);
-    return mix(left, 1.0, 0.5 * smoothstep(0.16, 0.03, dot(own, vec3f(0.21, 0.72, 0.07))));
+    return mix(left, 1.0 + 1.25 * left, smoothstep(0.16, 0.03, dot(own, vec3f(0.21, 0.72, 0.07))));
 }
 
 fn lit(p: vec3f) -> f32 { return mix(1.0, smoothstep(-0.02, 0.05, p.y - shade(p.xz).x), f.paint.y); }
@@ -387,7 +387,7 @@ struct Tree {
         lean = wide / tall + 0.3;
         y = select(low, low + tall, corner == 2u);
         // Dark at the foot and under the upper cone, light at the top.
-        open = select(select(0.40, 0.64, upper), select(0.98, 1.26, upper), corner == 2u);
+        open = select(select(0.55, 1.04, upper), select(1.58, 1.80, upper), corner == 2u);
         if (corner == 2u) { wide = 0.0; }
         // The corners that only the others have lie in one point.
         if (i >= 36u) { wide = 0.0; y = 0.0; }
@@ -402,14 +402,14 @@ struct Tree {
             wide = select(form.x, form.y, above);
             y = select(0.0, form.z, above);
             lean = select(0.25, 0.8, above);
-            open = select(0.42, 0.95, above);
+            open = select(0.55, 1.50, above);
         } else {
             side = (i - 36u) / 3u;
             corner = i % 3u;
             wide = select(form.y, 0.0, corner == 2u);
             y = select(form.z, form.w, corner == 2u);
             lean = select(0.8, 9.0, corner == 2u);
-            open = select(0.95, 1.22, corner == 2u);
+            open = select(1.50, 1.74, corner == 2u);
         }
         // No two stones alike, and none quite round.
         if (shape == 4u) {
@@ -418,6 +418,8 @@ struct Tree {
             y *= 0.8 + 0.4 * bend;
         }
     }
+    // Beside snow a wood is darker.
+    open *= 1.0 - 0.18 * f.clouds.w;
     let tip = corner == 2u && wide == 0.0;
     let turn = f32(side + select(0u, 1u, corner == 1u)) * 1.0471976 + kind.x;
     let out = vec2f(cos(turn), -sin(turn));
