@@ -199,7 +199,7 @@ struct RunTerrain: View {
             let set = try await Task.detached(priority: .userInitiated) { () throws -> SceneSet in
                 let shop = try SceneShop.open()
                 let scene = try kept?.scene ?? RunScene(route, folder: folder) { tile in try autoreleasepool { try TerrainImage.pixels(tile) } }
-                let light = SceneLook.of(look, dark: dark, scene.setting(nil)), base: SceneBase
+                let light = scene.light(look, dark: dark), base: SceneBase
                 if let kept, kept.look == light, kept.hasCity == scene.dressed(for: off).hasCity {
                     base = kept
                 } else {

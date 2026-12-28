@@ -92,13 +92,13 @@ async function measure({ source, looks, grounds, tops, places }) {
       ...(solid ? { multisample: { count: 4 }, depthStencil: { format: "depth32float", depthWriteEnabled: solid === "writes", depthCompare: "less-equal" } } : {}) });
     return { made, slots: [...new Set([...reads(vertex), ...reads(fragment)])] };
   };
-  const both = ["rgba16float", "r16float"];
+  const both = ["rgba16float", "rg16float"];
   const draws = {
     bake: pipeline("whole_v", "bake_f", [], ["rgba8unorm-srgb", "rg8unorm"]), ground: pipeline("ground_v", "ground_f", [3], both, "writes"),
     block: pipeline("block_v", "block_f", [4], both, "writes"), lift: pipeline("lift_v", "lift_f", [3, 3, 3], both, "writes"),
     letter: pipeline("letter_v", "letter_f", [4, 2], both, "reads"), edge: pipeline("line_edge_v", "line_edge_f", [4, 4, 4, 4], both, "reads"),
     line: pipeline("line_v", "line_f", [4, 4, 4, 4], both, "writes"), air: pipeline("whole_v", "air_f", [], ["rgba16float"]), soft: pipeline("whole_v", "soft_f", [], ["rgba16float"]),
-    rays: pipeline("whole_v", "rays_f", [], ["rgba16float"]), last: pipeline("whole_v", "last_f", [], ["rgba8unorm-srgb"]),
+    rays: pipeline("whole_v", "rays_f", [], ["rgba16float"]), last: pipeline("whole_v", "last_f", [], ["rgba8unorm-srgb"]), print: pipeline("whole_v", "print_f", [], ["rgba8unorm-srgb"]),
   };
   const field = (look, name) => looks.shared[name] ?? looks.looks[look][name];
   const any = Object.keys(looks.looks)[0], [X, Z] = field(any, "ground"), [W, H] = field(any, "size");
@@ -122,7 +122,7 @@ async function measure({ source, looks, grounds, tops, places }) {
   const name = buffer(new Float32Array(letters), B.VERTEX);
 
   const half = [Math.ceil(W / 2), Math.ceil(H / 2)], long = 1024;
-  const t = { many: texture(W, H, "rgba16float", null, { samples: 4 }), nearMany: texture(W, H, "r16float", null, { samples: 4 }), depth: texture(W, H, "depth32float", null, { samples: 4 }), solid: texture(W, H, "rgba16float"), near: texture(W, H, "r16float"),
+  const t = { many: texture(W, H, "rgba16float", null, { samples: 4 }), nearMany: texture(W, H, "rg16float", null, { samples: 4 }), depth: texture(W, H, "depth32float", null, { samples: 4 }), solid: texture(W, H, "rgba16float"), near: texture(W, H, "rg16float"),
     air: texture(...half, "rgba16float"), soft: texture(...half, "rgba16float"), rays: texture(...half, "rgba16float"), last: texture(W, H, "rgba8unorm-srgb"), colour: texture(long, long, "rgba8unorm-srgb"), light: texture(long, long, "rg8unorm") };
   const linear = (v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4);
   const contrast = (a, b) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
@@ -155,10 +155,14 @@ async function measure({ source, looks, grounds, tops, places }) {
       r.draw(count, times);
     }
     r.end();
-    whole(draws.air, [t.air]);
-    whole(draws.soft, [t.soft], { 9: t.air });
-    whole(draws.rays, [t.rays]);
-    whole(draws.last, [t.last]);
+    // A drawing and a model have no air (SceneRenderer).
+    if (field(look, "style")[0] > 0) whole(draws.print, [t.last]);
+    else {
+      whole(draws.air, [t.air]);
+      whole(draws.soft, [t.soft], { 9: t.air });
+      whole(draws.rays, [t.rays]);
+      whole(draws.last, [t.last]);
+    }
     const row = W * 4, back = d.createBuffer({ size: row * H, usage: B.COPY_DST | B.MAP_READ });
     q.copyTextureToBuffer({ texture: t.last }, { buffer: back, bytesPerRow: row }, [W, H]);
     d.queue.submit([q.finish()]);

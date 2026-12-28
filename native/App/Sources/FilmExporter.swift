@@ -454,7 +454,7 @@ final class FilmStudio: @unchecked Sendable {
         if let stage { return stage }
         let shop = try SceneShop.open(), kept = base, base: SceneBase
         let scene = try kept?.scene ?? RunScene(route, folder: map) { tile in try autoreleasepool { try TerrainImage.pixels(tile) } }
-        let look = SceneLook.of(MapLook(rawValue: spec.look) ?? .standard, dark: spec.isDark, scene.setting(spec.chosen))
+        let look = scene.light(MapLook(rawValue: spec.look) ?? .standard, dark: spec.isDark, spec.chosen)
         if let kept, kept.look == look, kept.hasCity == scene.hasCity {
             base = kept
         } else {

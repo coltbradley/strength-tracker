@@ -306,9 +306,20 @@ struct SceneFrameTests {
         }
     }
 
+    @Test("a drawing and a model are lit from the left of the view that opens, wherever the run lies; light keeps its own sun")
+    func leftSun() throws {
+        let model = try Scene().model
+        #expect(SceneLook.golden.lit(for: model) == .golden)
+        for look in [SceneLook.ink, .model] {
+            let sun = look.lit(for: model).sunward, camera = TerrainCamera.opening(model, width: 393, height: 760)
+            let ahead = TerrainModel.unit(camera.target - camera.position), left = TerrainModel.unit(TerrainModel.cross(SIMD3(0, 1, 0), ahead))
+            #expect((sun * left).sum() > 0.7 && sun.y > 0.3 && sun.y < 0.5)
+        }
+    }
+
     @Test("every look of the map has a light of its own, whole colours, and a line that stands out")
     func looks() {
-        let all = [SceneLook.of(.standard, dark: false), .of(.standard, dark: true), .of(.poster, dark: false), .of(.ink, dark: false)]
+        let all = [SceneLook.of(.standard, dark: false), .of(.standard, dark: true), .of(.tabletop, dark: false), .of(.ink, dark: false)]
         for (i, look) in all.enumerated() {
             #expect(look.back.count == SceneLook.heights.count)
             #expect(!all[(i + 1)...].contains(look))
@@ -318,7 +329,7 @@ struct SceneFrameTests {
         }
         #expect(SceneLook.heights == SceneLook.heights.sorted())
         for land in Scenery.all {
-            for ground in [land.ground(.standard), land.ground(.poster), land.ground(.ink)] {
+            for ground in [land.ground(.standard), land.ground(.tabletop), land.ground(.ink)] {
                 let counts = [ground.open.count, ground.wood.count, ground.rock.count, ground.scrub.count, ground.sand.count, ground.plants.count]
                 #expect(counts == [2, 2, 2, 2, 2, 8])
                 // A colour that could not be read shows as pink.

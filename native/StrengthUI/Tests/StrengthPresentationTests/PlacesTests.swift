@@ -92,13 +92,17 @@ struct PlacesTests {
         #expect(near(trees: 0.12, scrub: 0.80, grass: 0.06, region: sonoran, redness: 1.72, brightness: 0.21) == Setting(.desert), "McDowell Sonoran Preserve")
     }
 
-    @Test("a ski day has snow on the ground and in the air, paper has neither, and a frame can leave it out")
+    @Test("a ski day has snow on the ground and in the air, a drawing and a model have it only on the ground, and a frame can leave it out")
     func skiSnow() throws {
         let look = SceneLook.of(.standard, dark: false, Setting(.forest, isSnowy: true))
         #expect(look.land.snow == 1 && look.flakes == .snow)
         #expect(SceneLook.of(.standard, dark: false, Setting(.desert)).flakes == .dust)
-        let paper = SceneLook.of(.ink, dark: false, Setting(.forest, isSnowy: true))
-        #expect(paper.land.snow == 0 && paper.flakes.much == 0)
+        for look in [MapLook.ink, .tabletop] {
+            let made = SceneLook.of(look, dark: false, Setting(.forest, isSnowy: true))
+            #expect(made.land.snow == 1 && made.flakes.much == 0 && !made.isLight)
+            // The same on a dark phone: a sheet of paper stays white there too.
+            #expect(made == SceneLook.of(look, dark: true, Setting(.forest, isSnowy: true)))
+        }
         var frame = SceneFrame.baking(width: 10, height: 10)
         frame.flakes = false
         #expect(frame.fields(try model(rolling), look).first { $0.0 == "flakes" }?.1.x == 0)

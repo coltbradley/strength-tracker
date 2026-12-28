@@ -106,7 +106,7 @@ struct MapLookChoices: View {
                     .accessibilityIdentifier("map-look-note")
             }
             VStack(spacing: 0) {
-                ForEach(MapPart.offered(ski: ski, solid: solid)) { part in
+                ForEach(MapPart.offered(ski: ski, solid: solid, look: look)) { part in
                     Toggle(part.label, isOn: shown(part))
                         .frame(minHeight: Theme.minTarget)
                         .accessibilityIdentifier("map-part-\(part.rawValue)")
@@ -148,7 +148,7 @@ struct MapLookChoices: View {
 
     /// A hill, a trail and a run in the look's own colours.
     private func picture(_ choice: MapLook) -> some View {
-        let c = choice.swatch(phone: scheme == .dark)
+        let c = choice.swatch(phone: scheme == .dark, solid: solid)
         return Canvas { g, size in
             func line(_ points: [(Double, Double)]) -> Path {
                 Path { p in p.addLines(points.map { CGPoint(x: $0.0 * size.width, y: $0.1 * size.height) }) }
