@@ -10,7 +10,7 @@ struct BugBarButton: View {
 
     var body: some View {
         Button("Report a problem", systemImage: "ladybug") { isReporting = true }
-            .accessibilityIdentifier("bug-button")
+            .accessibilityIdentifier("bug-button-\(screen.lowercased())")
             .sheet(isPresented: $isReporting) {
                 NavigationStack {
                     ReportProblemView(screen: screen)

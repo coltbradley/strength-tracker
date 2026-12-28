@@ -480,7 +480,7 @@ struct DraftCard: View {
             }
             if draft.review != nil && (claimsCoach || !notes.isEmpty) { guardrails }
             if let error { Text(error).font(Typeface.sans(14)).foregroundStyle(Theme.danger) }
-            HStack(spacing: Tokens.s4) {
+            FlowLayout(spacing: Tokens.s4) {
                 Button(busy ? "Saving…" : "Confirm") { Task { await act(confirm: true) } }
                     .buttonStyle(PrimaryButtonStyle(height: Tokens.tap, size: 18, enabled: !claimsCoach || attested)).fixedSize()
                     .disabled(busy || (claimsCoach && !attested))

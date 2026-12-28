@@ -497,7 +497,7 @@ struct InjuryProposalCard: View {
                         .font(Typeface.mono(13)).foregroundStyle(Theme.textDim)
                     if let n = p.note { Text(verbatim: n).font(Typeface.sans(15)).foregroundStyle(Theme.text) }
                     Text("Add this to your injury history?").font(Typeface.sans(15)).foregroundStyle(Theme.textDim)
-                    HStack(spacing: Tokens.s4) {
+                    FlowLayout(spacing: Tokens.s4) {
                         Button("Yes, that’s right") { Task { await decide(p, yes: true) } }
                             .buttonStyle(PrimaryButtonStyle(height: Tokens.tapMin, size: 16)).fixedSize()
                             .accessibilityIdentifier("proposal-yes")
