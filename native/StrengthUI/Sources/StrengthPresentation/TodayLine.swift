@@ -242,7 +242,7 @@ public struct TodayLine: Identifiable, Equatable, Sendable {
     /// Yesterday's run that the running coach calls key or long, once one was
     /// recorded, beside today's lifting. Whether it was hard is not known here.
     static func yesterday(_ f: TodayFacts) -> TodayLine? {
-        guard !f.lifts.isEmpty, let done = f.yesterdayDone.first(where: { $0.word == "RUN" }) else { return nil }
+        guard !f.lifts.isEmpty, let done = f.yesterdayDone.first(where: { $0.word == "Run" }) else { return nil }
         let labels = f.yesterdayPlanned.flatMap { PlanWeekText.labels($0.content) }
         guard let label = labels.first(where: { $0 == "long" }) ?? labels.first else { return nil }
         return TodayLine(id: "yesterday:\(done.id)", what: asPlanned(f),

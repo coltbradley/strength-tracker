@@ -51,7 +51,9 @@ struct TrendsPageTests {
         let axis = WeekAxis(window)
         #expect(axis.mondays.count == 26)
         #expect(axis.domain == day("2026-06-15")...day("2026-12-14"))
-        #expect(axis.ticks.map(\.label) == ["Jul", "Aug", "Sep", "Oct", "Nov", "Dec"])
+        #expect(axis.ticks.map(\.label) == ["Jul", "Aug", "Sep", "Oct", "Nov"], "December has one week, too little for its name")
+        let short = WeekAxis(TrendWindow.ending("2026-12-23", weeks: 12))
+        #expect(short.ticks.map(\.label) == ["Nov", "Dec"], "October is the tail of a month and three weeks of December are enough")
         #expect(axis.monday(of: day("2026-12-13")) == day("2026-12-07"))
         #expect(axis.monday(of: day("2026-12-14")) == nil)
     }

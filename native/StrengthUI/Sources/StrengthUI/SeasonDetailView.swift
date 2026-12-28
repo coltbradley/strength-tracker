@@ -81,7 +81,7 @@ struct PhaseDetailView: View {
                     .padding(.top, 4)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 } label: {
-                    Text("Conditions for moving on").fingerHeight()
+                    Text("Conditions for moving on").foregroundStyle(Theme.accent).fingerHeight()
                 }
                 .font(Words.note)
             }
@@ -147,7 +147,7 @@ struct TransitionRowView: View {
                         .padding(.top, 4)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 } label: {
-                    Text(title).fingerHeight()
+                    Text(title).foregroundStyle(Theme.accent).fingerHeight()
                 }
                 .font(Words.note)
             }

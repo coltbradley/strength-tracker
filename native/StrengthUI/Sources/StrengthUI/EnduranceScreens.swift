@@ -171,9 +171,21 @@ struct SkiSeasonEntry: View {
             Spacer(minLength: 0)
             Image(systemName: "chevron.right").foregroundStyle(Theme.textDim).accessibilityHidden(true)
         }
+        .rowInk()
         .frame(minHeight: 44)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("ski-season")
+    }
+}
+
+private extension View {
+    /// The app's ink. The Mac's list turns a picked row's words light itself.
+    @ViewBuilder func rowInk() -> some View {
+        #if os(macOS)
+        self
+        #else
+        foregroundStyle(Theme.text)
+        #endif
     }
 }
 
@@ -196,6 +208,7 @@ struct ActivityRowView: View {
             Text("\(row.rating) · \(row.source)").foregroundStyle(Theme.textDim)
         }
         .font(Words.plain)
+        .rowInk()
         .padding(.vertical, 3)
         .accessibilityElement(children: .combine)
     }
@@ -358,6 +371,7 @@ struct ActivityHeader: View {
             Text(model.origin).foregroundStyle(Theme.textDim)
             Text(model.rating).font(Words.strong).padding(.top, 4)
         }
+        .foregroundStyle(Theme.text)
     }
 }
 
@@ -420,6 +434,7 @@ struct FactView: View {
             Text(fact.value).font(prominent ? Words.heading : Words.body).monospacedDigit()
             if let detail = fact.detail { Text(detail).font(Words.small).foregroundStyle(Theme.textDim) }
         }
+        .foregroundStyle(Theme.text)
         .accessibilityElement(children: .combine)
     }
 }

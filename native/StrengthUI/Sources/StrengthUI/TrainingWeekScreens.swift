@@ -144,7 +144,10 @@ public struct WeekScreen: View {
                 step("Earlier week", "chevron.left") { self.offset -= 1 }
                 Spacer()
                 Button { self.offset = 0 } label: { Text("This week").frame(minWidth: 88, minHeight: 44).contentShape(Rectangle()) }
+                    // The way back, so only there once there is a way to go. Its place is kept.
                     .disabled(offset == 0)
+                    .opacity(offset == 0 ? 0 : 1)
+                    .accessibilityHidden(offset == 0)
                 Spacer()
                 step("Later week", "chevron.right") { self.offset += 1 }
                 #endif
@@ -203,6 +206,7 @@ struct WeekView: View {
                     ForEach(model.totals) { GlanceLineView(line: $0) }
                 }
             }
+            .foregroundStyle(Theme.text)
             .padding(16)
             .frame(maxWidth: 900, alignment: .leading)
             .textSelection(.enabled)

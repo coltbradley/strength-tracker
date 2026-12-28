@@ -48,7 +48,7 @@ public struct RunningZonesModel: Equatable, Sendable {
     public var tables: [ZoneTable]
 
     public static let proposalLabel = "Proposal, not in use"
-    public static let proposalNote = "Waiting for you. Your zones stay as they are until you confirm one."
+    public static let proposalNote = "Your zones stay as they are until you confirm one."
 
     static let order = ["critical_speed", "aet_hr", "lthr", "critical_power"]
 

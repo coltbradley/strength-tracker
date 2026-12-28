@@ -70,7 +70,7 @@ public struct PlanWeekModel: Equatable, Sendable {
 
     /// The label under a day of the week strip that has no lifting.
     public var strip: [String: String] {
-        Dictionary(uniqueKeysWithValues: days.map { ($0.id, $0.runs.isEmpty ? "UNREAD" : "RUN") })
+        Dictionary(uniqueKeysWithValues: days.map { ($0.id, $0.runs.isEmpty ? "Unread" : "Run") })
     }
 
     /// `today` is the day marked in the list; `zone` is the account's, and

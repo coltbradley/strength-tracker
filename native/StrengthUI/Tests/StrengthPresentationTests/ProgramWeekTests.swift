@@ -67,7 +67,7 @@ struct ShownRunsTests {
         let shown = ShownRuns.build(week, from: [now, before], today: "2026-12-30")
         #expect(shown.days.map(\.id) == ["2026-12-27", "2026-12-30", "2027-01-02"])
         #expect(shown.days.map(\.isToday) == [false, true, false])
-        #expect(shown.strip == ["2026-12-27": "RUN", "2026-12-30": "RUN", "2027-01-02": "UNREAD"])
+        #expect(shown.strip == ["2026-12-27": "Run", "2026-12-30": "Run", "2027-01-02": "Unread"])
         #expect(shown.unread.isEmpty && shown.note(away: 0) == nil)
         let next = ShownRuns.build(ProgramWeek.dates("2026-12-30", startsOn: 0, away: 1), from: [now, before], today: "2026-12-30")
         #expect(next.days.map(\.id) == ["2027-01-03"])
@@ -102,7 +102,23 @@ struct PlanDayMarkTests {
         #expect(mark([work(skipped: true), work()]) == .missed)
         #expect(mark([work(), work(true)]) == .done)
         #expect(mark([work(true, skipped: true)]) == .done)
-        #expect(PlanDayMark.planned.label(isToday: true) == "TODAY" && PlanDayMark.rest.label(isToday: true) == "TODAY")
-        #expect(PlanDayMark.done.label(isToday: true) == "DONE")
+        #expect(PlanDayMark.planned.label(isToday: true) == "Today" && PlanDayMark.rest.label(isToday: true) == "Today")
+        #expect(PlanDayMark.done.label(isToday: true) == "Done")
+    }
+
+    @Test("the strip's day shows the lifting, what was recorded and one word")
+    func strip() {
+        let run = DoneActivity(id: "r", title: "Morning run", facts: nil, symbol: "figure.run", word: "Run", spoken: "run done")
+        let ski = DoneActivity(id: "s", title: "Ski day", facts: nil, symbol: "figure.skiing.downhill", word: "Ski", spoken: "ski done")
+        // Lifting and a ski day on one day: both, and the word is the lifting's.
+        #expect(StripFace.of(.planned, isToday: true, done: [ski], planned: "Run")
+            == StripFace(mark: .planned, symbols: ["figure.skiing.downhill"], isRunPlanned: false, word: "Today"))
+        #expect(StripFace.of(.missed, isToday: false, done: [run], planned: nil).word == "Missed")
+        // No lifting: a run still to do is a dot of its own, and once recorded it is its symbol.
+        #expect(StripFace.of(.rest, isToday: false, done: [], planned: "Run") == StripFace(mark: nil, symbols: [], isRunPlanned: true, word: "Run"))
+        #expect(StripFace.of(.rest, isToday: false, done: [run, run, ski], planned: "Run")
+            == StripFace(mark: nil, symbols: ["figure.run", "figure.skiing.downhill"], isRunPlanned: false, word: "Ski"))
+        #expect(StripFace.of(.rest, isToday: false, done: [], planned: "Unread") == StripFace(mark: .rest, symbols: [], isRunPlanned: false, word: "Unread"))
+        #expect(StripFace.of(.rest, isToday: true, done: [], planned: "Run") == StripFace(mark: nil, symbols: [], isRunPlanned: true, word: "Today"))
     }
 }

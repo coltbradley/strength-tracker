@@ -422,7 +422,8 @@ struct ProgramView: View {
         VStack(alignment: .leading, spacing: Tokens.s4) {
             Rectangle().fill(Theme.ruleHair).frame(height: 1)
             PlanLiftRow(entry: e, unit: model.settings.unit)
-            ForEach(PlanWords.notes(e.brackets.map(\.notes)), id: \.self) { CoachNote(text: $0) }
+            let notes = PlanWords.notes(e.brackets.map(\.notes))
+            if !notes.isEmpty { CoachNote(text: notes.joined(separator: "\n")) }
         }
     }
 
