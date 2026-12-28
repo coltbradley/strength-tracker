@@ -131,12 +131,14 @@ struct MainShell: View {
     var body: some View {
         VStack(spacing: 0) {
             AppHeader(screen: tab.rawValue.capitalized, showSettings: $showSettings)
-            ZStack {
-                ForEach(MainTab.allCases, id: \.self) { t in
-                    if t == tab || visited.contains(t) { kept(t) }
+            // Laid over, so a page that is too wide widens itself at most, never the bars and the other tabs.
+            Color.clear.overlay(alignment: .topLeading) {
+                ZStack(alignment: .topLeading) {
+                    ForEach(MainTab.allCases, id: \.self) { t in
+                        if t == tab || visited.contains(t) { kept(t) }
+                    }
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
             FilmChip()
             BottomTabs(tab: tab, choose: choose)
         }
