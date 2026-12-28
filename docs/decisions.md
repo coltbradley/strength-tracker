@@ -10294,3 +10294,20 @@ It opens from Trends, and from one line on Today on Sunday from 17:00 and on Mon
   whole feet, not round ones. A trail's length is there to a tenth of a kilometre, and is turned into miles from that.
 - **Typed miles** are saved to a hundredth of a kilometre, all the plan's column holds. That is finer than a hundredth of a
   mile, so what was typed comes back as typed.
+
+## 2026-12-28: The iPhone's Record is one list, with filters
+
+- **Everything done is in one list by week, newest first:** workouts, runs, ski days, hikes and the rest. The two pages,
+  Strength and Endurance, are now filters over it: All, Strength or Endurance, then a kind, a lift or a planned day, and a
+  stretch of time. Each choice is a chip that a tap takes away. The search goes through everything, with the filters.
+- **The list stops where the shorter side has been read to.** The two sides page apart. Showing workouts below the oldest run
+  read would make those weeks look like weeks without a run. Older pages come as the end is reached. A week that is not wholly
+  read says so and has no sums. What is not sent yet is always shown.
+- **A week's sums are of the rows in the list:** minutes and distance run first, then what else was done, then workouts and
+  sets. An unknown amount is counted as unknown, not as zero. There is no tonnage: it is made in SQL views only, and those are
+  not by filter. There is no ratio and no score.
+- **Time is time moving** in a row and in a sum, as `v_weekly_endurance` counts it. A ski day's row has the whole day's time.
+- **One calendar for both sides:** the account's zone. Until it is known only workouts are listed, on the phone's.
+- **What stood on the two pages** is in one slim row of links: the lifts with their records, the exercise library, the map and
+  the ski season. The goals are at the top of Strength.
+- **The Mac keeps its own merged list** (`RecordTimeline`), which shares its screen with a window beside it.

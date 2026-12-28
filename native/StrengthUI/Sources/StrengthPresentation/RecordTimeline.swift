@@ -1,5 +1,5 @@
-// Everything done, in one list by week: past sessions beside runs, ski days,
-// walks and hikes. Counts and days only; nothing here is a score.
+// Everything done, in one list by week, as the Mac shows it (the iPhone's is
+// RecordList.swift): past sessions beside runs, ski days, walks and hikes. Counts and days only; nothing here is a score.
 
 import Foundation
 import StrengthReads

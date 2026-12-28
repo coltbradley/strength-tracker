@@ -551,11 +551,17 @@ struct FlowRow<Item: Hashable, Content: View>: View {
 struct FlowLayout: Layout {
     var spacing: CGFloat
 
+    /// As wide as it likes, and never wider than a line.
+    private static func size(_ s: LayoutSubview, _ width: CGFloat) -> CGSize {
+        let own = s.sizeThatFits(.unspecified)
+        return own.width > width ? s.sizeThatFits(ProposedViewSize(width: width, height: nil)) : own
+    }
+
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let width = proposal.width ?? 360
         var x: CGFloat = 0, y: CGFloat = 0, row: CGFloat = 0
         for s in subviews {
-            let size = s.sizeThatFits(.unspecified)
+            let size = Self.size(s, width)
             if x + size.width > width, x > 0 { x = 0; y += row + spacing; row = 0 }
             x += size.width + spacing
             row = max(row, size.height)
@@ -566,7 +572,7 @@ struct FlowLayout: Layout {
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         var x = bounds.minX, y = bounds.minY, row: CGFloat = 0
         for s in subviews {
-            let size = s.sizeThatFits(.unspecified)
+            let size = Self.size(s, bounds.width)
             if x + size.width > bounds.maxX, x > bounds.minX { x = bounds.minX; y += row + spacing; row = 0 }
             s.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
             x += size.width + spacing

@@ -128,6 +128,8 @@ final class AppModel {
     var notice: String?
     /// Workout files the app was opened with, until the plan import is closed (ST-53).
     private(set) var openedPlanFiles: [URL] = []
+    /// What the Record tab lists, kept while the app runs. A fresh start is everything.
+    var recordChoice = RecordChoice()
     /// Runs and ski days from files (ActivityFiles.swift). Never the workout log.
     let activityFiles = ActivityFiles()
     /// When the overnight sweep may run (Today.tsx's re-run rule).
@@ -427,6 +429,7 @@ final class AppModel {
     private func close() {
         if let worker = account?.worker { Task { await worker.stop() } }
         activityFiles.close()
+        recordChoice = RecordChoice()
         account = nil
         keepLocalStore()
         push = nil
