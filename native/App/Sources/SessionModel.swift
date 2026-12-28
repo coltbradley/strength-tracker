@@ -210,6 +210,8 @@ final class SessionModel {
     private var serverNotes: [String: String] = [:]
     private var knowsServerNotes = false
     private var tapLock = TapLock()
+    /// The hold being timed now.
+    private var hold: (entryId: String, start: Date)?
     /// What the lifter said the next set of an entry is.
     private var chosenKinds: [String: BracketKind] = [:]
 
@@ -662,10 +664,25 @@ final class SessionModel {
         let reps = carryFrom?.reps ?? bracket.map { $0.repsMax > 0 ? $0.repsMax : $0.repsMin } ?? last?.reps
             ?? settings[SettingKeys.fallbackReps]
         return Draft(load: load, reps: e.isTimed ? 0 : max(reps, 0), rpe: nil,
-                     durationSeconds: logged.last?.row.durationSeconds ?? setsFor(e).last?.row.durationSeconds ?? 60,
+                     durationSeconds: Hold.start(here: logged.last?.row.durationSeconds ?? setsFor(e).last?.row.durationSeconds,
+                                                 lastTime: lastActuals[e.exerciseId]?.top.durationSeconds),
                      setType: kind == .warmup ? .warmup : (bracket?.setType == .backoff ? .backoff : .working),
                      loadEntry: mode, source: source,
                      carried: carried, carriedText: carried == nil ? nil : load)
+    }
+
+    /// When the hold being timed on `e` began.
+    func holdStart(_ e: Entry) -> Date? { hold.flatMap { $0.entryId == e.id ? $0.start : nil } }
+
+    func startHold(_ e: Entry) { hold = (e.id, Date()) }
+
+    /// Stop the clock: what it says becomes the seconds of the next set.
+    func stopHold(_ e: Entry) {
+        guard let start = holdStart(e) else { return }
+        hold = nil
+        var d = draft(for: e)
+        d.durationSeconds = Hold.seconds(from: start, to: Date())
+        drafts[e.id] = d
     }
 
     func setUnit(_ u: LoadUnit) {
@@ -1276,6 +1293,7 @@ extension SessionModel {
         skips[e.id] = SkipRecord(exerciseId: e.exerciseId, prescriptionId: Self.link(e.brackets.first), scope: scope,
                                  reason: (trimmed?.isEmpty ?? true) ? nil : String(trimmed!.prefix(200)))
         persistSkips()
+        if holdStart(e) != nil { hold = nil }
         // What was staged was the skipped kind's.
         drafts[e.id] = nil
         chosenKinds[e.id] = nil

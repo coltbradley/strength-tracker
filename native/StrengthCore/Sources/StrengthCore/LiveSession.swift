@@ -48,3 +48,17 @@ public enum CountEntry {
         return (digits, value.map { max($0, least) })
     }
 }
+
+/// A timed hold, and the clock that fills its seconds in.
+public enum Hold {
+    /// What `sets.duration_seconds` is offered, as the PWA's.
+    public static let least = 1, most = 7200
+
+    /// Where the seconds start: the last hold here, then last session's, then a minute.
+    public static func start(here: Int?, lastTime: Int?) -> Int { here ?? lastTime ?? 60 }
+
+    /// Whole seconds held. From the wall clock, so a locked phone loses none.
+    public static func seconds(from start: Date, to now: Date) -> Int {
+        Int(min(Double(most), max(Double(least), now.timeIntervalSince(start).rounded(.down))))
+    }
+}

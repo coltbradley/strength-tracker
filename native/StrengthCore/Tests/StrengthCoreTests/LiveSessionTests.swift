@@ -31,4 +31,12 @@ import Testing
         #expect(blank.text == "" && blank.value == nil)
         #expect(CountEntry.typed("0", least: 1, most: 7200).value == 1 && CountEntry.typed("99999999999999999999", most: 7200).value == 999)
     }
+
+    @Test("a hold starts from the last one, and its clock counts whole seconds") func hold() {
+        #expect(Hold.start(here: 40, lastTime: 90) == 40 && Hold.start(here: nil, lastTime: 90) == 90 && Hold.start(here: nil, lastTime: nil) == 60)
+        let t = Date(timeIntervalSince1970: 1_000)
+        #expect(Hold.seconds(from: t, to: t.addingTimeInterval(45.9)) == 45)
+        #expect(Hold.seconds(from: t, to: t) == 1 && Hold.seconds(from: t, to: t.addingTimeInterval(-60)) == 1, "a clock set back")
+        #expect(Hold.seconds(from: t, to: t.addingTimeInterval(1e12)) == 7200)
+    }
 }

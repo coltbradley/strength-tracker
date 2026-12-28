@@ -752,11 +752,14 @@ struct Dock: View {
                 }
             }
         }
+        if e.isTimed { holdKey(e) }
         if let rating { rpeRow(rating, d) }
         keys(e, d)
         if e.warmupSets > 0 { kindChoice(e) }
         Button(SessionWords.logLabel(isTick: e.isTick, isWarmup: model.nextKind(e) == .warmup)) {
             Keyboard.hide()
+            // Logged with the clock running: the hold ends here.
+            model.stopHold(e)
             if model.log(e, draft: d.wrappedValue) {
                 rating = nil
                 addingSet = false
@@ -778,6 +781,29 @@ struct Dock: View {
                 Spacer()
                 Button("Done") { Keyboard.hide() }
             }
+        }
+    }
+
+    /// Starts and stops the clock of a timed hold.
+    @ViewBuilder
+    func holdKey(_ e: Entry) -> some View {
+        if let start = model.holdStart(e) {
+            Button { model.stopHold(e) } label: {
+                TimelineView(.periodic(from: start, by: 1)) { ctx in
+                    Text("Stop · \(RestBlock.clock(TimeInterval(Hold.seconds(from: start, to: ctx.date))))").monospacedDigit()
+                }
+            }
+            .buttonStyle(KeyButtonStyle(selected: true))
+            .accessibilityLabel("Stop the timer")
+            .accessibilityIdentifier("hold-stop")
+        } else {
+            Button("Start timer") {
+                Keyboard.hide()
+                model.startHold(e)
+            }
+            .buttonStyle(KeyButtonStyle())
+            .accessibilityHint("Times the hold and fills in the seconds")
+            .accessibilityIdentifier("hold-start")
         }
     }
 
