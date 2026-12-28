@@ -187,7 +187,7 @@ struct RecordView: View {
     }
 
     var title: some View {
-        Text("Record").font(Typeface.sans(34, .heavy, relativeTo: .largeTitle))
+        Text("Record").font(Typeface.sans(30, .heavy, relativeTo: .largeTitle)).tracking(30 * Tokens.trackTight).accessibilityAddTraits(.isHeader)
             .tracking(34 * Tokens.trackTight).foregroundStyle(Theme.text)
             .fixedSize()
             .accessibilityAddTraits(.isHeader)

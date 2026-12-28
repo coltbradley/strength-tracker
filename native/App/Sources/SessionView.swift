@@ -43,7 +43,7 @@ struct SessionView: View {
     var body: some View {
         if let ended {
             NavigationStack {
-                SessionDetailView(id: ended.id, summary: ended, title: model.session.label)
+                SessionDetailView(id: ended.id, summary: ended, title: model.session.label, unit: model.unit)
                     .toolbar {
                         ToolbarItem(placement: .confirmationAction) {
                             Button("Done") { app.presentedSession = nil }.accessibilityIdentifier("session-done")
@@ -688,7 +688,9 @@ struct Dock: View {
                     NumberCard(minus: { d.wrappedValue.durationSeconds = max(5, d.wrappedValue.durationSeconds - 5) },
                                plus: { d.wrappedValue.durationSeconds = min(7200, d.wrappedValue.durationSeconds + 5) },
                                caption: "sec", minusLabel: "Shorter", plusLabel: "Longer") {
-                        Text("\(d.wrappedValue.durationSeconds)").font(Typeface.sans(44, .heavy).monospacedDigit())
+                        Text("\(d.wrappedValue.durationSeconds)").font(Typeface.sans(44, .heavy, relativeTo: .largeTitle).monospacedDigit())
+                            .lineLimit(1).minimumScaleFactor(0.5)
+                            .contentTransition(.numericText())
                             .foregroundStyle(Theme.text)
                     }
                     .frame(width: 150)
@@ -696,7 +698,9 @@ struct Dock: View {
                     NumberCard(minus: { d.wrappedValue.reps = max(0, d.wrappedValue.reps - 1) },
                                plus: { d.wrappedValue.reps = min(100, d.wrappedValue.reps + 1) },
                                caption: "reps", minusLabel: "Fewer reps", plusLabel: "More reps") {
-                        Text("\(d.wrappedValue.reps)").font(Typeface.sans(44, .heavy).monospacedDigit())
+                        Text("\(d.wrappedValue.reps)").font(Typeface.sans(44, .heavy, relativeTo: .largeTitle).monospacedDigit())
+                            .lineLimit(1).minimumScaleFactor(0.5)
+                            .contentTransition(.numericText())
                             .foregroundStyle(Theme.text)
                             .accessibilityIdentifier("reps-value")
                     }

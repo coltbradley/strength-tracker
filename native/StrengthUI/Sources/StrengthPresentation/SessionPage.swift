@@ -160,9 +160,9 @@ public struct SessionPage: Equatable, Sendable {
     }
 
     /// "Tue 22 Dec · 70 min · 18 sets · RPE 7". `sets` nil: not known, so not said.
-    public static func line(day: String, started: Date, ended: Date?, sets: Int?, rpe: Double?, today: String) -> String {
-        let minutes = ended.map { max(0, Int(($0.timeIntervalSince(started) / 60).rounded(.down))) }
-        return [Dates.day(day, today: today), minutes.map { "\($0) min" } ?? "open", sets.map { $0 == 0 ? "no sets" : TrendsText.count($0, "set") },
+    public static func line(day: String, started: Date, ended: Date?, sets: Int?, warmups: Int = 0, rpe: Double?, today: String) -> String {
+        let length = ended.map { SessionWords.duration($0.timeIntervalSince(started)) }
+        return [Dates.day(day, today: today), length ?? "open", sets.map { $0 == 0 ? "no sets" : SessionWords.counts(sets: $0 - warmups, warmups: warmups) },
                 rpe.map { "RPE \(JSNumber.string($0))" }].compactMap { $0 }.joined(separator: " · ")
     }
 }

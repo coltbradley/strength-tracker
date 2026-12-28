@@ -51,8 +51,9 @@ import Testing
     }
 
     @Test("a finished day says what is known, and where it is") func finished() {
-        #expect(PlanWords.finished(minutes: 52, sets: 13, onPhone: false) == "Done · 52 min · 13 sets")
+        #expect(PlanWords.finished(minutes: 52, sets: 13, warmups: 1, onPhone: false) == "Done · 52 min · 12 sets + 1 warm-up")
         #expect(PlanWords.finished(minutes: 72, sets: 1, onPhone: true) == "Done on this phone · 1 h 12 min · 1 set")
+        #expect([-1, 0, 1, 2].map { PlanWords.weekName($0, from: "Mon 11 Jan") } == ["Last week", "This week", "Next week", "Week from Mon 11 Jan"])
         #expect(PlanWords.finished(minutes: 120, sets: nil, onPhone: false) == "Done · 2 h")
         #expect(PlanWords.finished(minutes: nil, sets: nil, onPhone: false) == "Done")
         #expect(PlanWords.finished(minutes: 0, sets: 0, onPhone: false) == "Done · 0 sets")

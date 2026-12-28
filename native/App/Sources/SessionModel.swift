@@ -615,7 +615,11 @@ final class SessionModel {
             } else if let kg = b.resolvedLoadKg ?? b.loadKg {
                 let side = mode == .perSide ? kg / 2 : kg
                 load = jsNumberText(stagedPlanValue(sideKg: side, unit: unit, stepKg: presentation(e).stepKg))
-                source = "plan \(formatLoadWithUnit(kg, unit, typed: b.enteredLoad.flatMap { v in b.enteredUnit.flatMap(LoadUnit.init(rawValue:)).map { TypedValue(value: v, unit: $0) } }))"
+                // Beside one hand's number, the plan says whether it is one hand's too.
+                let asWritten = WrittenSet(kg: kg, entry: b.loadPctTm == nil ? b.loadEntry : nil, enteredLoad: b.enteredLoad, enteredUnit: b.enteredUnit,
+                                           reps: 0, seconds: nil)
+                let isWhole = mode == .perSide && (b.loadPctTm != nil || b.loadEntry != LoadEntryMode.perSide.rawValue)
+                source = "plan \(SetWords.load(asWritten, unit))\(isWhole ? " in all" : "")"
             }
         }
         // Neither carried nor planned: this exercise's last set here, then last
@@ -1166,7 +1170,7 @@ final class SessionModel {
         Haptics.finished()
         account.flushSoon()
         return SessionSummary(id: session.id, plannedWorkoutId: session.plannedWorkoutId, startedAt: session.startedAt,
-                              endedAt: ISOTime.string(endedAt), sessionRpe: sessionRpe)
+                              endedAt: ISOTime.string(endedAt), sessionRpe: sessionRpe, notes: note)
     }
 }
 

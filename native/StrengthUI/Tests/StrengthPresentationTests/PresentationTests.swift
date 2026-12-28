@@ -52,7 +52,7 @@ struct HistoryTests {
         let rows = inUTC[0].rows
         #expect(rows.map(\.source) == ["late-sunday", "open"])
         #expect(rows[0].title == "Lower A")
-        #expect(rows[0].line == "Sun 6 Dec · 65 min · 10 sets", "no rating is made up")
+        #expect(rows[0].line == "Sun 6 Dec · 1 h 5 min · 10 sets", "no rating is made up")
         #expect(rows[1].title == "Session")
         #expect(rows[1].line == "Wed 2 Dec · open · no sets · RPE 8")
 

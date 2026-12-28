@@ -42,7 +42,7 @@ private let today = "2026-12-08"
         #expect(weeks[0].rows.map(\.id) == ["session:s2", "activity:r1"])
         #expect(weeks[1].rows.map(\.source) == ["k1", "h1", "s1"])
         #expect(weeks.flatMap(\.rows).allSatisfy { $0.id == $0.page.key })
-        #expect(weeks[0].rows[0].title == "Day 1" && weeks[0].rows[0].line == "Mon 7 Dec · 60 min · 18 sets · RPE 7")
+        #expect(weeks[0].rows[0].title == "Day 1" && weeks[0].rows[0].line == "Mon 7 Dec · 1 h · 18 sets · RPE 7")
         #expect(weeks[0].rows[0].detail == "Barbell Squat, Développé couché")
         #expect(weeks[0].rows[1].title == "Ridge loop" && weeks[0].rows[1].line.hasPrefix("Mon 7 Dec · ") && weeks[0].rows[1].line.hasSuffix("RPE 4"))
         #expect(weeks[1].rows[2].title == "Développé couché" && weeks[1].rows[2].detail == nil)
@@ -103,7 +103,7 @@ private let today = "2026-12-08"
             planned: [PlannedRow(prescriptionId: "rx", exerciseId: "sq", repsMin: 3, repsMax: 5, loadKg: 102.5, loadEntry: "total", loggedEntry: "total", sets: 3, tracking: "reps")],
             exercises: [ExerciseName(id: "sq", name: "Squat")])
         let read = try #require(SessionRead.build(record, unit: .kg, today: today, timeZone: zone))
-        #expect(read.title == "Squat" && read.line == "Tue 1 Dec · 70 min · 1 set · RPE 7.5" && read.note == nil)
+        #expect(read.title == "Squat" && read.line == "Tue 1 Dec · 1 h 10 min · 1 set · RPE 7.5" && read.note == nil)
         #expect(read.skips.map(\.words) == ["Exercise · warm-ups · Late"])
         #expect(read.page.lifts[0].planned == "Planned 3 × 3–5 at 102.5 kg" && read.page.lifts[0].notes.map(\.text) == ["Fast"])
     }

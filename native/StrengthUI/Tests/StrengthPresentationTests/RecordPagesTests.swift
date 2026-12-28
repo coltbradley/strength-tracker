@@ -117,9 +117,11 @@ private func set(_ id: String, _ session: String, _ day: String, _ kg: Double, _
 @Suite("A past session") struct SessionPageTests {
     @Test("the line and the name") func header() {
         let start = at("2026-12-22"), end = at("2026-12-22", "18:40:59")
-        #expect(SessionPage.line(day: "2026-12-22", started: start, ended: end, sets: 18, rpe: 7, today: today) == "Tue 22 Dec · 70 min · 18 sets · RPE 7")
+        #expect(SessionPage.line(day: "2026-12-22", started: start, ended: end, sets: 18, rpe: 7, today: today) == "Tue 22 Dec · 1 h 10 min · 18 sets · RPE 7")
+        #expect(SessionPage.line(day: "2026-12-22", started: start, ended: end, sets: 13, warmups: 1, rpe: nil, today: today)
+            == "Tue 22 Dec · 1 h 10 min · 12 sets + 1 warm-up", "as the finish said it")
         #expect(SessionPage.line(day: "2025-12-22", started: start, ended: nil, sets: 1, rpe: nil, today: today) == "Mon 22 Dec 2025 · open · 1 set")
-        #expect(SessionPage.line(day: "2026-12-22", started: start, ended: end, sets: nil, rpe: 6.5, today: today) == "Tue 22 Dec · 70 min · RPE 6.5")
+        #expect(SessionPage.line(day: "2026-12-22", started: start, ended: end, sets: nil, rpe: 6.5, today: today) == "Tue 22 Dec · 1 h 10 min · RPE 6.5")
         #expect(SessionPage.title(label: "Upper A", lifts: ["Row"]) == "Upper A")
         #expect(SessionPage.title(label: nil, lifts: ["Row", "Press", "Curl"]) == "Row, Press" && SessionPage.title(label: "", lifts: []) == "Session")
     }
@@ -161,6 +163,6 @@ private func set(_ id: String, _ session: String, _ day: String, _ kg: Double, _
                                    s("older", at("2026-12-08", "20:00:00")), s("year", at("2025-12-08", "20:00:00"))], today: today, timeZone: zone)
         #expect(weeks.map(\.title) == ["This week", "Last week", "Week of Mon 7 Dec", "Week of Mon 8 Dec 2025"])
         #expect(weeks[0].rows[0].title == "Upper A" && weeks[1].rows[0].title == "Row, Press")
-        #expect(weeks[1].rows[0].line(today: today) == "Sun 27 Dec · 70 min · 18 sets")
+        #expect(weeks[1].rows[0].line(today: today) == "Sun 27 Dec · 1 h 10 min · 18 sets")
     }
 }

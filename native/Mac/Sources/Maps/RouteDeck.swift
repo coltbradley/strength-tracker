@@ -14,6 +14,8 @@ struct RouteDeck: View {
     var picked: Int?
     /// On a page, whose own charts are below, only the heights.
     var isLarge = true
+    /// The handle was taken while it played, so it plays on from where it is let go.
+    @State private var playsOn = false
 
     var body: some View {
         let moment = timeline.moment(at: at ?? 0)
@@ -66,7 +68,7 @@ struct RouteDeck: View {
 
     private var hint: some View {
         Text(isLarge ? "Drag along the lines, or use the arrow keys, to see where you were and what your watch read there."
-            : "Drag along the heights to see where you were and what your watch read there.")
+            : "Drag the handle to see where you were and what your watch read there.")
             .font(Words.plain)
             .foregroundStyle(Theme.textDim)
             .fixedSize(horizontal: false, vertical: true)
@@ -124,7 +126,11 @@ struct RouteDeck: View {
                     .contentShape(Rectangle())
                     .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
                         guard box.size.width > 0 else { return }
+                        if isPlaying { playsOn = true }
                         stop(timeline.end * min(1, max(0, Double(drag.location.x / box.size.width))))
+                    }.onEnded { _ in
+                        if playsOn { isPlaying = true }
+                        playsOn = false
                     })
             }
         }

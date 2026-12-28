@@ -46,7 +46,7 @@ struct SameGroundView: View {
                     .accessibilityIdentifier("same-ground-\(row.id)")
                 }
             }
-            Text(racing == nil ? "Pick one to run it beside this one on the map." : "The hollow dot on the map is the older run. Drag along the heights.")
+            Text(racing == nil ? "Pick one to run it beside this one on the map." : "The hollow dot on the map is the older run. Drag the handle on the heights.")
                 .font(Words.small)
                 .foregroundStyle(Theme.textDim)
         }

@@ -12,6 +12,8 @@ struct PlayheadBar: View {
     var picked: Int?
 
     @State private var isPlaying = false
+    /// The handle was taken while it played, so it plays on from where it is let go.
+    @State private var playsOn = false
     @Environment(\.dynamicTypeSize) private var type
 
     var body: some View {
@@ -23,13 +25,13 @@ struct PlayheadBar: View {
                 .opacity(at == nil ? 0 : 1)
                 .overlay { if at == nil { hint } }
             HeightTrack(timeline: timeline, at: at, picked: picked)
-                .frame(height: 56)
+                .frame(height: 64)
                 .contentShape(Rectangle())
                 .overlay {
                     GeometryReader { box in
                         Color.clear
                             .contentShape(Rectangle())
-                            .gesture(Scrub { move(to: $0, of: box.size.width) })
+                            .gesture(Scrub(moved: { drag(to: $0, of: box.size.width) }, ended: letGo))
                             .onTapGesture { move(to: $0.x, of: box.size.width) }
                     }
                 }
@@ -51,6 +53,16 @@ struct PlayheadBar: View {
     }
 
     // MARK: moving
+
+    private func drag(to x: CGFloat, of width: CGFloat) {
+        if isPlaying { playsOn = true }
+        move(to: x, of: width)
+    }
+
+    private func letGo() {
+        if playsOn { isPlaying = true }
+        playsOn = false
+    }
 
     private func move(to x: CGFloat, of width: CGFloat) {
         guard width > 0 else { return }
@@ -145,7 +157,7 @@ struct PlayheadBar: View {
     }
 
     private var hint: some View {
-        Text("Drag along the heights to see where you were and what your watch read there.")
+        Text("Drag the handle to see where you were and what your watch read there.")
             .font(Typeface.sans(14, relativeTo: .callout))
             .foregroundStyle(Theme.textDim)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
@@ -174,6 +186,7 @@ struct PlayheadBar: View {
 /// waits for this.
 private struct Scrub: UIGestureRecognizerRepresentable {
     let moved: (CGFloat) -> Void
+    let ended: () -> Void
 
     func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
 
@@ -186,6 +199,7 @@ private struct Scrub: UIGestureRecognizerRepresentable {
 
     func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
         if recognizer.state == .began || recognizer.state == .changed { moved(context.converter.localLocation.x) }
+        if recognizer.state == .ended || recognizer.state == .cancelled { ended() }
     }
 
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {

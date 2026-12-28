@@ -30,13 +30,17 @@ struct SessionDetailView: View {
     @State private var kits: [String: ExerciseInfo] = [:]
     @State private var sharing: SharedSession?
 
-    init(id: String, summary: SessionSummary? = nil, title: String? = nil) {
+    /// The unit the session was logged in, when it has just ended; else the account's.
+    private let loggedIn: LoadUnit?
+
+    init(id: String, summary: SessionSummary? = nil, title: String? = nil, unit: LoadUnit? = nil) {
         self.id = id
+        loggedIn = unit
         _summary = State(initialValue: summary)
         _title = State(initialValue: title)
     }
 
-    var unit: LoadUnit { model.settings.unit }
+    var unit: LoadUnit { loggedIn ?? model.settings.unit }
 
     var page: SessionPage {
         SessionPage.build(sets: sets.compactMap { RecordSet($0.row, receipt: $0.receipt) }, notes: notes, planned: planned, unit: unit)
@@ -60,6 +64,7 @@ struct SessionDetailView: View {
             .padding(Theme.gutter)
         }
         .background(Theme.paper)
+        .navigationTitle("Session")
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(item: $openLift) { LiftView(exerciseId: $0, name: names[$0]) }
         .toolbar {
@@ -119,7 +124,8 @@ struct SessionDetailView: View {
     var line: String? {
         guard let s = summary, let started = ISOTime.date(s.startedAt) else { return nil }
         return SessionPage.line(day: Dates.localDate(started, .current), started: started, ended: s.endedAt.flatMap(ISOTime.date),
-                                sets: read && !missing.contains("sets") ? sets.count : nil, rpe: s.sessionRpe, today: model.localDate)
+                                sets: read && !missing.contains("sets") ? sets.count : nil,
+                                warmups: sets.filter { $0.row.setType == .warmup }.count, rpe: s.sessionRpe, today: model.localDate)
     }
 
     @ViewBuilder var problems: some View {
@@ -198,7 +204,9 @@ struct SessionDetailView: View {
         let savedNotes = await account.records.setNotes(sessionId: id, setIds: sets.map(\.id))
         let savedSkips = await account.records.skips(sessionId: id)
         stale = server?.stale == nil ? nil : server
-        missing = [server == nil ? "sets" : nil, savedNotes == nil ? "notes" : nil, savedSkips == nil ? "skipped exercises" : nil]
+        // Begun here, all of it is in this phone's log: nothing is missing offline.
+        let begunHere = ((try? account.log.forSession(id)) ?? []).contains { $0.name == .insertSession }
+        missing = begunHere ? [] : [server == nil ? "sets" : nil, savedNotes == nil ? "notes" : nil, savedSkips == nil ? "skipped exercises" : nil]
             .compactMap { $0 }
 
         // This phone's own copies last: what it wrote is newer than what it read.

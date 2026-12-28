@@ -92,10 +92,20 @@ public enum PlanWords {
             .filter { $0.0 > 0 }.map { "\($0.0) \($0.1)" }.joined(separator: " · ")
     }
 
+    /// "This week", "Next week", "Week from Mon 11 Jan".
+    public static func weekName(_ away: Int, from first: String) -> String {
+        switch away {
+        case 0: "This week"
+        case 1: "Next week"
+        case -1: "Last week"
+        default: "Week from \(first)"
+        }
+    }
+
     /// "Done · 52 min · 13 sets". What is not known is left out, and a finish
     /// the server has not confirmed says where it is.
-    public static func finished(minutes: Int?, sets: Int?, onPhone: Bool) -> String {
-        [onPhone ? "Done on this phone" : "Done", minutes.flatMap(length), sets.map { count($0, "set") }]
+    public static func finished(minutes: Int?, sets: Int?, warmups: Int = 0, onPhone: Bool) -> String {
+        [onPhone ? "Done on this phone" : "Done", minutes.flatMap(length), sets.map { SessionWords.counts(sets: $0 - warmups, warmups: warmups) }]
             .compactMap { $0 }.joined(separator: " · ")
     }
 

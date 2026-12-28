@@ -260,7 +260,7 @@ struct TodayView: View {
         if let day = finished[w.id] {
             Button { opened = day } label: {
                 HStack(spacing: Tokens.s5) {
-                    Text(PlanWords.finished(minutes: day.summary.minutes, sets: day.sets, onPhone: onPhone))
+                    Text(PlanWords.finished(minutes: day.summary.minutes, sets: day.sets?.all, warmups: day.sets?.warmups ?? 0, onPhone: onPhone))
                         .font(Words.strong).foregroundStyle(Theme.text).multilineTextAlignment(.leading)
                     Spacer(minLength: 0)
                     Image(systemName: "chevron.right").foregroundStyle(Theme.textDim).accessibilityHidden(true)
@@ -380,15 +380,15 @@ struct TodayView: View {
     }
 
     /// How many sets the session holds, or nil when this phone cannot know.
-    private func setCount(_ id: String, _ account: Account, _ rows: LocalSync?) async -> Int? {
+    private func setCount(_ id: String, _ account: Account, _ rows: LocalSync?) async -> SetTally? {
         let isMe = account.worker.identityMatches()
-        if let one = await rows?.session(id, identityMatches: isMe) { return one.value.sets.count }
+        if let one = await rows?.session(id, identityMatches: isMe) { return SetTally(one.value.sets) }
         let server = await account.reads.sessionSets(sessionId: id)
         let isFresh = server != nil && server?.stale == nil
         // Begun here, every set of it is in this phone's log.
         let begunHere = ((try? account.log.forSession(id)) ?? []).contains { $0.name == .insertSession }
         guard isFresh || begunHere else { return nil }
-        return try? SessionWrites.liveSets(account.log, sessionId: id, serverSets: server?.value ?? [], identityMatches: isMe).count
+        return (try? SessionWrites.liveSets(account.log, sessionId: id, serverSets: server?.value ?? [], identityMatches: isMe)).map { SetTally($0) }
     }
 
     // MARK: dates
@@ -418,11 +418,22 @@ struct TodayView: View {
     }
 }
 
+/// A session's sets, and how many of them were warm-ups.
+struct SetTally: Equatable {
+    let all: Int
+    let warmups: Int
+
+    init(_ sets: [LoggedSet]) {
+        all = sets.count
+        warmups = sets.filter { $0.row.setType == .warmup }.count
+    }
+}
+
 /// A finished planned day: its session, and what Today says of it.
 struct FinishedDay: Identifiable {
     let summary: SessionSummary
     let title: String
-    let sets: Int?
+    let sets: SetTally?
     var id: String { summary.id }
 }
 

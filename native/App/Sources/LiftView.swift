@@ -60,6 +60,7 @@ struct LiftView: View {
             .padding(Theme.gutter)
         }
         .background(Theme.paper)
+        .navigationTitle("Lift")
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(item: $openSession) { SessionDetailView(id: $0) }
         .task { await load() }

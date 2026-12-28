@@ -30,7 +30,18 @@ struct ProgramView: View {
     @State private var running = RunningPlanSide()
     @State private var showWeek = false
 
-    var week: [String] { TodayView.weekDates(model.localDate, startsOn: model.settings[SettingKeys.weekStartsOn]) }
+    /// Weeks from this one: 1 is next week.
+    @State private var weeksAway = 0
+    /// The drafts on screen are from before a read that failed.
+    @State private var draftsAreOld = false
+
+    var week: [String] { week(weeksAway) }
+
+    private func week(_ away: Int) -> [String] {
+        let days = Double(away * 7) * 86_400
+        let date = TodayView.iso.date(from: model.localDate).map { TodayView.iso.string(from: $0.addingTimeInterval(days)) } ?? model.localDate
+        return TodayView.weekDates(date, startsOn: model.settings[SettingKeys.weekStartsOn])
+    }
 
     var body: some View {
         ScrollView {
@@ -42,8 +53,13 @@ struct ProgramView: View {
                 ForEach(drafts) { d in
                     DraftCard(draft: d) { await load() }
                 }
+                if draftsAreOld, !drafts.isEmpty {
+                    Text("Couldn’t check your coach’s drafts just now.").font(Words.note).foregroundStyle(Theme.textDim)
+                }
                 VStack(alignment: .leading, spacing: Tokens.s3) {
-                    Text(["This week", summary].filter { !$0.isEmpty }.joined(separator: " · ")).eyebrow(weight: .bold)
+                    Text("Program").font(Typeface.sans(30, .heavy, relativeTo: .largeTitle)).tracking(30 * Tokens.trackTight)
+                        .foregroundStyle(Theme.text).accessibilityAddTraits(.isHeader)
+                    weekSwitch
                     if let name = programName { Text(name).font(Words.heading).foregroundStyle(Theme.text) }
                 }
                 .padding(.top, drafts.isEmpty ? Tokens.s8 : 0)
@@ -76,6 +92,7 @@ struct ProgramView: View {
             await load(refreshing: true)
         }
         .task(id: model.localDate) {
+            weeksAway = 0
             selected = askedDay() ?? model.localDate
             await load()
         }
@@ -105,7 +122,9 @@ struct ProgramView: View {
     private func askedDay() -> String? {
         guard case .program(let day)? = Asks.shared.place else { return nil }
         Asks.shared.place = nil
-        return week.contains(day) ? day : nil
+        guard week(0).contains(day) else { return nil }
+        weeksAway = 0
+        return day
     }
 
     private func reloadWeek() {
@@ -173,7 +192,12 @@ struct ProgramView: View {
         guard let account = model.account else { return }
         await loadWeek(refreshing: refreshing)
         await loadRx(again: true)
-        drafts = (try? await account.drafts.drafts(ownerId: account.ownerId, today: model.localDate)) ?? []
+        do {
+            drafts = try await account.drafts.drafts(ownerId: account.ownerId, today: model.localDate)
+            draftsAreOld = false
+        } catch {
+            draftsAreOld = true
+        }
     }
 
     /// The week from the synced rows when they answer, or from the server.
@@ -219,6 +243,45 @@ struct ProgramView: View {
     }
 
     // MARK: pieces
+
+    /// The week by name between its two arrows, and what it holds.
+    var weekSwitch: some View {
+        HStack(spacing: Tokens.s2) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(PlanWords.weekName(weeksAway, from: Self.short(week.first ?? model.localDate))).font(Words.heading).foregroundStyle(Theme.text)
+                    .accessibilityIdentifier("program-week")
+                if !summary.isEmpty { Text(summary).font(Words.note).foregroundStyle(Theme.textDim) }
+            }
+            Spacer(minLength: 0)
+            if weeksAway != 0 {
+                Button("Today") { move(to: 0) }.buttonStyle(LinkButtonStyle()).accessibilityIdentifier("week-today")
+            }
+            arrow("chevron.left", "Week before", "week-before", weeksAway - 1)
+            arrow("chevron.right", "Week after", "week-after", weeksAway + 1)
+        }
+    }
+
+    private func arrow(_ symbol: String, _ name: String, _ id: String, _ to: Int) -> some View {
+        Button { move(to: to) } label: {
+            Image(systemName: symbol).font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.text)
+                .frame(width: Theme.minTarget, height: Theme.minTarget)
+                .background(Theme.key, in: Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(name)
+        .accessibilityIdentifier(id)
+    }
+
+    private func move(to away: Int) {
+        weeksAway = away
+        let days = week(away)
+        selected = days.contains(model.localDate) ? model.localDate : days.first ?? model.localDate
+        // Another week's days are not this one's: nothing shows until they are read.
+        loading = true
+        plan = nil
+        rx = [:]
+        reloadWeek()
+    }
 
     var dayChips: some View {
         HStack(spacing: Tokens.s3) {
