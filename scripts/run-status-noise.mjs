@@ -34,8 +34,8 @@ for (const [name, c] of Object.entries(CASES)) {
   for (let i = 0; i < RUNNERS; i++) {
     const user = await person(db, ++k);
     await db.query(`insert into events (user_id, kind, name, event_on, priority, distance_km, ascent_m, descent_m) values ($1, 'race', 'Made-up 50', current_date + 60, 'A', 50, 2000, 2000)`, [user]);
-    const all = await statuses(db, user, await store(db, user, year({ seed: 1000 + i, change: c.change })));
-    const seen = all.filter((x) => x.day >= (c.code ? CHANGE : FROM));
+    const all = await store(db, user, year({ seed: 1000 + i, change: c.change }));
+    const seen = await statuses(db, user, all.filter((x) => x.day >= (c.code ? CHANGE : FROM)));
     runs += seen.length;
     for (const x of seen) {
       codes[x.status.code] = (codes[x.status.code] ?? 0) + 1;

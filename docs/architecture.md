@@ -233,6 +233,13 @@ Write:
   in-app coach at the connector layer; Claude Desktop keeps it
 - `set_training_max(exercise_id, value_kg, effective_date?)`
 - `set_goal(exercise_id, target_e1rm_kg, target_date?)`
+- `set_race(name?, on?, distance_km?, ascent_m?, descent_m?, terrain?, priority?,
+  goal_time_s?, activity_id?, event_id?, confirm_change?)`: records a race the
+  athlete told, or changes it (`record_race`); the same race twice is one race,
+  and a value they gave before changes only with `confirm_change`. Answers with
+  where they stand for it
+- `get_race_readiness(event_id?)`: `coach_race_readiness`, each measure of the
+  race's lens: now, what the race asks, their own earlier figure
 - `add_exercise(...)` / `update_exercise(...)`: library management; editing a
   seeded row re-tags it 'edited' so re-seeds can't revert it, and it stays
   shared. (It re-tagged to 'custom' until 20260901010000: that made the row

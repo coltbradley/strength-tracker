@@ -81,6 +81,18 @@ extension PostgRESTAnalysisReads: EnduranceReads {
         }
     }
 
+    /// nil inside the answer: not a counted run, none this week, or a server
+    /// older than the app.
+    public func runStatus(id: String?) async -> Cached<RunStatus?>? {
+        await cached("run status", "mac:run-status:\(id ?? "latest")") {
+            do {
+                return try await get(RunStatus?.self, "rpc/run_status", id.map { [("p_activity", $0)] } ?? [])
+            } catch let error where Self.isMissing(error) {
+                return nil
+            }
+        }
+    }
+
     /// A ski day's runs and lifts, or nil when the server does not have the view
     /// yet: the app can be newer than the server, and the rest of the day is
     /// still true. Any other failure is one, as for every part of an activity.
@@ -124,10 +136,10 @@ extension PostgRESTAnalysisReads: EnduranceReads {
         }
     }
 
-    /// The server has no such view: it is older than the app.
+    /// The server has no such view or function: it is older than the app.
     static func isMissing(_ error: Error) -> Bool {
         guard case ReadError.refused(_, _, let code, _) = error else { return false }
-        return code == "PGRST205" || code == "42P01"
+        return code == "PGRST205" || code == "PGRST202" || code == "42P01"
     }
 
     public func wellness(since: String, weighedSince: String) async -> Cached<WellnessSnapshot>? {

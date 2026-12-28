@@ -41,7 +41,9 @@ declare
   v_old events%rowtype;
   v_new events%rowtype;
   v_other events%rowtype;
-  v_run record;
+  v_run_id uuid;
+  v_run_on date;
+  v_run_km numeric;
   v_replaced jsonb;
   v_priority_why text;
 begin
@@ -51,17 +53,17 @@ begin
 
   -- A past run that was the race: theirs, live, a run. It says the day.
   if p_activity is not null then
-    select a.id, (a.started_at at time zone app_tz(p_user))::date as run_on, a.distance_m into v_run
+    select a.id, (a.started_at at time zone app_tz(p_user))::date, round(a.distance_m / 1000.0, 1) into v_run_id, v_run_on, v_run_km
       from activities o
       join v_live_activities a on a.id = coalesce(o.duplicate_of, o.id) and a.user_id = o.user_id
      where o.id = p_activity and o.user_id = p_user and public.is_run_sport(a.sport);
-    if v_run.id is null then
+    if v_run_id is null then
       return jsonb_build_object('outcome', 'refused', 'reason', 'no_such_run');
     end if;
-    if p_on is not null and p_on <> v_run.run_on then
-      return jsonb_build_object('outcome', 'refused', 'reason', 'run_on_another_day', 'run_on', v_run.run_on);
+    if p_on is not null and p_on <> v_run_on then
+      return jsonb_build_object('outcome', 'refused', 'reason', 'run_on_another_day', 'run_on', v_run_on);
     end if;
-    p_on := v_run.run_on;
+    p_on := v_run_on;
   end if;
 
   if p_event is not null then
@@ -72,7 +74,7 @@ begin
     if p_on is null then return jsonb_build_object('outcome', 'refused', 'reason', 'no_date'); end if;
     select array_agg(e.id order by e.id) into v_ids from events e
      where e.user_id = p_user and e.kind = 'race' and e.discarded_at is null and e.event_on = p_on
-       and (p_activity is null or e.activity_id is null or e.activity_id = v_run.id);
+       and (p_activity is null or e.activity_id is null or e.activity_id = v_run_id);
     -- Two on one day: the one of that name.
     if cardinality(v_ids) > 1 and p_name is not null then
       select coalesce(array_agg(e.id), v_ids) into v_ids from events e
@@ -102,7 +104,7 @@ begin
     end if;
     insert into events (user_id, kind, name, event_on, priority, distance_km, ascent_m, descent_m, terrain, goal_time_s, activity_id)
     values (p_user, 'race', coalesce(btrim(p_name), 'Race'), p_on, p_priority,
-            coalesce(p_distance_km, round(v_run.distance_m / 1000.0, 1)), p_ascent_m, p_descent_m, p_terrain, p_goal_time_s, v_run.id)
+            coalesce(p_distance_km, v_run_km), p_ascent_m, p_descent_m, p_terrain, p_goal_time_s, v_run_id)
     returning * into v_new;
     return jsonb_strip_nulls(jsonb_build_object('outcome', 'created', 'event_id', v_new.id, 'priority_why', v_priority_why,
       'distance_from_run', case when p_distance_km is null and v_new.distance_km is not null then true end));
@@ -110,17 +112,18 @@ begin
 
   select * into v_old from events e where e.id = v_ids[1] and e.user_id = p_user for update;
   v_new := v_old;
-  v_new.name := coalesce(btrim(p_name), v_old.name);
+  -- The same name in other letters is the same name.
+  v_new.name := case when p_name is null or lower(btrim(p_name)) = lower(btrim(v_old.name)) then v_old.name else btrim(p_name) end;
   v_new.event_on := coalesce(p_on, v_old.event_on);
-  v_new.distance_km := coalesce(p_distance_km, v_old.distance_km, round(v_run.distance_m / 1000.0, 1));
+  v_new.distance_km := coalesce(p_distance_km, v_old.distance_km, v_run_km);
   v_new.ascent_m := coalesce(p_ascent_m, v_old.ascent_m);
   v_new.descent_m := coalesce(p_descent_m, v_old.descent_m);
   v_new.terrain := coalesce(p_terrain, v_old.terrain);
   v_new.priority := coalesce(p_priority, v_old.priority);
   v_new.goal_time_s := coalesce(p_goal_time_s, v_old.goal_time_s);
-  v_new.activity_id := coalesce(v_run.id, v_old.activity_id);
+  v_new.activity_id := coalesce(v_run_id, v_old.activity_id);
   -- A race that was run stays on the day of its run.
-  if v_old.activity_id is not null and v_run.id is null and v_new.event_on <> v_old.event_on then
+  if v_old.activity_id is not null and v_run_id is null and v_new.event_on <> v_old.event_on then
     return jsonb_build_object('outcome', 'refused', 'reason', 'already_run', 'event_id', v_old.id, 'on', v_old.event_on);
   end if;
   if v_new is not distinct from v_old then

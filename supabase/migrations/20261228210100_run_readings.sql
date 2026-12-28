@@ -63,38 +63,49 @@ $$;
 comment on function public.goal_race(uuid, date) is
   'The A race a day''s training is for: the confirmed season''s next, else the next A event. Null: none.';
 
--- One row per counted run: the plain facts, what kind of heart rate it has,
--- and whether it was a race.
-create view public.v_run_facts with (security_invoker = true) as
-select a.id as activity_id, a.user_id, a.started_at,
-       (a.started_at at time zone app_tz(a.user_id))::date as run_on,
-       a.sport,
-       -- Moving time, as fuel per hour is counted (v_fuel_history); elapsed when unknown.
-       round(coalesce(a.moving_s, a.elapsed_s) / 60.0, 1) as minutes,
-       round(a.elapsed_s / 60.0, 1) as elapsed_min,
-       round(a.distance_m / 1000.0, 2) as km,
-       round(a.ascent_m) as ascent_m, round(a.descent_m) as descent_m, a.avg_hr,
-       -- Strap evidence: the athlete's word, else a channel only a strap or a
-       -- pod records. An arm band is optical. Anything else is not evidence.
-       coalesce(n.hr_source = 'chest_strap', exists (
-         select 1 from activity_streams s
-          where s.activity_id = a.id and s.user_id = a.user_id and s.channel in ('rr', 'gct_balance') and s.sample_count > 0)) as strap,
-       -- The race may name another copy of this run; copies are a day's matter.
-       exists (select 1 from events e
-                where e.user_id = a.user_id and e.kind = 'race' and e.discarded_at is null and e.activity_id is not null
-                  and e.event_on between (a.started_at at time zone app_tz(a.user_id))::date - 1 and (a.started_at at time zone app_tz(a.user_id))::date + 1
-                  and e.activity_id in (select activity_copies(a.user_id, a.id))) as is_race,
-       coalesce(m.model_eligible, false) as model_eligible
-  from v_live_activities a
-  left join lateral (select me.model_eligible from v_activity_model_eligibility me
-                      where me.activity_id = a.id and me.user_id = a.user_id offset 0) m on true
-  left join lateral (select v.hr_source from v_activity_annotations v
-                      where v.activity_id = a.id and v.user_id = a.user_id offset 0) n on true
- where public.is_run_sport(a.sport);
-comment on view public.v_run_facts is
-  'One row per counted run: moving minutes, distance, height, strap evidence (hr_source chest_strap, else beat intervals or left/right balance recorded) and whether it was a race. Null is unknown.';
-revoke all on public.v_run_facts from public, anon, authenticated, service_role;
-grant select on public.v_run_facts to authenticated, service_role;
+-- One row per counted run of some days: the plain facts, whether its heart
+-- rate is a strap's, and whether it was a race. Always bounded: a run's
+-- eligibility and copies are looked up one by one.
+create type public.run_fact as (
+  activity_id uuid, user_id uuid, started_at timestamptz, run_on date, sport text, minutes numeric, elapsed_min numeric,
+  km numeric, ascent_m numeric, descent_m numeric, avg_hr int, strap boolean, is_race boolean, model_eligible boolean);
+
+create function public.run_facts(p_user uuid, p_from date, p_to date) returns setof public.run_fact
+language sql stable
+set search_path = public, pg_temp
+as $$
+  with zone as materialized (
+    select app_tz(p_user) as tz
+  )
+  select a.id, a.user_id, a.started_at, d.run_on, a.sport,
+         -- Moving time, as fuel per hour is counted (v_fuel_history); elapsed when unknown.
+         round(coalesce(a.moving_s, a.elapsed_s) / 60.0, 1),
+         round(a.elapsed_s / 60.0, 1),
+         round(a.distance_m / 1000.0, 2),
+         round(a.ascent_m), round(a.descent_m), round(a.avg_hr)::int,
+         -- Strap evidence: the athlete's word, else a channel only a strap or a
+         -- pod records. An arm band is optical. Anything else is not evidence.
+         coalesce(n.hr_source = 'chest_strap', exists (
+           select 1 from activity_streams s
+            where s.activity_id = a.id and s.channel in ('rr', 'gct_balance') and s.sample_count > 0)),
+         -- The race may name another copy of this run; copies are a day's matter.
+         exists (select 1 from events e
+                  where e.user_id = p_user and e.kind = 'race' and e.discarded_at is null and e.activity_id is not null
+                    and e.event_on between d.run_on - 1 and d.run_on + 1
+                    and e.activity_id in (select activity_copies(a.user_id, a.id))),
+         coalesce(m.model_eligible, false)
+    from zone
+    join v_live_activities a on a.user_id = p_user
+         and a.started_at >= (p_from::timestamp at time zone zone.tz) and a.started_at < ((p_to + 1)::timestamp at time zone zone.tz)
+   cross join lateral (select (a.started_at at time zone zone.tz)::date as run_on) d
+    -- By activity: the view is one row an activity, so only that filter reaches it.
+    left join lateral (select x.hr_source from v_activity_annotations x where x.activity_id = a.id offset 0) n on true
+    left join lateral (select me.model_eligible from v_activity_model_eligibility me
+                        where me.activity_id = a.id offset 0) m on true
+   where public.is_run_sport(a.sport)
+$$;
+comment on function public.run_facts(uuid, date, date) is
+  'The counted runs of some local days: moving minutes, distance, height, strap evidence (hr_source chest_strap, else beat intervals or left/right balance recorded) and whether it was a race. Null is unknown.';
 
 -- What the samples of some runs say. Only the runs asked for are read.
 --
@@ -241,7 +252,7 @@ $$;
 -- order: at most one headline and one supporting line, or the quiet one.
 -- `checked` says why each other finding was not said. `basis_eligible` is
 -- false when the run, or a run it was held against, may not reach a model:
--- the model reads (coach_run_status) then withhold the words.
+-- the model reads (coach_run_statuses) then withhold the words.
 create function public.run_statuses(p_user uuid, p_activities uuid[]) returns jsonb
 language plpgsql stable
 set search_path = public, pg_temp
@@ -255,8 +266,10 @@ declare
   c_beat_runs constant int := 6;
   c_min_before constant int := 6;      -- like runs before
   c_weeks constant int := 12;          -- what "lately" is for the plain facts
-  v_facts v_run_facts[];
-  t v_run_facts;
+  v_facts run_fact[];
+  t run_fact;
+  v_first date;
+  v_last date;
   v_race events%rowtype;
   v_lens text;
   v_measures jsonb;
@@ -294,12 +307,10 @@ begin
   end if;
 
   -- The runs asked for and the 210 days before the oldest: one read.
-  select array_agg(f order by f.started_at) into v_facts
-    from v_run_facts f
-   where f.user_id = p_user
-     and f.started_at <= (select max(a.started_at) from v_live_activities a where a.user_id = p_user and a.id = any (p_activities))
-     and f.started_at >= (select min(a.started_at) from v_live_activities a where a.user_id = p_user and a.id = any (p_activities))
-                         - interval '210 days';
+  select min((a.started_at at time zone app_tz(p_user))::date), max((a.started_at at time zone app_tz(p_user))::date) into v_first, v_last
+    from v_live_activities a where a.user_id = p_user and a.id = any (p_activities);
+  if v_first is null then return v_out; end if;
+  select array_agg(f order by f.started_at) into v_facts from public.run_facts(p_user, v_first - 210, v_last) f;
 
   -- Which older runs each is held against, so every sample is read once.
   foreach v_id in array p_activities loop
@@ -579,7 +590,7 @@ begin
       if t.minutes between 0.95 * q.duration_min and 1.15 * q.duration_min
          or (q.duration_min is null and t.km between 0.95 * q.distance_km and 1.15 * q.distance_km) then
         v_words := case when q.duration_min is not null
-          then format('The plan''s %s, done: %s of %s planned.', case v_label when 'key' then 'key session' else 'long run' end,
+          then format('The plan''s %s, done: %s, %s planned.', case v_label when 'key' then 'key session' else 'long run' end,
                       public.minutes_words(t.minutes), public.minutes_words(q.duration_min))
           else format('The plan''s %s, done: {km:%s}, {km:%s} planned.', case v_label when 'key' then 'key session' else 'long run' end,
                       round(t.km, 1), trim_scale(q.distance_km)) end;
@@ -596,11 +607,14 @@ begin
        where f.value ->> 'code' <> v_best ->> 'code' order by (f.value ->> 'rank')::int limit 1;
       if v_support is null or v_best ->> 'code' = 'spike' then v_support := v_best ->> 'support'; end if;
     else
-      select v_label in ('easy', 'recovery') or a.perceived_rpe <= 4
-             or (t.strap and t.avg_hr < (select z.value from v_zone_sets z where z.user_id = p_user and z.anchor = 'aet_hr' and not coalesce(z.stale, false) limit 1))
+      -- Easy by the plan, their rating or a strap; never when they rated it hard.
+      select coalesce(a.perceived_rpe, 0) <= 6 and (v_label in ('easy', 'recovery') or a.perceived_rpe <= 4
+             or (t.strap and t.avg_hr < (select z.value from v_zone_sets z where z.user_id = p_user and z.anchor = 'aet_hr' and not coalesce(z.stale, false) limit 1)))
         into v_easy from v_live_activities a where a.id = t.activity_id and a.user_id = p_user;
       v_words := case when t.minutes >= 90 then 'Long run' when v_easy then 'Easy run' else 'Run' end;
-      v_head := v_words || case when x.n < 4 then '. ' when v_easy or v_label = 'long' then ', as expected. ' else ', as usual. ' end
+      v_head := v_words || -- A planned key or long day that was not done at its length is only told.
+                case when x.n < 4 or v_label in ('key', 'long') or (v_label in ('easy', 'recovery') and not coalesce(v_easy, false)) then '. '
+                     when v_easy then ', as expected. ' else ', as usual. ' end
                 || public.minutes_words(t.minutes) || '.';
       v_support := null;
     end if;
@@ -632,7 +646,7 @@ as $$
 $$;
 
 -- The latest run (no id), or one run. What the phone's Today and a run's page read.
-create function public.run_status(p_user uuid, p_activity uuid default null) returns jsonb
+create function public.run_status(p_user uuid default auth.uid(), p_activity uuid default null) returns jsonb
 language sql stable
 set search_path = public, pg_temp
 as $$

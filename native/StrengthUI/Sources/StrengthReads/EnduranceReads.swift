@@ -13,6 +13,9 @@ public protocol EnduranceReads: Sendable {
     func activities(limit: Int) async -> Cached<ActivityPage>?
     /// One activity with its laps, charted channels, route and notes.
     func activity(id: String) async -> Cached<ActivityDetail>?
+    /// What a run says, or the latest run's when none is named. A read of its
+    /// own: a run's page never waits for it.
+    func runStatus(id: String?) async -> Cached<RunStatus?>?
     /// Every counted ski day, newest first. All of them, or the last whole answer.
     func skiDays() async -> Cached<[SkiDayRecord]>?
     /// The runs of some ski days with their lines, to name them on this device.
@@ -24,6 +27,28 @@ public protocol EnduranceReads: Sendable {
     /// What was logged on the local days from `since` on, to lay beside the
     /// nights. A read of its own: the nights show without it.
     func bodyContext(since: String) async -> Cached<BodyContext>?
+}
+
+// MARK: What a run says
+
+/// `run_status`: one headline and at most one line under it, the same words the
+/// coach is given. Heights and distances are `{m:1240}` and `{km:28.1}`, for
+/// this phone to word in its own unit (RunStatusLine in StrengthPresentation).
+public struct RunStatus: Codable, Hashable, Sendable {
+    public var activityId: String
+    /// The account's own day, YYYY-MM-DD.
+    public var on: String
+    public var headline: String
+    public var support: String?
+
+    enum CodingKeys: String, CodingKey { case activityId = "activity_id", on, headline, support }
+
+    public init(activityId: String, on: String, headline: String, support: String? = nil) {
+        self.activityId = activityId
+        self.on = on
+        self.headline = headline
+        self.support = support
+    }
 }
 
 // MARK: Activities

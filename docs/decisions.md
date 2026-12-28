@@ -10294,3 +10294,61 @@ It opens from Trends, and from one line on Today on Sunday from 17:00 and on Mon
   whole feet, not round ones. A trail's length is there to a tenth of a kilometre, and is turned into miles from that.
 - **Typed miles** are saved to a hundredth of a kilometre, all the plan's column holds. That is finer than a hundredth of a
   mile, so what was typed comes back as typed.
+
+## 2026-12-28: What a run says, and where the person stands for the race
+
+Branch `feat/run-status`, migrations 20261228210000 to 210300. Tell the agent a race, and every run after it gets one
+useful line, or an honest quiet one.
+
+**Telling it.** `set_race` (MCP) records a race or changes one: `record_race` finds the same race by its day or its name, fills
+a blank at once, and replaces a value told before only with `confirm_change` after showing was and now. A race is a plain fact
+the athlete states, as a goal is, so it follows `set_goal` and not the season's proposal; a season, a plan and its phases still
+need theirs. Without a stated priority the only main race ahead is the A race. `activity_id` marks a past run as a race. No tool
+deletes one. New column `events.goal_time_s`: their own goal, never a prediction.
+
+**Where they stand.** `race_readiness` gives each measure of the race's lens: `now` (28 days), `asks`, `own` (the same weeks
+before their last race within 20% of the distance, else the best of the 12 weeks before these four), `n` and trust. `asks`
+comes from the race, its goal time or the fuel plan. Where none says, it is unknown: no table of "what a 50k needs" is invented.
+
+**Definitions, for every page that uses the words** (`run_efforts`, `vectors/server/run_efforts.json`):
+- *Like slope:* pieces of 30 s, slope over three of them (40 m of ground or more): up over +5%, down under -5%, flat between.
+- *Held on:* hill-adjusted speed in the last third of moving time after minute 10 against the first, within each band, weighted
+  by the shorter side. Runs of 90 min or more, 4 min of a band on both sides, 10 min in all.
+- *Ground per heartbeat:* hill-adjusted metres per beat, minutes 10 to 70, slopes to 10%, running.
+- *Strap evidence:* the athlete said chest strap, or beat intervals or left/right balance were recorded. Nothing else counts.
+
+**What may be said**, first match is the headline, the second its line:
+
+| Finding | Said when |
+| --- | --- |
+| Bigger jump than the spike rule allows | The catalogue's rule, in its words; distance needs 2% more than the cap (GPS), time only if moving time is over too |
+| Longest run in n weeks | By time, 5% and 5 min past everything in 12 weeks, and a new half hour or 10% |
+| Held or slowed late | 4 points or more against 6 to 10 like long runs, this run alone or the last three |
+| Most climb or descent | 10% and 50 m past 12 weeks, at least 15% of the race's, and its next quarter or 20% |
+| Most fuel taken well | 5 g/h past the best with gut 0 or 1, after 3 such runs |
+| Ground per heartbeat | 3% or more over the last 6 like runs against 6 to 16 before; same heart rate within 8, air within 8 C; strap |
+| Harder than the plan's easy day | 10 min and a quarter of it above a measured aerobic threshold; strap |
+| The plan's key or long day, done | 95 to 115% of its length |
+
+The two sampled findings must also clear the person's own spread: Student's t for z 2.0 on their n, never taking the spread as
+under 2 points (late) or 1.5% (heartbeats). A finding just said is not said again until it has moved on.
+
+**Cut.** Gut trouble (it repeats what they typed), best efforts (the anchor proposals say them), weekly totals (Trends), any
+cause, score or finish time. Time in zones is used only against the plan's own word "easy".
+
+**Proof** (`scripts/run-status-noise.mjs`, twelve synthetic runners a case, a year each, with weather, hills, wrist error, stops
+and missing channels). Nothing changed: 1,156 runs, 95.8% quiet; a change was claimed on 26 (2.2%), and another
+23 lines were true facts (a spike, a longest run, a big descent). Real changes: 5% more ground per
+heartbeat found for 8 of 12, after a median of 10 runs that could test it; 10% for 12 of 12, also 10. Slowing 5 points more late:
+9 of 12, median 5 long runs; 10 points: 12 of 12, median 2. Long runs growing: 12 of 12, median 4. So a real 5% is
+missed for about a third of people: the price of few false ones. The bars were tuned on this generator, not on real runs.
+
+**Speed.** Nothing is stored. A 7 h run with an A race ahead reads in 0.35 s as the athlete and 0.17 s as the service role, because
+history is bounded: 210 days of facts, samples of at most 45 runs. The phone reads it apart from the page, which never waits.
+
+**The coach** gets both in `coach_state` (`race`, `latest_runs`), withheld when a run they rest on may not reach a model, and is
+told to lead with that line. `activity_hr_zone_time` is now executable by the service role, for the easy-day finding: it takes no
+owner, so a caller passes only a run it already found for its owner.
+
+**On the phone** the line is above a run's facts and, for the latest run, on Today until the day after. It is the server's text
+with its heights and distances in this phone's unit: the one exception to "text the server wrote is shown as written".

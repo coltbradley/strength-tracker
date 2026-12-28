@@ -9,7 +9,7 @@
 -- own earlier figure and which one), `n` and `trust`. 'unknown' is said, never
 -- a zero. No readiness score, no percentage, no predicted time.
 
-create function public.race_readiness(p_user uuid, p_event uuid default null) returns jsonb
+create function public.race_readiness(p_user uuid default auth.uid(), p_event uuid default null) returns jsonb
 language plpgsql stable
 set search_path = public, pg_temp
 as $$
@@ -21,9 +21,8 @@ declare
   v_lens text;
   v_names text[];
   v_name text;
-  v_facts v_run_facts[];
-  v_now v_run_facts[];
-  v_own v_run_facts[];
+  v_now run_fact[];
+  v_own run_fact[];
   v_own_from text;
   v_own_ok boolean;
   v_ids uuid[];
@@ -73,14 +72,10 @@ begin
   v_ref_to := case when v_ref.id is not null then v_ref.event_on - (v_race.event_on - v_today) else v_today - c_days end;
   v_own_from := case when v_ref.id is not null then 'same weeks before ' || v_ref.event_on else 'best of the 12 weeks before' end;
 
-  select array_agg(f order by f.started_at desc) filter (where f.run_on > v_today - c_days),
-         array_agg(f order by f.started_at desc) filter (where f.run_on <= v_ref_to and f.run_on > v_ref_to - case when v_ref.id is null then 84 else c_days end)
-    into v_now, v_own
-    from v_run_facts f
-   where f.user_id = p_user and not f.is_race
-     and f.started_at >= least(v_ref_to - 86, v_today - c_days - 2)::timestamptz
-     and (f.started_at < (v_ref_to + 2)::timestamptz or f.started_at >= (v_today - c_days - 1)::timestamptz)
-     and f.run_on <= v_today;
+  select array_agg(f order by f.started_at desc) into v_now
+    from public.run_facts(p_user, v_today - c_days + 1, v_today) f where not f.is_race;
+  select array_agg(f order by f.started_at desc) into v_own
+    from public.run_facts(p_user, v_ref_to - case when v_ref.id is null then 84 else c_days end + 1, v_ref_to) f where not f.is_race;
 
   if v_names && array['decoupling'] then
     v_ids := array(select f.activity_id from unnest(v_now) f where f.minutes >= 90 and f.sport <> 'treadmill_run' order by f.started_at desc limit 8)
@@ -151,7 +146,7 @@ begin
         from (select f.run_on, f.model_eligible, -- The view says 0 without anchors; that is unknown, not none.
                      case when d.upper_basis is null or (v_name = 'heavy_min' and d.lower_basis is null) then null
                           when v_name = 'heavy_min' then d.heavy_s else d.severe_s end as s
-                from v_run_domain_time d join v_run_facts f on f.activity_id = d.activity_id and f.user_id = d.user_id
+                from v_run_domain_time d join public.run_facts(p_user, v_today - 2 * c_days + 1, v_today) f on f.activity_id = d.activity_id
                where d.user_id = p_user) z;
       x := jsonb_build_object('measure', v_name, 'what', 'minutes over 28 days', 'now', n.v, 'own', n.own, 'own_from', 'the 28 days before',
         'asks', null, 'asks_from', 'no figure', 'n', n.n, 'n_of', 'runs with confirmed anchors', 'trust', 'from their confirmed anchors');
@@ -159,8 +154,11 @@ begin
     elsif v_name in ('5k_tt', '10k_tt') then
       select (array_agg(round(f.elapsed_min, 1) order by f.started_at desc))[1] as v, min(round(f.elapsed_min, 1)) as own, count(*)::int as n,
              max(f.run_on) as last_on, coalesce(bool_and(f.model_eligible), true) as ok
-        into n from v_run_facts f
-       where f.user_id = p_user and f.is_race and f.run_on > v_today - 730
+        into n
+        from events e cross join lateral public.run_facts(p_user, e.event_on - 1, e.event_on + 1) f
+       where e.user_id = p_user and e.kind = 'race' and e.discarded_at is null and e.activity_id is not null
+         and e.event_on between v_today - 730 and v_today and f.is_race
+         and f.activity_id in (select activity_copies(p_user, e.activity_id))
          and f.km between 0.95 * split_part(v_name, 'k', 1)::int and 1.05 * split_part(v_name, 'k', 1)::int;
       x := jsonb_build_object('measure', v_name || '_min', 'what', 'latest race of that distance', 'now', n.v, 'own', n.own, 'own_from', 'best in two years',
         'asks', round(v_race.goal_time_s / 60.0, 1), 'asks_from', 'goal time', 'n', n.n, 'n_of', 'races',
@@ -225,7 +223,7 @@ do $$
 declare f text;
 begin
   foreach f in array array[
-    'hill_cost(double precision)', 'goal_lens_name(text, numeric, numeric)', 'goal_race(uuid, date)', 'run_efforts(uuid, uuid[])',
+    'run_facts(uuid, date, date)', 'hill_cost(double precision)', 'goal_lens_name(text, numeric, numeric)', 'goal_race(uuid, date)', 'run_efforts(uuid, uuid[])',
     'stands_apart(double precision[], int, int, double precision, double precision, double precision)',
     'minutes_words(numeric)', 'metric_words(text)', 'late_words(double precision)', 'same_ground(text, numeric, numeric, text, numeric, numeric)',
     'run_statuses(uuid, uuid[])', 'run_status(uuid, uuid)', 'race_readiness(uuid, uuid)',
@@ -235,3 +233,13 @@ begin
   end loop;
 end
 $$;
+
+-- The coach's status asks the same zone time the run's page shows. It filters
+-- nothing by itself for the service role, so callers pass a run already found
+-- for its owner (run_statuses does).
+grant execute on function public.activity_hr_zone_time(uuid) to service_role;
+comment on function public.activity_hr_zone_time(uuid) is
+  'Seconds per HR zone for one counted activity, from zone_set_zones (the anchors in force now), '
+  'with the zone bounds, the AeT and LTHR they rest on, and uncovered_s: no usable heart rate, or '
+  'a gap over 15 s (over the stride, when that is longer). outcome ok | no_heart_rate | no_anchor | blocked; zones '
+  'is empty unless ok. SECURITY INVOKER. The service role must pass a run of the owner it acts for.';

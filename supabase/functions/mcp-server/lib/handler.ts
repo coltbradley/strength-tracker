@@ -72,6 +72,7 @@ import { registerManageExercises } from "../tools/manage_exercises.ts";
 import { registerResolveExercises } from "../tools/resolve_exercises.ts";
 import { registerSearchExercises } from "../tools/search_exercises.ts";
 import { registerSetGoal } from "../tools/set_goal.ts";
+import { registerGetRaceReadiness, registerSetRace } from "../tools/races.ts";
 import { registerSetTrainingMax } from "../tools/set_training_max.ts";
 // B · plan layer
 import {
@@ -152,6 +153,11 @@ function buildServer(ctx: RequestContext, userId: string): McpServer {
   registerDeleteProgram(server, db, ctx);
   registerSetTrainingMax(server, db, ctx);
   registerSetGoal(server, db, ctx);
+  // A race the athlete told: their own events row, a plain fact like a goal
+  // (a value they said before changes only with confirm_change), and where they
+  // stand for it, a model read.
+  registerSetRace(server, db, ctx);
+  registerGetRaceReadiness(server, db, ctx);
   registerManageExercises(server, db, ctx);
   registerFeedback(server, db, ctx);
   registerExerciseNotes(server, db, ctx);
