@@ -10855,6 +10855,7 @@ page: Program has them, and there they can be opened.
   reads `v_session_best_e1rm` from the oldest of the lifts' newest weeks on; there is no migration.
 - **One Running page** in place of Running and Fitness: getting fitter, how far, how hard, then the zones and the climbs. Critical
   speed is on it once; the other thresholds are on the zones page. The totals by week, month and year are in Record only.
+  A run's "Are you getting fitter?" opens this page, and "Your climbs" is called Climbs wherever it is linked.
 - **A changed time reads every card again.** "How hard the runs were" was not asked for again, because the weeks were not in its key.
   Every key is now `LookBack.key`. The server keeps eight weeks for that card, whatever is chosen, and the card says so.
 - **One set of times:** 4 weeks, 3 months, 1 year, all; each page offers what its data can answer and keeps the choice on the device.

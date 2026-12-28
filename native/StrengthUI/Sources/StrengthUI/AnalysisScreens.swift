@@ -101,8 +101,7 @@ public struct SeasonScreen: View {
     @State private var gates = GateCheck.loading
     @State private var gatesBanner: String?
 
-    /// `today`: the athlete's local date (YYYY-MM-DD). `openBlock` gets a phase
-    /// that has started, for its report.
+    /// `today`: the athlete's local date (YYYY-MM-DD). `openBlock` gets a phase that has started, for its report.
     public init(reads: any AnalysisReads, timeZone: TimeZone, unit: LoadUnit, today: String, reload: Int, openBlock: ((BlockRow) -> Void)? = nil) {
         self.reads = reads
         self.timeZone = timeZone

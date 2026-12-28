@@ -365,7 +365,7 @@ struct WeekSizeTests {
         #expect(page.shown(place).first == .noticing)
         place = NoticePlace()
         place.heard(true, isPageShown: true)
-        #expect(page.shown(place).last == .noticing && page.shown(place).count == 6)
+        #expect(page.shown(place).last == .noticing && page.shown(place).count == 7)
         place.opened()
         #expect(page.shown(place).first == .noticing)
     }

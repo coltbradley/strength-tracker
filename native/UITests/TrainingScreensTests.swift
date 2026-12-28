@@ -114,7 +114,7 @@ final class TrainingScreensTests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["block-summary"].firstMatch.waitForExistence(timeout: 8))
         shot(app, "season-phase-report", theme)
         back(app)
-        XCTAssertTrue(app.navigationBars["Season"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Races and season"].waitForExistence(timeout: 5))
         app.swipeUp()
         shot(app, "season-phases", theme)
         back(app)

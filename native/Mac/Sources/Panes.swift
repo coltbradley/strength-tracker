@@ -34,7 +34,7 @@ struct PaneView: View {
         }
         .environment(\.openPage, OpenPage { desk.open($0) })
         .environment(\.openRace) { desk.open(.race($0)) }
-        .environment(\.openFitness) { desk.open($0 == .climbs ? .climbs : .fitness) }
+        .environment(\.openFitness) { desk.open($0 == .climbs ? .climbs : .running) }
         .environment(\.openMap, OpenMapAction { desk.open($0) })
         .routeMaps()
     }

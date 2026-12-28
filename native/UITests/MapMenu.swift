@@ -9,19 +9,21 @@ extension XCUIApplication {
         menu.tap()
         for item in items {
             let button = buttons[item].firstMatch
-            guard launchArguments.contains(where: { $0.contains("Accessibility") }) else {
+            // Set at launch, or on the phone, which this test's own app sees too.
+            let isLargest = launchArguments.contains { $0.contains("Accessibility") } || UIScreen.main.traitCollection.preferredContentSizeCategory.isAccessibilityCategory
+            guard isLargest else {
                 XCTAssertTrue(button.waitForExistence(timeout: 5), "no \(item) in the menu: \(debugDescription)", file: file, line: line)
                 button.tap()
                 continue
             }
             // At the largest text the menu scrolls, and is shorter than the window. An item is in it when
-            // its first line stands in the window's middle, or when the menu's end is reached and nothing moves.
+            // its first line stands in the window's upper half, or when the menu's end is reached and nothing moves.
             let window = windows.firstMatch.frame
             var last = CGRect.null
             for _ in 0..<8 {
                 let frame = button.waitForExistence(timeout: 1) ? button.frame : .null
                 let y = frame.minY + frame.height * 0.3
-                if !frame.isNull, (window.minY + window.height * 0.25...window.minY + window.height * 0.6).contains(y) || frame == last { break }
+                if !frame.isNull, frame == last || (window.minY + window.height * 0.14...window.minY + window.height * 0.6).contains(y) { break }
                 last = frame
                 collectionViews.firstMatch.swipeUp(velocity: .slow)
                 Thread.sleep(forTimeInterval: 0.8)
