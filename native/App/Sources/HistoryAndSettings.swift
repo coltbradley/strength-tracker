@@ -277,9 +277,12 @@ struct SessionDetailView: View {
         let sent = Set((try? account.log.ackedIds()) ?? [])
         let server = await account.reads.sessionSets(sessionId: id)
         record.isFresh = server != nil && server?.stale == nil
+        let before = Set(sets.map(\.id))
         record.sets = (try? SessionWrites.liveSets(account.log, sessionId: id, serverSets: server?.value ?? [],
                                                    identityMatches: account.worker.identityMatches(),
                                                    settled: record.isFresh ? sent : [])) ?? []
+        // The note of a set not seen before is not known until it is read, and fixing the set would lose it.
+        if !before.isSuperset(of: sets.map(\.id)) { record.knowsServerNotes = false }
         async let notesAnswer = account.records.setNotes(sessionId: id, setIds: sets.map(\.id))
         async let skipsAnswer = account.records.skips(sessionId: id)
         // The names of the lifts are known to be needed now; those only skipped are asked for after.
