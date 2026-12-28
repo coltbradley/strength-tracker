@@ -56,6 +56,7 @@ struct TodayView: View {
                 } else {
                     ForEach(todays) { w in dayBlock(w) }
                 }
+                if canStart && plan != nil { startElse }
                 if let run { RunningTodayCard(today: run) }
                 DoneActivityRows(done: done, day: model.localDate)
                 InjuryProposalCard()
@@ -208,6 +209,39 @@ struct TodayView: View {
                 Button("Start without a plan") { model.startSession(nil) }.buttonStyle(KeyButtonStyle(height: Tokens.tap))
             }
         }
+    }
+
+    /// A session off the plan, or another of this week's days. No day is moved.
+    /// A day with nothing planned has "Start without a plan" as a button above.
+    @ViewBuilder
+    var startElse: some View {
+        let days = otherDays
+        if !todays.isEmpty || !days.isEmpty {
+            Menu("Start something else") {
+                if !todays.isEmpty { Button("Without a plan") { startAnother(nil) } }
+                ForEach(days) { day in Button(day.label) { startAnother(day.id) } }
+            }
+            .menuStyle(.button)
+            .buttonStyle(LinkButtonStyle(color: Theme.textDim))
+            .accessibilityIdentifier("start-something-else")
+        }
+    }
+
+    var otherDays: [StartElse] {
+        StartElse.days((plan?.value.workouts ?? []).map { w in
+            StartElse.Day(id: w.id, title: DayTitle.of(w.label, index: w.dayIndex), date: w.scheduledDate, isDone: isDone(w),
+                          isSkipped: w.skippedAt != nil, isDraft: (w.exerciseCount ?? 1) == 0)
+        }, today: model.localDate)
+    }
+
+    /// `id` nil: without a plan. A day that left the plan meanwhile starts nothing.
+    private func startAnother(_ id: String?) {
+        guard canStart else { return }
+        guard let id else {
+            model.startSession(nil)
+            return
+        }
+        if let w = plan?.value.workouts.first(where: { $0.id == id }) { model.startSession(w) }
     }
 
     /// The first workout still to do after today.
