@@ -36,10 +36,8 @@ struct OwnVO2Max: Equatable, Sendable {
     static let nights = 14, peaks = 2
 
     /// Oxygen for a speed on level ground, ml/kg/min (Léger and Mercier 1984, ten studies, 130 runners, with air resistance).
-    static func cost(_ metresPerSecond: Double) -> Double {
-        let kmh = metresPerSecond * 3.6
-        return 2.209 + 3.163 * kmh + 0.000525542 * kmh * kmh * kmh
-    }
+    /// Printed for km/h, 2.209 + 3.163 k + 0.000525542 k^3; here in metres a second.
+    static func cost(_ speed: Double) -> Double { 2.209 + 11.3868 * speed + 0.0245197 * speed * speed * speed }
 
     /// Share of VO2 max at a share of heart rate reserve, running on a treadmill (PMC9779181, Table 3, mean of men and women).
     static func share(ofReserve r: Double) -> Double { (100 * r - 10.43) / 90.95 }
