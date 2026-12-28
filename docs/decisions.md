@@ -10802,3 +10802,16 @@ with its heights and distances in this phone's unit: the one exception to "text 
   answer at a check-in, the worst pain, and the weekly questions as the server scored them for their version. Two versions are
   named and not compared. Red flags are a list of their own. The scores' view does not leave out unconfirmed proposals, so only
   what belongs to an episode in `v_injury_state` is asked for or shown. It gives no advice and says that side by side is no cause.
+
+## 2026-12-28: Depth on the maps is baked once, and clouds stay behind the run
+
+- **Shade in the folds, once per map.** How open each place is comes from the heights alone, near and wide, measured from the
+  slope it lies on, so a hillside is not dark for being steep. The dark at the feet of trees, houses and lifts is drawn once
+  into one more picture (up to 2,048 by 2,048, about 5.6 MB). A frame reads one picture more and draws nothing more; a pass over the whole
+  screen would cost every frame and shimmer in a film. Ground that is dark by itself keeps more of its light.
+- **The line keeps its colour in the middle.** Its sides are darker, a thin light runs along the sunny one, and its shade lies on the
+  ground beside it.
+- **Clouds and fog keep out of a circle around the run,** and of everything nearer than what the camera looks at. Fog begins below the
+  block's edge and rises further off. `scripts/scene-air.test.mjs` measures that along a film's way and from low and high.
+- **The painted ski map** has the same: shade in gullies and beside the pistes, darker feet of trees, mist only far from the
+  pistes. Shade there is cooler than light, because grey shade made the snow look dirty.

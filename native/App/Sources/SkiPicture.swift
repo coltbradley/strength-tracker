@@ -37,7 +37,7 @@ struct SkiPicture {
     @ObservationIgnored private var landscape: (key: String, made: Task<Landscape?, Never>)?
 
     /// Raised when the painting changes, so kept pictures are painted again.
-    nonisolated private static let version = 4
+    nonisolated private static let version = 5
     /// Decoded, a picture is 25 MB.
     private static let kept = 2
 
