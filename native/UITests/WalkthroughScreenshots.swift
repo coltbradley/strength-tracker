@@ -206,8 +206,11 @@ final class WalkthroughScreenshots: XCTestCase {
         // Once sent, the workout just finished is the server's to list, and the
         // demo's server never does; until then it is a row above this one.
         let rows = app.buttons.matching(identifier: "history-row")
-        let past = rows.matching(NSPredicate(format: "label CONTAINS 'Upper A'")).firstMatch
-        for _ in 0..<4 where !(past.waitForExistence(timeout: 2) && past.isHittable) { app.swipeUp() }
+        let upper = rows.matching(NSPredicate(format: "label CONTAINS 'Upper A'"))
+        XCTAssertTrue(upper.firstMatch.waitForExistence(timeout: 5), "no past session listed")
+        // The oldest of them: the one just finished may still be above it.
+        for _ in 0..<4 where !upper.element(boundBy: upper.count - 1).isHittable { app.swipeUp() }
+        let past = upper.element(boundBy: upper.count - 1)
         tapWhenReady(past)
         XCTAssertTrue(app.staticTexts["Left knee felt fine, stopped a rep early."].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Face Pull · Cable station busy"].exists)
