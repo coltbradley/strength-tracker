@@ -88,6 +88,8 @@ struct RunDistance {
     var metres: [Double?]
     /// Recorded, not added up from speed.
     var recorded: Bool
+    /// What the samples' own distance was multiplied by.
+    var scale: Double
 
     init?(_ streams: [ActivityStream], distanceM: Double?) {
         guard let time = streams.first(where: { $0.channel == "time" })?.samples, let distanceM, distanceM > 0 else { return nil }
@@ -97,12 +99,14 @@ struct RunDistance {
         if let steps, let end = steps.compactMap({ $0 }).last, end > 0, (0.8...1.25).contains(distanceM / end) {
             metres = steps.map { $0.map { $0 * distanceM / end } }
             recorded = true
+            scale = distanceM / end
             return
         }
         let added = Self.fromSpeed(streams, time)
         guard let added, let end = added.compactMap({ $0 }).last, end > 0, (0.8...1.25).contains(distanceM / end) else { return nil }
         metres = added.map { $0.map { $0 * distanceM / end } }
         recorded = false
+        scale = distanceM / end
     }
 
     private static func recorded(_ streams: [ActivityStream], _ time: [Double?]) -> [Double?]? {

@@ -10294,3 +10294,23 @@ It opens from Trends, and from one line on Today on Sunday from 17:00 and on Mon
   whole feet, not round ones. A trail's length is there to a tenth of a kilometre, and is turned into miles from that.
 - **Typed miles** are saved to a hundredth of a kilometre, all the plan's column holds. That is finer than a hundredth of a
   mile, so what was typed comes back as typed.
+
+## 2026-12-28: A run has splits, worked out from its own samples (iPhone and Mac)
+
+One row for each kilometre or mile ("Distance"), on the page's Splits part. `RunSplits` works them out with the rest of the
+page, off the main thread. Nothing is stored, and no server, coach or MCP change goes with it.
+
+- **The bar is time, so longer is slower,** as in a set of reps and the same ground run before. It starts a little under the
+  fastest split, but a steady run still looks steady. The pace, "Fastest" and "Slowest" say the same in words. Climb, descent
+  and heart rate are one small line under the bar: there is no grade-adjusted pace in the app, and none was added.
+- **The time is the one the page's own pace is made of.** With a moving time from the source, stops are left out; where that
+  number is the watch's timer, which runs on at a crossing, only its pauses are. It is whichever of the two the samples add up
+  to. Without one, stops are counted. A line under the rows says which.
+- **Never across a gap.** More than 30 m between two samples far apart was run and not recorded: that split has no pace and
+  says so. Heights missing for more than 50 m are "climb unknown". Outdoors, samples more than 3% off the run's distance give
+  no splits at all; a treadmill's distance is put right afterwards, so its samples are stretched to it.
+- **Climbs are counted as `v_activity_descent` does,** so the splits add up to the smoothed climb on the page.
+- **One table.** Laps that are the whole run, or one every kilometre or mile by themselves, give way to the splits. Any others
+  stay, first, with a switch "Laps | Splits". A track session read as reps has no splits.
+- **The last part** has its own length for a name; under a twentieth of a kilometre or mile it is left out.
+- **A tap goes to the map** with the playhead at the split's start. After ten rows, "Show all".
