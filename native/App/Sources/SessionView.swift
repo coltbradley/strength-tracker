@@ -1165,6 +1165,7 @@ struct EndView: View {
     let onEnded: (SessionSummary?) -> Void
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var phase
 
     var bodyweightProblem: String? { model.end.bodyweight.problem(in: model.unit) }
     var isEmpty: Bool { model.endCount?.confirmedEmpty == true }
@@ -1193,6 +1194,8 @@ struct EndView: View {
             model.error = nil // an earlier refusal is not about finishing
             await model.confirmEmptiness()
         }
+        .onChange(of: phase) { _, now in if now != .active { model.keepEnd() } }
+        .onDisappear { model.keepEnd() }
         // A discard that was waiting to sync settles when the log changes.
         .onChange(of: app.logRevision) { _, _ in
             if model.discardAttempt != nil, case .discarded? = model.resolveDiscard() { discarded() }

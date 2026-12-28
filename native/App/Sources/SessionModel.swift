@@ -139,8 +139,8 @@ struct Draft: Equatable {
     }
 }
 
-/// What the lifter has entered on the finish, kept across a "Back".
-struct EndDraft: Equatable {
+/// What the lifter has entered on the finish, kept across a "Back" and on this phone until it is saved.
+struct EndDraft: Codable, Equatable {
     var rpe: Double?
     var bodyweight = TypedWeighIn()
     var note = ""
@@ -223,6 +223,7 @@ final class SessionModel {
         // The unit for THIS session lives with the session, never in a pref.
         let stored = try? account.log.value(String.self, for: "session_unit:\(session.id)")
         unit = stored.flatMap(LoadUnit.init(rawValue:)) ?? deviceUnit
+        if let kept = try? account.log.value(EndDraft.self, for: "session_end:\(session.id)") { end = kept }
     }
 
     var identityMatches: Bool { account.worker.identityMatches() }
@@ -730,6 +731,7 @@ final class SessionModel {
             drafts[k] = next
         }
         try? account.log.setValue(u.rawValue, for: "session_unit:\(session.id)")
+        keepEnd() // the weigh-in is read in this unit
     }
 
     // MARK: writes
@@ -1223,6 +1225,7 @@ final class SessionModel {
         else { return nil }
         switch outcome {
         case .discarded:
+            end = EndDraft()
             discardAttempt = nil
             discardNotice = nil
             rest.stop(cancelNotification: true)
@@ -1254,6 +1257,11 @@ final class SessionModel {
         }
     }
 
+    /// Keep what the finish page holds, or nothing once it is blank.
+    func keepEnd() {
+        try? account.log.setValue(end == EndDraft() ? nil : end, for: "session_end:\(session.id)")
+    }
+
     func finishLead(now: Date) -> String {
         let started = ISOTime.date(session.startedAt) ?? now
         let warmups = sets.filter { $0.row.setType == .warmup }.count
@@ -1281,6 +1289,8 @@ final class SessionModel {
             self.error = error.localizedDescription
             return nil
         }
+        end = EndDraft()
+        keepEnd()
         rest.stop(cancelNotification: true)
         Haptics.finished()
         account.flushSoon()

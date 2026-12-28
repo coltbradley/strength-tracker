@@ -44,4 +44,12 @@ import Testing
             #expect(error.localizedDescription == "1000 kg is more than a load can hold.")
         }
     }
+
+    @Test("kept on the phone and read back, it is still the pair that was typed") func keptAndReadBack() throws {
+        var w = TypedWeighIn()
+        w.type("180.5")
+        w.change(from: .lb, to: .kg)
+        let back = try JSONDecoder().decode(TypedWeighIn.self, from: JSONEncoder().encode(w))
+        #expect(back == w && back.typed(in: .kg) == TypedLoad(value: 180.5, unit: .lb))
+    }
 }

@@ -442,7 +442,7 @@ public struct Provenance: Equatable, Sendable {
 }
 
 /// A typed number and its unit.
-public struct TypedLoad: Equatable, Sendable {
+public struct TypedLoad: Codable, Equatable, Sendable {
     public var value: Double
     public var unit: LoadUnit
     public init(value: Double, unit: LoadUnit) {
