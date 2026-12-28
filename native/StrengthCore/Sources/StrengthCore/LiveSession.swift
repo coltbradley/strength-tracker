@@ -70,3 +70,8 @@ public enum AddedLoad {
         !isBodyweight || isAsked || typed != 0
     }
 }
+
+extension SessionWords {
+    /// One tap for the usual reasons, in the lifter's own voice; the field takes any other.
+    public static let skipReasons = ["Equipment taken", "Out of time", "Didn’t feel right", "Too tired"]
+}

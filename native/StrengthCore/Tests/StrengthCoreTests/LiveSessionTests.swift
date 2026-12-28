@@ -47,4 +47,9 @@ import Testing
         #expect(AddedLoad.isShown(isBodyweight: true, isAsked: false, typed: nil), "what cannot be read is refused, so it has to be seen")
         #expect(AddedLoad.isShown(isBodyweight: false, isAsked: false, typed: 0))
     }
+
+    @Test("each offered reason fits the column") func reasons() {
+        #expect(Set(SessionWords.skipReasons).count == SessionWords.skipReasons.count)
+        #expect(SessionWords.skipReasons.allSatisfy { !$0.isEmpty && SessionWords.skipReason(did: nil, $0) == $0 })
+    }
 }

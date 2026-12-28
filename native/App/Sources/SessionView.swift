@@ -1432,6 +1432,13 @@ struct SkipSheet: View {
             Text("Skip \(entry.name)?").font(Typeface.sans(24, .heavy)).foregroundStyle(Theme.text)
             VStack(alignment: .leading, spacing: Tokens.s4) {
                 Text("Why (optional)").eyebrow(weight: .bold)
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: Tokens.s4), GridItem(.flexible())], spacing: Tokens.s4) {
+                    ForEach(SessionWords.skipReasons, id: \.self) { r in
+                        Button(r) { reason = reason == r ? "" : r }
+                            .buttonStyle(KeyButtonStyle(selected: reason == r, height: Theme.minTarget))
+                            .accessibilityAddTraits(reason == r ? .isSelected : [])
+                    }
+                }
                 TextField("Sore shoulder, no rack free…", text: $reason)
                     .font(Typeface.sans(18))
                     .padding(.horizontal, Tokens.s8).frame(minHeight: Tokens.tap)
