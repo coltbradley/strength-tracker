@@ -37,7 +37,11 @@ final class SkiSeasonTests: XCTestCase {
     }
 
     private func reach(_ e: XCUIElement, in app: XCUIApplication) {
-        for _ in 0..<12 where !(e.exists && e.isHittable) { app.swipeUp() }
+        // Toward it: a swipe for the thing above may have gone past this one, more so
+        // when a film from an earlier test still has its chip over the tabs.
+        for _ in 0..<16 where !(e.exists && e.isHittable) {
+            if e.exists, e.frame.midY < app.frame.midY { app.swipeDown(velocity: .slow) } else { app.swipeUp(velocity: .slow) }
+        }
         XCTAssertTrue(e.exists && e.isHittable, "\(e) out of reach")
     }
 
