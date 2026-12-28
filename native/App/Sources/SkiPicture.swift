@@ -57,12 +57,23 @@ struct SkiPicture {
     }
 
     private static func landscapeKey(_ route: RouteDrawing, _ folder: URL, _ signs: SkiSigns, _ look: PaintedLook) -> String {
+        let text = "\(version) \(folder.pathComponents.suffix(2)) \(signs.rawValue) \(look.rawValue) \(digest(of: route))"
+        return SHA256.hash(data: Data(text.utf8)).prefix(12).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// Asked for on every step of the playhead: the last day is remembered, and
+    /// a day still held compares as the same one without reading its points.
+    private static var lastDigest: (route: RouteDrawing, digest: String)?
+
+    private static func digest(of route: RouteDrawing) -> String {
+        if let last = lastDigest, last.route == route { return last.digest }
         var hash = SHA256()
-        let box = route.corners
-        hash.update(data: Data("\(version) \(folder.pathComponents.suffix(2)) \(signs.rawValue) \(look.rawValue) \(box)".utf8))
+        hash.update(data: Data("\(route.corners)".utf8))
         for leg in route.legs { hash.update(data: Data("\(leg.id) \(leg.kind.rawValue) \(leg.lines.map(\.count))".utf8)) }
         for line in route.lines { for p in line { withUnsafeBytes(of: (p.x, p.y)) { hash.update(bufferPointer: $0) } } }
-        return hash.finalize().prefix(12).map { String(format: "%02x", $0) }.joined()
+        let digest = hash.finalize().map { String(format: "%02x", $0) }.joined()
+        lastDigest = (route, digest)
+        return digest
     }
 
     func want(_ route: RouteDrawing, folder: URL, signs: SkiSigns, look: PaintedLook, off: Set<PaintedPart>, tint: RouteTint? = nil) {
