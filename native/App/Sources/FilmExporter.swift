@@ -32,6 +32,11 @@ final class FilmExporter {
     /// Whether the graphics chip works on a film now.
     var isDrawing: Bool { if case .making = stage { return true } else { return false } }
 
+    /// Whether it is finished: one on its way is not thrown away for room.
+    var isReady: Bool { if case .ready = stage { return true } else { return false } }
+    /// The map a film is being made on.
+    var map: URL? { studio?.map }
+
     @ObservationIgnored private var job: FilmJob?
     @ObservationIgnored private var studio: FilmStudio?
     @ObservationIgnored private var around = FilmJob.Surroundings()
@@ -359,7 +364,7 @@ final class FilmPace: @unchecked Sendable {
 final class FilmStudio: @unchecked Sendable {
     private let route: RouteDrawing
     private let card: RunCard
-    private let map: URL
+    let map: URL
     private let spec: FilmSpec
     private let queue = DispatchQueue(label: "film", qos: .utility)
     // Only ever touched on the queue.

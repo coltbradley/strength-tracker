@@ -57,6 +57,9 @@ final class MapPacks {
     /// An earlier version of a region, shown until the one listed now is here.
     private(set) var older: [String: URL] = [:]
 
+    /// The folders on show, and on how many pages: these are not removed.
+    @ObservationIgnored private(set) var open: [URL: Int] = [:]
+
     @ObservationIgnored private let store: MapStore
     @ObservationIgnored private var session: URLSession?
 
@@ -164,6 +167,22 @@ final class MapPacks {
         return older[region.id]
     }
 
+    /// All a listed region takes: every version, and what has arrived of one.
+    func place(_ region: MapRegion) -> URL {
+        #if DEBUG
+        if MapHome.isFixture { return region.release }
+        #endif
+        return store.place(region)
+    }
+
+    /// For as long as a page shows it.
+    func keep(_ folder: URL) async {
+        open[folder, default: 0] += 1
+        while !Task.isCancelled { try? await Task.sleep(for: .seconds(3600)) }
+        open[folder, default: 1] -= 1
+        if open[folder] == 0 { open[folder] = nil }
+    }
+
     func remove(_ region: MapRegion) {
         if region.isHere { return MapAreas.shared.remove(region) }
         do {
@@ -243,6 +262,8 @@ final class MapStore: NSObject, URLSessionDownloadDelegate, @unchecked Sendable 
     private static var root: URL {
         MapHome.dataDirectory.deletingLastPathComponent().appendingPathComponent("Maps", isDirectory: true)
     }
+
+    func place(_ r: MapRegion) -> URL { Self.root.appendingPathComponent(r.id, isDirectory: true) }
 
     private func folder(_ r: MapRegion) -> URL {
         Self.root.appendingPathComponent(r.id, isDirectory: true).appendingPathComponent(r.version, isDirectory: true)

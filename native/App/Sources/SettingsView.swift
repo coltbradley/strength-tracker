@@ -51,6 +51,7 @@ struct SettingsView: View {
     @State private var confirmSignOut = false
     @State private var confirmReset = false
     @State private var problem: String?
+    @State private var storage = StorageModel()
 
     /// A picker or toggle over one key.
     func value<V>(_ key: SettingKey<V>) -> Binding<V> {
@@ -138,6 +139,7 @@ struct SettingsView: View {
             } header: { FormHead("Sync") } footer: { FormFoot {
                 Text("Leave the first on unless support asks you to turn it off. The trial downloads your training and plan, so Today, Program and Record open from this phone and work offline. Turning it off deletes that copy, never a set you logged.")
             } }
+            StorageSettingsSection(storage: storage)
             Section {
                 NavigationLink("Report a problem") { ReportProblemView(screen: "Settings") }
                     .accessibilityIdentifier("settings-report")
