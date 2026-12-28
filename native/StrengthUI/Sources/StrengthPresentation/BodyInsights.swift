@@ -126,6 +126,9 @@ public struct BodyPart: Identifiable, Equatable, Sendable {
     /// Against the usual range, in words.
     public var words: String
     public var spoken: String
+    /// Last night's own: "61 ms", and where it is on the range. nil over a longer time.
+    public var reading: String?
+    public var place: UsualPlace?
 }
 
 /// A night well outside the usual, with what was logged near it.
