@@ -9,6 +9,7 @@ import Charts
 import StrengthCore
 import StrengthPresentation
 import StrengthReads
+import StrengthStyle
 import SwiftUI
 
 public struct TrainingTrendsScreen: View {
@@ -69,7 +70,7 @@ public struct TrainingTrendsScreen: View {
     func header(_ page: TrendsPage) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Text(page.label).font(.headline)
+                Text(page.label).font(Words.strong)
                 Spacer()
                 Picker("Window", selection: $weeks) {
                     Text("26 weeks").tag(26)
@@ -125,20 +126,15 @@ public struct TrainingTrendsScreen: View {
 
 // MARK: Shared pieces
 
-/// The two modality colours of frames decision 9, with the PWA's token values
-/// for each theme, and one ink for everything else.
-struct TrendInk {
-    let lift: Color
-    let run: Color
-    init(_ scheme: ColorScheme) {
-        lift = scheme == .dark ? Color(red: 0.902, green: 0.690, blue: 0.290) : Color(red: 0.341, green: 0.255, blue: 0.498)
-        run = scheme == .dark ? Color(red: 0.435, green: 0.718, blue: 0.769) : Color(red: 0.180, green: 0.431, blue: 0.494)
-    }
+/// The two modality colours of frames decision 9, and one ink for everything else.
+enum TrendInk {
+    static let lift = Theme.accent
+    static let run = Theme.info
 
     /// Stripes: an estimate, or time that could not be placed.
     static let striped = LinearGradient(
         stops: (0..<8).flatMap { i -> [Gradient.Stop] in
-            let color = i.isMultiple(of: 2) ? Color.primary.opacity(0.75) : Color.primary.opacity(0.12)
+            let color = i.isMultiple(of: 2) ? Theme.text.opacity(0.75) : Theme.text.opacity(0.12)
             return [.init(color: color, location: Double(i) / 8), .init(color: color, location: Double(i + 1) / 8)]
         },
         startPoint: .top, endPoint: .bottom
@@ -170,7 +166,7 @@ struct CardLink: View {
             HStack {
                 Text(title)
                 Spacer()
-                Image(systemName: "chevron.right").font(.footnote).accessibilityHidden(true)
+                Image(systemName: "chevron.right").font(Words.small).accessibilityHidden(true)
             }
             .frame(minHeight: 44)
             .contentShape(Rectangle())
@@ -180,6 +176,15 @@ struct CardLink: View {
 }
 
 extension View {
+    /// The one card of the app; the Mac keeps its own quieter one.
+    func screenCard() -> some View {
+        #if os(macOS)
+        padding(12).background(.background.secondary, in: RoundedRectangle(cornerRadius: 10))
+        #else
+        cardStyle()
+        #endif
+    }
+
     /// A finger's height for a small control, on a phone.
     @ViewBuilder func fingerHeight() -> some View {
         #if os(macOS)
@@ -191,17 +196,15 @@ extension View {
 }
 
 struct CardFrame<Content: View>: View {
-    @Environment(\.screenColors) private var colors
     let title: String
     @ViewBuilder let content: Content
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(title).font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
+            Text(title).font(Words.heading).accessibilityAddTraits(.isHeader)
             content
         }
-        .padding(14)
         .frame(maxWidth: .infinity, alignment: .topLeading)
-        .background(colors.map { AnyShapeStyle($0.card) } ?? AnyShapeStyle(.background.secondary), in: RoundedRectangle(cornerRadius: 10))
+        .screenCard()
     }
 }
 
@@ -209,7 +212,7 @@ struct NoteText: View {
     let text: String
     init(_ text: String) { self.text = text }
     var body: some View {
-        Text(text).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        Text(text).font(Words.note).foregroundStyle(Theme.textDim).fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -219,7 +222,7 @@ struct Readout: View {
     let headline: String
     var body: some View {
         Text(picked.map { "\($0.title): \($0.text)" } ?? headline)
-            .font(.callout).monospacedDigit().fixedSize(horizontal: false, vertical: true)
+            .font(Words.plain).monospacedDigit().fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -232,8 +235,8 @@ struct TextList: View {
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(rows) { row in
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(row.title).font(.subheadline.weight(.semibold))
-                        Text(row.text).font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
+                        Text(row.title).font(Words.noteStrong)
+                        Text(row.text).font(Words.note).foregroundStyle(Theme.textDim).monospacedDigit()
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityElement(children: .combine)
@@ -243,7 +246,7 @@ struct TextList: View {
         } label: {
             Text(label).fingerHeight()
         }
-        .font(.subheadline)
+        .font(Words.note)
     }
 }
 
@@ -253,7 +256,7 @@ struct KeyItem<Swatch: View>: View {
     var body: some View {
         HStack(spacing: 5) {
             swatch.frame(width: 16, height: 10)
-            Text(label).font(.subheadline).foregroundStyle(.secondary)
+            Text(label).font(Words.note).foregroundStyle(Theme.textDim)
         }
     }
 }
@@ -267,7 +270,7 @@ extension View {
                     AxisGridLine()
                     AxisValueLabel(anchor: .topLeading) {
                         if let day = value.as(Double.self), let tick = axis.ticks.first(where: { Double($0.day) == day }) {
-                            Text(tick.label).font(.subheadline)
+                            Text(tick.label).font(Words.note)
                         }
                     }
                 }
@@ -288,7 +291,6 @@ func barEnd(_ monday: Int) -> Double { Double(monday) + 6.2 }
 
 struct LoadCard: View {
     let model: LoadTrendModel
-    @Environment(\.colorScheme) private var scheme
     @State private var day: Double?
 
     var picked: WeekText? {
@@ -304,7 +306,7 @@ struct LoadCard: View {
                 barMarks
                 lineMarks
                 if let picked {
-                    RuleMark(x: .value("Week", Double(picked.monday) + 3.5)).foregroundStyle(.secondary)
+                    RuleMark(x: .value("Week", Double(picked.monday) + 3.5)).foregroundStyle(Theme.textDim)
                 }
             }
             .weekAxis(model.axis)
@@ -322,8 +324,8 @@ struct LoadCard: View {
     @ChartContentBuilder var gapMarks: some ChartContent {
         ForEach(model.gaps) { gap in
             RectangleMark(xStart: .value("From", Double(gap.from)), xEnd: .value("To", Double(gap.to + 1)))
-                .foregroundStyle(Color.secondary.opacity(0.15))
-                .annotation(position: .overlay, alignment: .top) { Text(gap.label).font(.subheadline) }
+                .foregroundStyle(Theme.textDim.opacity(0.15))
+                .annotation(position: .overlay, alignment: .top) { Text(gap.label).font(Words.note) }
         }
     }
 
@@ -331,10 +333,10 @@ struct LoadCard: View {
         ForEach(model.bands) { band in
             RectangleMark(xStart: .value("From", Double(band.monday)), xEnd: .value("To", Double(band.monday + 7)),
                           yStart: .value("Usual low", band.low), yEnd: .value("Usual high", band.high))
-                .foregroundStyle(Color.secondary.opacity(0.25))
+                .foregroundStyle(Theme.textDim.opacity(0.25))
             if let median = band.median {
                 RuleMark(xStart: .value("From", Double(band.monday)), xEnd: .value("To", Double(band.monday + 7)), y: .value("Usual middle", median))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.textDim)
                     .lineStyle(StrokeStyle(lineWidth: 1))
             }
         }
@@ -354,7 +356,7 @@ struct LoadCard: View {
         ForEach(model.lines) { p in
             LineMark(x: .value("Day", Double(p.day) + 0.5), y: .value("AU per week", p.value),
                      series: .value("Line", "\(p.line.rawValue)-\(p.stretch)"))
-                .foregroundStyle(.primary)
+                .foregroundStyle(Theme.text)
                 .lineStyle(StrokeStyle(lineWidth: p.line == .sixWeek ? 2.5 : 1, dash: p.solid ? [] : [4, 3]))
         }
     }
@@ -362,7 +364,7 @@ struct LoadCard: View {
     func top(_ monday: Int) -> Double { model.segments.filter { $0.monday == monday }.map(\.high).max() ?? 0 }
 
     func style(_ part: LoadTrendModel.Part) -> AnyShapeStyle {
-        let ink = TrendInk(scheme)
+        let ink = TrendInk.self
         return switch part {
         case .lift: AnyShapeStyle(ink.lift)
         case .run: AnyShapeStyle(ink.run)
@@ -374,12 +376,12 @@ struct LoadCard: View {
     var key: some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), alignment: .leading)], alignment: .leading, spacing: 4) {
             ForEach(model.parts) { part in KeyItem(label: part.label) { Rectangle().fill(style(part)) } }
-            KeyItem(label: "Your usual range") { Rectangle().fill(Color.secondary.opacity(0.25)) }
-            KeyItem(label: "6-week load") { Rectangle().fill(.primary).frame(height: 2.5) }
-            KeyItem(label: "7-day load") { Rectangle().fill(.primary).frame(height: 1) }
+            KeyItem(label: "Your usual range") { Rectangle().fill(Theme.textDim.opacity(0.25)) }
+            KeyItem(label: "6-week load") { Rectangle().fill(Theme.text).frame(height: 2.5) }
+            KeyItem(label: "7-day load") { Rectangle().fill(Theme.text).frame(height: 1) }
             if !model.floors.isEmpty { KeyItem(label: "Leaves a session out") { Text("+") } }
             if !model.unknown.isEmpty { KeyItem(label: "Load unknown") { Text("?") } }
-            if model.parts.count > 1 { Text("Stacked in this order, from the bottom").font(.subheadline).foregroundStyle(.secondary) }
+            if model.parts.count > 1 { Text("Stacked in this order, from the bottom").font(Words.note).foregroundStyle(Theme.textDim) }
         }
     }
 }
@@ -392,7 +394,7 @@ struct MarkText: ChartContent {
     var body: some ChartContent {
         PointMark(x: .value("Week", Double(monday) + 3.5), y: .value("Value", y))
             .symbolSize(0)
-            .annotation(position: .top, spacing: 0) { Text(text).font(.subheadline.weight(.semibold)) }
+            .annotation(position: .top, spacing: 0) { Text(text).font(Words.noteStrong) }
     }
 }
 
@@ -400,15 +402,14 @@ struct MarkText: ChartContent {
 
 struct LegsCard: View {
     let model: LegsTrendModel
-    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             if let none = model.noRuns { NoteText(none) }
-            ForEach(model.running) { WeeklyChartView(chart: $0, ink: TrendInk(scheme).run, height: 110) }
-            Text("Lower-body hard sets").font(.headline)
+            ForEach(model.running) { WeeklyChartView(chart: $0, ink: TrendInk.run, height: 110) }
+            Text("Lower-body hard sets").font(Words.strong)
             if let none = model.noSets { NoteText(none) } else { NoteText(LegsTrendModel.setsNote) }
-            ForEach(model.sets) { WeeklyChartView(chart: $0, ink: TrendInk(scheme).lift, height: 64) }
+            ForEach(model.sets) { WeeklyChartView(chart: $0, ink: TrendInk.lift, height: 64) }
         }
     }
 }
@@ -425,7 +426,7 @@ struct WeeklyChartView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(chart.title).font(.subheadline.weight(.semibold))
+            Text(chart.title).font(Words.noteStrong)
             Readout(picked: picked, headline: chart.headline)
             Chart { marks }
                 .weekAxis(chart.axis)
@@ -445,7 +446,7 @@ struct WeeklyChartView: View {
         ForEach(chart.bands) { band in
             RectangleMark(xStart: .value("From", Double(band.monday)), xEnd: .value("To", Double(band.monday + 7)),
                           yStart: .value("Usual low", band.low), yEnd: .value("Usual high", band.high))
-                .foregroundStyle(Color.secondary.opacity(0.25))
+                .foregroundStyle(Theme.textDim.opacity(0.25))
         }
         ForEach(chart.bars) { bar in
             RectangleMark(xStart: .value("From", barStart(bar.monday)), xEnd: .value("To", barEnd(bar.monday)),
@@ -455,12 +456,12 @@ struct WeeklyChartView: View {
         ForEach(chart.bars.filter(\.floor)) { MarkText(monday: $0.monday, y: $0.value, text: "+") }
         ForEach(chart.marks) { m in
             RuleMark(xStart: .value("From", Double(m.monday)), xEnd: .value("To", Double(m.monday + 7)), y: .value("Cap", m.value))
-                .foregroundStyle(.primary)
+                .foregroundStyle(Theme.text)
                 .lineStyle(StrokeStyle(lineWidth: 1.5, dash: [3, 2]))
         }
         ForEach(chart.unknown, id: \.self) { MarkText(monday: $0, y: 0, text: "?") }
         if let rule = chart.rule {
-            RuleMark(y: .value("Minimum dose", rule)).foregroundStyle(.primary).lineStyle(StrokeStyle(lineWidth: 1))
+            RuleMark(y: .value("Minimum dose", rule)).foregroundStyle(Theme.text).lineStyle(StrokeStyle(lineWidth: 1))
         }
     }
 }
@@ -477,10 +478,10 @@ struct StrengthCard: View {
             ForEach(model.lifts) { PanelLiftView(lift: $0, axis: model.axis, unit: unit) }
             if model.lifts.contains(where: { !$0.weeks.isEmpty }) { NoteText(StrengthPanelModel.bandNote) }
             if !model.benchmarks.isEmpty {
-                Text("Benchmarks, last 12 weeks").font(.headline)
+                Text("Benchmarks, last 12 weeks").font(Words.strong)
                 ForEach(model.benchmarks) { b in
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(b.name).font(.subheadline.weight(.semibold)).lineLimit(1)
+                        Text(b.name).font(Words.noteStrong).lineLimit(1)
                         NoteText(b.title)
                         SeriesView(series: b, axis: model.benchmarkAxis)
                     }
@@ -494,19 +495,18 @@ struct PanelLiftView: View {
     let lift: PanelLift
     let axis: WeekAxis
     let unit: LoadUnit
-    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline) {
-                Text(lift.name).font(.headline).lineLimit(1)
-                if lift.pinned { Text("Pinned").font(.subheadline).foregroundStyle(.secondary) }
+                Text(lift.name).font(Words.strong).lineLimit(1)
+                if lift.pinned { Text("Pinned").font(Words.note).foregroundStyle(Theme.textDim) }
             }
             if let series = lift.series {
                 NoteText(series.title)
                 SeriesView(series: series, axis: axis)
             } else {
-                Text(lift.headline).font(.callout).monospacedDigit().fixedSize(horizontal: false, vertical: true)
+                Text(lift.headline).font(Words.plain).monospacedDigit().fixedSize(horizontal: false, vertical: true)
                 if let detail = lift.detail { NoteText(detail) }
                 if !lift.weeks.isEmpty {
                     Chart { marks }
@@ -528,14 +528,14 @@ struct PanelLiftView: View {
             if let low = w.low, let high = w.high {
                 RectangleMark(xStart: .value("From", Double(w.monday)), xEnd: .value("To", Double(w.monday + 7)),
                               yStart: .value("Band low", low), yEnd: .value("Band high", high))
-                    .foregroundStyle(Color.secondary.opacity(0.25))
+                    .foregroundStyle(Theme.textDim.opacity(0.25))
             }
         }
         ForEach(lift.weeks) { w in
             if let median = w.median {
                 LineMark(x: .value("Week", Double(w.monday) + 3.5), y: .value("Middle of three weeks", median),
                          series: .value("Stretch", w.stretch))
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(Theme.text)
                     .lineStyle(StrokeStyle(lineWidth: 1.5))
             }
         }
@@ -543,7 +543,7 @@ struct PanelLiftView: View {
             PointMark(x: .value("Week", Double(w.monday) + 3.5), y: .value("Best e1RM", w.best))
                 .symbol(w.repPr ? BasicChartSymbolShape.asterisk : BasicChartSymbolShape.circle)
                 .symbolSize(w.repPr ? 60 : 24)
-                .foregroundStyle(TrendInk(scheme).lift)
+                .foregroundStyle(TrendInk.lift)
         }
     }
 }
@@ -552,15 +552,14 @@ struct PanelLiftView: View {
 struct SeriesView: View {
     let series: BenchmarkSeries
     let axis: WeekAxis
-    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(series.headline).font(.callout).monospacedDigit()
+            Text(series.headline).font(Words.plain).monospacedDigit()
             Chart(series.points) { p in
                 PointMark(x: .value("Day", Double(p.day) + 0.5), y: .value(series.title, p.value))
                     .symbolSize(24)
-                    .foregroundStyle(TrendInk(scheme).lift)
+                    .foregroundStyle(TrendInk.lift)
             }
             .weekAxis(axis)
             .chartYAxis { AxisMarks(values: .automatic(desiredCount: 3)) }
@@ -575,18 +574,17 @@ struct SeriesView: View {
 
 struct IntensityCard: View {
     let model: RunIntensityModel
-    @Environment(\.colorScheme) private var scheme
     @State private var at: Double?
     @State private var duration = 600
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             NoteText(RunIntensityModel.span)
-            Text("Minutes in each run").font(.headline)
+            Text("Minutes in each run").font(Words.strong)
             if model.runs.isEmpty { NoteText(RunIntensityModel.noRuns) } else { domains }
-            Text("Best efforts").font(.headline).padding(.top, 6)
+            Text("Best efforts").font(Words.strong).padding(.top, 6)
             if model.durations.isEmpty { NoteText(RunIntensityModel.noEfforts) } else { efforts }
-            Text("Your thresholds").font(.headline).padding(.top, 6)
+            Text("Your thresholds").font(Words.strong).padding(.top, 6)
             ForEach(model.anchors) { FactView(fact: $0, prominent: false) }
             if let note = model.anchorNote { NoteText(note) }
         }
@@ -595,7 +593,7 @@ struct IntensityCard: View {
     @ViewBuilder var domains: some View {
         let picked = at.flatMap { x in model.runs.first { $0.index == Int(x.rounded(.down)) } }
         Text((picked ?? model.runs.last).map { "\($0.title): \($0.text)" } ?? model.headline)
-            .font(.callout).monospacedDigit().fixedSize(horizontal: false, vertical: true)
+            .font(Words.plain).monospacedDigit().fixedSize(horizontal: false, vertical: true)
         Chart(model.segments) { s in
             RectangleMark(xStart: .value("Run", Double(s.index) + 0.1), xEnd: .value("Run", Double(s.index) + 0.9),
                           yStart: .value("Minutes", s.low), yEnd: .value("Minutes", s.high))
@@ -609,7 +607,7 @@ struct IntensityCard: View {
         .chartSpoken("Minutes by intensity in each run, oldest first. Newest: \(model.headline)")
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), alignment: .leading)], alignment: .leading, spacing: 4) {
             ForEach(model.domains) { d in KeyItem(label: d.label) { Rectangle().fill(style(d)) } }
-            Text("One bar per run, oldest first; stacked in this order, from the bottom").font(.subheadline).foregroundStyle(.secondary)
+            Text("One bar per run, oldest first; stacked in this order, from the bottom").font(Words.note).foregroundStyle(Theme.textDim)
         }
         ForEach(model.notes, id: \.self) { NoteText($0) }
         TextList(label: "Run by run", rows: model.runs.reversed().map { WeekText(monday: $0.index, title: $0.title, text: $0.text) })
@@ -621,11 +619,11 @@ struct IntensityCard: View {
             ForEach(model.durations) { Text($0.label).tag($0.id) }
         }
         .pickerStyle(.segmented)
-        Text(shown.headline).font(.callout).monospacedDigit().fixedSize(horizontal: false, vertical: true)
+        Text(shown.headline).font(Words.plain).monospacedDigit().fixedSize(horizontal: false, vertical: true)
         Chart(shown.efforts) { e in
             PointMark(x: .value("Day", Double(e.day) + 0.5), y: .value("Pace", e.pace))
                 .symbolSize(28)
-                .foregroundStyle(TrendInk(scheme).run)
+                .foregroundStyle(TrendInk.run)
         }
         .weekAxis(model.axis)
         // Faster is higher.
@@ -634,7 +632,7 @@ struct IntensityCard: View {
             AxisMarks(values: .automatic(desiredCount: 3)) { value in
                 AxisGridLine()
                 AxisValueLabel {
-                    if let s = value.as(Double.self), s > 0 { Text(EnduranceText.pace(1000 / s) ?? "").font(.subheadline) }
+                    if let s = value.as(Double.self), s > 0 { Text(EnduranceText.pace(1000 / s) ?? "").font(Words.note) }
                 }
             }
         }
@@ -646,7 +644,7 @@ struct IntensityCard: View {
 
     /// One hue, darker with intensity; stripes for what could not be placed.
     func style(_ d: RunIntensityModel.Domain) -> AnyShapeStyle {
-        let run = TrendInk(scheme).run
+        let run = TrendInk.run
         return switch d {
         case .moderate: AnyShapeStyle(run.opacity(0.4))
         case .heavy: AnyShapeStyle(run.opacity(0.7))

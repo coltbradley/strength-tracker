@@ -6,6 +6,7 @@
 #if canImport(SwiftUI)
 import StrengthPresentation
 import StrengthReads
+import StrengthStyle
 import SwiftUI
 
 public struct RunningZonesScreen: View {
@@ -43,7 +44,7 @@ struct RunningZonesView: View {
                             VStack(alignment: .leading, spacing: 4) {
                                 HStack(alignment: .firstTextBaseline) {
                                     TagText(RunningZonesModel.proposalLabel)
-                                    Text(proposal.name).font(.headline)
+                                    Text(proposal.name).font(Words.strong)
                                 }
                                 Text(proposal.proposed).monospacedDigit()
                                 Text(proposal.current).monospacedDigit()
@@ -52,20 +53,20 @@ struct RunningZonesView: View {
                         }
                     }
                 }
-                Text("Your thresholds").font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                Text("Your thresholds").font(Words.title).accessibilityAddTraits(.isHeader)
                 LazyVGrid(columns: columns, spacing: 16) {
                     ForEach(model.thresholds) { t in
                         CardFrame(title: t.name) {
                             HStack(alignment: .firstTextBaseline) {
-                                Text(t.value).font(.title3).monospacedDigit().foregroundStyle(t.isSet ? .primary : .secondary)
+                                Text(t.value).font(Words.heading).monospacedDigit().foregroundStyle(t.isSet ? Theme.text : Theme.textDim)
                                 if t.isStale { TagText("Stale") }
                             }
-                            if let staleness = t.staleness { Text(staleness).font(.callout).fixedSize(horizontal: false, vertical: true) }
+                            if let staleness = t.staleness { Text(staleness).font(Words.plain).fixedSize(horizontal: false, vertical: true) }
                             ForEach(t.lines, id: \.self) { NoteText($0) }
                         }
                     }
                 }
-                Text("The zones they give").font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                Text("The zones they give").font(Words.title).accessibilityAddTraits(.isHeader)
                 LazyVGrid(columns: columns, spacing: 16) {
                     ForEach(model.tables) { table in
                         CardFrame(title: table.title) {

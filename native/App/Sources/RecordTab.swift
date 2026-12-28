@@ -140,6 +140,8 @@ struct BodySignals: View {
 /// Opens the account's reads and asks for its time zone before showing a day.
 /// The phone's own zone is never used in its place (docs/rules/offline.md).
 struct RunReadsView<Content: View>: View {
+    /// In a sheet, whose name belongs in the bar.
+    var isSheet = false
     @ViewBuilder let content: (RunReads.Source, TimeZone, Int) -> Content
 
     @Environment(AppModel.self) private var model
@@ -167,7 +169,7 @@ struct RunReadsView<Content: View>: View {
             }
             .scrollContentBackground(.hidden)
             .background(Theme.paper)
-            .navigationBarTitleDisplayMode(.inline)
+            .pageTitle(opened: isSheet)
             .refreshable { reload += 1 }
         }
         // Another day, or the app coming back on one: read again.

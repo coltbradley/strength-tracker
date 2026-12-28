@@ -15,6 +15,8 @@
 //   GarminPull            the iPhone's own Garmin pull: the Swift port of
 //                         endurance-sync's runGarmin, its schedule and what
 //                         Settings says about it. Foundation only.
+//   StrengthStyle         the one look: colours, type, cards, buttons. Compiled
+//                         only where SwiftUI exists.
 //   StrengthUI            SwiftUI screens. Compiled only where SwiftUI exists.
 //
 // See ../README.md ("StrengthUI and the Mac app").
@@ -30,6 +32,7 @@ let package = Package(
         .library(name: "StrengthPresentation", targets: ["StrengthPresentation"]),
         .library(name: "GarminDelivery", targets: ["GarminDelivery"]),
         .library(name: "GarminPull", targets: ["GarminPull"]),
+        .library(name: "StrengthStyle", targets: ["StrengthStyle"]),
         .library(name: "StrengthUI", targets: ["StrengthUI"]),
         .library(name: "ErrorReports", targets: ["ErrorReports"]),
     ],
@@ -52,9 +55,11 @@ let package = Package(
         ),
         .target(name: "GarminDelivery"),
         .target(name: "GarminPull", dependencies: ["StrengthAuth"]),
+        .target(name: "StrengthStyle"),
         .target(
             name: "StrengthUI",
             dependencies: [
+                "StrengthStyle",
                 "StrengthReads", "StrengthPresentation", "GarminDelivery",
                 .product(name: "StrengthCore", package: "StrengthCore"),
             ]

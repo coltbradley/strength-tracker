@@ -4,6 +4,7 @@
 #if canImport(SwiftUI)
 import StrengthPresentation
 import StrengthReads
+import StrengthStyle
 import SwiftUI
 
 public struct ReadView<T: Sendable, Content: View>: View {
@@ -63,11 +64,11 @@ public struct FreshnessBanner: View {
     public init(text: String) { self.text = text }
     public var body: some View {
         Label(text, systemImage: "exclamationmark.icloud")
-            .font(.callout)
+            .font(Words.plain)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
-            .background(.yellow.opacity(0.18))
+            .background(Theme.surfaceCurrent)
     }
 }
 #endif

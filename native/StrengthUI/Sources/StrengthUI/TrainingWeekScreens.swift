@@ -7,6 +7,7 @@
 import StrengthCore
 import StrengthPresentation
 import StrengthReads
+import StrengthStyle
 import SwiftUI
 
 // MARK: Today
@@ -47,13 +48,13 @@ struct TodayView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(model.date).font(.subheadline).foregroundStyle(.secondary)
-                    if let old = model.outOfDate { Text(old).font(.callout.weight(.semibold)) }
+                    Text(model.date).font(Words.note).foregroundStyle(Theme.textDim)
+                    if let old = model.outOfDate { Text(old).font(Words.plainStrong) }
                     HStack(alignment: .firstTextBaseline) {
                         if model.isSafety { Image(systemName: "exclamationmark.triangle.fill").accessibilityLabel("Safety") }
-                        Text(model.verdict).font(.title2.weight(.semibold))
+                        Text(model.verdict).font(Words.title)
                     }
-                    if let detail = model.verdictDetail { Text(detail).font(.callout).foregroundStyle(.secondary) }
+                    if let detail = model.verdictDetail { Text(detail).font(Words.plain).foregroundStyle(Theme.textDim) }
                     FocusView(focus: model.focus).padding(.top, 6)
                 }
                 WeekStrip(days: model.strip)
@@ -82,7 +83,7 @@ struct TodayView: View {
 
     var glance: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("At a glance").font(.headline)
+            Text("At a glance").font(Words.strong)
             ForEach(model.glance) { GlanceLineView(line: $0) }
         }
     }
@@ -92,8 +93,8 @@ struct FocusView: View {
     let focus: FocusLine
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(focus.title).font(.subheadline.weight(.semibold))
-            Text(focus.detail).font(.callout).foregroundStyle(.secondary)
+            Text(focus.title).font(Words.noteStrong)
+            Text(focus.detail).font(Words.plain).foregroundStyle(Theme.textDim)
         }
     }
 }
@@ -103,17 +104,16 @@ struct TodaySideView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(side.title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            Text(side.title).font(Words.smallStrong).foregroundStyle(Theme.textDim)
             if side.items.isEmpty {
-                Text(side.empty).font(side.leads ? .title3.weight(.semibold) : .headline)
+                Text(side.empty).font(side.leads ? Words.heading : Words.strong)
             }
             ForEach(side.items) { TrainingItemView(item: $0, prominent: side.leads) }
-            if let note = side.note { Text(note).font(.callout).foregroundStyle(.secondary) }
-            Text(side.counts).font(.callout).monospacedDigit()
+            if let note = side.note { Text(note).font(Words.plain).foregroundStyle(Theme.textDim) }
+            Text(side.counts).font(Words.plain).monospacedDigit()
         }
-        .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.quaternary.opacity(side.leads ? 0.6 : 0.25), in: RoundedRectangle(cornerRadius: 10))
+        .screenCard()
     }
 }
 
@@ -124,12 +124,12 @@ struct WeekStrip: View {
         HStack(spacing: 4) {
             ForEach(days) { day in
                 VStack(spacing: 4) {
-                    Text(day.letter).font(.caption.weight(.semibold))
+                    Text(day.letter).font(Words.smallStrong)
                     HStack(spacing: 3) {
                         ForEach(Array(day.marks.enumerated()), id: \.offset) { ModalityMark(modality: $1.modality, filled: $1.filled) }
                     }
                     .frame(height: 10)
-                    Text(day.number).font(.caption).monospacedDigit()
+                    Text(day.number).font(Words.small).monospacedDigit()
                 }
                 .frame(maxWidth: 64)
                 .padding(.vertical, 6)
@@ -146,17 +146,17 @@ struct GlanceLineView: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Text(line.label).font(.caption.weight(.semibold)).foregroundStyle(.secondary).frame(width: 64, alignment: .leading)
+            Text(line.label).font(Words.smallStrong).foregroundStyle(Theme.textDim).frame(width: 64, alignment: .leading)
             VStack(alignment: .leading, spacing: 2) {
                 Text(line.value)
-                if let detail = line.detail { Text(detail).font(.callout).foregroundStyle(.secondary) }
+                if let detail = line.detail { Text(detail).font(Words.plain).foregroundStyle(Theme.textDim) }
             }
             .monospacedDigit()
             .fixedSize(horizontal: false, vertical: true)
         }
         .padding(.leading, 8)
         .overlay(alignment: .leading) {
-            if line.flagged { Rectangle().fill(.primary).frame(width: 3) }
+            if line.flagged { Rectangle().fill(Theme.text).frame(width: 3) }
         }
         .accessibilityElement(children: .combine)
     }
@@ -171,10 +171,10 @@ struct ModalityMark: View {
     var body: some View {
         Group {
             switch (modality, filled) {
-            case (.lift, true): Rectangle().fill(.primary)
-            case (.lift, false): Rectangle().strokeBorder(.primary, lineWidth: 1.5)
-            case (.run, true): Circle().fill(.primary)
-            case (.run, false): Circle().strokeBorder(.primary, lineWidth: 1.5)
+            case (.lift, true): Rectangle().fill(Theme.text)
+            case (.lift, false): Rectangle().strokeBorder(Theme.text, lineWidth: 1.5)
+            case (.run, true): Circle().fill(Theme.text)
+            case (.run, false): Circle().strokeBorder(Theme.text, lineWidth: 1.5)
             }
         }
         .frame(width: 9, height: 9)
@@ -191,15 +191,15 @@ struct TrainingItemView: View {
             ModalityMark(modality: item.modality, filled: item.filled)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text(item.title).font(prominent ? .title3.weight(.semibold) : .headline)
+                    Text(item.title).font(prominent ? Words.heading : Words.strong)
                     if let tag = item.tag {
-                        Text(tag).font(.caption)
+                        Text(tag).font(Words.small)
                             .padding(.horizontal, 5)
-                            .overlay(RoundedRectangle(cornerRadius: 4).stroke(.secondary))
+                            .overlay(RoundedRectangle(cornerRadius: 4).stroke(Theme.textDim))
                     }
                 }
-                Text([item.stateText, item.load].compactMap { $0 }.joined(separator: " · ")).font(.callout)
-                if let facts = item.facts { Text(facts).font(.callout).foregroundStyle(.secondary) }
+                Text([item.stateText, item.load].compactMap { $0 }.joined(separator: " · ")).font(Words.plain)
+                if let facts = item.facts { Text(facts).font(Words.plain).foregroundStyle(Theme.textDim) }
             }
             .monospacedDigit()
             .fixedSize(horizontal: false, vertical: true)
@@ -269,19 +269,19 @@ struct WeekView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(model.title).font(.title2.weight(.semibold))
-                    Text(model.range).foregroundStyle(.secondary)
-                    if let old = model.outOfDate { Text(old).font(.callout.weight(.semibold)) }
+                    Text(model.title).font(Words.title)
+                    Text(model.range).foregroundStyle(Theme.textDim)
+                    if let old = model.outOfDate { Text(old).font(Words.plainStrong) }
                     FocusView(focus: model.focus).padding(.top, 4)
                 }
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(model.days) { day in
                         HStack(alignment: .firstTextBaseline, spacing: 12) {
                             Text(day.title)
-                                .font(.callout.weight(day.isToday ? .bold : .regular))
+                                .font(day.isToday ? Words.plainStrong : Words.plain)
                                 .frame(width: 92, alignment: .leading)
                             VStack(alignment: .leading, spacing: 8) {
-                                if day.items.isEmpty { Text(day.empty).font(.callout).foregroundStyle(.secondary) }
+                                if day.items.isEmpty { Text(day.empty).font(Words.plain).foregroundStyle(Theme.textDim) }
                                 ForEach(day.items) { TrainingItemView(item: $0) }
                             }
                         }
@@ -290,10 +290,10 @@ struct WeekView: View {
                         .background(day.isToday ? AnyShapeStyle(.quaternary.opacity(0.5)) : AnyShapeStyle(.clear))
                         Divider()
                     }
-                    Text(model.note).font(.callout).foregroundStyle(.secondary).padding(8)
+                    Text(model.note).font(Words.plain).foregroundStyle(Theme.textDim).padding(8)
                 }
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("Totals").font(.headline)
+                    Text("Totals").font(Words.strong)
                     ForEach(model.totals) { GlanceLineView(line: $0) }
                 }
             }

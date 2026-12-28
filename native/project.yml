@@ -75,6 +75,8 @@ targets:
       - package: StrengthUI
         product: StrengthPresentation
       - package: StrengthUI
+        product: StrengthStyle
+      - package: StrengthUI
         product: StrengthUI
       - package: Sentry
         product: Sentry

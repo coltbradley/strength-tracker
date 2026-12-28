@@ -14,6 +14,7 @@ struct StrengthApp: App {
     init() {
         UNUserNotificationCenter.current().delegate = notificationDelegate
         GarminSync.registerBackgroundTasks()
+        SystemParts.dress()
     }
 
     var body: some Scene {
@@ -22,6 +23,8 @@ struct StrengthApp: App {
                 .environment(model)
                 .environment(rest)
                 .tint(Theme.accent)
+                // Whatever names no type of its own, a form's rows above all.
+                .font(Words.body)
                 #if DEBUG
                 // The walkthrough asks for its theme: CI's simulator ignores the appearance setting.
                 .preferredColorScheme(AppModel.fixtureScheme)

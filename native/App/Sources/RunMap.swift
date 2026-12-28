@@ -74,7 +74,7 @@ extension RunMap {
                 SkiPicturePreview(picture: picture, picked: picked, here: here)
                     .onChange(of: picture.key, initial: true) { last = picture }
             case .painting:
-                ProgressView { Text("Painting the resort").font(.callout) }
+                ProgressView { Text("Painting the resort").font(Words.plain) }
                     .frame(maxWidth: .infinity).frame(height: 260)
                     .background(Theme.raised)
             default:
@@ -208,7 +208,7 @@ private struct AreaOffer: View {
     var body: some View {
         switch areas.state(for: route) {
         case .making(let done):
-            ProgressView(value: done) { Text("Getting the map").font(.callout) }
+            ProgressView(value: done) { Text("Getting the map").font(Words.plain) }
                 .accessibilityIdentifier("map-coming")
         case .failed(let why): button("Get the map again", why)
         case .removed: button("Get the map", nil)
@@ -222,7 +222,7 @@ private struct AreaOffer: View {
                 Label(title, systemImage: "arrow.down.circle").frame(minHeight: Theme.minTarget)
             }
             .accessibilityIdentifier("get-map")
-            if let why { Text(why).font(.callout).foregroundStyle(Theme.textDim) }
+            if let why { Text(why).font(Words.plain).foregroundStyle(Theme.textDim) }
         }
     }
 }
@@ -245,7 +245,7 @@ struct MapOffer: View {
                     Spacer()
                     Button("Cancel") { packs.cancel(region) }.frame(minHeight: Theme.minTarget)
                 }
-                .font(.callout)
+                .font(Words.plain)
             }
         case .ready:
             EmptyView()
@@ -260,7 +260,7 @@ struct MapOffer: View {
                 Label(title, systemImage: "arrow.down.circle").frame(minHeight: Theme.minTarget)
             }
             .accessibilityIdentifier("download-map")
-            Text(detail).font(.callout).foregroundStyle(Theme.textDim)
+            Text(detail).font(Words.plain).foregroundStyle(Theme.textDim)
         }
     }
 }

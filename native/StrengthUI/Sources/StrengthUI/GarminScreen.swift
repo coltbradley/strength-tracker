@@ -5,6 +5,7 @@
 
 #if canImport(SwiftUI)
 import GarminDelivery
+import StrengthStyle
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -33,7 +34,7 @@ public struct GarminScreen: View {
                 Button("Open workout JSON…") { importing = true }
                 if let problem { Text(problem).foregroundStyle(.red) }
                 if let workout {
-                    Text(workout.name).font(.headline)
+                    Text(workout.name).font(Words.strong)
                     ForEach(Array(workout.stepLines.enumerated()), id: \.offset) { Text($0.element).monospacedDigit() }
                     Button("Send to watch") {
                         let delivery = delivery

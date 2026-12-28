@@ -156,9 +156,9 @@ struct QueueView: View {
                     LabeledContent("Saved", value: "\(model.counts.acked)")
                     if model.uploadStatus.state == .held {
                         Text("Held: these changes belong to the account this log was made with. They send when that account is signed in.")
-                            .font(.footnote).foregroundStyle(Theme.textDim)
+                            .font(Words.small).foregroundStyle(Theme.textDim)
                     }
-                    if let e = model.uploadStatus.lastError { Text(e).font(.footnote).foregroundStyle(Theme.textDim) }
+                    if let e = model.uploadStatus.lastError { Text(e).font(Words.small).foregroundStyle(Theme.textDim) }
                 }
                 Section("Not yet saved") {
                     if rows.isEmpty { Text("Nothing waiting.").foregroundStyle(Theme.textDim) }
@@ -170,21 +170,21 @@ struct QueueView: View {
                                 Text(m.state == .dead ? "Needs review"
                                      : m.state == .held ? (m.lastErrorCode == "version_too_old" ? "Needs app update" : "Waiting")
                                      : model.uploadStatus.state == .held ? "Held" : "On this phone")
-                                    .font(.caption).foregroundStyle(m.state == .dead ? Theme.danger : Theme.textDim)
+                                    .font(Words.small).foregroundStyle(m.state == .dead ? Theme.danger : Theme.textDim)
                             }
                             Text(ISOTime.date(m.createdAt)?.formatted(.relative(presentation: .named)) ?? m.createdAt)
-                                .font(.caption).foregroundStyle(Theme.textDim)
+                                .font(Words.small).foregroundStyle(Theme.textDim)
                             if let e = m.lastError {
-                                Text(e.message).font(.caption).foregroundStyle(Theme.textDim)
+                                Text(e.message).font(Words.small).foregroundStyle(Theme.textDim)
                                 if m.state == .dead, !isRetryable(m) {
                                     Text("The server refused this row itself; retrying would get the same answer. Export it before changing anything.")
-                                        .font(.caption).foregroundStyle(Theme.danger)
+                                        .font(Words.small).foregroundStyle(Theme.danger)
                                 }
                             }
                         }
                     }
                 }
-                if let message { Text(message).font(.footnote) }
+                if let message { Text(message).font(Words.small) }
             }
             .navigationTitle("Changes on this phone")
             .navigationBarTitleDisplayMode(.inline)

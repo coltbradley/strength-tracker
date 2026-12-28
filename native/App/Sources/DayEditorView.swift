@@ -293,7 +293,7 @@ struct RowEditor: View {
                     }
                     Toggle("Per hand / per side", isOn: $perSide)
                     if row.loadPctTm != nil && load.isEmpty {
-                        Text("\(Int(row.loadPctTm! * 100))% of training max (no TM set means no load yet)").font(.footnote)
+                        Text("\(Int(row.loadPctTm! * 100))% of training max (no TM set means no load yet)").font(Words.small)
                     }
                 }
                 Section("Part of the day") {

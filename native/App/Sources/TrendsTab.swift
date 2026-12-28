@@ -46,6 +46,7 @@ struct TrendsTab: View {
                         }
                     }
                     .background(Theme.paper)
+                    .pageTitle(opened: true)
                     .toolbarBackground(Theme.paper, for: .navigationBar)
                     .toolbarBackground(.visible, for: .navigationBar)
                 }
@@ -81,7 +82,7 @@ struct TrainingWeekSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        RunReadsView { reads, zone, reload in
+        RunReadsView(isSheet: true) { reads, zone, reload in
             WeekScreen(reads: reads, timeZone: zone, reload: reload)
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }

@@ -8,6 +8,7 @@ import Charts
 import StrengthCore
 import StrengthPresentation
 import StrengthReads
+import StrengthStyle
 import SwiftUI
 
 // MARK: List and detail
@@ -45,11 +46,14 @@ public struct EnduranceScreen: View {
         list
             .navigationTitle("Endurance")
             .navigationDestination(item: $selected) { id in
-                if id == Self.skiSeason {
-                    SkiSeasonScreen(reads: reads, timeZone: timeZone, reload: reload)
-                } else {
-                    ActivityScreen(reads: reads, id: id, timeZone: timeZone, reload: reload)
+                Group {
+                    if id == Self.skiSeason {
+                        SkiSeasonScreen(reads: reads, timeZone: timeZone, reload: reload)
+                    } else {
+                        ActivityScreen(reads: reads, id: id, timeZone: timeZone, reload: reload)
+                    }
                 }
+                .pageTitle(opened: true)
             }
             .onChange(of: opening, initial: true) { _, id in
                 guard let id else { return }
@@ -78,7 +82,7 @@ public struct EnduranceScreen: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("Week of \(Dates.shortDay(week.id))")
                                 if let summary = week.summary {
-                                    Text(summary).font(.caption).foregroundStyle(.secondary).textCase(nil)
+                                    Text(summary).font(Words.small).foregroundStyle(Theme.textDim).textCase(nil)
                                 }
                             }
                         }
@@ -112,13 +116,13 @@ struct SkiSeasonEntry: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: "figure.skiing.downhill").foregroundStyle(.secondary).accessibilityHidden(true)
+            Image(systemName: "figure.skiing.downhill").foregroundStyle(Theme.textDim).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text("Ski season").font(.headline)
-                Text("\(season.winter.title) · \(season.count)").font(.callout).foregroundStyle(.secondary)
+                Text("Ski season").font(Words.strong)
+                Text("\(season.winter.title) · \(season.count)").font(Words.plain).foregroundStyle(Theme.textDim)
             }
             Spacer(minLength: 0)
-            Image(systemName: "chevron.right").foregroundStyle(.secondary).accessibilityHidden(true)
+            Image(systemName: "chevron.right").foregroundStyle(Theme.textDim).accessibilityHidden(true)
         }
         .frame(minHeight: 44)
         .accessibilityElement(children: .combine)
@@ -131,20 +135,20 @@ struct ActivityRowView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(alignment: .firstTextBaseline) {
-                Image(systemName: row.symbol).foregroundStyle(.secondary).accessibilityHidden(true)
-                Text(row.title).font(.headline).lineLimit(1)
+                Image(systemName: row.symbol).foregroundStyle(Theme.textDim).accessibilityHidden(true)
+                Text(row.title).font(Words.strong).lineLimit(1)
                 if let copies = row.copies {
-                    Text(copies).font(.caption)
+                    Text(copies).font(Words.small)
                         .padding(.horizontal, 5)
-                        .overlay(RoundedRectangle(cornerRadius: 4).stroke(.secondary))
+                        .overlay(RoundedRectangle(cornerRadius: 4).stroke(Theme.textDim))
                 }
                 Spacer()
-                Text(Dates.shortDay(row.localDate)).font(.subheadline).foregroundStyle(.secondary)
+                Text(Dates.shortDay(row.localDate)).font(Words.note).foregroundStyle(Theme.textDim)
             }
             if !row.facts.isEmpty { Text(row.facts).monospacedDigit() }
-            Text("\(row.rating) · \(row.source)").foregroundStyle(.secondary)
+            Text("\(row.rating) · \(row.source)").foregroundStyle(Theme.textDim)
         }
-        .font(.callout)
+        .font(Words.plain)
         .padding(.vertical, 3)
         .accessibilityElement(children: .combine)
     }
@@ -206,13 +210,13 @@ struct ActivityDetailView: View {
                             RouteView(route: route, here: at.flatMap(model.routePoint)).frame(maxWidth: .infinity).frame(height: 260)
                         }
                     }
-                    Text(model.routeCaption).font(.callout).foregroundStyle(.secondary)
+                    Text(model.routeCaption).font(Words.plain).foregroundStyle(Theme.textDim)
                 }
                 FactGrid(facts: model.facts)
                 if !model.charts.isEmpty { ActivityChartsView(model: model, at: $at) }
                 if !model.climbs.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("Biggest climbs").font(.headline)
+                        Text("Biggest climbs").font(Words.strong)
                         ForEach(model.climbs) { FactView(fact: $0, prominent: false) }
                     }
                 }
@@ -222,9 +226,9 @@ struct ActivityDetailView: View {
                 }
                 ZoneTimeView(model: model.zoneTime)
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("Time by intensity").font(.headline)
+                    Text("Time by intensity").font(Words.strong)
                     if !model.intensity.isEmpty { FactGrid(facts: model.intensity) }
-                    Text(model.intensityBasis).font(.callout).foregroundStyle(.secondary)
+                    Text(model.intensityBasis).font(Words.plain).foregroundStyle(Theme.textDim)
                 }
                 ActivityNotes(notes: model.notes)
             }
@@ -240,10 +244,10 @@ struct ActivityHeader: View {
     let model: ActivityDetailModel
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(model.title).font(.title2.weight(.semibold))
-            Text(model.subtitle).foregroundStyle(.secondary)
-            Text(model.origin).foregroundStyle(.secondary)
-            Text(model.rating).font(.headline).padding(.top, 4)
+            Text(model.title).font(Words.title)
+            Text(model.subtitle).foregroundStyle(Theme.textDim)
+            Text(model.origin).foregroundStyle(Theme.textDim)
+            Text(model.rating).font(Words.strong).padding(.top, 4)
         }
     }
 }
@@ -253,7 +257,7 @@ struct ActivityNotes: View {
     var body: some View {
         if !notes.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
-                Text("Your notes").font(.headline)
+                Text("Your notes").font(Words.strong)
                 ForEach(notes) { FactView(fact: $0, prominent: false) }
             }
         }
@@ -266,25 +270,25 @@ struct ZoneTimeView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Time in zone").font(.headline)
+            Text("Time in zone").font(Words.strong)
             ForEach(model.rows) { row in
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(alignment: .firstTextBaseline) {
                         Text(row.label)
-                        Text(row.range).foregroundStyle(.secondary)
+                        Text(row.range).foregroundStyle(Theme.textDim)
                         Spacer()
                         Text(row.time).fontWeight(.semibold)
                     }
-                    .font(.callout.monospacedDigit())
+                    .font(Words.plain.monospacedDigit())
                     GeometryReader { geo in
-                        Capsule().fill(.secondary).frame(width: geo.size.width * row.fill)
+                        Capsule().fill(Theme.textDim).frame(width: geo.size.width * row.fill)
                     }
                     .frame(height: 6)
                     .accessibilityHidden(true)
                 }
                 .accessibilityElement(children: .combine)
             }
-            ForEach(model.lines, id: \.self) { Text($0).font(.callout).foregroundStyle(.secondary) }
+            ForEach(model.lines, id: \.self) { Text($0).font(Words.plain).foregroundStyle(Theme.textDim) }
         }
     }
 }
@@ -303,9 +307,9 @@ struct FactView: View {
     let prominent: Bool
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(fact.label).font(.caption).foregroundStyle(.secondary)
-            Text(fact.value).font(prominent ? .title3.weight(.semibold) : .body).monospacedDigit()
-            if let detail = fact.detail { Text(detail).font(.caption).foregroundStyle(.secondary) }
+            Text(fact.label).font(Words.small).foregroundStyle(Theme.textDim)
+            Text(fact.value).font(prominent ? Words.heading : Words.body).monospacedDigit()
+            if let detail = fact.detail { Text(detail).font(Words.small).foregroundStyle(Theme.textDim) }
         }
         .accessibilityElement(children: .combine)
     }
@@ -385,7 +389,7 @@ public struct RouteView: View {
                 draw(route.legs.filter { $0.id == picked }.flatMap(\.lines), left, side, 5)
                 ForEach(route.markers) { m in
                     Text("\(m.km)")
-                        .font(.caption2.monospacedDigit())
+                        .font(Words.small.monospacedDigit())
                         .padding(2)
                         .background(.background, in: RoundedRectangle(cornerRadius: 3))
                         .position(x: left + m.at.x * side, y: 16 + m.at.y * side)
@@ -418,13 +422,13 @@ struct ActivityChartsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
-                Text("On one time axis").font(.headline)
+                Text("On one time axis").font(Words.strong)
                 Spacer()
-                Text(at.map(model.readout) ?? "Drag to read").font(.callout.monospacedDigit()).foregroundStyle(.secondary)
+                Text(at.map(model.readout) ?? "Drag to read").font(Words.plain.monospacedDigit()).foregroundStyle(Theme.textDim)
             }
             ForEach(model.charts) { chart in
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("\(chart.title): \(chart.caption)").font(.caption).foregroundStyle(.secondary)
+                    Text("\(chart.title): \(chart.caption)").font(Words.small).foregroundStyle(Theme.textDim)
                     if !chart.points.isEmpty { plot(chart) }
                 }
             }
@@ -439,7 +443,7 @@ struct ActivityChartsView: View {
                     .lineStyle(StrokeStyle(lineWidth: 1.5))
             }
             if let at {
-                RuleMark(x: .value("Time", at)).foregroundStyle(.secondary)
+                RuleMark(x: .value("Time", at)).foregroundStyle(Theme.textDim)
             }
         }
         .chartXScale(domain: 0...model.chartEnd)
@@ -463,10 +467,10 @@ struct LapTable: View {
     let laps: [LapRow]
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Laps").font(.headline)
+            Text("Laps").font(Words.strong)
             Grid(alignment: .trailing, horizontalSpacing: 18, verticalSpacing: 5) {
                 GridRow {
-                    ForEach(["Lap", "Time", "km", "/km", "bpm", "↑ m", "↓ m"], id: \.self) { Text($0).foregroundStyle(.secondary) }
+                    ForEach(["Lap", "Time", "km", "/km", "bpm", "↑ m", "↓ m"], id: \.self) { Text($0).foregroundStyle(Theme.textDim) }
                 }
                 ForEach(laps) { lap in
                     GridRow {
@@ -480,7 +484,7 @@ struct LapTable: View {
                     }
                 }
             }
-            .font(.callout.monospacedDigit())
+            .font(Words.plain.monospacedDigit())
         }
     }
 }
@@ -519,9 +523,9 @@ public struct WellnessScreen: View {
                         ForEach(WellnessModel.tiles(snapshot, today: today, unit: unit, timeZone: timeZone)) { WellnessTileView(tile: $0) }
                     }
                     if snapshot.signals.isEmpty {
-                        Text("Sleep, resting heart rate and HRV appear here once your watch syncs.").foregroundStyle(.secondary)
+                        Text("Sleep, resting heart rate and HRV appear here once your watch syncs.").foregroundStyle(Theme.textDim)
                     }
-                    Text(WellnessModel.footer).font(.callout).foregroundStyle(.secondary)
+                    Text(WellnessModel.footer).font(Words.plain).foregroundStyle(Theme.textDim)
                 }
                 .padding(16)
             }
@@ -532,17 +536,16 @@ public struct WellnessScreen: View {
 
 struct WellnessTileView: View {
     let tile: WellnessTile
-    @Environment(\.screenColors) private var colors
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline) {
-                Text(tile.title).font(.headline)
+                Text(tile.title).font(Words.strong)
                 Spacer()
-                Text(tile.attribution).font(.caption).foregroundStyle(.secondary)
+                Text(tile.attribution).font(Words.small).foregroundStyle(Theme.textDim)
             }
-            Text(tile.value).font(.title2.weight(.semibold)).monospacedDigit()
-            Text(tile.valueNote).font(.caption).foregroundStyle(.secondary)
+            Text(tile.value).font(Words.title).monospacedDigit()
+            Text(tile.valueNote).font(Words.small).foregroundStyle(Theme.textDim)
             if !tile.points.isEmpty {
                 Chart {
                     if let band = tile.band {
@@ -550,12 +553,12 @@ struct WellnessTileView: View {
                             xStart: .value("Day", tile.days.lowerBound), xEnd: .value("Day", tile.days.upperBound),
                             yStart: .value("Band", band.lowerBound), yEnd: .value("Band", band.upperBound)
                         )
-                        .foregroundStyle(.secondary.opacity(0.18))
+                        .foregroundStyle(Theme.accent.opacity(0.12))
                     }
                     ForEach(tile.points) { p in
                         // Nights are points, not a line: nothing is drawn for a missing one.
                         PointMark(x: .value("Day", p.day), y: .value(tile.title, p.value))
-                            .symbol { Circle().strokeBorder(.primary, lineWidth: 1.5).background(Circle().fill(p.typed ? .clear : .primary)).frame(width: 7, height: 7) }
+                            .symbol { Circle().strokeBorder(Theme.accent, lineWidth: 1.5).background(Circle().fill(p.typed ? .clear : Theme.accent)).frame(width: 7, height: 7) }
                     }
                 }
                 .chartXScale(domain: tile.days.lowerBound...tile.days.upperBound)
@@ -567,13 +570,12 @@ struct WellnessTileView: View {
                     Spacer()
                     Text("today")
                 }
-                .font(.caption).foregroundStyle(.secondary)
+                .font(Words.small).foregroundStyle(Theme.textDim)
             }
-            Text(tile.bandText).font(.caption).foregroundStyle(.secondary)
+            Text(tile.bandText).font(Words.small).foregroundStyle(Theme.textDim)
         }
-        .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(colors.map { AnyShapeStyle($0.card) } ?? AnyShapeStyle(.background.secondary), in: RoundedRectangle(cornerRadius: 10))
+        .screenCard()
     }
 }
 #endif

@@ -245,7 +245,7 @@ them, until `training_maxes` has one. Rules:
 
 - Colours, type sizes, spacing and radii come from `pwa/src/styles.css`:
   `node native/scripts/generate-tokens.mjs` writes
-  `App/Sources/Tokens.generated.swift`, and `--check` fails if it is stale.
+  `StrengthUI/Sources/StrengthStyle/Tokens.generated.swift`, and `--check` fails if it is stale.
   Screens use `Theme` roles only, never a literal colour.
 - Type is the PWA's self-hosted Chivo and Chivo Mono (variable fonts, SIL OFL),
   converted from `pwa/public/fonts/*.woff2` to TTF into `App/Resources/Fonts`.

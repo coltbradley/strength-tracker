@@ -7,6 +7,7 @@ import Charts
 import StrengthCore
 import StrengthPresentation
 import StrengthReads
+import StrengthStyle
 import SwiftUI
 
 // MARK: History
@@ -48,21 +49,21 @@ struct HistoryRowView: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(row.title).font(.headline)
-                Text(Dates.shortDay(row.localDate)).font(.subheadline).foregroundStyle(.secondary)
+                Text(row.title).font(Words.strong)
+                Text(Dates.shortDay(row.localDate)).font(Words.note).foregroundStyle(Theme.textDim)
             }
             Spacer()
             if row.isOpen {
                 Text("In progress").foregroundStyle(.orange)
             } else if let minutes = row.durationMinutes {
-                Text("\(minutes) min").foregroundStyle(.secondary)
+                Text("\(minutes) min").foregroundStyle(Theme.textDim)
             }
             Text("\(row.workingSets) working · \(row.totalSets) sets")
                 .monospacedDigit()
                 .frame(minWidth: 140, alignment: .trailing)
             if let rpe = row.sessionRpe {
                 Text("RPE \(rpe.formatted(.number.precision(.fractionLength(0...1))))")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.textDim)
             }
         }
         .padding(.vertical, 2)
@@ -109,17 +110,16 @@ public struct TrendsScreen: View {
 }
 
 struct LiftTrendCard: View {
-    @Environment(\.screenColors) private var colors
     let trend: LiftTrend
     let unit: LoadUnit
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
-                Text(trend.name).font(.headline).lineLimit(1)
+                Text(trend.name).font(Words.strong).lineLimit(1)
                 Spacer()
                 if let latest = trend.latestText(unit) {
-                    Text(latest).font(.title3.monospacedDigit())
+                    Text(latest).font(Words.heading.monospacedDigit())
                 }
             }
             HStack {
@@ -127,8 +127,8 @@ struct LiftTrendCard: View {
                 Spacer()
                 if let best = trend.bestText(unit) { Text("Best \(best)") }
             }
-            .font(.caption)
-            .foregroundStyle(.secondary)
+            .font(Words.small)
+            .foregroundStyle(Theme.textDim)
             Chart(trend.points) { p in
                 LineMark(x: .value("Date", p.date), y: .value("e1RM (\(unit.rawValue))", LiftTrend.plotValue(p, unit)))
                 PointMark(x: .value("Date", p.date), y: .value("e1RM (\(unit.rawValue))", LiftTrend.plotValue(p, unit)))
@@ -138,8 +138,7 @@ struct LiftTrendCard: View {
             .chartYAxisLabel("e1RM, \(unit.rawValue)")
             .frame(height: 160)
         }
-        .padding(12)
-        .background(colors.map { AnyShapeStyle($0.card) } ?? AnyShapeStyle(.background.secondary), in: RoundedRectangle(cornerRadius: 10))
+        .screenCard()
     }
 }
 
@@ -268,19 +267,19 @@ struct DayStateBadge: View {
     let state: DayState
     var body: some View {
         Text(state.label)
-            .font(.caption.weight(.semibold))
+            .font(Words.smallStrong)
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
             .background(tint.opacity(0.18), in: Capsule())
             // The system's colours on their own tint are too faint to read.
-            .foregroundStyle(.primary)
+            .foregroundStyle(Theme.text)
     }
 
     var tint: Color {
         switch state {
         case .done: .green
         case .today: .blue
-        case .upcoming: .secondary
+        case .upcoming: Theme.textDim
         case .draft: .purple
         case .skipped, .notDone: .orange
         }
@@ -293,23 +292,23 @@ struct SeasonTimelineView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline) {
-                Text(timeline.objective).font(.title3.weight(.semibold))
+                Text(timeline.objective).font(Words.heading)
                 if !timeline.isConfirmed {
-                    Text("Draft, not confirmed").font(.caption).foregroundStyle(.orange)
+                    Text("Draft, not confirmed").font(Words.small).foregroundStyle(.orange)
                 }
                 Spacer()
                 Text("\(Dates.shortDay(timeline.startsOn)) to \(Dates.shortDay(timeline.endsOn))")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.textDim)
             }
             ForEach(timeline.lanes) { lane in
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
-                        Text(lane.title).font(.subheadline.weight(.semibold))
+                        Text(lane.title).font(Words.noteStrong)
                         if let current = lane.current {
                             Text("Now: \(current.phaseName)\(current.daysInPhase.map { ", day \($0)" } ?? "")")
-                                .font(.caption).foregroundStyle(.secondary)
+                                .font(Words.small).foregroundStyle(Theme.textDim)
                         } else {
-                            Text("No confirmed phase").font(.caption).foregroundStyle(.secondary)
+                            Text("No confirmed phase").font(Words.small).foregroundStyle(Theme.textDim)
                         }
                     }
                     LaneBar(lane: lane, todayFraction: timeline.todayFraction)
@@ -333,7 +332,7 @@ struct LaneBar: View {
                     RoundedRectangle(cornerRadius: 6)
                         .fill(phase.isCurrent ? Color.accentColor.opacity(0.55) : Color.accentColor.opacity(0.22))
                         .overlay(alignment: .leading) {
-                            Text(phase.name).font(.caption).lineLimit(1).padding(.horizontal, 6)
+                            Text(phase.name).font(Words.small).lineLimit(1).padding(.horizontal, 6)
                         }
                         .frame(width: max(2, (phase.endFraction - phase.startFraction) * w - 2), height: geo.size.height)
                         .offset(x: phase.startFraction * w)
