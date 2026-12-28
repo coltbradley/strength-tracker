@@ -6859,6 +6859,8 @@ await db.exec("reset role;");
     // time over the streams, the anchor candidates, and the live anchors (their
     // staleness reads the runs since). No strength view reads any (validate-db TP-6).
     for (const v of ["v_run_best_efforts", "v_run_domain_time", "v_anchor_candidates", "v_zone_sets"]) allowed.add(v);
+    // feat/run-status: one row per counted run, read by what a run says and by race_readiness.
+    allowed.add("v_run_facts");
     // TP-10 (ST-129): the fuel history (which runs are asked about fuel, and
     // what was said) is endurance. No strength view reads it (validate-db TP-10).
     allowed.add("v_fuel_history");
@@ -15051,7 +15053,7 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     [C.strength, day(-30), day(90), JSON.stringify([{ kind: "strength_test", priority: "A", label: "TP8 test", exercise_id: "TP8_Squat" }])]);
 
   // #206 adds not_yet (additive: state_version stays 1).
-  const FIELDS = ["state_version", "as_of", "tz", "season", "goal_lens", "safety", "load_week", "load_trend", "run",
+  const FIELDS = ["state_version", "as_of", "tz", "season", "goal_lens", "race", "latest_runs", "safety", "load_week", "load_trend", "run",
     "sources", "running_plan", "run_domains_7d", "anchors", "legs", "strength", "flags", "gates", "not_yet", "feel_14d", "fuel", "gaps", "adaptations",
     "outcomes", "allowed_today", "evidence", "unknown", "truncated"];
   // #188: the outcomes go right after the citation text, the older ones
@@ -15060,11 +15062,12 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
   // #205: fuel goes whole right after them; coach_fuel's empty form is never
   // cut. Only FULL reported fuelling on a long run.
   const ORDER = ["evidence.detail", "outcomes.older", "outcomes", "fuel", "feel_14d", "run_domains_7d", "anchors", "legs",
-    "load_trend", "adaptations", "gates", "flags", "strength", "season", "goal_lens"];
+    "load_trend", "adaptations", "gates", "flags", "strength", "latest_runs", "race", "season", "goal_lens"];
   const EMPTY_FUEL = { long_runs: [], gut_training: "none" };
   const ORDER_FULL = ORDER.filter((k) => !k.startsWith("outcomes"));
   const ORDER_NONE = ORDER_FULL.filter((k) => k !== "fuel");
-  const ORDER_ONE = ORDER.filter((k) => k !== "outcomes.older" && k !== "fuel");
+  // PLAIN has no race and no run lately: "none", never cut.
+  const ORDER_ONE = ORDER.filter((k) => !["outcomes.older", "fuel", "latest_runs", "race"].includes(k));
   const fuelOf = async (uid) => (await asUser(uid, `select coach_fuel($1::uuid) as f`, [uid])).rows[0].f;
 
   await check("TP-8 shape: state_version 1, every spec 5.2 field, today's date and zone, what is not built named", async () => {
@@ -15817,6 +15820,7 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
   // one shows the cut.
   const quiet = u(5);
   // #205: fuel follows the outcomes (cut whole, never coach_fuel's empty form).
+  // Nobody here has a race or a run lately: "none", never cut.
   const ORDER = ["evidence.detail", "outcomes.older", "outcomes", "fuel", "feel_14d", "run_domains_7d", "anchors", "legs",
     "load_trend", "adaptations", "gates", "flags", "strength", "season", "goal_lens"];
   const stateOf = async (uid) => (await asUser(uid, `select coach_state($1::uuid) as s`, [uid])).rows[0].s;
@@ -18238,7 +18242,7 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
   };
   const EMPTY_FUEL = { long_runs: [], gut_training: "none" };
   const ORDER = ["evidence.detail", "outcomes.older", "outcomes", "fuel", "feel_14d", "run_domains_7d", "anchors", "legs",
-    "load_trend", "adaptations", "gates", "flags", "strength", "season", "goal_lens"];
+    "load_trend", "adaptations", "gates", "flags", "strength", "latest_runs", "race", "season", "goal_lens"];
   const read = (fn, uid, via) => (via === "service"
     ? asService(`select ${fn}($1::uuid) as v`, [uid])
     : asUser(uid, `select ${fn}($1::uuid) as v`, [uid])).then((r) => r.rows[0].v);
