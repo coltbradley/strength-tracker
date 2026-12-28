@@ -142,7 +142,7 @@ struct PlanAddExercise: View {
                 .font(Words.body)
                 .focused($hasKeyboard)
                 .onSubmit { if let first = found.first { add(first) } }
-                .onExitCommand(perform: close)
+                .onExitCommand { close() }
                 .padding(.horizontal, Tokens.s4)
                 .frame(minHeight: Theme.minTarget)
                 .background(Theme.input, in: RoundedRectangle(cornerRadius: Tokens.rSeg))

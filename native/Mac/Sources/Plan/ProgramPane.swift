@@ -2,6 +2,7 @@
 // What is shown, said and sent is `PlanDesk` and the plan models of
 // StrengthPresentation, tested on Linux; these views draw it and call it.
 
+import Accessibility
 import StrengthCore
 import StrengthPresentation
 import StrengthReads
@@ -27,7 +28,8 @@ struct ProgramPane: View {
     }
 
     var body: some View {
-        Group {
+        // Not a Group: that would hand the task to each branch, and read twice.
+        ZStack {
             if let desk {
                 PlanDeskView(desk: desk, timeZone: timeZone)
             } else {
@@ -151,7 +153,9 @@ struct PlanPanel: View {
     @ViewBuilder private var content: some View {
         switch side {
         case .day:
-            if let day = desk.day, let page = desk.page { PlanInspector(desk: desk, day: day, page: page).id(day.id) }
+            if let day = desk.day, let page = desk.page { PlanInspector(desk: desk, day: day, page: page).id(day.id) } else {
+                Text("This day is not in the weeks shown.").font(Words.plain).foregroundStyle(Theme.textDim)
+            }
         case .run(let run): PlanRunView(page: PlannedRunPage.build(run, zone: timeZone))
         case .draft(let id):
             if let draft = desk.drafts.first(where: { $0.id == id }) {

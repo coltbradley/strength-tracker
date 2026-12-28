@@ -5,6 +5,7 @@ import StrengthPresentation
 import StrengthReads
 import StrengthStyle
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// A planned day or a saved workout on its way to a date. A type of its own, so
 /// a text field never takes it for text.
@@ -99,6 +100,8 @@ struct PlanWeekRow: View {
                 HStack(alignment: .top, spacing: 0) {
                     ForEach(week.days) { cell in PlanCellView(cell: cell, desk: desk, openRun: openRun) }
                 }
+                // Every day as tall as the fullest.
+                .fixedSize(horizontal: false, vertical: true)
                 .background { PlanBandWash(bands: week.bands.filter { !$0.isRunning }) }
             }
             .background(Theme.raised)
@@ -225,22 +228,23 @@ struct PlanLiftCardView: View {
     @FocusState private var hasKeyboard: Bool
 
     private var isOpen: Bool { desk.selected == card.id }
+    private var isUnsaved: Bool { desk.unsavedDays.contains(card.id) }
     private var isDim: Bool { card.mark == .done || card.mark == .skipped }
 
     var body: some View {
         face
             .focusable()
             .focused($hasKeyboard)
-            .onTapGesture(perform: open)
+            .onTapGesture { open() }
             .onKeyPress(.return) { open(); return .handled }
             .onKeyPress(.space) { open(); return .handled }
             .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow], phases: .down, action: move)
             .modifier(PlanDraggable(id: card.id, isOn: desk.canChange))
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(card.spoken)
+            .accessibilityLabel(isUnsaved ? "\(card.spoken), not saved" : card.spoken)
             .accessibilityHint("Opens the day beside the board. Option and an arrow key trades it with another day.")
             .accessibilityAddTraits(isOpen ? [.isButton, .isSelected] : .isButton)
-            .accessibilityAction(.default, open)
+            .accessibilityAction { open() }
     }
 
     private var face: some View {
@@ -261,7 +265,6 @@ struct PlanLiftCardView: View {
     }
 
     @ViewBuilder private var mark: some View {
-        let isUnsaved = desk.unsavedDays.contains(card.id)
         if isUnsaved {
             Text("Not saved").font(Words.noteStrong).foregroundStyle(Theme.danger)
         } else if !card.mark.word.isEmpty {

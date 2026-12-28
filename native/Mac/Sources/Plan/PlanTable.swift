@@ -34,7 +34,7 @@ struct PlanTable: View {
     private func itemView(_ item: PlanItem) -> some View {
         VStack(alignment: .leading, spacing: Tokens.s2) {
             PlanItemHead(desk: desk, item: item, day: day.id, canEdit: canEdit)
-            PlanColumns.header(desk.unit)
+            PlanColumnHeads(unit: desk.unit)
             ForEach(item.rows) { row in
                 PlanRowView(desk: desk, row: row, isNamed: item.superset != nil, canEdit: canEdit, cell: $cell) { below($0) }
             }
@@ -66,12 +66,16 @@ enum PlanColumns {
     }
 
     static let fields: [PlanField] = [.sets, .reps, .load, .rest, .rpe]
+}
 
-    static func header(_ unit: LoadUnit) -> some View {
+struct PlanColumnHeads: View {
+    let unit: LoadUnit
+
+    var body: some View {
         HStack(spacing: Tokens.s4) {
-            ForEach(fields, id: \.self) { field in
+            ForEach(PlanColumns.fields, id: \.self) { field in
                 Text(field == .load ? "Load, \(unit.rawValue)" : field.title)
-                    .font(Words.note).foregroundStyle(Theme.textDim).frame(width: width(field), alignment: .leading)
+                    .font(Words.note).foregroundStyle(Theme.textDim).frame(width: PlanColumns.width(field), alignment: .leading)
             }
         }
         .accessibilityHidden(true)
