@@ -22,4 +22,13 @@ import Testing
         #expect(next(done: 1, work: 1, planned: 0) == .warmup, "a plan of warm-ups alone")
         #expect(SessionWords.logLabel(isTick: false, isWarmup: true) == "Log warm-up" && SessionWords.logLabel(isTick: true, isWarmup: false) == "Done")
     }
+
+    @Test("a typed count never says more than is logged") func count() {
+        #expect(CountEntry.typed("12", most: 100) == ("12", 12))
+        #expect(CountEntry.typed("150", most: 100) == ("15", 15), "the last digit is not taken")
+        #expect(CountEntry.typed("8 reps", most: 100) == ("8", 8))
+        let blank = CountEntry.typed("", most: 100)
+        #expect(blank.text == "" && blank.value == nil)
+        #expect(CountEntry.typed("0", least: 1, most: 7200).value == 1 && CountEntry.typed("99999999999999999999", most: 7200).value == 999)
+    }
 }

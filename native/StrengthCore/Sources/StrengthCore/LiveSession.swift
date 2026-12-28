@@ -31,3 +31,20 @@ extension SessionWords {
     /// The one big key.
     public static func logLabel(isTick: Bool, isWarmup: Bool) -> String { isTick ? "Done" : isWarmup ? "Log warm-up" : "Log set" }
 }
+
+/// Reps or seconds as they are typed.
+public enum CountEntry {
+    /// Digits only, and none that would take it past `most`: what the field
+    /// shows is what is logged. `value` nil: nothing typed, so the number stays.
+    public static func typed(_ text: String, least: Int = 0, most: Int) -> (text: String, value: Int?) {
+        var digits = "", value: Int?
+        for c in text {
+            guard c.isASCII, let d = c.wholeNumberValue else { continue }
+            let next = (value ?? 0) * 10 + d
+            if next > most { break }
+            digits.append(c)
+            value = next
+        }
+        return (digits, value.map { max($0, least) })
+    }
+}

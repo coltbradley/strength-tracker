@@ -738,20 +738,14 @@ struct Dock: View {
                     NumberCard(minus: { d.wrappedValue.durationSeconds = max(5, d.wrappedValue.durationSeconds - 5) },
                                plus: { d.wrappedValue.durationSeconds = min(7200, d.wrappedValue.durationSeconds + 5) },
                                caption: "sec", minusLabel: "Shorter", plusLabel: "Longer") {
-                        Text("\(d.wrappedValue.durationSeconds)").font(Typeface.sans(44, .heavy, relativeTo: .largeTitle).monospacedDigit())
-                            .lineLimit(1).minimumScaleFactor(0.5)
-                            .rolls(d.wrappedValue.durationSeconds)
-                            .foregroundStyle(Theme.text)
+                        CountField(value: d.durationSeconds, least: 1, most: 7200, unit: "seconds").id(e.id)
                     }
                     .frame(width: 150)
                 } else {
                     NumberCard(minus: { d.wrappedValue.reps = max(0, d.wrappedValue.reps - 1) },
                                plus: { d.wrappedValue.reps = min(100, d.wrappedValue.reps + 1) },
                                caption: "reps", minusLabel: "Fewer reps", plusLabel: "More reps") {
-                        Text("\(d.wrappedValue.reps)").font(Typeface.sans(44, .heavy, relativeTo: .largeTitle).monospacedDigit())
-                            .lineLimit(1).minimumScaleFactor(0.5)
-                            .rolls(d.wrappedValue.reps)
-                            .foregroundStyle(Theme.text)
+                        CountField(value: d.reps, most: 100, unit: "reps").id(e.id)
                             .accessibilityIdentifier("reps-value")
                     }
                     .frame(width: 150)
@@ -762,7 +756,7 @@ struct Dock: View {
         keys(e, d)
         if e.warmupSets > 0 { kindChoice(e) }
         Button(SessionWords.logLabel(isTick: e.isTick, isWarmup: model.nextKind(e) == .warmup)) {
-            loadFocused = false
+            Keyboard.hide()
             if model.log(e, draft: d.wrappedValue) {
                 rating = nil
                 addingSet = false
@@ -774,7 +768,7 @@ struct Dock: View {
         .accessibilityIdentifier("log-set")
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) {
-                if !e.isTick, let fine = model.fineStepValue(e) {
+                if loadFocused, let fine = model.fineStepValue(e) {
                     let step = jsNumberText(fine)
                     Button("− \(step)") { bump(d, -fine) }
                         .accessibilityLabel("Decrease load by \(step) \(model.unit.rawValue)")
@@ -782,7 +776,7 @@ struct Dock: View {
                         .accessibilityLabel("Increase load by \(step) \(model.unit.rawValue)")
                 }
                 Spacer()
-                Button("Done") { loadFocused = false }
+                Button("Done") { Keyboard.hide() }
             }
         }
     }
@@ -925,6 +919,64 @@ struct NumberCard<Value: View>: View {
                 .frame(width: Theme.minTarget, height: 64)
                 .contentShape(Rectangle())
         }
+        // Held down, it goes on counting.
+        .buttonRepeatBehavior(.enabled)
+    }
+}
+
+enum Keyboard {
+    @MainActor static func hide() {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+    }
+}
+
+/// The reps or the seconds: a number that can be tapped and typed. The one it
+/// had stays, dim, until a digit replaces it.
+struct CountField: View {
+    @Binding var value: Int
+    var least = 0
+    let most: Int
+    /// "reps", for VoiceOver.
+    let unit: String
+    var size: CGFloat = 44
+    @State private var isTyping = false
+    @State private var text = ""
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
+        if isTyping {
+            TextField("\(value)", text: Binding(get: { text }, set: { type($0) }))
+                .keyboardType(.numberPad)
+                .multilineTextAlignment(.center)
+                .font(face).foregroundStyle(Theme.text)
+                .minimumScaleFactor(0.5)
+                .focused($isFocused)
+                .onAppear { isFocused = true }
+                .onChange(of: isFocused) { _, isIn in if !isIn { isTyping = false } }
+                .accessibilityLabel(unit)
+        } else {
+            Button {
+                text = ""
+                isTyping = true
+            } label: {
+                Text("\(value)").font(face).foregroundStyle(Theme.text)
+                    .lineLimit(1).minimumScaleFactor(0.5)
+                    .rolls(value)
+                    .frame(maxWidth: .infinity, minHeight: Theme.minTarget)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("\(value) \(unit)")
+            .accessibilityHint("Types it")
+        }
+    }
+
+    private var face: Font { Typeface.sans(size, .heavy, relativeTo: .largeTitle).monospacedDigit() }
+
+    private func type(_ new: String) {
+        let typed = CountEntry.typed(new, least: least, most: most)
+        text = typed.text
+        if let n = typed.value { value = n }
     }
 }
 
@@ -1003,6 +1055,7 @@ struct CorrectionSheet: View {
                 }
                 .padding(Theme.gutter)
             }
+            .scrollDismissesKeyboard(.interactively)
             .background(Theme.paper.ignoresSafeArea())
             .navigationTitle("Fix set")
             .navigationBarTitleDisplayMode(.inline)
@@ -1030,13 +1083,12 @@ struct CorrectionSheet: View {
         if isTimed {
             NumberCard(minus: { seconds = max(1, seconds - 5) }, plus: { seconds = min(7200, seconds + 5) },
                        caption: "sec", minusLabel: "Shorter", plusLabel: "Longer") {
-                Text("\(seconds)").font(Typeface.sans(40, .heavy).monospacedDigit()).foregroundStyle(Theme.text)
-                    .minimumScaleFactor(0.5).lineLimit(1).rolls(seconds)
+                CountField(value: $seconds, least: 1, most: 7200, unit: "seconds", size: 40)
             }
         } else {
             NumberCard(minus: { reps = max(0, reps - 1) }, plus: { reps = min(100, reps + 1) },
                        caption: "reps", minusLabel: "Fewer reps", plusLabel: "More reps") {
-                Text("\(reps)").font(Typeface.sans(40, .heavy).monospacedDigit()).foregroundStyle(Theme.text).rolls(reps)
+                CountField(value: $reps, most: 100, unit: "reps", size: 40)
             }
         }
     }
