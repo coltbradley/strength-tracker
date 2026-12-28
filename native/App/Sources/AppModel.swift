@@ -210,6 +210,8 @@ final class AppModel {
             return
         }
         if AppModel.isFixture {
+            // A film left by an earlier run would answer for this one's.
+            if ProcessInfo.processInfo.arguments.contains("-short-film") { try? FileManager.default.removeItem(at: FilmExporter.folder) }
             client = nil
             config = nil
             coach = FixtureCoach()

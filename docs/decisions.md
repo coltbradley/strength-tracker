@@ -10100,3 +10100,11 @@ The full-screen maps no longer offer to remove the map. Settings, Saved on this 
 again (maps, ski pictures, the film, saved runs and routes) with sizes, and removes one or all. The log, unsent writes,
 waiting activity files, the offline plan, the synced copy and preferences are never offered. Nothing open, downloading or
 being made is removed. A page that reads shows its saved copy at once (`SavedCopy`), and the server's answer replaces it.
+
+## 2026-12-28: The live session gets back what the old app had learned
+
+RPE tapped during a rest or mid-round rates the set just logged, as a correction; after the rest it is for the next set.
+The plan suggests whether a set is a warm-up and one tap beside LOG decides; once working sets have begun, an owed warm-up
+is no longer suggested. Any logged set can be fixed from the List. Bodyweight lifts, timed holds included, show a load
+only when asked for or not zero; `load_kg` is unchanged. The finish draft stays on the phone until the session is finished
+or discarded. A planned day that is not done can be trained on any date and keeps its own.

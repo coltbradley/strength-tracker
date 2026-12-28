@@ -58,7 +58,7 @@ extension PostgRESTAnalysisReads: EnduranceReads {
             async let routes = get([ActivityRoute].self, "activity_routes", [
                 ("select", "segments,km_markers,trim_radius_m"), of,
             ])
-            async let legs = activity.sport == "ski" ? try await skiLegs(of: id) : nil
+            async let legs = skiLegs(of: activity)
             async let skied = withSkiDays([activity])
             let note = try await notes.first
             var gear: GearMileage?
@@ -77,6 +77,12 @@ extension PostgRESTAnalysisReads: EnduranceReads {
     /// A ski day's runs and lifts, or nil when the server does not have the view
     /// yet: the app can be newer than the server, and the rest of the day is
     /// still true. Any other failure is one, as for every part of an activity.
+    /// nil for anything but skiing. Chosen in here, not beside the `async let` (see `trainingWeek`).
+    private func skiLegs(of activity: Activity) async throws -> [SkiLeg]? {
+        guard activity.sport == "ski" else { return nil }
+        return try await skiLegs(of: activity.id)
+    }
+
     func skiLegs(of id: String) async throws -> [SkiLeg]? {
         do {
             return try await get([SkiLeg].self, "v_ski_legs", [

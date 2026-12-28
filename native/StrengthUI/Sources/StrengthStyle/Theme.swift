@@ -266,7 +266,7 @@ private struct RowFace: View {
     }
 }
 
-/// The aubergine (ochre in dark) primary: Start session, LOG SET, End session.
+/// The aubergine (ochre in dark) primary: Start session, LOG SET, Finish session.
 /// Unable, it is a flat key with dim words, so it never looks ready in either theme.
 public struct PrimaryButtonStyle: ButtonStyle {
     public var height: CGFloat = Tokens.tapMd

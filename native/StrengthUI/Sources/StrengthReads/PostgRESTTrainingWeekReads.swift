@@ -13,6 +13,11 @@ extension PostgRESTAnalysisReads: TrainingWeekReads {
         await cached("week", "mac:week:\(offset)") { try await trainingWeek(offset: offset, glance: false) }
     }
 
+    private func weekTotals(_ monday: String, unless glance: Bool) async throws -> WeekTotals? {
+        if glance { return nil }
+        return try await weekTotals(monday)
+    }
+
     func trainingWeek(offset: Int, glance: Bool) async throws -> TrainingWeek {
         // First, alone: it says which day and week it is for this account.
         let picture = try await get(TrainingPicture.self, "rpc/training_picture_today", [("p_user", try await userId())])
@@ -40,7 +45,9 @@ extension PostgRESTAnalysisReads: TrainingWeekReads {
         async let counts = get([WeekCounts].self, "v_weekly_continuity", [
             ("select", "lifts,runs,walks_hikes,min_lifts,min_runs,disruption_kinds"), ("week_start", "eq.\(monday)"),
         ])
-        async let totals: WeekTotals? = glance ? nil : try await weekTotals(monday)
+        // A choice inside an `async let` itself has crashed the task's allocator
+        // ("freed pointer was not the last allocation"): it is made in the call.
+        async let totals = weekTotals(monday, unless: glance)
 
         let planned = try await days
         var sessions = try await inWindow
