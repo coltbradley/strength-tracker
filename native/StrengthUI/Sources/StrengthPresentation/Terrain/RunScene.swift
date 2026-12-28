@@ -119,7 +119,7 @@ public struct SceneDressing: Sendable {
         self.solids = solids
         streets = SceneCity.streets(scene.cover.city, scene.model)
         blocks = SceneCity.blocks(scene.cover.city, scene.model, line: line)
-        plants = SceneGround.plants(scene.model, scene.cover, look, clear: SceneClearing(scene.cover, line: line, names: names), most: most)
+        plants = SceneGround.plants(scene.model, scene.cover, look, clear: SceneClearing(scene.cover, line: line, names: names, around: off.contains(.buildings) ? nil : scene.model), most: most)
     }
 
     static func thin(_ line: SceneLine) -> [SIMD3<Float>] {

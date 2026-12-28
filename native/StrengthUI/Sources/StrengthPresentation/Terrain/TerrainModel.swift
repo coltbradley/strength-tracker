@@ -175,7 +175,7 @@ public struct TerrainModel: Sendable {
             labels.append(TerrainLabel(kind: .landmark, text: d.bridge.name, at: SIMD3(road.x, road.y + ((d.bridge.top - low) * up - road.y) * SceneLandmarks.taller, road.z), foot: road.y, half: d.half))
         }
         for l in landmarks where l.landmark.isNamed {
-            labels.append(TerrainLabel(kind: .landmark, text: l.landmark.name, at: l.at + SIMD3(0, l.landmark.tall * up * l.landmark.larger, 0), foot: l.at.y, half: max(10, l.landmark.clears) * 0.7 * l.landmark.larger * unit))
+            labels.append(TerrainLabel(kind: .landmark, text: l.landmark.name, at: l.at + SIMD3(0, l.landmark.tall * up * l.landmark.larger * l.landmark.taller, 0), foot: l.at.y, half: max(10, l.landmark.clears) * 0.7 * l.landmark.larger * unit))
         }
         label(.north, "N", box.west + box.width / 2, box.north)
         let known = labels.filter { $0.kind == .landmark }.map(\.at)
