@@ -63,6 +63,57 @@ public enum Hold {
     }
 }
 
+/// The hold being timed. Only when it began is kept, so it outlives its screen.
+public struct HoldClock: Codable, Equatable, Sendable {
+    public var entryId: String
+    public var name: String
+    public var start: Date
+    /// The seconds on screen when it began. The hold may go on past them.
+    public var target: Int
+
+    public init(entryId: String, name: String, start: Date, target: Int) {
+        (self.entryId, self.name, self.start, self.target) = (entryId, name, start, target)
+    }
+
+    public var reachesTarget: Date { start.addingTimeInterval(TimeInterval(target)) }
+
+    /// Seconds until the target, or nil once it is reached: it is announced once.
+    public func left(at now: Date) -> TimeInterval? {
+        let s = reachesTarget.timeIntervalSince(now)
+        return s > 0 ? s : nil
+    }
+
+    /// Whether one found on opening the workout still means anything: not one
+    /// forgotten past the longest hold, or begun after now (a clock set back).
+    public func isWorthKeeping(at now: Date) -> Bool {
+        start <= now && now.timeIntervalSince(start) < TimeInterval(Hold.most)
+    }
+}
+
+/// What a lift's next set is: its kind, and the plan's row for it.
+public struct NextSlot: Equatable, Sendable {
+    public var kind: BracketKind
+    public var bracketId: String?
+    public init(kind: BracketKind, bracketId: String?) { (self.kind, self.bracketId) = (kind, bracketId) }
+}
+
+/// What becomes of the numbers staged for a next set when the session's sets
+/// were changed on another device.
+public enum StagedNumbers: Equatable, Sendable {
+    case keep
+    /// They stay, and the next set stays the kind they were entered for.
+    case keepAs(BracketKind)
+    /// Staged by the app for a set that is no longer next.
+    case drop
+
+    /// `isOwn`: the lifter entered some of them, or is holding now.
+    public static func after(was: NextSlot, now: NextSlot, isOwn: Bool) -> StagedNumbers {
+        if was == now { return .keep }
+        guard isOwn else { return .drop }
+        return was.kind == now.kind ? .keep : .keepAs(was.kind)
+    }
+}
+
 /// Pull-ups and dips lead with the reps. A load is a belt or a vest, asked for.
 public enum AddedLoad {
     /// Whether the load is on screen. One that would be logged always is.

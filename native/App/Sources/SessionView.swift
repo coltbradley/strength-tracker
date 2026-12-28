@@ -103,6 +103,8 @@ struct SessionView: View {
             }
         }
         .onChange(of: app.logRevision) { _, _ in model.refreshSets() }
+        // Back after a while, or a pull has ended: another device may have changed this session's sets.
+        .onChange(of: app.localRevision) { _, _ in Task { await model.readSetsAgain() } }
         .onChange(of: model.openEntryId) { _, _ in addingSet = false }
         .sensoryFeedback(.detent, trigger: model.orderChanges)
     }
@@ -827,7 +829,7 @@ struct Dock: View {
     /// Seconds set by hand. A clock still running would write over them at Log.
     func setSeconds(_ e: Entry, _ d: Binding<Draft>, _ seconds: Int) {
         model.dropHold(e)
-        d.wrappedValue.durationSeconds = seconds
+        d.wrappedValue.setSeconds(seconds)
     }
 
     func showsLoad(_ e: Entry, _ d: Draft) -> Bool {

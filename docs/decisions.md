@@ -10229,3 +10229,18 @@ It opens from Trends, and from one line on Today on Sunday from 17:00 and on Mon
   older week has no such section rather than today's numbers under an old name.
 - **Saved weeks** are kept by their distance from the current week. A copy whose Monday is not the one asked for is never
   shown; the right one is looked for under its old distance and said to be old.
+
+## 2026-12-28: A hold says when it reaches its target, and outlives its screen (iPhone)
+
+- **The rest's own alert.** At the target there is one tone and one haptic, by the same notification, so a locked phone
+  sounds too. The rest's sound setting decides for both ("Sound when a rest or hold ends"). The hold goes on until stopped.
+- **The target is the seconds on screen** when the timer starts: the last hold's, or a minute. A prescription has none.
+- **Starting a hold ends the rest countdown before it.** Its alert during the hold would sound like the target. The time
+  since the last set is still recorded.
+- **Kept** as when it began (`session_hold:<session>`, this phone only), and forgotten at Stop, Log, skip, Finish or Discard.
+  The workout opens again at the lift being held. One older than two hours is not brought back. It never logs a set.
+- **Sets changed on another device** are read again when the app is back after a minute away, by the read the workout opens
+  with. No pull runs while a workout is open, on purpose, so the synced rows cannot say; a phone that stays on the workout
+  shows the change only when it is opened again. A set fixed elsewhere no longer stands beside its replacement: one the
+  server had before the read, and is not in it, was taken away there. Numbers the lifter entered stay, as do the open lift,
+  the rest and a fix in progress; numbers only staged, for a set that is no longer next, are staged afresh.

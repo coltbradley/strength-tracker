@@ -43,6 +43,15 @@ func makeSet(_ id: String = UUID().uuidString.lowercased(), session: String = "s
         #expect(try SessionWrites.remove(log, try makeSet()).dependencies.isEmpty)
     }
 
+    @Test func aSetFixedOnAnotherDeviceIsNotShownBesideItsReplacement() throws {
+        let log = try MutationLog.inMemory(ownerId: owner)
+        let mine = try makeSet(), unsent = try makeSet(index: 1, at: "2026-12-06T10:05:00.000Z"), fixed = try makeSet(reps: 6)
+        let sent = try SessionWrites.logSet(log, mine)
+        try SessionWrites.logSet(log, unsent)
+        let live = try SessionWrites.liveSets(log, sessionId: "s1", serverSets: [fixed], identityMatches: true, settled: [sent.mutationId])
+        #expect(live.map(\.id) == [fixed.id, unsent.id])
+    }
+
     @Test func aTimedSetsSecondsCanBeFixed() throws {
         let log = try MutationLog.inMemory(ownerId: owner)
         var s = try makeSet(typed: 24, reps: 0)

@@ -116,6 +116,10 @@ struct Draft: Equatable {
     var isTyped = false
     /// So are the reps.
     var repsAreSet = false
+    /// And the seconds, by hand or by the clock.
+    var secondsAreSet = false
+    /// Some of it is the lifter's, and not only staged.
+    var isOwn: Bool { isTyped || repsAreSet || secondsAreSet || rpe != nil }
     /// A typed pair this draft came from (a logged set, a plan, a unit
     /// switch). While the field still shows `carriedText`, THIS pair is what
     /// gets written, so a quoted conversion never becomes the stored number.
@@ -135,6 +139,11 @@ struct Draft: Equatable {
     mutating func setReps(_ n: Int) {
         reps = n
         repsAreSet = true
+    }
+
+    mutating func setSeconds(_ n: Int) {
+        durationSeconds = n
+        secondsAreSet = true
     }
 
     /// What to write: the carried pair while untouched, else the field in `unit`.
@@ -178,6 +187,10 @@ final class SessionModel: FixableSession {
     var entries: [Entry] = []
     var sets: [LoggedSet] = []
     var serverSets: [SetRow] = []
+    /// This phone's changes the server had before `serverSets` was read: a set
+    /// among them that is not in it was fixed or removed on another device.
+    private var settled: Set<String> = []
+    private var isReadingAgain = false
     var drafts: [String: Draft] = [:]
     var openEntryId: String?
     var unit: LoadUnit
@@ -219,7 +232,7 @@ final class SessionModel: FixableSession {
     private(set) var knowsServerNotes = false
     private var tapLock = TapLock()
     /// The hold being timed now.
-    private var hold: (entryId: String, start: Date)?
+    private var hold: HoldClock?
     /// What the lifter said the next set of an entry is.
     private var chosenKinds: [String: BracketKind] = [:]
 
@@ -231,6 +244,8 @@ final class SessionModel: FixableSession {
         let stored = try? account.log.value(String.self, for: "session_unit:\(session.id)")
         unit = stored.flatMap(LoadUnit.init(rawValue:)) ?? deviceUnit
         if let kept = try? account.log.value(EndDraft.self, for: "session_end:\(session.id)") { end = kept }
+        // Only read here: SwiftUI may make a model it never shows.
+        if let kept = try? account.log.value(HoldClock.self, for: "session_hold:\(session.id)"), kept.isWorthKeeping(at: Date()) { hold = kept }
     }
 
     var identityMatches: Bool { account.worker.identityMatches() }
@@ -261,12 +276,14 @@ final class SessionModel: FixableSession {
     func load() async {
         loading = true
         defer { loading = false }
+        if let hold { rest.announce(hold, sound: settings[SettingKeys.restSound]) }
         prefs = account.prefs.state().prefs
         extras = (try? account.log.value([ExtraExercise].self, for: "session_extras:\(session.id)")) ?? []
         for x in extras { exerciseInfo[x.id] = ExerciseInfo(id: x.id, name: x.name, equipment: x.equipment) }
         skips = (try? account.log.value([String: SkipRecord].self, for: "session_skips:\(session.id)")) ?? [:]
         order = (try? account.log.value([String].self, for: "session_order:\(session.id)")) ?? order
         let reads = account.reads, sessionId = session.id
+        let sent = sentAlready
         async let setsRead = reads.sessionSets(sessionId: sessionId)
 
         var rx: [ResolvedPrescription] = []
@@ -292,26 +309,18 @@ final class SessionModel: FixableSession {
         let planned = Array(Set(rx.map(\.exerciseId) + extras.map(\.id)))
         async let infoRead = Self.exercises(planned, reads)
         async let lastRead = Self.lastActuals(planned, reads, excluding: sessionId)
-        let read = await setsRead
-        if let read { serverSets = read.value }
-        blockedReason = try? SessionWrites.logBlockedReason(
-            account.log, sessionId: sessionId, serverReadFresh: read != nil && read?.stale == nil)
+        take(await setsRead, sent: sent)
         let info = await infoRead, last = await lastRead
         for e in info { exerciseInfo[e.id] = e }
         lastActuals.merge(last) { $1 }
         refreshSets()
         // An exercise only the sets know, so an entry built for orphan sets is
         // named (Entries.buildEntries).
-        let others = Set(sets.map(\.row.exerciseId)).subtracting(planned)
-        if !others.isEmpty {
-            let info = await Self.exercises(Array(others), reads)
-            let last = await Self.lastActuals(Array(others), reads, excluding: sessionId)
-            for e in info { exerciseInfo[e.id] = e }
-            lastActuals.merge(last) { $1 }
-            rebuildEntries()
-        }
+        await nameOthers(than: Set(planned))
         // The sets can say the first exercise is already done, unless the lifter has moved on.
-        if openEntryId == opening { openEntryId = firstUnfinished()?.id ?? openEntryId ?? entries.first?.id }
+        if openEntryId == opening { openEntryId = toOpen ?? openEntryId ?? entries.first?.id }
+        // The plan changed under a hold: nothing on screen could stop its clock.
+        if let id = hold?.entryId, !isPlanMissing, !entries.contains(where: { $0.id == id }) { setHold(nil) }
         ready = true
         readHistories()
         await readServerNotes()
@@ -330,8 +339,69 @@ final class SessionModel: FixableSession {
     /// Open the first entry with work left, if none is open: which one it was.
     private func openFirst() -> String? {
         guard openEntryId == nil else { return nil }
-        openEntryId = firstUnfinished()?.id ?? entries.first?.id
+        openEntryId = toOpen ?? entries.first?.id
         return openEntryId
+    }
+
+    /// The lift being held, whose clock would otherwise run out of sight, else the first with work left.
+    private var toOpen: String? { entries.first { $0.id == hold?.entryId }?.id ?? firstUnfinished()?.id }
+
+    private var sentAlready: Set<String> { Set((try? account.log.ackedIds()) ?? []) }
+
+    /// `sent`: what the server had been given before it was asked.
+    private func take(_ read: Cached<[SetRow]>?, sent: Set<String>) {
+        if let read { serverSets = read.value }
+        let isFresh = read != nil && read?.stale == nil
+        if isFresh { settled = sent }
+        blockedReason = try? SessionWrites.logBlockedReason(account.log, sessionId: session.id, serverReadFresh: isFresh)
+    }
+
+    /// Ask for this session's sets again: no pull runs while a workout is open,
+    /// so the synced rows cannot say what another device did to it. What the
+    /// lifter entered, the open lift and the rest stay as they are; a set being
+    /// fixed that has changed is refused at Save, as ever.
+    func readSetsAgain() async {
+        guard ready, !isReadingAgain else { return }
+        isReadingAgain = true
+        defer { isReadingAgain = false }
+        let sent = sentAlready
+        // A saved copy says nothing new.
+        guard let read = await account.reads.sessionSets(sessionId: session.id), read.stale == nil else { return }
+        let slots = Dictionary(entries.map { ($0.id, slot($0)) }, uniquingKeysWith: { a, _ in a })
+        let others = foreignSets
+        take(read, sent: sent)
+        let isSame = others == foreignSets
+        // The note of a set not seen before is not known until it is read.
+        if !isSame { knowsServerNotes = false }
+        refreshSets()
+        for e in entries {
+            guard let was = slots[e.id] else { continue }
+            switch StagedNumbers.after(was: was, now: slot(e), isOwn: drafts[e.id]?.isOwn == true || holdStart(e) != nil) {
+            case .keep: break
+            case .keepAs(let kind): chosenKinds[e.id] = kind
+            case .drop: drafts[e.id] = nil
+            }
+        }
+        if !entries.contains(where: { $0.id == openEntryId }) {
+            openEntryId = nil
+            _ = openFirst()
+        }
+        guard !isSame else { return }
+        await nameOthers(than: Set(exerciseInfo.keys))
+        await readServerNotes()
+    }
+
+    private func slot(_ e: Entry) -> NextSlot { NextSlot(kind: nextKind(e), bracketId: nextBracket(e)?.id) }
+
+    /// The exercises only the sets know.
+    private func nameOthers(than known: Set<String>) async {
+        let others = Array(Set(sets.map(\.row.exerciseId)).subtracting(known))
+        guard !others.isEmpty else { return }
+        let info = await Self.exercises(others, account.reads)
+        let last = await Self.lastActuals(others, account.reads, excluding: session.id)
+        for e in info { exerciseInfo[e.id] = e }
+        lastActuals.merge(last) { $1 }
+        rebuildEntries()
     }
 
     private static func exercises(_ ids: [String], _ reads: StrengthSync) async -> [ExerciseInfo] {
@@ -358,7 +428,7 @@ final class SessionModel: FixableSession {
 
     func refreshSets() {
         sets = (try? SessionWrites.liveSets(account.log, sessionId: session.id, serverSets: serverSets,
-                                            identityMatches: identityMatches)) ?? sets
+                                            identityMatches: identityMatches, settled: settled)) ?? sets
         if let mine = try? SessionWrites.localNotes(account.log, sessionId: session.id) {
             notes = serverNotes.merging(mine) { $1 }
         }
@@ -723,28 +793,58 @@ final class SessionModel: FixableSession {
         }
         let reps = carryFrom?.reps ?? bracket.map { $0.repsMax > 0 ? $0.repsMax : $0.repsMin } ?? last?.reps
             ?? settings[SettingKeys.fallbackReps]
+        // The seconds a hold under way is meant to reach.
+        let held = hold.flatMap { $0.entryId == e.id ? $0.target : nil }
         return Draft(load: load, reps: e.isTimed ? 0 : max(reps, 0), rpe: nil,
-                     durationSeconds: Hold.start(here: logged.last?.row.durationSeconds ?? setsFor(e).last?.row.durationSeconds,
-                                                 lastTime: lastActuals[e.exerciseId]?.top.durationSeconds),
+                     durationSeconds: held ?? Hold.start(here: logged.last?.row.durationSeconds ?? setsFor(e).last?.row.durationSeconds,
+                                                         lastTime: lastActuals[e.exerciseId]?.top.durationSeconds),
                      setType: kind == .warmup ? .warmup : (bracket?.setType == .backoff ? .backoff : .working),
                      loadEntry: mode, source: source,
                      carried: carried, carriedText: carried == nil ? nil : load)
     }
 
+    /// The workout is over, and so is any hold, one too old to have been shown too.
+    private func forgetHold() {
+        hold = nil
+        rest.endHold()
+        keepHold()
+    }
+
     /// When the hold being timed on `e` began.
     func holdStart(_ e: Entry) -> Date? { hold.flatMap { $0.entryId == e.id ? $0.start : nil } }
 
-    func startHold(_ e: Entry) { hold = (e.id, Date()) }
+    /// The target is the seconds on screen. The rest before it is over: its
+    /// alert during the hold would sound like the target.
+    func startHold(_ e: Entry) {
+        if rest.rest?.sessionId == session.id, !rest.isOver { rest.endEarly() }
+        setHold(HoldClock(entryId: e.id, name: e.name, start: Date(), target: draft(for: e).durationSeconds))
+    }
+
+    /// Its alert and its saved start go with it.
+    private func setHold(_ next: HoldClock?) {
+        guard next != hold else { return }
+        hold = next
+        if let next { rest.announce(next, sound: settings[SettingKeys.restSound]) } else { rest.endHold() }
+        keepHold()
+    }
+
+    private func keepHold() {
+        do {
+            try account.log.setValue(hold, for: "session_hold:\(session.id)")
+        } catch {
+            self.error = "The hold’s timer could not be saved. It may be wrong if the workout is closed."
+        }
+    }
 
     /// The seconds were set by hand: the clock has no more to say.
-    func dropHold(_ e: Entry) { if holdStart(e) != nil { hold = nil } }
+    func dropHold(_ e: Entry) { if holdStart(e) != nil { setHold(nil) } }
 
     /// Stop the clock: what it says becomes the seconds of the next set.
     func stopHold(_ e: Entry) {
         guard let start = holdStart(e) else { return }
-        hold = nil
         var d = draft(for: e)
-        d.durationSeconds = Hold.seconds(from: start, to: Date())
+        d.setSeconds(Hold.seconds(from: start, to: Date()))
+        setHold(nil)
         drafts[e.id] = d
     }
 
@@ -768,7 +868,8 @@ final class SessionModel: FixableSession {
             drafts[k] = nil
             guard let e = entries.first(where: { $0.id == k }) else { continue }
             var next = draft(for: e)
-            (next.reps, next.repsAreSet, next.rpe, next.durationSeconds) = (d.reps, d.repsAreSet, d.rpe, d.durationSeconds)
+            (next.reps, next.repsAreSet, next.rpe) = (d.reps, d.repsAreSet, d.rpe)
+            (next.durationSeconds, next.secondsAreSet) = (d.durationSeconds, d.secondsAreSet)
             drafts[k] = next
         }
         try? account.log.setValue(u.rawValue, for: "session_unit:\(session.id)")
@@ -842,6 +943,7 @@ final class SessionModel: FixableSession {
         next.source = nil
         next.isTyped = false
         next.repsAreSet = false
+        next.secondsAreSet = false
         chosenKinds[e.id] = nil
         putOff = []
         // A set logged on a skipped exercise means it happened after all
@@ -962,6 +1064,7 @@ final class SessionModel: FixableSession {
     /// Take back an exercise added by mistake. The plan and the record never knew of it.
     func removeExtra(_ e: Entry) {
         guard canRemove(e) else { return }
+        dropHold(e)
         extras.removeAll { $0.id == e.exerciseId }
         try? account.log.setValue(extras, for: "session_extras:\(session.id)")
         drafts[e.id] = nil
@@ -1201,6 +1304,7 @@ final class SessionModel: FixableSession {
             discardAttempt = nil
             discardNotice = nil
             rest.stop(cancelNotification: true)
+            forgetHold()
             forgetOrder()
         case .queued:
             discardNotice = "Discard is waiting to sync. The session stays open until the server confirms it."
@@ -1264,6 +1368,7 @@ final class SessionModel: FixableSession {
         }
         end = EndDraft()
         keepEnd()
+        forgetHold()
         forgetOrder()
         rest.stop(cancelNotification: true)
         Haptics.finished()
@@ -1433,7 +1538,7 @@ extension SessionModel {
         skips[e.id] = SkipRecord(exerciseId: e.exerciseId, prescriptionId: Self.link(e.brackets.first), scope: scope,
                                  reason: (trimmed?.isEmpty ?? true) ? nil : String(trimmed!.prefix(200)))
         persistSkips()
-        if holdStart(e) != nil { hold = nil }
+        dropHold(e)
         // What was staged was the skipped kind's.
         drafts[e.id] = nil
         chosenKinds[e.id] = nil
@@ -1480,6 +1585,7 @@ extension SessionModel {
         drafts[e.id] = nil
         persistSkips()
         guard let unused else { return }
+        dropHold(unused)
         extras.removeAll { $0.id == unused.exerciseId }
         try? account.log.setValue(extras, for: "session_extras:\(session.id)")
         drafts[unused.id] = nil

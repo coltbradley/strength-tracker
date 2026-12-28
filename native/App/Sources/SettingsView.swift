@@ -98,7 +98,7 @@ struct SettingsView: View {
                     .accessibilityIdentifier("settings-rest")
                 Toggle("Start rest after each set", isOn: value(SettingKeys.autoStartRest))
                     .accessibilityIdentifier("settings-auto-rest")
-                Toggle("Sound when rest ends", isOn: value(SettingKeys.restSound))
+                Toggle("Sound when a rest or hold ends", isOn: value(SettingKeys.restSound))
                 NotificationRow()
             } header: { FormHead("Rest") } footer: { FormFoot {
                 Text("The default is for when neither the plan nor the exercise sets a rest. With automatic rest off, the time between sets is still recorded.")
