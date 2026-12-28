@@ -58,4 +58,10 @@ import Testing
         #expect(PlanWords.finished(minutes: nil, sets: nil, onPhone: false) == "Done")
         #expect(PlanWords.finished(minutes: 0, sets: 0, onPhone: false) == "Done · 0 sets")
     }
+
+    @Test("a day's counts, the same words on every device") func dayCounts() {
+        #expect(PlanWords.day(exercises: 4, working: 12, warmups: 1) == "4 exercises · 12 sets + 1 warm-up")
+        #expect(PlanWords.day(exercises: 1, working: 1, warmups: 0) == "1 exercise · 1 set")
+        #expect(PlanWords.day(exercises: 1, working: 0, warmups: 0) == "1 exercise" && PlanWords.day(exercises: 0, working: 0, warmups: 0) == "")
+    }
 }

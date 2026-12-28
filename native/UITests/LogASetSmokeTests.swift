@@ -76,5 +76,12 @@ final class LogASetSmokeTests: XCTestCase {
         app.buttons["tab-record"].tap()
         XCTAssertTrue(search.waitForExistence(timeout: 5))
         XCTAssertNotEqual(search.value as? String, "Squat")
+        // The one search finds a run too, and opens it.
+        search.tap()
+        search.typeText("Long trail")
+        let run = app.buttons["found-a-trail"]
+        XCTAssertTrue(run.waitForExistence(timeout: 8))
+        run.tap()
+        XCTAssertTrue(app.staticTexts["Long trail run"].firstMatch.waitForExistence(timeout: 8))
     }
 }

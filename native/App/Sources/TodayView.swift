@@ -131,7 +131,7 @@ struct TodayView: View {
     func resumeCard(_ s: ActiveSession) -> some View {
         VStack(alignment: .leading, spacing: Tokens.s6) {
             Text("In progress").eyebrow(Theme.current, weight: .bold)
-            title(s.label ?? "Workout")
+            title(SessionPage.title(label: s.label, lifts: []))
             Button("Resume") { model.presentedSession = s }
                 .buttonStyle(PrimaryButtonStyle(height: Tokens.tap, size: 20))
                 .accessibilityIdentifier("resume")
@@ -480,8 +480,7 @@ func planCounts(_ entries: [Entry]) -> String {
     let rows = entries.flatMap(\.brackets)
     let warmups = rows.reduce(0) { $0 + ($1.setType == .warmup ? $1.sets : 0) }
     let working = rows.reduce(0) { $0 + ($1.setType == .warmup ? 0 : $1.sets) }
-    return [PlanWords.count(Set(entries.map(\.exerciseId)).count, "exercise"), PlanWords.sets(working: working, warmups: warmups)]
-        .filter { !$0.isEmpty }.joined(separator: " · ")
+    return PlanWords.day(exercises: Set(entries.map(\.exerciseId)).count, working: working, warmups: warmups)
 }
 
 /// One lift of a planned day: its superset letter, its name, its plan. On one

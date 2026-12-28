@@ -149,7 +149,7 @@ final class GlanceKeeper {
     }
 
     private func open(_ model: AppModel) -> GlanceOpen? {
-        model.activeSession.map { GlanceOpen(title: $0.label ?? "Workout", day: OpenSessions.localDay(of: $0.startedAt) ?? model.localDate) }
+        model.activeSession.map { GlanceOpen(title: SessionPage.title(label: $0.label, lifts: []), day: OpenSessions.localDay(of: $0.startedAt) ?? model.localDate) }
     }
 
     private func save(_ s: GlanceSnapshot, _ model: AppModel) {

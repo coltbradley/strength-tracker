@@ -107,7 +107,7 @@ private func board(_ days: [PlanBoardDay], runs: [PlannedRun] = [], phases: [Pla
     #expect(page.parts[0].items.map(\.superset) == [nil, "Superset A"])
     #expect(page.parts[0].items[0].rows.map(\.id) == ["1", "2"])
     #expect(page.parts[0].items[1].name == "Bench and Row")
-    #expect(page.facts == "4 lifts · 12 sets + 3 warm-ups")
+    #expect(page.facts == "4 exercises · 12 sets + 3 warm-ups")
     #expect(page.coachNotes == "Squat first." && page.ownNote == "Gym closes at eight." && page.lock == nil)
     #expect(page.parts[0].items[0].canMoveDown && !page.parts[0].items[0].canMoveUp)
     #expect(PlanDayPage.of(day("a", "2026-12-30", locked: true), today: today).lock == PlanDayPage.locked)
