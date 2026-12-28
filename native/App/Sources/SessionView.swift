@@ -721,11 +721,6 @@ struct Dock: View {
                 }
                 .buttonStyle(KeyButtonStyle())
                 .accessibilityIdentifier("skip")
-                Button("Fix last") { fixing = model.lastSet?.row }
-                    .buttonStyle(KeyButtonStyle())
-                    .disabled(model.lastSet == nil)
-                    .opacity(model.lastSet == nil ? 0.5 : 1)
-                    .accessibilityIdentifier("fix-last")
             }
         }
         Button("Log set") {

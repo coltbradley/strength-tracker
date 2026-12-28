@@ -30,7 +30,7 @@ final class LogASetSmokeTests: XCTestCase {
         XCTAssertEqual(app.textFields["load-field"].value as? String, "112.5")
 
         // Fix last: 60 -> 62.5 kg is a correction, not a new set.
-        app.buttons["fix-last"].tap()
+        app.buttons["fix-last-card"].tap()
         let fixLoad = app.textFields["fix-load"]
         XCTAssertTrue(fixLoad.waitForExistence(timeout: 5))
         fixLoad.tap() // a load field selects its whole number on focus

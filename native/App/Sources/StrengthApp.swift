@@ -240,6 +240,7 @@ struct BottomTabs: View {
                         Circle().fill(tab == t ? Theme.accent : .clear).frame(width: 5, height: 5)
                         Text(t.rawValue.uppercased())
                             .font(Typeface.mono(15, .bold)).tracking(15 * Tokens.track2)
+                            .lineLimit(1).minimumScaleFactor(0.6)
                             .foregroundStyle(tab == t ? Theme.text : Theme.textDim)
                     }
                     .frame(maxWidth: .infinity, minHeight: 50)

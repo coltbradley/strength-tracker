@@ -439,8 +439,14 @@ final class AppModel {
         return BuildExpiry(buildDate: built)
     }
 
+    /// When the app was last brought to the front.
+    private var activeAt = Date()
+
     func becameActive() {
         localDate = AppModel.today()
+        // Back after a while: the screens read again, as a coach or the Mac may have changed the plan.
+        if Date().timeIntervalSince(activeAt) > 60 { localRevision += 1 }
+        activeAt = Date()
         // Back in the foreground: held writes are asked again (offline.md).
         if let account {
             let worker = account.worker, grace = account.grace

@@ -34,6 +34,7 @@ struct ProgramView: View {
     @State private var weeksAway = 0
     /// The drafts on screen are from before a read that failed.
     @State private var draftsAreOld = false
+    @State private var opened: FinishedDay?
 
     var week: [String] { week(weeksAway) }
 
@@ -110,6 +111,7 @@ struct ProgramView: View {
         .task(id: "\(model.account?.ownerId ?? "")|\(model.localDate)") { await running.load(model) }
         .modifier(RunningPlanSheets(running: running))
         .sheet(isPresented: $showWeek) { TrainingWeekSheet() }
+        .sheet(item: $opened) { FinishedSessionSheet(day: $0) }
         .sheet(item: $editingDay) { w in
             DayEditorView(workout: w) { await refresh(w.id) }
         }
@@ -125,6 +127,17 @@ struct ProgramView: View {
         guard week(0).contains(day) else { return nil }
         weeksAway = 0
         return day
+    }
+
+    private func open(_ w: PlannedWorkout) async {
+        guard let account = model.account else { return }
+        let rows = await account.localRows(refreshing: false, online: model.isOnline)
+        guard let s = SessionHistory.finished(w.id, in: await account.sessions(rows)) else {
+            planError = "Couldn’t find this session. Try Record."
+            return
+        }
+        planError = nil
+        opened = FinishedDay(summary: s, title: DayTitle.of(w.label, index: w.dayIndex), sets: nil)
     }
 
     private func reloadWeek() {
@@ -326,9 +339,16 @@ struct ProgramView: View {
                 }
                 Spacer()
                 Text(isDone ? "Done" : w.skippedAt != nil ? "Skipped" : isMissed(w) ? "Missed" : isToday ? "Today" : "").eyebrow(size: 13)
-                Button("Edit") { editingDay = w }
-                    .buttonStyle(LinkButtonStyle())
-                    .accessibilityIdentifier("edit-\(w.id)")
+                // A day with a session is locked for good, so there is nothing to edit.
+                if isDone {
+                    Button("Open session") { Task { await open(w) } }
+                        .buttonStyle(LinkButtonStyle())
+                        .accessibilityIdentifier("open-\(w.id)")
+                } else {
+                    Button("Edit") { editingDay = w }
+                        .buttonStyle(LinkButtonStyle())
+                        .accessibilityIdentifier("edit-\(w.id)")
+                }
             }
             if isToday && !isDone && w.skippedAt == nil && model.activeSession == nil && model.orphan == nil && (w.exerciseCount ?? 1) > 0 {
                 Button("Start session") { planError = model.startSession(w) ? nil : model.notice }

@@ -64,6 +64,8 @@ struct LiftView: View {
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(item: $openSession) { SessionDetailView(id: $0) }
         .task { await load() }
+        .onChange(of: model.localRevision) { Task { await load() } }
+        .refreshable { await load() }
     }
 
     // MARK: The number

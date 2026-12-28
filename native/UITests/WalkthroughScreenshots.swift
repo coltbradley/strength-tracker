@@ -148,7 +148,7 @@ final class WalkthroughScreenshots: XCTestCase {
         sleep(2)
         shot(app, "10-per-hand-logged", mode)
 
-        tapWhenReady(app.buttons["fix-last"])
+        tapWhenReady(app.buttons["fix-last-card"])
         XCTAssertTrue(app.textFields["fix-load"].waitForExistence(timeout: 5))
         shot(app, "11-fix-last", mode)
         app.buttons["Cancel"].tap()

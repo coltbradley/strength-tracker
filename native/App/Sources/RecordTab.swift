@@ -91,16 +91,12 @@ struct RecordTab: View {
             .frame(minHeight: Theme.minTarget)
             .padding(.horizontal, Theme.gutter)
             .padding(.top, Tokens.s4)
-            switch segment {
-            case .strength: RecordView()
-            case .endurance: RunReadsView { reads, zone, reload in
-                VStack(spacing: 0) {
-                    AddActivityRow()
-                    MapRows(reads: reads, timeZone: zone)
-                    EnduranceScreen(reads: reads, timeZone: zone, reload: reload + model.activityFiles.changes, opening: opening)
+            // Both stay, so going across and back keeps the place in each.
+            ZStack {
+                side(.strength) { RecordView() }
+                if segment == .endurance || sawEndurance {
+                    side(.endurance) { endurance.onAppear { sawEndurance = true } }
                 }
-            }
-            .routeMaps()
             }
         }
         .background(Theme.paper)
@@ -109,6 +105,29 @@ struct RecordTab: View {
     }
 
     @Environment(AppModel.self) private var model
+    @Environment(\.tabIsShown) private var tabIsShown
+    @State private var sawEndurance = false
+
+    private func side(_ it: Segment, @ViewBuilder _ content: () -> some View) -> some View {
+        let isShown = it == segment
+        return content()
+            .environment(\.tabIsShown, tabIsShown && isShown)
+            .opacity(isShown ? 1 : 0)
+            .allowsHitTesting(isShown)
+            .accessibilityHidden(!isShown)
+            .zIndex(isShown ? 1 : 0)
+    }
+
+    private var endurance: some View {
+        RunReadsView { reads, zone, reload in
+            VStack(spacing: 0) {
+                AddActivityRow()
+                MapRows(reads: reads, timeZone: zone)
+                EnduranceScreen(reads: reads, timeZone: zone, reload: reload + model.activityFiles.changes, opening: opening)
+            }
+        }
+        .routeMaps()
+    }
 
     private var opening: Binding<String?> {
         Binding(get: { model.activityFiles.opening }, set: { model.activityFiles.opening = $0 })

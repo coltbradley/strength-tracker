@@ -363,13 +363,7 @@ struct TodayView: View {
             return
         }
         let rows = await account.localRows(refreshing: false, online: model.isOnline)
-        let sessions: [SessionSummary]
-        if let record = await rows?.record() {
-            sessions = record.value.sessions
-        } else {
-            let page = await account.reads.recentSessions()
-            sessions = SessionHistory.merged(page?.value ?? [], log: (try? account.log.all()) ?? [], readAt: page?.fetchedAt)
-        }
+        let sessions = await account.sessions(rows)
         var found: [String: FinishedDay] = [:]
         for w in days {
             guard let s = SessionHistory.finished(w.id, in: sessions) else { continue }
@@ -429,6 +423,15 @@ struct SetTally: Equatable {
     }
 }
 
+extension Account {
+    /// The sessions as this phone knows them, its own log laid over what was read.
+    @MainActor func sessions(_ rows: LocalSync?) async -> [SessionSummary] {
+        if let record = await rows?.record() { return record.value.sessions }
+        let page = await reads.recentSessions()
+        return SessionHistory.merged(page?.value ?? [], log: (try? log.all()) ?? [], readAt: page?.fetchedAt)
+    }
+}
+
 /// A finished planned day: its session, and what Today says of it.
 struct FinishedDay: Identifiable {
     let summary: SessionSummary
@@ -445,6 +448,20 @@ struct FinishedSessionSheet: View {
     var body: some View {
         NavigationStack {
             SessionDetailView(id: day.summary.id, summary: day.summary, title: day.title)
+                .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
+        }
+    }
+}
+
+/// A lift's page over the screen it was asked from.
+struct LiftSheet: View {
+    let exerciseId: String
+    let name: String
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            LiftView(exerciseId: exerciseId, name: name)
                 .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
         }
     }
@@ -472,8 +489,18 @@ func planCounts(_ entries: [Entry]) -> String {
 struct PlanLiftRow: View {
     let entry: Entry
     let unit: LoadUnit
+    @State private var isOpen = false
 
+    /// A tap opens the lift's own page: what it was last time, and its best.
     var body: some View {
+        Button { isOpen = true } label: { words.contentShape(Rectangle()) }
+            .buttonStyle(.plain)
+            .accessibilityHint("Opens this lift’s history")
+            .accessibilityIdentifier("plan-lift-\(entry.exerciseId)")
+            .sheet(isPresented: $isOpen) { LiftSheet(exerciseId: entry.exerciseId, name: entry.name) }
+    }
+
+    private var words: some View {
         HStack(alignment: .firstTextBaseline, spacing: Tokens.s4) {
             if let g = entry.supersetGroup {
                 Text(Sections.letter(g)).font(Typeface.mono(14, .bold)).foregroundStyle(Theme.textDim)
