@@ -393,9 +393,9 @@ struct RecordView: View {
         let contents = Records.contents(entries)
         let isWhole = b.index?.truncated == false && !b.isStale
         let past = all.compactMap { s -> PastSession? in
-            guard let started = ISOTime.date(s.startedAt) else { return nil }
+            guard let started = Records.at(s.startedAt) else { return nil }
             let held = contents[s.id]
-            return PastSession(id: s.id, started: started, ended: s.endedAt.flatMap(ISOTime.date), label: s.plannedWorkoutId.flatMap { b.labels[$0] },
+            return PastSession(id: s.id, started: started, ended: s.endedAt.flatMap(Records.at), label: s.plannedWorkoutId.flatMap { b.labels[$0] },
                                lifts: (held?.lifts ?? []).compactMap { b.names[$0] }, sets: held?.sets ?? (isWhole ? 0 : nil))
         }
         return PastWeek.list(past, today: b.today, timeZone: .current, startsOn: b.startsOn)

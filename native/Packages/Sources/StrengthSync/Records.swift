@@ -78,10 +78,8 @@ public struct RecordIndexEntry: Codable, Equatable, Sendable {
     /// Empty for a goal on a lift never logged.
     public var lastAt: String { sessions.map(\.at).max() ?? "" }
     public var e1rmKg: Double? { e1rms.first?.bestE1rmKg }
-    public func recentSessions(now: Date) -> Int {
-        let cutoff = ISOTime.string(now.addingTimeInterval(-Double(Records.recentWindowDays) * 86_400))
-        return sessions.count { $0.at >= cutoff }
-    }
+    /// `cutoff`: `Records.recentCutoff`, made once for a whole list.
+    func recentSessions(since cutoff: String) -> Int { sessions.count { $0.at >= cutoff } }
 }
 
 public struct RecordIndex: Codable, Equatable, Sendable {
@@ -110,6 +108,12 @@ public enum Records {
     /// A lift whose name is not known here. Never its id, which is no name.
     public static let unnamed = RecordWords.unnamed
     static let keepSetIds = 25
+
+    /// The server's time in a row. `ISOTime` alone tries two formatters and a
+    /// pattern on its microseconds, for every lift at every letter of a search.
+    public static func at(_ text: String) -> Date? { Dates.instant(text) ?? ISOTime.date(text) }
+
+    static func recentCutoff(_ now: Date) -> String { ISOTime.string(now.addingTimeInterval(-Double(recentWindowDays) * 86_400)) }
 
     static func buildIndex(sets: [RecordSetRow], e1rms: [SessionE1rm]) -> [RecordIndexEntry] {
         var by: [String: RecordIndexEntry] = [:]
@@ -210,9 +214,10 @@ public enum Records {
     public static func lists(_ index: [RecordIndexEntry], goals: [GoalProgress], names: [String: String], search: String,
                              now: Date = Date(), calendar: Calendar = .current) -> (pinned: [RecordRow], recent: [RecordRow]) {
         let goalBy = Dictionary(goals.map { ($0.exerciseId, $0) }, uniquingKeysWith: { a, _ in a })
+        let cutoff = recentCutoff(now)
         var rows = index.map { e in
             RecordRow(exerciseId: e.exerciseId, name: names[e.exerciseId] ?? goalBy[e.exerciseId]?.exerciseName ?? unnamed,
-                      lastAt: e.lastAt, recentSessions: e.recentSessions(now: now), e1rmKg: e.e1rmKg, onPhone: e.onPhone,
+                      lastAt: e.lastAt, recentSessions: e.recentSessions(since: cutoff), e1rmKg: e.e1rmKg, onPhone: e.onPhone,
                       goal: goalBy[e.exerciseId])
         }
         let logged = Set(index.map(\.exerciseId))
@@ -225,7 +230,7 @@ public enum Records {
             let key = searchKey(r.name)
             return words.allSatisfy { key.contains($0) }
         }
-        .map { ($0, ISOTime.date($0.lastAt).map(calendar.startOfDay) ?? .distantPast) }
+        .map { ($0, at($0.lastAt).map(calendar.startOfDay) ?? .distantPast) }
         .sorted { a, b in
             if a.1 != b.1 { return a.1 > b.1 }
             if a.0.recentSessions != b.0.recentSessions { return a.0.recentSessions > b.0.recentSessions }
@@ -282,7 +287,7 @@ public enum RecordText {
 
     /// "Tue 22 Dec · 1 session in 90 days".
     public static func lift(_ r: RecordRow, today: String, timeZone: TimeZone) -> String {
-        guard let at = ISOTime.date(r.lastAt) else { return "Not logged yet" }
+        guard let at = Records.at(r.lastAt) else { return "Not logged yet" }
         let day = Dates.day(Dates.localDate(at, timeZone), today: today)
         let count = r.recentSessions == 0 ? "no sessions" : r.recentSessions == 1 ? "1 session" : "\(r.recentSessions) sessions"
         return "\(day) · \(count) in \(Records.recentWindowDays) days" + (r.onPhone ? " · on phone, not sent yet" : "")
