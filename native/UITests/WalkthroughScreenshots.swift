@@ -185,8 +185,13 @@ final class WalkthroughScreenshots: XCTestCase {
         reason.tap()
         reason.typeText("Grip gone")
         shot(app, "12-skip", mode)
-        tapWhenReady(app.buttons["skip-confirm"])
-        sleep(1)
+        // The keyboard lifts the sheet: touched on the way, the button is missed.
+        let confirm = app.buttons["skip-confirm"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        var place = CGRect.null
+        for _ in 0..<12 where confirm.frame != place { place = confirm.frame; Thread.sleep(forTimeInterval: 0.5) }
+        confirm.tap()
+        XCTAssertTrue(confirm.waitForNonExistence(timeout: 5), "the skip was not taken")
 
         tapWhenReady(app.buttons["session-menu"])
         tapWhenReady(app.buttons["Finish session"])

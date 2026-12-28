@@ -16,7 +16,6 @@ final class OnTrackTests: XCTestCase {
         let app = launch("light", "-on-track-plan")
         tapWhenReady(app.buttons["tab-trends"])
         let season = app.buttons["open-season"]
-        XCTAssertTrue(season.waitForExistence(timeout: 8))
         reach(season, in: app)
         season.tap()
         XCTAssertTrue(app.staticTexts["on-track-headline"].waitForExistence(timeout: 8))
@@ -85,7 +84,9 @@ final class OnTrackTests: XCTestCase {
     }
 
     private func reach(_ e: XCUIElement, in app: XCUIApplication) {
-        for _ in 0..<16 where !(e.exists && e.isHittable) {
+        // A long page makes its cards as they come into sight.
+        _ = e.waitForExistence(timeout: 2)
+        for _ in 0..<45 where !(e.exists && e.isHittable) {
             if e.exists, e.frame.midY < app.frame.midY { app.swipeDown(velocity: .slow) } else { app.swipeUp(velocity: .slow) }
         }
         XCTAssertTrue(e.exists && e.isHittable, "\(e) out of reach")
