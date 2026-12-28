@@ -26,7 +26,10 @@ public enum RunFitness {
         var out = FitnessDigest(id: run.id)
         guard let walked = RunDistance(run.streams, distanceM: run.distanceM) else { return out }
         if let pieces = RunPieces(run) {
-            if !Sport.isIndoor(run.sport) { out.level = levels(pieces) }
+            if !Sport.isIndoor(run.sport) {
+                out.level = levels(pieces)
+                if !out.level.isEmpty { out.air = air(run) }
+            }
             if run.isLong { out.perBeat = pieces.change(.beats).map { short(1 - 1 / $0.ratio, 10_000) } }
         }
         guard !Sport.isIndoor(run.sport) else { return out }
@@ -59,7 +62,7 @@ public enum RunFitness {
 
     /// The level running by heart rate, in steps of 5 beats.
     static func levels(_ p: RunPieces) -> [FitnessDigest.Level] {
-        var sums: [Int: (beats: Double, s: Double, m: Double)] = [:], gone = 0.0
+        var sums: [Int: (beats: Double, s: Double, m: Double, at: Double)] = [:], gone = 0.0
         for x in p.pieces {
             gone += x.seconds + x.stood
             guard gone < window else { break }
@@ -67,13 +70,26 @@ public enum RunFitness {
             guard !x.isLeftOut, x.stood == 0, x.metres > 0, let bin = x.bin, level.contains(bin), x.walked < x.seconds / 2,
                   x.heart.n > 0, x.heart.n >= x.seconds * 0.8 else { continue }
             let bpm = x.heart.sum / x.heart.n, key = Int((bpm / 5).rounded())
-            sums[key, default: (0, 0, 0)].beats += bpm * x.seconds
+            sums[key, default: (0, 0, 0, 0)].beats += bpm * x.seconds
             sums[key]!.s += x.seconds
             sums[key]!.m += x.metres
+            sums[key]!.at += gone * x.seconds
         }
         return sums.sorted { $0.key < $1.key }.filter { $0.value.s >= 20 }.map {
-            FitnessDigest.Level(bpm: short($0.value.beats / $0.value.s, 10), seconds: $0.value.s.rounded(), metres: $0.value.m.rounded())
+            FitnessDigest.Level(bpm: short($0.value.beats / $0.value.s, 10), seconds: $0.value.s.rounded(), metres: $0.value.m.rounded(), minute: ($0.value.at / $0.value.s / 60).rounded())
         }
+    }
+
+    /// Degrees on the watch, the middle of what it showed over the time `levels` is read in.
+    static func air(_ run: LongRun) -> Double? {
+        func channel(_ name: String) -> [Double?]? { run.streams.first { $0.channel == name }?.samples }
+        guard let time = channel("time"), let shown = channel("temperature"), shown.count == time.count, let start = time.lazy.compactMap({ $0 }).first else { return nil }
+        // It has been on a warm wrist: the first ten minutes are the hallway's.
+        let known = zip(time, shown).compactMap { t, c -> Double? in
+            guard let t, let c, t - start >= RunPieces.warmUp, t - start < window, (-40...55).contains(c) else { return nil }
+            return c
+        }.sorted()
+        return known.isEmpty ? nil : known[known.count / 2].rounded()
     }
 
     /// The quickest stretch of each length and the farthest in each time. Stops count as time, so none is

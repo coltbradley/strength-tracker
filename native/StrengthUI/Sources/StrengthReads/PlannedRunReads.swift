@@ -12,10 +12,19 @@ public struct FinishedRun: Codable, Sendable, Equatable {
     public var activity: Activity?
     /// athlete (they said so) or day (the run on that day).
     public var matchedBy: String?
+    /// Time in the zones of that day, and what is known of where the heart rate came from. nil when it could not be read.
+    public var zones: HRZoneTime?
+    public var hrSource: String?
+    public var hasBeats: Bool?
+    public var hasBalance: Bool?
 
-    public init(activity: Activity? = nil, matchedBy: String? = nil) {
+    public init(activity: Activity? = nil, matchedBy: String? = nil, zones: HRZoneTime? = nil, hrSource: String? = nil, hasBeats: Bool? = nil, hasBalance: Bool? = nil) {
         self.activity = activity
         self.matchedBy = matchedBy
+        self.zones = zones
+        self.hrSource = hrSource
+        self.hasBeats = hasBeats
+        self.hasBalance = hasBalance
     }
 }
 
@@ -26,6 +35,6 @@ extension FixtureReads: PlannedRunReads {
         guard let run = week.runs.first(where: { $0.id == id }), run.content.plannedOn <= week.today,
               var done = Self.efforts.first(where: { $0.id == "a-file" }) else { return wrap(FinishedRun()) }
         done.startedAt = "\(run.content.plannedOn)T06:40:00+00:00"
-        return wrap(FinishedRun(activity: done, matchedBy: "day"))
+        return wrap(FinishedRun(activity: done, matchedBy: "day", zones: Self.zoneTime(3_735, 75, [2_460, 960, 240, 0, 0]), hrSource: "chest_strap"))
     }
 }

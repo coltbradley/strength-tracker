@@ -20,6 +20,12 @@ public protocol FitnessReads: Sendable {
     func fitnessRoutes() async -> Cached<[RecordedRoute]>?
     /// The thresholds the athlete confirmed.
     func fitnessAnchors() async -> Cached<[RunAnchor]>?
+    /// The zones they give, and the changes to them that wait for the athlete.
+    func fitnessZones() async -> Cached<RunningZones>?
+}
+
+extension FitnessReads where Self: RunningZonesReads {
+    public func fitnessZones() async -> Cached<RunningZones>? { await runningZones() }
 }
 
 /// The run with its samples, and its line where it has one.
@@ -41,10 +47,13 @@ public struct FitnessDigest: Codable, Sendable, Equatable, Identifiable {
         public var bpm: Double
         public var seconds: Double
         public var metres: Double
-        public init(bpm: Double, seconds: Double, metres: Double) {
+        /// How far into the run, in minutes.
+        public var minute: Double?
+        public init(bpm: Double, seconds: Double, metres: Double, minute: Double? = nil) {
             self.bpm = bpm
             self.seconds = seconds
             self.metres = metres
+            self.minute = minute
         }
     }
 
@@ -90,6 +99,8 @@ public struct FitnessDigest: Codable, Sendable, Equatable, Identifiable {
 
     public var id: String
     public var level: [Level]
+    /// Degrees on the watch while it ran on the level.
+    public var air: Double?
     /// How much less far a beat took one late in a long run, as a share of early; nil where it could not be told.
     public var perBeat: Double?
     public var efforts: [Effort]
@@ -157,7 +168,7 @@ private struct FitnessRoute: Decodable, Sendable {
 
 extension PostgRESTAnalysisReads: FitnessReads {
     /// Another way of making digests needs another number, or old ones are kept.
-    static let fitnessKey = "mac:fitness-digests:1"
+    static let fitnessKey = "mac:fitness-digests:2"
     /// Several years of runs. Past that, some are read again when they are asked for.
     static let fitnessKept = 1_200
 
@@ -253,7 +264,7 @@ extension PostgRESTAnalysisReads: FitnessReads {
     private func readFitness(_ run: LongRun, hasLine: Bool, _ digest: FitnessDigester) async -> FitnessDigest? {
         do {
             async let streams = get([ActivityStream].self, "activity_streams", [
-                ("select", "channel,samples"), ("activity_id", "eq.\(run.id)"), ("channel", "in.(time,distance,speed,altitude,heart_rate,cadence)"),
+                ("select", "channel,samples"), ("activity_id", "eq.\(run.id)"), ("channel", "in.(time,distance,speed,altitude,heart_rate,cadence,temperature)"),
             ])
             let route = hasLine ? try await get([FitnessRoute].self, "activity_routes", [
                 ("select", "derived_at,segments,km_markers,trim_radius_m"), ("activity_id", "eq.\(run.id)"), ("limit", "1"),

@@ -10898,3 +10898,46 @@ page: Program has them, and there they can be opened.
   the last two say so beside the figure.
 - **The sample has one lifting history** (`FixtureReads.lifted`). Each page used to make up its own, so they disagreed.
 - **On track is on the race's page.** Races and season has one line to it, and the card itself only while no race is ahead.
+
+## 2026-12-28: Zones over time, and zones that can be changed (iPhone, Mac and coach)
+
+- **Getting faster is said at one heart rate.** The Running page shows the pace at the top of zone 2 now, and what it was one, three,
+  six and twelve months ago. It takes the level minutes with a chest strap that the fitness digest already had, after the warm-up, and
+  evens out warm air, the time into the run and the beats between the run and the edge. It replaces the earlier "speed at the same
+  heart rate" card: one method and one verdict. Road and trail are never mixed.
+- **A change is said only past 2.3 times its error and 1.5%.** How much an athlete's form swings, and how much one run differs from
+  the next, is learned from their own runs, so someone whose form swings gets a wider band and a later sentence. Line and band are
+  always drawn; only the sentence waits. Otherwise the card says there is no clear change, and how large one would
+  have to be to show. Where few runs come near the top of zone 2, it is the heart rate run most at, and says so. Threshold stands
+  beside it only where enough runs were held there.
+- **Measured** (`HeldRates`, `HELD_CASES=1000`; a made-up year of runs per athlete, about two a week with a strap). Told of a change
+  that was not there, at any of the four times: 0 to 0.4% in ordinary cases (uneven runs, hot summers, no thermometer, two or five
+  runs a week, spells of form of 1%), 0.9% with spells of 1.5%, 1.4 to 1.5% with spells of 2%. The first version, with one width for
+  all, had 3 to 9% there in a prototype. Never the wrong way round. A real change, found at 6 and at 12 months: 8% over half a year 92 and 99%; the
+  same with spells of 1.5% 71 and 87%; with two runs a week 66 and 87%; 5% over half a year 28 and 53%; 5% over a year 2 and 61%;
+  3% hardly ever. At three months 8% is found in 5% of cases, at one month nothing. From raw samples, 25 athletes: none told falsely,
+  8% found in 22. With eight months of runs instead of a year, 8% is found in about 4 of 10, and the size said is about two thirds of
+  the true one after half a year (prototype). No real athlete's runs were used.
+- **One pace for the top of zone 2.** Beside a heart-rate zone stands only the pace lately run at its top, from the same runs and sums as
+  the Running page (`Fitness.InZones`), and nothing where fewer than three runs of the last six weeks come near it. The Running figure
+  rests on the same 410 days whatever range is shown, so it is one number everywhere. A critical speed's shares put zone 2's end at 4:51 /km
+  where the runs say 6:01, so they stand apart as "Paces for hard running", threshold and faster; the change picture, a planned easy run and the
+  coach's tool text follow the same rule. Without heart-rate zones the pace zones stay the zones. A planned run shows the pace only when the
+  runs are already on the phone.
+- **Our own threshold, and the watch's beside it.** `threshold_from_runs` is the one function for the threshold heart rate worked out
+  from the athlete's own races of 30 to 60 minutes and 30-minute trials. Of the watch it uses measured heart rate and time only: a race's
+  average heart rate is the device's average of its own beats. The top of zone 2 comes from the drift of steady flat runs, critical speed
+  from the best distances over time. No maker's threshold, zone, training effect or VO2 max is read. Where the watch gives a threshold
+  too, the zones page shows both, says whether they agree within the known noise (3 bpm), and the athlete takes one. Easy runs alone
+  cannot give a threshold, and the page says what it takes.
+- **A run counts in the zones of its own day.** Domain time and time in zone read the anchors live now until this change (2026-12-08
+  and later entries), so confirming a threshold rewrote every older run. `zone_set_on` now picks the set of the day; the first of a
+  kind counts for all runs before it. "Show all in today's zones" is a choice on the card, offered only where the two differ.
+- **An edit is a new set.** `set_zone_sets` writes confirmed rows from the athlete's own session, from a chosen day, all or none;
+  nothing is overwritten. Two methods are new, `by_hand` and `max_hr`, both of low confidence. Shares of a highest heart rate are a rough
+  guide, and the sheet says so. An edge moved by hand sends where its zone starts, so that what is seen is what counts.
+- **The suggestion is the nightly proposal,** which already needs two runs and a difference beyond the noise, and is not repeated within
+  56 days of a no. It is one line on the Running page and is taken or refused on the zones page. Nothing changes by itself.
+- **The coach** can propose a number the athlete names and read the history. There is still no tool that confirms.
+- **Planned runs** marked easy or recovery, or called threshold, show the range from the current zones unless the coach gave a figure.
+  Afterwards the page says how long that was held, by the zones of that day and only with a chest strap.

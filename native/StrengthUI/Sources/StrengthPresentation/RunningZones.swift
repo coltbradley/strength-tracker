@@ -2,7 +2,7 @@
 // thresholds, the zones they give, how each was measured, when it goes stale,
 // and the proposed updates waiting. Every value, zone edge and stale flag is
 // the server's. A proposal is only ever in `proposals`, and no zone is drawn
-// from one. Read-only.
+// from one.
 
 import Foundation
 import StrengthCore
@@ -48,20 +48,74 @@ public struct RunningZonesModel: Equatable, Sendable {
     public var thresholds: [ThresholdCard]
     public var tables: [ZoneTable]
 
+    /// One zone by everything the athlete has a threshold for.
+    public struct Zone: Identifiable, Equatable, Sendable {
+        public var id: Int
+        /// "143 to 150 bpm", "about 6:01 /km lately": heart rate first.
+        public var ranges: [String]
+    }
+    /// The pace run lately at the top of each zone (`FitnessLoad.inZones`).
+    var lately: [Fitness.ZonePace] = []
+    private var byHeart: Bool { tables.contains { $0.id == Self.heartTitle && !$0.rows.isEmpty } }
+    /// With heart-rate zones, a pace beside one is what was really run there, or nothing. Shares of a critical speed are zones only without them.
+    public var zones: [Zone] {
+        (1...5).compactMap { n in
+            var ranges = tables.compactMap { t in byHeart && t.id == Self.paceTitle ? nil : t.rows.first { $0.id == n }?.range }
+            if byHeart, let p = lately.first(where: { $0.zone == n }), !ranges.isEmpty { ranges.insert("about \(p.pace) lately", at: 1) }
+            return ranges.isEmpty ? nil : Zone(id: n, ranges: ranges)
+        }
+    }
+    public var latelyNote: String? {
+        guard byHeart, let p = lately.first else { return nil }
+        return "The pace is what your \(p.isTrail ? "trail runs" : "runs") lately show at the top of the zone, on level ground."
+    }
+    /// What the critical speed gives, beside heart-rate zones: threshold and faster.
+    public var hard: ZoneTable? {
+        guard byHeart, let t = tables.first(where: { $0.id == Self.paceTitle }) else { return nil }
+        let rows = t.rows.filter { $0.id >= 4 }.map { ZoneTable.Row(id: $0.id, label: $0.id == 4 ? "Threshold" : "Faster than threshold", range: $0.range) }
+        return rows.isEmpty ? nil : ZoneTable(title: "Paces for hard running", rows: rows, lines: t.lines)
+    }
+    static let heartTitle = "Heart rate zones", paceTitle = "Pace zones"
+    /// What they rest on, each thing said once.
+    public var basis: [String] {
+        var seen = Set<String>()
+        return tables.filter { !$0.rows.isEmpty && !(byHeart && $0.id == Self.paceTitle) || $0.id == Self.heartTitle && !zones.isEmpty }.flatMap(\.lines).filter { seen.insert($0).inserted }
+    }
+    /// The one thing about them to see at once: which threshold is out of date.
+    public var stale: String? {
+        let old = thresholds.filter(\.isStale).map { $0.name.lowercased() }
+        return old.isEmpty || zones.isEmpty ? nil : "Your \(old.joined(separator: " and ")) \(old.count == 1 ? "is" : "are") out of date, so these may be too. Worth a retest."
+    }
+    public static let none = "No zones yet. Set them from your highest heart rate or your own numbers, or confirm a threshold your runs suggest."
+
+    /// One line for the Running page when the newest proposal is waiting; the numbers are on the zones page.
+    static func suggestion(_ d: RunningZones) -> String? {
+        guard let p = d.proposals.first else { return nil }
+        let by = p.proposedBy == "coach" ? "Your coach suggests" : p.method == "watch_estimate" ? "Your watch suggests" : "Your recent runs suggest", v = value(p.anchor, p.value), now = p.currentValue.map { ", not \(value(p.anchor, $0))" } ?? ""
+        return switch p.anchor {
+        case "aet_hr": "\(by) that your zone 2 ends at \(v)\(now)."
+        case "lthr", "critical_speed", "critical_power": "\(by) a threshold of \(v)\(now)."
+        default: nil
+        }
+    }
+
     public static let proposalLabel = "Proposal, not in use"
     public static let proposalNote = "Your zones stay as they are until you confirm one."
 
     static let order = ["critical_speed", "aet_hr", "lthr", "critical_power"]
 
-    public static func build(_ d: RunningZones, timeZone: TimeZone) -> RunningZonesModel {
+    public static func build(_ d: RunningZones, timeZone: TimeZone, lately: [Fitness.ZonePace] = []) -> RunningZonesModel {
         func rank(_ anchor: String) -> Int { order.firstIndex(of: anchor) ?? order.count }
         let live = d.anchors.sorted { (rank($0.anchor), $0.inUse ? 0 : 1, $0.id) < (rank($1.anchor), $1.inUse ? 0 : 1, $1.id) }
         let missing = order.filter { kind in !live.contains { $0.anchor == kind } }
         let cards = (live.map { (rank($0.anchor), card($0, timeZone)) } + missing.map { (rank($0), unset($0, d)) })
             .enumerated().sorted { ($0.element.0, $0.offset) < ($1.element.0, $1.offset) }.map(\.element.1)
         return RunningZonesModel(
-            proposals: d.proposals.map { proposal($0, timeZone) }, thresholds: cards,
-            tables: [heartRate(d), pace(d), power(d)]
+            // The watch's threshold is answered beside ours, once.
+            proposals: d.proposals.filter { $0.id != d.opinions?.watch?.id }.map { proposal($0, timeZone) }, thresholds: cards,
+            tables: [heartRate(d), pace(d), power(d)],
+            // Of the edges as they are: one moved a moment ago has no pace yet.
+            lately: lately.filter { p in d.zones.hr?.zones?.contains { $0.zone == p.zone && $0.high == p.bpm } == true }
         )
     }
 
@@ -82,7 +136,7 @@ public struct RunningZonesModel: Equatable, Sendable {
     /// "Measured from a race, Sun 1 Nov 2026. Low confidence." 180 minus age is
     /// an estimate, never a measurement.
     static func how(_ method: String, _ confidence: String, _ day: String) -> String {
-        let words = method == "maf" ? "Estimated from your age (180 minus age)"
+        let words = method == "maf" ? "Estimated from your age (180 minus age)" : method == "by_hand" ? "Set by hand" : method == "max_hr" ? "Estimated from your highest heart rate"
             : RunIntensityModel.methods[method].map { "Measured \($0)" } ?? "Measured in a way this version does not know"
         return "\(words), \(Dates.longDay(day)). \(RunIntensityModel.sureness(method, confidence))."
     }
@@ -162,7 +216,7 @@ public struct RunningZonesModel: Equatable, Sendable {
     }
 
     static func heartRate(_ d: RunningZones) -> ZoneTable {
-        let title = "Heart rate zones"
+        let title = heartTitle
         let aet = d.anchors.first { $0.anchor == "aet_hr" }, lthr = d.anchors.first { $0.anchor == "lthr" }
         if let v = d.zones.hr, v.outcome != "ok", let low = aet?.value, let high = lthr?.value {
             return ZoneTable(title: title, rows: [], lines: [ZoneTimeModel.tooClose(Int(low.rounded()), Int(high.rounded()))])
@@ -186,7 +240,7 @@ public struct RunningZonesModel: Equatable, Sendable {
     static func pace(_ d: RunningZones) -> ZoneTable {
         let cs = d.anchors.first { $0.anchor == "critical_speed" }
         return table(
-            "Pace zones", d.zones.speed, none: "None until a critical speed is confirmed.\(waiting(d, ["critical_speed"]))", range: paceRange,
+            paceTitle, d.zones.speed, none: "None until a critical speed is confirmed.\(waiting(d, ["critical_speed"]))", range: paceRange,
             lines: [cs.map { "From your critical speed, \(value($0.anchor, $0.value)). For flat ground: hills are not adjusted for." },
                     warning([cs].compactMap { $0 }), soft(d)]
         )

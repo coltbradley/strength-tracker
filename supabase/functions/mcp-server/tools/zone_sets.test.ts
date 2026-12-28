@@ -215,24 +215,45 @@ Deno.test("TP-6 resolveInput: each method's numbers go to the server in the shap
   assertEquals(resolveInput("cp_efforts", { power_efforts: [{ watts: 300, seconds: 600 }] }),
     { efforts: [{ watts: 300, seconds: 600 }] });
   assertEquals(resolveInput("maf", {}), null);
+  assertEquals(resolveInput("by_hand", { anchor: "aet_hr", bpm: 146, zone_floor: 128 }), { bpm: 146, zone_floor: 128 });
+  assertEquals(resolveInput("by_hand", { anchor: "critical_speed", pace_s_per_km: 250 }), { speed_mps: 4 });
+  assertEquals(resolveInput("by_hand", { anchor: "critical_speed", bpm: 146 }), null, "a pace, not a heart rate");
+  assertEquals(resolveInput("max_hr", { max_bpm: 190 }), { max_bpm: 190 });
   assertEquals(resolveInput("training_bests", { efforts: [] }), null, "the engine's methods are not proposable here");
 });
 
 Deno.test("TP-6 get_zone_sets: anchors, waiting proposals and zones, for the owner only, never a proposal's inputs", async () => {
   const zones = { hr: { outcome: "ok", basis: "measured_aet" }, speed: null, power: null, noise: { hr_bpm: 3, cs_pct: 2.5 }, anchors: [] };
+  const old = { zone_set_id: "z0", anchor: "lthr", method: "race_effort", value: 164, proposed_by: "athlete", note: "not sent" };
+  const timeline = [{
+    from: "2026-11-01", is_first: false, hr: { zones: [{ zone: 1, low: 0, high: 126 }, { zone: 2, low: 126, high: null }] }, speed: null, power: null,
+    changed: ["z1"], anchors: [old, { ...old, zone_set_id: "z1", anchor: "aet_hr", method: "by_hand", value: 148 }],
+  }];
   const t = toolHarness(registerGetZoneSets, "get_zone_sets", {
     v_zone_sets: [{ zone_set_id: "z1", anchor: "aet_hr", value: 148, stale: false }],
     v_zone_set_proposals: [{ zone_set_id: "p1", anchor: "lthr", value: 171, current_value: null }],
     athlete_training_prefs: [{ power_source: "native" }],
-  }, TEST_USER, EPHEMERAL, { rpc: { zone_set_zones: () => ({ data: zones }) } });
+  }, TEST_USER, EPHEMERAL, { rpc: { zone_set_zones: () => ({ data: zones }), zone_set_timeline: () => ({ data: timeline }) } });
   const body = payload(await t.run({}));
   assertEquals(body.data.power_source, "native");
   assertEquals(body.data.zones.hr.basis, "measured_aet");
   assertEquals(body.data.anchors.length, 1);
   assertEquals(body.data.proposals_waiting.length, 1);
+  assertEquals(body.data.history, [{
+    from: "2026-11-01", hr_zone_ends_bpm: [126], speed_zone_ends_mps: null, power_zone_ends_w: null,
+    changed: [{ anchor: "aet_hr", method: "by_hand", value: 148, proposed_by: "athlete" }],
+  }], "each change once, with what was new");
+  assertEquals(t.rpcCalls.find((c) => c.name === "zone_set_timeline")!.args, { p_user: TEST_USER });
   assertEquals(t.rpcCalls.find((c) => c.name === "zone_set_zones")!.args, { p_user: TEST_USER });
   for (const c of t.calls) {
     assertEquals(c.filters.includes(`eq:user_id=${TEST_USER}`), true, `${c.table} scoped to the owner`);
     assertEquals(c.columns.includes("inputs"), false, `${c.table}: frozen evidence is not read`);
   }
+});
+
+Deno.test("zones over time propose_zone_set: a zone the athlete names is a proposal by hand, with where it starts", async () => {
+  const t = harness({}, () => ({ data: ok({ anchor: "aet_hr", method: "by_hand", value: 146, zone_floor: 128, confidence: "low" }) }));
+  await t.run({ anchor: "aet_hr", method: "by_hand", bpm: 146, zone_floor: 128 });
+  const ins = t.calls.find((c) => c.table === "zone_sets" && c.insert)!.insert as Record<string, unknown>;
+  assertEquals([ins.method, ins.value, ins.zone_floor, ins.proposed_by, ins.confirmed_at], ["by_hand", 146, 128, "coach", null]);
 });

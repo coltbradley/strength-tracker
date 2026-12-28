@@ -15,6 +15,10 @@
 // Claude Desktop) can confirm an anchor: spec 4.3's "confirm_zone_set is OFF
 // for the in-app coach" holds in the database, not just at the connector.
 //
+// 20261229230000 added by_hand and max_hr: a number the athlete names ("make
+// my zone 2 end at 146") lands as a proposal like any other. The app has its
+// own editor (set_zone_sets), which no tool can call.
+//
 // The engine's own methods (training_bests, cp_bests) are not offered here:
 // the nightly job proposes those from the athlete's runs (v_anchor_candidates).
 //
@@ -40,12 +44,12 @@ type Anchor = typeof ANCHORS[number];
 
 /** The methods a person brings (spec 4.3), by anchor. */
 export const PROPOSABLE_METHODS: Record<Anchor, readonly string[]> = {
-  critical_speed: ["time_trials", "race"],
-  aet_hr: ["lab", "dfa_a1", "hr_drift", "maf"],
-  lthr: ["tt_30min", "race_effort"],
-  critical_power: ["cp_efforts"],
+  critical_speed: ["time_trials", "race", "by_hand"],
+  aet_hr: ["lab", "dfa_a1", "hr_drift", "maf", "by_hand", "max_hr"],
+  lthr: ["tt_30min", "race_effort", "by_hand", "max_hr"],
+  critical_power: ["cp_efforts", "by_hand"],
 };
-const METHODS = ["time_trials", "race", "lab", "dfa_a1", "hr_drift", "maf", "tt_30min", "race_effort", "cp_efforts"] as const;
+const METHODS = ["time_trials", "race", "lab", "dfa_a1", "hr_drift", "maf", "tt_30min", "race_effort", "cp_efforts", "by_hand", "max_hr"] as const;
 
 const RO = { readOnlyHint: true, destructiveHint: false, openWorldHint: false } as const;
 
@@ -55,7 +59,7 @@ const ANCHOR_READING =
   "designated source counts, in_use). confidence follows the method " +
   "(spec: lab, 2-3 time trials, a 30-min TT, CP efforts are high; training " +
   "bests, DFA-alpha1, a drift test, race efforts are medium; a race plus " +
-  "one effort and MAF are low). stale: measured more than 12 weeks ago or " +
+  "one effort, MAF, a number set by hand and shares of a maximum HR are low). stale: measured more than 12 weeks ago or " +
   "a 14+ day running gap since; say so before using it. Without a confirmed " +
   "AeT the Z2/Z3 boundary is 0.90 x LTHR, an ESTIMATE: say that too.";
 
@@ -64,6 +68,21 @@ function maybe<T>(res: { data: T | null; error: { message: string } | null }, wh
   return res.data;
 }
 
+interface ZoneVerdict {
+  zones?: { zone: number; high: number | null }[];
+}
+/** One entry of zone_set_timeline. */
+interface ZoneChange {
+  from: string;
+  hr: ZoneVerdict | null;
+  speed: ZoneVerdict | null;
+  power: ZoneVerdict | null;
+  changed: string[];
+  anchors: { zone_set_id: string; anchor: string; method: string; value: number; proposed_by: string }[];
+}
+/** Where zones 1 to 4 end; null without zones. */
+const ends = (v: ZoneVerdict | null): number[] | null => v?.zones?.flatMap((z) => (z.high === null ? [] : [z.high])) ?? null;
+
 interface Verdict {
   outcome: string;
   reason: string;
@@ -71,6 +90,7 @@ interface Verdict {
   d_prime_m?: number | null;
   w_prime_j?: number | null;
   confidence?: string;
+  zone_floor?: number | null;
   inputs?: Record<string, unknown>;
 }
 
@@ -84,14 +104,18 @@ export function registerGetZoneSets(server: McpServer, db: Db, ctx: RequestConte
         "AeT HR, LTHR and CP (per power source) with method, confidence, when " +
         "measured and whether stale; the proposals waiting for the athlete " +
         "(from you or the nightly engine); their power source; and the HR, " +
-        "speed and power zones the live anchors give. Read it before " +
+        "speed and power zones the live anchors give; and history, every change " +
+        "of their zones with the day it counts from and which anchors were new. " +
+        "A moved zone is often a better measurement, not fitness. Speed zones are " +
+        "shares of critical speed, for threshold and faster: never give speed zone 2 " +
+        "as the pace at the top of heart-rate zone 2, which is usually much slower. Read it before " +
         "propose_zone_set. " + ANCHOR_READING,
       annotations: RO,
       inputSchema: {},
     },
     () =>
       guard(ctx, "get_zone_sets", async () => {
-        const [live, pending, zones, prefs] = await Promise.all([
+        const [live, pending, zones, prefs, timeline] = await Promise.all([
           db.client.from("v_zone_sets").select(
             "zone_set_id, anchor, method, confidence, value, d_prime_m, w_prime_j, power_source, in_use, " +
               "measured_on, age_days, stale, stale_reason, proposed_by, confirmed_at, note",
@@ -103,6 +127,7 @@ export function registerGetZoneSets(server: McpServer, db: Db, ctx: RequestConte
           db.client.rpc("zone_set_zones", { p_user: db.ownerId }),
           db.client.from("athlete_training_prefs").select("power_source")
             .eq("user_id", db.ownerId).maybeSingle(),
+          db.client.rpc("zone_set_timeline", { p_user: db.ownerId }),
         ]);
         const z = must(zones, "zones") as Record<string, unknown> | null;
         return jsonResult({
@@ -111,6 +136,14 @@ export function registerGetZoneSets(server: McpServer, db: Db, ctx: RequestConte
             proposals_waiting: must(pending, "proposals"),
             power_source: (maybe(prefs, "training prefs") as { power_source: string | null } | null)?.power_source ?? null,
             zones: z ? { hr: z.hr ?? null, speed: z.speed ?? null, power: z.power ?? null, noise: z.noise ?? null } : null,
+            history: ((must(timeline, "history") ?? []) as ZoneChange[]).map((c) => ({
+              from: c.from,
+              hr_zone_ends_bpm: ends(c.hr),
+              speed_zone_ends_mps: ends(c.speed),
+              power_zone_ends_w: ends(c.power),
+              changed: c.anchors.filter((a) => c.changed.includes(a.zone_set_id))
+                .map(({ anchor, method, value, proposed_by }) => ({ anchor, method, value, proposed_by })),
+            })),
           },
           metadata: {
             note: ANCHOR_READING + " Proposals are NOT anchors until the athlete confirms them in the app.",
@@ -152,6 +185,17 @@ export function resolveInput(method: string, a: Record<string, unknown>): Record
       return has("age") ? { age: a.age } : null;
     case "cp_efforts":
       return has("power_efforts") ? { efforts: a.power_efforts } : null;
+    case "max_hr":
+      return has("max_bpm") ? { max_bpm: a.max_bpm } : null;
+    case "by_hand":
+      switch (a.anchor) {
+        case "critical_speed":
+          return has("pace_s_per_km") ? { speed_mps: Math.round(1e6 / (a.pace_s_per_km as number)) / 1000 } : null;
+        case "critical_power":
+          return has("watts") ? { watts: a.watts } : null;
+        default:
+          return has("bpm") ? { bpm: a.bpm, ...(a.zone_floor === undefined ? {} : { zone_floor: a.zone_floor }) } : null;
+      }
     default:
       return null;
   }
@@ -167,6 +211,8 @@ const NEEDS: Record<string, string> = {
   hr_drift: "start_hr, drift (Pa:Hr drift, percent) and test_minutes",
   maf: "age",
   cp_efforts: "power_efforts (2 or 3: watts and seconds, 3-12 min each, one power source)",
+  max_hr: "max_bpm (the highest heart rate they have seen)",
+  by_hand: "the athlete's own number: bpm (aet_hr, lthr), pace_s_per_km (critical_speed) or watts (critical_power)",
 };
 
 interface PendingRow {
@@ -193,7 +239,12 @@ export function registerProposeZoneSet(server: McpServer, db: Db, ctx: RequestCo
         "hr_drift (a 40-60 min steady run: its starting HR and Pa:Hr drift, " +
         "under 5% means that HR is at or below AeT) or maf (180 - age, only " +
         "when they have no LTHR); critical_power by cp_efforts (2-3 efforts of " +
-        "3-12 min from ONE power source). The value is computed by the " +
+        "3-12 min from ONE power source). When they want to SET a zone " +
+        "themselves, use by_hand with the number they name (aet_hr is where " +
+        "zone 2 ends, lthr where zone 4 ends; zone_floor is where that zone " +
+        "starts, only if they say), or max_hr for both heart-rate anchors from " +
+        "their highest heart rate (a rough guide; say so). They can also edit " +
+        "their zones in the app, under Running, Your zones. The value is computed by the " +
         "server, never by you. Never estimate a number they did not give. " +
         "Until the athlete confirms it, it is not their anchor; confirming " +
         "replaces the current one of that kind. Training bests are proposed " +
@@ -209,7 +260,11 @@ export function registerProposeZoneSet(server: McpServer, db: Db, ctx: RequestCo
         avg_hr_last_20: z.number().positive().max(250).optional().describe("tt_30min."),
         race_minutes: z.number().positive().max(600).optional().describe("race_effort."),
         avg_hr: z.number().positive().max(250).optional().describe("race_effort: the race's average HR."),
-        bpm: z.number().positive().max(250).optional().describe("lab, dfa_a1."),
+        bpm: z.number().positive().max(250).optional().describe("lab, dfa_a1, by_hand."),
+        zone_floor: z.number().positive().max(250).optional().describe("by_hand, aet_hr or lthr: where that zone starts, only if they said."),
+        max_bpm: z.number().positive().max(250).optional().describe("max_hr."),
+        pace_s_per_km: z.number().min(125).max(1000).optional().describe("by_hand, critical_speed: seconds per kilometre."),
+        watts: z.number().positive().max(800).optional().describe("by_hand, critical_power."),
         source_detail: trimmedText(200, "source_detail").optional().describe(
           "lab, dfa_a1: where the number came from (the lab, the app), as they said it.",
         ),
@@ -283,6 +338,7 @@ export function registerProposeZoneSet(server: McpServer, db: Db, ctx: RequestCo
             value: verdict.value,
             d_prime_m: verdict.d_prime_m ?? null,
             w_prime_j: verdict.w_prime_j ?? null,
+            zone_floor: verdict.zone_floor ?? null,
             power_source: powerSource,
             measured_on: measuredOn,
             inputs: input,

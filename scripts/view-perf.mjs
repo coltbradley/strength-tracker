@@ -148,6 +148,8 @@ export const BUDGETS = {
   // coach-state read) and the candidates are read nightly.
   ...both("v_run_best_efforts", 2500, "per run: time, distance and power unnested into 5 s buckets, then each of six durations' best window; 8 weeks of runs"),
   ...both("v_run_domain_time", 2500, "per run: time (twice, shifted), heart rate and the upper channel unnested and classified sample by sample; 8 weeks of runs"),
+  // Zones over time: the same twice, by the zones of the run's day and by today's.
+  ...both("v_run_domain_time_zones", 5000, "v_run_domain_time twice over: every sample classified by the zones of its day and by today's; 8 weeks of runs"),
   ...both("v_anchor_candidates", 5000, "reads v_run_best_efforts in full, plus the drift test's per-minute HR and speed for every flat run of 40+ minutes; 8 weeks of runs; read by the nightly job"),
   // TP-5. Measured 2026-12-08 on the owner's Mac mini at nice 5, beside other
   // suites, runner scale 0.70: rls 913-935 ms, service 631-693 (about 1,330
@@ -306,6 +308,10 @@ function tp6Sql(U) {
     (${U}, 'lthr', 'tt_30min', 172, null, current_date - 20, '{}'),
     (${U}, 'critical_speed', 'time_trials', 4.0, null, current_date - 20, '{}'),
     (${U}, 'critical_power', 'cp_efforts', 300, 'native', current_date - 20, '{}');
+  -- Zones over time: a revision a month for three years, which every run's day is looked up in.
+  insert into zone_sets (user_id, anchor, method, value, measured_on, starts_on, inputs, confirmed_at, created_at)
+  select ${U}, a.anchor, 'by_hand', a.value + i % 3, current_date - 30 * i, current_date - 30 * i, '{}', now(), now()
+    from generate_series(36, 0, -1) i, (values ('aet_hr', 143), ('lthr', 170)) a(anchor, value);
   insert into activities (user_id, source, external_id, sport, started_at, elapsed_s, moving_s, distance_m)
   select ${U}, 'manual', 'tm' || i, 'treadmill running', now() - (i * interval '7 days') - interval '50 hours', 2700, 2700, 8100
   from generate_series(0, 9) i;
@@ -1113,6 +1119,10 @@ async function decemberProbes(db, userId) {
       { name: "activity detail: HR zone time (rls)", object: "activity_hr_zone_time", role: "authenticated",
         sql: `select count(*)::int n, coalesce(sum(length(t::text)), 0)::bigint bytes
                 from public.activity_hr_zone_time('${run.id}') t` },
+      { name: "zones page: every change of zones (rls)", object: "zone_set_timeline", role: "authenticated",
+        sql: `select length(public.zone_set_timeline(${U})::text)` },
+      { name: "zones page: threshold two ways (rls)", object: "threshold_opinions", role: "authenticated",
+        sql: `select length(public.threshold_opinions(${U})::text)` },
       // The post-run log: the guard stamps a confirmation time from the
       // athlete's history and supersedes the live note on every copy.
       { name: "insert annotation (rls)", object: "activity_annotations", role: "authenticated", writes: true,

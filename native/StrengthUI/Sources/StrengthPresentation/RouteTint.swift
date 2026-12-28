@@ -168,7 +168,7 @@ extension RouteTimeline {
         if let z = zones, z.outcome == "ok", z.zones.count == 5 {
             let all = z.zones.sorted { $0.zone < $1.zone }
             return RouteTint(.heartRate, route: route, samples: values, edges: all.dropFirst().map(\.low),
-                             names: all.map { ("Zone \($0.zone)", ZoneTimeModel.range($0)) }, notes: ["Your zones as they are now.", Self.later])
+                             names: all.map { ("Zone \($0.zone)", ZoneTimeModel.range($0)) }, notes: ["The zones you had that day.", Self.later])
         }
         let known = values.compactMap(\.value).sorted()
         guard known.count >= 10 else { return nil }

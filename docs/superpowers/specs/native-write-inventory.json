@@ -886,6 +886,12 @@
     {
       "file": "supabase/functions/mcp-server/tools/zone_sets.ts",
       "kind": "rpc",
+      "target": "zone_set_timeline",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/mcp-server/tools/zone_sets.ts",
+      "kind": "rpc",
       "target": "zone_set_zones",
       "count": 1
     },
