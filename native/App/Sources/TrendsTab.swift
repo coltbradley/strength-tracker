@@ -42,10 +42,7 @@ struct TrendsTab: View {
                         case .load: TrainingLoadScreen(reads: reads, timeZone: zone, today: day.today, reload: reload)
                         case .running: RunningPage(reads: reads, zone: zone, today: day.today, reload: reload)
                         case .body:
-                            // Twenty-eight days ending today; a day early on the
-                            // instant, so no zone's first day is cut.
-                            WellnessScreen(reads: reads, timeZone: zone, unit: unit, today: day.today, since: day.adding(-27),
-                                           weighedSince: Self.now.addingTimeInterval(-29 * 86_400).ISO8601Format(), reload: reload)
+                            WellnessScreen(reads: reads, timeZone: zone, unit: unit, now: Self.now, reload: reload)
                         case .season:
                             SeasonScreen(reads: reads, timeZone: zone, unit: unit, today: day.today,
                                          calendarFrom: day.adding(-14), calendarTo: day.adding(28), reload: reload)

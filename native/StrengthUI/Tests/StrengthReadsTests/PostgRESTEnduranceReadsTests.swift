@@ -213,4 +213,16 @@ struct PostgRESTEnduranceReadsTests {
         #expect(server.query("wellness_daily")["day"] == ["gte.2026-11-11"])
         #expect(server.query("v_bodyweight")["measured_at"] == ["gte.2026-11-10T00:00:00Z"])
     }
+
+    @Test("the body's context reads tags and each day's load from the same day on")
+    func bodyContext() async throws {
+        let server = StubServer()
+        server.route("v_checkins_local", 200, #"[{"local_date":"2026-12-05","tags":["slept_badly"]}]"#)
+        server.route("v_daily_session_load", 200, #"[{"local_date":"2026-12-05","sessions":2,"rated_sessions":1,"estimated_sessions":1,"withheld_sessions":0,"load_au":"300","load_au_est":120}]"#)
+        let got = try #require(await makeReads(server).bodyContext(since: "2026-11-03"))
+        #expect(got.value.checkIns == [DayTags(localDate: "2026-12-05", tags: ["slept_badly"])])
+        #expect(got.value.load.first?.whole == 420)
+        #expect(server.query("v_checkins_local")["local_date"] == ["gte.2026-11-03"])
+        #expect(server.query("v_daily_session_load")["local_date"] == ["gte.2026-11-03"])
+    }
 }

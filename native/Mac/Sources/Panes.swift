@@ -111,10 +111,7 @@ struct PageView: View {
         case .zones:
             RunningZonesScreen(reads: d.reads, timeZone: d.timeZone, reload: d.reload)
         case .body:
-            // Twenty-eight days ending today; a day early on the instant, so
-            // no zone's first day is cut.
-            WellnessScreen(reads: d.reads, timeZone: d.timeZone, unit: d.unit, today: day.today, since: day.adding(-27),
-                           weighedSince: d.now().addingTimeInterval(-29 * 86_400).ISO8601Format(), reload: d.reload)
+            WellnessScreen(reads: d.reads, timeZone: d.timeZone, unit: d.unit, now: d.now(), reload: d.reload)
         }
     }
 }
