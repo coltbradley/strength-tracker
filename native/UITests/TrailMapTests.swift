@@ -73,6 +73,15 @@ final class TrailMapTests: XCTestCase {
         XCTAssertTrue(map.waitForExistence(timeout: 8))
         // Its page alone: the record's own switch is gone, and the page has one of its parts.
         XCTAssertFalse(app.buttons["Strength"].exists)
+        // From far down one part, each other part starts at its top.
+        let title = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Long trail run'"))
+        for part in ["Splits", "Charts"] {
+            tapWhenReady(app.buttons["Overview"])
+            for _ in 0..<5 { app.swipeUp() }
+            tapWhenReady(app.buttons[part])
+            Thread.sleep(forTimeInterval: 1)
+            XCTAssertTrue(title.allElementsBoundByIndex.contains(where: \.isHittable), "\(part) starts at its top")
+        }
         tapWhenReady(app.buttons["Splits"])
         XCTAssertTrue(app.staticTexts["Biggest climbs"].waitForExistence(timeout: 5))
         // The watch's own laps first; a switch shows the splits, ten and then all of them.

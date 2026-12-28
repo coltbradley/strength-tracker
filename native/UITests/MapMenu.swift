@@ -10,7 +10,12 @@ extension XCUIApplication {
         for item in items {
             let button = buttons[item].firstMatch
             // At the largest text the menu scrolls.
-            for _ in 0..<6 where !(button.waitForExistence(timeout: 1) && button.isHittable) { collectionViews.firstMatch.swipeUp(velocity: .slow) }
+            // While it moves its items may have no point to touch, which `isHittable` throws on: their frames say enough.
+            let window = windows.firstMatch.frame
+            for _ in 0..<6 where !(button.waitForExistence(timeout: 1) && window.insetBy(dx: 0, dy: 30).contains(CGPoint(x: button.frame.midX, y: button.frame.midY))) {
+                collectionViews.firstMatch.swipeUp(velocity: .slow)
+                Thread.sleep(forTimeInterval: 0.8)
+            }
             XCTAssertTrue(button.exists, "no \(item) in the menu: \(debugDescription)", file: file, line: line)
             button.tap()
         }

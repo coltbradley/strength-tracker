@@ -168,7 +168,7 @@ final class MapFullScreenTests: XCTestCase {
 
         // Closed while sideways, the app is upright at once, with the phone still turned.
         XCUIDevice.shared.orientation = .landscapeLeft
-        wait("the map turned", app) { isSideways(app) }
+        wait("the map turned", app) { isSideways(app) && app.windows.firstMatch.frame.origin == .zero }
         done.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         wait("the app is upright", app) { !isSideways(app) }
         XCTAssertTrue(app.buttons["run-map"].waitForExistence(timeout: 5))

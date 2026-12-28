@@ -219,6 +219,8 @@ struct RaceFormSheet: View {
             }
             .formStyle(.grouped)
             .disabled(isSaving)
+            // What stood in the way may be put right now.
+            .onChange(of: draft) { problem = nil }
             .navigationTitle(draft.title)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(isSaving) }

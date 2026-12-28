@@ -231,51 +231,49 @@ struct ActivityDetailView: View {
     @Environment(\.routeMap) private var routeMap
     @Environment(\.screenColors) private var colors
 
-    private static let top = "activity-top"
-
     var body: some View {
-        ScrollViewReader { page in
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    ActivityHeader(model: model).id(Self.top)
-                    switch showing {
-                    case .overview:
-                        line
-                        // Under the map: it comes a moment later, and would push the map away.
-                        RunStoryView(id: id, reads: reads as? any RunStoryReads, timeZone: timeZone, above: 20)
-                        if let ground { SameGroundView(ground: ground, racing: $racing) }
-                        FactGrid(facts: model.facts)
-                        if let fuel = model.fuel, let reads = reads as? any FuelReads { RunFuelView(subject: fuel, reads: reads, timeZone: timeZone) }
-                        if model.isRun { RunFormCard(id: id, reads: reads, timeZone: timeZone, at: $at) }
-                        ActivityNotes(notes: model.notes)
-                        RaceRunEntry(reads: reads, id: id, timeZone: timeZone).racePages(reads, timeZone)
-                    case .workout:
-                        if let reps = model.reps { RepSessionView(session: reps, isTrack: model.isTrack, id: id, reads: reads, timeZone: timeZone, state: repState) }
-                    case .charts:
-                        // The place under the finger, where there is one to show.
-                        if model.route != nil { line }
-                        if !model.charts.isEmpty { ActivityChartsView(model: model, at: $at) }
-                        ZoneTimeView(model: model.zoneTime)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                ActivityHeader(model: model)
+                switch showing {
+                case .overview:
+                    line
+                    // Under the map: it comes a moment later, and would push the map away.
+                    RunStoryView(id: id, reads: reads as? any RunStoryReads, timeZone: timeZone, above: 20)
+                    if let ground { SameGroundView(ground: ground, racing: $racing) }
+                    FactGrid(facts: model.facts)
+                    if let fuel = model.fuel, let reads = reads as? any FuelReads { RunFuelView(subject: fuel, reads: reads, timeZone: timeZone) }
+                    if model.isRun { RunFormCard(id: id, reads: reads, timeZone: timeZone, at: $at) }
+                    ActivityNotes(notes: model.notes)
+                    RaceRunEntry(reads: reads, id: id, timeZone: timeZone).racePages(reads, timeZone)
+                case .workout:
+                    if let reps = model.reps { RepSessionView(session: reps, isTrack: model.isTrack, id: id, reads: reads, timeZone: timeZone, state: repState) }
+                case .charts:
+                    // The place under the finger, where there is one to show.
+                    if model.route != nil { line }
+                    if !model.charts.isEmpty { ActivityChartsView(model: model, at: $at) }
+                    ZoneTimeView(model: model.zoneTime)
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Time by intensity").font(Words.strong)
+                        if !model.intensity.isEmpty { FactGrid(facts: model.intensity) }
+                        Text(model.intensityBasis).font(Words.plain).foregroundStyle(Theme.textDim)
+                    }
+                case .splits:
+                    SplitsOrLaps(splits: model.splits, laps: model.laps, choice: $choice, go: goer)
+                    if !model.climbs.isEmpty {
                         VStack(alignment: .leading, spacing: 8) {
-                            Text("Time by intensity").font(Words.strong)
-                            if !model.intensity.isEmpty { FactGrid(facts: model.intensity) }
-                            Text(model.intensityBasis).font(Words.plain).foregroundStyle(Theme.textDim)
-                        }
-                    case .splits:
-                        SplitsOrLaps(splits: model.splits, laps: model.laps, choice: $choice, go: goer(page))
-                        if !model.climbs.isEmpty {
-                            VStack(alignment: .leading, spacing: 8) {
-                                Text("Biggest climbs").font(Words.strong)
-                                ForEach(model.climbs) { FactView(fact: $0, prominent: false) }
-                            }
+                            Text("Biggest climbs").font(Words.strong)
+                            ForEach(model.climbs) { FactView(fact: $0, prominent: false) }
                         }
                     }
                 }
-                .padding(16)
-                .frame(maxWidth: 1000, alignment: .leading)
-                .textSelection(.enabled)
             }
+            .padding(16)
+            .frame(maxWidth: 1000, alignment: .leading)
+            .textSelection(.enabled)
         }
+        // Each part starts at its top: kept, the place in a long part is past the end of a short one, and the page is empty.
+        .id(showing)
         .background { colors?.page.ignoresSafeArea() }
         .safeAreaInset(edge: .top, spacing: 0) { partPicker }
         // Beside the page, which does not wait for it. Without an answer there is no such part.
@@ -287,12 +285,11 @@ struct ActivityDetailView: View {
     }
 
     /// From a split to the map, its playhead at the split's start.
-    private func goer(_ page: ScrollViewProxy) -> ((Double) -> Void)? {
+    private var goer: ((Double) -> Void)? {
         guard model.timeline != nil else { return nil }
         return { t in
             at = t
             part = .overview
-            page.scrollTo(Self.top, anchor: .top)
         }
     }
 
