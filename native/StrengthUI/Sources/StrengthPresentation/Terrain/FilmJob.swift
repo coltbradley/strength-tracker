@@ -35,7 +35,7 @@ public struct FilmSpec: Codable, Equatable, Sendable {
     }
 
     /// Raised when the pictures change, so an update never joins old pieces to new.
-    static let version = 4
+    static let version = 5
 
     public var hash: String {
         Self.mark(["\(Self.version)", activity, owner, "\(hidesEnds)", look, "\(isDark)", place ?? "", "\(frames)", content] + (distance.map { [$0] } ?? []))
@@ -229,7 +229,7 @@ public struct FilmChipStay: Equatable, Sendable {
 /// What the film's chip and sheet say.
 public enum FilmText {
     public static let share = "Share film"
-    public static let about = "A 19 second film of this run, made on this phone. Nothing is sent until you share it."
+    public static func about(_ seconds: Double) -> String { "A film of this run, \(Int(seconds)) seconds long, made on this phone. Nothing is sent until you share it." }
     public static let hide = "Hide start and finish"
     public static let hideMore = "Leaves the first and last part of the run off the film, so it does not show where you set out. The numbers stay those of the whole run."
     public static let make = "Make film"

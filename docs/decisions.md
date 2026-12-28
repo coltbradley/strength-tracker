@@ -10365,3 +10365,28 @@ page, off the main thread. Nothing is stored, and no server, coach or MCP change
   it. That it was put away is kept with the film, so opening the app again does not bring the chip back. A film is still kept
   for a day.
 - **Closing the chip no longer deletes a finished film.** It is deleted from its own page, or once it is shared.
+
+## 2026-12-28: The camera goes along with the dot (iPhone)
+
+- **The dot is always in sight,** in the films and while the playhead plays over the 3D view. Before, the turn was the same small
+  one for every run, a hill in the way only raised the camera, and nobody asked whether the dot could be seen: behind a ridge it
+  was gone for six seconds.
+- **The whole way is chosen before the first picture** (`FollowPath`). A search over turn, tilt and distance looks ahead over the
+  whole run, against the ground, the trees, the buildings and the landmarks that are drawn (`SceneSight`), and picks the calmest
+  turn that sees everything. So a turn begins long before the hill it goes round, and nothing is corrected on the way. The same
+  run always gets the same way, or pieces of a film made at different times would not fit.
+- **It need not stay behind the runner.** An out and back, laps and switchbacks do not swing it. Where nothing asks for a turn it
+  drifts round at 3 degrees a second.
+- **Limits** (`Calm`): turning 12 degrees a second and mostly 3, changing by at most 7 a second; tilting 5 a second; coming closer
+  or going away 35% a second; what it looks at moves at most 0.22 heights of the picture a second. No roll. Why these: steady
+  movement is comfortable and a change of it is not (Meta's guide to locomotion comfort); moving pictures make people sick most
+  when they go to and fro every 2.5 to 5 seconds (Diels and Howarth 2013), so it turns back only when it must; drums meant to
+  make people sick turn at 60 degrees a second; and RED's guide to panning lets a thing take 7 seconds to cross the picture,
+  which is a little slower than this, as here the eye rests on the dot. The numbers are our own choice within that.
+- **A film is 19 to 30 seconds long.** A run that moves a lot over its map is shown for longer, not faster. The length comes from
+  the route alone, so the film's pieces are known before there is a model.
+- **In the 3D view a finger ends it.** From then on the map is the person's until "Follow", or until the playhead is played again.
+  A playhead dragged by hand leaves the view alone until the dot would be hidden or near the edge; the view then comes after it
+  slowly. With Reduce Motion it never turns: a fade to a view that sees the dot, three seconds apart at least.
+- **Turned to its side and back,** the phone keeps the same ground in the middle at the same size, and the way is planned anew
+  from there.

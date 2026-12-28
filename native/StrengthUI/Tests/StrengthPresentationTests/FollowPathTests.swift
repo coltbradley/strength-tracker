@@ -1,0 +1,361 @@
+// The camera that goes along with the dot, on made-up ground that is hard on
+// it: on every picture the dot must be in sight and the movement one that
+// nobody feels. The way it went before is measured beside it.
+
+import Foundation
+import Testing
+@testable import StrengthPresentation
+@testable import StrengthReads
+
+private typealias P = SIMD2<Double>
+
+/// Made-up ground and a run on it, in metres east and north.
+private struct Shape {
+    var name: String
+    var model: TerrainModel
+    var line: SceneLine
+    var sight: SceneSight
+    var length: Float
+    var route: RouteDrawing
+
+    init(_ name: String, _ way: [P], legs: [(SkiKind, Int, Int)] = [], blocks: Bool = false, _ height: (P) -> Double) throws {
+        self.name = name
+        var text = "", last = (0, 0)
+        func put(_ v: Int) {
+            var n = v < 0 ? ~(v << 1) : v << 1
+            while n >= 32 {
+                text.unicodeScalars.append(UnicodeScalar(UInt8((n & 31 | 32) + 63)))
+                n >>= 5
+            }
+            text.unicodeScalars.append(UnicodeScalar(UInt8(n + 63)))
+        }
+        for p in way {
+            let q = (Int((p.y / 111_320 * 1e5).rounded()), Int((p.x / 111_320 * 1e5).rounded()))
+            put(q.0 - last.0)
+            put(q.1 - last.1)
+            last = q
+        }
+        var route = try #require(RouteDrawing(ActivityRoute(segments: [text], kmMarkers: [], trimRadiusM: 200)))
+        if !legs.isEmpty {
+            let points = route.lines[0], share = points.count == way.count
+            #expect(share, "a point was dropped")
+            var far = [0.0]
+            for (a, b) in zip(points, points.dropFirst()) { far.append(far[far.count - 1] + hypot(a.x - b.x, a.y - b.y) * route.metresPerUnit) }
+            route.legs = legs.enumerated().map { RouteLeg(id: $0, kind: $1.0, lines: [Array(points[$1.1...$1.2])], on: [RouteSpan(line: 0, from: far[$1.1], to: far[$1.2])]) }
+        }
+        length = Float(route.filmLength)
+        self.route = route
+        let (sw, ne) = route.corners, box = try #require(TerrainBox(south: sw.lat, west: sw.lon, north: ne.lat, east: ne.lon))
+        var heights: [Float] = []
+        for r in 0..<box.rows {
+            for c in 0..<box.columns { heights.append(Float(height(P((box.west + Double(c) * box.cell) * 360 - 180, Mercator.lat(box.north + Double(r) * box.cell)) * 111_320))) }
+        }
+        model = try #require(TerrainModel(route: route, grid: TerrainGrid(box: box, heights: heights)))
+        line = try #require(SceneLine(model))
+        var corners: [Float] = [], triangles: [UInt32] = []
+        if blocks {
+            // Houses as SceneCity draws them: low beside the run, higher away from it.
+            let far = SceneCity.Distance(line, model), reach = model.reach
+            for x in stride(from: -reach.x + 0.1, to: reach.x - 0.2, by: 0.16) {
+                for z in stride(from: -reach.z + 0.1, to: reach.z - 0.2, by: 0.16) {
+                    let away = far.at(SIMD2(x + 0.05, z + 0.05)) - 0.05
+                    guard away > 0.01 else { continue }
+                    let y = (model.height(x: x, z: z) ?? 0) + min(0.5, SceneCity.low + max(0, away - SceneCity.free) * SceneCity.rise), n = UInt32(corners.count / 4)
+                    for (a, b) in [(0, 0), (1, 0), (1, 1), (0, 1)] as [(Float, Float)] { corners += [x + a * 0.1, y, z + b * 0.1, 0] }
+                    triangles += [n, n + 1, n + 2, n, n + 2, n + 3]
+                }
+            }
+        }
+        sight = SceneSight(model, plants: [], shapes: [(corners, triangles, 4)], look: nil)
+    }
+
+    func film() -> FilmPlan {
+        FilmPlan(model: model, line: line, card: RunCard(activity: "a", title: name, day: nil, metres: 10_000, climbed: 100), sight: sight, seconds: length)
+    }
+
+    static func ring(_ x: Double, _ y: Double, _ n: Int = 240, _ times: Double = 1) -> [P] { (0...n).map { let a = Double($0) / Double(n) * 2 * .pi * times; return P(x * cos(a), y * sin(a)) } }
+    static func bend(_ marks: [P], _ step: Double = 25) -> [P] {
+        var out = [marks[0]]
+        for (a, b) in zip(marks, marks.dropFirst()) {
+            let d = b - a, n = max(1, Int((d * d).sum().squareRoot() / step))
+            for i in 1...n { out.append(a + d * (Double(i) / Double(n))) }
+        }
+        return out
+    }
+
+    static func all() throws -> [Shape] {
+        func bump(_ v: Double, _ wide: Double) -> Double { exp(-v * v / wide / wide) }
+        // Up a slope to and fro.
+        let zig = bend((0..<14).map { P($0 % 2 == 0 ? -500 : 500, Double($0) * 130 - 900) }), river = (0...200).map { i -> P in let y = Double(i) * 40 - 4_000; return P(500 * sin(y / 700), y) }
+        var day: [P] = [], legs: [(SkiKind, Int, Int)] = []
+        for lap in 0..<18 {
+            let side = Double(lap % 3 - 1) * 260, from = day.count
+            day += bend([P(-300 + side * 0.2, -1_100), P(side, 1_100)], 60)
+            legs.append((.lift, from, day.count - 1))
+            let top = day.count - 1
+            day += (1...50).map { i in let u = Double(i) / 50; return P(side + (500 + side * 0.4) * sin(u * .pi) + 60 * sin(u * 40), 1_100 - 2_200 * u) }
+            legs.append((.run, top, day.count - 1))
+        }
+        let slope: (P) -> Double = { 900 + $0.y * 0.32 + 60 * sin($0.x / 300) }
+        return [
+            try Shape("ridge", bend([P(-3_000, -400), P(3_000, -400), P(3_400, 0), P(3_000, 400), P(-3_000, 400)])) { 300 + 700 * bump($0.y, 260) * (1 + 0.2 * sin($0.x / 500)) },
+            try Shape("bowl", ring(1_800, 1_500)) { 300 + 600 * (1 - bump(($0 * $0).sum().squareRoot(), 2_000)) },
+            try Shape("canyon", river) { 700 - 450 * bump($0.x - 500 * sin($0.y / 700), 240) },
+            try Shape("peak", ring(1_400, 1_400)) { 200 + 1_100 * bump(($0 * $0).sum().squareRoot(), 900) },
+            try Shape("switchbacks", zig) { 400 + $0.y * 0.4 + 150 * sin($0.x / 600) },
+            try Shape("out and back", bend([P(-2_500, -300), P(0, 200), P(2_600, 500), P(0, 200), P(-2_500, -300)])) { 400 + 300 * sin($0.x / 700) * cos($0.y / 500) },
+            try Shape("loop", ring(4_000, 2_600)) { 400 + 200 * sin($0.x / 900) + 160 * cos($0.y / 800) },
+            try Shape("laps", ring(75, 45, 1_200, 25)) { _ in 20 },
+            try Shape("tiny", ring(220, 160)) { 100 + $0.x * 0.05 },
+            try Shape("ski day", day, legs: legs, slope),
+            try Shape("city", bend([P(-1_500, -1_500), P(-1_500, 300), P(200, 300), P(200, -900), P(1_500, -900), P(1_500, 1_500), P(-400, 1_500), P(-400, 300)]), blocks: true) { 30 + 40 * sin($0.x / 900) },
+            try Shape("flat", bend([P(-4_000, 0), P(-1_000, 1_800), P(2_000, 900), P(4_000, -1_500)])) { _ in 10 },
+            try Shape("very long", bend((0..<40).map { P(Double($0) * 1_000 - 20_000, 3_500 * sin(Double($0) * 1.1)) }, 80)) { 600 + 500 * sin($0.x / 2_500) * cos($0.y / 2_100) },
+        ]
+    }
+}
+
+/// What a viewer goes through.
+struct Ride {
+    var seconds: Float = 0, hidden: Float = 0, longest: Float = 0, outside: Float = 0, strayed: Float = 0
+    /// In degrees a second, and a second for that.
+    var turn: Float = 0, turnChange: Float = 0, tilt: Float = 0
+    var zoom: Float = 0
+    /// Of the ground in the picture, in its heights a second: half of it and nearly all of it moves slower.
+    var middle: Float = 0, most: Float = 0
+    var turned: Float = 0
+    var reversals = 0
+
+    static let names = "              secs hidden% longest outside%  turn/s turn/s2 tilt/s zoom/s ground p50  p95  turned back"
+
+    func row(_ name: String) -> String {
+        func f(_ v: Float, _ d: Int, _ w: Int) -> String { let t = String(format: "%.\(d)f", Double(v)); return String(repeating: " ", count: max(0, w - t.count)) + t }
+        return name.padding(toLength: 14, withPad: " ", startingAt: 0) + f(seconds, 0, 4) + f(hidden * 100, 1, 8) + f(longest, 2, 8) + f(outside * 100, 1, 9) + f(turn, 1, 8) + f(turnChange, 1, 8)
+            + f(tilt, 1, 7) + f(zoom, 2, 7) + f(middle, 2, 11) + f(most, 2, 5) + f(turned, 0, 8) + f(Float(reversals), 0, 5)
+    }
+
+    init(_ views: [SceneView], dots: [SIMD3<Float>?], along: [Bool], model: TerrainModel, sight: SceneSight, lens: FollowLens, fps: Float = 30) {
+        seconds = Float(views.count) / fps
+        var run = 0, shown = 0, near = 0, gone = 0, out = 0
+        let turns = views.map { v -> Float in let d = v.eye - v.target; return Float(atan2(Double(d.x), Double(d.z))) }
+        let tilts = views.map { v -> Float in let d = v.eye - v.target; return Float(asin(Double(d.y / (d * d).sum().squareRoot()))) }
+        let fars = views.map { v -> Float in let d = v.eye - v.target; return (d * d).sum().squareRoot() }
+        for (k, v) in views.enumerated() {
+            guard let dot = dots[k] else { continue }
+            shown += 1
+            if sight.isClear(dot, from: v.eye) { run = 0 } else {
+                run += 1
+                gone += 1
+                longest = max(longest, Float(run) / fps)
+            }
+            if along[k] {
+                near += 1
+                if !lens.holds(v.place(dot, lens.shape), slack: 0.015) { out += 1 }
+                if let p = v.place(dot, lens.shape) { strayed = max(strayed, max(max(lens.low.x - p.x, p.x - lens.top.x), max(lens.low.y - p.y, p.y - lens.top.y))) }
+            }
+        }
+        hidden = Float(gone) / Float(max(1, shown))
+        outside = Float(out) / Float(max(1, near))
+        let unit = 180 / Float.pi, round = 2 * Float.pi
+        let speeds = zip(turns, turns.dropFirst()).map { a, b in ((b - a) - ((b - a) / round).rounded() * round) * fps * unit }
+        turn = speeds.map(abs).max() ?? 0
+        turnChange = zip(speeds, speeds.dropFirst()).map { abs($1 - $0) * fps }.max() ?? 0
+        turned = speeds.reduce(0, +) / fps
+        tilt = zip(tilts, tilts.dropFirst()).map { abs($1 - $0) * fps * unit }.max() ?? 0
+        zoom = zip(fars, fars.dropFirst()).map { abs($1 / $0 - 1) * fps }.max() ?? 0
+        var way: Float = 0
+        for s in speeds where abs(s) > 0.7 {
+            if way * s < 0 { reversals += 1 }
+            way = s
+        }
+        var flow: [Float] = []
+        for k in stride(from: 0, to: views.count - 1, by: 5) {
+            for x in stride(from: Float(0.1), to: 1, by: 0.2) {
+                for y in stride(from: Float(0.15), to: 0.8, by: 0.13) {
+                    // Where the middle of the ground lies under this place of the picture.
+                    let v = views[k], w = v.window(lens.shape), d = w.middle + w.right * (x * 2 - 1) + w.up * (1 - y * 2), high = v.target.y
+                    guard d.y < -0.02 else { continue }
+                    let p = v.eye + d * ((high - v.eye.y) / d.y)
+                    guard abs(p.x) < model.reach.x, abs(p.z) < model.reach.z, let a = v.place(p, lens.shape), let b = views[k + 1].place(p, lens.shape) else { continue }
+                    flow.append(flatLength(SIMD2((b.x - a.x) * lens.shape, b.y - a.y)) * fps)
+                }
+            }
+        }
+        flow.sort()
+        if !flow.isEmpty { (middle, most) = (flow[flow.count / 2], flow[flow.count * 95 / 100]) }
+    }
+}
+
+/// Before the drawing begins the line winds back, all of it in sight: nothing is followed yet.
+private func ride(_ film: FilmPlan, _ s: Shape) -> Ride {
+    let pace = FilmPace(s.line, seconds: Float(film.frames.count) / 30)
+    return Ride(film.frames.map(\.view), dots: film.frames.map { $0.seconds > 2.21 ? $0.head : nil }, along: film.frames.map { pace.near($0.seconds) > 0.98 }, model: s.model, sight: s.sight, lens: FilmPlan.lens)
+}
+
+@Suite("The camera goes along")
+struct FollowPathTests {
+    @Test("on every kind of ground the dot is in sight and the movement calm")
+    func shapes() throws {
+        var table = [Ride.names]
+        for s in try Shape.all() {
+            let clock = ContinuousClock(), start = clock.now, film = s.film(), took = clock.now - start, r = ride(film, s)
+            table.append(OldPath.ride(s.model, s.line, s.sight).row(s.name) + "  before")
+            table.append(r.row("") + "  now, planned in \(took)")
+            #expect(r.hidden < 0.01 && r.longest <= 0.34, "\(s.name): hidden")
+            // A picture or two where a lap of a second turns back, and never by much.
+            #expect(r.outside < (s.name == "ski day" ? 0.015 : 0.0001) && r.strayed < 0.05, "\(s.name): outside")
+            #expect(r.turn <= Calm.turn * 57.3 + 0.1 && r.turnChange <= Calm.turnChange * 57.3 && r.tilt <= Calm.tilt * 57.3 && r.zoom <= Calm.zoom, "\(s.name): too quick")
+            #expect(r.reversals <= 2, "\(s.name): to and fro")
+            if ["flat", "laps", "tiny", "loop", "ski day"].contains(s.name) { #expect(abs(r.turned) > 40, "\(s.name): it goes round a little where nothing asks for it") }
+        }
+        print(table.joined(separator: "\n"))
+    }
+}
+
+private func size(_ v: SIMD3<Float>) -> Float { (v * v).sum().squareRoot() }
+
+@Suite("The 3D view goes along")
+struct FollowLiveTests {
+    /// The playhead playing over the whole of a line, and the dot at a time.
+    private func played(_ s: Shape) throws -> (play: RoutePlay, dot: (Float) -> SIMD3<Float>) {
+        let whole = s.route.lines[0], n = FollowShot.count(30)
+        func place(_ share: Float) -> RouteDrawing.Place {
+            let q = Double(min(1, max(0, share))) * Double(whole.count - 1), i = min(whole.count - 2, Int(q)), a = whole[i], b = whole[i + 1], u = q - Double(i)
+            return s.route.place(RouteDrawing.Point(x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u))
+        }
+        return (RoutePlay(places: (0..<n).map { place(Float($0) / Float(n - 1)) }, seconds: 30, started: .now), { s.model.ground(at: place($0 / 30))! })
+    }
+
+    @Test("played, it sets out from the view that is there and always sees the dot, upright and sideways")
+    func plays() throws {
+        for s in try Shape.all() where ["ridge", "canyon", "peak", "out and back", "loop", "city", "flat"].contains(s.name) {
+            let (play, dot) = try played(s)
+            for (width, height, gone) in [(393, 700, 0), (852, 300, 9.6)] as [(Float, Float, Double)] {
+                let first = TerrainCamera.opening(s.model, width: width, height: height)
+                let path = try #require(FollowLive.path(play, s.model, s.sight, from: first, gone: gone, width: width, height: height)), lens = FollowLive.lens(width, height)
+                let start = path.camera(at: 0)
+                #expect(size(start.target - first.target) < 0.05 && abs(start.turn - first.turn) < 0.03 && abs(start.distance / first.distance - 1) < 0.01, "\(s.name): it leaps")
+                let times = (0..<Int((30 - gone) * 30)).map { Float($0) / 30 }, views = times.map { lens.view(path.camera(at: $0)) }
+                let r = Ride(views, dots: times.map { $0 > 3 ? dot($0 + Float(gone)) : nil }, along: times.map { $0 > 3.2 }, model: s.model, sight: s.sight, lens: lens)
+                #expect(r.hidden < 0.01 && r.longest <= 0.34 && r.outside < 0.01 && r.strayed < 0.05, "\(s.name) \(width): \(r)")
+                #expect(r.turn <= Calm.turn * 57.3 + 0.1 && r.turnChange <= Calm.turnChange * 57.3 && r.reversals <= 2, "\(s.name) \(width): \(r)")
+            }
+        }
+    }
+
+    @Test("dragged by hand it moves only when the dot would not be seen, and then slowly")
+    func dragged() throws {
+        let s = try #require(try Shape.all().first { $0.name == "ridge" }), width: Float = 393, height: Float = 700, lens = FollowLive.lens(width, height)
+        let first = TerrainCamera.opening(s.model, width: width, height: height)
+        var seen = 0, moved = 0
+        for k in 0...20 {
+            let dot = s.line.point(Float(k) / 20), goal = FollowLive.seeing(dot, from: first, s.sight, width: width, height: height)
+            guard let goal else {
+                seen += 1
+                #expect(lens.sees(dot, first, s.sight))
+                continue
+            }
+            moved += 1
+            #expect(lens.sees(dot, goal, s.sight), "\(k)")
+            #expect(FollowLive.seeing(dot, from: goal, s.sight, width: width, height: height) == nil, "it is content with what it chose")
+            var slow = SlowCamera(first), last = first, most: Float = 0, time: Float = 0
+            while !slow.isStill, time < 30 {
+                slow.step(to: goal, 1 / 60)
+                most = max(most, abs(slow.camera.turn - last.turn) * 60)
+                last = slow.camera
+                time += 1 / 60
+            }
+            #expect(time < 30 && most <= Calm.turn + 0.001 && lens.sees(dot, slow.camera, s.sight), "\(k): \(time) s")
+        }
+        #expect(seen > 0 && moved > 0)
+    }
+
+    @Test("a day that is nearly over is not planned, and playing again is another play")
+    func ends() async throws {
+        let s = try #require(try Shape.all().first { $0.name == "flat" }), (play, _) = try played(s), first = TerrainCamera.opening(s.model, width: 393, height: 700)
+        #expect(FollowLive.path(play, s.model, s.sight, from: first, gone: 29, width: 393, height: 700) == nil)
+        let detail = try #require(await FixtureReads().activity(id: "a-trail")?.value), timeline = try #require(ActivityDetailModel.build(detail, timeZone: .gmt)?.timeline)
+        let now = ContinuousClock.now, half = RoutePlay(timeline, from: timeline.end / 2, started: now)
+        #expect(abs(half.seconds - 15) < 0.01 && half.places.count == FollowShot.count(15))
+        #expect(half == RoutePlay(timeline, from: timeline.end / 2, started: now) && half != RoutePlay(timeline, from: timeline.end / 2, started: now + .seconds(1)))
+    }
+}
+
+/// The way films went until the dot was looked for: a fixed small turn, and a hill in the way only raised it.
+private enum OldPath {
+    static func ride(_ model: TerrainModel, _ line: SceneLine, _ sight: SceneSight) -> Ride {
+        let bare = SceneLine(pieces: line.pieces, drawn: line.drawn, unitsPerMetre: model.unitsPerMetre), pace = FilmPace(bare, seconds: 19), times = (0..<570).map { Float($0) / 30 }
+        let views = path(model, bare, times)
+        return Ride(views, dots: times.map { t in let p = pace.drawn(t); return t > 2.21 && p < 1 ? line.tip(p, radius: 0.017) : nil }, along: times.map { near($0) > 0.98 }, model: model, sight: sight, lens: FilmPlan.lens)
+    }
+
+    static func near(_ t: Float) -> Float { FilmPlan.ease((t - 0.9) / 3.4) * (1 - FilmPlan.ease((t - (19 - FilmPlan.closing - 0.6)) / 3.4)) }
+
+    static func path(_ model: TerrainModel, _ line: SceneLine, _ times: [Float]) -> [SceneView] {
+        let even = FilmPace(line, seconds: 19), lift = FilmPlan.lift, shape = FilmPlan.width / FilmPlan.height
+        func outward(_ turn: Float, _ tilt: Float) -> SIMD3<Float> { SIMD3(sine(turn) * cosine(tilt), sine(tilt), cosine(turn) * cosine(tilt)) }
+        let points = line.pieces.flatMap { $0 }, sample = stride(from: 0, to: points.count, by: max(1, points.count / 160)).map { points[$0] }
+        let far: Float = 0.30, close: Float = 0.31, turns: [Float] = [0.74, 0.64, 0.84], sweep: Float = -0.36
+        func fitting(_ turn: Float) -> (target: SIMD3<Float>, distance: Float) {
+            var target = sample.reduce(SIMD3<Float>(0, 0, 0), +) / Float(max(1, sample.count)), distance: Float = 12
+            for _ in 0..<8 {
+                let view = SceneView(eye: target + outward(turn, far) * distance, target: target, angle: FilmPlan.view, lift: lift), at = view.places(sample, shape)
+                guard let left = at.map(\.x).min(), let right = at.map(\.x).max(), let top = at.map(\.y).min(), let foot = at.map(\.y).max() else { break }
+                let window = view.window(shape)
+                target += window.right * ((left + right - 1) * distance) - window.up * ((top + foot - 0.86) * distance)
+                distance = min(17, max(7, distance * max((right - left) / 0.88, (foot - top) / 0.27)))
+            }
+            return (target, distance)
+        }
+        var best = (turn: turns[0], from: fitting(turns[0]), to: fitting(turns[0] + sweep))
+        for turn in turns.dropFirst() {
+            let from = fitting(turn), to = fitting(turn + sweep)
+            if from.distance + to.distance < best.from.distance + best.to.distance - 1.5 { best = (turn, from, to) }
+        }
+        let last: Float = 19, steps = times.count
+        let wanted = times.map { t -> (SIMD3<Float>, SIMD3<Float>) in
+            var soft = SIMD3<Float>(0, 0, 0), weight: Float = 0
+            for j in -20...20 {
+                let w = Float(exp(-Double(j * j) / 120))
+                soft += line.point(even.pace(t + Float(j) / 20 * 1.4)) * w
+                weight += w
+            }
+            soft /= weight
+            let z = near(t), turn = best.turn + sweep * FilmPlan.ease(t / last)
+            let distance = FilmPlan.mix(FilmPlan.mix(best.from.distance, best.to.distance, FilmPlan.ease(t / last)), 5.6, z), tilt = FilmPlan.mix(far, close, z)
+            let beside = SIMD3(soft.x * 0.97, soft.y * 0.85 + 0.15, soft.z * 0.97)
+            let home = best.from.target + (best.to.target - best.from.target) * FilmPlan.ease(t / last), target = home + (beside - home) * z
+            return (target + outward(turn, tilt) * distance, target)
+        }
+        let wide = max(1, Float(steps) * 0.6 / last), reach = Int((wide * 3).rounded(.up))
+        func smooth(_ v: [SIMD3<Float>]) -> [SIMD3<Float>] {
+            let weights = (-reach...reach).map { Float(exp(-Double($0 * $0) / Double(2 * wide * wide))) }, whole = weights.reduce(0, +)
+            return v.indices.map { k in
+                var sum = SIMD3<Float>(0, 0, 0)
+                for j in -reach...reach { sum += v[min(v.count - 1, max(0, k + j))] * weights[j + reach] }
+                return sum / whole
+            }
+        }
+        var eyes = smooth(wanted.map(\.0))
+        let targets = smooth(wanted.map(\.1))
+        for _ in 0..<4 {
+            let short = zip(eyes, targets).map { eye, target -> Float in
+                var most: Float = 0
+                for q in 0...12 {
+                    let a = Float(q) / 12 * 0.55, p = eye + (target - eye) * a
+                    if let ground = model.height(x: p.x, z: p.z) { most = max(most, (ground + 0.35 - p.y) / (1 - a)) }
+                }
+                return most
+            }
+            guard short.contains(where: { $0 > 0 }) else { break }
+            let span = max(1, Int(Float(steps) * 1.6 / last))
+            let raise = short.indices.map { k -> SIMD3<Float> in
+                var most: Float = 0
+                for j in max(0, k - span)...min(steps - 1, k + span) { most = max(most, short[j]) }
+                return SIMD3(0, most * 1.05, 0)
+            }
+            eyes = zip(eyes, smooth(raise)).map { $0 + $1 }
+        }
+        return zip(eyes, targets).map { SceneView(eye: $0, target: $1, angle: FilmPlan.view, lift: lift) }
+    }
+}

@@ -76,8 +76,9 @@ public struct FilmPlan: Sendable {
     /// The picture in points; the film has two pixels to each.
     public static let width: Float = 540, height: Float = 960, scale: Float = 2
     public static let fps = 30
-    /// As long as a film is unless a test shortens it.
-    public static let seconds: Float = 19
+    /// The shortest and the longest film: a run with more to show is shown for
+    /// longer, not faster. Only a test's is shorter, and tells the same story quicker.
+    public static let seconds: Float = 19, longest: Float = 30
     static let opening: Float = 2.6, closing: Float = 4.2
     static let view: Float = 47 * .pi / 180
     static let words: Float = 19
@@ -99,7 +100,7 @@ public struct FilmPlan: Sendable {
         var unit = DistanceUnit.km
     }
 
-    public init(model: TerrainModel, line: SceneLine, card: RunCard, sources: [MapSource] = MapSource.ground, unit: DistanceUnit = .current, seconds: Float = FilmPlan.seconds) {
+    public init(model: TerrainModel, line: SceneLine, card: RunCard, sources: [MapSource] = MapSource.ground, unit: DistanceUnit = .current, sight: SceneSight? = nil, seconds: Float = FilmPlan.seconds) {
         texts = Texts(title: card.title, day: card.day, metres: card.metres, climbed: card.climbed, credit: MapSource.credit(sources), unit: unit)
         heights = (0...240).map { line.point(Float($0) / 240).y }
         var up: [Float] = [0]
@@ -107,17 +108,18 @@ public struct FilmPlan: Sendable {
         let whole = max(up[up.count - 1], 1e-6)
         climbs = up.map { $0 / whole }
 
-        let count = max(2, Int((seconds * Float(Self.fps)).rounded())), last = Self.seconds
+        let pace = FilmPace(line, seconds: max(seconds, Self.seconds)), last = pace.seconds
+        let count = max(2, Int((seconds * Float(Self.fps)).rounded()))
         /// The film's own time, however short it is made.
         let times = (0..<count).map { Float($0) / Float(count) * last }
-        let path = Self.path(model, line, times)
+        let path = Self.path(model, line, sight ?? SceneSight(model), pace)
         let standing = model.labels.filter { $0.kind == .landmark || $0.kind == .summit }
         let peaks = standing.map { ($0.at, WordItem($0.text.components(separatedBy: "\n")[0], size: 40, weight: 800, edge: 5)) }
         var strength = [Float?](repeating: nil, count: peaks.count), frames: [FilmFrame] = []
-        let quick = 1 - pow(1 - 0.16, 570 / Float(count))
+        let quick = 1 - pow(1 - 0.16, last * Float(Self.fps) / Float(count))
         for (k, t) in times.enumerated() {
-            let view = path[k], drawn = Self.drawn(t)
-            let far = Self.mix(24, 9.5, Self.near(t, 0.5, 2.8, 0.4, 3))
+            let view = Self.lens.view(path.camera(at: t)), drawn = pace.drawn(t)
+            let far = Self.mix(24, max(9.5, path.distance * 1.7), pace.near(t, 0.5, 2.8, 0.4, 3))
             var signs: [SceneSigns.Shown] = []
             // Never over the title or the numbers, and never two over each other.
             var taken: [(SIMD2<Float>, SIMD2<Float>)] = t > 1.6 ? [(SIMD2(0, 520), SIMD2(540, 760))] : [(SIMD2(0, 100), SIMD2(540, 215)), (SIMD2(0, 520), SIMD2(540, 760))]
@@ -167,113 +169,53 @@ public struct FilmPlan: Sendable {
 
     static func mix(_ a: Float, _ b: Float, _ t: Float) -> Float { a + (b - a) * t }
 
-    /// 0 with the whole run in sight, 1 beside the runner.
-    private static func near(_ t: Float, _ start: Float, _ long: Float, _ before: Float, _ back: Float) -> Float {
-        ease((t - start) / long) * (1 - ease((t - (seconds - closing - before)) / back))
-    }
-
-    /// How far the runner is: an even pace that starts and ends gently.
-    static func pace(_ t: Float) -> Float {
-        let q = min(1, max(0, (t - opening * 0.85) / (seconds - opening - closing + 0.7)))
-        // Speeds up over the first part and slows over the last; `top` makes it end at 1.
-        let start: Float = 0.08, stop: Float = 0.08, top = 1 / (1 - start / 2 - stop / 2)
-        if q < start { return top * q * q / (2 * start) }
-        if q > 1 - stop { return 1 - top * (1 - q) * (1 - q) / (2 * stop) }
-        return top * (q - start / 2)
-    }
-
-    /// How much of the line shows: all of it, wound back, then drawn.
-    static func drawn(_ t: Float) -> Float {
-        if t < 1.35 { return 1 }
-        if t < opening * 0.85 { return max(0.0001, 1 - ease((t - 1.35) / (opening * 0.85 - 1.35))) }
-        let p = pace(t)
-        return p >= 0.9999 ? 1 : max(0.0001, p)
-    }
-
     // MARK: the camera
 
-    /// Where the sun is in sight and the run fits best: the sun hangs in the
-    /// north-west, so the camera stands in the south-east.
-    static let turns: [Float] = [0.74, 0.64, 0.84], sweep: Float = -0.36
-
-    static func outward(_ turn: Float, _ tilt: Float) -> SIMD3<Float> {
-        SIMD3(sine(turn) * cosine(tilt), sine(tilt), cosine(turn) * cosine(tilt))
-    }
-
-    /// The whole path, worked out and smoothed before the film starts. Nothing
-    /// corrects it later, so the camera never jerks.
-    static func path(_ model: TerrainModel, _ line: SceneLine, _ times: [Float]) -> [SceneView] {
-        let points = line.pieces.flatMap { $0 }, sample = stride(from: 0, to: points.count, by: max(1, points.count / 160)).map { points[$0] }
-        let far: Float = 0.30, close: Float = 0.31
+    /// The whole path, worked out before the film starts (`FollowPath`): the
+    /// whole run at both ends, and in between along with the dot, which is
+    /// always in sight.
+    static func path(_ model: TerrainModel, _ line: SceneLine, _ sight: SceneSight, _ pace: FilmPace) -> FollowPath {
+        let points = line.pieces.flatMap { $0 }, sample = stride(from: 0, to: points.count, by: max(1, points.count / 120)).map { points[$0] }
+        let middle = sample.reduce(SIMD3<Float>(0, 0, 0), +) / Float(max(1, sample.count))
         /// Where to stand so the whole line lies between the title and the
         /// numbers, and what to look at.
-        func fitting(_ turn: Float) -> (target: SIMD3<Float>, distance: Float) {
-            var target = sample.reduce(SIMD3<Float>(0, 0, 0), +) / Float(max(1, sample.count)), distance: Float = 12
+        func fitting(_ turn: Float) -> TerrainCamera {
+            var c = TerrainCamera(target: middle, turn: turn, tilt: far, distance: 12)
             for _ in 0..<8 {
-                let view = SceneView(eye: target + outward(turn, far) * distance, target: target, angle: Self.view, lift: lift)
-                let at = sample.compactMap { view.place($0, width / height) }
+                let view = lens.view(c), at = view.places(sample, width / height)
                 guard let left = at.map(\.x).min(), let right = at.map(\.x).max(), let top = at.map(\.y).min(), let foot = at.map(\.y).max() else { break }
                 let window = view.window(width / height)
-                target += window.right * ((left + right - 1) * distance) - window.up * ((top + foot - 0.86) * distance)
-                distance = min(17, max(7, distance * max((right - left) / 0.88, (foot - top) / 0.27)))
+                c.target += window.right * ((left + right - 1) * c.distance) - window.up * ((top + foot - 0.84) * c.distance)
+                c.distance = min(20, max(5, c.distance * max((right - left) / 0.86, (foot - top) / 0.25)))
             }
-            return (target, distance)
+            // Never from inside a hill.
+            while c.tilt < 1, let ground = sight.ground(c.position.x, c.position.z), c.position.y < ground + 0.35 { c.tilt += 0.03 }
+            return c
         }
-        var best = (turn: turns[0], from: fitting(turns[0]), to: fitting(turns[0] + sweep))
-        for turn in turns.dropFirst() {
-            let from = fitting(turn), to = fitting(turn + sweep)
-            if from.distance + to.distance < best.from.distance + best.to.distance - 1.5 { best = (turn, from, to) }
-        }
-
-        let last = Self.seconds, steps = times.count
-        let wanted = times.map { t -> (SIMD3<Float>, SIMD3<Float>) in
-            // The runner over a few seconds, not every bend.
-            var soft = SIMD3<Float>(0, 0, 0), weight: Float = 0
-            for j in -20...20 {
-                let w = Float(exp(-Double(j * j) / 120))
-                soft += line.point(pace(t + Float(j) / 20 * 1.4)) * w
-                weight += w
-            }
-            soft /= weight
-            let z = near(t, 0.9, 3.4, 0.6, 3.4), turn = best.turn + sweep * ease(t / last)
-            let distance = mix(mix(best.from.distance, best.to.distance, ease(t / last)), 5.6, z), tilt = mix(far, close, z)
-            let beside = SIMD3(soft.x * 0.97, soft.y * 0.85 + 0.15, soft.z * 0.97)
-            let home = best.from.target + (best.to.target - best.from.target) * ease(t / last), target = home + (beside - home) * z
-            return (target + outward(turn, tilt) * distance, target)
-        }
-        let wide = max(1, Float(steps) * 0.6 / last), reach = Int((wide * 3).rounded(.up))
-        func smooth(_ v: [SIMD3<Float>]) -> [SIMD3<Float>] {
-            let weights = (-reach...reach).map { Float(exp(-Double($0 * $0) / Double(2 * wide * wide))) }, whole = weights.reduce(0, +)
-            return v.indices.map { k in
-                var sum = SIMD3<Float>(0, 0, 0)
-                for j in -reach...reach { sum += v[min(v.count - 1, max(0, k + j))] * weights[j + reach] }
-                return sum / whole
-            }
-        }
-        var eyes = smooth(wanted.map(\.0))
-        let targets = smooth(wanted.map(\.1))
-        // Where a hill stands in the way the camera passes higher, and starts
-        // rising long before it is there.
-        for _ in 0..<4 {
-            let short = zip(eyes, targets).map { eye, target -> Float in
-                var most: Float = 0
-                for q in 0...12 {
-                    let a = Float(q) / 12 * 0.55, p = eye + (target - eye) * a
-                    if let ground = model.height(x: p.x, z: p.z) { most = max(most, (ground + 0.35 - p.y) / (1 - a)) }
-                }
-                return most
-            }
-            guard short.contains(where: { $0 > 0 }) else { break }
-            let span = max(1, Int(Float(steps) * 1.6 / last))
-            let raise = short.indices.map { k -> SIMD3<Float> in
-                var most: Float = 0
-                for j in max(0, k - span)...min(steps - 1, k + span) { most = max(most, short[j]) }
-                return SIMD3(0, most * 1.05, 0)
-            }
-            eyes = zip(eyes, smooth(raise)).map { $0 + $1 }
-        }
-        return zip(eyes, targets).map { SceneView(eye: $0, target: $1, angle: Self.view, lift: lift) }
+        let around = 24, all = (0..<around).map { fitting(Float($0) / Float(around) * 2 * .pi) }
+        // Without the corners it has where another end of the run becomes the outermost.
+        let round = ViewRound(all: all.indices.map { i in
+            var c = all[i]
+            let a = all[(i + around - 1) % around], b = all[(i + 1) % around]
+            c.target = (a.target + c.target * 2 + b.target) / 4
+            c.distance = max(c.distance, (a.distance + c.distance * 2 + b.distance) / 4) * 1.02
+            c.tilt = max(c.tilt, (a.tilt + c.tilt * 2 + b.tilt) / 4)
+            return c
+        })
+        let few = stride(from: 0, to: sample.count, by: 4).map { sample[$0] }
+        let veiled = round.all.map { c in Float(few.filter { !sight.isClear($0, from: c.position) }.count) / Float(max(1, few.count)) }
+        let count = FollowShot.count(pace.seconds), times = (0..<count).map { Float($0) / FollowShot.rate }, least = round.all.map(\.distance).min()!
+        // Its strands lie as far apart as they do from there.
+        let radius = 7.5 / 2 * 2 * tangent(view / 2) / height * close
+        return FollowPath(FollowShot(seconds: pace.seconds, dots: times.map { line.tip(max(0.0001, pace.pace($0)), radius: radius) },
+                                     isShown: times.map { let p = pace.drawn($0); return $0 > opening * 0.85 && p < 1 }, near: times.map(pace.near),
+                                     home: round, veiled: veiled, closest: min(close, least * 0.9), farthest: max(close, least * 0.94), lens: lens.inner), sight)
     }
+
+    /// How low the camera stands with the whole run in sight, and how near it comes.
+    static let far: Float = 0.30, close: Float = 5.6
+    /// The dot stays clear of the title, the numbers and the edges.
+    static let lens = FollowLens(angle: view, shape: width / height, lift: lift, low: SIMD2(0.16, 0.13), top: SIMD2(0.84, 0.52))
 
     /// The scene sits a little higher in the picture: the numbers are below it.
     static let lift: Float = 78 * 2 / 960

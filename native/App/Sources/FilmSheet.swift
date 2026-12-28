@@ -51,7 +51,7 @@ struct FilmSheet: View {
     }
 
     @ViewBuilder private var ask: some View {
-        Text(FilmText.about)
+        Text(FilmText.about(FilmExporter.seconds(route)))
         VStack(alignment: .leading, spacing: Tokens.s4) {
             Toggle(FilmText.hide, isOn: $hidesEnds)
                 .font(Typeface.sans(16, .bold))

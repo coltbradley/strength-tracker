@@ -125,6 +125,17 @@ final class RunTerrainTests: XCTestCase {
         Thread.sleep(forTimeInterval: 1)
         shot(app, "terrain-turned", theme)
 
+        // The map is the person's now, until it is asked to go along again.
+        let follow = app.buttons["terrain-follow"]
+        XCTAssertTrue(follow.waitForExistence(timeout: 5))
+        XCTAssertGreaterThanOrEqual(follow.frame.height, 44)
+        follow.tap()
+        XCTAssertTrue(follow.waitForNonExistence(timeout: 5))
+        app.buttons.matching(identifier: "playhead-play").allElementsBoundByIndex.first(where: \.isHittable)?.tap()
+        Thread.sleep(forTimeInterval: 6)
+        shot(app, "terrain-follows", theme)
+        app.buttons.matching(identifier: "playhead-play").allElementsBoundByIndex.first(where: \.isHittable)?.tap()
+
         tapWhenReady(app.buttons["map-tint"])
         tapWhenReady(app.buttons["Steepness"].firstMatch)
         tapWhenReady(app.buttons["terrain-whole"])

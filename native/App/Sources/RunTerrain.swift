@@ -56,6 +56,10 @@ struct MapDimension: View {
     var filming = false
     /// The film of this run that is ready, while it is watched.
     var film: SharedFilm?
+    /// The playhead playing: the view goes along with it.
+    var play: RoutePlay?
+    /// A finger moved the map while the playhead was on it: it is the person's until "Follow".
+    var isFree = false
     /// How tall the heights are drawn; none until there is a model to see.
     fileprivate(set) var scale: String?
 }
@@ -108,6 +112,8 @@ struct RunTerrain: View {
         .task(id: "\(look.rawValue) \(scheme == .dark) \(off)") { await build() }
         #if os(iOS)
         .onDisappear { asks.scale = nil }
+        // The whole run asked for is a view of the person's own too.
+        .onChange(of: asks.returns) { if here != nil { asks.isFree = true } }
         .sheet(isPresented: $asks.filming) {
             FilmSheet(route: route, folder: folder, base: base, look: look, isDark: scheme == .dark)
         }
@@ -157,7 +163,8 @@ struct RunTerrain: View {
 
     private func stage(_ set: SceneSet) -> some View {
         #if os(iOS)
-        TerrainView(set: set, tint: tint, gradesAreDark: SceneLook.gradesAreDark(look), returns: asks.returns, here: here.map(route.place), rival: rival, tapped: tapped)
+        TerrainView(set: set, tint: tint, gradesAreDark: SceneLook.gradesAreDark(look), returns: asks.returns, here: here.map(route.place), rival: rival,
+                    play: asks.play, isFree: asks.isFree, taken: { asks.isFree = true }, tapped: tapped)
         #else
         TerrainView(set: set, tint: tint, gradesAreDark: SceneLook.gradesAreDark(look), returns: returns, nearer: nearer, moves: moves, here: here.map(route.place), rival: rival)
         #endif

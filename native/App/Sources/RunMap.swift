@@ -176,6 +176,7 @@ struct FullMap: View {
             .layoutPriority(1)
             Spacer(minLength: 0)
             VStack(alignment: .trailing, spacing: 0) {
+                if shows == .solid, terrain.isFree, at != nil { FollowButton { terrain.isFree = false } }
                 if shows == .flat || !tints.isEmpty || playheadIsAway {
                     MapControls(tools: tools, tints: tints, skis: timeline?.skis ?? false, ground: shows, isSideways: isSideways,
                                 bringPlayhead: playheadIsAway ? { tools.playheadIsAway = false } : nil)
@@ -212,7 +213,7 @@ struct FullMap: View {
     }
 
     private func panel(_ timeline: RouteTimeline, _ isSideways: Bool) -> some View {
-        PlayheadBar(timeline: timeline, at: $at, picked: picked, isOnMap: true, isSlim: isSideways, putAway: { tools.playheadIsAway = true })
+        PlayheadBar(timeline: timeline, at: $at, picked: picked, isOnMap: true, isSlim: isSideways, terrain: terrain, putAway: { tools.playheadIsAway = true })
             .padding(.horizontal, Theme.gutter)
             .padding(.vertical, Tokens.s2)
             .background(Theme.paper)
@@ -229,6 +230,28 @@ struct FullMap: View {
             TopoMap(route: route, here: here, rival: rival, folder: folder, signs: SkiSigns(region: region.skiSigns), moves: true, tint: tint?.kind, picked: picked, tools: tools, tapped: { cover.tap() })
                 .accessibilityIdentifier("full-map")
         }
+    }
+}
+
+/// Gives a 3D view that a finger moved back to the playhead.
+private struct FollowButton: View {
+    let act: () -> Void
+
+    var body: some View {
+        Button(action: act) {
+            Label("Follow", systemImage: "scope")
+                .font(Typeface.map(16, .bold))
+                .foregroundStyle(Theme.text)
+                .padding(.horizontal, Tokens.s8)
+                .frame(minHeight: Theme.minTarget)
+                .background(Theme.raised, in: Capsule())
+                .overlay(Capsule().stroke(Theme.rule, lineWidth: 1))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("The map goes along with the marker again")
+        .accessibilityIdentifier("terrain-follow")
+        .padding(Tokens.s4)
     }
 }
 

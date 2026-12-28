@@ -22,8 +22,21 @@ public struct SceneLine: Sendable {
     }
     /// Metres on the ground.
     public let metres: Double
+    /// A ski day's runs, lifts and climbs in order; none on any other.
+    let legs: [Leg]
 
-    init(pieces: [[SIMD3<Float>]], drawn: [[Drawn]] = [], unitsPerMetre: Float) {
+    struct Leg: Equatable, Sendable {
+        var id: Int
+        var kind: SkiKind
+        /// Of the whole line.
+        var from: Float
+        var to: Float
+        /// How long a film shows it.
+        var seconds: Float
+    }
+
+    init(pieces: [[SIMD3<Float>]], drawn: [[Drawn]] = [], unitsPerMetre: Float, legs: [Leg] = []) {
+        self.legs = legs
         self.pieces = pieces.filter { $0.count > 1 }
         self.drawn = drawn.isEmpty ? self.pieces.map { $0.map { Drawn(at: $0) } } : drawn.filter { $0.count > 1 }
         var far: Float = 0, along: [[Float]] = []
@@ -42,7 +55,13 @@ public struct SceneLine: Sendable {
     /// The whole run, or with more of each end left off.
     public init?(_ model: TerrainModel, hideEnds: Bool = false) {
         let calm = model.line.map { Self.calm($0, model) }
-        let whole = SceneLine(pieces: calm, drawn: zip(model.line, model.lanes).map { Self.drawn($0, $1, model) }, unitsPerMetre: model.unitsPerMetre)
+        let drawn = zip(model.line, model.lanes).map { Self.drawn($0, $1, model) }
+        var whole = SceneLine(pieces: calm, drawn: drawn, unitsPerMetre: model.unitsPerMetre)
+        if !model.legs.isEmpty {
+            let along = whole.along
+            whole = SceneLine(pieces: calm, drawn: drawn, unitsPerMetre: model.unitsPerMetre,
+                              legs: model.legs.map { Leg(id: $0.id, kind: $0.kind, from: along[$0.from.x][$0.from.y], to: along[$0.to.x][$0.to.y], seconds: $0.seconds) })
+        }
         self = hideEnds ? whole.withoutEnds(model) : whole
         guard !pieces.isEmpty else { return nil }
     }
@@ -98,8 +117,18 @@ public struct SceneLine: Sendable {
             }
         }
         func kept<T>(_ parts: [[T]]) -> [[T]] { zip(parts, along).map { part, along in zip(part, along).filter { $0.1 >= from && $0.1 <= to }.map(\.0) } }
-        return SceneLine(pieces: kept(pieces), drawn: kept(drawn), unitsPerMetre: model.unitsPerMetre)
+        let left = legs.compactMap { leg -> Leg? in
+            let a = max(leg.from, from), b = min(leg.to, to)
+            guard b > a else { return nil }
+            var out = leg
+            (out.from, out.to) = ((a - from) / (to - from), (b - from) / (to - from))
+            out.seconds *= (b - a) / (leg.to - leg.from)
+            return out
+        }
+        return SceneLine(pieces: kept(pieces), drawn: kept(drawn), unitsPerMetre: model.unitsPerMetre, legs: left)
     }
+
+    func kind(_ share: Float) -> SkiKind? { legs.first { $0.from <= share && share <= $0.to }?.kind }
 
     /// The point this share of the way along.
     func point(_ share: Float) -> SIMD3<Float> {

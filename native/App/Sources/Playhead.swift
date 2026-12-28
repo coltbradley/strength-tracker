@@ -14,6 +14,8 @@ struct PlayheadBar: View {
     var isOnMap = false
     /// A sideways map leaves it two short rows.
     var isSlim = false
+    /// The open map's 3D view, which goes along while it plays.
+    var terrain: TerrainAsks?
     /// The open map's playhead can be put away; the page's cannot.
     var putAway: (() -> Void)?
 
@@ -64,9 +66,11 @@ struct PlayheadBar: View {
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .sensoryFeedback(.detent, trigger: at.flatMap { timeline.leg(at: $0)?.id })
         .task(id: isPlaying ? starts : -1) { await play() }
+        .onChange(of: isPlaying) { _, plays in if !plays { terrain?.play = nil } }
         .onDisappear {
             isPlaying = false
             playsOn = false
+            terrain?.play = nil
         }
     }
 
@@ -98,8 +102,9 @@ struct PlayheadBar: View {
     private func play() async {
         guard isPlaying else { return }
         let from = isAtEnd ? 0 : at ?? 0, clock = ContinuousClock(), start = clock.now
+        terrain?.play = RoutePlay(timeline, from: from, started: start)
         while !Task.isCancelled {
-            let gone = start.duration(to: clock.now) / .seconds(1), now = from + timeline.end * gone / 30
+            let gone = start.duration(to: clock.now) / .seconds(1), now = from + timeline.end * gone / RoutePlay.whole
             at = min(timeline.end, now)
             if now >= timeline.end { break }
             try? await Task.sleep(for: .milliseconds(33))
@@ -148,6 +153,7 @@ struct PlayheadBar: View {
         let plays = isPlaying || playsOn
         return round(plays ? "pause.fill" : "play.fill", plays ? "Pause" : "Play the day along the map", "playhead-play") {
             isPlaying = !plays
+            if !plays { terrain?.isFree = false }
             playsOn = false
         }
     }
@@ -170,6 +176,7 @@ struct PlayheadBar: View {
             round("xmark", "Take the marker off the map", "playhead-clear") {
                 isPlaying = false
                 at = nil
+                terrain?.isFree = false
             }
         }
         if let putAway { round("chevron.down", "Put the playhead away", "playhead-hide", putAway) }

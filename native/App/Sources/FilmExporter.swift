@@ -65,12 +65,12 @@ final class FilmExporter {
     fileprivate nonisolated static func piece(_ i: Int) -> URL { folder.appendingPathComponent("piece-\(i).mp4") }
     private static let reminder = "film-paused"
 
-    /// Shorter in a UI test.
-    static var seconds: Float {
+    /// How long the film of a route is. Shorter in a UI test.
+    static func seconds(_ route: RouteDrawing) -> Double {
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-short-film") { return 3 }
         #endif
-        return FilmPlan.seconds
+        return route.filmLength
     }
 
     private init() {
@@ -115,7 +115,7 @@ final class FilmExporter {
 
     private static func spec(_ route: RouteDrawing, _ card: RunCard, _ map: URL, _ owner: String, _ look: MapLook, _ isDark: Bool, _ hidesEnds: Bool) -> FilmSpec {
         FilmSpec(activity: card.activity, owner: owner, hidesEnds: hidesEnds, look: look, isDark: isDark,
-                 frames: Int((seconds * Float(FilmPlan.fps)).rounded()), content: RunScene.content(route, map: map.lastPathComponent))
+                 frames: Int((seconds(route) * Double(FilmPlan.fps)).rounded()), content: RunScene.content(route, map: map.lastPathComponent))
     }
 
     private func begin(_ job: FilmJob, _ studio: FilmStudio) {
@@ -461,8 +461,8 @@ final class FilmStudio: @unchecked Sendable {
             base = try SceneBase(shop, scene, look, sharing: kept)
         }
         guard let line = SceneLine(base.scene.model, hideEnds: spec.hidesEnds) else { throw RunScene.Failure.noGround }
-        let plan = FilmPlan(model: base.scene.model, line: line, card: card, sources: scene.sources, seconds: Float(spec.frames) / Float(FilmPlan.fps))
         let dressing = SceneDressing(base.scene, look: look, line: line, off: [], plants: SceneDressing.filmPlants, hidesFollowed: false, advance: SceneType.advance)
+        let plan = FilmPlan(model: base.scene.model, line: line, card: card, sources: scene.sources, sight: SceneSight(base.scene.model, dressing), seconds: Float(spec.frames) / Float(FilmPlan.fps))
         let set = try SceneSet(shop, base, dressing, items: plan.items)
         let letters = PaintedName.letters(dressing.names, words: set.words)
         var cache: CVMetalTextureCache?
