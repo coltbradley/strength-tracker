@@ -44,6 +44,15 @@ public actor FixturePlanBoard: PlanBoardReads, PlanBoardWrites {
         phases = sample.phases
     }
 
+    /// A board of one's own making, for tests.
+    public init(days: [PlanBoardDay], templates: [PlanBoardDay] = [], drafts: [PlanDraftContent] = []) {
+        self.days = days
+        self.templates = templates
+        self.drafts = drafts
+        runs = []
+        phases = []
+    }
+
     // MARK: Reads
 
     public func planBoard(from: String, to: String) async -> Cached<PlanBoardData>? {
@@ -99,8 +108,8 @@ public actor FixturePlanBoard: PlanBoardReads, PlanBoardWrites {
             (days[i].scheduledDate, days[j].scheduledDate) = (days[j].scheduledDate, days[i].scheduledDate)
             (days[i].dayIndex, days[j].dayIndex) = (days[j].dayIndex, days[i].dayIndex)
         case .create(let new):
-            let program = new.programId ?? FixturePlanSample.program
-            let index = (days.filter { $0.programId == program }.map(\.dayIndex).max() ?? -1) + 1
+            let program = new.programId ?? days.first?.programId ?? FixturePlanSample.program
+            let index = ((days + templates).filter { $0.programId == program }.map(\.dayIndex).max() ?? -1) + 1
             let day = PlanBoardDay(id: request.id, programId: program, dayIndex: index, label: new.label, scheduledDate: new.scheduledDate,
                                    notes: new.notes, planNote: new.planNote, rows: new.prescriptions.map(Self.stored))
             if new.isTemplate { templates.insert(day, at: 0) } else { days.append(day) }
