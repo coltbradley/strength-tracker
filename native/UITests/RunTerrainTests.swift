@@ -96,6 +96,13 @@ final class RunTerrainTests: XCTestCase {
         XCTAssertFalse(app.buttons["map-locate"].exists, "the 3D view cannot show the phone")
         shot(app, "terrain", theme)
 
+        // The playhead marks a moment on the ground.
+        let playhead = app.descendants(matching: .any)["playhead"].firstMatch
+        XCTAssertTrue(playhead.waitForExistence(timeout: 5))
+        playhead.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5)).press(forDuration: 0.05, thenDragTo: playhead.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.5)))
+        XCTAssertTrue((playhead.value as? String ?? "").contains("Heart rate"), "\(playhead.value ?? "")")
+        shot(app, "terrain-playhead", theme)
+
         terrain.swipeLeft()
         terrain.pinch(withScale: 2.5, velocity: 2)
         Thread.sleep(forTimeInterval: 1)

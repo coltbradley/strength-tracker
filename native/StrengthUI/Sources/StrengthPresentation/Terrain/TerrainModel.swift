@@ -123,6 +123,12 @@ public struct TerrainModel: Sendable {
         Surface(box: box, tops: tops, cell: unitsPerCell).height(x, z)
     }
 
+    /// A place on the model's ground; nil off its edge.
+    public func ground(at place: RouteDrawing.Place) -> SIMD3<Float>? {
+        let at = spot(Mercator.x(place.lon), Mercator.y(place.lat))
+        return height(x: at.x, z: at.y).map { SIMD3(at.x, $0, at.y) }
+    }
+
     /// Where a place in `Mercator` units is on the model, east and south.
     func spot(_ x: Double, _ y: Double) -> SIMD2<Float> {
         let at = Surface(box: box, tops: [], cell: unitsPerCell).spot(x, y)

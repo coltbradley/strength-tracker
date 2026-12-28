@@ -9933,3 +9933,26 @@ and "always designate lifts and runs differently. Maybe we add little 3d lifts?"
 - **Live lift status** was "not planned" (2026-12-27) because an offline map cannot keep it true.
   The owner wants it later, with the time it was read. Not built.
 - Unproven: how long painting takes on an iPhone, and a real track on it.
+
+## 2026-12-28: Parts of the trail map switch on and off, and a playhead runs along every route (ST-179)
+
+The owner: the maps feel "kinda cluttered", worst on ski days; "we just need to turn on and off
+things in the map and have it remember the choice"; and "drag a playhead and see where in the
+route I was and see some instant stats at that point".
+
+- **The painted map is a landscape with marks on it.** Every mark belongs to one of eight parts
+  (`PaintedPart`). The landscape and all the marks are kept; a switch only draws again, it does
+  not paint again. Names take their places in a fixed order (peaks, runs skied, lifts, other
+  runs), so a switch never moves the names that stay.
+- **Until someone chooses, a ski day is quiet.** The names of runs not skied, and towers and
+  chairs, start off on the painted map; summer trails, fire roads and distances start off on the
+  flat and 3D maps of a ski day. Lift plates and station houses are smaller.
+- **Ski days and runs remember their own switches,** on this phone only.
+- **One playhead for every map** (`RouteTimeline`, `PlayheadBar`): under the map on the page and
+  on the open map, marking the painted, flat and 3D view. It takes the place of a ski day's
+  height chart, which showed the same line. The route's place still comes from distance run and
+  the kilometre markers (ST-177: the stored route has no times).
+- **A figure the watch does not have at that moment is a dash,** never the neighbour's. Behind a
+  hill the marker is a ring. A ski day shows speed and which run or lift it is; no distance,
+  which is partly lifts, and no steepness on a lift.
+- Unproven: how it feels under a finger on an iPhone, and how fast a switch redraws there.

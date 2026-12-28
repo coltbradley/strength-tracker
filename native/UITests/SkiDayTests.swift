@@ -85,12 +85,37 @@ final class SkiDayTests: XCTestCase {
         let painted = app.descendants(matching: .any)["ski-picture"].firstMatch
         XCTAssertTrue(painted.waitForExistence(timeout: 60), "the resort is painted")
         shot(app, "ski-trail-map-golden", theme)
-        app.buttons["ski-picture-look"].firstMatch.tap()
+        // A part off, and the picture is drawn without it; it is remembered.
+        func shows(_ what: String) {
+            let drawn = expectation(for: NSPredicate(format: "value CONTAINS %@", what), evaluatedWith: painted)
+            wait(for: [drawn], timeout: 60)
+        }
+        tapWhenReady(app.buttons["map-look"])
+        let names = app.switches["ski-part-liftNames"].firstMatch, parts = app.scrollViews["ski-picture-sheet"]
+        XCTAssertTrue(parts.waitForExistence(timeout: 5))
+        shot(app, "ski-parts", theme)
+        for _ in 0..<4 where !(names.isHittable && names.frame.maxY < app.frame.maxY - 40) { parts.swipeUp() }
+        XCTAssertEqual(names.value as? String, "1")
+        names.switches.firstMatch.tap()
+        XCTAssertEqual(names.value as? String, "0")
+        shows("Lift names")
+        for _ in 0..<3 where !app.buttons["Frost"].firstMatch.isHittable { parts.swipeDown() }
         tapWhenReady(app.buttons["Frost"].firstMatch)
-        // Gone while Frost is painted, unless that was too quick to see.
-        _ = painted.waitForNonExistence(timeout: 3)
-        XCTAssertTrue(painted.waitForExistence(timeout: 60))
-        shot(app, "ski-trail-map-frost", theme, after: 2)
+        shows("Frost, without")
+        // Back on, for whoever opens the map next.
+        for _ in 0..<4 where !(names.isHittable && names.frame.maxY < app.frame.maxY - 40) { parts.swipeUp() }
+        names.switches.firstMatch.tap()
+        XCTAssertEqual(names.value as? String, "1")
+        app.buttons["Close"].firstMatch.tap()
+
+        // The playhead: a moment of the day on the picture, then on the other maps.
+        let playhead = app.descendants(matching: .any)["playhead"].firstMatch
+        XCTAssertTrue(playhead.waitForExistence(timeout: 5))
+        XCTAssertGreaterThanOrEqual(playhead.frame.height, 44)
+        playhead.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5)).press(forDuration: 0.05, thenDragTo: playhead.coordinate(withNormalizedOffset: CGVector(dx: 0.09, dy: 0.5)))
+        playhead.coordinate(withNormalizedOffset: CGVector(dx: 0.09, dy: 0.5)).tap()
+        XCTAssertTrue((playhead.value as? String ?? "").contains("km/h"), "\(playhead.value ?? "")")
+        shot(app, "ski-trail-map-frost", theme)
         tapWhenReady(app.buttons["map-2d"])
         XCTAssertTrue(app.buttons["map-locate"].waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons["map-steepness"].exists, "steepness is for a run on foot")

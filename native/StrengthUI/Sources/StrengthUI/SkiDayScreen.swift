@@ -52,7 +52,8 @@ struct SkiDayView: View {
                     }
                     .id(Self.map)
                     if !day.facts.isEmpty { FactGrid(facts: day.facts) }
-                    if let profile = day.profile { heights(profile) }
+                    // The map's playhead shows the same heights.
+                    if let profile = day.profile, routeMap == nil || model.timeline == nil { heights(profile) }
                     if !day.rows.isEmpty { list(page) }
                     ActivityNotes(notes: model.notes)
                 }
@@ -67,11 +68,10 @@ struct SkiDayView: View {
     // MARK: the map
 
     @ViewBuilder private func ground(_ route: RouteDrawing) -> some View {
-        let here = at.flatMap(model.routePoint)
         if let routeMap {
-            routeMap(route, here, picked)
+            routeMap(RouteMapRequest(route: route, at: $at, timeline: model.timeline?.named(day, places), picked: picked))
         } else {
-            RouteView(route: route, here: here, picked: picked).frame(maxWidth: .infinity).frame(height: 260)
+            RouteView(route: route, here: at.flatMap(model.routePoint), picked: picked).frame(maxWidth: .infinity).frame(height: 260)
         }
         if let row = day.rows.first(where: { $0.id == picked }) {
             HStack {

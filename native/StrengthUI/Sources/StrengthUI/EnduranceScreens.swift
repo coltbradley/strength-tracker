@@ -200,11 +200,10 @@ struct ActivityDetailView: View {
                 ActivityHeader(model: model)
                 VStack(alignment: .leading, spacing: 6) {
                     if let route = model.route {
-                        let here = at.flatMap(model.routePoint)
                         if let routeMap {
-                            routeMap(route, here, nil)
+                            routeMap(RouteMapRequest(route: route, at: $at, timeline: model.timeline))
                         } else {
-                            RouteView(route: route, here: here).frame(maxWidth: .infinity).frame(height: 260)
+                            RouteView(route: route, here: at.flatMap(model.routePoint)).frame(maxWidth: .infinity).frame(height: 260)
                         }
                     }
                     Text(model.routeCaption).font(.callout).foregroundStyle(.secondary)
@@ -312,10 +311,20 @@ struct FactView: View {
     }
 }
 
-/// Draws a run's route, the moment picked on the charts and the ski run picked
-/// in the list (`RouteLeg.id`), sized by itself. An app with its own map sets
-/// it; without one the plain line is drawn.
-public typealias RouteMapMaker = @MainActor @Sendable (RouteDrawing, RouteDrawing.Point?, Int?) -> AnyView
+/// What a page wants its map to show.
+public struct RouteMapRequest {
+    public var route: RouteDrawing
+    /// The moment under the finger, on the page's charts or on the map's own playhead.
+    public var at: Binding<Double?>
+    /// nil where the samples cannot be placed: no playhead.
+    public var timeline: RouteTimeline?
+    /// The ski run picked in the list (`RouteLeg.id`).
+    public var picked: Int?
+}
+
+/// Draws a run's route with a playhead under it, sized by itself. An app with
+/// its own map sets it; without one the plain line is drawn.
+public typealias RouteMapMaker = @MainActor @Sendable (RouteMapRequest) -> AnyView
 
 private struct RouteMapKey: EnvironmentKey {
     static let defaultValue: RouteMapMaker? = nil

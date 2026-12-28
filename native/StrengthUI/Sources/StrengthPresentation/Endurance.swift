@@ -331,6 +331,8 @@ public struct ActivityDetailModel: Equatable, Sendable {
     public var route: RouteDrawing?
     /// Where on the route the athlete was, by time. Empty when it cannot be told.
     var track: [RouteTrackPoint] = []
+    /// Every moment of the route, to drag through; nil without one.
+    public var timeline: RouteTimeline?
     /// Under the line when there is one, in its place when there is not.
     public var routeCaption: String
     /// A ski day has a page of its own; nil for every other sport.
@@ -367,7 +369,10 @@ public struct ActivityDetailModel: Equatable, Sendable {
         )
         model.climbs = profile.biggestClimbs()
         if skis { model.ski = .build(a, d, route: route, charts: charts.charts) }
-        if let route { model.track = RouteTrack.build(route, d.streams, distanceM: a.distanceM) }
+        if let route {
+            model.track = RouteTrack.build(route, d.streams, distanceM: a.distanceM)
+            model.timeline = RouteTimeline(a, d, route: route, charts: charts.charts, timeZone: timeZone)
+        }
         return model
     }
 

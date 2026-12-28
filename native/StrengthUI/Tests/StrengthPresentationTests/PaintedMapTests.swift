@@ -69,8 +69,8 @@ struct PaintedMapTests {
     }
 
     private static func words(_ map: PaintedMap) -> [(text: String, colour: String, halo: Float)] {
-        map.ink.compactMap { ink in
-            guard case .word(let letters, _, let colour, let halo) = ink else { return nil }
+        map.marks.compactMap { mark in
+            guard case .word(let letters, _, let colour, let halo) = mark.ink else { return nil }
             return (letters.map(\.text).joined(), colour, halo)
         }
     }
@@ -105,6 +105,29 @@ struct PaintedMapTests {
         let on = map.day[3]![0], middle = on[on.count / 2]
         let beside = [Float](stride(from: 36, through: 60, by: 3)).map { light(middle + SIMD2($0, 0)) }
         #expect(light(middle) > 1.4 * beside.reduce(0, +) / Float(beside.count))
+    }
+
+    @Test("every part can be turned off by itself, and what goes with the lifts goes with them")
+    func parts() throws {
+        let g = try Self.ground(), run = try #require(g.pistes.first { $0.name == "Long Way" })
+        let map = PaintedScene(g, legs: [(3, .run, [run.line])], width: 900, height: 635).map(.golden, signs: .northAmerica, heights: { "\(Int($0)) m" }, advance: { _ in 0.6 })
+        func names(_ part: PaintedPart) -> [String] {
+            Self.words(PaintedMap(width: 0, height: 0, pixels: [], marks: map.marks.filter { $0.part == part }, day: [:], way: map.way)).map(\.text)
+        }
+        #expect(names(.dayNames) == ["Long Way"] && names(.runNames) == ["Plunge"], "the run skied is told from the one beside it")
+        #expect(names(.liftNames).contains("SUNNY") && Set(map.marks.map(\.part)).isSuperset(of: [.day, .lifts, .chairs]))
+        #expect(!PaintedPart.shows(.chairs, off: [.lifts]) && !PaintedPart.shows(.liftNames, off: [.lifts]) && PaintedPart.shows(.runNames, off: [.lifts]))
+        #expect(PaintedPart.read(PaintedPart.write([.chairs, .runNames])) == [.chairs, .runNames] && PaintedPart.read("chairs,moon") == [.chairs])
+        #expect(try JSONDecoder().decode([PaintedMark].self, from: JSONEncoder().encode(map.marks)) == map.marks, "kept with the picture")
+    }
+
+    @Test("a point of the route is found in the picture, between two others too, and nowhere else")
+    func way() throws {
+        func stop(_ x: Double, _ px: Float, _ isSeen: Bool) -> PaintedWay.Stop { .init(x: x, y: 0.5, at: SIMD2(px, 40), isSeen: isSeen) }
+        let way = PaintedWay(lines: [[stop(0.1, 100, true), stop(0.2, 200, true), stop(0.3, 260, false)]])
+        let a = try #require(way.place(.init(x: 0.15, y: 0.5))), b = try #require(way.place(.init(x: 0.29, y: 0.501)))
+        #expect(abs(a.at.x - 150) < 0.01 && a.isSeen && abs(b.at.x - 254) < 0.01 && !b.isSeen)
+        #expect(way.place(.init(x: 0.6, y: 0.5)) == nil)
     }
 
     @Test("a hill hides what is behind it")

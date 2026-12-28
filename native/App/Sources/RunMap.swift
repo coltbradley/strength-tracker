@@ -9,28 +9,33 @@ import StrengthUI
 import SwiftUI
 
 struct RunMap: View {
-    let route: RouteDrawing
-    let here: RouteDrawing.Point?
-    /// The ski run brought out of the list (`RouteLeg.id`).
-    var picked: Int?
+    let asked: RouteMapRequest
+
+    private var route: RouteDrawing { asked.route }
+    private var picked: Int? { asked.picked }
+    private var here: RouteDrawing.Point? { asked.at.wrappedValue.flatMap { asked.timeline?.place(at: $0) } }
 
     @State private var packs = MapPacks.shared
     @State private var open = false
     @State private var pictures = SkiPictures.shared
+    /// The last picture that was ready, shown while the next one is made.
+    @State private var last: SkiPicture?
     @AppStorage(SkiChoice.look) private var skiLook = PaintedLook.golden
+    @AppStorage(SkiChoice.off) private var skiOff = SkiChoice.usuallyOff
 
     var body: some View {
         let region = packs.region(for: route)
         VStack(alignment: .leading, spacing: 8) {
             if let region, let folder = packs.folder(region) {
                 map(folder, SkiSigns(region: region.skiSigns))
-                    .fullScreenCover(isPresented: $open) { FullMap(route: route, folder: folder, region: region, picked: picked) }
+                    .fullScreenCover(isPresented: $open) { FullMap(route: route, folder: folder, region: region, picked: picked, timeline: asked.timeline, at: asked.at) }
                 // An earlier version is showing: the new one is offered under it.
                 if !region.isHere { MapOffer(region: region) }
             } else {
                 RouteView(route: route, here: here, picked: picked).frame(maxWidth: .infinity).frame(height: 260)
                 AreaOffer(route: route)
             }
+            if let timeline = asked.timeline { PlayheadBar(timeline: timeline, at: asked.at, picked: picked) }
         }
         .task(id: "\(MapArea(around: route)?.id ?? "") \(route.legs.isEmpty)") { MapAreas.shared.want(route) }
     }
@@ -59,14 +64,15 @@ struct RunMap: View {
 }
 
 extension RunMap {
-    /// A ski day is on the resort's painted map, unless the finger is on its
-    /// heights: only the flat map can show that moment.
+    /// A ski day is on the resort's painted map.
     @ViewBuilder fileprivate func face(_ folder: URL, _ signs: SkiSigns) -> some View {
-        let state = SkiGround.isPainted(route, folder) ? pictures.states[SkiPictures.key(route, folder, signs, skiLook)] ?? .painting : SkiPictures.State.absent
+        let off = PaintedPart.read(skiOff), key = SkiPictures.key(route, folder, signs, skiLook, off)
+        let state = SkiGround.isPainted(route, folder) ? pictures.shown(key, else: last) : SkiPictures.State.absent
         Group {
             switch state {
-            case .ready(let picture) where here == nil:
-                SkiPicturePreview(picture: picture, picked: picked)
+            case .ready(let picture):
+                SkiPicturePreview(picture: picture, picked: picked, here: here)
+                    .onChange(of: picture.key, initial: true) { last = picture }
             case .painting:
                 ProgressView { Text("Painting the resort").font(.callout) }
                     .frame(maxWidth: .infinity).frame(height: 260)
@@ -77,8 +83,8 @@ extension RunMap {
                     .frame(maxWidth: .infinity).frame(height: 320)
             }
         }
-        .task(id: "\(folder.path) \(skiLook.rawValue)") {
-            if SkiGround.isPainted(route, folder) { pictures.want(route, folder: folder, signs: signs, look: skiLook) }
+        .task(id: key) {
+            if SkiGround.isPainted(route, folder) { pictures.want(route, folder: folder, signs: signs, look: skiLook, off: off) }
         }
     }
 }
@@ -89,73 +95,103 @@ struct FullMap: View {
     let folder: URL
     let region: MapRegion
     let picked: Int?
+    let timeline: RouteTimeline?
+    /// The page's playhead, moved when the map closes: the page behind need not follow every step.
+    private let pageAt: Binding<Double?>
 
+    @State private var at: Double?
     @Environment(\.dismiss) private var dismiss
     @State private var removing = false
     @State private var choosing = false
     @State private var shows: MapGround
     @State private var tools: MapTools
 
-    init(route: RouteDrawing?, folder: URL, region: MapRegion, picked: Int? = nil) {
+    init(route: RouteDrawing?, folder: URL, region: MapRegion, picked: Int? = nil, timeline: RouteTimeline? = nil, at: Binding<Double?> = .constant(nil)) {
         self.route = route
         self.folder = folder
         self.region = region
         self.picked = picked
+        self.timeline = timeline
+        pageAt = at
+        _at = State(initialValue: at.wrappedValue)
         _tools = State(initialValue: MapTools(region: region))
         _shows = State(initialValue: route.map { SkiGround.isPainted($0, folder) } == true ? .painted : .flat)
     }
 
     var body: some View {
         NavigationStack {
-            ground
-                .ignoresSafeArea(edges: .bottom)
-                .overlay(alignment: .topTrailing) {
-                    if let route { MapDimension(ground: $shows, painted: SkiGround.isPainted(route, folder)) }
+            VStack(spacing: 0) {
+                stage
+                // Beside the map, never on it.
+                if let timeline { panel(timeline) }
+            }
+            .background(Theme.paper)
+            .onDisappear { pageAt.wrappedValue = at }
+            .navigationTitle("Map")
+            .toolbarBackground(Theme.paper, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Remove map", systemImage: "trash") { removing = true }
                 }
-                .overlay(alignment: .bottomTrailing) {
-                    VStack(alignment: .trailing, spacing: 0) {
-                        FilmChip()
-                        if shows != .painted { MapControls(tools: tools, grades: route?.grades, locates: shows == .flat, solid: shows == .solid) }
-                        MapCredits(folder: folder)
-                    }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("What the map shows", systemImage: "square.3.layers.3d") { choosing = true }
+                        .accessibilityIdentifier("map-look")
                 }
-                .navigationTitle("Map")
-                .toolbarBackground(Theme.paper, for: .navigationBar)
-                .toolbarBackground(.visible, for: .navigationBar)
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button("Remove map", systemImage: "trash") { removing = true }
-                    }
-                    ToolbarItem(placement: .topBarTrailing) {
-                        if shows == .painted {
-                            SkiPictureLook()
-                        } else {
-                            Button("Map look", systemImage: "square.3.layers.3d") { choosing = true }
-                                .accessibilityIdentifier("map-look")
-                        }
-                    }
-                    ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } }
+                ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } }
+            }
+            .sheet(isPresented: $choosing) {
+                if shows == .painted {
+                    SkiPictureSheet()
+                } else {
+                    MapLookSheet(ski: SkiGround.file(in: folder) != nil, solid: shows == .solid, skiDay: route?.legs.isEmpty == false)
                 }
-                .sheet(isPresented: $choosing) { MapLookSheet(ski: SkiGround.file(in: folder) != nil, solid: shows == .solid) }
-                .confirmationDialog("Remove the \(region.name) map from this phone?", isPresented: $removing, titleVisibility: .visible) {
-                    Button("Remove map", role: .destructive) {
-                        dismiss()
-                        MapPacks.shared.remove(region)
-                    }
-                } message: {
-                    Text("Your runs stay. The map can be downloaded again.")
+            }
+            .confirmationDialog("Remove the \(region.name) map from this phone?", isPresented: $removing, titleVisibility: .visible) {
+                Button("Remove map", role: .destructive) {
+                    dismiss()
+                    MapPacks.shared.remove(region)
                 }
+            } message: {
+                Text("Your runs stay. The map can be downloaded again.")
+            }
         }
+    }
+
+    private var here: RouteDrawing.Point? { at.flatMap { timeline?.place(at: $0) } }
+
+    private var stage: some View {
+        ground
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .ignoresSafeArea(edges: timeline == nil ? .bottom : [])
+            .overlay(alignment: .topTrailing) {
+                if let route { MapDimension(ground: $shows, painted: SkiGround.isPainted(route, folder)) }
+            }
+            .overlay(alignment: .bottomTrailing) {
+                VStack(alignment: .trailing, spacing: 0) {
+                    FilmChip()
+                    if shows != .painted { MapControls(tools: tools, grades: route?.grades, locates: shows == .flat, solid: shows == .solid) }
+                    MapCredits(folder: folder)
+                }
+            }
+    }
+
+    private func panel(_ timeline: RouteTimeline) -> some View {
+        PlayheadBar(timeline: timeline, at: $at, picked: picked)
+            .padding(.horizontal, Theme.gutter)
+            .padding(.vertical, Tokens.s4)
+            .background(Theme.paper)
+            .overlay(alignment: .top) { Rectangle().fill(Theme.rule).frame(height: 1) }
     }
 
     @ViewBuilder private var ground: some View {
         if shows == .painted, let route {
-            SkiPictureGround(route: route, folder: folder, signs: SkiSigns(region: region.skiSigns), picked: picked)
+            SkiPictureGround(route: route, folder: folder, signs: SkiSigns(region: region.skiSigns), picked: picked, here: here)
         } else if shows == .solid, let route {
-            RunTerrain(route: route, folder: folder, graded: tools.graded)
+            RunTerrain(route: route, folder: folder, graded: tools.graded, here: here)
         } else {
-            TopoMap(route: route, here: nil, folder: folder, signs: SkiSigns(region: region.skiSigns), moves: true, graded: tools.graded, picked: picked, tools: tools)
+            TopoMap(route: route, here: here, folder: folder, signs: SkiSigns(region: region.skiSigns), moves: true, graded: tools.graded, picked: picked, tools: tools)
                 .accessibilityIdentifier("full-map")
         }
     }
@@ -283,8 +319,11 @@ struct TopoMap: UIViewRepresentable {
 
     @Environment(\.colorScheme) private var scheme
     @AppStorage(MapChoice.look) private var look = MapLook.standard
-    @AppStorage(MapChoice.off) private var off = ""
+    @AppStorage(MapChoice.off) private var runOff = ""
+    @AppStorage(MapChoice.skiOff) private var skiOff = MapChoice.usualSkiOff
 
+    /// A ski day has a choice of its own.
+    private var off: String { route?.legs.isEmpty == false ? skiOff : runOff }
     private var dark: Bool { look.isDark(phone: scheme == .dark) }
     private var file: String { look.file(phone: scheme == .dark) }
 
@@ -464,6 +503,12 @@ final class MapBox: UIView, MLNMapViewDelegate {
         guard place != point else { return }
         point = place
         if let style = map.style { draw(style) }
+        guard let place, map.isUserInteractionEnabled, bounds.width > 160, bounds.height > 160 else { return }
+        // Come close, the playhead takes the map along.
+        let at = map.convert(CLLocationCoordinate2D(latitude: place.lat, longitude: place.lon), toPointTo: map), room = bounds.insetBy(dx: 60, dy: 70)
+        guard !room.contains(at) else { return }
+        let by = CGPoint(x: at.x - min(room.maxX, max(room.minX, at.x)), y: at.y - min(room.maxY, max(room.minY, at.y)))
+        map.setCenter(map.convert(CGPoint(x: bounds.midX + by.x, y: bounds.midY + by.y), toCoordinateFrom: map), animated: false)
     }
 
     func mapView(_ mapView: MLNMapView, didFinishLoading style: MLNStyle) {

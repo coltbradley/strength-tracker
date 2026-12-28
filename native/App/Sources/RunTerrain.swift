@@ -48,6 +48,8 @@ struct RunTerrain: View {
     let folder: URL
     /// The run painted by how steep it was.
     let graded: Bool
+    /// The playhead's place on the route.
+    var here: RouteDrawing.Point?
 
     private enum Stage {
         case building
@@ -57,7 +59,9 @@ struct RunTerrain: View {
 
     @Environment(\.colorScheme) private var scheme
     @AppStorage(MapChoice.look) private var look = MapLook.standard
-    @AppStorage(MapChoice.off) private var off = ""
+    @AppStorage(MapChoice.off) private var runOff = ""
+    @AppStorage(MapChoice.skiOff) private var skiOff = MapChoice.usualSkiOff
+    private var off: String { route.legs.isEmpty ? runOff : skiOff }
     @State private var stage = Stage.building
     /// Counts the taps on "Show the whole run".
     @State private var returns = 0
@@ -90,7 +94,7 @@ struct RunTerrain: View {
                 .padding(32)
                 .accessibilityIdentifier("terrain-failed")
         case .ready(let set):
-            TerrainView(set: set, graded: graded, gradesAreDark: SceneLook.gradesAreDark(look), returns: returns)
+            TerrainView(set: set, graded: graded, gradesAreDark: SceneLook.gradesAreDark(look), returns: returns, here: here.map(route.place))
                 .overlay(alignment: .topLeading) { scale }
                 .overlay(alignment: .topTrailing) { actions }
         }
@@ -170,12 +174,14 @@ private struct TerrainView: UIViewRepresentable {
     let graded: Bool
     let gradesAreDark: Bool
     let returns: Int
+    let here: RouteDrawing.Place?
 
     func makeUIView(context: Context) -> TerrainStage { TerrainStage(set, graded: graded, gradesAreDark: gradesAreDark, returns: returns) }
 
     func updateUIView(_ view: TerrainStage, context: Context) {
         view.wear(set, graded: graded, gradesAreDark: gradesAreDark)
         view.whole(returns)
+        view.mark(here)
     }
 
     static func dismantleUIView(_ view: TerrainStage, coordinator: ()) { view.close() }
@@ -191,6 +197,8 @@ private final class TerrainStage: UIView, UIGestureRecognizerDelegate, MTKViewDe
     }
 
     private let view = MTKView(frame: .zero)
+    private let dot = PlayheadDot()
+    private var marked: RouteDrawing.Place?
     private var worn: SceneSet
     private var graded: Bool
     private var gradesAreDark: Bool
@@ -233,6 +241,7 @@ private final class TerrainStage: UIView, UIGestureRecognizerDelegate, MTKViewDe
         view.delegate = self
         view.isUserInteractionEnabled = false
         addSubview(view)
+        addSubview(dot)
         listen()
         isAccessibilityElement = true
         accessibilityIdentifier = "run-terrain"
@@ -348,6 +357,21 @@ private final class TerrainStage: UIView, UIGestureRecognizerDelegate, MTKViewDe
         }
     }
 
+    // MARK: the playhead
+
+    func mark(_ place: RouteDrawing.Place?) {
+        guard place != marked else { return }
+        marked = place
+        putDot()
+    }
+
+    /// Over the picture, where the ground of that moment is in it.
+    private func putDot() {
+        guard let marked, let camera = camera?.above(model), let spot = model.ground(at: marked),
+              let at = camera.screen(spot, width: width, height: height) else { return dot.put(nil, isSeen: false) }
+        dot.put(CGPoint(x: CGFloat(at.x), y: CGFloat(at.y)), isSeen: !camera.hides(spot, model))
+    }
+
     // MARK: moving
 
     override func layoutSubviews() {
@@ -425,7 +449,10 @@ private final class TerrainStage: UIView, UIGestureRecognizerDelegate, MTKViewDe
             stale = true
             if share >= 1 { self.move = nil }
         }
-        if stale { lastTouch = now }
+        if stale {
+            lastTouch = now
+            putDot()
+        }
         let moves = now - lastTouch < 0.3
         FilmExporter.shared.screenIsMoving = moves
         // Sixty pictures a second under a finger, thirty for the clouds.

@@ -11,8 +11,12 @@ import UIKit
 
 /// A finished picture and where the day's runs lie on it, in its pixels.
 struct SkiPicture {
+    let key: String
     let image: UIImage
     let day: [Int: [[CGPoint]]]
+    let way: PaintedWay
+    /// "Frost, without Peaks", for VoiceOver.
+    let name: String
 }
 
 @MainActor @Observable final class SkiPictures {
@@ -28,9 +32,11 @@ struct SkiPicture {
     private(set) var states: [String: State] = [:]
     @ObservationIgnored private var work: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var recent: [String] = []
+    /// The landscape in use, so that a switch draws on it at once.
+    @ObservationIgnored private var landscape: (key: String, made: Task<Landscape?, Never>)?
 
     /// Raised when the painting changes, so kept pictures are painted again.
-    private static let version = 1
+    nonisolated private static let version = 2
     /// Decoded, a picture is 25 MB.
     private static let kept = 2
 
@@ -38,7 +44,18 @@ struct SkiPicture {
         FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("ski-pictures", isDirectory: true)
     }
 
-    static func key(_ route: RouteDrawing, _ folder: URL, _ signs: SkiSigns, _ look: PaintedLook) -> String {
+    /// The state to show: while a changed picture is made, the one before it.
+    func shown(_ key: String, else last: SkiPicture?) -> State {
+        let state = states[key] ?? .painting
+        if case .painting = state, let last { return .ready(last) }
+        return state
+    }
+
+    static func key(_ route: RouteDrawing, _ folder: URL, _ signs: SkiSigns, _ look: PaintedLook, _ off: Set<PaintedPart>) -> String {
+        "\(landscapeKey(route, folder, signs, look)) \(PaintedPart.write(off))"
+    }
+
+    private static func landscapeKey(_ route: RouteDrawing, _ folder: URL, _ signs: SkiSigns, _ look: PaintedLook) -> String {
         var hash = SHA256()
         let box = route.corners
         hash.update(data: Data("\(version) \(folder.pathComponents.suffix(2)) \(signs.rawValue) \(look.rawValue) \(box)".utf8))
@@ -47,20 +64,38 @@ struct SkiPicture {
         return hash.finalize().prefix(12).map { String(format: "%02x", $0) }.joined()
     }
 
-    func want(_ route: RouteDrawing, folder: URL, signs: SkiSigns, look: PaintedLook) {
-        let key = Self.key(route, folder, signs, look)
+    func want(_ route: RouteDrawing, folder: URL, signs: SkiSigns, look: PaintedLook, off: Set<PaintedPart>) {
+        let ground = Self.landscapeKey(route, folder, signs, look), key = Self.key(route, folder, signs, look, off)
         recent.removeAll { $0 == key }
         recent.append(key)
         while recent.count > Self.kept {
             let old = recent.removeFirst()
             if case .ready = states[old] { states[old] = nil }
+            // Switched past before it was made.
+            if let left = work.removeValue(forKey: old) {
+                left.cancel()
+                states[old] = nil
+            }
         }
         guard states[key] == nil else { return }
         states[key] = .painting
+        let landscape: Task<Landscape?, Never>
+        if let now = self.landscape, now.key == ground {
+            landscape = now.made
+        } else {
+            landscape = Task.detached(priority: .userInitiated) {
+                if let kept = Self.read(ground) { return kept }
+                return try? Self.paint(route, folder: folder, signs: signs, look: look, key: ground)
+            }
+            self.landscape = (ground, landscape)
+        }
+        let without = PaintedPart.allCases.filter(off.contains).map(\.label)
+        let name = look.label + (without.isEmpty ? "" : ", without \(without.joined(separator: ", "))")
         work[key] = Task {
             let made = await Task.detached(priority: .userInitiated) { () -> SkiPicture? in
-                if let kept = Self.read(key) { return kept }
-                return try? Self.paint(route, folder: folder, signs: signs, look: look, key: key)
+                guard let on = await landscape.value else { return nil }
+                return PaintedType.picture(on.image, on.marks.filter { PaintedPart.shows($0.part, off: off) })
+                    .map { SkiPicture(key: key, image: $0, day: Self.points(on.day), way: on.way, name: name) }
             }.value
             guard !Task.isCancelled else { return }
             states[key] = made.map(State.ready) ?? .absent
@@ -71,41 +106,56 @@ struct SkiPicture {
     /// Sign-out: the pictures say where the last person skied.
     func forget() throws {
         for w in work.values { w.cancel() }
-        (states, work, recent) = ([:], [:], [])
+        landscape?.made.cancel()
+        (states, work, recent, landscape) = ([:], [:], [], nil)
         if FileManager.default.fileExists(atPath: Self.folder.path) { try FileManager.default.removeItem(at: Self.folder) }
     }
 
     // MARK: made and kept
 
-    private struct Day: Codable { var lines: [Int: [[[Float]]]] }
+    /// The painting without anything drawn on it, and all that can be.
+    /// A picture never changes once it is made.
+    private struct Landscape: @unchecked Sendable {
+        var image: CGImage
+        var marks: [PaintedMark]
+        var day: [Int: [[SIMD2<Float>]]]
+        var way: PaintedWay
+    }
+
+    private struct Drawn: Codable {
+        var marks: [PaintedMark]
+        var day: [Int: [[SIMD2<Float>]]]
+        var way: PaintedWay
+    }
 
     nonisolated private static func files(_ key: String) -> (URL, URL) {
         (folder.appendingPathComponent("\(key).jpg"), folder.appendingPathComponent("\(key).json"))
     }
 
-    nonisolated private static func read(_ key: String) -> SkiPicture? {
-        let (picture, lines) = files(key)
-        guard let data = try? Data(contentsOf: lines), let day = try? JSONDecoder().decode(Day.self, from: data),
-              let image = UIImage(contentsOfFile: picture.path)?.preparingForDisplay() else { return nil }
-        return SkiPicture(image: image, day: points(day))
+    nonisolated private static func read(_ key: String) -> Landscape? {
+        let (picture, drawn) = files(key)
+        guard let data = try? Data(contentsOf: drawn), let on = try? JSONDecoder().decode(Drawn.self, from: data),
+              let image = UIImage(contentsOfFile: picture.path)?.cgImage else { return nil }
+        return Landscape(image: image, marks: on.marks, day: on.day, way: on.way)
     }
 
-    nonisolated private static func points(_ day: Day) -> [Int: [[CGPoint]]] {
-        day.lines.mapValues { $0.map { $0.map { CGPoint(x: Double($0[0]), y: Double($0[1])) } } }
+    nonisolated private static func points(_ day: [Int: [[SIMD2<Float>]]]) -> [Int: [[CGPoint]]] {
+        day.mapValues { $0.map { $0.map { CGPoint(x: Double($0.x), y: Double($0.y)) } } }
     }
 
-    nonisolated private static func paint(_ route: RouteDrawing, folder: URL, signs: SkiSigns, look: PaintedLook, key: String) throws -> SkiPicture? {
+    nonisolated private static func paint(_ route: RouteDrawing, folder: URL, signs: SkiSigns, look: PaintedLook, key: String) throws -> Landscape? {
         guard let scene = try PaintedScene(route, folder: folder, decode: { tile in try autoreleasepool { try TerrainImage.pixels(tile) } }) else { return nil }
         let map = scene.map(look, signs: signs, heights: { "\(Int($0.rounded()).formatted()) m" }, advance: { SceneType.advance(PaintedType.item(String($0), 100)) / 100 })
-        guard let image = PaintedType.picture(map) else { return nil }
-        let day = Day(lines: map.day.mapValues { $0.map { $0.map { [$0.x, $0.y] } } }), (file, lines) = files(key)
+        guard let image = PaintedType.landscape(map) else { return nil }
+        let (file, drawn) = files(key)
         // A picture that could not be kept is still shown.
         try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        if !Task.isCancelled, let jpeg = image.jpegData(compressionQuality: 0.9), let json = try? JSONEncoder().encode(day) {
+        if !Task.isCancelled, let jpeg = UIImage(cgImage: image).jpegData(compressionQuality: 0.92),
+           let json = try? JSONEncoder().encode(Drawn(marks: map.marks, day: map.day, way: map.way)) {
             try? jpeg.write(to: file, options: .atomic)
-            try? json.write(to: lines, options: .atomic)
+            try? json.write(to: drawn, options: .atomic)
         }
-        return SkiPicture(image: image, day: points(day))
+        return Landscape(image: image, marks: map.marks, day: map.day, way: map.way)
     }
 }
 
@@ -113,21 +163,25 @@ struct SkiPicture {
 enum PaintedType {
     static func item(_ text: String, _ size: Float) -> WordItem { WordItem(text, size: size, weight: 800, edge: 0) }
 
-    static func picture(_ map: PaintedMap) -> UIImage? {
-        let w = map.width, h = map.height
-        var pixels = map.pixels
-        let image = pixels.withUnsafeMutableBytes { bytes -> CGImage? in
-            guard let g = CGContext(data: bytes.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
-                                    space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
-            // Rows run down, as the painting's do.
-            g.translateBy(x: 0, y: CGFloat(h))
-            g.scaleBy(x: 1, y: -1)
-            g.setLineCap(.round)
-            g.setLineJoin(.round)
-            for ink in map.ink { put(ink, on: g) }
-            return g.makeImage()
-        }
-        return image.map { UIImage(cgImage: $0) }
+    static func landscape(_ map: PaintedMap) -> CGImage? {
+        guard let data = CGDataProvider(data: Data(map.pixels) as CFData) else { return nil }
+        return CGImage(width: map.width, height: map.height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: map.width * 4,
+                       space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
+                       provider: data, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+    }
+
+    static func picture(_ landscape: CGImage, _ marks: [PaintedMark]) -> UIImage? {
+        let w = landscape.width, h = landscape.height
+        guard let g = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+        g.draw(landscape, in: CGRect(x: 0, y: 0, width: w, height: h))
+        // The marks' rows run down, as the painting's do.
+        g.translateBy(x: 0, y: CGFloat(h))
+        g.scaleBy(x: 1, y: -1)
+        g.setLineCap(.round)
+        g.setLineJoin(.round)
+        for mark in marks { put(mark.ink, on: g) }
+        return g.makeImage().map { UIImage(cgImage: $0) }
     }
 
     private static func colour(_ hex: String, _ strength: Float = 1) -> CGColor {
@@ -172,16 +226,18 @@ enum PaintedType {
 // MARK: shown
 
 enum SkiChoice {
-    static let look = "ski-picture-look"
+    static let look = "ski-picture-look", off = "ski-picture-off"
+    static let usuallyOff = PaintedPart.write(PaintedPart.usuallyOff)
 }
 
 /// The picture on the day's page, still, with one run brought out of it.
 struct SkiPicturePreview: View {
     let picture: SkiPicture
     let picked: Int?
+    let here: RouteDrawing.Point?
 
     var body: some View {
-        let size = picture.image.size
+        let size = picture.image.size, place = here.flatMap(picture.way.place)
         Image(uiImage: picture.image)
             .resizable()
             .aspectRatio(size.width / size.height, contentMode: .fit)
@@ -196,6 +252,20 @@ struct SkiPicturePreview: View {
                     }
                 }
             }
+            .overlay {
+                if let place {
+                    GeometryReader { box in
+                        let k = box.size.width / size.width
+                        Circle()
+                            .fill(Theme.accent.opacity(place.isSeen ? 1 : 0.2))
+                            .stroke(.white, lineWidth: 3)
+                            .frame(width: 16, height: 16)
+                            .shadow(radius: 2)
+                            .position(x: CGFloat(place.at.x) * k, y: CGFloat(place.at.y) * k)
+                    }
+                    .allowsHitTesting(false)
+                }
+            }
     }
 }
 
@@ -203,14 +273,20 @@ struct SkiPicturePreview: View {
 struct SkiPictureStage: UIViewRepresentable {
     let picture: SkiPicture
     let picked: Int?
+    let here: RouteDrawing.Point?
 
     func makeUIView(context: Context) -> SkiPictureBox { SkiPictureBox() }
-    func updateUIView(_ view: SkiPictureBox, context: Context) { view.show(picture, picked: picked) }
+    func updateUIView(_ view: SkiPictureBox, context: Context) {
+        view.show(picture, picked: picked)
+        view.mark(here.flatMap(picture.way.place))
+    }
 }
 
 final class SkiPictureBox: UIScrollView, UIScrollViewDelegate {
     private let image = UIImageView(), shade = CAShapeLayer(), edge = CAShapeLayer(), line = CAShapeLayer()
     private var framed = CGSize.zero
+    private let dot = PlayheadDot()
+    private var marked: (at: CGPoint, isSeen: Bool)?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -221,6 +297,7 @@ final class SkiPictureBox: UIScrollView, UIScrollViewDelegate {
         decelerationRate = .fast
         backgroundColor = UIColor(Theme.paper)
         addSubview(image)
+        addSubview(dot)
         for l in [shade, edge, line] {
             l.fillColor = nil
             l.lineCap = .round
@@ -243,7 +320,29 @@ final class SkiPictureBox: UIScrollView, UIScrollViewDelegate {
 
     required init?(coder: NSCoder) { fatalError("made in code") }
 
+    func mark(_ place: (at: SIMD2<Float>, isSeen: Bool)?) {
+        let new = place.map { (at: CGPoint(x: Double($0.at.x), y: Double($0.at.y)), isSeen: $0.isSeen) }
+        guard new?.at != marked?.at || new?.isSeen != marked?.isSeen else { return }
+        marked = new
+        putDot()
+        guard let new, framed != .zero, !isTracking else { return }
+        // Come close, the playhead takes the picture along.
+        let at = CGPoint(x: new.at.x * zoomScale, y: new.at.y * zoomScale), room = bounds.insetBy(dx: bounds.width * 0.2, dy: bounds.height * 0.2)
+        var to = contentOffset
+        to.x += at.x - min(room.maxX, max(room.minX, at.x))
+        to.y += at.y - min(room.maxY, max(room.minY, at.y))
+        to.x = max(-contentInset.left, min(to.x, max(-contentInset.left, contentSize.width - bounds.width)))
+        to.y = max(-contentInset.top, min(to.y, max(-contentInset.top, contentSize.height - bounds.height)))
+        if to != contentOffset { contentOffset = to }
+    }
+
+    /// The same size however close the picture is.
+    private func putDot() {
+        dot.put(marked.map { CGPoint(x: $0.at.x * zoomScale, y: $0.at.y * zoomScale) }, isSeen: marked?.isSeen ?? false)
+    }
+
     func show(_ picture: SkiPicture, picked: Int?) {
+        accessibilityValue = picture.name
         if image.image !== picture.image {
             let isNew = image.image?.size != picture.image.size
             image.image = picture.image
@@ -277,6 +376,7 @@ final class SkiPictureBox: UIScrollView, UIScrollViewDelegate {
             contentOffset = CGPoint(x: max(0, (contentSize.width - bounds.width) / 2), y: 0)
         }
         centre()
+        putDot()
     }
 
     private func centre() {
@@ -284,7 +384,10 @@ final class SkiPictureBox: UIScrollView, UIScrollViewDelegate {
     }
 
     func viewForZooming(in scrollView: UIScrollView) -> UIView? { image }
-    func scrollViewDidZoom(_ scrollView: UIScrollView) { centre() }
+    func scrollViewDidZoom(_ scrollView: UIScrollView) {
+        centre()
+        putDot()
+    }
 
     @objc private func closer(_ tap: UITapGestureRecognizer) {
         let near = max(bounds.width / image.bounds.width, bounds.height / image.bounds.height) * 2
@@ -300,35 +403,88 @@ struct SkiPictureGround: View {
     let folder: URL
     let signs: SkiSigns
     let picked: Int?
+    let here: RouteDrawing.Point?
     @AppStorage(SkiChoice.look) private var look = PaintedLook.golden
+    @AppStorage(SkiChoice.off) private var off = SkiChoice.usuallyOff
     @State private var pictures = SkiPictures.shared
+    /// The last picture that was ready, shown while the next one is made.
+    @State private var last: SkiPicture?
 
     var body: some View {
+        let key = SkiPictures.key(route, folder, signs, look, PaintedPart.read(off))
         Group {
-            switch pictures.states[SkiPictures.key(route, folder, signs, look)] {
-            case .ready(let picture): SkiPictureStage(picture: picture, picked: picked)
+            switch pictures.shown(key, else: last) {
+            case .ready(let picture):
+                SkiPictureStage(picture: picture, picked: picked, here: here)
+                    .overlay {
+                        if picture.key != key { ProgressView().controlSize(.large).padding(Tokens.s8).background(Theme.raised.opacity(0.9), in: Circle()).allowsHitTesting(false) }
+                    }
+                    .onChange(of: picture.key, initial: true) { last = picture }
             case .absent:
                 Text("The trail map could not be painted. The 2D map shows the day.").multilineTextAlignment(.center).padding(32)
-            case .painting, nil: ProgressView { Text("Painting the resort") }
+            case .painting: ProgressView { Text("Painting the resort") }
             }
         }
         .foregroundStyle(Theme.text)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.paper)
-        .task(id: look) { pictures.want(route, folder: folder, signs: signs, look: look) }
+        .task(id: key) { pictures.want(route, folder: folder, signs: signs, look: look, off: PaintedPart.read(off)) }
     }
 }
 
-/// Golden hour or Frost.
-struct SkiPictureLook: View {
+/// Golden hour or Frost, and what is drawn on it. Half the screen, so the map
+/// changes in sight; remembered on this phone.
+struct SkiPictureSheet: View {
     @AppStorage(SkiChoice.look) private var look = PaintedLook.golden
+    @AppStorage(SkiChoice.off) private var saved = SkiChoice.usuallyOff
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        Menu {
-            Picker("Trail map style", selection: $look) { ForEach(PaintedLook.allCases) { Text($0.label).tag($0) } }
-        } label: {
-            Label("Trail map style", systemImage: "paintpalette")
+        let off = PaintedPart.read(saved)
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: Tokens.s8) {
+                    Picker("Trail map style", selection: $look) { ForEach(PaintedLook.allCases) { Text($0.label).tag($0) } }
+                        .pickerStyle(.segmented)
+                        .accessibilityIdentifier("ski-picture-look")
+                    VStack(spacing: 0) {
+                        ForEach(PaintedPart.allCases) { part in
+                            Toggle(part.label, isOn: shown(part))
+                                .frame(minHeight: Theme.minTarget)
+                                .disabled((part == .chairs || part == .liftNames) && off.contains(.lifts))
+                                .accessibilityIdentifier("ski-part-\(part.rawValue)")
+                        }
+                    }
+                    .cardStyle()
+                    HStack {
+                        Text("Remembered on this phone.").font(Typeface.sans(13, relativeTo: .footnote)).foregroundStyle(Theme.textDim)
+                        Spacer()
+                        if off != PaintedPart.usuallyOff {
+                            Button("Back to the usual") { saved = SkiChoice.usuallyOff }
+                                .buttonStyle(LinkButtonStyle())
+                                .accessibilityIdentifier("ski-parts-usual")
+                        }
+                    }
+                }
+                .font(Typeface.sans(16))
+                .foregroundStyle(Theme.text)
+                .padding(Theme.gutter)
+            }
+            .accessibilityIdentifier("ski-picture-sheet")
+            .background(Theme.paper)
+            .navigationTitle("Trail map")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Close") { dismiss() } } }
         }
-        .accessibilityIdentifier("ski-picture-look")
+        .presentationDetents([.medium, .large])
+        .presentationBackgroundInteraction(.enabled(upThrough: .medium))
+    }
+
+    private func shown(_ part: PaintedPart) -> Binding<Bool> {
+        Binding(get: { PaintedPart.shows(part, off: PaintedPart.read(saved)) }, set: { on in
+            var now = PaintedPart.read(saved)
+            if on { now.remove(part) } else { now.insert(part) }
+            saved = PaintedPart.write(now)
+        })
     }
 }

@@ -367,6 +367,8 @@ struct MapRows: View {
 /// The look and the parts turned off, kept on this phone and used by every map.
 enum MapChoice {
     static let look = "map-look", off = "map-parts-off"
+    /// A ski day's own, and what it starts from.
+    static let skiOff = "map-parts-off-ski", usualSkiOff = MapPart.write(MapPart.usuallyOff(skiDay: true))
 }
 
 /// Pick a look; turn the parts of the map on and off. Half the screen, so the
@@ -376,11 +378,16 @@ struct MapLookSheet: View {
     let ski: Bool
     /// The 3D view is open.
     var solid = false
+    /// Ski days keep their own switches.
+    var skiDay = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var type
     @AppStorage(MapChoice.look) private var look = MapLook.standard
-    @AppStorage(MapChoice.off) private var off = ""
+    @AppStorage(MapChoice.off) private var runOff = ""
+    @AppStorage(MapChoice.skiOff) private var skiOff = MapChoice.usualSkiOff
+
+    private var off: String { skiDay ? skiOff : runOff }
 
     var body: some View {
         NavigationStack {
@@ -400,6 +407,8 @@ struct MapLookSheet: View {
                         }
                     }
                     .cardStyle()
+                    Text(skiDay ? "Remembered for your ski days. Runs have their own." : "Remembered on this phone.")
+                        .font(Typeface.sans(13, relativeTo: .footnote)).foregroundStyle(Theme.textDim)
                 }
                 .font(Typeface.sans(16))
                 .foregroundStyle(Theme.text)
@@ -419,7 +428,7 @@ struct MapLookSheet: View {
         Binding(get: { !MapPart.read(off).contains(part) }, set: { on in
             var now = MapPart.read(off)
             if on { now.remove(part) } else { now.insert(part) }
-            off = MapPart.write(now)
+            if skiDay { skiOff = MapPart.write(now) } else { runOff = MapPart.write(now) }
         })
     }
 
