@@ -39,10 +39,10 @@ struct OpenMap<Ground: View, Marks: View, Foot: View, More: View>: View {
             // Each in a stack, which is one view to the layout whatever is in it.
             MapLayout(edges: edges, isSideways: isSideways, isBare: cover.isBare, footIsAway: footIsAway) {
                 ZStack { ground() }
-                veiled(cover.isBare || isTurning) { bar(isSideways, safe.top) }
-                veiled(cover.isBare || isTurning) { marks(isSideways) }
-                veiled(cover.isBare || isTurning) { FilmChip() }
-                veiled(cover.isBare || footIsAway || isTurning) { foot(isSideways) }
+                veiled(cover.isBare) { bar(isSideways, safe.top) }
+                veiled(cover.isBare) { marks(isSideways) }
+                veiled(cover.isBare) { FilmChip() }
+                veiled(cover.isBare || footIsAway) { foot(isSideways) }
             }
             .ignoresSafeArea()
             .onChange(of: isSideways) { isTurning = !isStill && !cover.isAssisted }
@@ -67,9 +67,10 @@ struct OpenMap<Ground: View, Marks: View, Foot: View, More: View>: View {
     /// a playhead that is playing goes on.
     private func veiled(_ isAway: Bool, @ViewBuilder _ content: () -> some View) -> some View {
         ZStack { content() }
-            .opacity(isAway ? 0 : 1)
-            .animation(isStill || isTurning ? nil : .easeOut(duration: 0.2), value: isAway)
-            .allowsHitTesting(!isAway)
+            .opacity(isAway || isTurning ? 0 : 1)
+            .animation(isStill || isTurning ? nil : .easeOut(duration: 0.2), value: isAway || isTurning)
+            .allowsHitTesting(!isAway && !isTurning)
+            // Not while it turns: a button hidden then keeps the point to press it had before.
             .accessibilityHidden(isAway)
     }
 

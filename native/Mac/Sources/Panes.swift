@@ -34,6 +34,7 @@ struct PaneView: View {
         }
         .environment(\.openPage, OpenPage { desk.open($0) })
         .environment(\.openRace) { desk.open(.race($0)) }
+        .environment(\.openFitness) { desk.open($0 == .climbs ? .climbs : .running) }
         .environment(\.openMap, OpenMapAction { desk.open($0) })
         .routeMaps()
     }
@@ -83,8 +84,8 @@ struct PaneRoot: View {
         case .runs:
             EnduranceScreen(reads: d.reads, timeZone: d.timeZone, reload: d.reload)
         case .season:
-            SeasonScreen(reads: d.reads, timeZone: d.timeZone, unit: d.unit, today: day.today, calendarFrom: day.adding(-14),
-                         calendarTo: day.adding(28), reload: d.reload, openBlock: { desk.open(.block(name: $0.name, choice: $0.choice)) })
+            SeasonScreen(reads: d.reads, timeZone: d.timeZone, unit: d.unit, today: day.today, reload: d.reload,
+                         openBlock: { desk.open(.block(name: $0.name, choice: $0.choice)) })
         }
     }
 }

@@ -38,16 +38,50 @@ public struct RunStatus: Codable, Hashable, Sendable {
     public var activityId: String
     /// The account's own day, YYYY-MM-DD.
     public var on: String
+    /// What the headline is about: quiet, race, spike, longest, faded, held, height, ...
+    public var code: String
     public var headline: String
     public var support: String?
+    /// The other findings, the most telling first.
+    public var also: [String]
+    /// Why nothing was said of how the pace held late: within_usual, too_few_like_runs, ... nil when it was.
+    public var held: String?
 
-    enum CodingKeys: String, CodingKey { case activityId = "activity_id", on, headline, support }
+    enum CodingKeys: String, CodingKey { case activityId = "activity_id", on, code, headline, support, also, checked }
+    private enum Checked: String, CodingKey { case held }
 
-    public init(activityId: String, on: String, headline: String, support: String? = nil) {
+    public init(activityId: String, on: String, code: String = "quiet", headline: String, support: String? = nil, also: [String] = [], held: String? = nil) {
         self.activityId = activityId
         self.on = on
+        self.code = code
         self.headline = headline
         self.support = support
+        self.also = also
+        self.held = held
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        activityId = try c.decode(String.self, forKey: .activityId)
+        on = try c.decode(String.self, forKey: .on)
+        code = try c.decodeIfPresent(String.self, forKey: .code) ?? "quiet"
+        headline = try c.decode(String.self, forKey: .headline)
+        support = try c.decodeIfPresent(String.self, forKey: .support)
+        also = try c.decodeIfPresent([String].self, forKey: .also) ?? []
+        // Counts and words side by side: only the one this app reads.
+        held = try? c.nestedContainer(keyedBy: Checked.self, forKey: .checked).decodeIfPresent(String.self, forKey: .held)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(activityId, forKey: .activityId)
+        try c.encode(on, forKey: .on)
+        try c.encode(code, forKey: .code)
+        try c.encode(headline, forKey: .headline)
+        try c.encodeIfPresent(support, forKey: .support)
+        try c.encode(also, forKey: .also)
+        var checked = c.nestedContainer(keyedBy: Checked.self, forKey: .checked)
+        try checked.encodeIfPresent(held, forKey: .held)
     }
 }
 

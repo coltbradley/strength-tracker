@@ -8,6 +8,22 @@ import Foundation
 public protocol OnTrackReads: Sendable {
     /// `today` is the account's day (YYYY-MM-DD).
     func buildUp(today: String) async -> Cached<BuildUpData>?
+    /// How the pace of some long runs held late, as the server measures it. A run whose samples cannot say is left out.
+    func held(_ ids: [String]) async -> Cached<[HeldRun]>?
+}
+
+/// One long run of `runs_held`.
+public struct HeldRun: Codable, Hashable, Sendable {
+    public var activityId: String
+    /// Late against early on like slopes, hills allowed for, in percent. Minus is slower.
+    @LossyNumber public var latePct: Double?
+
+    public init(activityId: String, latePct: Double?) {
+        self.activityId = activityId
+        self.latePct = latePct
+    }
+
+    enum CodingKeys: String, CodingKey { case activityId = "activity_id", latePct = "late_pct" }
 }
 
 /// One counted run. nil is "not known", never zero.
@@ -116,6 +132,12 @@ public struct BuildUpData: Codable, Sendable, Equatable {
 }
 
 extension PostgRESTAnalysisReads: OnTrackReads {
+    public func held(_ ids: [String]) async -> Cached<[HeldRun]>? {
+        await cached("on_track_held", "both:on_track_held") {
+            try await get([HeldRun].self, "rpc/runs_held", [("p_activities", "{\(ids.joined(separator: ","))}")])
+        }
+    }
+
     public func buildUp(today: String) async -> Cached<BuildUpData>? {
         await cached("on_track", "both:on_track:\(planEpoch())") {
             struct Started: Decodable, Sendable { var started_at: String }

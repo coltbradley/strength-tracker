@@ -166,11 +166,11 @@ struct RunFormTests {
 
     @Test("what the athlete said of the heart rate wins; beats or balance mean a strap; else it is not known")
     func heart() {
-        func from(_ beats: Bool, _ said: String?, balance: Bool = false) -> RunForm.HeartFrom {
+        func from(_ beats: Bool, _ said: String?, balance: Bool = false) -> HeartSource {
             RunForm.heartFrom(RunFormData(run: nil, streams: balance ? [stream("gct_balance", [50])] : [], hasBeats: beats, hrSource: said))
         }
-        #expect(from(true, nil) == .strap && from(false, nil, balance: true) == .strap && from(false, nil) == .unknown)
-        #expect(from(true, "wrist") == .wrist && from(false, "chest_strap") == .strap && from(true, "arm_band") == .other)
+        #expect(from(true, nil).isStrap && from(false, nil, balance: true).isStrap && from(false, nil) == .probablyWrist)
+        #expect(from(true, "wrist") == .other("wrist") && from(false, "chest_strap").isStrap && !from(true, "arm_band").isStrap)
     }
 
     @Test("miles give inches and miles, kilometres metres and centimetres")

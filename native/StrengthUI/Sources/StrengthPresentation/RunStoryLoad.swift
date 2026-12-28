@@ -15,8 +15,8 @@ public enum RunStoryLoad {
     }
 
     /// Off the main thread, as it goes through every sample there is.
-    public static func story(_ run: LongRun, past: [RunStorySummary] = [], headline: String?, timeZone: TimeZone) async -> RunStory? {
-        RunStory.build(run, past: past, headline: headline, timeZone: timeZone)
+    public static func story(_ run: LongRun, past: [RunStorySummary] = [], left: RunStatusLeft = .everything, timeZone: TimeZone) async -> RunStory? {
+        RunStory.build(run, past: past, left: left, timeZone: timeZone)
     }
 
     /// The long runs before it, oldest last. One that cannot be read is left out.
@@ -27,7 +27,7 @@ public enum RunStoryLoad {
             guard !Task.isCancelled else { return [] }
             guard var one = await summary(r.id, reads) else { continue }
             // Said later than the numbers were worked out, perhaps.
-            if let said = r.hrSource { one.hasStrap = said == "chest_strap" }
+            if let said = r.hrSource { one.hasStrap = HeartSource.of(said: said, beats: false, balance: false).isStrap }
             out.append(one)
         }
         return out

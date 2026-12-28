@@ -40,7 +40,7 @@ public struct RunFormLate: Equatable, Sendable {
     /// The run is too short for an early and a late part.
     public var isTooShort: Bool
     public var changes: [Change]
-    public var heart: RunForm.HeartFrom
+    public var heart: HeartSource
 
     /// What a page about the whole run needs.
     public var contact: Change { self[.contact] }
@@ -85,7 +85,7 @@ public struct RunFormLate: Equatable, Sendable {
         }
         changes = FormMeasure.allCases.map { m in
             guard form.recorded.contains(m) else { return Change(measure: m, state: .notRecorded, seconds: 0) }
-            if m == .heart, form.heart != .strap { return Change(measure: m, state: .noStrap, seconds: 0) }
+            if m == .heart, !form.heart.isStrap { return Change(measure: m, state: .noStrap, seconds: 0) }
             return Self.compare(m, after, thirds, form.slopes(m))
         }
     }
@@ -154,7 +154,8 @@ public struct RunFormLate: Equatable, Sendable {
     /// nil when nothing changed, or it cannot be told.
     public var line: String? {
         // The three that say most; steps are shorter at one speed because there are more of them.
-        let said = [FormMeasure.contact, .cadence, .heart, .balance, .ratio, .bounce, .step].map { self[$0] }
+        // Heart rate is no form: its row says it, and on a long run "How it went" does.
+        let said = [FormMeasure.contact, .cadence, .balance, .ratio, .bounce, .step].map { self[$0] }
             .filter { $0.state == .changed }.prefix(3).compactMap { c in c.said.map { c.measure.clause($0) } }
         guard let last = said.last else { return nil }
         let list = said.count == 1 ? last : said.dropLast().joined(separator: ", ") + " and " + last
@@ -166,7 +167,8 @@ public struct RunFormLate: Equatable, Sendable {
         if isTooShort { return "Too short to tell. It takes about 35 minutes of running to have an early and a late part." }
         if let line { return line }
         if !changes.contains(where: \.hasEnough) { return Self.notEnough }
-        return "You ran the last part much as you ran the first."
+        // Of the form alone: how the pace held is said elsewhere.
+        return "Your form late in this run was much as it was early on."
     }
 
     public static let notEnough = "Too little of the early and the late part was at the same speed and slope to compare them."
@@ -178,7 +180,7 @@ public struct RunFormLate: Equatable, Sendable {
         case .same: "No clear change"
         case .tooFew: "Too little like running to compare"
         case .notRecorded: "Not recorded by the watch"
-        case .noStrap: heart == .unknown ? "Left out: probably from the wrist, which is not steady enough for this" : "Left out: only a chest strap is steady enough for this"
+        case .noStrap: heart == .probablyWrist ? "Left out: probably from the wrist, which is not steady enough for this" : "Left out: only a chest strap is steady enough for this"
         }
     }
 }

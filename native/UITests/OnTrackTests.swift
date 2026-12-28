@@ -55,6 +55,12 @@ final class OnTrackTests: XCTestCase {
         tapWhenReady(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Old Mill 50'")).firstMatch)
         let build = expectation(for: NSPredicate(format: "label CONTAINS 'your last build'"), evaluatedWith: headline)
         wait(for: [build], timeout: 8)
+
+        let open = app.buttons["on-track-open-race"]
+        reach(open, in: app)
+        open.tap()
+        XCTAssertTrue(app.navigationBars["Race"].waitForExistence(timeout: 8))
+        shot(app, "on-track-race", name)
         app.terminate()
     }
 

@@ -25,9 +25,8 @@ struct AccountDayTests {
     func plannedDay() throws {
         let now = try #require(Dates.instant("2026-12-09T05:00:00Z")) // still 8 December in Los Angeles
         let day = PlannedDay(id: "pw", programId: "p", dayIndex: 0, label: "Lower", scheduledDate: "2026-12-08", skippedAt: nil, exerciseCount: 4)
-        let calendar = PlanCalendar(days: [day], doneDayIds: [])
-        #expect(PlanCalendarModel.rows(calendar, today: AccountDay(now, losAngeles).today).first?.state == .today)
-        #expect(PlanCalendarModel.rows(calendar, today: AccountDay(now, auckland).today).first?.state == .notDone)
+        #expect(DayState.of(day, done: [], today: AccountDay(now, losAngeles).today) == .today)
+        #expect(DayState.of(day, done: [], today: AccountDay(now, auckland).today) == .notDone)
     }
 
     @Test("windows count calendar days across a clock change")

@@ -64,7 +64,12 @@ struct RacesCard: View {
     }
 
     private func card(_ found: Found) -> some View {
-        CardFrame(title: "Races") {
+        let isComing = found.list?.ahead.isEmpty == false
+        return CardFrame(title: "Races") {
+            if !isComing {
+                NoteText("No race is coming up. Add the one you train for, to see your weeks beside what it asks.")
+                add(found).buttonStyle(PrimaryButtonStyle())
+            }
             if let list = found.list {
                 if !list.ahead.isEmpty { RaceRows(rows: list.ahead) }
                 if !list.past.isEmpty {
@@ -74,12 +79,8 @@ struct RacesCard: View {
                         Button("Show all \(list.past.count)") { showsAll = true }.buttonStyle(LinkButtonStyle())
                     }
                 }
-            } else {
-                NoteText("Add the race you train for, and see here how your build goes.")
             }
-            Button("Add a race") { form = RaceForm(draft: .next(id: RaceForm.newId(), today: today, races: found.races)) }
-                .buttonStyle(LinkButtonStyle())
-                .accessibilityIdentifier("race-add")
+            if isComing { add(found).buttonStyle(LinkButtonStyle()) }
             if !found.guesses.isEmpty {
                 Divider()
                 Text(RaceGuess.title).font(Words.strong)
@@ -102,6 +103,11 @@ struct RacesCard: View {
             }
         }
         .padding([.horizontal, .bottom], 16)
+    }
+
+    private func add(_ found: Found) -> some View {
+        Button("Add a race") { form = RaceForm(draft: .next(id: RaceForm.newId(), today: today, races: found.races)) }
+            .accessibilityIdentifier("race-add")
     }
 
     private func pick(_ id: String, _ found: Found) {

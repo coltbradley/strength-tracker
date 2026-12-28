@@ -232,10 +232,12 @@ public struct TrainingTrendsScreen: View {
 
     @ViewBuilder func season(_ page: TrendsPage) -> some View {
         if let openSeason {
-            CardFrame(title: TrendsBlock.season.title) {
+            VStack(alignment: .leading, spacing: 4) {
+                CardLink(TrendsBlock.season.title, action: openSeason).accessibilityIdentifier("open-season")
                 NoteText(focus(page))
-                CardLink("Season and plan", action: openSeason).accessibilityIdentifier("open-season")
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .screenCard()
         }
     }
 

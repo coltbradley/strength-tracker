@@ -15,7 +15,7 @@ extension FixtureReads: EnduranceReads {
         guard let run = id.map({ id in runs.first { $0.id == id } }) ?? runs.first else { return wrap(nil) }
         let on = String(run.startedAt.prefix(10))
         guard run.sport == "trail_run" else { return wrap(RunStatus(activityId: run.id, on: on, headline: "Easy run, as expected. 38 min.")) }
-        return wrap(RunStatus(activityId: run.id, on: on, headline: "Most descending in 12 weeks: {m:1240}.", support: "The race has {m:2100} down."))
+        return wrap(RunStatus(activityId: run.id, on: on, code: "height", headline: "Most descending in 12 weeks: {m:1240}.", support: "The race has {m:2100} down."))
     }
 
     public func activity(id: String) async -> Cached<ActivityDetail>? {

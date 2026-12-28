@@ -10469,8 +10469,8 @@ Rejected: averages with a percentage (they hide two odd days), a correlation fig
   before it, a marathon and the longest, or had a higher average heart rate than all of them. That rule only places a button:
   it saves, scores and filters nothing. A race already entered for that day gets the run, not a second row. While no race
   that was run is known, Season asks about the three longest runs.
-- **A goal is the first line of the race's `notes`** ("Goal: 9:30:00", "Goal: just finish"), because the table has no column
-  for it and the coach already reads notes. Any other wording stays a note.
+- **A goal time is `events.goal_time_s`**, the one home for it; "Goal: just finish" stays the first line of the race's `notes`.
+  An older "Goal: 9:30:00" line is still read, moved by the migration, and cleaned at the next save. Any other wording is a note.
 - **What it asks beside what you have,** with dates and no verdict: distance, time, climb and descent against the most in one
   run of 12 weeks. No percentage and no predicted time: a prediction has to be the server's own, with its basis and range, and
   there is none.
@@ -10532,12 +10532,12 @@ Rejected: averages with a percentage (they hide two odd days), a correlation fig
   places that fit nearly as well lie within a fifth of the run.
 - **"Each beat took you 8% less far"**: metres per beat at like slopes, first third against last, from 5%. It is the measure of
   the server's drift test (`v_anchor_candidates`), which itself is only for flat, steady runs. **Only with a chest strap.** What
-  the athlete said wins. Else beat-to-beat times for at least half the run, or left against right, are taken as a strap and called
-  "probably": some watches write beat times of their own, and a strap can have them switched off. Without either it is "probably
+  the athlete said wins. Else beat-to-beat times, or left against right, are taken as a strap and called
+  "probably" (`HeartSource`, the app's one definition and the server's, `vectors/server/heart_strap.json`): some watches write beat times of their own, and a strap can have them switched off. Without either it is "probably
   from the wrist", drawn faintly, and no sentence, drift or comparison is made of it. Strap runs are only set beside strap runs.
 - **"That fits tired legs or low fuel. The run alone can't say which."** Only after a finding of slower, with whether fuel was
   written down. Descents are named when it was downhill that changed most (`docs/endurance-research.md`). Never as a cause.
-- **A sentence from elsewhere leads alone** (`RunStoryView(headline:)`), so the page and a run's one-line status cannot disagree.
+- **The run's status leads.** What it leaves for the story to say is `RunStatusLeft`; see "What a run says" below.
 - **How often it is wrong,** on 120 made-up runs each over made-up hills (`RUN_STORY_CASES=120 swift test --filter RunStoryRates`),
   before the runner's own spread is known. Says slower of an even run: 3% (16 to 50 km), 6% on very rough ground with a noisy
   barometer, 9% where whole kilometres are stony and others smooth, 1% with walking breaks, 0% out up one climb and back (there it
@@ -10611,7 +10611,8 @@ Mapterhorn and Overture ask for no place on the map itself.
   largest gap to the race first. The rest are one line, "About the same: ...". Critical speed and hard minutes, which the short races' lenses also name, are not here yet.
 - **"About the same" is within:** 10% or 10 min for the long run (the spike cap's own step); 15% or 100 m for climb and descent,
   which watches differ by on one trail; 10% or 15 min a week for running time (one easy run missed in six weeks); half a session a
-  week of strength; 10 g of carbohydrate an hour; 2 points for holding on, which is only ever a fact beside a fact.
+  week of strength; 10 g of carbohydrate an hour; 4 points for holding on, of 3 long runs or more on both sides, which is only
+  ever a fact beside a fact. It is the server's own measure (`runs_held`), so it cannot disagree with a run's status.
 - **What is never said:** a share, a score, a finish time, or a colour. How long an earlier race of that length took is said as
   what it was. A run whose descent nobody knows can stop a comparison and never makes one.
 - **Limits in time:** beyond 16 weeks a build has not begun, so only own weeks are used. In the last 3 weeks (`taper`) fewer hours
@@ -10632,8 +10633,8 @@ Mapterhorn and Overture ask for no place on the map itself.
   matched running, and a change past both the watch's own error and what the run's wander gives. In made-up runs without a change,
   5 to 7 of 100 were said to have one in any measure; a contact time drifting 14 ms was seen in 9 of 10 three-hour runs, 4 of
   10 at an hour and a half and 1 or 2 of 10 at an hour. The rule prefers silence.
-- **Heart rate** is compared only when a strap is likely: what the athlete said (`hr_source`) wins, else beat intervals or
-  balance were recorded. Otherwise it is left out as probably from the wrist. It is in bpm at the same speed; the app had no
+- **Heart rate** is compared only when a strap is likely, by the one definition (`HeartSource`): what the athlete said
+  (`hr_source`) wins, else beat intervals or balance were recorded. It has a row and no sentence: it is not form. Otherwise it is left out as probably from the wrist. It is in bpm at the same speed; the app had no
   decoupling rule to follow.
 - **The usual** is where nine of ten of the 20 runs before it fall, of the same kind (trail, treadmill, road and track), from
   four runs on. Contact, ratio and bounce are compared only between runs measured the same way, strap or wrist.
@@ -10686,10 +10687,13 @@ useful line, or an honest quiet one.
 a blank at once, and replaces a value told before only with `confirm_change` after showing was and now. A race is a plain fact
 the athlete states, as a goal is, so it follows `set_goal` and not the season's proposal; a season, a plan and its phases still
 need theirs. Without a stated priority the only main race ahead is the A race. `activity_id` marks a past run as a race. No tool
-deletes one. New column `events.goal_time_s`: their own goal, never a prediction.
+deletes one. New column `events.goal_time_s`: their own goal, never a prediction, and the one home for a time, for the app and the agent
+alike. "Just finish" is the first line of the race's notes; a race has one or the other, and with "just finish" no goal is
+asked for. Old "Goal: 9:30:00" lines are moved by the migration. The app selects the column, so the migration goes first.
 
-**Where they stand.** `race_readiness` gives each measure of the race's lens: `now` (28 days), `asks`, `own` (the same weeks
-before their last race within 20% of the distance, else the best of the 12 weeks before these four), `n` and trust. `asks`
+**Where they stand.** `race_readiness` gives each measure of the race's lens: `now` (42 days, ending today only once a run was recorded today), `asks`, `own` (the
+same 42 days before their last race of at least half the distance, else the 42 before these), `n` and trust. That is what the
+app's On track shows; both replay `vectors/server/race_build.json`. `asks`
 comes from the race, its goal time or the fuel plan. Where none says, it is unknown: no table of "what a 50k needs" is invented.
 
 **Definitions, for every page that uses the words** (`run_efforts`, `vectors/server/run_efforts.json`):
@@ -10698,6 +10702,20 @@ comes from the race, its goal time or the fuel plan. Where none says, it is unkn
   by the shorter side. Runs of 90 min or more, 4 min of a band on both sides, 10 min in all.
 - *Ground per heartbeat:* hill-adjusted metres per beat, minutes 10 to 70, slopes to 10%, running.
 - *Strap evidence:* the athlete said chest strap, or beat intervals or left/right balance were recorded. Nothing else counts.
+
+**Time said is start to finish**, as every other page has it. Minutes moving only decide what is long enough to test, and a
+longest run must be the longest by both.
+
+**One verdict a run.** The status stands at the top of the page, "How it went" under the map (`RunStatusLeft`):
+
+| The status | The story |
+| --- | --- |
+| Shows held or slowed late, in either line | No sentence. The picture and its numbers stay |
+| Tested it, and it was within the person's own spread | Never a change: held steady, or "about what it usually is on runs like this" |
+| Shows ground per heartbeat over weeks | Nothing on beats, which on one run could read as the opposite |
+| Could not test it, a race, or no answer (offline) | As it is by itself |
+
+The sentence waits for the status to answer or fail, so it is never taken back. The form card speaks of form alone.
 
 **What may be said**, first match is the headline, the second its line:
 
@@ -10733,7 +10751,17 @@ told to lead with that line. `activity_hr_zone_time` is now executable by the se
 owner, so a caller passes only a run it already found for its owner.
 
 **On the phone** the line is above a run's facts and, for the latest run, on Today until the day after. It is the server's text
-with its heights and distances in this phone's unit: the one exception to "text the server wrote is shown as written".
+with its heights and distances in this phone's unit: the one exception to "text the server wrote is shown as written". On Today
+the first line stands on the run's own row, which opens the run, and only when something was found; such a run keeps its row for
+the next day too. On track's line there says the days to the race and the one largest gap, if any; the rest is behind it.
+
+**The run's page** has time, distance and climb under the title, and says none of them again below. The charts say the time in
+zones, and by intensity only where no zones can be set: one answer to one question. "Biggest climbs" leads to "Your climbs", and
+the page ends with "Are you getting fitter?", the way to Fitness.
+
+**Races are found by their name.** The page is "Races and season", races first, with a full-size "Add a race" while none is coming
+(On track no longer asks for one in plain text). On track's sheet on Today has "Open race". The planned days are gone from the
+page: Program has them, and there they can be opened.
 
 ## 2026-12-28: four more widgets and two controls, each with its own small file
 
@@ -10827,6 +10855,7 @@ with its heights and distances in this phone's unit: the one exception to "text 
   reads `v_session_best_e1rm` from the oldest of the lifts' newest weeks on; there is no migration.
 - **One Running page** in place of Running and Fitness: getting fitter, how far, how hard, then the zones and the climbs. Critical
   speed is on it once; the other thresholds are on the zones page. The totals by week, month and year are in Record only.
+  A run's "Are you getting fitter?" opens this page, and "Your climbs" is called Climbs wherever it is linked.
 - **A changed time reads every card again.** "How hard the runs were" was not asked for again, because the weeks were not in its key.
   Every key is now `LookBack.key`. The server keeps eight weeks for that card, whatever is chosen, and the card says so.
 - **One set of times:** 4 weeks, 3 months, 1 year, all; each page offers what its data can answer and keeps the choice on the device.

@@ -99,7 +99,7 @@ private struct SeasonPlace: View {
     @State private var block: BlockRow?
 
     var body: some View {
-        SeasonScreen(reads: reads, timeZone: zone, unit: unit, today: day.today, calendarFrom: day.adding(-14), calendarTo: day.adding(28), reload: reload,
+        SeasonScreen(reads: reads, timeZone: zone, unit: unit, today: day.today, reload: reload,
                      openBlock: { block = $0 })
             .navigationDestination(item: $block) {
                 BlockPlace(block: $0, reads: reads, zone: zone, unit: unit, today: day.today, reload: reload).openedPage()
