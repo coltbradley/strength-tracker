@@ -93,6 +93,14 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   (`phone_vectors.ts`) and changes `native/StrengthUI/Sources/GarminPull` with it.
   It never starts during a lifting session, and one that starts cancels it.
 
+- Kilometres or miles is the device's own choice ("Distance" in the native apps)
+  and changes words only: everything stored, read, synced or sent stays metric.
+  Every distance, height, pace and speed is worded by `DistanceUnit`
+  (`native/StrengthUI/Sources/StrengthPresentation/Distances.swift`) from the
+  unrounded metric value; `DistanceSweepTests` fails on a unit written by hand.
+  Anything kept or drawn off screen (a picture, a film) carries the unit in its
+  key (`docs/decisions.md`, 2026-12-28).
+
 ## GPS routes (ST-178)
 
 - `activity_routes` (20261209270000) holds one simplified route per canonical

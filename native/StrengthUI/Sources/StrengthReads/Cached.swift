@@ -28,6 +28,8 @@ public enum StaleReason: Equatable, Sendable {
 /// read, which does say why it could not refresh, is on its way.
 public enum SavedCopy {
     @TaskLocal static var only = false
+    /// Inside such a read: a part that is missing may still be on its way.
+    public static var isOn: Bool { only }
     public static func of<T: Sendable>(_ read: @Sendable () async -> Cached<T>?) async -> Cached<T>? {
         await $only.withValue(true) { await read() }
     }

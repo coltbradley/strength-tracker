@@ -93,6 +93,11 @@ targets:
         # iOS silently delivers it at the normal level and a Focus mode can
         # swallow it (ST-160, audit A-11).
         com.apple.developer.usernotifications.time-sensitive: true
+        # Saving workouts to Apple Health, and push alerts (ST-162). Both must be
+        # enabled on the App ID, or a device build will not sign. Exporting for
+        # TestFlight changes "development" to "production".
+        com.apple.developer.healthkit: true
+        aps-environment: development
     info:
       path: App/Info.plist
       properties:
@@ -115,6 +120,11 @@ targets:
           - productions.graphite.strength.garmin.catchup
         # "Save Video" in the share sheet of a run's film.
         NSPhotoLibraryAddUsageDescription: Saves the film you made of a run to your photos.
+        # Workouts are saved to Apple Health when the lifter switches it on
+        # (ST-162). Asking without the update text is a crash. Nothing is read;
+        # App Store Connect wants both texts from an app that links HealthKit.
+        NSHealthUpdateUsageDescription: Saves each workout you finish here to Apple Health, with its start and end.
+        NSHealthShareUsageDescription: This app does not read your Health data. It only saves the workouts you finish here.
         ITSAppUsesNonExemptEncryption: false
         # A run or ski day (ActivityFiles.swift), or a running coach's workout
         # files (ST-53), opened from Files or Mail and told apart by their contents.
@@ -167,15 +177,15 @@ targets:
         product: StrengthPresentation
       - package: StrengthUI
         product: StrengthStyle
-    # The Home and Lock Screen widgets are built but not offered: they read the
-    # app's snapshot from the app group, and this extension does not hold it.
-    # To switch them on: add the group to the App ID productions.graphite.strength.rest,
-    # and uncomment both parts. That changes the extension's signature and profile.
-    # entitlements:
-    #   path: Widgets/RestActivity.entitlements
-    #   properties:
-    #     com.apple.security.application-groups:
-    #       - group.productions.graphite.strength
+    # The Home and Lock Screen widgets read the app's snapshot from the app group.
+    # The group must be on the App ID productions.graphite.strength.rest, or a
+    # device build will not sign. Without it, take out both parts: the widgets go
+    # and the Live Activity stays.
+    entitlements:
+      path: Widgets/RestActivity.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.productions.graphite.strength
     info:
       path: Widgets/Info.plist
       properties:
@@ -188,7 +198,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: productions.graphite.strength.rest
-        # SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) GLANCE_WIDGETS
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) GLANCE_WIDGETS
         TARGETED_DEVICE_FAMILY: "1"
   StrengthAppUITests:
     type: bundle.ui-testing

@@ -4,6 +4,16 @@
 import Foundation
 import StrengthReads
 
+public extension SavedCopy {
+    /// `of`, for a page that says "this week" and "last week": only a copy
+    /// saved earlier today, whose weeks are still these. An older one is not
+    /// a first look but an answer about other weeks.
+    static func ofToday<T: Sendable>(_ zone: TimeZone, now: Date = Date(), _ read: @Sendable () async -> Cached<T>?) async -> Cached<T>? {
+        guard let saved = await of(read), Dates.localDate(saved.fetchedAt, zone) == Dates.localDate(now, zone) else { return nil }
+        return saved
+    }
+}
+
 public enum Freshness {
     /// nil when the answer is fresh; otherwise one line for a banner.
     public static func banner(stale: StaleReason?, fetchedAt: Date, timeZone: TimeZone) -> String? {

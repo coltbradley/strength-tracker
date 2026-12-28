@@ -282,10 +282,12 @@ struct TopoMap: UIViewRepresentable {
             }
             // The colours lie over the plain line, which shows where nothing is known.
             let bands = route.tints.flatMap { tint in
-                tint.lines.map { feature("LineString", $0.line.map(pair), ["tint": tint.kind.rawValue, "band": tint.bands[$0.band].id]) }
+                tint.lines.flatMap { line in line.pieces(route).map { ($0, tint.bands[line.band].id) } }.map { piece, band in
+                    feature("LineString", piece.line.map(pair), ["tint": tint.kind.rawValue, "band": band, "lane": piece.lane, "wide": piece.wide])
+                }
             }
-            sources["route"] = collection([feature("MultiLineString", route.lines.map { $0.map(pair) })] + bands + SkiGround.legs(route))
-            sources["km"] = collection(route.markers.map { feature("Point", pair($0.at), ["km": $0.km]) })
+            sources["route"] = collection(route.pieces.map { feature("LineString", $0.line.map(pair), ["lane": $0.lane, "wide": $0.wide]) } + bands + SkiGround.legs(route))
+            sources["km"] = collection(route.markers.map { feature("Point", pair($0.at), ["km": $0.number]) })
         }
         json["sources"] = sources
         if let layers = json["layers"] as? [[String: Any]] {
@@ -293,6 +295,7 @@ struct TopoMap: UIViewRepresentable {
         }
         if let file = SkiGround.file(in: folder) { json = SkiStyle.withRegion(json, address: file.absoluteString, signs: signs) }
         if let route, !route.legs.isEmpty { json = SkiStyle.withDay(json) }
+        if route?.strands != nil, let layers = json["layers"] as? [[String: Any]] { json["layers"] = RouteStrands.worn(layers) }
         guard let data = try? JSONSerialization.data(withJSONObject: json) else { return Self.blank }
         return String(decoding: data, as: UTF8.self)
     }
@@ -305,7 +308,7 @@ struct TopoMap: UIViewRepresentable {
         let base = address(folder), fonts = address(resources.appendingPathComponent("fonts", isDirectory: true))
         let placed = text.replacingOccurrences(of: "pmtiles://PACK/", with: "pmtiles://\(base)/")
             .replacingOccurrences(of: "FONTS/", with: "\(fonts)/")
-        return (try? JSONSerialization.jsonObject(with: Data(placed.utf8))) as? [String: Any]
+        return ((try? JSONSerialization.jsonObject(with: Data(placed.utf8))) as? [String: Any]).map { MapUnits.worn($0) }
     }
 
     /// Never MapLibre's own default style, which is on the web.

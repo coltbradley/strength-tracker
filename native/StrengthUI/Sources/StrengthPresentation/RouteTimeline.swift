@@ -147,14 +147,14 @@ public struct RouteTimeline: Equatable, Sendable {
         }
         // Distance on a ski day is partly lifts, and pace means nothing there.
         if !skis {
-            if metres.contains(where: { $0 != nil }) { facts.append(Fact(label: "Distance", value: here.map(EnduranceText.km) ?? Self.unknown, detail: nil)) }
+            if metres.contains(where: { $0 != nil }) { facts.append(Fact(label: "Distance", value: here.map(EnduranceText.distance) ?? Self.unknown, detail: nil)) }
             add("Pace", speed, 10) { $0 < 0.5 ? "Stopped" : EnduranceText.pace($0) }
         } else {
-            add("Speed", speed, 3) { "\(EnduranceText.whole($0 * 3.6)) km/h" }
+            add("Speed", speed, 3, EnduranceText.speed)
         }
         add("Heart rate", heart, 5) { "\(EnduranceText.whole($0)) bpm" }
         if altitude.contains(where: { $0 != nil }) {
-            facts.append(Fact(label: "Height", value: between(altitude, t).map { "\(EnduranceText.whole($0)) m" } ?? Self.unknown, detail: nil))
+            facts.append(Fact(label: "Height", value: between(altitude, t).map(EnduranceText.height) ?? Self.unknown, detail: nil))
         }
         if !grades.steps.isEmpty {
             facts.append(Fact(label: "Steepness", value: leg?.kind == .lift ? Self.unknown : here.flatMap(grade) ?? Self.unknown, detail: nil))
@@ -267,14 +267,14 @@ public struct RouteTimeline: Equatable, Sendable {
             return all.sorted { $0.value > $1.value }.first { b in !lifts.contains { $0.contains(b.t) } && place(at: b.t) != nil }
         }
         if skis {
-            if let b = best({ self.mean(speed, time[$0], 3) }), b.value > 2 { out.append(Highlight(label: "Fastest", value: "\(EnduranceText.whole(b.value * 3.6)) km/h", symbol: "hare", at: b.t)) }
+            if let b = best({ self.mean(speed, time[$0], 3) }), b.value > 2 { out.append(Highlight(label: "Fastest", value: EnduranceText.speed(b.value), symbol: "hare", at: b.t)) }
             if let b = best({ metres[$0].flatMap(self.slope).map { -$0 } }), b.value >= 0.05 { out.append(Highlight(label: "Steepest", value: "\(Int((b.value * 100).rounded()))% down", symbol: "arrow.down.right", at: b.t)) }
             let runs = legs.filter { $0.kind == .run }.compactMap { l -> (Leg, Double)? in
                 guard let a = between(altitude, l.span.lowerBound), let b = between(altitude, l.span.upperBound), a > b else { return nil }
                 return (l, a - b)
             }
             if runs.count > 1, let long = runs.max(by: { $0.1 < $1.1 }) {
-                out.append(Highlight(label: "Biggest run", value: "\(EnduranceText.whole(long.1)) m down", symbol: "mountain.2", at: long.0.span.lowerBound))
+                out.append(Highlight(label: "Biggest run", value: "\(EnduranceText.height(long.1)) down", symbol: "mountain.2", at: long.0.span.lowerBound))
             }
         } else {
             // Over a whole minute: a single sample of a watch is easily wrong.
@@ -289,12 +289,12 @@ public struct RouteTimeline: Equatable, Sendable {
                 // From where it is on the map, when it began in the part that is left out.
                 metres[i].map { $0 >= climb.from && $0 <= climb.to } == true && place(at: time[i]) != nil
             }) {
-                out.append(Highlight(label: "Biggest climb", value: "\(EnduranceText.whole(climb.gain)) m up", symbol: "mountain.2", at: time[i]))
+                out.append(Highlight(label: "Biggest climb", value: "\(EnduranceText.height(climb.gain)) up", symbol: "mountain.2", at: time[i]))
             }
         }
         if let b = best({ self.mean(heart, time[$0], 5) }) { out.append(Highlight(label: "Highest heart rate", value: "\(EnduranceText.whole(b.value)) bpm", symbol: "heart", at: b.t)) }
         if let low = heights.map(\.value).min(), let b = best({ altitude[$0] }), b.value - low >= 20 {
-            out.append(Highlight(label: "Highest point", value: "\(EnduranceText.whole(b.value)) m", symbol: "flag", at: b.t))
+            out.append(Highlight(label: "Highest point", value: EnduranceText.height(b.value), symbol: "flag", at: b.t))
         }
         return out
     }

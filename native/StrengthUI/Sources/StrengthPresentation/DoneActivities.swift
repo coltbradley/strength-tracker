@@ -12,7 +12,7 @@ public struct DoneActivity: Identifiable, Equatable, Sendable {
     /// "40:00 · 7.1 km"; "5:12:00 · ↓3,214 m" for a ski day. nil when neither is known.
     public var facts: String?
     public var symbol: String
-    /// "RUN", for a day of the strip with no lifting.
+    /// "Run", for a day of the strip with no lifting.
     public var word: String
     /// "run done".
     public var spoken: String
@@ -25,12 +25,12 @@ public enum DoneActivities {
         var out: [String: [DoneActivity]] = [:]
         for a in page.activities.sorted(by: { ($0.startedAt, $0.id) < ($1.startedAt, $1.id) }) where a.sport != "strength" {
             guard let started = Dates.instant(a.startedAt) else { continue }
-            let what = a.sport == "ski" ? SkiDay.short(a) : a.distanceM.map(EnduranceText.km)
+            let what = a.sport == "ski" ? SkiDay.short(a) : a.distanceM.map(EnduranceText.distance)
             let facts = [(a.elapsedS ?? a.movingS).map(EnduranceText.duration), what].compactMap { $0 }
             let noun = Sport.noun(a.sport)
             out[Dates.localDate(started, timeZone), default: []].append(DoneActivity(
                 id: a.id, title: ActivityListModel.title(a), facts: facts.isEmpty ? nil : facts.joined(separator: " · "),
-                symbol: Sport.symbol(a.sport), word: noun.uppercased(), spoken: "\(noun) done"))
+                symbol: Sport.symbol(a.sport), word: noun.capitalizedFirst, spoken: "\(noun) done"))
         }
         return out
     }

@@ -10,12 +10,13 @@ import UIKit
 extension SkiGround {
     /// What was skied and what was climbed, as features of the route's source.
     static func legs(_ route: RouteDrawing) -> [[String: Any]] {
-        route.legs.filter { $0.kind != .lift }.map { leg in
-            let lines = leg.lines.map { $0.map { p -> [Double] in
+        route.legs.filter { $0.kind != .lift }.flatMap { leg in leg.pieces(route).map { ($0, leg.kind.rawValue) } }.map { piece, kind in
+            let line = piece.line.map { p -> [Double] in
                 let at = route.place(p)
                 return [at.lon, at.lat]
-            } }
-            return ["type": "Feature", "properties": ["leg": leg.kind.rawValue], "geometry": ["type": "MultiLineString", "coordinates": lines] as [String: Any]]
+            }
+            return ["type": "Feature", "properties": ["leg": kind, "lane": piece.lane, "wide": piece.wide] as [String: Any],
+                    "geometry": ["type": "LineString", "coordinates": line] as [String: Any]]
         }
     }
 

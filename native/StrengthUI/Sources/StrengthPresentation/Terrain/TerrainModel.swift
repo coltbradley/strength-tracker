@@ -6,6 +6,7 @@
 // its middle is the origin.
 
 import Foundation
+import StrengthCore
 
 public struct TerrainMesh: Equatable, Sendable {
     /// Three numbers a corner.
@@ -28,12 +29,17 @@ public struct TerrainLabel: Equatable, Sendable, Identifiable {
         case end
         case kilometre
         case summit
+        /// Something people built that a city is known by.
+        case landmark
         case north
     }
 
     public var kind: Kind
     public var text: String
     public var at: SIMD3<Float>
+    /// What stands below a landmark's name: down to where, and how far to each side.
+    var foot: Float?
+    var half: Float = 0
     public var id: String { "\(kind) \(text)" }
 }
 
@@ -48,6 +54,10 @@ public struct TerrainModel: Sendable {
     public let line: [[SIMD3<Float>]]
     /// The line on the ground in each way to colour it, a run of points for each `TintBand`.
     public let tints: [TintKind: [(band: TintBand, line: [[SIMD3<Float>]])]]
+    /// Where ground was gone over again, how `line` is drawn there, point for point; empty otherwise.
+    let lanes: [[Lane]]
+    /// The same for `tints`, piece for piece.
+    let tintLanes: [TintKind: [[[Lane]]]]
     /// Most important first: a later one gives way where two would overlap.
     public let labels: [TerrainLabel]
 
@@ -55,6 +65,10 @@ public struct TerrainModel: Sendable {
     /// Heights in the model's units; NaN in a gap.
     let tops: [Float]
     let lowest: Float
+    /// What the place is known by, where there is any of it (`Landmark`).
+    let landmarks: [Landed]
+    /// Its bridges. A run over one is up there, not on the water.
+    private(set) var decks: [Deck]
     public var columns: Int { box.columns }
     public var rows: Int { box.rows }
     /// The top of the highest ground, in the model's units.
@@ -62,10 +76,11 @@ public struct TerrainModel: Sendable {
     let unitsPerMetre: Float
     let unitsPerCell: Float
 
-    public init?(route: RouteDrawing, grid: TerrainGrid, peaks: [Peak] = []) {
+    /// `bridges` are the map's own, in `Mercator` units: a run over one is held up there.
+    public init?(route: RouteDrawing, grid: TerrainGrid, peaks: [Peak] = [], bridges: [[SIMD2<Double>]] = []) {
         let box = grid.box
-        let known = grid.heights.filter { !$0.isNaN }
-        guard let low = known.min() else { return nil }
+        let measured = grid.heights.filter { !$0.isNaN }
+        guard let low = measured.min() else { return nil }
         self.box = box
         lowest = low
         let long = Double(max(box.columns, box.rows) - 1)
@@ -77,21 +92,71 @@ public struct TerrainModel: Sendable {
         let surface = Surface(box: box, tops: tops, cell: unitsPerCell)
         ground = Self.ground(surface)
 
-        func laid(_ points: [RouteDrawing.Point]) -> [[SIMD3<Float>]] {
-            Self.laid(points.map { p in
-                let place = route.place(p)
-                return surface.spot(Mercator.x(place.lon), Mercator.y(place.lat))
+        landmarks = Self.landmarks(box, spot: { let p = surface.spot($0, $1); return SIMD2(p.0, p.1) }, height: { surface.height($0.x, $0.y) })
+        var decks = Self.decks(box, unit: unitsPerMetre, spot: { let p = surface.spot($0, $1); return SIMD2(p.0, p.1) }, up: { ($0 - low) * up }, height: { surface.height($0.x, $0.y) })
+        let unit = unitsPerMetre
+        /// The way over a bridge. A part of the line in one colour is too short
+        /// to tell by itself: it goes where the whole line went.
+        var crossing: [(on: SIMD3<Float>, was: SIMD2<Float>, isUp: Bool)] = []
+        func lifted(_ all: [(line: [SIMD3<Float>], lanes: [Lane])]) -> [(line: [SIMD3<Float>], lanes: [Lane])] {
+            guard !decks.isEmpty else { return all }
+            return all.map { piece in
+                var out = piece
+                for k in decks.indices where decks[k].lift(&out.line, also: &out.lanes, unit: unit) { decks[k].isCrossed = true }
+                // Only what is close to a bridge is ever asked for.
+                for (was, on) in zip(piece.line, out.line) {
+                    let p = SIMD2(was.x, was.z)
+                    if was != on || decks.contains(where: { $0.near(p).off < Deck.besideM * unit * 2 + $0.half }) { crossing.append((on, p, was != on)) }
+                }
+                return out
+            }
+        }
+        func followed(_ all: [(line: [SIMD3<Float>], lanes: [Lane])]) -> [(line: [SIMD3<Float>], lanes: [Lane])] {
+            guard decks.contains(where: \.isCrossed) else { return all }
+            return all.map { piece in
+                var out = piece
+                for i in piece.line.indices {
+                    let p = SIMD2(piece.line[i].x, piece.line[i].z)
+                    guard let deck = decks.first(where: { $0.isCrossed && $0.near(p).off < Deck.besideM * unit + $0.half }),
+                          crossing.min(by: { flatLength($0.was - p) < flatLength($1.was - p) })?.isUp == true else { continue }
+                    out.line[i] = deck.on(p, or: piece.line[i].y)
+                    if i < out.lanes.count { let q = deck.on(out.lanes[i].at, or: 0); out.lanes[i].at = SIMD2(q.x, q.z) }
+                }
+                return out
+            }
+        }
+
+        func spot(_ p: RouteDrawing.Point) -> SIMD2<Float> {
+            let place = route.place(p), at = surface.spot(Mercator.x(place.lon), Mercator.y(place.lat))
+            return SIMD2(at.0, at.1)
+        }
+        /// `on` is where on the route the points begin, to find how each is drawn.
+        func laid(_ points: [RouteDrawing.Point], _ on: RouteSpan?) -> [(line: [SIMD3<Float>], lanes: [Lane])] {
+            guard let on, let knots = route.strands?.lines[on.line], knots.count > 1 else { return Self.laid(points.map { (spot($0), nil) }, on: surface) }
+            var along = max(0, on.from), before = points.first
+            return Self.laid(points.map { p in
+                if let b = before { along += hypot(p.x - b.x, p.y - b.y) * route.metresPerUnit }
+                before = p
+                let k = RouteStrands.knot(knots, along)
+                return (spot(p), Lane(at: spot(k.at), lane: Float(k.lane), wide: Float(k.wide)))
             }, on: surface)
         }
-        let line = route.lines.flatMap(laid)
+        let onGround = route.lines.enumerated().flatMap { laid($1, RouteSpan(line: $0, from: 0, to: .infinity)) }
+        for piece in onGround where !bridges.isEmpty {
+            decks += Self.held(piece.line, bridges.map { $0.map { let p = surface.spot($0.x, $0.y); return SIMD2(p.0, p.1) } }, but: decks, unit: unit) { surface.height($0.x, $0.y) }
+        }
+        let whole = lifted(onGround), line = whole.map(\.line)
         guard let first = line.first?.first, let last = line.last?.last else { return nil }
         self.line = line
-        tints = Dictionary(route.tints.map { tint in
-            (tint.kind, tint.bands.enumerated().compactMap { i, band in
-                let pieces = tint.lines.filter { $0.band == i }.flatMap { laid($0.line) }
-                return pieces.isEmpty ? nil : (band, pieces)
-            })
-        }, uniquingKeysWith: { a, _ in a })
+        lanes = route.strands == nil ? [] : whole.map(\.lanes)
+        var tints: [TintKind: [(band: TintBand, line: [[SIMD3<Float>]])]] = [:], tintLanes: [TintKind: [[[Lane]]]] = [:]
+        for tint in route.tints where tints[tint.kind] == nil {
+            let bands = tint.bands.enumerated().map { i, band in (band, followed(tint.lines.filter { $0.band == i }.flatMap { laid($0.line, $0.on) })) }.filter { !$0.1.isEmpty }
+            tints[tint.kind] = bands.map { ($0.0, $0.1.map(\.line)) }
+            tintLanes[tint.kind] = bands.map { $0.1.map(\.lanes) }
+        }
+        (self.tints, self.tintLanes) = (tints, tintLanes)
+        self.decks = decks
 
         var labels: [TerrainLabel] = []
         if Self.flat(first, last) < Self.size * 0.03 {
@@ -102,15 +167,27 @@ public struct TerrainModel: Sendable {
         func label(_ kind: TerrainLabel.Kind, _ text: String, _ x: Double, _ y: Double) {
             let (x, z) = surface.spot(x, y)
             guard let y = surface.height(x, z) else { return }
-            labels.append(TerrainLabel(kind: kind, text: text, at: SIMD3(x, y, z)))
+            labels.append(TerrainLabel(kind: kind, text: text, at: kind == .kilometre ? Self.run(SIMD3(x, y, z), line, decks) : SIMD3(x, y, z)))
+        }
+        for d in decks where d.bridge.isNamed {
+            guard let t = d.bridge.spans.first?.towers.first(where: { abs(surface.spot(Mercator.x($0.lon), Mercator.y($0.lat)).0) < Self.size / 2 }) else { continue }
+            let at = surface.spot(Mercator.x(t.lon), Mercator.y(t.lat)), road = d.near(SIMD2(at.0, at.1)).at
+            labels.append(TerrainLabel(kind: .landmark, text: d.bridge.name, at: SIMD3(road.x, road.y + ((d.bridge.top - low) * up - road.y) * SceneLandmarks.taller, road.z), foot: road.y, half: d.half))
+        }
+        for l in landmarks where l.landmark.isNamed {
+            labels.append(TerrainLabel(kind: .landmark, text: l.landmark.name, at: l.at + SIMD3(0, l.landmark.tall * up * l.landmark.larger, 0), foot: l.at.y, half: max(10, l.landmark.clears) * 0.7 * l.landmark.larger * unit))
         }
         label(.north, "N", box.west + box.width / 2, box.north)
+        let known = labels.filter { $0.kind == .landmark }.map(\.at)
         for peak in peaks {
-            label(.summit, peak.name + (peak.elevationM.map { "\n\(Int($0.rounded())) m" } ?? ""), peak.x, peak.y)
+            // The name of the hill a tower stands on would be written across the tower.
+            let p = surface.spot(peak.x, peak.y)
+            guard !known.contains(where: { Self.flat($0, SIMD3(p.0, 0, p.1)) < 0.45 }) else { continue }
+            label(.summit, peak.name + (peak.elevationM.map { "\n\(DistanceUnit.current.summit($0))" } ?? ""), peak.x, peak.y)
         }
         for marker in route.markers {
             let place = route.place(marker.at)
-            label(.kilometre, "\(marker.km)", Mercator.x(place.lon), Mercator.y(place.lat))
+            label(.kilometre, "\(marker.number)", Mercator.x(place.lon), Mercator.y(place.lat))
         }
         self.labels = labels
     }
@@ -123,7 +200,37 @@ public struct TerrainModel: Sendable {
     /// A place on the model's ground; nil off its edge.
     public func ground(at place: RouteDrawing.Place) -> SIMD3<Float>? {
         let at = spot(Mercator.x(place.lon), Mercator.y(place.lat))
-        return height(x: at.x, z: at.y).map { SIMD3(at.x, $0, at.y) }
+        return height(x: at.x, z: at.y).map { Self.run(SIMD3(at.x, $0, at.y), line, decks) }
+    }
+
+    /// A place of the run, up on the bridge where the run is.
+    private static func run(_ p: SIMD3<Float>, _ line: [[SIMD3<Float>]], _ decks: [Deck]) -> SIMD3<Float> {
+        guard decks.contains(where: { $0.isCrossed && $0.near(SIMD2(p.x, p.z)).off < $0.half * 3 }) else { return p }
+        var best = p, least = Float.infinity
+        for q in line.joined() where flat(p, q) < least { (best, least) = (q, flat(p, q)) }
+        return best
+    }
+
+    /// Whether this place of the run is on a bridge.
+    func isUp(_ p: SIMD3<Float>) -> Bool { decks.contains(where: \.isCrossed) && p.y > (height(x: p.x, z: p.z) ?? p.y) + 0.006 }
+
+    /// Whether the road of a bridge passes well above this place: what a map
+    /// draws there is on the bridge, or hidden by it.
+    func isUnderBridge(_ p: SIMD2<Float>) -> Bool {
+        decks.contains { d in
+            let n = d.near(p)
+            return n.off < max(30 * unitsPerMetre, d.half + 10 * unitsPerMetre) && n.at.y > (height(x: p.x, z: p.y) ?? 0) + 8 * unitsPerMetre * Self.exaggeration
+        }
+    }
+
+    /// Parts of a line that are not under a bridge.
+    func clear(_ line: [SIMD2<Float>]) -> [[SIMD2<Float>]] {
+        guard !decks.isEmpty, line.contains(where: isUnderBridge) || decks.contains(where: { d in line.contains { d.near($0).off < 60 * unitsPerMetre } }) else { return [line] }
+        var out: [[SIMD2<Float>]] = [[]]
+        for p in SceneStrip.spaced(line, 0.04) {
+            if !isUnderBridge(p) { out[out.count - 1].append(p) } else if !out[out.count - 1].isEmpty { out.append([]) }
+        }
+        return out.filter { $0.count > 1 }
     }
 
     /// Where a place in `Mercator` units is on the model, east and south.
@@ -239,26 +346,38 @@ public struct TerrainModel: Sendable {
 
     /// Points close enough together that the line follows every fold of the
     /// ground, broken where there is no ground to lie on.
-    private static func laid(_ spots: [(Float, Float)], on s: Surface) -> [[SIMD3<Float>]] {
-        var out: [[SIMD3<Float>]] = [[]]
-        func put(_ x: Float, _ z: Float) {
-            guard let y = s.height(x, z) else {
-                if !out[out.count - 1].isEmpty { out.append([]) }
+    private static func laid(_ spots: [(at: SIMD2<Float>, lane: Lane?)], on s: Surface) -> [(line: [SIMD3<Float>], lanes: [Lane])] {
+        var out: [(line: [SIMD3<Float>], lanes: [Lane])] = [([], [])]
+        func put(_ at: SIMD2<Float>, _ lane: Lane?) {
+            let i = out.count - 1
+            guard let y = s.height(at.x, at.y) else {
+                if !out[i].line.isEmpty { out.append(([], [])) }
                 return
             }
-            let p = SIMD3(x, y, z)
-            if let before = out[out.count - 1].last, flat(before, p) < s.cell * 0.01 { return }
-            out[out.count - 1].append(p)
+            let p = SIMD3(at.x, y, at.y)
+            if let before = out[i].line.last, flat(before, p) < s.cell * 0.01 { return }
+            out[i].line.append(p)
+            if let lane { out[i].lanes.append(lane) }
         }
-        if let first = spots.first { put(first.0, first.1) }
+        if let first = spots.first { put(first.at, first.lane) }
         for (a, b) in zip(spots, spots.dropFirst()) {
-            let steps = max(1, Int((hypot(b.0 - a.0, b.1 - a.1) / (s.cell * 0.4)).rounded(.up)))
+            let steps = max(1, Int((flatLength(b.at - a.at) / (s.cell * 0.4)).rounded(.up)))
             for i in 1...steps {
                 let f = Float(i) / Float(steps)
-                put(a.0 + (b.0 - a.0) * f, a.1 + (b.1 - a.1) * f)
+                put(a.at + (b.at - a.at) * f, a.lane.flatMap { l in b.lane.map { l.to($0, f) } })
             }
         }
-        return out.filter { $0.count > 1 }
+        return out.filter { $0.line.count > 1 }
+    }
+
+    /// How a point of the line is drawn: on the track that was gone over
+    /// before, and how far beside it, in widths of a single line.
+    struct Lane: Equatable, Sendable {
+        var at: SIMD2<Float>
+        var lane: Float
+        var wide: Float
+
+        func to(_ b: Lane, _ f: Float) -> Lane { Lane(at: at + (b.at - at) * f, lane: lane + (b.lane - lane) * f, wide: wide + (b.wide - wide) * f) }
     }
 }
 

@@ -128,6 +128,7 @@ public struct SceneFrame: Sendable {
             ("water", of(look.ground.water)),
             ("earth", SIMD4(look.ground.tint.x, look.ground.tint.y, look.land.layers, look.land.speckle)),
         ]
+        out += [("paving", of(look.paving)), ("street", look.street), ("wallA", of(look.walls[0])), ("wallB", of(look.walls[1])), ("roof", of(look.roof, look.lamps)), ("lawn", of(look.lawn))]
         out += look.ground.plants.enumerated().map { ("plants\($0)", of($1)) }
         let plant = look.land.plants
         out += [("plantA", SIMD4(plant.lower.x, plant.upper.x, plant.lower.y, plant.upper.y)), ("plantB", SIMD4(plant.overlap, plant.stretch.x, plant.stretch.y, look.land.air.billows))]

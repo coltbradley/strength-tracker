@@ -12,6 +12,7 @@ import SwiftUI
 struct BodyweightCard: View {
     @Environment(AppModel.self) private var model
     @Environment(\.tabIsShown) private var tabIsShown
+    @State private var lastRead = LastRead()
     @State private var points: [BodyweightPoint] = []
     @State private var fresh = false
     @State private var loaded = false
@@ -60,7 +61,7 @@ struct BodyweightCard: View {
             if showHistory { history }
         }
         .cardStyle(radius: Tokens.rPanel)
-        .task(id: "\(model.account?.ownerId ?? "")|\(model.logRevision)|\(tabIsShown)") { if tabIsShown { await load() } }
+        .task(id: "\(model.account?.ownerId ?? "")|\(model.logRevision)|\(tabIsShown)") { if tabIsShown, !lastRead.holds(model.readKey) { await load() } }
     }
 
     func editor(_ e: Editing) -> some View {
@@ -156,6 +157,8 @@ struct BodyweightCard: View {
 
     func load() async {
         guard let account = model.account else { return }
+        let key = model.readKey
+        defer { if !Task.isCancelled { lastRead.keep(key) } }
         if let read = await account.reads.bodyweight(ownerId: account.ownerId) {
             fresh = read.stale == nil
             points = (try? Bodyweight.series(server: read.value, serverFresh: fresh, log: account.log)) ?? read.value

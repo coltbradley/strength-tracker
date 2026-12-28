@@ -13,21 +13,23 @@ struct SessionDetailView: View {
     let id: String
     @State private var summary: SessionSummary?
     @State private var title: String?
-    @State private var sets: [LoggedSet] = []
-    @State private var notes: [String: String] = [:]
+    /// Its sets and their notes, which can be fixed from here.
+    @State private var record: FinishedSession
+    @State private var fixing: SetRow?
     @State private var skips: [SessionSkipInsert] = []
     @State private var planned: [AskedLift] = []
     @State private var stale: Cached<[SetRow]>?
     /// Reads that gave neither an answer nor a saved copy.
     @State private var missing: [String] = []
     @State private var read = false
-    @State private var names: [String: String] = [:]
     @State private var namesFailed = false
     @State private var openLift: String?
-    /// The reps each lift was the most ever for, where it was.
-    @State private var bests: [String: [Int]] = [:]
-    /// What each lift uses, to draw its bar.
-    @State private var kits: [String: ExerciseInfo] = [:]
+    /// Each lift's past: what its bests are judged by, and what it is read against.
+    @State private var histories: [String: LiftHistory] = [:]
+    @State private var pasts: [String: LiftPast] = [:]
+    @State private var knowsPasts = false
+    /// The other sessions of this day of the plan.
+    @State private var sameWorkout: Set<String> = []
     @State private var sharing: SharedSession?
 
     /// The unit the session was logged in, when it has just ended; else the account's.
@@ -38,7 +40,12 @@ struct SessionDetailView: View {
         loggedIn = unit
         _summary = State(initialValue: summary)
         _title = State(initialValue: title)
+        _record = State(initialValue: FinishedSession(id: id))
     }
+
+    var sets: [LoggedSet] { record.sets }
+    var notes: [String: String] { record.notes }
+    var names: [String: String] { record.names }
 
     var unit: LoadUnit { loggedIn ?? model.settings.unit }
 
@@ -47,15 +54,18 @@ struct SessionDetailView: View {
     }
 
     var body: some View {
-        let page = self.page
+        let page = self.page, bests = self.bests, against = self.against
+        let last = LastTime.unknown(against.values.filter { $0 == .unknown }.count, of: against.count)
         ScrollView {
             VStack(alignment: .leading, spacing: Tokens.s6) {
                 header(page)
                 problems
+                if let last { dim(last) }
                 if read {
                     ForEach(page.lifts) { lift in
                         SessionLiftCard(lift: lift, name: names[lift.id], review: SetReceipt.needsReview("").label,
-                                        best: Bests.words(bests[lift.id] ?? [])) { openLift = lift.id }
+                                        best: Bests.words(bests[lift.id] ?? []), last: against[lift.id]?.lastTime,
+                                        fix: canFix ? { id in fixing = sets.first { $0.id == id }?.row } : nil) { openLift = lift.id }
                     }
                 }
                 if !skips.isEmpty { SessionSkipsCard(skips: skipped) }
@@ -80,7 +90,9 @@ struct SessionDetailView: View {
         }
         // As it is now: a best read after the sheet opened is still drawn on it.
         .sheet(item: $sharing) { SessionPictureSheet(shared: shared(page) ?? $0) }
+        .sheet(item: $fixing) { CorrectionSheet(model: record, original: $0) }
         .task { await load() }
+        .onChange(of: unit) { _, now in record.unit = now }
         .onChange(of: model.localRevision) { Task { await load() } }
         .onChange(of: model.logRevision) {
             // A mark for a set not saved goes as soon as it is.
@@ -109,11 +121,38 @@ struct SessionDetailView: View {
                                     started: started, ended: summary?.endedAt.flatMap(ISOTime.date))
     }
 
+    // MARK: Against last time, and the bests
+
+    private func done(_ lift: String) -> [SetRow] { sets.map(\.row).filter { $0.exerciseId == lift } }
+
+    private func isHandHeld(_ lift: String) -> Bool {
+        Bests.isHandHeld(equipment: record.kits[lift]?.equipment, name: record.kits[lift]?.name ?? "")
+    }
+
+    /// The reps each lift was the most ever for, as it stood that day.
+    var bests: [String: [Int]] {
+        histories.reduce(into: [:]) { all, h in
+            all[h.key] = Bests.standing(session: done(h.key).compactMap { PastSet($0) }, history: h.value, isHandHeld: isHandHeld(h.key))
+        }
+    }
+
+    /// Empty until the past has been asked for.
+    var against: [String: LastTime.Answer] {
+        guard knowsPasts else { return [:] }
+        return Set(sets.map(\.row.exerciseId)).reduce(into: [:]) { all, lift in
+            all[lift] = LastTime.read(done(lift).compactMap { RecordSet($0) }, past: pasts[lift], sameWorkout: sameWorkout,
+                                      isHandHeld: isHandHeld(lift), unit: unit, today: model.localDate, timeZone: .current)
+        }
+    }
+
+    /// An open session is fixed in the workout itself.
+    var canFix: Bool { summary?.endedAt != nil && record.canFix }
+
     /// The heaviest bar of the session as this gym loads it, when there was one.
     var heaviestBar: PlateLoadout? {
         let prefs = model.account?.prefs.state().prefs ?? [:], gym = GymInventory(model.settings, unit)
-        let bars = sets.map(\.row).filter { $0.setType != .warmup && kits[$0.exerciseId]?.equipment == "barbell" }
-        guard let top = bars.max(by: { $0.loadKg < $1.loadKg }), let kit = kits[top.exerciseId] else { return nil }
+        let bars = sets.map(\.row).filter { $0.setType != .warmup && record.kits[$0.exerciseId]?.equipment == "barbell" }
+        guard let top = bars.max(by: { $0.loadKg < $1.loadKg }), let kit = record.kits[top.exerciseId] else { return nil }
         let p = LoadPresentation.resolve(equipment: kit.equipment, name: kit.name, prescribed: nil,
                                          overrides: LoadOverrides(barKg: prefs[top.exerciseId]?.barKg), unit: unit, gym: gym)
         guard let split = p.plateSplit(totalKg: top.loadKg, inventoryKg: gym.platesKg, unit: unit), split.exact, !split.plates.isEmpty
@@ -149,6 +188,8 @@ struct SessionDetailView: View {
 
     func load() async {
         guard let account = model.account else { return }
+        record.fixer = account
+        record.unit = unit
         if summary == nil { summary = await find(account) }
         await loadSets(account)
         await nameExercises(account)
@@ -157,23 +198,46 @@ struct SessionDetailView: View {
         await nameDay(account)
         // Only said when it is known: a session without it is still whole.
         if let answer = await plan { planned = answer.value }
-        await findBests(account)
+        await findPasts(account)
     }
 
-    /// Each lift's bests as they stood that day, from the reads its own page is made of.
-    private func findBests(_ account: Account) async {
+    /// Each lift's past, from the reads its own page is made of.
+    private func findPasts(_ account: Account) async {
         let ids = page.lifts.map(\.id), log = (try? account.log.all()) ?? []
         guard !ids.isEmpty else { return }
-        for x in await account.reads.exercises(ids: ids.sorted())?.value ?? [] { kits[x.id] = x }
+        for x in await account.reads.exercises(ids: ids.sorted())?.value ?? [] { record.kits[x.id] = x }
         // All asked for together: a session of eight lifts is one wait, not eight.
         let records = account.records, session = id
-        let asked = ids.map { lift in (lift, Task { await records.history(of: lift, besides: session, log: log) }) }
-        for (lift, answer) in asked {
-            let done = sets.map(\.row).filter { $0.exerciseId == lift }.compactMap { PastSet($0) }
-            let history = await answer.value
-            let kit = kits[lift]
-            bests[lift] = Bests.standing(session: done, history: history, isHandHeld: Bests.isHandHeld(equipment: kit?.equipment, name: kit?.name ?? ""))
+        let asked = ids.map { lift in
+            (lift, Task { () -> (LiftPast, LiftHistory?)? in
+                guard let read = await records.liftSets(exerciseId: lift) else { return nil }
+                return (LiftPast(read, exerciseId: lift, log: log),
+                        await records.history(of: lift, from: read, besides: session, log: log))
+            })
         }
+        var past: [String: LiftPast] = [:], history: [String: LiftHistory] = [:]
+        for (lift, answer) in asked {
+            guard let got = await answer.value else { continue }
+            past[lift] = got.0
+            history[lift] = got.1
+        }
+        sameWorkout = await others(account, among: Set(past.values.flatMap(\.sets).map(\.sessionId)))
+        (pasts, histories, knowsPasts) = (past, history, true)
+    }
+
+    /// The sessions of the same day of the plan, among the newest that did any of these lifts.
+    private func others(_ account: Account, among did: Set<String>) async -> Set<String> {
+        guard let day = summary?.plannedWorkoutId else { return [] }
+        let rows = await account.localRows(refreshing: false, online: model.isOnline)
+        // A page opened from long ago is read against what came before it.
+        let began = summary.flatMap { ISOTime.date($0.startedAt) } ?? Date()
+        let near = await account.sessions(rows).filter { s in
+            did.contains(s.id) && s.id != id && s.plannedWorkoutId != nil && (ISOTime.date(s.startedAt) ?? began) < began
+        }.prefix(30)
+        guard !near.isEmpty else { return [] }
+        let days = Set(near.compactMap(\.plannedWorkoutId) + [day]).sorted()
+        // With no answer, the last session that has the lift is still there to read against.
+        return SessionHistory.sameWorkout(as: day, in: Array(near), days: await account.reads.plannedWorkouts(ids: days)?.value ?? [])
     }
 
     /// The session's own row, for a page opened by its id alone.
@@ -191,23 +255,41 @@ struct SessionDetailView: View {
     }
 
     private func loadSets(_ account: Account) async {
+        let fixes = record.changes
         // The synced rows (ST-167), with this phone's log already over them.
-        if let rows = await account.localRows(refreshing: false, online: model.isOnline),
-           let answer = await rows.session(id, identityMatches: account.worker.identityMatches()) {
-            sets = answer.value.sets
-            notes = answer.value.notes
+        let rows = await account.localRows(refreshing: false, online: model.isOnline)
+        // Asked before the rows are read. Older ones are shown while a pull runs, and the page reads again after it.
+        let isCaughtUp = await rows?.isCaughtUp == true
+        if let rows, let answer = await rows.session(id, identityMatches: account.worker.identityMatches()) {
+            // Read before a set was fixed here, they would put the old one back.
+            guard record.changes == fixes else { return await loadSets(account) }
+            record.sets = answer.value.sets
+            record.notes = answer.value.notes
+            record.knowsServerNotes = answer.stale == nil
+            record.isFresh = answer.stale == nil && isCaughtUp
             skips = answer.value.skips
             stale = answer.stale == nil ? nil : Cached(value: [], fetchedAt: answer.fetchedAt, stale: answer.stale)
             missing = []
-            names.merge(answer.value.names) { $1 }
+            record.names.merge(answer.value.names) { $1 }
             return
         }
+        // What the server had been given before it was asked: a set among it that is not in a fresh answer was fixed elsewhere.
+        let sent = Set((try? account.log.ackedIds()) ?? [])
         let server = await account.reads.sessionSets(sessionId: id)
-        sets = (try? SessionWrites.liveSets(account.log, sessionId: id, serverSets: server?.value ?? [],
-                                            identityMatches: account.worker.identityMatches())) ?? []
+        record.isFresh = server != nil && server?.stale == nil
+        let before = Set(sets.map(\.id))
+        record.sets = (try? SessionWrites.liveSets(account.log, sessionId: id, serverSets: server?.value ?? [],
+                                                   identityMatches: account.worker.identityMatches(),
+                                                   settled: record.isFresh ? sent : [])) ?? []
+        // The note of a set not seen before is not known until it is read, and fixing the set would lose it.
+        if !before.isSuperset(of: sets.map(\.id)) { record.knowsServerNotes = false }
         async let notesAnswer = account.records.setNotes(sessionId: id, setIds: sets.map(\.id))
         async let skipsAnswer = account.records.skips(sessionId: id)
+        // The names of the lifts are known to be needed now; those only skipped are asked for after.
+        async let named: Void = nameExercises(account)
         let savedNotes = await notesAnswer, savedSkips = await skipsAnswer
+        await named
+        record.knowsServerNotes = savedNotes != nil && savedNotes?.stale == nil
         stale = server?.stale == nil ? nil : server
         // Begun here, all of it is in this phone's log: nothing is missing offline.
         let begunHere = ((try? account.log.forSession(id)) ?? []).contains { $0.name == .insertSession }
@@ -215,8 +297,8 @@ struct SessionDetailView: View {
             .compactMap { $0 }
 
         // This phone's own copies last: what it wrote is newer than what it read.
-        notes = Dictionary((savedNotes?.value ?? []).map { ($0.setId, $0.note) }, uniquingKeysWith: { a, _ in a })
-        notes.merge((try? SessionWrites.localNotes(account.log, sessionId: id)) ?? [:]) { _, mine in mine }
+        record.notes = Dictionary((savedNotes?.value ?? []).map { ($0.setId, $0.note) }, uniquingKeysWith: { a, _ in a })
+            .merging((try? SessionWrites.localNotes(account.log, sessionId: id)) ?? [:]) { _, mine in mine }
         let mine = ((try? account.log.forSession(id)) ?? []).filter { $0.name == .insertSessionSkip }
             .compactMap { try? $0.decodeArgs(SessionSkipInsert.self) }
         let known = savedSkips?.value ?? []
@@ -226,7 +308,7 @@ struct SessionDetailView: View {
     private func nameExercises(_ account: Account) async {
         let ids = Set(sets.map(\.row.exerciseId) + skips.map(\.exerciseId)).filter { names[$0] == nil }.sorted()
         if !ids.isEmpty, let ex = await account.reads.exercises(ids: ids) {
-            for e in ex.value { names[e.id] = e.name }
+            for e in ex.value { record.names[e.id] = e.name }
         }
         namesFailed = ids.contains { names[$0] == nil }
     }

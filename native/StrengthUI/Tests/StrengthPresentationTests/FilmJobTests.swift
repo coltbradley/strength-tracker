@@ -62,6 +62,16 @@ struct FilmJobTests {
         #expect(job.next(.init(isAway: true, isLifting: true, isHot: true)) == .join)
     }
 
+    @Test("joining that went wrong while away waits for the app, and is no failure")
+    func joinsOnceWhileAway() {
+        var job = FilmJob(spec(), now: now)
+        (0..<10).forEach { job.made($0) }
+        job.joinCutOff()
+        #expect(job.next(.init(isAway: true)) == .wait(.away))
+        #expect(job.next(.init()) == .join && job.next(.init(isLifting: true)) == .join)
+        #expect(job.end == nil)
+    }
+
     @Test("lifting and a hot phone come before the film")
     func waits() {
         let job = FilmJob(spec(), now: now)
@@ -131,7 +141,15 @@ struct FilmJobTests {
         #expect(job.end == .failed && job.next(.init()) == .nothing)
         var other = FilmJob(spec(), now: now)
         (0..<10).forEach { other.made($0) }
+        #expect(other.shown() == 0.99)
         other.unjoined()
-        #expect(other.next(.init()) == .make(0))
+        #expect(other.next(.init()) == .join)
+        // Only what cannot be read is made again, and the bar does not go back for it.
+        other.unjoined(unreadable: [3])
+        #expect(other.next(.init()) == .make(3) && other.shown() == 0.99)
+        other.made(3)
+        // Pieces made well in between do not keep it going for ever.
+        other.unjoined()
+        #expect(other.end == .failed)
     }
 }

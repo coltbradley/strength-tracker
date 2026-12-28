@@ -129,6 +129,8 @@ Team `N95CJYGNM7` and its signing certificates are already on the Mac mini.
    - enable **HealthKit**, **Push Notifications** and **App Groups**.
 
    Then add App Group `group.productions.graphite.strength`.
+   The widgets are their own app ID, `productions.graphite.strength.rest`: enable
+   **App Groups** there too, with the same group.
 2. **Create the App Store Connect record.** https://appstoreconnect.apple.com →
    Apps → **+** → New App:
    - platforms iOS and macOS;

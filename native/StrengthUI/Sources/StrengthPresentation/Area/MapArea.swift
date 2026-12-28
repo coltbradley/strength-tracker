@@ -52,6 +52,8 @@ public struct MapArea: Equatable, Hashable, Sendable {
             && rows.lowerBound <= other.rows.lowerBound && rows.upperBound >= other.rows.upperBound
     }
 
+    public func touches(_ other: MapArea) -> Bool { columns.overlaps(other.columns) && rows.overlaps(other.rows) }
+
     /// How many zooms of detail a large area does without.
     var drop: Int {
         let count = Double(columns.count * rows.count) / Double(Self.fullDetail)

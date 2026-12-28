@@ -48,7 +48,7 @@ public struct LiftHistory: Equatable, Sendable {
 
 public enum Bests {
     /// Two loads nearer than this are the same one, typed in another unit.
-    static let sameKg = 0.2
+    public static let sameKg = 0.2
 
     /// Whether one hand's load could be mistaken for the pair's, or the other
     /// way round. Not knowing what the lift uses counts as yes.

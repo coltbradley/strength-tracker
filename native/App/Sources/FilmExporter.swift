@@ -5,6 +5,7 @@
 
 import AVFoundation
 import CoreVideo
+import ErrorReports
 import Metal
 import StrengthPresentation
 import StrengthReads
@@ -25,6 +26,8 @@ final class FilmExporter {
     }
 
     private(set) var stage = Stage.none
+    /// Why it could not be made, for a report: never what was in it.
+    private(set) var fault: String?
     /// The run a film is of, to tell it from the one on the screen.
     private(set) var activity: String?
     /// Whether a finger is moving the 3D view: the film steps aside.
@@ -126,6 +129,7 @@ final class FilmExporter {
         job = nil
         studio = nil
         activity = nil
+        fault = nil
         stage = .none
         UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [Self.reminder])
         UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [Self.reminder])
@@ -167,13 +171,13 @@ final class FilmExporter {
             guard let zone = AccountDay.zone(await reads.accountTimeZone()) else { return }
             guard let detail = await reads.activity(id: left.spec.activity)?.value else { return }
             guard turn == mine, self.job == nil, model.account?.ownerId == owner else { return }
-            guard let route = ActivityDetailModel.build(detail, timeZone: zone)?.route, let card = route.card, let look = MapLook(rawValue: left.spec.look),
+            guard let route = left.spec.inItsUnit({ ActivityDetailModel.build(detail, timeZone: zone) })?.route, let card = route.card, let look = MapLook(rawValue: left.spec.look),
                   let map = Self.map(route) else {
                 clear()
                 return
             }
             // Another line, title or map since: those pieces show something else.
-            guard Self.spec(route, card, map, owner, look, left.spec.isDark, left.spec.hidesEnds).hash == left.hash else {
+            guard left.spec.inItsUnit({ Self.spec(route, card, map, owner, look, left.spec.isDark, left.spec.hidesEnds) }).hash == left.hash else {
                 clear()
                 return
             }
@@ -268,14 +272,14 @@ final class FilmExporter {
                 stage = .waiting(why)
                 return
             case .make(let i):
-                stage = .making(job.progress())
+                stage = .making(self.job?.shown() ?? 0)
                 let stop = FilmStop()
                 self.stop = stop
                 do {
                     let made = try await studio.make(i, job.frames(i), stop, pace) { [weak self] drawn in
                         Task { @MainActor in
-                            guard let self, self.turn == mine, self.stop === stop, let job = self.job, self.isDrawing else { return }
-                            self.stage = .making(job.progress(drawn))
+                            guard let self, self.turn == mine, self.stop === stop, self.isDrawing, let share = self.job?.shown(drawn) else { return }
+                            self.stage = .making(share)
                         }
                     }
                     guard turn == mine else { return }
@@ -283,7 +287,12 @@ final class FilmExporter {
                 } catch {
                     guard turn == mine else { return }
                     // Drawing that was cut off by leaving is no fault.
-                    if around.isAway { self.job?.dropped(i) } else { self.job?.failed() }
+                    if around.isAway {
+                        self.job?.dropped(i)
+                    } else {
+                        note("film_piece", error)
+                        self.job?.failed()
+                    }
                 }
                 self.stop = nil
                 save()
@@ -300,8 +309,16 @@ final class FilmExporter {
                     return
                 } catch {
                     guard turn == mine else { return }
-                    if around.isAway { stage = .waiting(.away); return }
-                    self.job?.unjoined()
+                    if around.isAway {
+                        self.job?.joinCutOff()
+                        stage = .waiting(.away)
+                        return
+                    }
+                    note("film_join", error)
+                    var lost: Set<Int> = []
+                    for i in 0..<job.pieces where await !FilmStudio.isWhole(Self.piece(i), job.frames(i).count) { lost.insert(i) }
+                    guard turn == mine else { return }
+                    self.job?.unjoined(unreadable: lost)
                     save()
                 }
             }
@@ -309,8 +326,19 @@ final class FilmExporter {
     }
 
     private func fail() {
+        let why = fault
         clear()
+        fault = why
         stage = .failed
+    }
+
+    private func note(_ step: String, _ error: any Error) {
+        let known = error as? FilmFault
+        let step = known?.step ?? step, error = (known?.error ?? error) as NSError
+        // The domain's capitals tell Metal, AVFoundation and our own apart.
+        let code = "\(error.domain.filter(\.isUppercase).lowercased().prefix(8))\(abs(error.code))"
+        fault = "\(step) \(code)"
+        model?.reporter.report(ErrorEvents.failedRead(read: step, status: nil, code: code))
     }
 
     // MARK: on the disk
@@ -327,6 +355,12 @@ final class FilmExporter {
         guard let job, let data = try? JSONEncoder().encode(job.manifest) else { return }
         try? data.write(to: Self.note, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
+}
+
+/// What went wrong, and at which step.
+struct FilmFault: Error {
+    let step: String
+    let error: any Error
 }
 
 /// Raised once, read between two pictures.
@@ -405,7 +439,7 @@ final class FilmStudio: @unchecked Sendable {
         let shop = try SceneShop.open(), kept = base, base: SceneBase
         let scene = try kept?.scene ?? RunScene(route, folder: map) { tile in try autoreleasepool { try TerrainImage.pixels(tile) } }
         let look = SceneLook.of(MapLook(rawValue: spec.look) ?? .standard, dark: spec.isDark, scene.setting(spec.chosen))
-        if let kept, kept.look == look {
+        if let kept, kept.look == look, kept.hasCity == scene.hasCity {
             base = kept
         } else {
             base = try SceneBase(shop, scene, look, sharing: kept)
@@ -419,7 +453,7 @@ final class FilmStudio: @unchecked Sendable {
         let usage: MTLTextureUsage = [.renderTarget, .shaderRead]
         CVMetalTextureCacheCreate(kCFAllocatorDefault, nil, shop.device, [kCVMetalTextureUsage: usage.rawValue] as CFDictionary, &cache)
         guard let cache else { throw SceneFailure.noMemory }
-        let made = Stage(shop: shop, set: set, plan: plan, band: try SceneSet.shape(shop, line.band(look.line)), letters: try shop.buffer(letters),
+        let made = Stage(shop: shop, set: set, plan: plan, band: try SceneSet.shape(shop, line.band(look.line, on: base.scene.model)), letters: try shop.buffer(letters),
                          letterCount: letters.count / 6, targets: try SceneTargets(shop, width: Self.width, height: Self.height), cache: cache)
         stage = made
         self.base = nil
@@ -438,7 +472,7 @@ final class FilmStudio: @unchecked Sendable {
 
     private func write(_ piece: Int, _ frames: Range<Int>, _ stop: FilmStop, _ pace: FilmPace, _ drawn: @Sendable (Int) -> Void) throws -> Bool {
         if stop.isRaised { return false }
-        let s = try prepared(), part = FilmExporter.folder.appendingPathComponent("part-\(UUID().uuidString).mp4")
+        let s = try spec.inItsUnit { try prepared() }, part = FilmExporter.folder.appendingPathComponent("part-\(UUID().uuidString).mp4")
         let writer = try AVAssetWriter(outputURL: part, fileType: .mp4)
         // No picture waits for a later one, so pieces can be put end to end.
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
@@ -547,18 +581,139 @@ final class FilmStudio: @unchecked Sendable {
 
     /// Puts the pieces end to end without drawing or encoding anything again.
     static func join(_ pieces: [(file: URL, frames: Int)], to film: URL) async throws {
+        do {
+            try await stitch(pieces, to: film)
+        } catch let why {
+            try Task.checkCancellation()
+            do {
+                try await compose(pieces, to: film)
+            } catch {
+                // The first reason is the one worth knowing.
+                throw why
+            }
+        }
+    }
+
+    /// The piece under a name never used before. A piece made again keeps its
+    /// name, and AVFoundation can go on answering for the file that had it first.
+    private static func opened<T>(_ piece: URL, _ act: (AVURLAsset) async throws -> T) async throws -> T {
+        let fresh = FilmExporter.folder.appendingPathComponent("read-\(UUID().uuidString).mp4")
+        try FileManager.default.linkItem(at: piece, to: fresh)
+        defer { try? FileManager.default.removeItem(at: fresh) }
+        return try await act(AVURLAsset(url: fresh))
+    }
+
+    /// Copies the encoded pictures from piece to film. The system's own export
+    /// works in another process, and has refused the same good pieces for as
+    /// long as the app stayed open.
+    private static func stitch(_ pieces: [(file: URL, frames: Int)], to film: URL) async throws {
+        let rate = CMTimeScale(FilmPlan.fps)
+        try? FileManager.default.removeItem(at: film)
+        let writer = try AVAssetWriter(outputURL: film, fileType: .mp4)
+        writer.shouldOptimizeForNetworkUse = true
+        var input: AVAssetWriterInput?, before = 0, step = "open"
+        do {
+            for piece in pieces {
+                step = "open"
+                try await opened(piece.file) { asset in
+                    guard let track = try await asset.loadTracks(withMediaType: .video).first else { throw JoinFailure.noTrack }
+                    step = "read"
+                    let reader = try AVAssetReader(asset: asset)
+                    let output = AVAssetReaderTrackOutput(track: track, outputSettings: nil)
+                    output.alwaysCopiesSampleData = false
+                    guard reader.canAdd(output) else { throw JoinFailure.unreadable }
+                    reader.add(output)
+                    guard reader.startReading() else { throw reader.error ?? JoinFailure.unreadable }
+                    let start = CMTime(value: CMTimeValue(before), timescale: rate)
+                    var copied = 0
+                    while let sample = output.copyNextSampleBuffer() {
+                        // An empty one only marks a place.
+                        guard sample.numSamples > 0 else { continue }
+                        step = "write"
+                        let into: AVAssetWriterInput
+                        if let input {
+                            into = input
+                        } else {
+                            into = AVAssetWriterInput(mediaType: .video, outputSettings: nil, sourceFormatHint: sample.formatDescription)
+                            into.expectsMediaDataInRealTime = false
+                            guard writer.canAdd(into) else { throw JoinFailure.unwritable }
+                            writer.add(into)
+                            guard writer.startWriting() else { throw writer.error ?? JoinFailure.unwritable }
+                            writer.startSession(atSourceTime: .zero)
+                            input = into
+                        }
+                        let times = try sample.sampleTimingInfos().map { own in
+                            CMSampleTimingInfo(duration: own.duration, presentationTimeStamp: CMTimeAdd(own.presentationTimeStamp, start),
+                                               decodeTimeStamp: own.decodeTimeStamp.isValid ? CMTimeAdd(own.decodeTimeStamp, start) : .invalid)
+                        }
+                        let moved = try CMSampleBuffer(copying: sample, withNewTiming: times)
+                        while !into.isReadyForMoreMediaData {
+                            guard writer.status == .writing else { throw writer.error ?? JoinFailure.unwritable }
+                            try await Task.sleep(for: .milliseconds(2))
+                        }
+                        guard into.append(moved) else { throw writer.error ?? JoinFailure.unwritable }
+                        copied += sample.numSamples
+                        step = "read"
+                    }
+                    guard reader.status == .completed else { throw reader.error ?? JoinFailure.unreadable }
+                    guard copied == piece.frames else { throw JoinFailure.short }
+                }
+                before += piece.frames
+            }
+            step = "close"
+            guard let input else { throw JoinFailure.noTrack }
+            input.markAsFinished()
+            writer.endSession(atSourceTime: CMTime(value: CMTimeValue(before), timescale: rate))
+            await writer.finishWriting()
+            guard writer.status == .completed else { throw writer.error ?? JoinFailure.unwritable }
+        } catch {
+            if writer.status == .writing { writer.cancelWriting() }
+            try? FileManager.default.removeItem(at: film)
+            throw FilmFault(step: "film_join_\(step)", error: error)
+        }
+    }
+
+    private enum JoinFailure: Int, Error {
+        case noTrack = 1, unreadable, unwritable, short
+    }
+
+    /// The system's export, where copying did not work.
+    private static func compose(_ pieces: [(file: URL, frames: Int)], to film: URL) async throws {
+        var fresh: [URL] = []
+        defer { for file in fresh { try? FileManager.default.removeItem(at: file) } }
         let whole = AVMutableComposition(), rate = CMTimeScale(FilmPlan.fps)
         guard let track = whole.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) else { throw SceneFailure.noMemory }
         var at = CMTime.zero
         for piece in pieces {
-            guard let own = try await AVURLAsset(url: piece.file).loadTracks(withMediaType: .video).first else { throw SceneFailure.stopped }
+            let file = FilmExporter.folder.appendingPathComponent("read-\(UUID().uuidString).mp4")
+            try FileManager.default.linkItem(at: piece.file, to: file)
+            fresh.append(file)
+            guard let own = try await AVURLAsset(url: file).loadTracks(withMediaType: .video).first else { throw SceneFailure.stopped }
             let length = CMTime(value: CMTimeValue(piece.frames), timescale: rate)
             try track.insertTimeRange(CMTimeRange(start: .zero, duration: length), of: own, at: at)
             at = CMTimeAdd(at, length)
         }
-        guard let session = AVAssetExportSession(asset: whole, presetName: AVAssetExportPresetPassthrough) else { throw SceneFailure.noMemory }
+        do {
+            try await export(whole, AVAssetExportPresetPassthrough, to: film)
+        } catch {
+            // Some phones will not copy the pieces as they are. Encoded once more, they join.
+            try Task.checkCancellation()
+            try await export(whole, AVAssetExportPresetHighestQuality, to: film)
+        }
+    }
+
+    private static func export(_ whole: AVAsset, _ preset: String, to film: URL) async throws {
+        guard let session = AVAssetExportSession(asset: whole, presetName: preset) else { throw SceneFailure.noMemory }
         session.shouldOptimizeForNetworkUse = true
         try? FileManager.default.removeItem(at: film)
         try await session.export(to: film, as: .mp4)
+    }
+
+    /// A piece that can be read, as long as it should be.
+    static func isWhole(_ piece: URL, _ frames: Int) async -> Bool {
+        let seconds = try? await opened(piece) { asset in
+            try await asset.loadTracks(withMediaType: .video).first?.load(.timeRange).duration.seconds
+        }
+        return (seconds ?? 0) >= Double(frames - 1) / Double(FilmPlan.fps)
     }
 }

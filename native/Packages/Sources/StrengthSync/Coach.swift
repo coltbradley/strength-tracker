@@ -9,6 +9,7 @@ import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
+import StrengthStore
 import Supabase
 
 /// One uploaded file, as coach.ts sends it: {kind, media_type, name, data}.
@@ -182,6 +183,9 @@ public final class CoachClient: @unchecked Sendable {
     public func ask(_ turns: [CoachTurn], unit: String, weekStartsOn: Int, turnId: String,
                     onEvent: @escaping @Sendable (CoachEvent) -> Void,
                     onInterrupted: @escaping @Sendable () -> Void) async {
+        // The coach may write a plan while it answers.
+        Unsettled.mark()
+        defer { Unsettled.mark() }
         let bearer: String
         do { bearer = try await token() } catch {
             onEvent(.error("Sign in again to use the coach."))

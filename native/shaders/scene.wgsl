@@ -46,6 +46,12 @@ struct Frame {
     sandB: vec4f,
     water: vec4f,
     earth: vec4f,      // how much of the measured colour shows on bare and on open ground; rock's layers; scree's speckle
+    paving: vec4f,     // a town: between its houses, its streets, its walls, roofs and lawns
+    street: vec4f,
+    wallA: vec4f,
+    wallB: vec4f,
+    roof: vec4f,
+    lawn: vec4f,
     plants: array<vec4f, 8>, // four colours of trees, two of scrub, two of stones
     plantA: vec4f,     // half widths of the lower and upper cone, their heights
     plantB: vec4f,     // where the upper one starts, how wide and how tall it all is; how much fog heaves
@@ -77,7 +83,7 @@ struct Frame {
 @group(0) @binding(8) var nearT: texture_2d<f32>;
 @group(0) @binding(9) var airT: texture_2d<f32>;
 @group(0) @binding(10) var rayT: texture_2d<f32>;
-// Sand, scrub.
+// Sand, scrub, how built-up it is, lawns.
 @group(0) @binding(11) var moreT: texture_2d<f32>;
 @group(0) @binding(14) var tintT: texture_2d<f32>;
 @group(0) @binding(12) var held: sampler;
@@ -199,11 +205,15 @@ struct Baked {
     let big = rough(xz * 1.6);
     let mid = rough(xz * 14.0);
     let fine = rough(xz * vec2f(70.0, 55.0));
-    let more = textureSampleLevel(moreT, held, v.uv + jitter, 0.0).rg * (1.0 - water);
+    let more = textureSampleLevel(moreT, held, v.uv + jitter, 0.0) * (1.0 - water);
     let t = measured(v.uv);
     let open = mix(f.grassA.rgb, f.grassB.rgb, smoothstep(0.3, 0.75, big * 0.6 + mid * 0.4));
     var a = mix(open, t.rgb * (0.86 + 0.28 * mid), t.a * f.earth.y) * (0.82 + 0.36 * fine);
     a = mix(a, mix(f.scrubA.rgb, f.scrubB.rgb, mid) * (0.78 + 0.44 * fine), smoothstep(0.25, 0.6, more.y) * (0.55 + 0.45 * smoothstep(0.35, 0.6, mid)) * (1.0 - 0.45 * f.earth.y));
+    a = mix(a, f.lawn.rgb * (0.80 + 0.4 * mid), smoothstep(0.3, 0.6, more.w) * 0.85);
+    // Between houses: calm, so that the blocks and the run carry it.
+    let town = smoothstep(0.15, 0.6, more.z);
+    a = mix(a, f.paving.rgb * (0.90 + 0.2 * mid), town * (1.0 - 0.8 * smoothstep(0.3, 0.6, more.w)));
     a = mix(a, mix(f.forestA.rgb, f.forestB.rgb, mid) * (0.85 + 0.3 * fine), smoothstep(0.25, 0.6, wood));
     let strata = grain(vec2f(s.y * 26.0 + mid * 3.0, big * 4.0));
     let parts = strata * 0.7 + fine * 0.3;
@@ -214,8 +224,8 @@ struct Baked {
     // Loose stones, light and dark.
     let stones = grain(xz * 190.0) * 0.6 + grain(xz * 410.0) * 0.4;
     rock *= 1.0 + f.earth.w * (smoothstep(0.3, 0.7, stones) - 0.5) * 0.7;
-    let steep = smoothstep(0.70, 0.5, n.y + (mid - 0.5) * 0.22);
-    a = mix(a, rock, clamp(max(steep * (1.0 - 0.6 * wood), m.y * 0.85), 0.0, 1.0));
+    let steep = smoothstep(0.70, 0.5, n.y + (mid - 0.5) * 0.22) * (1.0 - town);
+    a = mix(a, rock, clamp(max(steep * (1.0 - 0.6 * wood), m.y * 0.85 * (1.0 - town)), 0.0, 1.0));
     // Wind draws sand into ripples across it, that bend and run out.
     let sand = smoothstep(0.3, 0.65, more.x) * (1.0 - steep);
     let wave = dot(xz, vec2f(0.86, 0.5)) * 105.0 + (big - 0.5) * 34.0 + (mid - 0.5) * 5.0;
@@ -450,6 +460,71 @@ fn worn(v: Strip, c: vec4f) -> Solid {
 @fragment fn trail_edge_f(v: Strip) -> Solid { return worn(v, f.trailEdge); }
 @fragment fn trail_f(v: Strip) -> Solid { return worn(v, f.trail); }
 
+/// A street: it lies under everything that stands, and a small one is only
+/// there from near.
+@vertex fn street_v(@location(0) a: vec4f, @location(1) b: vec4f) -> Strip {
+    var s = strip(a.xy, a.zw, b.x, b.y);
+    s.at = closer(s.p, 0.05);
+    let pixel = distance(s.p, f.eye.xyz) * f.size.w;
+    s.faint = b.w * smoothstep(0.35, 1.6, b.y / pixel);
+    return s;
+}
+
+@fragment fn street_f(v: Strip) -> Solid { return worn(v, f.street); }
+
+struct Block {
+    @builtin(position) at: vec4f,
+    @location(0) p: vec3f,
+    @location(1) up: f32,
+    @location(2) @interpolate(flat) n: vec3f,
+    @location(3) @interpolate(flat) tone: f32,
+}
+
+/// Buildings. `a.w` is which way the wall faces, 0 to 255, or 256 for a roof;
+/// its colour in 512ths; and 4096 at the top.
+@vertex fn block_v(@location(0) a: vec4f) -> Block {
+    let up = floor(a.w / 4096.0);
+    let tone = floor((a.w - up * 4096.0) / 512.0);
+    let way = a.w - up * 4096.0 - tone * 512.0;
+    let turn = way * 0.024543693;
+    let n = select(vec3f(cos(turn), 0.0, sin(turn)), vec3f(0.0, 1.0, 0.0), way > 255.5);
+    return Block(f.clip * vec4f(a.xyz, 1.0), a.xyz, up, n, tone);
+}
+
+@fragment fn block_f(v: Block) -> Solid {
+    let e = abs(v.p.xz) / f.ground.xy;
+    if (max(e.x, e.y) > 0.95) { discard; }
+    let roof = step(0.5, v.n.y);
+    // From afar a block is smaller than a pixel or two: there its sides and its
+    // colour come closer to its neighbours', and the town reads as one ground.
+    let pixel = distance(v.p, f.eye.xyz) * f.size.w;
+    let far = smoothstep(0.004, 0.016, pixel);
+    let tone_ = mix(v.tone / 7.0, 0.35, far * 0.7);
+    var c = mix(mix(f.wallA.rgb, f.wallB.rgb, tone_), mix(f.roof.rgb, f.wallB.rgb, 0.05 + 0.22 * tone_), roof);
+    // Storeys and windows, only where they are more than a pixel.
+    let metres = v.p.y / f.ground.w;
+    let along = dot(v.p.xz, vec2f(-v.n.z, v.n.x)) / f.ground.w;
+    let grid = vec2f(along / 6.5, metres / 6.0);
+    let fine = max(fwidth(grid.x), fwidth(grid.y));
+    let q = abs(fract(grid) - 0.5);
+    let glass = (1.0 - roof) * smoothstep(0.34, 0.26, q.x) * smoothstep(0.30, 0.22, q.y) * smoothstep(0.55, 0.2, fine);
+    c *= 1.0 - 0.22 * glass;
+    // Snow lies on roofs.
+    c = mix(c, vec3f(0.90, 0.93, 0.99), f.clouds.w * roof);
+    // Little light gets down between houses.
+    let deep = mix(0.62, 1.0, smoothstep(0.0, 0.9, v.up));
+    // A roof leans a little with its hill, so the hills under a town still show.
+    let s = shade(v.p.xz);
+    let lean = normalize(vec3f(s.z * 1.6, 1.0, s.w * 1.6));
+    let n = normalize(mix(v.n, lean, max(roof, far * 0.6)));
+    let l = light(n, lit(v.p + vec3f(0.0, 0.02, 0.0)) * under(v.p)) * deep;
+    var shown = tone(c * max(l, vec3f(0.30, 0.28, 0.32)));
+    // Some windows are lit, once the sun is low enough for that.
+    let lamp = step(0.72, hash(floor(grid) + v.tone)) * glass * f.roof.w;
+    shown = mix(shown, vec3f(1.0, 0.72, 0.36), lamp);
+    return solid(shown, 1.0, v.p);
+}
+
 struct Dark {
     @builtin(position) at: vec4f,
     @location(0) p: vec3f,
@@ -460,7 +535,7 @@ struct Dark {
 /// The soft dark beside the line, away from the sun: it touches the ground.
 @vertex fn touch_v(@location(0) a: vec4f, @location(1) b: vec4f) -> Dark {
     let away = -normalize(f.sun.xz) * f.size.z * 0.9;
-    let xz = a.xy + away + a.zw * b.x * f.size.z * 2.6;
+    let xz = a.xy + away + a.zw * (b.x * 2.6 + b.w * 2.0) * f.size.z;
     let p = vec3f(xz.x, shade(xz).y + 0.002, xz.y);
     return Dark(closer(p, 0.03), p, b.x, b.z);
 }
@@ -503,30 +578,55 @@ struct Line {
     @location(1) n: vec3f,
     @location(2) colour: vec3f,
     @location(3) along: f32,
+    @location(4) seen: f32,
 }
 
+/// 1 where no hill stands between a place on the ground and the camera, else 0.
+/// Asked of the ground itself, because the line is drawn nearer than it is, for
+/// the trees beside it: so it still ends right on the ridge it goes over.
+fn seen(at: vec3f) -> f32 {
+    let p = vec3f(at.x, max(at.y, shade(at.xz).y) + 0.03, at.z);
+    let to = f.eye.xyz - p;
+    let long = length(to);
+    let way = to / long;
+    // Above the highest ground nothing is in the way.
+    let far = min(long, select(20.0, max(0.0, f.ground.z - p.y) / max(way.y, 1e-4), way.y > 1e-4));
+    for (var i = 1; i <= 32; i++) {
+        let t = f32(i) / 32.0;
+        let q = p + way * far * t * sqrt(t);
+        if (abs(q.x) > f.ground.x || abs(q.z) > f.ground.y) { return 1.0; }
+        if (shade(q.xz).y > q.y + 0.004) { return 0.0; }
+    }
+    return 1.0;
+}
+
+/// `side.w` is how many widths of the line this strand lies beside the first
+/// time over the same ground, `up.w` the angle round the band.
 fn band(a: vec4f, side: vec4f, up: vec4f, c: vec4f, more: f32, by: f32) -> Line {
     let r = f.size.z * c.w;
-    let n = side.xyz * side.w + up.xyz * up.w;
-    let round = side.xyz * side.w + up.xyz * up.w * 0.55;
-    let p = a.xyz + round * r * more + vec3f(0.0, r * 0.35, 0.0);
-    return Line(closer(p, by + f.size.z), p, n, c.rgb, a.w);
+    let n = side.xyz * cos(up.w) + up.xyz * sin(up.w);
+    let round = side.xyz * cos(up.w) + up.xyz * sin(up.w) * 0.55;
+    let xz = a.xz + normalize(side.xz) * side.w * f.size.z * 2.0;
+    // As high over the ground there as the middle is here.
+    let middle = vec3f(xz.x, a.y + shade(xz).y - shade(a.xz).y, xz.y);
+    let p = middle + round * r * more + vec3f(0.0, r * 0.35, 0.0);
+    return Line(closer(p, by + f.size.z), p, n, c.rgb, a.w, seen(middle));
 }
 
 /// The run: a rounded band lying on the ground, lit by the same sun. Its width
 /// follows the camera here, so it is never made again.
 @vertex fn line_v(@location(0) a: vec4f, @location(1) side: vec4f, @location(2) up: vec4f, @location(3) c: vec4f) -> Line {
-    return band(a, side, up, c, 1.0, 0.11);
+    return band(a, side, up, c, 1.0, 0.25);
 }
 /// Two edges, one dark and one light, so that some ground may match either but
 /// none matches both. Drawn twice: the outer one first, the inner one over it.
 @vertex fn line_edge_v(@builtin(instance_index) i: u32, @location(0) a: vec4f, @location(1) side: vec4f, @location(2) up: vec4f, @location(3) c: vec4f) -> Line {
     let edge = select(f.lineRim.rgb, f.lineEdge.rgb, i == 1u);
-    return band(a, side, up, vec4f(edge, c.w), select(1.85, 1.5, i == 1u), 0.05);
+    return band(a, side, up, vec4f(edge, c.w), select(1.85, 1.5, i == 1u), 0.24);
 }
 
 @fragment fn line_f(v: Line) -> Solid {
-    if (v.along > f.head.w) { discard; }
+    if (v.along > f.head.w || v.seen < 0.5) { discard; }
     let n = normalize(v.n);
     let l = light(n, mix(0.55, 1.0, lit(v.p + vec3f(0.0, 0.03, 0.0))) * under(v.p));
     let head = smoothstep(f.head.w - 0.012, f.head.w, v.along) * step(f.head.w, 0.999);
@@ -536,14 +636,8 @@ fn band(a: vec4f, side: vec4f, up: vec4f, c: vec4f, more: f32, by: f32) -> Line 
 }
 
 @fragment fn line_edge_f(v: Line) -> Solid {
-    if (v.along > f.head.w) { discard; }
+    if (v.along > f.head.w || v.seen < 0.5) { discard; }
     return solid(v.colour, 0.96, v.p);
-}
-
-/// Where a hill hides the line it still shows, faintly.
-@fragment fn line_behind_f(v: Line) -> Solid {
-    if (v.along > f.head.w) { discard; }
-    return Solid(vec4f(v.colour, 0.26), vec4f(0.0));
 }
 
 struct Sign {

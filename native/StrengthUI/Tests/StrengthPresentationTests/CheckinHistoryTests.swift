@@ -56,27 +56,35 @@ struct CheckinHistoryTests {
         let a = row("a", "2026-12-28", "06:00", energy: 3)
         #expect(history(a, phone: [a, row("b", "2026-12-28", "09:05", "great")]).todayLine == "Today: 06:00 energy 3 · 09:05 great")
         let ny = CheckinHistory(server: [row("a", "2026-12-28", "02:00")], phone: [], today: "2026-12-28", zone: TimeZone(identifier: "America/New_York")!)
-        #expect(ny.todayLine == nil && ny.marks(gap: 0.1).first?.column == 12)
+        #expect(ny.todayLine == nil && ny.dots.isEmpty)
         #expect(ny.spoken == "Last 14 days: 1 check-in on 1 day.")
     }
 
-    @Test("the strip holds 14 days, today last, early at the top, and marks do not cover each other")
-    func strip() {
-        let rows = [row("old", "2026-12-14"), row("first", "2026-12-15", "03:00"), row("x", "2026-12-28", "22:50"),
-                    row("y", "2026-12-28", "22:55"), row("z", "2026-12-28", "23:30")]
-        let marks = CheckinHistory(server: rows, phone: [], today: "2026-12-28", zone: Self.utc).marks(gap: 0.15)
-        #expect(marks.map(\.id) == ["first", "x", "y", "z"])
-        #expect(marks.first?.column == 0 && marks.first?.y == 0 && marks.last?.isToday == true && marks.last?.y == 1)
-        #expect(marks[2].y - marks[1].y > 0.149 && marks[3].y - marks[2].y > 0.149)
-        let many = CheckinHistory(server: (0..<20).map { row("m\($0)", "2026-12-28", "12:\(10 + $0)") }, phone: [], today: "2026-12-28", zone: Self.utc)
-        #expect(many.marks(gap: 0.15).allSatisfy { (0...1).contains($0.y) } && many.marks(gap: 0.15).count == 20)
+    @Test("the chart holds 14 days, today last, higher for more energy, and leaves out what was not given")
+    func chart() {
+        let rows = [row("old", "2026-12-14", energy: 5), row("first", "2026-12-15", "03:00", energy: 1), row("none", "2026-12-20", "09:00", "pain"),
+                    row("noon", "2026-12-28", "14:00", energy: 3), row("night", "2026-12-28", "23:30", energy: 5)]
+        let h = CheckinHistory(server: rows, phone: [], today: "2026-12-28", zone: Self.utc)
+        #expect(h.dots.map(\.id) == ["first", "noon", "night"] && h.dots.map(\.y) == [0, 0.5, 1])
+        // Each inside its own day's fourteenth, by the hour.
+        let days = h.dots.map { $0.x * 14 }
+        #expect(abs(days[0] - 0.2) < 1e-9 && abs(days[1] - 13.5) < 1e-9 && abs(days[2] - 13.8) < 1e-9)
+        #expect(h.hasChart)
+        #expect(h.spoken == "Last 14 days: 4 check-ins on 3 days. Energy out of 5, oldest first: 1, 3, 5. Today: 14:00 energy 3 · 23:30 energy 5.")
+    }
+
+    @Test("one energy alone is no chart")
+    func alone() {
+        #expect(!history(row("a", "2026-12-28", energy: 4), row("b", "2026-12-27")).hasChart)
+        #expect(!history().hasChart)
     }
 
     @Test("the made-up history falls in the demo's 14 days")
     func fixture() async throws {
         let today = "2026-12-28"
         let made = try #require(await FixtureReads(skiDay: today).checkins(ownerId: "x", since: CheckinHistory.since(today))).value
-        #expect(CheckinHistory(server: made, phone: [], today: today, zone: Self.utc).marks(gap: 0.1).count == made.count && made.count == 10)
+        let h = CheckinHistory(server: made, phone: [], today: today, zone: Self.utc)
+        #expect(h.dots.count == made.filter { $0.energy != nil }.count && h.hasChart && made.count == 10)
     }
 
     @Test("ordinals")

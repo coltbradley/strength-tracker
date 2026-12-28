@@ -214,6 +214,8 @@ extension PostgRESTAnalysisReads: RunningPlanWrites {
 
     /// One POST in the athlete's session. No answer is `.offline`; a 401 is `.signedOut`.
     func planPost(_ request: URLRequest, method: String = "POST") async throws -> (Data, Int) {
+        Unsettled.mark()
+        defer { Unsettled.mark() }
         var (data, status) = try await planPostOnce(request, method)
         if status == 401, Self.isClockSkew(data) {
             // As `get` does: waiting fixes it, a new token would not.

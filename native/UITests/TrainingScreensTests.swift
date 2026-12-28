@@ -120,7 +120,14 @@ final class TrainingScreensTests: XCTestCase {
             XCTAssertTrue(app.navigationBars["Running"].waitForExistence(timeout: 5))
         }
     }
-    private func body(_ theme: String) { behind("open-body", "Body", theme) }
+    private func body(_ theme: String) {
+        behind("open-body", "Body", theme) { app in
+            for span in ["7 days", "30 days"] {
+                app.buttons[span].tap()
+                shot(app, "open-body-\(span.prefix(2).trimmingCharacters(in: .whitespaces))", theme)
+            }
+        }
+    }
 
     /// A screen behind a card, and back.
     private func behind(_ name: String, _ title: String, _ theme: String, then: (XCUIApplication) -> Void = { _ in }) {

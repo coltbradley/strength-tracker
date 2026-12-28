@@ -25,6 +25,12 @@ final class GoalBoard {
 
     func goal(_ exerciseId: String) -> GoalProgress? { goals.first { $0.exerciseId == exerciseId } }
 
+    /// The goals as last saved, until the server is heard: not yet `loaded`.
+    func showSaved(_ saved: [GoalProgress]) {
+        guard !loaded, !failed, pending == 0, goals.isEmpty, removed == nil else { return }
+        goals = saved
+    }
+
     func load(_ source: RecordSource) async {
         let answer = await source.goals()
         // A tap made while this read was out is newer than its answer.
@@ -84,9 +90,13 @@ final class GoalBoard {
 }
 
 struct RecordView: View {
+    /// Stands above the record, and is covered by a page opened from it.
+    let top: AnyView
     @Environment(AppModel.self) private var model
     @State private var board = GoalBoard()
     @State private var index: Cached<RecordIndex>?
+    /// `index` is the saved copy: what it does not hold may still have been done.
+    @State private var isIndexSaved = false
     @State private var names: [String: String] = [:]
     @State private var namesFailed = false
     @State private var page: Page = .sessions
@@ -110,6 +120,7 @@ struct RecordView: View {
     @State private var e1rms: Cached<[SessionE1rm]>?
     /// The last load or look to start, so an earlier one's answer is not shown over it.
     @State private var latest = 0
+    @State private var lastRead = LastRead()
 
     /// What the lists are made of, worked out when `Basis` changes and never in `body`.
     @State private var entries: [RecordIndexEntry] = []
@@ -161,6 +172,7 @@ struct RecordView: View {
             }
             .background(Theme.paper)
             .toolbar(.hidden, for: .navigationBar)
+            .safeAreaInset(edge: .top, spacing: 0) { top }
             // A stack does not hide its own page with it.
             .accessibilityHidden(!tabIsShown)
             .navigationDestination(item: $open) { d in
@@ -175,7 +187,7 @@ struct RecordView: View {
             .task { await load() }
             .onChange(of: model.localRevision) { Task { await load() } }
             // The tab is kept: read again when it is shown again.
-            .onChange(of: tabIsShown) { _, isShown in if isShown { Task { await load() } } }
+            .onChange(of: tabIsShown) { _, isShown in if isShown, !lastRead.holds(model.readKey) { Task { await load() } } }
             .onChange(of: model.logRevision) { Task { await look() } }
             .onChange(of: model.presentedSession) { Task { await look() } }
         }
@@ -361,7 +373,7 @@ struct RecordView: View {
     var basis: Basis? {
         guard tabIsShown else { return nil }
         return Basis(owner: model.account?.ownerId, log: model.logRevision, isLocal: local != nil, index: index?.value, indexAt: index?.fetchedAt,
-                     isStale: index?.stale != nil, history: history, newestAt: newest?.fetchedAt, labels: labels, names: names,
+                     isStale: index?.stale != nil || isIndexSaved, history: history, newestAt: newest?.fetchedAt, labels: labels, names: names,
                      today: model.localDate, startsOn: model.settings[SettingKeys.weekStartsOn])
     }
 
@@ -381,9 +393,9 @@ struct RecordView: View {
         let contents = Records.contents(entries)
         let isWhole = b.index?.truncated == false && !b.isStale
         let past = all.compactMap { s -> PastSession? in
-            guard let started = ISOTime.date(s.startedAt) else { return nil }
+            guard let started = Records.at(s.startedAt) else { return nil }
             let held = contents[s.id]
-            return PastSession(id: s.id, started: started, ended: s.endedAt.flatMap(ISOTime.date), label: s.plannedWorkoutId.flatMap { b.labels[$0] },
+            return PastSession(id: s.id, started: started, ended: s.endedAt.flatMap(Records.at), label: s.plannedWorkoutId.flatMap { b.labels[$0] },
                                lifts: (held?.lifts ?? []).compactMap { b.names[$0] }, sets: held?.sets ?? (isWhole ? 0 : nil))
         }
         return PastWeek.list(past, today: b.today, timeZone: .current, startsOn: b.startsOn)
@@ -426,8 +438,13 @@ struct RecordView: View {
         let (page, zone) = await (answer, AccountDay.zone(named))
         guard !Task.isCancelled else { return }
         if let page, let zone {
+            // Thousands of rows are put into words here: not on the thread the letters are typed on.
+            let made = await Task.detached(priority: .userInitiated) {
+                RecordTimeline.build(history: nil, activities: page.value, lifts: nil, today: AccountDay(Date(), zone).today, timeZone: zone)
+            }.value
+            guard !Task.isCancelled else { return }
             activitiesRead = page
-            activities = RecordTimeline.build(history: nil, activities: page.value, lifts: nil, today: AccountDay(Date(), zone).today, timeZone: zone)
+            activities = made
         }
         activitiesFailed = page == nil || zone == nil
     }
@@ -525,7 +542,8 @@ struct RecordView: View {
     func load(refreshing: Bool = false) async {
         guard let account = model.account else { return }
         latest += 1
-        let mine = latest
+        let mine = latest, key = model.readKey
+        defer { if mine == latest, !Task.isCancelled { lastRead.keep(key) } }
         if let rows = await account.localRows(refreshing: refreshing, online: model.isOnline), let answer = await rows.record() {
             if mine == latest { show(answer) }
             async let goalsDone: Void = board.load(account.records)
@@ -538,10 +556,43 @@ struct RecordView: View {
         }
         guard mine == latest else { return }
         if local != nil { return await leaveLocal(account, mine) }
+        if !read, newest == nil, index == nil {
+            await showSaved(account, mine)
+            guard mine == latest else { return }
+        }
         async let sessionsDone: Void = loadNewest(account)
         async let liftsDone: Void = loadLifts(account)
         _ = await (sessionsDone, liftsDone)
         read = true
+    }
+
+    /// What this phone saved of the last visit, while the server is asked. All
+    /// of it or none: a page that gets its names, its goals or its titles late
+    /// moves under the finger.
+    private func showSaved(_ account: Account, _ mine: Int) async {
+        let reads = account.reads, records = account.records
+        async let savedPage = SavedCopy.of { await reads.recentSessions() }
+        async let savedIndex = SavedCopy.of { await records.recordIndex() }
+        async let savedGoals = SavedCopy.of { await records.goals() }
+        guard let page = await savedPage, let lifts = await savedIndex, let goals = await savedGoals?.value,
+              !page.value.isEmpty, !lifts.value.entries.isEmpty else { return }
+        let log = (try? account.log.all()) ?? []
+        let days = Self.days(SessionHistory.merged(page.value, log: log, readAt: page.fetchedAt))
+        let ids = Set(Records.overlay(lifts.value.entries, log: log, readAt: lifts.fetchedAt).map(\.exerciseId) + goals.map(\.exerciseId))
+        guard let titles = await SavedCopy.of({ await reads.plannedWorkouts(ids: days) })?.value else { return }
+        var known: [String: String] = [:]
+        for some in Self.pieces(ids.sorted()) {
+            guard let found = await SavedCopy.of({ await reads.exercises(ids: some) })?.value else { return }
+            for e in found { known[e.id] = e.name }
+        }
+        guard mine == latest, newest == nil, index == nil else { return }
+        for w in titles { labels[w.id] = DayTitle.of(w.label, index: w.dayIndex) }
+        names.merge(known) { $1 }
+        board.showSaved(goals)
+        isIndexSaved = true
+        index = lifts
+        newest = page
+        history.refresh(page.value)
     }
 
     /// The synced rows were on screen and do not answer now: read the way the
@@ -556,6 +607,7 @@ struct RecordView: View {
         history = SessionHistory()
         newest = page
         index = lifts
+        isIndexSaved = false
         if let page {
             history.refresh(page.value)
             await label(SessionHistory.merged(page.value, log: (try? account.log.all()) ?? [], readAt: page.fetchedAt), account)
@@ -582,6 +634,7 @@ struct RecordView: View {
         newest = Cached(value: answer.value.sessions, fetchedAt: answer.fetchedAt, stale: answer.stale)
         olderStale = nil
         olderFailed = false
+        isIndexSaved = false
         labels.merge(answer.value.labels) { $1 }
         names.merge(answer.value.names) { $1 }
         index = Cached(value: answer.value.index(e1rms: e1rms?.value ?? []), fetchedAt: answer.fetchedAt, stale: answer.stale)
@@ -608,26 +661,41 @@ struct RecordView: View {
     }
 
     private func label(_ sessions: [SessionSummary], _ account: Account) async {
-        let ids = Array(Set(sessions.compactMap(\.plannedWorkoutId)).filter { labels[$0] == nil })
+        // All of them when one is not known, or none is but from the saved copy: that
+        // answer is saved whole, for the next first look.
+        let ids = Self.days(sessions)
+        guard !read || ids.contains(where: { labels[$0] == nil }) else { return }
         if let pw = await account.reads.plannedWorkouts(ids: ids) {
             for w in pw.value { labels[w.id] = DayTitle.of(w.label, index: w.dayIndex) }
         }
     }
 
+    private static func days(_ sessions: [SessionSummary]) -> [String] { Set(sessions.compactMap(\.plannedWorkoutId)).sorted() }
+
+    /// In pieces a URL can hold.
+    private static func pieces(_ ids: [String]) -> [[String]] {
+        stride(from: 0, to: ids.count, by: 80).map { Array(ids[$0..<min($0 + 80, ids.count)]) }
+    }
+
     private func loadLifts(_ account: Account) async {
         async let goalsDone: Void = board.load(account.records)
-        if let i = await account.records.recordIndex() { index = i }
+        if let i = await account.records.recordIndex() {
+            index = i
+            isIndexSaved = false
+        }
         await goalsDone
         let shown = Records.overlay(index?.value.entries ?? [], log: (try? account.log.all()) ?? [], readAt: index?.fetchedAt)
         await name(shown.map(\.exerciseId), account)
     }
 
-    /// The names of these lifts and the pinned ones, where not known yet.
+    /// The names of these lifts and the pinned ones. As `label`: all or nothing is asked for.
     private func name(_ lifts: [String], _ account: Account) async {
-        let ids = Set(lifts + board.goals.map(\.exerciseId)).filter { names[$0] == nil }.sorted()
-        // In pieces a URL can hold.
-        for start in stride(from: 0, to: ids.count, by: 80) {
-            let some = Array(ids[start..<min(start + 80, ids.count)])
+        let ids = Set(lifts + board.goals.map(\.exerciseId)).sorted()
+        guard !read || ids.contains(where: { names[$0] == nil }) else {
+            namesFailed = false
+            return
+        }
+        for some in Self.pieces(ids) {
             for e in await account.reads.exercises(ids: some)?.value ?? [] { names[e.id] = e.name }
         }
         namesFailed = ids.contains { names[$0] == nil }

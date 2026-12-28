@@ -34,13 +34,14 @@ public struct BodyModel: Equatable, Sendable {
         let days = (end - 27)...end
         let tiles = WellnessModel.tiles(WellnessSnapshot(signals: d.signals, nights: d.nights, weighIns: d.weighIns), today: d.window.today, unit: unit, timeZone: timeZone)
         let doubled = Dictionary(grouping: tiles, by: \.title).filter { $0.value.count > 1 }
-        let positions = Dictionary(d.signals.map { ("\($0.item):\($0.source):\($0.origin)", $0.position) }, uniquingKeysWith: { a, _ in a })
+        // The words of the Body page, from the same comparison.
+        let places = Dictionary(d.signals.map { ("\($0.item):\($0.source):\($0.origin)", $0.position == nil ? nil : BodyInsights.weekPlace($0)) }, uniquingKeysWith: { a, _ in a })
         func row(_ t: WellnessTile) -> BodyRow {
             let (dots, band) = draw(t.points.map { ($0.day, $0.value) }, t.band, days)
-            let judged: String? = switch positions[t.id] ?? nil {
-            case "within"?: "in your usual range"
-            case "below"?, "above"?: "outside your usual range"
-            default: t.id == "weight" ? nil : "too few nights to compare"
+            let judged: String? = switch places[t.id] ?? nil {
+            case .within?: "in your usual range"
+            case .below?, .above?: "outside your usual range"
+            case nil: t.id == "weight" ? nil : "too few nights to compare"
             }
             return BodyRow(id: t.id, title: doubled[t.title] == nil ? t.title : "\(t.title) (\(t.attribution))", value: t.value,
                            note: t.valueNote, judged: judged, dots: dots, band: band)

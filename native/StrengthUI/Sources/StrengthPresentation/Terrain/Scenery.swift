@@ -143,7 +143,7 @@ public struct Scenery: Equatable, Sendable {
                 if region?.hasSaguaro == true, chance < 0.02 { return .saguaro }
                 return chance < scrub ? .scrub : nil
             }
-            guard chance < few else { return nil }
+            guard chance < max(few, cover.city.lawn.values[at] > 128 ? 0.10 : 0) else { return nil }
             var own = single
             if let region { own = region.isDry ? .scrub : region.hasDrySummers ? Plant(shape: .round, size: 1.25) : single }
             // Above the last woods nothing grows tall.

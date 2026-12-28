@@ -25,12 +25,17 @@ public struct WellnessTile: Identifiable, Equatable, Sendable {
     public var bandText: String
     public var band: ClosedRange<Double>?
     public var points: [WellnessPoint]
-    /// The 28 days the chart spans, so an empty stretch looks empty.
+    /// The days the chart spans, so an empty stretch looks empty.
     public var days: ClosedRange<Int>
 }
 
 public enum WellnessModel {
     public static let footer = "Each signal on its own, with its count. No readiness score, sleep stages, Body Battery or training status, on purpose."
+
+    /// The weigh-ins of the last `span` days on their own.
+    public static func weight(_ s: WellnessSnapshot, span: Int, today: String, unit: LoadUnit, timeZone: TimeZone) -> WellnessTile? {
+        Dates.dayNumber(today).map { weight(s.weighIns, ($0 - span + 1)...$0, unit, timeZone) }
+    }
 
     public static func tiles(_ s: WellnessSnapshot, today: String, unit: LoadUnit, timeZone: TimeZone) -> [WellnessTile] {
         guard let end = Dates.dayNumber(today) else { return [] }
@@ -106,7 +111,7 @@ public enum WellnessModel {
         }
         guard let latest = dated.last else {
             return WellnessTile(id: "weight", title: "Weight", attribution: "", value: "No weigh-ins",
-                                valueNote: "in the last 28 days", bandText: "From your scale when it syncs, or typed in the app.",
+                                valueNote: "in the last \(days.count) days", bandText: "From your scale when it syncs, or typed in the app.",
                                 band: nil, points: [], days: days)
         }
         let typed = points.filter(\.typed).count, scale = points.count - typed
@@ -116,7 +121,7 @@ public enum WellnessModel {
             id: "weight", title: "Weight", attribution: origins.sorted().joined(separator: " + "),
             value: DisplayLoad.formatLoadWithUnit(latest.row.weightKg, unit),
             valueNote: "latest, \(Dates.shortDay(Dates.localDate(latest.at, tz)))",
-            bandText: "\(points.count) in 28 days: \(counts.joined(separator: ", "))", band: nil, points: points, days: days
+            bandText: "\(points.count) in \(days.count) days: \(counts.joined(separator: ", "))", band: nil, points: points, days: days
         )
     }
 }

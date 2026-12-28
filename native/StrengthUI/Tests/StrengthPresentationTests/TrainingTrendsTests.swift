@@ -51,7 +51,9 @@ struct TrendsPageTests {
         let axis = WeekAxis(window)
         #expect(axis.mondays.count == 26)
         #expect(axis.domain == day("2026-06-15")...day("2026-12-14"))
-        #expect(axis.ticks.map(\.label) == ["Jul", "Aug", "Sep", "Oct", "Nov", "Dec"])
+        #expect(axis.ticks.map(\.label) == ["Jul", "Aug", "Sep", "Oct", "Nov"], "December has one week, too little for its name")
+        let short = WeekAxis(TrendWindow.ending("2026-12-23", weeks: 12))
+        #expect(short.ticks.map(\.label) == ["Nov", "Dec"], "October is the tail of a month and three weeks of December are enough")
         #expect(axis.monday(of: day("2026-12-13")) == day("2026-12-07"))
         #expect(axis.monday(of: day("2026-12-14")) == nil)
     }
@@ -542,7 +544,7 @@ struct BodyRowsTests {
         #expect(m.rows[3].value == "3.6 of 5" && m.rows[3].note == "average of 5 check-ins" && m.rows[3].judged == "not below your usual range")
         #expect(m.rows[4].judged == nil && m.source == "Nights from Garmin.")
         #expect(m.rows.flatMap(\.dots).allSatisfy { (0...1).contains($0.x) && (0...1).contains($0.y) })
-        data.signals[0].position = "above"
+        data.signals[0].recentMean = 12
         data.signals[1].position = nil
         data.energy.append(EnergySignal(item: "energy_evening", recentMean: 3, recentN: 1, baselineN: 4, lower: nil))
         m = try #require(BodyModel.build(data, unit: .kg, timeZone: utc))

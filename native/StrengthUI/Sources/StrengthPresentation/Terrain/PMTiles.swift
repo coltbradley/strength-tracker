@@ -51,7 +51,7 @@ public final class PMTiles {
     private let leaves: UInt64
     private let tiles: UInt64
     private let zippedDirectories: Bool
-    private let zippedTiles: Bool
+    let zippedTiles: Bool
     private let about: (offset: UInt64, length: UInt64)
     private var seen: [UInt64: [Entry]] = [:]
 
@@ -83,14 +83,19 @@ public final class PMTiles {
 
     /// The tile's own bytes, or nil when the pack does not hold it.
     public func tile(z: Int, x: Int, y: Int) throws -> Data? {
+        guard let data = try stored(z: z, x: x, y: y) else { return nil }
+        return zippedTiles ? Data(try Inflate.gunzip(data)) : data
+    }
+
+    /// As it lies in the file, packed or not.
+    func stored(z: Int, x: Int, y: Int) throws -> Data? {
         guard let id = Self.id(z: z, x: x, y: y) else { return nil }
         var directory = root
         // The format allows three levels below the root.
         for _ in 0..<4 {
             guard let entry = Self.find(id, in: directory) else { return nil }
             if entry.run > 0 {
-                let data = try Self.bytes(read, tiles &+ entry.offset, UInt64(entry.length))
-                return zippedTiles ? Data(try Inflate.gunzip(data)) : data
+                return try Self.bytes(read, tiles &+ entry.offset, UInt64(entry.length))
             }
             if let known = seen[entry.offset] {
                 directory = known

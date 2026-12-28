@@ -15,6 +15,8 @@ struct SessionView: View {
     @State private var fixing: SetRow?
     @State private var finishing = false
     @State private var adding = false
+    /// List is the short one, whose order can be changed.
+    @State private var ordering = false
     @State private var noting: SetRow?
     @State private var skipping: Entry?
     @State private var swapping: Entry?
@@ -64,11 +66,14 @@ struct SessionView: View {
             VStack(spacing: 0) {
                 header
                 Group {
-                    if mode == .focus { focusBody } else { listBody }
+                    if mode == .focus { focusBody } else if ordering { orderBody } else { listBody }
                 }
                 .frame(maxHeight: .infinity)
-                Dock(model: model, namesExercise: mode == .list, noting: $noting,
-                     skipping: $skipping, addingSet: $addingSet, finish: { finishing = true })
+                // Nothing is logged while the order is being changed, and the list needs the room.
+                if !(mode == .list && ordering) {
+                    Dock(model: model, namesExercise: mode == .list, noting: $noting,
+                         skipping: $skipping, addingSet: $addingSet, finish: { finishing = true })
+                }
             }
             .background(Theme.paper.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
@@ -98,7 +103,10 @@ struct SessionView: View {
             }
         }
         .onChange(of: app.logRevision) { _, _ in model.refreshSets() }
+        // Back after a while, or a pull has ended: another device may have changed this session's sets.
+        .onChange(of: app.localRevision) { _, _ in Task { await model.readSetsAgain() } }
         .onChange(of: model.openEntryId) { _, _ in addingSet = false }
+        .sensoryFeedback(.detent, trigger: model.orderChanges)
     }
 
     // MARK: header (≡ n/total · Focus | List · sync)
@@ -150,7 +158,10 @@ struct SessionView: View {
     }
 
     func modeButton(_ title: String, _ m: Mode) -> some View {
-        Button { mode = m } label: {
+        Button {
+            mode = m
+            ordering = false
+        } label: {
             Text(title).font(Typeface.sans(15, .bold))
                 .foregroundStyle(mode == m ? Theme.onAccent : Theme.textDim)
                 .frame(minWidth: 56, minHeight: Theme.minTarget)
@@ -223,7 +234,11 @@ struct SessionView: View {
     func progress(_ e: Entry) -> some View {
         let isWarmup = model.nextKind(e) == .warmup
         let total = isWarmup ? e.warmupSets : e.targetSets
-        Text(model.step(e)).eyebrow(size: 14).rolls(model.step(e)).accessibilityIdentifier("step")
+        HStack(spacing: Tokens.s4) {
+            Text(model.step(e)).eyebrow(size: 14).rolls(model.step(e)).accessibilityIdentifier("step")
+            Spacer(minLength: 0)
+            DoLaterButton(model: model, entry: e)
+        }
         if total > 0 {
             SetSegments(done: min(isWarmup ? model.count(e, .warmup) : model.progress(e), total), total: total)
         }
@@ -232,26 +247,33 @@ struct SessionView: View {
     /// What is asked for, what was done last time, and what the coach says.
     @ViewBuilder
     func facts(_ e: Entry) -> some View {
-        if !isDone, let b = model.nextBracket(e) {
-            Text(schemeText(b, unit: model.unit)).font(Typeface.sans(18, .bold)).foregroundStyle(Theme.text)
-                .accessibilityIdentifier("plan-line")
-        }
-        if let last = model.lastTimeText(e) {
-            HStack(alignment: .firstTextBaseline, spacing: Tokens.s4) {
-                Text(last).font(Typeface.sans(16)).foregroundStyle(Theme.textDim)
-                    .accessibilityIdentifier("last-time")
+        let plan = isDone ? nil : model.nextBracket(e), last = model.lastTimeText(e)
+        if plan != nil || last != nil {
+            HStack(spacing: Tokens.s4) {
+                VStack(alignment: .leading, spacing: Tokens.s1) {
+                    if let plan {
+                        Text(schemeText(plan, unit: model.unit)).font(Typeface.sans(18, .bold)).foregroundStyle(Theme.text)
+                            .accessibilityIdentifier("plan-line")
+                    }
+                    if let last {
+                        Text(last).font(Typeface.sans(16)).foregroundStyle(Theme.textDim)
+                            .accessibilityIdentifier("last-time")
+                    }
+                }
                 Spacer(minLength: 0)
-                Button("History") { history = .init(id: e.exerciseId, name: e.name) }.buttonStyle(LinkButtonStyle())
-                    .accessibilityLabel("History of \(e.name)")
-                    .accessibilityIdentifier("lift-history")
+                if last != nil {
+                    Button("History") { history = .init(id: e.exerciseId, name: e.name) }.buttonStyle(LinkButtonStyle())
+                        .accessibilityLabel("History of \(e.name)")
+                        .accessibilityIdentifier("lift-history")
+                }
             }
         }
-        if !isDone {
-            ForEach(model.coachNotes(e), id: \.self) { note in
-                (Text("Coach ").font(Typeface.sans(16, .bold)) + Text(note).font(Typeface.sans(16)))
-                    .foregroundStyle(Theme.text)
-                    .accessibilityIdentifier("coach-note")
-            }
+        // "Coach" once, however many notes: the load to put on comes right under them.
+        let notes = isDone ? [] : model.coachNotes(e)
+        if !notes.isEmpty {
+            (Text("Coach ").font(Typeface.sans(16, .bold)) + Text(verbatim: notes.joined(separator: "\n")).font(Typeface.sans(16)))
+                .foregroundStyle(Theme.text)
+                .accessibilityIdentifier("coach-note")
         }
     }
 
@@ -313,23 +335,43 @@ struct SessionView: View {
 
     // MARK: List
 
+    var orderBody: some View {
+        VStack(spacing: 0) {
+            if let r = resting, !isDone {
+                Group { if rest.isOver { RestOverLine(startedAt: r.startedAt) } else { RestBlock(rest: r, isCompact: true) } }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, Theme.gutter)
+                    .padding(.top, Tokens.s6)
+            }
+            LiftOrderView(model: model) { ordering = false }
+        }
+    }
+
     var listBody: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Tokens.s6) {
                 if let stale = model.stale, let asOf = model.asOf { StaleNote(stale: stale, asOf: asOf) }
                 HStack {
-                    Text(SessionPage.title(label: model.session.label, lifts: [])).eyebrow(weight: .bold)
-                    Spacer()
-                    Text("\(model.entries.filter(model.isFinished).count) of \(model.entries.count) done").eyebrow()
+                    VStack(alignment: .leading, spacing: Tokens.s2) {
+                        Text(SessionPage.title(label: model.session.label, lifts: [])).eyebrow(weight: .bold)
+                        Text("\(model.entries.filter(model.isFinished).count) of \(model.entries.count) done").eyebrow()
+                    }
+                    Spacer(minLength: Tokens.s4)
+                    if model.canReorder {
+                        Button("Change order") {
+                            Keyboard.hide()
+                            ordering = true
+                        }
+                        .buttonStyle(LinkButtonStyle())
+                        .accessibilityIdentifier("change-order")
+                    }
                 }
                 if let r = resting, !isDone {
                     if rest.isOver { RestOverLine(startedAt: r.startedAt) } else { RestBlock(rest: r, isCompact: true) }
                 }
-                ForEach(Array(model.entries.enumerated()), id: \.element.id) { i, e in
-                    if let section = e.section, i == 0 || model.entries[i - 1].section != section {
-                        Text(section).eyebrow(weight: .bold).padding(.top, Tokens.s4)
-                    } else if e.section == nil, i > 0, model.entries[i - 1].section != nil {
-                        Text("Main work").eyebrow(weight: .bold).padding(.top, Tokens.s4)
+                ForEach(model.entries) { e in
+                    if let heading = model.heading(e) {
+                        Text(heading).eyebrow(weight: .bold).padding(.top, Tokens.s4)
                     }
                     EntryCard(model: model, entry: e) { fixing = $0 }
                         .id(e.id)
@@ -787,7 +829,7 @@ struct Dock: View {
     /// Seconds set by hand. A clock still running would write over them at Log.
     func setSeconds(_ e: Entry, _ d: Binding<Draft>, _ seconds: Int) {
         model.dropHold(e)
-        d.wrappedValue.durationSeconds = seconds
+        d.wrappedValue.setSeconds(seconds)
     }
 
     func showsLoad(_ e: Entry, _ d: Draft) -> Bool {
@@ -1079,8 +1121,8 @@ extension View {
 
 /// Fix a logged set: a void plus a new row at the same place, in the SET's
 /// own load convention. Never reads or writes the staged next-set draft.
-struct CorrectionSheet: View {
-    @Bindable var model: SessionModel
+struct CorrectionSheet<Session: FixableSession>: View {
+    let model: Session
     let original: SetRow
     @Environment(\.dismiss) private var dismiss
     @State private var load = ""
@@ -1090,8 +1132,8 @@ struct CorrectionSheet: View {
     @State private var setType: SetType = .working
     @State private var removing = false
 
-    var unit: LoadUnit { model.correctionPrefill(original).unit }
-    var mode: LoadEntryMode { model.correctionMode(original) }
+    var unit: LoadUnit { model.fixStart(original).unit }
+    var mode: LoadEntryMode { model.fixStart(original).mode }
     var isTimed: Bool { original.durationSeconds != nil }
 
     var body: some View {
@@ -1147,7 +1189,7 @@ struct CorrectionSheet: View {
             }
             .onAppear {
                 model.error = nil // an earlier refusal is not about this
-                load = model.correctionPrefill(original).text
+                load = model.fixStart(original).text
                 reps = original.reps
                 seconds = original.durationSeconds ?? 0
                 rpe = original.rpe

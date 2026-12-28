@@ -49,6 +49,8 @@ final class Desk {
 
     func open(_ map: OpenMap) { maps[places.pane] = map }
     func closeMap(_ pane: DeskPane) { maps[pane] = nil }
+    /// Their legends and markers were made in the other unit.
+    func closeMaps() { maps = [:] }
 
     var canGoBack: Bool { maps[places.pane] != nil || places.canGoBack }
 
@@ -112,6 +114,7 @@ struct MacRootView: View {
     @SceneStorage("pane") private var savedPane = ""
     /// Device-local display preference (AGENTS.md, Settings): never synced.
     @AppStorage("loadUnit") private var unitRaw = LoadUnit.kg.rawValue
+    @AppStorage(MacDistance.key) private var distance = DistanceUnit.km
 
     var body: some View {
         NavigationSplitView {
@@ -136,6 +139,7 @@ struct MacRootView: View {
             if let pane = DeskPane(rawValue: savedPane) { desk.restore(pane) }
         }
         .onChange(of: desk.places.pane) { _, pane in savedPane = pane.rawValue }
+        .onChange(of: distance) { desk.closeMaps() }
     }
 
     /// Those visited stay as they were left, scrolled and filtered, behind the one that shows.
@@ -146,6 +150,9 @@ struct MacRootView: View {
                 PaneView(pane: pane, desk: desk, desktop: desktop)
                     .environment(\.paneIsShown, isShown)
                     .kept(isShown)
+                    // Its words are in kilometres or miles, so another choice makes a pane again.
+                    // Program does that itself, around what is typed there and not yet saved.
+                    .id(pane == .program ? pane.rawValue : "\(pane.rawValue) \(distance.rawValue)")
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

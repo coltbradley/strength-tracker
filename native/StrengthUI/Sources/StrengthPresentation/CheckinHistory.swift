@@ -1,5 +1,5 @@
-// What a check-in gives back: the last 14 days as marks by time of day, and one
-// true line after saving. Counts only: never a score, a mean or advice, and a
+// What a check-in gives back: the energy of the last 14 days, a dot each, and
+// one true line after saving. Counts only: never a score, a mean or advice, and a
 // low energy is counted only against the same part of the day
 // (docs/rules/endurance-and-wellbeing.md, Subjective capture).
 
@@ -35,13 +35,12 @@ public struct CheckinHistory: Equatable, Sendable {
         var part: String { minute < 11 * 60 ? "morning" : minute < 16 * 60 ? "midday" : "evening" }
     }
 
-    /// A check-in's place: `column` 0 is the oldest day, 13 is today; `y` runs from 0 (early) to 1 (late).
-    public struct Mark: Equatable, Sendable, Identifiable {
+    /// One check-in's energy. `x` runs from 0 (the start of the oldest day) to 1
+    /// (the end of today), by the hour inside each day; `y` from 0 (energy 1) to 1 (energy 5).
+    public struct Dot: Equatable, Sendable, Identifiable {
         public var id: String
-        public var column: Int
+        public var x: Double
         public var y: Double
-        public var energy: Int?
-        public var isToday: Bool { column == CheckinHistory.days - 1 }
     }
 
     public let today: String
@@ -61,7 +60,7 @@ public struct CheckinHistory: Equatable, Sendable {
         }.sorted { ($0.at, $0.row.id) < ($1.at, $1.row.id) }
     }
 
-    /// The first day the strip shows, and so the first to read.
+    /// The first day the chart shows, and so the first to read.
     public static func since(_ today: String) -> String { day(today, minus: days - 1) }
 
     static func day(_ day: String, minus n: Int) -> String { Dates.dayNumber(day).map { Dates.day(fromNumber: $0 - n) } ?? day }
@@ -69,30 +68,23 @@ public struct CheckinHistory: Equatable, Sendable {
     public var isEmpty: Bool { entries.isEmpty }
     public var firstDay: String { Dates.shortDay(Self.since(today)) }
 
-    // MARK: The strip
+    // MARK: The chart
 
-    /// Marks no closer than `gap` (a share of the height), in the order they were made.
-    public func marks(gap: Double) -> [Mark] {
+    /// The check-ins that gave an energy, oldest first. The others are not
+    /// drawn: an energy that was not given is not a low one.
+    public var dots: [Dot] {
         guard let last = Dates.dayNumber(today) else { return [] }
-        var out: [Mark] = []
-        for (day, list) in Dictionary(grouping: entries, by: \.day) {
-            guard let n = Dates.dayNumber(day) else { continue }
-            let step = min(gap, 1 / Double(max(1, list.count - 1)))
-            // 05:00 is the top and 23:00 the bottom: the hours people are awake.
-            var ys = list.map { min(1, max(0, Double($0.minute - 300) / 1080)) }
-            for i in ys.indices.dropFirst() { ys[i] = max(ys[i], ys[i - 1] + step) }
-            // Pushed past the bottom: back up, still in order.
-            var limit = 1.0
-            for i in ys.indices.reversed() {
-                ys[i] = max(0, min(ys[i], limit))
-                limit = ys[i] - step
-            }
-            for (e, y) in zip(list, ys) {
-                out.append(Mark(id: e.row.id, column: Self.days - 1 - (last - n), y: y, energy: e.row.energy))
-            }
+        return entries.compactMap { e in
+            guard let energy = e.row.energy, let n = Dates.dayNumber(e.day) else { return nil }
+            // 05:00 to 23:00, the hours people are awake, kept clear of the days beside it.
+            let hour = min(1, max(0, Double(e.minute - 300) / 1080))
+            return Dot(id: e.row.id, x: (Double(Self.days - 1 - (last - n)) + 0.2 + 0.6 * hour) / Double(Self.days),
+                       y: Double(min(5, max(1, energy)) - 1) / 4)
         }
-        return out.sorted { ($0.column, $0.y, $0.id) < ($1.column, $1.y, $1.id) }
     }
+
+    /// One dot alone shows nothing the line under it does not say.
+    public var hasChart: Bool { dots.count > 1 }
 
     /// "Today: 07:40 energy 2, slept badly · 12:10 energy 3", or nil.
     public var todayLine: String? {
@@ -100,11 +92,13 @@ public struct CheckinHistory: Equatable, Sendable {
         return list.isEmpty ? nil : "Today: " + list.map(Self.words).joined(separator: " · ")
     }
 
-    /// The strip in words, for VoiceOver.
+    /// The chart in words, for VoiceOver.
     public var spoken: String {
         let n = entries.count, d = Set(entries.map(\.day)).count
         let count = "Last 14 days: \(n) \(n == 1 ? "check-in" : "check-ins") on \(d) \(d == 1 ? "day" : "days")."
-        return todayLine.map { "\(count) \($0)." } ?? count
+        let energies = entries.compactMap { $0.row.energy.map(String.init) }
+        return [count, energies.isEmpty ? nil : "Energy out of 5, oldest first: \(energies.joined(separator: ", ")).", todayLine.map { "\($0)." }]
+            .compactMap { $0 }.joined(separator: " ")
     }
 
     static func words(_ e: Entry) -> String {

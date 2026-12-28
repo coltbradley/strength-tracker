@@ -74,6 +74,12 @@ struct SettingsView: View {
                 }
                 .pickerStyle(.segmented)
                 .accessibilityIdentifier("settings-unit")
+                Picker("Distance", selection: value(SettingKeys.distance)) {
+                    // Short, as kg and lb are: the words do not fit half a row in large type.
+                    ForEach(DistanceUnit.allCases, id: \.self) { Text($0.symbol).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .accessibilityIdentifier("settings-distance")
                 Picker("Appearance", selection: value(SettingKeys.appearance)) {
                     ForEach(Appearance.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
                 }
@@ -82,7 +88,7 @@ struct SettingsView: View {
                     ForEach(weekStarts, id: \.self) { Text(Calendar.current.weekdaySymbols[$0]).tag($0) }
                 }
             } header: { FormHead("Units and look") } footer: { FormFoot {
-                Text("The log keeps kilograms either way. The unit changes what you read and type; a session can still use its own.")
+                Text("The log keeps kilograms either way. The unit changes what you read and type; a session can still use its own. Miles also show speed in mph, pace per mile, and heights in feet. Track reps stay in metres.")
             } }
             Section {
                 NavigationLink("Plates, bars and load steps") { GymSettingsView() }
@@ -98,7 +104,7 @@ struct SettingsView: View {
                     .accessibilityIdentifier("settings-rest")
                 Toggle("Start rest after each set", isOn: value(SettingKeys.autoStartRest))
                     .accessibilityIdentifier("settings-auto-rest")
-                Toggle("Sound when rest ends", isOn: value(SettingKeys.restSound))
+                Toggle("Sound when a rest or hold ends", isOn: value(SettingKeys.restSound))
                 NotificationRow()
             } header: { FormHead("Rest") } footer: { FormFoot {
                 Text("The default is for when neither the plan nor the exercise sets a rest. With automatic rest off, the time between sets is still recorded.")
@@ -125,6 +131,8 @@ struct SettingsView: View {
             } header: { FormHead("Watch") } footer: { FormFoot {
                 Text("Runs, rides, ski days, sleep and weigh-ins from your watch.")
             } }
+            AppleHealthSection(isOn: Binding(
+                get: { model.settings.appleHealthOn }, set: { model.settings.appleHealthOn = $0 }))
             Section(titled: "Account") {
                 if let email = model.account?.email { LabeledContent("Signed in", value: email) }
                 Button("Sign out", role: .destructive) { confirmSignOut = true }

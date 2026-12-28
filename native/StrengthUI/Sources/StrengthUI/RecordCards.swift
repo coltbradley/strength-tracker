@@ -118,13 +118,20 @@ public struct SessionLiftCard: View {
     let review: String?
     /// What the session set as a best, in words.
     let best: String?
+    /// The lift against its last time, where that is known.
+    let last: LastTime?
+    /// Opens one set to be fixed; nil where none can be.
+    let fix: ((String) -> Void)?
     let open: () -> Void
 
-    public init(lift: SessionPage.Lift, name: String?, review: String? = nil, best: String? = nil, open: @escaping () -> Void) {
+    public init(lift: SessionPage.Lift, name: String?, review: String? = nil, best: String? = nil, last: LastTime? = nil,
+                fix: ((String) -> Void)? = nil, open: @escaping () -> Void) {
         self.lift = lift
         self.name = name
         self.review = review
         self.best = best
+        self.last = last
+        self.fix = fix
         self.open = open
     }
 
@@ -143,6 +150,7 @@ public struct SessionLiftCard: View {
             .accessibilityIdentifier("session-lift-\(lift.id)")
             ForEach(lift.lines) { line($0) }
             if let best { Text(best).font(Words.noteStrong).foregroundStyle(Theme.accent).accessibilityIdentifier("session-best") }
+            if let last { LastTimeView(last: last) }
             if let planned = lift.planned { dim(planned) }
             ForEach(lift.notes) { n in
                 VStack(alignment: .leading, spacing: 0) {
@@ -154,6 +162,17 @@ public struct SessionLiftCard: View {
                 let isReview = review.map(u.hasSuffix) ?? false
                 Text("\(isReview ? "!" : "◐") \(u)").font(Typeface.mono(13)).foregroundStyle(isReview ? Theme.danger : Theme.textDim)
                     .accessibilityLabel(u)
+            }
+            if let fix, !lift.sets.isEmpty {
+                Menu {
+                    ForEach(lift.sets) { s in Button(s.words) { fix(s.id) } }
+                } label: {
+                    Text("Fix a set").font(Typeface.sans(16, .bold)).foregroundStyle(Theme.accent)
+                        .frame(minHeight: Theme.minTarget)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("Fix a set of \(name ?? RecordWords.unnamed)")
+                .accessibilityIdentifier("fix-set-\(lift.id)")
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -170,6 +189,48 @@ public struct SessionLiftCard: View {
     }
 
     func dim(_ s: String) -> some View { Text(s).font(Words.note).foregroundStyle(Theme.textDim) }
+}
+
+/// "+2.5 kg at the same reps" with its mark, and what it is read against.
+struct LastTimeView: View {
+    let last: LastTime
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Tokens.s1) {
+            if let headline = last.headline {
+                // The mark goes under the words where they need the whole line.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: Tokens.s6) {
+                        words(headline)
+                        Spacer(minLength: 0)
+                        mark
+                    }
+                    VStack(alignment: .leading, spacing: Tokens.s4) {
+                        words(headline)
+                        mark
+                    }
+                }
+            }
+            if let detail = last.detail { Text(detail).font(Words.note).foregroundStyle(Theme.textDim) }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("session-last-time")
+    }
+
+    func words(_ s: String) -> some View { Text(s).font(Words.plainStrong).foregroundStyle(Theme.text) }
+
+    /// The ring in the middle is last time, the dot is this session: to its right is more.
+    @ViewBuilder var mark: some View {
+        if let offset = last.offset {
+            ZStack {
+                Capsule().fill(Theme.rule).frame(height: 2)
+                Circle().fill(Theme.card).overlay(Circle().stroke(Theme.textDim, lineWidth: 1.5)).frame(width: 10, height: 10)
+                Circle().fill(Theme.completed).frame(width: 10, height: 10).offset(x: offset * 31)
+            }
+            .frame(width: 72, height: 12)
+            .accessibilityHidden(true)
+        }
+    }
 }
 
 public struct SessionSkipsCard: View {

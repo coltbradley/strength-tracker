@@ -11,10 +11,8 @@ public enum SearchWords {
             .split { !($0.isASCII && ($0.isLetter || $0.isNumber)) }.joined(separator: " ")
     }
 
-    /// Every word asked for is somewhere in `key`.
-    public static func matches(_ key: String, _ search: String) -> Bool {
-        Self.key(search).split(separator: " ").allSatisfy { key.contains($0) }
-    }
+    /// The words asked for, ready to look for: made once a search, not once a row.
+    static func asked(_ search: String) -> [Substring] { key(search).split(separator: " ") }
 
     /// "tuesday december", so a day is found by its whole name as well as "Tue 22 Dec".
     static func names(ofDay day: String) -> String {
@@ -97,8 +95,9 @@ public struct RecordTimeline: Equatable, Sendable {
     /// The weeks that match, newest first. `startsOn`: 0 is Sunday.
     public func weeks(_ filter: RecordFilter, search: String = "", startsOn: Int = 1) -> [Week] {
         let now = Dates.dayNumber(today).map { PastWeek.start($0, startsOn) }
+        let asked = SearchWords.asked(search)
         var out: [Week] = []
-        for row in rows where holds(row, filter) && SearchWords.matches(row.key, search) {
+        for row in rows where holds(row, filter) && asked.allSatisfy({ row.key.contains($0) }) {
             let week = PastWeek.start(row.day, startsOn)
             if out.last?.id != week { out.append(Week(id: week, title: PastWeek.title(week, now, today), rows: [])) }
             out[out.count - 1].rows.append(row)

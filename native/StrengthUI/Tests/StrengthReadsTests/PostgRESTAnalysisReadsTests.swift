@@ -111,6 +111,21 @@ struct PostgRESTAnalysisReadsTests {
         #expect(served.fetchedAt == Date(timeIntervalSince1970: 1_000))
     }
 
+    /// Every suite's reads raise the one count, so only its rising can be told here.
+    @Test("a read with no fresh answer, and a write, unsettle what was read before")
+    func unsettled() async throws {
+        let server = StubServer(), reads = makeReads(server)
+        server.offline = true
+        var before = Unsettled.count
+        _ = await reads.season()
+        #expect(Unsettled.count > before)
+        server.offline = false
+        server.route("adaptation_proposals", 200, #"[{"id":"a1"}]"#)
+        before = Unsettled.count
+        try await reads.decideAdaptation(id: "a1", accept: false)
+        #expect(Unsettled.count >= before + 2, "before it was sent, and after its answer")
+    }
+
     @Test("the saved copy is read without asking the server, and is nil when nothing was saved")
     func savedCopy() async throws {
         let server = StubServer(), cache = InMemoryReadCache()

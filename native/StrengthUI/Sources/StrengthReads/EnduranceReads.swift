@@ -21,6 +21,9 @@ public protocol EnduranceReads: Sendable {
     /// The wellness signals, their nights from `since` (YYYY-MM-DD) and the
     /// weigh-ins from `weighedSince` (ISO 8601).
     func wellness(since: String, weighedSince: String) async -> Cached<WellnessSnapshot>?
+    /// What was logged on the local days from `since` on, to lay beside the
+    /// nights. A read of its own: the nights show without it.
+    func bodyContext(since: String) async -> Cached<BodyContext>?
 }
 
 // MARK: Activities
@@ -211,9 +214,15 @@ public struct ActivityLap: Codable, Hashable, Sendable {
     public var descentM: Double?
     public var avgHr: Double?
     public var avgSpeedMps: Double?
+    /// What ended it, in FIT's words: manual, distance, time, sessionEnd.
+    public var lapTrigger: String?
+    /// The step of a guided workout: warmup, active, rest, recovery, interval, cooldown.
+    public var intensity: String?
 
     public init(lapIndex: Int, elapsedS: Double?, movingS: Double?, distanceM: Double?, ascentM: Double?,
-                descentM: Double?, avgHr: Double?, avgSpeedMps: Double?) {
+                descentM: Double?, avgHr: Double?, avgSpeedMps: Double?, lapTrigger: String? = nil, intensity: String? = nil) {
+        self.lapTrigger = lapTrigger
+        self.intensity = intensity
         self.lapIndex = lapIndex
         self.elapsedS = elapsedS
         self.movingS = movingS
@@ -227,10 +236,13 @@ public struct ActivityLap: Codable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey {
         case lapIndex = "lap_index", elapsedS = "elapsed_s", movingS = "moving_s", distanceM = "distance_m"
         case ascentM = "ascent_m", descentM = "descent_m", avgHr = "avg_hr", avgSpeedMps = "avg_speed_mps"
+        case lapTrigger = "lap_trigger", intensity
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        lapTrigger = try c.decodeIfPresent(String.self, forKey: .lapTrigger)
+        intensity = try c.decodeIfPresent(String.self, forKey: .intensity)
         lapIndex = try c.decode(Int.self, forKey: .lapIndex)
         elapsedS = try c.lossyDouble(.elapsedS)
         movingS = try c.lossyDouble(.movingS)
@@ -738,6 +750,70 @@ public struct WeighIn: Codable, Hashable, Sendable {
             throw DecodingError.valueNotFound(Double.self, .init(codingPath: [CodingKeys.weightKg], debugDescription: "weight_kg"))
         }
         weightKg = kg
+    }
+}
+
+/// A check-in's tags on its local day.
+public struct DayTags: Codable, Hashable, Sendable {
+    public var localDate: String
+    public var tags: [String]
+    public init(localDate: String, tags: [String]) {
+        self.localDate = localDate
+        self.tags = tags
+    }
+    enum CodingKeys: String, CodingKey { case tags, localDate = "local_date" }
+}
+
+/// One `v_daily_session_load` row: a day's training on one side.
+public struct DayLoad: Codable, Hashable, Sendable {
+    public var localDate: String
+    public var sessions: Int
+    public var ratedSessions: Int
+    public var estimatedSessions: Int
+    public var withheldSessions: Int
+    public var loadAu: Double?
+    public var loadAuEst: Double?
+
+    public init(localDate: String, sessions: Int, ratedSessions: Int, estimatedSessions: Int = 0, withheldSessions: Int = 0,
+                loadAu: Double?, loadAuEst: Double? = nil) {
+        self.localDate = localDate
+        self.sessions = sessions
+        self.ratedSessions = ratedSessions
+        self.estimatedSessions = estimatedSessions
+        self.withheldSessions = withheldSessions
+        self.loadAu = loadAu
+        self.loadAuEst = loadAuEst
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case sessions, localDate = "local_date", ratedSessions = "rated_sessions", estimatedSessions = "estimated_sessions"
+        case withheldSessions = "withheld_sessions", loadAu = "load_au", loadAuEst = "load_au_est"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        localDate = try c.decode(String.self, forKey: .localDate)
+        sessions = try c.decode(Int.self, forKey: .sessions)
+        ratedSessions = try c.decode(Int.self, forKey: .ratedSessions)
+        estimatedSessions = try c.decode(Int.self, forKey: .estimatedSessions)
+        withheldSessions = try c.decode(Int.self, forKey: .withheldSessions)
+        loadAu = try c.lossyDouble(.loadAu)
+        loadAuEst = try c.lossyDouble(.loadAuEst)
+    }
+
+    /// The day's load, or nil when some of it is unknown. Unrated is not easy.
+    public var whole: Double? {
+        guard withheldSessions == 0, ratedSessions + estimatedSessions >= sessions, loadAu != nil || loadAuEst != nil else { return nil }
+        return (loadAu ?? 0) + (loadAuEst ?? 0)
+    }
+}
+
+public struct BodyContext: Codable, Sendable, Equatable {
+    public var checkIns: [DayTags]
+    public var load: [DayLoad]
+    public init(checkIns: [DayTags], load: [DayLoad]) {
+        self.checkIns = checkIns
+        self.load = load
     }
 }
 

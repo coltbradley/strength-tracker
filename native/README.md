@@ -44,6 +44,7 @@ StrengthCore/
     Sections.swift              sections.ts (a planned day's ramp/superset/section structure)
     Entries.swift               entries.ts (a session's exercises and which sets are theirs)
     SessionOrder.swift          sessionOrder.ts (today's order: blocks move, runs never join)
+    LiftOrder.swift             what the phone does with it: done lifts keep their place, "Do later"
     LoadStyle.swift             loadStyle.ts (plates or pin stack)
     SetReceiptRules.swift       setReceipt.ts (what LAST SET may claim; renamed, see below)
   Tests/StrengthCoreTests/
@@ -392,6 +393,7 @@ StrengthUI/
     AccountDay.swift                today and the windows around it, in the account's zone
     TrainingDays.swift Today.swift Week.swift
                                     lifts and runs per day, in the lead's order
+    WeekReview.swift                "Your week": one page over the reads above
     PlanWeek.swift PlanImport.swift the plan on Program and Today, and its import
     TrendsPage.swift LoadTrend.swift LegsTrend.swift StrengthPanel.swift
     RunIntensityTrend.swift FeelTrend.swift

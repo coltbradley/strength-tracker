@@ -8,13 +8,14 @@ import UIKit
 enum Haptics {
     /// A set is written on this phone.
     static func setLogged() { UIImpactFeedbackGenerator(style: .medium).impactOccurred() }
-    /// The countdown ran out while the app was open.
-    static func restOver() { UINotificationFeedbackGenerator().notificationOccurred(.warning) }
+    /// The countdown ran out, or a hold reached its target, while the app was open.
+    static func timeIsUp() { UINotificationFeedbackGenerator().notificationOccurred(.warning) }
     /// The workout is ended.
     static func finished() { UINotificationFeedbackGenerator().notificationOccurred(.success) }
 }
 
 extension SensoryFeedback {
-    /// The playhead passes from one part of the day into the next.
+    /// Something passes from one place to the next: the playhead between two
+    /// parts of the day, a lift in today's order.
     static var detent: SensoryFeedback { .selection }
 }

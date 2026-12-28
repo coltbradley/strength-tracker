@@ -132,6 +132,7 @@ public struct SeasonScreen: View {
                 SeasonDetailView(detail: detail, gatesBanner: gatesBanner)
             }
         }
+        .foregroundStyle(Theme.text)
         .padding(16)
     }
 

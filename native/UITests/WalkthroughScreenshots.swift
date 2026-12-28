@@ -137,6 +137,10 @@ final class WalkthroughScreenshots: XCTestCase {
 
         tapWhenReady(app.buttons["mode-list"])
         shot(app, "06-list", mode)
+        tapWhenReady(app.buttons["change-order"])
+        XCTAssertTrue(app.buttons["move-down-ex-squat"].waitForExistence(timeout: 5))
+        shot(app, "06b-order", mode)
+        tapWhenReady(app.buttons["order-done"])
 
         // Superset: Romanian Deadlift (A1) then Face Pull (A2), member by member.
         tapWhenReady(app.descendants(matching: .any)["entry-ex-rdl"].firstMatch)
@@ -235,8 +239,26 @@ final class WalkthroughScreenshots: XCTestCase {
         Thread.sleep(forTimeInterval: 4)
         shot(app, "18-run-map", mode)
         app.buttons["Done"].tap()
+        tapWhenReady(app.buttons["Charts"])
         app.swipeUp()
         shot(app, "19-run-charts", mode)
+        app.swipeDown()
+        app.navigationBars.buttons.firstMatch.tap()
+
+        // A track run as the workout it was: its reps race, and one says more.
+        let track = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Track'")).firstMatch
+        for _ in 0..<6 where !(track.waitForExistence(timeout: 2) && track.isHittable) { app.swipeUp() }
+        track.tap()
+        XCTAssertTrue(app.staticTexts["2 × 800 m, 4 × 400 m"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Strength"].exists, "an opened page has the screen to itself")
+        shot(app, "19a-track", mode)
+        tapWhenReady(app.buttons["race-play"])
+        sleep(3)
+        shot(app, "19b-track-race", mode)
+        let rep = app.buttons["rep-1"]
+        for _ in 0..<3 where !(rep.waitForExistence(timeout: 2) && rep.isHittable) { app.swipeUp() }
+        rep.tap()
+        shot(app, "19c-track-rep", mode)
         app.navigationBars.buttons.firstMatch.tap()
         tapWhenReady(app.buttons["Strength"])
 
@@ -261,6 +283,16 @@ final class WalkthroughScreenshots: XCTestCase {
         for _ in 0..<3 where !app.buttons["session-lift-ex-squat"].isHittable { app.swipeUp() }
         app.buttons["session-lift-ex-squat"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["lift-lead"].firstMatch.waitForExistence(timeout: 5))
+
+        // The week as one page, from Trends.
+        tapWhenReady(app.buttons["tab-trends"])
+        let review = app.buttons["open-week-review"]
+        for _ in 0..<12 where !(review.waitForExistence(timeout: 1) && review.isHittable) { app.swipeUp() }
+        review.tap()
+        XCTAssertTrue(app.staticTexts["What you did"].waitForExistence(timeout: 8))
+        shot(app, "20-week-review", mode)
+        app.swipeUp()
+        shot(app, "20a-week-review-coming", mode)
         app.terminate()
     }
 }

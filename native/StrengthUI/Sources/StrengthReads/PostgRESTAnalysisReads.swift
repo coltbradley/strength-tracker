@@ -339,6 +339,7 @@ public final class PostgRESTAnalysisReads: AnalysisReads, @unchecked Sendable {
             if let data = try? JSONEncoder().encode(value) { try? cache.put(key, data, at: at) }
             return Cached(value: value, fetchedAt: at, stale: nil)
         } catch {
+            Unsettled.mark()
             let reason: StaleReason
             if case let ReadError.refused(message, status, code, undecodable) = error {
                 reason = .refused(message)

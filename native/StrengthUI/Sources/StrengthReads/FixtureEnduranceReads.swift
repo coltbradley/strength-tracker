@@ -14,6 +14,7 @@ extension FixtureReads: EnduranceReads {
         if id == skiEffort.id { return wrap(skiDetail) }
         if let day = skiSeason.first(where: { $0.activity.id == id }) { return wrap(ActivityDetail(activity: day.activity)) }
         guard let a = (Self.efforts + Self.routeEfforts).first(where: { $0.id == id }) else { return wrap(ActivityDetail(activity: nil)) }
+        if a.sport == "track" { return wrap(Self.trackDetail(a)) }
         if id == "r-1" {
             return wrap(ActivityDetail(activity: a, streams: Self.streams(5_400, hilly: true, metres: 13_100),
                                        route: ActivityRoute(segments: [Self.line(of: id)], kmMarkers: Array(Self.demoKm.prefix(12)), trimRadiusM: 200)))
@@ -50,6 +51,17 @@ extension FixtureReads: EnduranceReads {
         wrap(WellnessSnapshot(signals: Self.signals, nights: Self.nights.filter { $0.day >= since }, weighIns: Self.weighIns))
     }
 
+    /// Made up: one short night, and a harder day every fifth.
+    public func bodyContext(since: String) async -> Cached<BodyContext>? {
+        let days = Self.nights.map(\.day)
+        let load = days.enumerated().compactMap { i, day -> DayLoad? in
+            i % 5 == 1 ? DayLoad(localDate: day, sessions: 1, ratedSessions: 1, loadAu: 700)
+                : i % 5 > 2 ? DayLoad(localDate: day, sessions: 1, ratedSessions: 1, loadAu: 300) : nil
+        }
+        return wrap(BodyContext(checkIns: [DayTags(localDate: days[25], tags: ["slept_badly"])].filter { $0.localDate >= since },
+                                load: load.filter { $0.localDate >= since }))
+    }
+
     static let demoRun = "k|jfFv~dkV`DbBp@uCcBcB|Ip@q@cBbB?p@cBp@p@p@gEbB?q@fE?bBbBp@cBxFp@p@bByFp@?q@uCp@cBfEuCp@yFbB?uC|Ip@p@q@p@p@p@?xFyFdPbBxFcBtC?xFuCbB?nKp@p@q@p@bB?p@gEp@??tCuCtCp@p@gEfE?bByFbBcBfEcBp@?bBuCp@cBtCq@q@q@tC?bBfEjHq@bBbB?p@xFjHbBfExFyF?gEuCbBbBp@cBbBbBbBq@?bB|IxFq@?q@fEcBp@?fEq@?q@fEcBp@q@nKuCfEtCp@?tCtCq@bBuCfEtC?tCbBbBq@bBp@jHuCbBp@bBtC?q@xFbBq@bBbBq@p@oKbBuCgEkHuC?gEgEcBcBrN?|Ip@p@kHp@kHkHyFp@q@gEcB?q@cB?cBjHkH?yFq@??uCuCtCq@cBq@p@q@yF}IgEbBuCq@yFcB?q@bBgEcBkHbByFfEyF?gEgEoKgEq@oKgEgEcB?uCfEuCcBq@p@q@q@p@cBoKgE?yFcBcBuCq@q@tCgEp@}Iq@?cBfE??cBq@?p@kHxF?bBcBp@gEnK}Iq@gEq@?fEkH?yFbBgE?uCfEgEfE?fEgEfEp@q@p@p@tCfEyFfEcBtCfEp@xFhSfEp@tCgEjHnKtCyF`M?bBbB?q@jHfE?tCcBp@tCbB?q@fEp@??|IfEcBbBbBp@kHbBcBfEp@bB`MxFcBxFp@bBcB`M?fEbBp@yFxFgEp@??fEtCp@bBkHbB?tCgEfEcBq@cBbBkH?uCgEkH?gEcBq@p@cBuCcB?cBuCcBq@uCp@uCbBq@kAyF"
     static let demoKm: [[Double]] = [
         [1, 37.90475, -122.581], [2, 37.90225, -122.57968], [3, 37.90325, -122.58731], [4, 37.90404, -122.59329], [5, 37.9081,
@@ -84,7 +96,7 @@ extension FixtureReads: EnduranceReads {
                  distanceM: 10_300, ascentM: 35, source: "fit_upload", origin: "athlete_file"),
         Activity(id: "a-hike", sport: "hike", startedAt: "2026-11-29T09:00:00+00:00", elapsedS: 5_405, movingS: 5_100,
                  distanceM: 5_200, ascentM: 410, descentM: 405, avgHr: 112, maxHr: 139, origin: "garmin_api", sourceDevice: "fenix 7 Pro Solar"),
-    ]
+    ] + trackDays
 
     /// An aerobic threshold of 140 bpm and a lactate threshold of 165.
     static func zoneTime(_ total: Int, _ uncovered: Int, _ seconds: [Int]) -> HRZoneTime {
@@ -163,8 +175,8 @@ extension FixtureReads: EnduranceReads {
 
     static let effortWeeks = [
         EnduranceWeek(weekStart: "2026-12-07", activities: 1, runs: 1, movingS: 2_400, distanceM: 7_100, ascentM: nil, descentM: nil),
-        EnduranceWeek(weekStart: "2026-11-30", activities: 2, runs: 2, movingS: 12_748, distanceM: 34_900, ascentM: 1_365, descentM: 1_350, withoutDescent: 1),
-        EnduranceWeek(weekStart: "2026-11-23", activities: 1, runs: 0, movingS: 5_100, distanceM: 5_200, ascentM: 410, descentM: 405),
+        EnduranceWeek(weekStart: "2026-11-30", activities: 3, runs: 3, movingS: 15_448, distanceM: 43_200, ascentM: 1_365, descentM: 1_350, withoutAscent: 1, withoutDescent: 2),
+        EnduranceWeek(weekStart: "2026-11-23", activities: 2, runs: 1, movingS: 7_700, distanceM: 13_100, ascentM: 410, descentM: 405, withoutAscent: 1, withoutDescent: 1),
     ]
 
     static let effortLaps = [

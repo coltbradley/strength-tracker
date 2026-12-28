@@ -78,25 +78,32 @@ public struct PaintedWay: Sendable, Equatable, Codable {
 
     /// What to draw: the marks that are not turned off, and the day's line in the colours of `tint`
     /// instead of its own, still under the lifts and the names.
-    public func shown(_ marks: [PaintedMark], off: Set<PaintedPart>, tint: RouteTint?) -> [PaintedMark] {
+    /// `strands` moves the colours to where the day's line is drawn.
+    public func shown(_ marks: [PaintedMark], off: Set<PaintedPart>, tint: RouteTint?, strands: RouteStrands? = nil) -> [PaintedMark] {
         let kept = marks.filter { PaintedPart.shows($0.part, off: off) }
         guard let tint, let place = marks.lastIndex(where: { $0.part == .day }) else { return kept }
         // The widest solid line of the day is its white edge.
         let edge = marks.compactMap { m -> Float? in
             if m.part == .day, case .line(_, let width, _, 1) = m.ink { width } else { nil }
         }.max() ?? 18
-        let pieces = tint.lines.flatMap { piece in seen(piece.line).map { (piece.band, $0) } }
-        let coloured = pieces.map { PaintedMark(part: .day, ink: .line($0.1, width: edge, colour: SkiSign.edge, strength: 1)) }
-            + pieces.map { PaintedMark(part: .day, ink: .line($0.1, width: edge * 0.68, colour: tint.bands[$0.0].hex(dark: false), strength: 1)) }
+        let pieces = tint.lines.flatMap { piece in
+            seen(piece.line, strands.flatMap { s in piece.on.map(s.knots) }).flatMap { part in
+                PaintedTrack(line: PaintedStrand.moved(part, by: edge * 0.68), wide: part.map(\.wide)).pieces.map { (band: piece.band, line: $0.line, wide: $0.wide) }
+            }
+        }
+        let coloured = pieces.map { PaintedMark(part: .day, ink: .line($0.line, width: edge * (0.32 + 0.68 * $0.wide), colour: SkiSign.edge, strength: 1)) }
+            + pieces.map { PaintedMark(part: .day, ink: .line($0.line, width: edge * 0.68 * $0.wide, colour: tint.bands[$0.band].hex(dark: false), strength: 1)) }
         let before = marks[...place].filter { PaintedPart.shows($0.part, off: off) }.count
         return Array(kept[..<before]) + coloured + Array(kept[before...])
     }
 
     /// The parts of a line that no hill hides, in the picture.
-    private func seen(_ line: [RouteDrawing.Point]) -> [[SIMD2<Float>]] {
-        var out: [[SIMD2<Float>]] = [[]]
-        for p in line {
-            if let at = place(p), at.isSeen { out[out.count - 1].append(at.at) } else if out.last?.isEmpty == false { out.append([]) }
+    private func seen(_ line: [RouteDrawing.Point], _ knots: [RouteStrands.Knot]?) -> [[PaintedStrand]] {
+        var out: [[PaintedStrand]] = [[]]
+        for k in knots ?? line.map({ .init(at: $0, along: 0, lane: 0, wide: 1) }) {
+            if let at = place(k.at), at.isSeen {
+                out[out.count - 1].append(PaintedStrand(at: at.at, lane: Float(k.lane), wide: Float(k.wide)))
+            } else if out.last?.isEmpty == false { out.append([]) }
         }
         return out.filter { $0.count > 1 }
     }
@@ -127,6 +134,8 @@ public struct PaintedScene: Sendable {
     let ground: PaintedGround
     let view: PaintedView
     private let legs: [(id: Int, kind: SkiKind, lines: [[SIMD2<Float>]])]
+    /// The legs gone over the same ground again, as they are drawn: on the first track, and how far beside it.
+    private var beside: [Int: [[PaintedStrand]]] = [:]
     /// The whole route, each point with its place on the ground.
     private var way: [[(on: RouteDrawing.Point, at: SIMD2<Float>)]] = []
 
@@ -139,6 +148,14 @@ public struct PaintedScene: Sendable {
                 return ground.spot(lat: at.lat, lon: at.lon)
             } })
         })
+        if let strands = route.strands {
+            for leg in route.legs where leg.kind != .lift {
+                beside[leg.id] = leg.on.map { strands.knots($0).map { k in
+                    let at = route.place(k.at)
+                    return PaintedStrand(at: ground.spot(lat: at.lat, lon: at.lon), lane: Float(k.lane), wide: Float(k.wide))
+                } }
+            }
+        }
         // Close together, so the marker follows the hill between two points.
         way = route.lines.map { line in
             zip(line, line.dropFirst()).flatMap { a, b -> [RouteDrawing.Point] in
@@ -164,9 +181,14 @@ public struct PaintedScene: Sendable {
         pen.part = .runs
         for p in ground.pistes { pen.piste(p) }
         var day: [Int: [[SIMD2<Float>]]] = [:]
-        for leg in legs where leg.kind != .lift { day[leg.id] = leg.lines.flatMap { pen.track($0) } }
+        var tracks: [PaintedTrack] = []
+        for leg in legs where leg.kind != .lift {
+            let own = (beside[leg.id] ?? leg.lines.map { $0.map { PaintedStrand(at: $0) } }).flatMap { pen.track($0) }
+            day[leg.id] = own.map(\.line)
+            tracks += own
+        }
         pen.part = .day
-        pen.day(legs.compactMap { leg in day[leg.id].map { (leg.kind, $0) } })
+        pen.day(tracks)
         // A watch that told no lift from a run leaves every lift as good as the next.
         let rode = legs.filter { $0.kind == .lift }.flatMap(\.lines)
         let ridden = Self.names(ground.lifts.map { ($0.name, $0.line) }, along: rode, near: 40)
@@ -210,6 +232,55 @@ public struct PaintedMap: Sendable {
     /// Each run and climb of the day (`RouteLeg.id`) where it can be seen.
     public let day: [Int: [[SIMD2<Float>]]]
     public let way: PaintedWay
+}
+
+/// A point of the day's line, and how far beside the first time over the same ground.
+struct PaintedStrand {
+    var at: SIMD2<Float>
+    var lane: Float = 0
+    var wide: Float = 1
+
+    /// Points `step` apart.
+    static func along(_ line: [PaintedStrand], _ step: Float) -> [PaintedStrand] {
+        guard let first = line.first, let last = line.last else { return [] }
+        var out = [first], left = step
+        for (a, b) in zip(line, line.dropFirst()) {
+            let d = b.at - a.at, long = (d * d).sum().squareRoot()
+            var at = left
+            while at < long {
+                let f = at / long
+                out.append(PaintedStrand(at: a.at + d * f, lane: a.lane + (b.lane - a.lane) * f, wide: a.wide + (b.wide - a.wide) * f))
+                at += step
+            }
+            left = at - long
+        }
+        return out + [last]
+    }
+
+    /// Each point moved to its lane, `pitch` for one: to the right of the way it goes, where y runs down.
+    static func moved(_ line: [PaintedStrand], by pitch: Float) -> [SIMD2<Float>] {
+        line.indices.map { i in
+            guard line[i].lane != 0 else { return line[i].at }
+            let d = line[min(i + 3, line.count - 1)].at - line[max(i - 3, 0)].at, long = (d * d).sum().squareRoot()
+            return long > 0 ? line[i].at + SIMD2(-d.y, d.x) / long * line[i].lane * pitch : line[i].at
+        }
+    }
+}
+
+/// One unbroken part of the day's line in the picture, and how wide it is at each point.
+struct PaintedTrack {
+    var line: [SIMD2<Float>]
+    var wide: [Float]
+
+    /// Cut where the width changes.
+    var pieces: [(line: [SIMD2<Float>], wide: Float)] {
+        var out: [(line: [SIMD2<Float>], wide: Float)] = []
+        for i in line.indices.dropFirst() {
+            let share = ((wide[i - 1] + wide[i]) * 8).rounded() / 16
+            if let last = out.last, last.wide == share { out[out.count - 1].line.append(line[i]) } else { out.append(([line[i - 1], line[i]], share)) }
+        }
+        return out
+    }
 }
 
 private struct Pen {
@@ -336,15 +407,30 @@ private struct Pen {
 
     // MARK: the day
 
-    func track(_ line: [Point]) -> [[Point]] { parts(line, step: 8, smooth: 2) }
+    /// The day's line is this wide in the design.
+    private static let track: Float = 13.5
 
-    mutating func day(_ legs: [(SkiKind, [[Point]])]) {
-        let all = legs.flatMap { $0.1 }
+    func track(_ line: [PaintedStrand]) -> [PaintedTrack] {
+        guard line.count > 1 else { return [] }
+        var out: [[PaintedStrand]] = [[]]
+        for p in PaintedStrand.along(line, 8 * view.scale) {
+            let s = spot(p.at)
+            if s.isSeen { out[out.count - 1].append(PaintedStrand(at: s.at, lane: p.lane, wide: p.wide)) } else if out.last?.isEmpty == false { out.append([]) }
+        }
+        return out.filter { $0.count > 3 }.map { part in
+            let calm = zip(Self.smooth(part.map(\.at), 2), part).map { PaintedStrand(at: $0, lane: $1.lane, wide: $1.wide) }
+            return PaintedTrack(line: PaintedStrand.moved(calm, by: Self.track * unit), wide: part.map(\.wide))
+        }
+    }
+
+    mutating func day(_ tracks: [PaintedTrack]) {
+        let all = tracks.map(\.line)
         for l in all { put(.line(l.map { $0 + Point(3, 7) * unit }, width: 21 * unit, colour: style.ink, strength: 0.25)) }
         // Names keep off it.
         for p in all.joined() { used.formUnion(cells(p, 9 * unit) ?? []) }
-        for (wide, colour) in [(Float(20), SkiSign.edge), (13.5, style.track), (4.5, style.trackCore)] {
-            for l in all { put(.line(l, width: wide * unit, colour: colour, strength: 1)) }
+        // The edge stays as wide on a narrow strand, so there is always snow between two.
+        for (wide, edge, colour) in [(Self.track, Float(6.5), SkiSign.edge), (Self.track, 0, style.track), (4.5, 0, style.trackCore)] {
+            for (l, share) in tracks.flatMap(\.pieces) { put(.line(l, width: (wide * share + edge) * unit, colour: colour, strength: 1)) }
         }
     }
 

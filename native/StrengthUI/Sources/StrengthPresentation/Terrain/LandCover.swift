@@ -112,6 +112,8 @@ public struct LandCover: Sendable {
     public var trails: [Trail]
     /// A ski day's lifts, foot to top as the map has them.
     var lifts: [Lift] = []
+    /// Streets and buildings, where people built.
+    private(set) var city: CityGround
     let reach: SIMD2<Float>
     /// What the region's ground file says, if there is one.
     let ground: GroundData?
@@ -210,13 +212,25 @@ public struct LandCover: Sendable {
         } else if let pack {
             for f in try VectorTile.features("trail", in: model.box, of: pack, zooms: 0...14) where !f.isArea && f.tags["closed"]?.number != 1 {
                 for line in f.lines where line.count > 1 {
-                    trails.append(Trail(isTrack: f.tags["kind"]?.text == "track", name: f.name, line: line.map { model.spot($0.x, $0.y) }))
+                    for part in model.clear(line.map({ model.spot($0.x, $0.y) })) { trails.append(Trail(isTrack: f.tags["kind"]?.text == "track", name: f.name, line: part)) }
                 }
             }
         }
         (self.wood, self.bare, self.water, self.snow, self.trails) = (wood.softened(2), bare.softened(2), water.softened(1), snow.softened(2), trails)
         (self.sand, self.scrub, self.ground) = (sand.softened(2), scrub.softened(2), ground)
         tint = ground.map(Self.tint) ?? Tint()
+        // On a ski day streets and lawns stay under the snow; what stands on it is drawn.
+        // Tiles that cannot be read as a town are no reason to show nothing.
+        let stations = lifts.flatMap { [$0.line.first, $0.line.last].compactMap { $0 } }, isSnowy = ski != nil
+        let town = try? streets.map { try CityGround(model: model, streets: $0, columns: columns, rows: rows, isSnowy: isSnowy, stations: stations) }
+        city = town ?? CityGround(columns, rows)
+    }
+
+    /// The same ground as if nobody had built on it.
+    var withoutCity: LandCover {
+        var out = self
+        out.city = CityGround(columns, rows)
+        return out
     }
 
     /// A ski day's ground: every piste and lift is cut out of the woods, and the
@@ -328,12 +342,14 @@ public struct LandCover: Sendable {
         return out
     }
 
-    /// Sand and scrub, two bytes a pixel.
+    /// Sand, scrub, how built-up it is and the lawns of its parks, four bytes a pixel.
     public var more: [UInt8] {
-        var out = [UInt8](repeating: 0, count: sand.values.count * 2)
+        var out = [UInt8](repeating: 0, count: sand.values.count * 4)
         for i in sand.values.indices {
-            out[i * 2] = sand.values[i]
-            out[i * 2 + 1] = scrub.values[i]
+            out[i * 4] = sand.values[i]
+            out[i * 4 + 1] = scrub.values[i]
+            out[i * 4 + 2] = city.built.values[i]
+            out[i * 4 + 3] = city.lawn.values[i]
         }
         return out
     }

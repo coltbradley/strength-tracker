@@ -135,10 +135,11 @@ final class SceneShop: @unchecked Sendable {
             "lift": try pipeline("lift_v", "lift_f", [3, 3, 3], solid: true),
             "trailEdge": try pipeline("trail_edge_v", "trail_edge_f", strip, solid: true),
             "trail": try pipeline("trail_v", "trail_f", strip, solid: true),
+            "street": try pipeline("street_v", "street_f", strip, solid: true),
+            "block": try pipeline("block_v", "block_f", [4], solid: true),
             "touch": try pipeline("touch_v", "touch_f", strip, solid: true),
             "letter": try pipeline("letter_v", "letter_f", [4, 2], solid: true),
             // Seen through a hill the line is no nearer than the hill is.
-            "behind": try pipeline("line_v", "line_behind_f", band, solid: true, far: false),
             "lineEdge": try pipeline("line_edge_v", "line_edge_f", band, solid: true),
             "line": try pipeline("line_v", "line_f", band, solid: true),
             "sign": try pipeline("sign_v", "sign_f", band, solid: true),
@@ -194,6 +195,8 @@ final class SceneShop: @unchecked Sendable {
 final class SceneBase: @unchecked Sendable {
     let scene: RunScene
     let look: SceneLook
+    /// Whether streets and buildings are part of it.
+    let hasCity: Bool
     fileprivate let ground: MTLBuffer
     fileprivate let triangles: MTLBuffer
     fileprivate let count: Int
@@ -204,19 +207,21 @@ final class SceneBase: @unchecked Sendable {
     fileprivate let colour: MTLTexture
     fileprivate let light: MTLTexture
 
-    /// `other` is the same ground in another look.
-    init(_ shop: SceneShop, _ scene: RunScene, _ look: SceneLook, sharing other: SceneBase? = nil) throws {
+    /// `other` is the same ground in another look, or with other parts turned off.
+    init(_ shop: SceneShop, _ scene: RunScene, _ look: SceneLook, off: Set<MapPart> = [], sharing other: SceneBase? = nil) throws {
         self.scene = scene
         self.look = look
-        let model = scene.model
+        let shown = scene.dressed(for: off), model = scene.model
+        hasCity = shown.hasCity
+        let isSame = other?.hasCity == hasCity
         ground = try other?.ground ?? shop.buffer(model.ground.positions)
         triangles = try other?.triangles ?? shop.buffer(model.ground.triangles)
         count = model.ground.triangles.count
         // Shadows are thrown by the same sun in every look, but by other woods in another land.
-        let isShaded = other?.look.sharesShade(with: look) == true
-        shade = try (isShaded ? other?.shade : nil) ?? shop.picture(SceneGround.shade(model, scene.cover, look), .rgba16Float, model.columns, model.rows)
+        let isShaded = isSame && other?.look.sharesShade(with: look) == true
+        shade = try (isShaded ? other?.shade : nil) ?? shop.picture(SceneGround.shade(model, shown.cover, look), .rgba16Float, model.columns, model.rows)
         cover = try other?.cover ?? shop.picture(scene.cover.pixels, .rgba8Unorm, scene.cover.columns, scene.cover.rows)
-        more = try other?.more ?? shop.picture(scene.cover.more, .rg8Unorm, scene.cover.columns, scene.cover.rows)
+        more = try (isSame ? other?.more : nil) ?? shop.picture(shown.cover.more, .rgba8Unorm, scene.cover.columns, scene.cover.rows)
         tint = try other?.tint ?? shop.picture(scene.cover.tintPixels, .rgba8Unorm, scene.cover.tintColumns, scene.cover.tintRows)
         // The ground's colours, its rock, its grain and the sun on it are drawn
         // once, not in every picture.
@@ -265,7 +270,9 @@ final class SceneSet: @unchecked Sendable {
     fileprivate let plantCount: Int
     fileprivate let plantCorners: Int
     fileprivate let trails: Shape
-    fileprivate let lifts: Shape?
+    fileprivate let solids: Shape?
+    fileprivate let streets: Shape?
+    fileprivate let blocks: Shape?
     fileprivate let touch: Shape
 
     struct Shape {
@@ -288,8 +295,10 @@ final class SceneSet: @unchecked Sendable {
         plantCount = dressing.plants.count / 8
         plantCorners = dressing.plantCorners
         trails = try Self.shape(shop, dressing.trails)
-        lifts = dressing.lifts.triangles.isEmpty ? nil : try Self.shape(shop, dressing.lifts)
-        touch = try Self.shape(shop, dressing.line.touch)
+        solids = dressing.solids.triangles.isEmpty ? nil : try Self.shape(shop, dressing.solids)
+        streets = dressing.streets.triangles.isEmpty ? nil : try Self.shape(shop, dressing.streets)
+        blocks = dressing.blocks.triangles.isEmpty ? nil : try Self.shape(shop, dressing.blocks)
+        touch = try Self.shape(shop, dressing.line.touch(on: base.scene.model))
     }
 
     static func shape(_ shop: SceneShop, _ s: (corners: [Float], triangles: [UInt32])) throws -> Shape {
@@ -398,14 +407,23 @@ enum SceneRenderer {
         e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         begin("ground", shop.writes, cull: .back)
         fill(SceneSet.Shape(corners: set.base.ground, triangles: set.base.triangles, count: set.base.count))
+        // Streets lie under all that stands; blocks hide them and each other.
+        if let streets = set.streets {
+            begin("street", shop.reads)
+            fill(streets)
+        }
+        if let blocks = set.blocks {
+            begin("block", shop.writes)
+            fill(blocks)
+        }
         if set.plantCount > 0 {
             begin("tree", shop.writes, cull: .back)
             e.setVertexBuffer(set.plants, offset: 0, index: SceneShop.vertices)
             e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: set.plantCorners, instanceCount: set.plantCount)
         }
-        if let lifts = set.lifts {
+        if let solids = set.solids {
             begin("lift", shop.writes)
-            fill(lifts)
+            fill(solids)
         }
         begin("trailEdge", shop.reads)
         fill(set.trails)
@@ -418,8 +436,6 @@ enum SceneRenderer {
             e.setVertexBuffer(now.letters, offset: 0, index: SceneShop.vertices)
             e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: now.letterCount)
         }
-        begin("behind", shop.ignores)
-        fill(now.band)
         begin("lineEdge", shop.reads)
         fill(now.band, times: 2)
         begin("line", shop.writes)

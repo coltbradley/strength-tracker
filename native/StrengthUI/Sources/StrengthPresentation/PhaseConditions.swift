@@ -97,7 +97,7 @@ struct PhaseConditions {
         case "stage_completed":
             return "The run-walk stage completed" + (g.maxSessionRpe.map { ", at RPE \(TrainingDays.trimmed($0)) or under" } ?? "")
         case "long_run_reached":
-            let target = g.distanceKm.map { "\(TrainingDays.trimmed($0)) km" } ?? g.durationMin.map { "\($0) minutes" }
+            let target = g.distanceKm.map { DistanceUnit.current.trimmedDistance($0 * 1000, 1) } ?? g.durationMin.map { "\($0) minutes" }
             return "A long run\(target.map { " of \($0)" } ?? ""), without too big a jump"
         case "no_reported_pain":
             return "No reported pain" + (g.maxPain.map { " above \($0)/10" } ?? "") + (g.days.map { " in the last \(TrendsText.count($0, "day"))" } ?? "")

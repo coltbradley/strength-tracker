@@ -42,7 +42,7 @@ extension PostgRESTAnalysisReads: EnduranceReads {
             let of = ("activity_id", "eq.\(id)")
             async let copies = copies(of: [id])
             async let laps = get([ActivityLap].self, "activity_laps", [
-                ("select", "lap_index,elapsed_s,moving_s,distance_m,ascent_m,descent_m,avg_hr,avg_speed_mps"),
+                ("select", "lap_index,elapsed_s,moving_s,distance_m,ascent_m,descent_m,avg_hr,avg_speed_mps,lap_trigger,intensity"),
                 of, ("order", "lap_index.asc"),
             ])
             async let streams = get([ActivityStream].self, "activity_streams", [
@@ -133,7 +133,7 @@ extension PostgRESTAnalysisReads: EnduranceReads {
     public func wellness(since: String, weighedSince: String) async -> Cached<WellnessSnapshot>? {
         await cached("wellness", "mac:wellness") {
             async let signals = get([WellnessSignal].self, "v_wellness_signals", [
-                ("select", "item,source,origin,attribution,today,recent_mean,recent_n,baseline_n,band_low,band_high,history_days,evaluable"),
+                ("select", "item,source,origin,attribution,today,recent_mean,recent_n,baseline_n,band_low,band_high,history_days,evaluable,position"),
             ])
             async let nights = get([WellnessNight].self, "wellness_daily", [
                 ("select", "day,source,origin,resting_hr,hrv_overnight_ms,sleep_s"),
@@ -144,6 +144,19 @@ extension PostgRESTAnalysisReads: EnduranceReads {
                 ("measured_at", "gte.\(weighedSince)"), ("order", "measured_at.asc"),
             ])
             return try await WellnessSnapshot(signals: signals, nights: nights, weighIns: weighIns)
+        }
+    }
+
+    public func bodyContext(since: String) async -> Cached<BodyContext>? {
+        await cached("body_context", "mac:body-context") {
+            async let checkIns = pages([DayTags].self, "v_checkins_local", [
+                ("select", "local_date,tags"), ("local_date", "gte.\(since)"), ("order", "recorded_at.asc,id.asc"),
+            ])
+            async let load = pages([DayLoad].self, "v_daily_session_load", [
+                ("select", "local_date,sessions,rated_sessions,estimated_sessions,withheld_sessions,load_au,load_au_est"),
+                ("local_date", "gte.\(since)"), ("order", "local_date.asc,modality.asc"),
+            ])
+            return try await BodyContext(checkIns: checkIns, load: load)
         }
     }
 

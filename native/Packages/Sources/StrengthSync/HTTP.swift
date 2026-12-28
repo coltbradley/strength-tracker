@@ -6,6 +6,7 @@ import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
+import StrengthStore
 import Supabase
 
 /// A 401 "JWT issued at future": Auth and PostgREST disagree about the clock.
@@ -72,6 +73,15 @@ struct HTTPClient: Sendable {
     /// a mismatch sends nothing. A token that is not a readable JWT is left to
     /// the server, which cannot authenticate it as anyone.
     func send(_ request: URLRequest, owner: String? = nil) async -> Outcome {
+        let isRead = (request.httpMethod ?? "GET") == "GET"
+        if !isRead { Unsettled.mark() }
+        let outcome = await exchange(request, owner)
+        if isRead, case .response(_, let status) = outcome, (200..<300).contains(status) { return outcome }
+        Unsettled.mark()
+        return outcome
+    }
+
+    private func exchange(_ request: URLRequest, _ owner: String?) async -> Outcome {
         var req = request
         req.setValue(anonKey, forHTTPHeaderField: "apikey")
         if req.httpBody != nil { req.setValue("application/json", forHTTPHeaderField: "Content-Type") }

@@ -27,9 +27,8 @@ public struct WeekModel: Equatable, Sendable {
         let days = TrainingDays(w)
         let current = w.picture.lines.load.weekStart
         let gap = (Dates.dayNumber(w.weekStart) ?? 0) - (Dates.dayNumber(current) ?? 0)
-        let title = switch gap { case 0: "This week"; case -7: "Last week"; case 7: "Next week"; default: "Week of \(Dates.shortDay(w.weekStart))" }
         return WeekModel(
-            title: title, range: [days.dates.first, days.dates.last].compactMap { $0.map(Dates.shortDay) }.joined(separator: " to "),
+            title: name(w.weekStart, days: gap), range: [days.dates.first, days.dates.last].compactMap { $0.map(Dates.shortDay) }.joined(separator: " to "),
             outOfDate: TodayModel.outOfDate(w, now: now), focus: days.focus,
             days: days.dates.map { day in
                 WeekDay(id: day, title: Dates.shortDay(day), isToday: day == days.today, items: days.items(on: day),
@@ -37,6 +36,11 @@ public struct WeekModel: Equatable, Sendable {
             },
             totals: gap > 0 ? [plan(w, days)] : totals(w, days, unit), note: days.plannedRuns
         )
+    }
+
+    /// `days`: how far its Monday is from the current one.
+    static func name(_ monday: String, days: Int) -> String {
+        switch days { case 0: "This week"; case -7: "Last week"; case 7: "Next week"; default: "Week of \(Dates.shortDay(monday))" }
     }
 
     /// What was lifted, the load, then the lead's row, the other side's, and the plan's two counts.
@@ -63,9 +67,9 @@ public struct WeekModel: Equatable, Sendable {
         let value = [
             "\(l.runs) \(l.runs == 1 ? "run" : "runs")",
             l.runMovingMin.map { "\(EnduranceText.whole($0)) min" } ?? "time unknown",
-            sum(l.runKm.map { String(format: "%.1f km", $0) }, l.runsWithoutDistance, "distance"),
-            sum(l.ascentM.map { "↑\(EnduranceText.whole($0)) m" }, l.runsWithoutAscent, "ascent"),
-            sum(l.descentM.map { "↓\(EnduranceText.whole($0)) m" }, l.runsWithoutDescent, "descent"),
+            sum(l.runKm.map { EnduranceText.distance($0 * 1000) }, l.runsWithoutDistance, "distance"),
+            sum(l.ascentM.map { "↑\(EnduranceText.height($0))" }, l.runsWithoutAscent, "ascent"),
+            sum(l.descentM.map { "↓\(EnduranceText.height($0))" }, l.runsWithoutDescent, "descent"),
         ]
         return GlanceLine(label: "Run", value: value.joined(separator: " · "), detail: also)
     }

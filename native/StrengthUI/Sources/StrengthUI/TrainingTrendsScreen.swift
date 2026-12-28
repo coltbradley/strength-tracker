@@ -25,6 +25,7 @@ public struct TrainingTrendsScreen: View {
     let openRunning: () -> Void
     let openBody: () -> Void
     let openSeason: (() -> Void)?
+    let openReview: (() -> Void)?
 
     enum Noticed {
         case loading
@@ -41,10 +42,11 @@ public struct TrainingTrendsScreen: View {
 
     /// `today` is the athlete's local date. `openLift` gets an exercise's id
     /// and name; without it a lift is not a button. An app with no sidebar
-    /// passes `openSeason` too.
+    /// passes `openSeason` too, and one with the page of a week `openReview`.
     public init(reads: any TrainingTrendsReads, timeZone: TimeZone, unit: LoadUnit, today: String, reload: Int,
                 openLift: ((String, String) -> Void)? = nil, openLifts: @escaping () -> Void, openLoad: @escaping () -> Void,
-                openRunning: @escaping () -> Void, openBody: @escaping () -> Void, openSeason: (() -> Void)? = nil) {
+                openRunning: @escaping () -> Void, openBody: @escaping () -> Void, openSeason: (() -> Void)? = nil,
+                openReview: (() -> Void)? = nil) {
         self.reads = reads
         self.timeZone = timeZone
         self.unit = unit
@@ -56,6 +58,7 @@ public struct TrainingTrendsScreen: View {
         self.openRunning = openRunning
         self.openBody = openBody
         self.openSeason = openSeason
+        self.openReview = openReview
     }
 
     public var body: some View {
@@ -81,6 +84,11 @@ public struct TrainingTrendsScreen: View {
             hasWaited = true
         }
         .task(id: reload) {
+            let reads = reads
+            // The blocks are only asked for once their order is known.
+            if page == nil, let saved = await SavedCopy.ofToday(timeZone, { await reads.trendsLead() }), !Task.isCancelled {
+                page = TrendsPage.build(saved.value)
+            }
             let lead = await reads.trendsLead()
             guard !Task.isCancelled else { return }
             page = TrendsPage.build(lead?.value)
@@ -89,15 +97,23 @@ public struct TrainingTrendsScreen: View {
         // Read here, not in its block: with nothing to say there is no block.
         .task(id: reload) {
             notices.opened()
-            let answer = await reads.noticing(TrendWindow.ending(today, weeks: 8))
+            let reads = reads, window = TrendWindow.ending(today, weeks: 8)
+            if case .loading = noticed, let saved = await SavedCopy.ofToday(timeZone, { await reads.noticing(window) }), !Task.isCancelled {
+                hear(saved)
+            }
+            let answer = await reads.noticing(window)
             guard !Task.isCancelled else { return }
-            let wasShown = isShown
-            let heard = answer.map {
-                Noticed.loaded(NoticingModel.build($0.value, timeZone: timeZone), TrendsText.age($0.stale, $0.fetchedAt, timeZone))
-            } ?? .failed
-            notices.heard(Self.has(heard), isPageShown: wasShown)
-            noticed = heard
+            hear(answer)
         }
+    }
+
+    private func hear(_ answer: Cached<NoticingData>?) {
+        let wasShown = isShown
+        let heard = answer.map {
+            Noticed.loaded(NoticingModel.build($0.value, timeZone: timeZone), TrendsText.age($0.stale, $0.fetchedAt, timeZone))
+        } ?? .failed
+        notices.heard(Self.has(heard), isPageShown: wasShown)
+        noticed = heard
     }
 
     var isShown: Bool {
@@ -166,6 +182,10 @@ public struct TrainingTrendsScreen: View {
             }
             BlockRead(reload: reload, timeZone: timeZone, holds: 22, load: { await reads.lifting(window) }) { data in
                 Text(LiftedText.lastWeek(data, unit: unit)).font(Words.plainStrong).monospacedDigit().fixedSize(horizontal: false, vertical: true)
+            }
+            if let openReview {
+                Divider()
+                CardLink("Your week in review", action: openReview).accessibilityIdentifier("open-week-review")
             }
             Divider()
             CardLink("More about training load", action: openLoad).accessibilityIdentifier("open-load")
@@ -343,13 +363,14 @@ struct CardLink: View {
         #else
         Button(action: action) {
             HStack {
-                Text(title)
+                Text(title).font(Words.plainStrong).foregroundStyle(Theme.accent).multilineTextAlignment(.leading)
                 Spacer()
-                Image(systemName: "chevron.right").font(Words.small).accessibilityHidden(true)
+                Image(systemName: "chevron.right").foregroundStyle(Theme.textDim).accessibilityHidden(true)
             }
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
+        .buttonStyle(RowButtonStyle())
         #endif
     }
 }
@@ -376,6 +397,8 @@ struct CardFrame<Content: View>: View {
             Text(title).font(Words.heading).accessibilityAddTraits(.isHeader)
             content
         }
+        // The app's own ink. The system's black beside it makes a card look like another app's.
+        .foregroundStyle(Theme.text)
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .screenCard()
     }
@@ -424,7 +447,7 @@ struct TextList: View {
             }
             .padding(.top, 4)
         } label: {
-            Text(label).fingerHeight()
+            Text(label).foregroundStyle(Theme.accent).fingerHeight()
         }
         .font(Words.note)
     }
@@ -498,7 +521,7 @@ struct LoadCard: View {
             DisclosureGroup {
                 NoteText(LoadTrendModel.formula).frame(maxWidth: .infinity, alignment: .leading)
             } label: {
-                Text("What the number is").fingerHeight()
+                Text("What the number is").foregroundStyle(Theme.accent).fingerHeight()
             }
             .font(Words.note)
             TextList(label: "Week by week", rows: model.weeks)
@@ -704,7 +727,7 @@ struct IntensityCard: View {
             AxisMarks(values: .automatic(desiredCount: 3)) { value in
                 AxisGridLine()
                 AxisValueLabel {
-                    if let s = value.as(Double.self), s > 0 { Text(EnduranceText.pace(1000 / s) ?? "").font(Words.note) }
+                    if let s = value.as(Double.self), s > 0 { Text(DistanceUnit.current.pace(seconds: s)).font(Words.note) }
                 }
             }
         }

@@ -10118,3 +10118,179 @@ or discarded. A planned day that is not done can be trained on any date and keep
   without a route says its line falls in the part left off near the start.
 - **The bug button** is in the bar of every tab, of a workout and of a map. It first floated over the page, as the PWA's
   did, and lay on the set numbers and the coach's words.
+
+## 2026-12-28: A track run is read as the workout it was
+
+- **Reps** are found in the recorded pace, sharpened by lap presses or the watch's own steps where there are any
+  (`RepSession`). The page says how it knows. A length that fits no track distance is said as "about". Nothing is stored,
+  and a run that does not look like a workout shows none. The reps of a set race each other on a drawn track
+  (`TrackRace`), with the best of the last time as a ring. Placed by pace, not by GPS, and it says so.
+- **A run's page** has parts: Workout, Overview, Charts, Splits; only those with something in them. An opened page covers
+  the Record tab's own switch. The map row scrolls away with the list; adding a file is a plus beside the switch.
+- **Maps** are pieces: a new area takes what a map beside it already holds (up to half a year old) and asks the servers
+  only for the rest. The closest street tiles are kept for this. A map that lies inside a larger one goes at next launch.
+- **A film's bar** goes from nothing to full once. Pieces that will not join are kept, joined again, then encoded once more;
+  only an unreadable piece is drawn again.
+
+## 2026-12-28: Body shows a night, a week and a month on the athlete's own range
+
+Sources: `docs/research/2026-12-28-hrv-body-insights.md`.
+
+- **The range stays the server's.** A 7-day average is held against `v_wellness_signals`' band (28 nights, mean ± 0.5 SD).
+  A single night is held against mean ± 1 SD, derived from that band, because one night varies more than an average.
+- **Display-only figures are computed on the device** from the nights already read: the nightly range, the 7-day line (3
+  nights or more), the swing (5 or more) and the comparisons. None is stored, sent to the coach or used by a rule. If
+  anything else needs one, it moves to a view.
+- **Above and below are treated alike**, with no score and no colour. The studies' rule is told as what the studies did;
+  nothing gates or changes a plan.
+- **Logged things sit beside nights as observations.** Comparisons need 3 nights on each side, carry counts, and leave out
+  nights whose training load is unknown. A night carries its morning's date, so training belongs to the next night's date.
+- **A night stands out** only when HRV and heart rate leave the range in opposite directions, or one passes 2 SD.
+- **Not done:** alcohol and travel (not logged), a 60-day baseline, and cycle data, which is never read here.
+
+## 2026-12-28: Ground gone over twice is drawn as strands, and a hill hides the route
+
+- **Strands.** Each further time over the same ground (within 16 m, for at least 80 m, the same or the opposite way, and
+  the same kind of going) is drawn beside the first, on the first one's line, up to four; more only fill the band
+  (`RouteStrands`). The 3D view, the flat map, the painted trail map and the small sketch draw from the same strands. Only
+  drawing moves: distance, time, taps and the playhead keep the recorded places. The painted map draws no strands for a
+  lift, whose two cables would then say something false.
+- **Hidden means hidden.** The faint line through a hill is gone from the 3D view. Whether a hill hides a point of the line
+  is asked of the ground itself (`seen` in `scene.wgsl`), so it ends on the ridge. Trees close to the line no longer cut it.
+- The activity's page is worked out once for each answer, off the main thread.
+
+## 2026-12-28: A run through a town is drawn in a town
+
+The 3D view and the film read streets and buildings from the street tiles a map already has (`CityGround`), so nothing new
+is downloaded. How built-up it is is worked out place by place from the share of ground under roofs. A park inside a town
+stays green, a hill beside it stays a hill, and where there are no houses, or no tiles of zoom 13 or closer, the picture is
+what it was.
+
+- **Blocks, not a map.** Buildings are plain blocks and streets are soft strips under everything: no names, no road colours,
+  no paths between houses. Beside the run a block may only be as high as half its distance from it, so none hides the line.
+- **Not to scale, and it says so.** A house is drawn about twice its height, or a street of them is a flat floor; a tower
+  less so, and beside the run less still. The note on the screen says only that buildings are larger than they are.
+- **A building anywhere.** A hut, a lighthouse or a ranch far from any town is drawn too, alone: streets, paving and lawns
+  keep to towns, so a trail run still looks like hills. It is never smaller than can be seen, of a farm's sheds the largest
+  few stand for all, and trees keep away from it. On a long run the closest tiles are read only along the run (48 at most).
+- **Ski days** have the village's houses under snow, without its streets, and none where a lift's own house stands.
+- **Landmarks** (`Landmarks.swift`) are a table of plain solids at true places: San Francisco's bridges, towers and a few
+  more. Places are OpenStreetMap's, heights Wikipedia's; no model or texture is anyone else's. Where none is in the picture
+  nothing is built. Another city is more rows. They go with the same switch, and are named after the run's ends and before
+  the hills.
+- **A run over a bridge is on its road.** The heights a map has are the water's. A run that goes along a bridge of the table
+  for 250 m, within 40 m of it, is lifted onto it, with its marks; one that passes below stays there. That bridge is drawn
+  even with the switch off.
+- **Any other bridge** the map itself calls one (`is_bridge`): where the run follows it for 40 m and the ground between its
+  ends drops more than 4 m below them, the run is held level between those two ends, on a plain narrow road. It is never
+  higher than that line, so a run that in truth went down below is moved by little. Water alone is no sign of a bridge: a
+  beach under a cliff has the same heights.
+- **The run stays in sight.** On a bridge between two tower legs it is drawn along the middle of the road, and the towers of a
+  bridge that is run over are slimmer. A hill's name is left out where it would lie across a tower.
+- **A limit.** At most 180,000 triangles for all blocks, made off the main thread once and never per picture.
+- **One switch**, Buildings and streets, in the 3D view only, kept with the others. The film shows them always.
+
+## 2026-12-28: A finished session says how it went, and can be fixed
+
+The finished session's page sets each lift beside its last time in words ("+2.5 kg at the same reps", "One more rep"), with
+one small mark. It is the same page in Record.
+
+- **Which last time.** The same day of the plan if it was done before, else the last session with the lift. The line says
+  which, with its day and its sets.
+- **No score.** The best set leads: its load, then its reps, then how many sets. A lower number is stated as plainly as a
+  higher one. RPE is not read, so a missing one is never taken as easy. "First time" is said only when all of the past was
+  read; a past that could not be read says so. Two sets that may have been written differently (one hand or both) are shown
+  and not compared.
+- **One way to fix a set.** The live workout and this page share one editor and one write path (`FixableSession`,
+  `SetFixes`): a new row at the same place with the old one's void held behind it, or a void alone after one question.
+- **Refused** for another account's sets, and for sets known only from a saved copy: one of them may have been fixed
+  elsewhere since, and a second fix would leave two.
+
+## 2026-12-28: The order of a workout can be changed while it is under way (iPhone)
+
+The rack is taken, so another lift comes first. "Do later" on the current lift does it in one tap; List has "Change order",
+a short list with drag handles and arrows.
+
+- **As in the web app:** the order is this session's, on this phone (`session_order:<session>`): never synced, never the
+  plan's, and forgotten at Finish or Discard. What moves is the entry: a lift with its ramp, or a whole superset. A section
+  is only a heading, and two runs the plan kept apart are never joined (`SessionOrder`, the vectored port).
+- **Done and skipped lifts stay put** and the others change places around them (`LiftOrder`). An arrow goes to the nearest
+  place that is allowed, so it can reach all that a drag can.
+- **"Do later" brings the next lift ahead**, so the one put off comes right after it and not after the accessories. Tapped
+  again before a set is logged, it passes over lifts already put off: otherwise two taken racks would only change places.
+- **The lift on screen** gives way to the one now first only if nothing was logged or entered on it. The web app never
+  changes it. A rest goes on, and its alert and the lock screen name the lift that comes next now.
+- Nothing is logged while the order is being changed: the dock is away until Done.
+
+## 2026-12-28: "Your week" closes one week and opens the next
+
+One page: what was done, which lifts went up or set a best, the body against its own usual range, and what is planned next.
+It opens from Trends, and from one line on Today on Sunday from 17:00 and on Monday, which can be put away for that week.
+
+- **Nothing new is calculated.** Every sum, status, range and flag is a read or model another screen has. The lifts that moved
+  are the server's `up` and its rep records for that week. Planned and done are two counts, never a ratio; there is no score.
+- **At most one thing to notice:** today's safety sentence (rows 1 to 4, or a hold on running), only on its own day, else the
+  newest of the server's flags about a set of that week. An injury otherwise stays on the screens that have it.
+- **Missing is not zero.** Each part may fail alone and is then named. The body is only known for the last seven days, so an
+  older week has no such section rather than today's numbers under an old name.
+- **Saved weeks** are kept by their distance from the current week. A copy whose Monday is not the one asked for is never
+  shown; the right one is looked for under its old distance and said to be old.
+
+## 2026-12-28: A hold says when it reaches its target, and outlives its screen (iPhone)
+
+- **The rest's own alert.** At the target there is one tone and one haptic, by the same notification, so a locked phone
+  sounds too. The rest's sound setting decides for both ("Sound when a rest or hold ends"). The hold goes on until stopped.
+- **The target is the seconds on screen** when the timer starts: the last hold's, or a minute. A prescription has none.
+- **Starting a hold ends the rest countdown before it.** Its alert during the hold would sound like the target. The time
+  since the last set is still recorded.
+- **Kept** as when it began (`session_hold:<session>`, this phone only), and forgotten at Stop, Log, skip, Finish or Discard.
+  The workout opens again at the lift being held. One older than two hours is not brought back. It never logs a set.
+- **Sets changed on another device** are read again when the app is back after a minute away, by the read the workout opens
+  with. No pull runs while a workout is open, on purpose, so the synced rows cannot say; a phone that stays on the workout
+  shows the change only when it is opened again. A set fixed elsewhere no longer stands beside its replacement: one the
+  server had before the read, and is not in it, was taken away there. Numbers the lifter entered stay, as do the open lift,
+  the rest and a fix in progress; numbers only staged, for a set that is no longer next, are staged afresh.
+
+## 2026-12-28: widgets, Apple Health and push are switched on together (ST-162)
+
+- All three need a capability on an App ID, and a device build does not sign
+  without it: HealthKit, Push Notifications and App Groups on
+  `productions.graphite.strength`, App Groups on `productions.graphite.strength.rest`.
+  They are one change, so there is one new signature to prove and one change to
+  take back.
+- Apple Health is written, never read: finished workouts only, off until
+  switched on in Settings. Sleep and heart rate come from Garmin.
+- Until the APNs secrets are set, a phone gets no server alerts. Rest and hold
+  alerts are the phone's own and need none of this.
+
+## 2026-12-28: a film's pieces are copied together, not exported
+
+- The system's export session refused good pieces for as long as the app stayed
+  open, and the job then drew the whole film again, without end. That was the
+  progress that reached 100% and began again.
+- The encoded pictures are now read from each piece and written to one file. The
+  export is only the way round if that fails. Each piece is read under a fresh
+  name, because a piece made again keeps its old one.
+- Three failed joins end the film with a message, and the report names the step.
+  Why the export refused is not known.
+
+## 2026-12-28: Kilometres or miles is one setting on the device (iPhone and Mac)
+
+- **One setting, "Distance", apart from kg/lb.** Miles bring mph, pace per mile and feet with them; the default is kilometres.
+  Storage, reads, sync, the plan sent to a Garmin, the coach and MCP stay metric.
+- **One formatter,** `DistanceUnit` in `Distances.swift`, which `EnduranceText` words. It is always given the unrounded metric
+  value. `DistanceSweepTests` reads the source and fails on a unit written by hand anywhere else.
+- **A process-wide current value, not one passed down.** The words are made in static functions with hundreds of callers, many
+  far below a view and off the main thread; a parameter on each could be forgotten in silence. It is behind a lock, set before
+  the first page is drawn and before any page is drawn again. A change makes every kept tab again (`.id`), so no page, chart or
+  read model keeps the old unit. A task-local value goes before it, so tests in parallel each have their own.
+- **What outlives the setting carries its unit:** a painted ski picture in its key, a film in its spec. A film is finished in
+  the unit it was begun in. Kilometre films and pictures keep the marks they had, so none is made again.
+- **Round in the unit shown:** ski speeds are coloured at 15, 30, 45 and 60 km/h or 10, 20, 30 and 40 mph, charts are drawn in
+  the shown unit so their gridlines are round, and a route's markers are whole miles.
+- **Metres in both:** track reps and their races, the intervals of a plan under 5 km (one mile or half a mile is called that),
+  and the field a step is typed in. Laps stay the watch's own. Text the server or the coach wrote is shown as written.
+- **The flat map's contours** come every 10 m from the pack and cannot be moved, so with miles their labels are those lines in
+  whole feet, not round ones. A trail's length is there to a tenth of a kilometre, and is turned into miles from that.
+- **Typed miles** are saved to a hundredth of a kilometre, all the plan's column holds. That is finer than a hundredth of a
+  mile, so what was typed comes back as typed.

@@ -14,7 +14,7 @@ public struct RunScene: Sendable {
     public enum Failure: Error { case noBox, noGround }
 
     public let model: TerrainModel
-    public let cover: LandCover
+    public private(set) var cover: LandCover
     /// The trails the run followed, longest first.
     let followed: [String]
     /// The place its ground chooses.
@@ -33,7 +33,7 @@ public struct RunScene: Sendable {
         guard let terrain = try pack("terrain") else { throw Failure.noGround }
         let grid = try TerrainGrid.load(box, from: terrain, decode: decode).withLevelSea, streets = try pack("streets"), trails = try pack("trails")
         let peaks = try streets.map { try Peak.inside(box, streets: $0) } ?? []
-        guard let model = TerrainModel(route: route, grid: grid, peaks: peaks) else { throw Failure.noGround }
+        guard let model = TerrainModel(route: route, grid: grid, peaks: peaks, bridges: (try? streets.map { try Bridge.known(box, streets: $0) }) ?? []) else { throw Failure.noGround }
         self.model = model
         // Older regions have no ground file, and one that cannot be read is no
         // reason to show nothing: the streets' own areas are there either way.
@@ -48,6 +48,19 @@ public struct RunScene: Sendable {
         automatic = found
         sources = MapSource.ground + (cover.ground == nil ? [] : [.worldCover, .ecoregions])
         followed = try trails.map { try FollowedTrail.along(route, in: box, trails: $0).map(\.name) } ?? []
+    }
+
+    /// Whether anyone built here, as far as it is drawn.
+    public var hasCity: Bool { !cover.city.isEmpty || !isPlain && (!model.landmarks.isEmpty || !model.decks.isEmpty) }
+    private var isPlain = false
+
+    /// With streets and buildings turned off it is the ground alone.
+    public func dressed(for off: Set<MapPart>) -> RunScene {
+        guard off.contains(.buildings), hasCity else { return self }
+        var out = self
+        out.cover = cover.withoutCity
+        out.isPlain = true
+        return out
     }
 
     /// `chosen` is a place someone picked for this run. It changes light, plants
@@ -81,12 +94,17 @@ public struct SceneDressing: Sendable {
     /// The run's line, only as fine as names need it.
     let route: [SIMD3<Float>]
     public let trails: (corners: [Float], triangles: [UInt32])
-    /// The lifts, as solid things (`SceneLift`).
-    public let lifts: (corners: [Float], triangles: [UInt32])
+    /// The lifts, landmarks and bridges, as solid things (`SceneLift`, `SceneLandmarks`).
+    public let solids: (corners: [Float], triangles: [UInt32])
+
+    /// Streets as strips and buildings as blocks (`SceneCity`).
+    public let streets: (corners: [Float], triangles: [UInt32])
+    public let blocks: (corners: [Float], triangles: [UInt32])
 
     /// `off` are the parts of the map someone turned off. `hidesFollowed`
     /// leaves out trails under a run that is all drawn.
     public init(_ scene: RunScene, look: SceneLook, line: SceneLine, off: Set<MapPart>, plants most: Int, hidesFollowed: Bool, advance: (WordItem) -> Float) {
+        let scene = scene.dressed(for: off)
         self.look = look
         self.line = line
         model = scene.model
@@ -94,7 +112,13 @@ public struct SceneDressing: Sendable {
         let paths = !off.contains(.trails), tracks = !off.contains(.tracks)
         names = off.contains(.names) ? [] : PaintedName.choose(scene.cover, scene.model, followed: scene.followed, line: line, paths: paths, tracks: tracks, advance: advance)
         trails = SceneStrip.trails(scene.cover, paths: paths, tracks: tracks, without: hidesFollowed ? route : [])
-        lifts = off.contains(.ski) ? ([], []) : SceneLift.build(scene.cover.lifts, scene.model)
+        var solids: (corners: [Float], triangles: [UInt32]) = off.contains(.ski) ? ([], []) : SceneLift.build(scene.cover.lifts, scene.model)
+        let known = SceneLandmarks.build(scene.model, look, all: !off.contains(.buildings)), first = UInt32(solids.corners.count / 9)
+        solids.corners += known.corners
+        solids.triangles += known.triangles.map { $0 + first }
+        self.solids = solids
+        streets = SceneCity.streets(scene.cover.city, scene.model)
+        blocks = SceneCity.blocks(scene.cover.city, scene.model, line: line)
         plants = SceneGround.plants(scene.model, scene.cover, look, clear: SceneClearing(scene.cover, line: line, names: names), most: most)
     }
 

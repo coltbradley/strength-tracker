@@ -17,11 +17,30 @@ public struct AreaMaker: Sendable {
     static let fine = URL(string: "https://download.mapterhorn.com/")!
     static let streetsZoom = 14, closestZoom = 15, terrainZoom = 12, fineZoom = 13, fineFileZoom = 6
 
+    /// The streets one zoom closer than the map draws, which hold every trail:
+    /// kept so that a map made beside this one need not ask for them again.
+    static let near = "closest.pmtiles"
+
     let fetch: MapFetch
     let decode: @Sendable (Data) throws -> TilePixels
+    /// Folders of maps already here. What they hold of the area is not asked for again.
+    let here: [URL]
 
-    public init(fetch: @escaping MapFetch, decode: @escaping @Sendable (Data) throws -> TilePixels) {
-        (self.fetch, self.decode) = (fetch, decode)
+    public init(fetch: @escaping MapFetch, here: [URL] = [], decode: @escaping @Sendable (Data) throws -> TilePixels) {
+        (self.fetch, self.here, self.decode) = (fetch, here, decode)
+    }
+
+    /// The tiles that the maps here have. One that cannot be read is no reason
+    /// for no map: its tiles are asked for.
+    private func held(_ spots: [TileSpot], in files: [String], zipped: Bool? = nil) -> [TileSpot: Data] {
+        var out: [TileSpot: Data] = [:]
+        for folder in here {
+            for name in files {
+                guard let pack = try? PMTiles(file: folder.appendingPathComponent(name)), zipped == nil || pack.zippedTiles == zipped else { continue }
+                for s in spots where out[s] == nil { out[s] = try? pack.stored(z: s.z, x: s.x, y: s.y) }
+            }
+        }
+        return out
     }
 
     /// Writes the area's files into `folder`, which must be new, and names the
@@ -83,8 +102,12 @@ public struct AreaMaker: Sendable {
     // MARK: heights
 
     private func heights(_ area: MapArea, _ drop: Int, in folder: URL, _ progress: @escaping @Sendable (Double) -> Void) async throws -> AreaHeights {
-        let zoom = Self.terrainZoom - drop, world = try await RemoteTiles(Self.terrain, fetch: fetch)
-        var tiles = try await world.tiles((0...zoom).flatMap(area.tiles)) { progress($0 * 0.5) }
+        let zoom = Self.terrainZoom - drop, spots = (0...zoom).flatMap(area.tiles)
+        var tiles = held(spots, in: ["terrain.pmtiles"])
+        let missing = spots.filter { tiles[$0] == nil }
+        if !missing.isEmpty {
+            tiles.merge(try await RemoteTiles(Self.terrain, fetch: fetch).tiles(missing) { progress($0 * 0.5) }) { $1 }
+        }
         var used = zoom
         // Twice as fine where a country has measured it, and only where that is
         // the whole area: half of it would leave holes at the closest zoom.
@@ -104,8 +127,8 @@ public struct AreaMaker: Sendable {
 
     private func finest(_ area: MapArea) async throws -> [TileSpot: Data]? {
         let wanted = area.tiles(Self.fineZoom), shift = Self.fineZoom - Self.fineFileZoom
-        var out: [TileSpot: Data] = [:]
-        for (file, spots) in Dictionary(grouping: wanted, by: { TileSpot(z: Self.fineFileZoom, x: $0.x >> shift, y: $0.y >> shift) }) {
+        var out = held(wanted, in: ["terrain.pmtiles"])
+        for (file, spots) in Dictionary(grouping: wanted.filter { out[$0] == nil }, by: { TileSpot(z: Self.fineFileZoom, x: $0.x >> shift, y: $0.y >> shift) }) {
             // Most of the world has no such file.
             guard let pack = try? await RemoteTiles(Self.fine.appendingPathComponent("\(file.z)-\(file.x)-\(file.y).pmtiles"), fetch: fetch) else {
                 try Task.checkCancellation()
@@ -133,9 +156,14 @@ public struct AreaMaker: Sendable {
     /// Writes the streets, and gives their closest tiles, unpacked, which alone hold every trail.
     private func roads(_ area: MapArea, _ drop: Int, in folder: URL, _ progress: @escaping @Sendable (Double) -> Void) async throws -> [TileSpot: Data] {
         let pack = try await newest(), last = Self.closestZoom - drop
-        var tiles = try await pack.tiles((0...last).flatMap(area.tiles), progress: progress)
+        let spots = (0...last).flatMap(area.tiles)
+        var tiles = held(spots, in: ["streets.pmtiles", Self.near], zipped: pack.isZipped)
+        let lent = tiles.isEmpty ? [] : here
+        tiles.merge(try await pack.tiles(spots.filter { tiles[$0] == nil }, progress: progress)) { $1 }
         guard !tiles.isEmpty else { throw Failure.unavailable }
         var closest: [TileSpot: Data] = [:]
+        try PMTiles.archive(tiles.filter { $0.key.z == last }, .vector, zipped: pack.isZipped, bbox: area.bbox)
+            .write(to: folder.appendingPathComponent(Self.near))
         for (spot, data) in tiles where spot.z == last {
             closest[spot] = pack.isZipped ? Data(try Inflate.gunzip(data)) : data
             tiles[spot] = nil
@@ -143,6 +171,9 @@ public struct AreaMaker: Sendable {
         try PMTiles.archive(tiles, .vector, zipped: pack.isZipped, bbox: area.bbox,
                             layers: ["boundaries", "buildings", "earth", "landcover", "landuse", "places", "pois", "roads", "water"])
             .write(to: folder.appendingPathComponent("streets.pmtiles"))
+        // As old as the oldest it took from, or a piece could be handed on for ever.
+        let oldest = lent.compactMap { try? $0.appendingPathComponent("streets.pmtiles").resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate }.min()
+        if let oldest { try? FileManager.default.setAttributes([.modificationDate: oldest], ofItemAtPath: folder.appendingPathComponent("streets.pmtiles").path) }
         return closest
     }
 

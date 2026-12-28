@@ -8,10 +8,12 @@ import Foundation
 import Network
 import Observation
 import StrengthPresentation
+import StrengthReads
 import StrengthStore
 import StrengthSync
 import Supabase
 import SwiftUI
+import UserNotifications
 
 /// The session this device is running, kept in the account's own log file.
 struct ActiveSession: Codable, Equatable, Hashable, Identifiable {
@@ -137,16 +139,29 @@ final class AppModel {
     /// Bumped when a pull has ended, so views read the synced rows again.
     private(set) var localRevision = 0
     var localDate = AppModel.today()
+
+    /// All that makes a page read again when it is shown again a moment later
+    /// (`LastRead`): the account, the day, the log, a pull, a return to the
+    /// app, a file or a watch's sync, a write, and a read that failed.
+    var readKey: String {
+        #if DEBUG
+        if Self.isFixture { return UUID().uuidString } // Its writes are sent nowhere, so nothing counts them.
+        #endif
+        return "\(account?.ownerId ?? "")|\(localDate)|\(logRevision)|\(localRevision)|\(activityFiles.changes)|"
+            + "\(garmin.status.lastSync?.timeIntervalSince1970 ?? 0)|\(Unsettled.count)"
+    }
     /// This phone's settings (SettingsView.swift). Every change is saved here.
     var settings = DeviceSettings.load() {
         didSet {
             guard settings != oldValue else { return }
+            // Before any page is drawn again: MainShell makes every kept tab anew for it.
+            DistanceUnit.current = settings.distance
             #if DEBUG
             if Self.isFixture || Self.isSignInScreen { return }
             #endif
             settings.save()
             // The widgets' words are written by Today, so it reads again.
-            if settings.unit != oldValue.unit || settings[SettingKeys.weekStartsOn] != oldValue[SettingKeys.weekStartsOn] { localRevision += 1 }
+            if settings.unit != oldValue.unit || settings.distance != oldValue.distance || settings[SettingKeys.weekStartsOn] != oldValue[SettingKeys.weekStartsOn] { localRevision += 1 }
             if settings.localStoreOn != oldValue.localStoreOn {
                 keepLocalStore()
                 localRevision += 1 // Read again, from where the switch now says.
@@ -164,6 +179,10 @@ final class AppModel {
     let config: SupabaseConfig?
     /// The coach edge function (or the demo's), nil when unconfigured.
     private(set) var coach: CoachSource?
+    /// This phone's registration for the open account's push alerts (ST-162);
+    /// nil in fixture mode.
+    private var push: PushRegistration?
+    private var pushToken: Data?
     private let pathMonitor = NWPathMonitor()
     private var authTask: Task<Void, Never>?
     /// Opens and closes the synced rows (nil in fixture mode: no server).
@@ -193,6 +212,8 @@ final class AppModel {
     #endif
 
     init() {
+        // A first value does not reach `didSet`.
+        DistanceUnit.current = DeviceSettings.load().distance
         let info = Bundle.main.infoDictionary ?? [:]
         #if DEBUG
         errors = RecentErrors(AppModel.isFixture ? NoErrorReporter() : CrashReporting.start(dsn: info["SentryDSN"] as? String))
@@ -202,7 +223,10 @@ final class AppModel {
         let host = (info["SupabaseHost"] as? String) ?? ""
         let key = (info["SupabaseAnonKey"] as? String) ?? ""
         #if DEBUG
-        if AppModel.isFixture || AppModel.isSignInScreen { settings = AppModel.fixtureSettings }
+        if AppModel.isFixture || AppModel.isSignInScreen {
+            settings = AppModel.fixtureSettings
+            DistanceUnit.current = AppModel.fixtureSettings.distance
+        }
         if AppModel.isSignInScreen {
             client = nil
             config = nil
@@ -296,6 +320,7 @@ final class AppModel {
                     await self.garmin.end()
                     self.close()
                     self.forgetRuns()
+                    self.forgetPush()
                     self.phase = .signedOut
                 default:
                     break
@@ -350,6 +375,11 @@ final class AppModel {
                             grace: uploadGrace,
                             trainingMaxes: TrainingMaxService(config: config, auth: client.auth, cache: cache),
                             prefSync: prefSync, local: local))
+            push = PushRegistration(config: PostgRESTConfig(url: config.url, anonKey: config.anonKey),
+                                    accessToken: { try await RunReads.token(for: ownerId, client.auth) })
+            // Needs no permission. The token arrives in receivedPushToken.
+            UIApplication.shared.registerForRemoteNotifications()
+            registerPush()
         } catch {
             phase = .misconfigured("Could not open this phone's workout log: \(error.localizedDescription)")
         }
@@ -399,6 +429,7 @@ final class AppModel {
         activityFiles.close()
         account = nil
         keepLocalStore()
+        push = nil
         activeSession = nil
         // A server-side sign-out (revoked or deleted session) arrives while a
         // workout may be on screen: the cover must go with the account, or it
@@ -476,6 +507,34 @@ final class AppModel {
         if let sync = account?.local.sync { Task { await sync.pull(ifOlderThan: 10) } }
         garmin.opened()
         activityFiles.send()
+        registerPush()
+        AppleHealth.shared.saveWaiting()
+    }
+
+    // MARK: push alerts (ST-162)
+
+    func receivedPushToken(_ token: Data) {
+        pushToken = token
+        registerPush()
+    }
+
+    /// Tell the server where to alert this account, and whether this phone
+    /// would show it. Asked again on every return: the answer can change in iOS
+    /// Settings. Nothing is sent when nothing changed.
+    private func registerPush() {
+        guard let push, let token = pushToken else { return }
+        Task {
+            let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+            await push.update(PushDevice(token: token, environment: PushDelegate.environment,
+                                         alertsAllowed: status == .authorized || status == .provisional))
+        }
+    }
+
+    /// Signed out: iOS drops the token itself, so a phone that was offline
+    /// stops getting the last account's alerts too.
+    private func forgetPush() {
+        pushToken = nil
+        UIApplication.shared.unregisterForRemoteNotifications()
     }
 
     // MARK: auth
@@ -502,9 +561,11 @@ final class AppModel {
     /// Never deletes the log: unsent changes stay on this device for this account.
     func signOut() async {
         await garmin.end()
+        await push?.end()
         try? await client?.auth.signOut(scope: .local)
         close()
         forgetRuns()
+        forgetPush()
         phase = .signedOut
     }
 

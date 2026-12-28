@@ -24,6 +24,7 @@ struct ProgramPane: View {
 
     @State private var desk: PlanDesk?
     @AppStorage(PlanBoard.weekStartKey) private var weekStartsOn = PlanBoard.monday
+    @AppStorage(MacDistance.key) private var distance = DistanceUnit.km
 
     private struct Load: Equatable {
         var today: String
@@ -35,12 +36,13 @@ struct ProgramPane: View {
         // Not a Group: that would hand the task to each branch, and read twice.
         ZStack {
             if let desk {
-                PlanDeskView(desk: desk, timeZone: timeZone)
+                PlanDeskView(desk: desk, timeZone: timeZone).id(distance)
             } else {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .task(id: Load(today: today, reload: reload, weekStartsOn: weekStartsOn)) { await read() }
+        .onChange(of: distance) { desk?.show(today: today, unit: unit, weekStartsOn: weekStartsOn) }
         .onChange(of: unit) { _, unit in desk?.show(today: today, unit: unit, weekStartsOn: weekStartsOn) }
     }
 

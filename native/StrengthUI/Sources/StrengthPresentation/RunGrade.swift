@@ -4,6 +4,7 @@
 // altitude or the distance is unknown there is no band, never "flat".
 
 import Foundation
+import StrengthCore
 import StrengthReads
 
 /// 5% is where a run starts to feel uphill; from about 15% most people hike up
@@ -63,6 +64,8 @@ public enum GradeBand: String, CaseIterable, Sendable, Identifiable {
 public struct GradeLine: Equatable, Sendable {
     public var band: GradeBand
     public var line: [RouteDrawing.Point]
+    /// Where on the route it is.
+    var on: RouteSpan?
 }
 
 /// The route's bands and what the legend has to say about them.
@@ -70,7 +73,7 @@ public struct RouteGrades: Equatable, Sendable {
     public var lines: [GradeLine]
     public var notes: [String]
 
-    static let smoothed = "Smoothed over about 100 m."
+    static var smoothed: String { "Smoothed over about \(DistanceUnit.current.about(100))." }
     static let partly = "The rest is drawn plain: how steep it was is not known."
     static let twice = "Where you ran the same ground twice, the later pass shows."
 }
@@ -300,8 +303,8 @@ struct GradeProfile: Equatable {
     /// 4.2", "240 m up in 3.1 km", "8% on average".
     func biggestClimbs() -> [Fact] {
         climbs().sorted { $0.gain > $1.gain }.prefix(3).sorted { $0.from < $1.from }.map { r in
-            Fact(label: String(format: "From km %.1f", r.from / 1000),
-                 value: "\(EnduranceText.whole(r.gain)) m up in \(EnduranceText.km(r.to - r.from))",
+            Fact(label: "From \(DistanceUnit.current.placeWord) \(DistanceUnit.current.distanceNumber(r.from))",
+                 value: "\(EnduranceText.height(r.gain)) up in \(EnduranceText.distance(r.to - r.from))",
                  detail: "\(EnduranceText.whole(r.gain / (r.to - r.from) * 100))% on average")
         }
     }
@@ -321,7 +324,7 @@ extension RouteGrades {
             var open: (line: Int, from: Double, to: Double)?
             func close() {
                 if let o = open, o.to > o.from {
-                    lines.append(GradeLine(band: band, line: route.piece(o.line, o.from, o.to)))
+                    lines.append(GradeLine(band: band, line: route.piece(o.line, o.from, o.to), on: RouteSpan(line: o.line, from: o.from, to: o.to)))
                     drawn += o.to - o.from
                 }
                 open = nil

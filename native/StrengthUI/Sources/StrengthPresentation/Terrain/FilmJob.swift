@@ -4,6 +4,7 @@
 // touches the disk or the graphics chip.
 
 import Foundation
+import StrengthCore
 
 /// What was asked for. It names the activity and never where it was.
 public struct FilmSpec: Codable, Equatable, Sendable {
@@ -18,8 +19,10 @@ public struct FilmSpec: Codable, Equatable, Sendable {
     /// Changes with anything else the pictures show: the run's title and
     /// numbers, its line, the map it lies on.
     public var content: String
+    /// What its numbers are in; none is kilometres, as every film was before there was a choice.
+    public private(set) var distance: String?
 
-    public init(activity: String, owner: String, hidesEnds: Bool, look: MapLook, isDark: Bool, place: Place? = nil, frames: Int, content: [String]) {
+    public init(activity: String, owner: String, hidesEnds: Bool, look: MapLook, isDark: Bool, place: Place? = nil, frames: Int, content: [String], unit: DistanceUnit = .current) {
         self.activity = activity
         self.owner = owner
         self.hidesEnds = hidesEnds
@@ -28,14 +31,21 @@ public struct FilmSpec: Codable, Equatable, Sendable {
         self.place = place?.rawValue
         self.frames = frames
         self.content = Self.mark(content)
+        distance = unit == .km ? nil : unit.rawValue
     }
 
     /// Raised when the pictures change, so an update never joins old pieces to new.
-    static let version = 2
+    static let version = 4
 
     public var hash: String {
-        Self.mark(["\(Self.version)", activity, owner, "\(hidesEnds)", look, "\(isDark)", place ?? "", "\(frames)", content])
+        Self.mark(["\(Self.version)", activity, owner, "\(hidesEnds)", look, "\(isDark)", place ?? "", "\(frames)", content] + (distance.map { [$0] } ?? []))
     }
+
+    /// The film is made in it to the end, also when the setting changes on the way.
+    public var unit: DistanceUnit { distance.flatMap(DistanceUnit.init) ?? .km }
+
+    /// Whatever is read or worded for it, in its own unit.
+    public func inItsUnit<T>(_ work: () throws -> T) rethrows -> T { try DistanceUnit.$override.withValue(unit, operation: work) }
 
     public var chosen: Place? { place.flatMap(Place.init) }
 
@@ -103,6 +113,12 @@ public struct FilmJob: Equatable, Sendable {
     public private(set) var manifest: FilmManifest
     public private(set) var end: End?
     private var failures = 0
+    /// Kept apart: pieces that are made well say nothing about the joining.
+    private var joinFailures = 0
+    /// Joining went wrong while the app was away, so it waits for the app.
+    private var joinWaits = false
+    /// As far as it was ever said to be.
+    private var reached = 0.0
 
     public init(_ spec: FilmSpec, now: Date) {
         manifest = FilmManifest(hash: spec.hash, spec: spec, started: now, done: [])
@@ -131,8 +147,8 @@ public struct FilmJob: Equatable, Sendable {
         guard end == nil else { return .nothing }
         guard let missing = (0..<pieces).first(where: { !manifest.done.contains($0) }) else {
             // Joining copies what is there and draws nothing, so it may finish
-            // while the app is away.
-            return .join
+            // while the app is away. Once: tried over and over it would never end.
+            return joinWaits && around.isAway ? .wait(.away) : .join
         }
         return around.wait.map(Step.wait) ?? .make(missing)
     }
@@ -141,6 +157,12 @@ public struct FilmJob: Equatable, Sendable {
     public func progress(_ drawn: Int = 0) -> Double {
         let whole = manifest.done.reduce(0) { $0 + frames($1).count } + drawn
         return end == .ready ? 1 : min(0.99, Double(whole) / Double(manifest.spec.frames))
+    }
+
+    /// What is shown: from nothing to all of it, once. Work done over does not count back.
+    public mutating func shown(_ drawn: Int = 0) -> Double {
+        reached = max(reached, progress(drawn))
+        return reached
     }
 
     public mutating func made(_ piece: Int) {
@@ -158,11 +180,16 @@ public struct FilmJob: Equatable, Sendable {
         if failures > 2 { end = .failed }
     }
 
-    /// The pieces would not join: all of them are made again, once.
-    public mutating func unjoined() {
-        failed()
-        manifest.done = []
+    /// The pieces would not join. Only those that cannot be read are made
+    /// again; the others are what the film is made of.
+    public mutating func unjoined(unreadable: Set<Int> = []) {
+        joinFailures += 1
+        if joinFailures > 2 { end = .failed }
+        manifest.done.subtract(unreadable)
     }
+
+    /// The joining was cut off by leaving, which is no fault of the pieces.
+    public mutating func joinCutOff() { joinWaits = true }
 
     public mutating func joined() {
         manifest.isJoined = true

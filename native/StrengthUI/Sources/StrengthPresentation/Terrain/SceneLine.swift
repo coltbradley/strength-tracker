@@ -10,11 +10,22 @@ public struct SceneLine: Sendable {
     public let pieces: [[SIMD3<Float>]]
     /// Of the whole line, 0 to 1, for each point.
     let along: [[Float]]
+    /// The same points as they are drawn: beside each other where the same
+    /// ground was gone over again, else right on `pieces`.
+    let drawn: [[Drawn]]
+
+    struct Drawn: Equatable, Sendable {
+        var at: SIMD3<Float>
+        /// To the right of the way it goes, in widths of a single line.
+        var lane: Float = 0
+        var wide: Float = 1
+    }
     /// Metres on the ground.
     public let metres: Double
 
-    init(pieces: [[SIMD3<Float>]], unitsPerMetre: Float) {
+    init(pieces: [[SIMD3<Float>]], drawn: [[Drawn]] = [], unitsPerMetre: Float) {
         self.pieces = pieces.filter { $0.count > 1 }
+        self.drawn = drawn.isEmpty ? self.pieces.map { $0.map { Drawn(at: $0) } } : drawn.filter { $0.count > 1 }
         var far: Float = 0, along: [[Float]] = []
         for piece in self.pieces {
             var own: [Float] = [far]
@@ -31,7 +42,7 @@ public struct SceneLine: Sendable {
     /// The whole run, or with more of each end left off.
     public init?(_ model: TerrainModel, hideEnds: Bool = false) {
         let calm = model.line.map { Self.calm($0, model) }
-        let whole = SceneLine(pieces: calm, unitsPerMetre: model.unitsPerMetre)
+        let whole = SceneLine(pieces: calm, drawn: zip(model.line, model.lanes).map { Self.drawn($0, $1, model) }, unitsPerMetre: model.unitsPerMetre)
         self = hideEnds ? whole.withoutEnds(model) : whole
         guard !pieces.isEmpty else { return nil }
     }
@@ -49,8 +60,17 @@ public struct SceneLine: Sendable {
                 weight += w
             }
             let p = sum / weight
+            // On a bridge the line keeps the road's own height.
+            guard !model.isUp(line[i]) else { return p }
             return SIMD3(p.x, model.height(x: p.x, z: p.z) ?? p.y, p.z)
         }
+    }
+
+    /// The points of a line where they are drawn, as calm as the line itself.
+    static func drawn(_ line: [SIMD3<Float>], _ lanes: [TerrainModel.Lane], _ model: TerrainModel) -> [Drawn] {
+        guard lanes.count == line.count else { return calm(line, model).map { Drawn(at: $0) } }
+        let on = calm(zip(line, lanes).map { SIMD3($1.at.x, model.isUp($0) ? $0.y : model.height(x: $1.at.x, z: $1.at.y) ?? $0.y, $1.at.y) }, model)
+        return zip(on, lanes).map { Drawn(at: $0, lane: $1.lane, wide: $1.wide) }
     }
 
     // MARK: hidden ends
@@ -77,23 +97,35 @@ public struct SceneLine: Sendable {
                 if a <= 1 - most || TerrainModel.flat(p, last) >= hidden { break search }
             }
         }
-        let kept = zip(pieces, along).map { piece, along in zip(piece, along).filter { $0.1 >= from && $0.1 <= to }.map(\.0) }
-        return SceneLine(pieces: kept, unitsPerMetre: model.unitsPerMetre)
+        func kept<T>(_ parts: [[T]]) -> [[T]] { zip(parts, along).map { part, along in zip(part, along).filter { $0.1 >= from && $0.1 <= to }.map(\.0) } }
+        return SceneLine(pieces: kept(pieces), drawn: kept(drawn), unitsPerMetre: model.unitsPerMetre)
     }
 
     /// The point this share of the way along.
     func point(_ share: Float) -> SIMD3<Float> {
-        for (piece, along) in zip(pieces, along) where share <= along[along.count - 1] {
+        let at = place(share), piece = pieces[at.piece]
+        return piece[at.low] + (piece[at.low + 1] - piece[at.low]) * at.f
+    }
+
+    /// Where the drawn line ends when it is drawn this far, `radius` wide to
+    /// each side: beside `point` where the same ground was gone over again.
+    func tip(_ share: Float, radius: Float) -> SIMD3<Float> {
+        let at = place(share), a = drawn[at.piece][at.low], b = drawn[at.piece][at.low + 1], ahead = b.at - a.at, long = flatLength(SIMD2(ahead.x, ahead.z))
+        let across = long > 0 ? SIMD3(-ahead.z, 0, ahead.x) / long : SIMD3<Float>(0, 0, 0)
+        return a.at + ahead * at.f + across * ((a.lane + (b.lane - a.lane) * at.f) * 2 * radius)
+    }
+
+    private func place(_ share: Float) -> (piece: Int, low: Int, f: Float) {
+        for (i, along) in along.enumerated() where share <= along[along.count - 1] {
             var low = 0, high = along.count - 1
-            if share <= along[0] { return piece[0] }
+            if share <= along[0] { return (i, 0, 0) }
             while high - low > 1 {
                 let middle = (low + high) / 2
                 if along[middle] < share { low = middle } else { high = middle }
             }
-            let f = (share - along[low]) / max(along[high] - along[low], 1e-9)
-            return piece[low] + (piece[high] - piece[low]) * min(1, max(0, f))
+            return (i, low, min(1, max(0, (share - along[low]) / max(along[high] - along[low], 1e-9))))
         }
-        return pieces[pieces.count - 1][pieces[pieces.count - 1].count - 1]
+        return (pieces.count - 1, pieces[pieces.count - 1].count - 2, 1)
     }
 
     // MARK: shapes
@@ -101,11 +133,13 @@ public struct SceneLine: Sendable {
     static let around = 8
 
     /// The run as a rounded band, sixteen numbers a corner: the middle and how
-    /// far along; the direction across and how much of it; the direction up and
-    /// how much; the colour and the size. Parts painted by steepness lie over it.
-    public func band(_ colour: SceneLook.Colour, over parts: [(SceneLook.Colour, [[SIMD3<Float>]])] = []) -> (corners: [Float], triangles: [UInt32]) {
+    /// far along; the direction across, along the slope, and how far beside the
+    /// middle its strand lies; the direction up and the angle round the band;
+    /// the colour and the size. Parts painted by steepness lie over it.
+    public func band(_ colour: SceneLook.Colour, over parts: [Part] = [], on model: TerrainModel) -> (corners: [Float], triangles: [UInt32]) {
         var corners: [Float] = [], triangles: [UInt32] = []
-        func add(_ points: [SIMD3<Float>], _ along: [Float], _ colour: SceneLook.Colour, _ size: Float) {
+        func add(_ line: [Drawn], _ along: [Float], _ colour: SceneLook.Colour, _ size: Float) {
+            let points = line.map(\.at)
             guard points.count > 1 else { return }
             let first = UInt32(corners.count / 16), last = points.count - 1
             // One ring more at each end, drawn together to a point.
@@ -114,11 +148,16 @@ public struct SceneLine: Sendable {
                 let ahead = TerrainModel.unit(points[min(at + 1, last)] - points[max(at - 1, 0)])
                 var side = TerrainModel.cross(ahead, SIMD3(0, 1, 0))
                 side = (side * side).sum() > 1e-6 ? TerrainModel.unit(side) : SIMD3(1, 0, 0)
+                // Tilted with the slope, so neither edge of it sinks in.
+                let reach: Float = 0.03, a = p + side * reach, b = p - side * reach
+                if !model.isUp(p), let high = model.height(x: a.x, z: a.z), let low = model.height(x: b.x, z: b.z) {
+                    side = TerrainModel.unit(SIMD3(side.x, (high - low) / (2 * reach), side.z))
+                }
                 let up = TerrainModel.unit(TerrainModel.cross(side, ahead))
                 for k in 0..<Self.around {
                     let a = 2 * Float.pi * Float(k) / Float(Self.around)
-                    corners += [p.x, p.y, p.z, along[at], side.x, side.y, side.z, cosine(a), up.x, up.y, up.z, sine(a),
-                                colour.x, colour.y, colour.z, i < 0 || i > last ? 0 : size]
+                    corners += [p.x, p.y, p.z, along[at], side.x, side.y, side.z, line[at].lane, up.x, up.y, up.z, a,
+                                colour.x, colour.y, colour.z, i < 0 || i > last ? 0 : size * line[at].wide]
                 }
             }
             let n = UInt32(Self.around)
@@ -129,14 +168,35 @@ public struct SceneLine: Sendable {
                 }
             }
         }
-        for (piece, along) in zip(pieces, along) { add(piece, along, colour, 1) }
-        for (colour, lines) in parts { for line in lines { add(line, [Float](repeating: 0, count: line.count), colour, 1.1) } }
+        for (piece, along) in zip(drawn, along) { add(piece, along, colour, 1) }
+        for part in parts { for line in part.lines { add(line, [Float](repeating: 0, count: line.count), part.colour, 1.1) } }
         return (corners, triangles)
     }
 
-    /// The strip that darkens the ground beside the run.
-    public var touch: (corners: [Float], triangles: [UInt32]) {
-        SceneStrip.build(zip(pieces, along).map { piece, along in (piece.map { SIMD2($0.x, $0.z) }, 0, along) })
+    /// The route painted by one thing known of it, in the colours of `colour`.
+    public static func parts(_ model: TerrainModel, _ kind: TintKind, _ colour: (TintBand) -> SceneLook.Colour) -> [Part] {
+        zip(model.tints[kind] ?? [], model.tintLanes[kind] ?? []).map { band, lanes in
+            Part(colour: colour(band.band), lines: zip(band.line, lanes).map { line, lanes in
+                lanes.count == line.count ? drawn(line, lanes, model) : line.map { Drawn(at: $0) }
+            })
+        }
+    }
+
+    public struct Part: Sendable {
+        var colour: SceneLook.Colour
+        var lines: [[Drawn]]
+    }
+
+    /// The strip that darkens the ground beside the run. High on a bridge there is none.
+    public func touch(on model: TerrainModel) -> (corners: [Float], triangles: [UInt32]) {
+        var parts: [(points: [SIMD2<Float>], wide: Float, along: [Float])] = [], lanes: [[Float]] = []
+        for (piece, along) in zip(drawn, along) {
+            for part in piece.indices.split(whereSeparator: { model.isUp(piece[$0].at) }) {
+                parts.append((part.map { SIMD2(piece[$0].at.x, piece[$0].at.z) }, 0, part.map { along[$0] }))
+                lanes.append(part.map { piece[$0].lane })
+            }
+        }
+        return SceneStrip.build(parts, lanes: lanes)
     }
 }
 
@@ -161,14 +221,16 @@ public enum SceneStrip {
         }
         var lines: [(points: [SIMD2<Float>], wide: Float, along: [Float])] = []
         for t in cover.trails where t.isTrack ? tracks : paths {
+            // Between houses a footway beside a street is one line too many.
             let points = spaced(t.line, 0.05), wide = t.isTrack ? track : path
-            guard !run.isEmpty else {
+            guard !run.isEmpty || cover.city.isTown else {
                 lines.append((points, wide, []))
                 continue
             }
             var part: [SIMD2<Float>] = []
             for p in points {
-                if !follows(p) {
+                let isBetweenHouses = cover.city.built.values[cover.index(p.x, p.y)] > 90
+                if !isBetweenHouses, !follows(p) {
                     part.append(p)
                     continue
                 }
@@ -179,19 +241,20 @@ public enum SceneStrip {
             lines.append((part, wide, []))
         }
         // A short piece between two touches of the run is a crumb too.
-        return build(lines.filter { run.isEmpty || $0.points.count > 4 })
+        return build(lines.filter { run.isEmpty && !cover.city.isTown || $0.points.count > 4 })
     }
 
     /// Eight numbers a corner: the middle, the direction across, which side,
-    /// how wide, how far along, and nothing.
-    static func build(_ lines: [(points: [SIMD2<Float>], wide: Float, along: [Float])]) -> (corners: [Float], triangles: [UInt32]) {
+    /// how wide, how far along, and how far beside the middle its strand lies.
+    static func build(_ lines: [(points: [SIMD2<Float>], wide: Float, along: [Float])], lanes: [[Float]] = []) -> (corners: [Float], triangles: [UInt32]) {
         var corners: [Float] = [], triangles: [UInt32] = []
-        for (points, wide, along) in lines where points.count > 1 {
+        for (n, (points, wide, along)) in lines.enumerated() where points.count > 1 {
+            let lanes = n < lanes.count ? lanes[n] : []
             let first = UInt32(corners.count / 8)
             for (i, p) in points.enumerated() {
                 let d = points[min(i + 1, points.count - 1)] - points[max(i - 1, 0)], length = flatLength(d)
                 let across = length > 0 ? SIMD2(-d.y, d.x) / length : SIMD2(1, 0)
-                for side in [Float(-1), 1] { corners += [p.x, p.y, across.x, across.y, side, wide, i < along.count ? along[i] : 0, 0] }
+                for side in [Float(-1), 1] { corners += [p.x, p.y, across.x, across.y, side, wide, i < along.count ? along[i] : 0, i < lanes.count ? lanes[i] : 0] }
             }
             for i in 0..<UInt32(points.count - 1) {
                 let a = first + i * 2

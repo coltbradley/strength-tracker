@@ -184,7 +184,7 @@ struct TodayLineTests {
 
     @Test("yesterday's long run is said only when the coach calls it that and one was recorded")
     func yesterday() {
-        let done = DoneActivity(id: "x", title: "Morning run", facts: "2:50:00 · 28.0 km", symbol: "figure.run", word: "RUN", spoken: "run done")
+        let done = DoneActivity(id: "x", title: "Morning run", facts: "2:50:00 · 28.0 km", symbol: "figure.run", word: "Run", spoken: "run done")
         let long = plannedRun("2026-12-27", labels: ["long"])
         #expect(said(facts { $0.yesterdayPlanned = [long]; $0.yesterdayDone = [done] })
             == "Lower B stays as planned | Yesterday had your coach’s long run. Recorded: 2:50:00 · 28.0 km.")

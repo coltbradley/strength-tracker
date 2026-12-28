@@ -3,8 +3,10 @@
 // this file only words them. Unknown is said, never printed as zero.
 
 import Foundation
+import StrengthCore
 import StrengthReads
 
+/// Times and plain numbers. Distances, heights, paces and speeds: Distances.swift.
 public enum EnduranceText {
     /// "40:00", "2:40:12".
     public static func duration(_ seconds: Double) -> String {
@@ -12,16 +14,6 @@ public enum EnduranceText {
         return s >= 3600
             ? String(format: "%d:%02d:%02d", s / 3600, s % 3600 / 60, s % 60)
             : String(format: "%d:%02d", s / 60, s % 60)
-    }
-
-    /// "24.6 km".
-    public static func km(_ metres: Double) -> String { String(format: "%.1f km", metres / 1000) }
-
-    /// "6:31 /km" for a speed; nil when standing still.
-    public static func pace(_ metresPerSecond: Double) -> String? {
-        guard metresPerSecond >= 0.2 else { return nil }
-        let s = Int((1000 / metresPerSecond).rounded())
-        return String(format: "%d:%02d /km", s / 60, s % 60)
     }
 
     /// "1,330".
@@ -189,7 +181,7 @@ public enum ActivityListModel {
         // The distance of a ski day is half lifts, and reads as if it were run.
         let facts = a.sport == "ski"
             ? [time, SkiDay.short(a)].compactMap { $0 }
-            : [time ?? "time unknown", a.distanceM.map(EnduranceText.km) ?? "distance unknown", elevation(a)]
+            : [time ?? "time unknown", a.distanceM.map(EnduranceText.distance) ?? "distance unknown", elevation(a)]
         return ActivityRow(
             id: a.id, localDate: day, title: title(a), symbol: Sport.symbol(a.sport), facts: facts.joined(separator: " · "),
             rating: a.perceivedRpe.map { "RPE \($0)" } ?? "unrated", source: Origin.line(a, copies),
@@ -206,8 +198,8 @@ public enum ActivityListModel {
         if a.ascentM == nil, a.descentM == nil {
             return Sport.isIndoor(a.sport) ? "no elevation (indoor)" : "elevation unknown"
         }
-        let up = a.ascentM.map { "↑\(EnduranceText.whole($0))" } ?? "↑ unknown"
-        let down = a.descentM.map { "↓\(EnduranceText.whole($0)) m" } ?? "↓ unknown"
+        let up = a.ascentM.map { "↑\(DistanceUnit.current.heightNumber($0))" } ?? "↑ unknown"
+        let down = a.descentM.map { "↓\(EnduranceText.height($0))" } ?? "↓ unknown"
         return "\(up) \(down)"
     }
 
@@ -222,9 +214,9 @@ public enum ActivityListModel {
             count(w.runs, "run", "runs"),
             count(w.activities - w.runs, "walk or hike", "walks or hikes"),
             w.movingS.map(EnduranceText.duration),
-            total(w.distanceM.map(EnduranceText.km), w.withoutDistance),
-            total(w.ascentM.map { "↑\(EnduranceText.whole($0)) m" }, w.withoutAscent),
-            total(w.descentM.map { "↓\(EnduranceText.whole($0)) m" }, w.withoutDescent),
+            total(w.distanceM.map(EnduranceText.distance), w.withoutDistance),
+            total(w.ascentM.map { "↑\(EnduranceText.height($0))" }, w.withoutAscent),
+            total(w.descentM.map { "↓\(EnduranceText.height($0))" }, w.withoutDescent),
         ].compactMap { $0 }.joined(separator: " · ")
     }
 }
@@ -240,8 +232,16 @@ public struct Fact: Identifiable, Equatable, Sendable {
 }
 
 public struct LapRow: Identifiable, Equatable, Sendable {
+    /// Over the columns. The laps stay the watch's own, whatever unit they are shown in.
+    public static var heads: [String] {
+        let unit = DistanceUnit.current
+        return ["Lap", "Time", unit.symbol, unit.paceSymbol, "bpm", "↑ \(unit.heightSymbol)", "↓ \(unit.heightSymbol)"]
+    }
+
+
     public var id: Int
     public var time: String
+    /// Kilometres or miles, as this device shows them; so are pace and heights.
     public var km: String
     public var pace: String
     public var hr: String
@@ -368,6 +368,9 @@ public struct ActivityDetailModel: Equatable, Sendable {
     public var routeCaption: String
     /// A ski day has a page of its own; nil for every other sport.
     public var ski: SkiDay?
+    /// The workout read out of the pace; nil when it does not look like one.
+    public var reps: RepSession?
+    public var isTrack = false
 
     /// nil when the activity no longer counts.
     public static func build(_ d: ActivityDetail, timeZone: TimeZone) -> ActivityDetailModel? {
@@ -399,11 +402,14 @@ public struct ActivityDetailModel: Equatable, Sendable {
             route: route, routeCaption: routeCaption(a, route, d.route)
         )
         model.climbs = profile.biggestClimbs()
+        model.reps = RepSession.build(d)
+        model.isTrack = a.sport == "track"
         if skis { model.ski = .build(a, d, route: route, charts: charts.charts) }
         if let route {
             model.track = RouteTrack.build(route, d.streams, distanceM: a.distanceM)
             model.timeline = RouteTimeline(a, d, route: route, charts: charts.charts, timeZone: timeZone)
             model.route?.tints = model.timeline?.tints(grades: route.grades, zones: d.hrZones) ?? [RouteTint(route.grades)].compactMap { $0 }
+            model.route?.strands = route.passes()
         }
         return model
     }
@@ -437,7 +443,7 @@ public struct ActivityDetailModel: Equatable, Sendable {
         let time = a.elapsedS ?? a.movingS
         out.append(Fact(label: "Time", value: time.map(EnduranceText.duration) ?? "unknown",
                         detail: a.elapsedS == nil ? nil : a.movingS.map { "moving \(EnduranceText.duration($0))" }))
-        out.append(Fact(label: "Distance", value: a.distanceM.map(EnduranceText.km) ?? "unknown",
+        out.append(Fact(label: "Distance", value: a.distanceM.map(EnduranceText.distance) ?? "unknown",
                         detail: indoor && a.distanceM != nil ? "indoor, estimated by the watch" : nil))
         if Sport.isOnFoot(a.sport), let m = a.distanceM, let s = a.movingS ?? a.elapsedS, s > 0, let pace = EnduranceText.pace(m / s) {
             let moving = a.movingS != nil ? "average, moving" : "average, stops included"
@@ -460,8 +466,8 @@ public struct ActivityDetailModel: Equatable, Sendable {
     }
 
     static func climb(_ label: String, _ arrow: String, _ source: Double?, _ computed: Double?, _ indoor: Bool) -> Fact {
-        let smoothed = computed.map { "from altitude, smoothed: \(EnduranceText.whole($0)) m" }
-        if let source { return Fact(label: label, value: "\(arrow)\(EnduranceText.whole(source)) m", detail: smoothed ?? "as the source measured it") }
+        let smoothed = computed.map { "from altitude, smoothed: \(EnduranceText.height($0))" }
+        if let source { return Fact(label: label, value: "\(arrow)\(EnduranceText.height(source))", detail: smoothed ?? "as the source measured it") }
         if indoor { return Fact(label: label, value: "not recorded", detail: "indoors; this is not zero") }
         return Fact(label: label, value: "unknown", detail: smoothed ?? "the source has none; this is not zero")
     }
@@ -475,12 +481,12 @@ public struct ActivityDetailModel: Equatable, Sendable {
     }
 
     static func lap(_ l: ActivityLap) -> LapRow {
-        func or(_ v: Double?) -> String { v.map(EnduranceText.whole) ?? "–" }
+        let unit = DistanceUnit.current
+        func or(_ v: Double?, _ text: (Double) -> String = EnduranceText.whole) -> String { v.map(text) ?? "–" }
         return LapRow(
             id: l.lapIndex, time: (l.elapsedS ?? l.movingS).map(EnduranceText.duration) ?? "–",
-            km: l.distanceM.map { String(format: "%.1f", $0 / 1000) } ?? "–",
-            pace: l.avgSpeedMps.flatMap(EnduranceText.pace)?.replacingOccurrences(of: " /km", with: "") ?? "–",
-            hr: or(l.avgHr), ascent: or(l.ascentM), descent: or(l.descentM)
+            km: or(l.distanceM, unit.distanceNumber), pace: l.avgSpeedMps.flatMap(unit.paceNumber) ?? "–",
+            hr: or(l.avgHr), ascent: or(l.ascentM, unit.heightNumber), descent: or(l.descentM, unit.heightNumber)
         )
     }
 
@@ -529,8 +535,8 @@ public struct ActivityDetailModel: Equatable, Sendable {
         if !fuel.isEmpty { out.append(Fact(label: "Fuel", value: fuel.joined(separator: " · "), detail: n.carbsGPerH == nil ? nil : "per hour over moving time")) }
         if let gear = n.gearName {
             let missing = d.gear?.withoutDistance ?? 0
-            let km = d.gear?.distanceKm.map { "\(EnduranceText.whole($0)) km in total\(missing > 0 ? " + \(missing) of unknown distance" : "")" }
-            out.append(Fact(label: "Shoes", value: gear, detail: km))
+            let far = d.gear?.distanceKm.map { "\(DistanceUnit.current.wholeDistance($0 * 1000)) in total\(missing > 0 ? " + \(missing) of unknown distance" : "")" }
+            out.append(Fact(label: "Shoes", value: gear, detail: far))
         }
         if let hr = n.hrSource.flatMap({ hrSources[$0] }) { out.append(Fact(label: "Heart rate from", value: hr, detail: nil)) }
         if let note = n.note { out.append(Fact(label: "Note", value: note, detail: nil)) }
@@ -538,7 +544,7 @@ public struct ActivityDetailModel: Equatable, Sendable {
     }
 
     static func routeCaption(_ a: Activity, _ drawing: RouteDrawing?, _ route: ActivityRoute?) -> String {
-        if drawing != nil, let r = route { return "The first and last \(r.trimRadiusM) m are left off. Only you can see this." }
+        if drawing != nil, let r = route { return "The first and last \(DistanceUnit.current.about(Double(r.trimRadiusM))) are left off. Only you can see this." }
         if Sport.isIndoor(a.sport) { return "No route: indoors, no GPS." }
         // Hidden, not lost: the server leaves off everything near the start.
         if a.sport == "track" { return "No route: a track lies wholly within the part near the start that is left off." }
@@ -626,7 +632,7 @@ enum ActivityCharts {
         switch k {
         case .heartRate: return "\(EnduranceText.whole(low)) to \(EnduranceText.whole(high)) bpm"
         case .pace: return "\(EnduranceText.pace(low) ?? "") to \(EnduranceText.pace(high) ?? ""), faster is higher"
-        case .elevation: return "\(EnduranceText.whole(low)) to \(EnduranceText.whole(high)) m"
+        case .elevation: return "\(DistanceUnit.current.heightNumber(low)) to \(EnduranceText.height(high))"
         case .power:
             let range = "\(EnduranceText.whole(low)) to \(EnduranceText.whole(high)) W"
             return ActivityDetailModel.powerSource(source).map { "\(range), \($0)" } ?? range
@@ -644,7 +650,7 @@ extension ActivityDetailModel {
             switch chart.kind {
             case .heartRate: return "\(EnduranceText.whole(p.value)) bpm"
             case .pace: return EnduranceText.pace(p.value)
-            case .elevation: return "\(EnduranceText.whole(p.value)) m"
+            case .elevation: return EnduranceText.height(p.value)
             case .power: return "\(EnduranceText.whole(p.value)) W"
             }
         }
@@ -694,9 +700,10 @@ public struct RouteDrawing: Equatable, Sendable {
         public var y: Double
     }
     public struct Marker: Equatable, Sendable, Identifiable {
-        public var km: Int
+        /// How many kilometres or miles had been run there.
+        public var number: Int
         public var at: Point
-        public var id: Int { km }
+        public var id: Int { number }
     }
 
     public var lines: [[Point]]
@@ -707,11 +714,13 @@ public struct RouteDrawing: Equatable, Sendable {
     public internal(set) var tints: [RouteTint] = []
     /// A ski day's runs and lifts, those that can be placed; empty otherwise.
     public internal(set) var legs: [RouteLeg] = []
+    /// How ground gone over more than once is drawn; nil when there is none.
+    public internal(set) var strands: RouteStrands?
     /// What a film of this run says about it.
     public internal(set) var card: RunCard?
     /// Metres in one unit of the square.
     var metresPerUnit: Double
-    /// Every kilometre marker found on the line, in order: metres run, which
+    /// Every kilometre marker the server gave, in both units, found on the line, in order: metres run, which
     /// line, and metres along it.
     var anchors: [Anchor]
     /// Where the square sits on the earth, for a map drawn under the line.
@@ -767,15 +776,23 @@ public struct RouteDrawing: Equatable, Sendable {
         square = Square(west: west, north: north, refLon: ref, shrink: shrink, size: size,
                         padX: (size - width) / 2, padY: (size - height) / 2)
         lines = decoded.map { $0.map { place($0.lat, $0.lon) } }
-        let every = route.kmMarkers.count > 12 ? (route.kmMarkers.count > 60 ? 20 : 5) : 1
+        func every(_ count: Int) -> Int { count > 12 ? (count > 60 ? 20 : 5) : 1 }
         markers = route.kmMarkers.compactMap { m in
-            guard m.count == 3, let km = Int(exactly: m[0].rounded()), km % every == 0 else { return nil }
-            return Marker(km: km, at: place(m[1], m[2]))
+            guard m.count == 3, let km = Int(exactly: m[0].rounded()), km % every(route.kmMarkers.count) == 0 else { return nil }
+            return Marker(number: km, at: place(m[1], m[2]))
         }
         metresPerUnit = size * 6_371_008.8 * .pi / 180
         anchors = []
         for m in route.kmMarkers where m.count == 3 {
             if let a = anchor(metres: m[0] * 1000, at: place(m[1], m[2])) { anchors.append(a) }
+        }
+        let unit = DistanceUnit.current
+        if unit != .km, let last = anchors.last {
+            // The server marks kilometres only; the others lie between them.
+            let most = Int(unit.far(last.metres + 1000)), step = every(most)
+            markers = Swift.stride(from: step, through: most, by: step).compactMap { n in
+                point(atMetres: Double(n) * unit.metres).map { Marker(number: n, at: $0) }
+            }
         }
     }
 

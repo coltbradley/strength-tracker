@@ -71,7 +71,11 @@ final class TrailMapTests: XCTestCase {
         tapWhenReady(run)
         let map = app.buttons["run-map"]
         XCTAssertTrue(map.waitForExistence(timeout: 8))
+        // Its page alone: the record's own switch is gone, and the page has one of its parts.
+        XCTAssertFalse(app.buttons["Strength"].exists)
+        tapWhenReady(app.buttons["Splits"])
         XCTAssertTrue(app.staticTexts["Biggest climbs"].waitForExistence(timeout: 5))
+        tapWhenReady(app.buttons["Overview"])
         tapWhenReady(map)
         let colour = app.buttons["map-tint"], legend = app.descendants(matching: .any)["tint-legend"].firstMatch
         XCTAssertTrue(colour.waitForExistence(timeout: 8))
@@ -107,6 +111,7 @@ final class TrailMapTests: XCTestCase {
         XCTAssertTrue(legend.waitForNonExistence(timeout: 5))
         app.buttons["Done"].tap()
 
+        tapWhenReady(app.buttons["Splits"])
         for _ in 0..<6 where !app.staticTexts["Biggest climbs"].isHittable { app.swipeUp() }
         shot(app, "run-climbs", theme)
         app.terminate()

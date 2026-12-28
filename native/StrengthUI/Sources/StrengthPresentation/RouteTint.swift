@@ -3,6 +3,7 @@
 // a lift is never coloured.
 
 import Foundation
+import StrengthCore
 import StrengthReads
 
 public enum TintKind: String, CaseIterable, Sendable, Identifiable {
@@ -42,6 +43,8 @@ public struct RouteTint: Equatable, Sendable, Identifiable {
         /// Which of `bands`.
         public var band: Int
         public var line: [RouteDrawing.Point]
+        /// Where on the route it is.
+        var on: RouteSpan?
     }
 
     public var kind: TintKind
@@ -58,7 +61,7 @@ public struct RouteTint: Equatable, Sendable, Identifiable {
         kind = .steepness
         let all = GradeBand.allCases
         bands = all.map { TintBand(id: $0.rawValue, label: $0.label, range: $0.range, colours: ($0.hex(dark: false), $0.hex(dark: true))) }
-        lines = grades.lines.map { Line(band: all.firstIndex(of: $0.band)!, line: $0.line) }
+        lines = grades.lines.map { Line(band: all.firstIndex(of: $0.band)!, line: $0.line, on: $0.on) }
         notes = grades.notes
     }
 
@@ -69,7 +72,7 @@ public struct RouteTint: Equatable, Sendable, Identifiable {
         self.notes = notes
         bands = names.enumerated().map { TintBand(id: "\(kind.rawValue)-\($0)", label: $1.0, range: $1.1, colours: TintBand.heat[$0]) }
         lines = Self.stretches(samples.map { s in (s.metres, s.value.map { v in edges.filter { v >= $0 }.count }) }).flatMap { s in
-            route.stretch(from: s.from, to: s.to).map { Line(band: s.band, line: $0) }
+            route.stretch(from: s.from, to: s.to).map { Line(band: s.band, line: $0.line, on: $0.on) }
         }
         if lines.isEmpty { return nil }
     }
@@ -101,13 +104,13 @@ public struct RouteTint: Equatable, Sendable, Identifiable {
 
 extension RouteDrawing {
     /// What lies between two distances run, as far as it can be told.
-    func stretch(from: Double, to: Double) -> [[Point]] {
+    func stretch(from: Double, to: Double) -> [(line: [Point], on: RouteSpan)] {
         guard to > from else { return [] }
-        var out: [[Point]] = [], open: (line: Int, from: Double, to: Double)?
+        var out: [(line: [Point], on: RouteSpan)] = [], open: (line: Int, from: Double, to: Double)?
         func close() {
             if let o = open, o.to > o.from {
                 let line = piece(o.line, o.from, o.to)
-                if line.count > 1 { out.append(line) }
+                if line.count > 1 { out.append((line, RouteSpan(line: o.line, from: o.from, to: o.to))) }
             }
             open = nil
         }
@@ -144,8 +147,8 @@ extension RouteTimeline {
     private func speeds() -> RouteTint? {
         let values = along { t, _ in self.speed(at: t) }
         if skis {
-            return RouteTint(.speed, route: route, samples: values, edges: [15, 30, 45, 60].map { $0 / 3.6 },
-                             names: [(nil, "under 15 km/h"), (nil, "15 to 30"), (nil, "30 to 45"), (nil, "45 to 60"), (nil, "over 60")], notes: [Self.later])
+            let round = DistanceUnit.current.skiSpeeds
+            return RouteTint(.speed, route: route, samples: values, edges: round.edges, names: round.names.map { (nil, $0) }, notes: [Self.later])
         }
         // Against this run itself: a trail and a track have nothing in common.
         let moving = values.compactMap(\.value).filter { $0 >= 0.5 }.sorted()
@@ -153,9 +156,9 @@ extension RouteTimeline {
         let low = moving[moving.count / 10], high = moving[moving.count * 9 / 10]
         guard high - low > 0.15 else { return nil }
         let edges = (1...4).map { low + (high - low) * Double($0) / 5 }
-        let paces = edges.map { (EnduranceText.pace($0) ?? "").replacingOccurrences(of: " /km", with: "") }
+        let paces = edges.map { DistanceUnit.current.paceNumber($0) ?? "" }
         return RouteTint(.speed, route: route, samples: values, edges: edges,
-                         names: [(nil, "over \(paces[0]) /km")] + (0..<3).map { (nil, "\(paces[$0 + 1]) to \(paces[$0])") } + [(nil, "under \(paces[3])")],
+                         names: [(nil, "over \(paces[0]) \(DistanceUnit.current.paceSymbol)")] + (0..<3).map { (nil, "\(paces[$0 + 1]) to \(paces[$0])") } + [(nil, "under \(paces[3])")],
                          notes: ["Slow to fast within this run.", Self.later])
     }
 

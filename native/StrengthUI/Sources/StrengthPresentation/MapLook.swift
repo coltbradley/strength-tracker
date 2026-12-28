@@ -49,7 +49,7 @@ public enum MapLook: String, CaseIterable, Sendable, Identifiable {
 
 /// A part of the map that can be turned off.
 public enum MapPart: String, CaseIterable, Sendable, Identifiable {
-    case trails, tracks, distances, names, contours, hills, places, ski, flakes
+    case trails, tracks, distances, names, contours, hills, places, ski, buildings, flakes
 
     public var id: String { rawValue }
 
@@ -63,14 +63,16 @@ public enum MapPart: String, CaseIterable, Sendable, Identifiable {
         case .hills: "Hill shading"
         case .places: "Water, toilets and trailheads"
         case .ski: "Ski runs and lifts"
+        case .buildings: "Buildings and streets"
         case .flakes: "Snow and dust in the air"
         }
     }
 
     /// The switches for a map. Skiing has one only where the region has the
-    /// file, and the air only in the 3D view.
+    /// file, and buildings and the air only in the 3D view: the flat map is a
+    /// map, with its streets.
     public static func offered(ski: Bool, solid: Bool = false) -> [MapPart] {
-        allCases.filter { ($0 != .ski || ski) && ($0 != .flakes || solid) }
+        allCases.filter { ($0 != .ski || ski) && (![.flakes, .buildings].contains($0) || solid) }
     }
 
     /// What nobody chose yet. On a ski day the summer's trails and their

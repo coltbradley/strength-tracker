@@ -15,8 +15,12 @@ final class TodayLineSide {
     /// Both were asked for, answered or not.
     private(set) var asked = false
     private var owner: String?
+    private var lastRead = LastRead()
 
-    func load(_ app: AppModel) async {
+    /// `isShownAgain`: the page came back into sight, and what was read a moment ago stands.
+    func load(_ app: AppModel, isShownAgain: Bool = false) async {
+        let key = app.readKey
+        if isShownAgain, lastRead.holds(key) { return }
         guard let account = app.account else { return }
         if owner != account.ownerId {
             // One person's body is never drawn for another.
@@ -35,6 +39,7 @@ final class TodayLineSide {
         let open = known.map { Injuries.withPending($0.value, log: account.log).filter { $0.closedOn == nil }.map(Self.injury) }
         injuries = known?.stale != nil && open?.isEmpty == true ? nil : open
         asked = true
+        lastRead.keep(key)
     }
 
     func decide(_ app: AppModel, id: String, accept: Bool) async throws {

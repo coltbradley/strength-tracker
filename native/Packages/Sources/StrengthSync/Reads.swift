@@ -275,12 +275,14 @@ public final class SupabaseReads: StrengthSync, @unchecked Sendable {
     /// read's fixed name, the only thing a failure report says about it; the
     /// key (with its ids and dates) never leaves the device.
     func cached<T: Codable & Sendable>(_ read: String, _ key: String, _ fetch: () async throws -> T) async -> Cached<T>? {
+        if SavedCopy.isOn { return saved(key) }
         do {
             let value = try await fetch()
             let now = Date()
             if let data = try? JSONEncoder().encode(value) { try? cache.put(key, data, at: now) }
             return Cached(value: value, fetchedAt: now, stale: nil)
         } catch {
+            Unsettled.mark()
             let reason: StaleReason
             switch error {
             case let ReadError.refused(m, status, code):

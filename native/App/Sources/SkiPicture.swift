@@ -37,7 +37,7 @@ struct SkiPicture {
     @ObservationIgnored private var landscape: (key: String, made: Task<Landscape?, Never>)?
 
     /// Raised when the painting changes, so kept pictures are painted again.
-    nonisolated private static let version = 3
+    nonisolated private static let version = 4
     /// Decoded, a picture is 25 MB.
     private static let kept = 2
 
@@ -57,7 +57,9 @@ struct SkiPicture {
     }
 
     private static func landscapeKey(_ route: RouteDrawing, _ folder: URL, _ signs: SkiSigns, _ look: PaintedLook) -> String {
-        let text = "\(version) \(folder.pathComponents.suffix(2)) \(signs.rawValue) \(look.rawValue) \(digest(of: route))"
+        // The summits' heights are painted in. Pictures from before there was a choice are metric, and stay good.
+        let unit = EnduranceText.unit.rawValue
+        let text = "\(version) \(folder.pathComponents.suffix(2)) \(signs.rawValue) \(look.rawValue) \(digest(of: route))" + (unit == "km" ? "" : " \(unit)")
         return SHA256.hash(data: Data(text.utf8)).prefix(12).map { String(format: "%02x", $0) }.joined()
     }
 
@@ -95,9 +97,10 @@ struct SkiPicture {
         if let now = self.landscape, now.key == ground {
             landscape = now.made
         } else {
+            let unit = EnduranceText.unit
             landscape = Task.detached(priority: .userInitiated) {
                 if let kept = Self.read(ground) { return kept }
-                return try? Self.paint(route, folder: folder, signs: signs, look: look, key: ground)
+                return try? Self.paint(route, folder: folder, signs: signs, look: look, key: ground, heights: { unit.height($0) })
             }
             self.landscape = (ground, landscape)
         }
@@ -106,7 +109,7 @@ struct SkiPicture {
         work[key] = Task {
             let made = await Task.detached(priority: .userInitiated) { () -> SkiPicture? in
                 guard let on = await landscape.value else { return nil }
-                return PaintedType.picture(on.image, on.way.shown(on.marks, off: off, tint: tint), front: on.front)
+                return PaintedType.picture(on.image, on.way.shown(on.marks, off: off, tint: tint, strands: route.strands), front: on.front)
                     .map { SkiPicture(key: key, image: $0, day: Self.points(on.day), way: on.way, name: name) }
             }.value
             guard !Task.isCancelled else { return }
@@ -167,9 +170,9 @@ struct SkiPicture {
         day.mapValues { $0.map { $0.map { CGPoint(x: Double($0.x), y: Double($0.y)) } } }
     }
 
-    nonisolated private static func paint(_ route: RouteDrawing, folder: URL, signs: SkiSigns, look: PaintedLook, key: String) throws -> Landscape? {
+    nonisolated private static func paint(_ route: RouteDrawing, folder: URL, signs: SkiSigns, look: PaintedLook, key: String, heights: (Double) -> String) throws -> Landscape? {
         guard let scene = try PaintedScene(route, folder: folder, decode: { tile in try autoreleasepool { try TerrainImage.pixels(tile) } }) else { return nil }
-        let map = scene.map(look, signs: signs, heights: { "\(Int($0.rounded()).formatted()) m" }, advance: { SceneType.advance(PaintedType.item(String($0), 100)) / 100 })
+        let map = scene.map(look, signs: signs, heights: heights, advance: { SceneType.advance(PaintedType.item(String($0), 100)) / 100 })
         guard let image = PaintedType.landscape(map) else { return nil }
         let (file, drawn, before) = files(key), front = Data(map.front)
         // A picture that could not be kept is still shown.

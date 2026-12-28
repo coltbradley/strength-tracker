@@ -17,6 +17,7 @@ struct TodayView: View {
     @State private var loading = true
     /// The last load to start, so an earlier one's answer is not shown over it.
     @State private var latest = 0
+    @State private var lastRead = LastRead()
     @State private var checkingIn = false
     /// The orphan card's Discard is two taps: the first arms it.
     @State private var orphanArmed: String?
@@ -60,6 +61,7 @@ struct TodayView: View {
                 if canStart && plan != nil { startElse }
                 if let run { RunningTodayCard(today: run) }
                 DoneActivityRows(done: done, day: model.localDate)
+                if model.activeSession == nil { WeekReviewRow(zone: done.zone) }
                 InjuryProposalCard()
                 // A weigh-in on any day, mostly the ones with no session (BodyweightRow).
                 if model.activeSession == nil { BodyweightCard() }
@@ -71,7 +73,7 @@ struct TodayView: View {
             loadBeside()
             await load(refreshing: true)
         }
-        .sheet(isPresented: $checkingIn, onDismiss: loadBeside) { CheckInSheet() }
+        .sheet(isPresented: $checkingIn, onDismiss: { loadBeside() }) { CheckInSheet() }
         .sheet(item: $openLine, onDismiss: actOnLine) { lineSheet($0) }
         .sheet(item: $opened) { FinishedSessionSheet(day: $0) }
         .sheet(item: $filling) { w in DayEditorView(workout: w) { await planChanged() } }
@@ -81,8 +83,8 @@ struct TodayView: View {
         // Shown again: another tab may have changed the plan.
         .onChange(of: tabIsShown) { _, isShown in
             guard isShown else { return }
-            loadBeside()
-            Task { await load() }
+            loadBeside(isShownAgain: true)
+            if !lastRead.holds(model.readKey) { Task { await load() } }
         }
         .task(id: "\(model.account?.ownerId ?? "")|\(model.localDate)|run") {
             await running.load(model, days: week, verdict: true)
@@ -399,16 +401,17 @@ struct TodayView: View {
     var finishedOnThisPhone: Set<String> { model.finishedHere(readAt: plan?.fetchedAt) }
 
     /// The running side and the watch's record, each in a task of its own.
-    func loadBeside() {
-        Task { await running.load(model, days: week, verdict: true) }
-        Task { await done.load(model) }
-        Task { await side.load(model) }
+    func loadBeside(isShownAgain: Bool = false) {
+        Task { await running.load(model, days: week, verdict: true, isShownAgain: isShownAgain) }
+        Task { await done.load(model, isShownAgain: isShownAgain) }
+        Task { await side.load(model, isShownAgain: isShownAgain) }
     }
 
     func load(refreshing: Bool = false) async {
         loading = true
         latest += 1
-        let mine = latest
+        let mine = latest, key = model.readKey
+        defer { if mine == latest, !Task.isCancelled { lastRead.keep(key) } }
         await loadPlan(refreshing: refreshing, mine)
         guard mine == latest else { return }
         loading = false
@@ -526,12 +529,15 @@ struct TodayView: View {
     private func setCount(_ id: String, _ account: Account, _ rows: LocalSync?) async -> SetTally? {
         let isMe = account.worker.identityMatches()
         if let one = await rows?.session(id, identityMatches: isMe) { return SetTally(one.value.sets) }
+        // What the server had been given before it was asked: a set among it that is not in a fresh answer was fixed elsewhere.
+        let sent = Set((try? account.log.ackedIds()) ?? [])
         let server = await account.reads.sessionSets(sessionId: id)
         let isFresh = server != nil && server?.stale == nil
         // Begun here, every set of it is in this phone's log.
         let begunHere = ((try? account.log.forSession(id)) ?? []).contains { $0.name == .insertSession }
         guard isFresh || begunHere else { return nil }
-        return (try? SessionWrites.liveSets(account.log, sessionId: id, serverSets: server?.value ?? [], identityMatches: isMe)).map { SetTally($0) }
+        return (try? SessionWrites.liveSets(account.log, sessionId: id, serverSets: server?.value ?? [], identityMatches: isMe,
+                                              settled: isFresh ? sent : [])).map { SetTally($0) }
     }
 
     // MARK: dates
@@ -696,7 +702,7 @@ struct WeekStrip: View {
     let today: String
     let plan: TodayPlan?
     let finishedHere: Set<String>
-    /// What a coach's plan says on a day with no lifting ("RUN", "UNREAD"), so it is not called rest.
+    /// What a coach's plan says on a day with no lifting ("Run", "Unread"), so it is not called rest.
     var runs: [String: String] = [:]
     /// The runs and ski days recorded, which leave the lifting's own state alone.
     var done: DoneActivitySide.Days = [:]
@@ -712,43 +718,35 @@ struct WeekStrip: View {
     var body: some View {
         HStack(spacing: 0) {
             ForEach(dates, id: \.self) { d in
-                let st = state(d)
+                let mark = state(d), items = done[d] ?? []
+                let face = StripFace.of(mark, isToday: d == today, done: items, planned: runs[d])
                 VStack(spacing: Tokens.s2) {
-                    Text(Self.letter(d)).font(Typeface.mono(13)).foregroundStyle(Theme.textDim)
-                    DayMarkView(mark: st).frame(height: 20)
-                    Text(word(d, st)).font(Typeface.mono(11, .bold)).foregroundStyle(color(d, st))
-                    recorded(d)
+                    Text(Self.letter(d)).font(Typeface.bar(13)).foregroundStyle(Theme.textDim)
+                    signs(face, items).frame(height: 22)
+                    Text(face.word).font(Typeface.bar(12, .bold)).foregroundStyle(color(d, mark))
+                        .lineLimit(1).minimumScaleFactor(0.8)
                 }
                 .frame(maxWidth: .infinity, minHeight: 52)
-                .padding(.vertical, Tokens.s2)
-                .background(d == today ? Theme.key : .clear, in: RoundedRectangle(cornerRadius: 4))
+                .padding(.vertical, Tokens.s3)
+                .background(d == today ? Theme.key : .clear, in: RoundedRectangle(cornerRadius: 8))
                 .accessibilityElement(children: .combine)
             }
         }
     }
 
-    /// The sport's symbols, one of each. The line is kept on every day once any
-    /// day has one, so the days stay level.
-    @ViewBuilder
-    func recorded(_ date: String) -> some View {
-        if dates.contains(where: { done[$0] != nil }) {
-            let items = done[date] ?? []
-            HStack(spacing: Tokens.s1) {
-                ForEach(Array(Set(items.map(\.symbol))).sorted().prefix(2), id: \.self) {
-                    Image(systemName: $0).font(.system(size: 12)).foregroundStyle(Theme.textDim)
+    /// On one line: the lifting, then what was recorded.
+    func signs(_ face: StripFace, _ items: [DoneActivity]) -> some View {
+        HStack(spacing: Tokens.s1) {
+            if let mark = face.mark { DayMarkView(mark: mark) }
+            if face.isRunPlanned { Circle().fill(Theme.textDim).frame(width: 7, height: 7).accessibilityHidden(true) }
+            if !face.symbols.isEmpty {
+                HStack(spacing: Tokens.s1) {
+                    ForEach(face.symbols, id: \.self) { Image(systemName: $0).font(.system(size: 14)).foregroundStyle(Theme.textDim) }
                 }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(items.map(\.spoken).joined(separator: ", "))
             }
-            .frame(height: 14)
-            .accessibilityElement()
-            .accessibilityLabel(items.map(\.spoken).joined(separator: ", "))
-            .accessibilityHidden(items.isEmpty)
         }
-    }
-
-    /// A day with no lifting says what was done, else what was planned.
-    func word(_ date: String, _ mark: PlanDayMark) -> String {
-        let own = mark.label(isToday: date == today)
-        return mark == .rest && date != today ? done[date]?.last?.word ?? runs[date] ?? own : own
     }
 
     func color(_ date: String, _ mark: PlanDayMark) -> Color {

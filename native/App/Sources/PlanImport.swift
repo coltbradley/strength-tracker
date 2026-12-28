@@ -675,7 +675,7 @@ private struct PlanRunEditor: View {
 
     @ViewBuilder
     private var totals: some View {
-        PlanField("Distance, km") {
+        PlanField(form.distanceLabel) {
             TextField("not given", text: $form.distance).planTyping().keyboardType(.decimalPad)
                 .accessibilityIdentifier("running-run-distance")
         }
