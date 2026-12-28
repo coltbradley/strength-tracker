@@ -60,7 +60,7 @@ final class MapAreas {
     private nonisolated static let about = "area.json"
     #if DEBUG
     /// A check by hand, with the made-up runs and the real map servers.
-    private static let isLive = ProcessInfo.processInfo.environment["LIVE_MAPS"] != nil
+    private static let isLive = ProcessInfo.processInfo.environment["LIVE_MAPS"] != nil || ProcessInfo.processInfo.arguments.contains("-demo-city")
     #endif
     /// Bytes; the maps longest unused go first.
     static let most: Int64 = 1_500_000_000

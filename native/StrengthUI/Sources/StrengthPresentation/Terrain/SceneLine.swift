@@ -72,7 +72,48 @@ public struct SceneLine: Sendable {
     static func drawn(_ line: [SIMD3<Float>], _ lanes: [TerrainModel.Lane], _ model: TerrainModel) -> [Drawn] {
         guard lanes.count == line.count else { return calm(line, model).map { Drawn(at: $0) } }
         let on = calm(zip(line, lanes).map { SIMD3($1.at.x, model.isUp($0) ? $0.y : model.height(x: $1.at.x, z: $1.at.y) ?? $0.y, $1.at.y) }, model)
-        return zip(on, lanes).map { Drawn(at: $0, lane: $1.lane, wide: $1.wide) }
+        return smooth(zip(on, lanes).map { Drawn(at: $0, lane: $1.lane, wide: $1.wide) }, model)
+    }
+
+    /// Strands beside each other go round a tight bend closer together. Else the
+    /// inner one would have to turn within less than nothing, and shows as a spike.
+    static func smooth(_ line: [Drawn], _ model: TerrainModel) -> [Drawn] {
+        guard line.contains(where: { $0.wide < 1 }) else { return line }
+        // Half as wide as the line is where its strands are fully apart (RouteStrands.open).
+        let half = max(0.010, Float(RouteStrands.open * 2.8) * model.unitsPerMetre), reach = half * 1.5
+        var far: [Float] = [0]
+        // Never nothing from one point to the next, so that each has a way ahead.
+        for (a, b) in zip(line, line.dropFirst()) { far.append(far[far.count - 1] + max(2e-4, TerrainModel.flat(a.at, b.at))) }
+        /// The points at most so far to both sides, no further to the one than there are to the other.
+        func near(_ i: Int, _ reach: Float) -> ClosedRange<Int> {
+            let reach = min(reach, far[i], far[far.count - 1] - far[i]) + 1e-6
+            var a = i, b = i
+            while a > 0, far[i] - far[a - 1] <= reach { a -= 1 }
+            while b < line.count - 1, far[b + 1] - far[i] <= reach { b += 1 }
+            return a...b
+        }
+        var out = line
+        for i in line.indices where line[i].wide < 1 {
+            let around = near(i, reach * min(1, (1 - line[i].wide) / 0.15)), sum = around.reduce(SIMD3<Float>(0, 0, 0)) { $0 + line[$1].at }
+            let p = sum / Float(around.count)
+            out[i].at = model.isUp(line[i].at) ? SIMD3(p.x, line[i].at.y, p.z) : SIMD3(p.x, model.height(x: p.x, z: p.z) ?? line[i].at.y, p.z)
+        }
+        // How much of its way to the side each may go: as far as the bend is wide.
+        var room = line.indices.map { i -> Float in
+            guard line[i].lane != 0 else { return 1 }
+            let around = near(i, reach), a = out[i].at - out[around.lowerBound].at, b = out[around.upperBound].at - out[i].at
+            let turn = abs(atan2(Double(a.x * b.z - a.z * b.x), Double(a.x * b.x + a.z * b.z)))
+            let bend = (far[around.upperBound] - far[around.lowerBound]) / 2 / Float(max(turn, 1e-4))
+            return min(1, max(0, bend * 0.8 - line[i].wide * half) / (abs(line[i].lane) * 2 * half))
+        }
+        // The least of those close by, and gently there and back.
+        let least = room
+        for i in room.indices where line[i].wide < 1 { room[i] = near(i, reach * 2).reduce(1) { min($0, least[$1]) } }
+        for i in room.indices {
+            let around = near(i, reach * 2)
+            out[i].lane *= around.reduce(0) { $0 + room[$1] } / Float(around.count)
+        }
+        return out
     }
 
     // MARK: hidden ends
