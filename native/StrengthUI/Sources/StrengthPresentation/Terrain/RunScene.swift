@@ -81,6 +81,8 @@ public struct SceneDressing: Sendable {
     /// The run's line, only as fine as names need it.
     let route: [SIMD3<Float>]
     public let trails: (corners: [Float], triangles: [UInt32])
+    /// The lifts, as solid things (`SceneLift`).
+    public let lifts: (corners: [Float], triangles: [UInt32])
 
     /// `off` are the parts of the map someone turned off. `hidesFollowed`
     /// leaves out trails under a run that is all drawn.
@@ -92,6 +94,7 @@ public struct SceneDressing: Sendable {
         let paths = !off.contains(.trails), tracks = !off.contains(.tracks)
         names = off.contains(.names) ? [] : PaintedName.choose(scene.cover, scene.model, followed: scene.followed, line: line, paths: paths, tracks: tracks, advance: advance)
         trails = SceneStrip.trails(scene.cover, paths: paths, tracks: tracks, without: hidesFollowed ? route : [])
+        lifts = off.contains(.ski) ? ([], []) : SceneLift.build(scene.cover.lifts, scene.model)
         plants = SceneGround.plants(scene.model, scene.cover, look, clear: SceneClearing(scene.cover, line: line, names: names), most: most)
     }
 

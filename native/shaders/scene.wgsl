@@ -399,6 +399,25 @@ struct Tree {
 
 @fragment fn tree_f(v: Tree) -> Solid { return solid(tone(v.colour * v.light) * mix(0.6, 1.15, v.y), 1.0, v.p); }
 
+struct Lift {
+    @builtin(position) at: vec4f,
+    @location(0) p: vec3f,
+    @location(1) n: vec3f,
+    @location(2) colour: vec3f,
+}
+
+/// Towers, cables, chairs and houses. They fade at the edge of the ground.
+@vertex fn lift_v(@location(0) p: vec3f, @location(1) n: vec3f, @location(2) colour: vec3f) -> Lift {
+    return Lift(closer(p, 0.004), p, n, colour);
+}
+
+@fragment fn lift_f(v: Lift) -> Solid {
+    let e = abs(v.p.xz) / f.ground.xy;
+    if (max(e.x, e.y) > 0.95) { discard; }
+    let l = light(normalize(v.n), mix(0.5, 1.0, lit(v.p + vec3f(0.0, 0.02, 0.0))) * under(v.p));
+    return solid(tone(v.colour * max(l, vec3f(0.62))), 1.0, v.p);
+}
+
 struct Strip {
     @builtin(position) at: vec4f,
     @location(0) p: vec3f,

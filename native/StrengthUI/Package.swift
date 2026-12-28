@@ -44,7 +44,11 @@ let package = Package(
         .target(name: "StrengthAuth", dependencies: ["StrengthReads", "ErrorReports"]),
         .target(
             name: "StrengthPresentation",
-            dependencies: ["StrengthReads", .product(name: "StrengthCore", package: "StrengthCore")]
+            dependencies: ["StrengthReads", .product(name: "StrengthCore", package: "StrengthCore")],
+            // Optimised in Debug too, as it ships: it draws maps pixel by pixel, and
+            // unoptimised one ski map held every core of CI's Mac for most of a
+            // minute. The whole app cannot be: Xcode 26.6 crashes on a dependency.
+            swiftSettings: [.unsafeFlags(["-O"], .when(configuration: .debug))]
         ),
         .target(name: "GarminDelivery"),
         .target(name: "GarminPull", dependencies: ["StrengthAuth"]),

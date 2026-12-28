@@ -9448,6 +9448,17 @@ written once.
 - **The demo's made-up run moved from open ocean to public paths on Mount
   Tamalpais**, so the walkthrough draws a real piece of map.
 
+## 2026-12-28: The phone asks for the routes of its older runs (ST-179)
+
+A run that came in before the server drew routes showed "No route for this
+activity" until somebody ran `run.sh routes` on the Mac, and nobody had.
+
+- **A Garmin sync on the phone now does it**, after its own work and in the time
+  left, five stored files at a time. It asks nothing of Garmin.
+- **It remembers how far it got**, so a closed app goes on from there, and stops
+  asking once every file was read. A file that fails is tried in three passes.
+- **It never fails a sync**, and the 20-second background refresh leaves it out.
+
 ## 2026-12-27: What an offline map does when its download is disturbed (ST-179)
 
 From a review of the map code, before the first region is published.
@@ -9896,3 +9907,29 @@ This replaces picking and downloading a published region as the way a map gets o
 - Not in it yet: the satellite ground colours, so 3D does not choose Desert by itself here.
 - Protomaps asks apps with many users not to read its builds directly. For the two or three
   people here it is what the files are for; a wider release would need its own copy.
+
+## 2026-12-28: A ski day is shown on a trail map the phone paints (ST-179)
+
+The owner: match "the standard waiting ski resort map style", stylised, in Golden hour or Frost;
+and "always designate lifts and runs differently. Maybe we add little 3d lifts?"
+
+- **The phone paints it, for any resort,** from the lifts, runs and heights in the map it already
+  has (`StrengthPresentation/Painted`). A resort's own picture would need matching by hand and
+  puts a track up to 190 px off its run where no lift is near. This one shares one projection
+  with the track, so a run lies on its piste.
+- **Seen from the resort's foot, from the side that hides the least.** 24 directions are counted.
+  What a hill hides is not drawn: lift, run, name or track.
+- **Only the resort of the day.** Lifts and runs joined to where the day went, across gaps up to
+  450 m; a neighbour across the valley is left out.
+- **A lift never looks like a run.** Painted and in 3D it is cable, towers, chairs or cabins and
+  a house at each end, many times their real size, or they would not be seen. On the flat map it
+  is plum with cross-ticks. A lift's name is white on plum; a run's is in its sign's colour.
+- **Woods are dark to the ground,** so the pistes stay the lightest thing beside them. Where the
+  map has no woods, height decides.
+- **It is the first thing a ski day shows; 2D and 3D are one tap away.** Without lifts or runs on
+  the map, or if painting fails, the flat map is shown as before.
+- **The finished picture is kept in the phone's caches** and goes at sign-out: it says where the
+  person skied. It never leaves the phone (ST-178).
+- **Live lift status** was "not planned" (2026-12-27) because an offline map cannot keep it true.
+  The owner wants it later, with the time it was read. Not built.
+- Unproven: how long painting takes on an iPhone, and a real track on it.

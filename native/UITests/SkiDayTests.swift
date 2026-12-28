@@ -79,8 +79,19 @@ final class SkiDayTests: XCTestCase {
         shot(app, "ski-credits", theme)
         app.buttons["Close"].firstMatch.tap()
 
-        // The full map, with a switch for skiing.
+        // The painted trail map in both its styles, then the flat map, with a
+        // switch for skiing.
         tapWhenReady(app.buttons["run-map"])
+        let painted = app.descendants(matching: .any)["ski-picture"].firstMatch
+        XCTAssertTrue(painted.waitForExistence(timeout: 60), "the resort is painted")
+        shot(app, "ski-trail-map-golden", theme)
+        app.buttons["ski-picture-look"].firstMatch.tap()
+        tapWhenReady(app.buttons["Frost"].firstMatch)
+        // Gone while Frost is painted, unless that was too quick to see.
+        _ = painted.waitForNonExistence(timeout: 3)
+        XCTAssertTrue(painted.waitForExistence(timeout: 60))
+        shot(app, "ski-trail-map-frost", theme, after: 2)
+        tapWhenReady(app.buttons["map-2d"])
         XCTAssertTrue(app.buttons["map-locate"].waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons["map-steepness"].exists, "steepness is for a run on foot")
         shot(app, "ski-map", theme, after: 4)

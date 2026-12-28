@@ -34,6 +34,8 @@ final class World: @unchecked Sendable {
     var file: (Int, String) = (200, #"{"result":{"status":"inserted"}}"#)
     var list = "[]"
     var offline = false
+    /// What the server says to each page of the route catch-up, then an end.
+    var routes: [(Int, String)] = []
     var block: (@Sendable (String) async -> Void)?
 
     var requests: [String] { lock.withLock { log } }
@@ -73,6 +75,9 @@ final class World: @unchecked Sendable {
         switch op {
         case "connection": return say(200, #"{"connection":{"enabled":true,"key_expires_at":null,"pull_mode":"phone","hold":{"rejected":null,"retry_after":null}}}"#)
         case "progress": return say(200, #"{"progress":{"wellness_through":"2026-01-16","weight_through":"2026-01-16","activity_gaps":{}}}"#)
+        case "routes":
+            let next = lock.withLock { routes.isEmpty ? (200, #"{"failed":[],"next":null}"#) : routes.removeFirst() }
+            return say(next.0, next.1)
         case "summary": return say(200, #"{"held":true}"#)
         case "find": return say(200, #"{"held":null}"#)
         default: return say(200, "{}")
@@ -344,6 +349,31 @@ struct PhoneRunTests {
         #expect(w.everythingSent.contains(#""non_fit_file":1"#))
         w.file = (422, #"{"error":"bad header","parse_error":true}"#)
         #expect(await a.sync(.asked, owner: owner).problem != nil)
+    }
+
+    @Test("runs from before the server drew routes get theirs once, page by page, and go on after a stop")
+    func routes() async throws {
+        let w = World(), a = try await w.connected()
+        w.routes = [(200, #"{"failed":[],"next":"id-1"}"#), (503, "{}")]
+        let first = await a.sync(.asked, owner: owner)
+        #expect(first.problem == nil && first.lastSync != nil && first.workLeft)
+        #expect(w.requests.filter { $0 == "server routes" }.count == 2)
+        // One file could not be read: it is asked for once more, from the start.
+        w.routes = [(200, #"{"failed":[{"activity_id":"x"}],"next":null}"#)]
+        w.forget()
+        #expect(await a.sync(.asked, owner: owner).workLeft)
+        #expect(w.everythingSent.contains(#""after":"id-1""#))
+        #expect(await !a.sync(.asked, owner: owner).workLeft)
+        #expect(w.requests.filter { $0 == "server routes" }.count == 2)
+        await a.sync(.asked, owner: owner)
+        #expect(w.requests.filter { $0 == "server routes" }.count == 2, "done is done")
+    }
+
+    @Test("a short background refresh leaves routes for later")
+    func routesWait() async throws {
+        let w = World(), a = try await w.connected()
+        #expect(await a.sync(.refresh, owner: owner).workLeft)
+        #expect(!w.requests.contains("server routes"))
     }
 
     @Test("out of time between requests: no error, no success, and more to do")

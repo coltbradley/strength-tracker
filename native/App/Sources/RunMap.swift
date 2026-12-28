@@ -16,6 +16,8 @@ struct RunMap: View {
 
     @State private var packs = MapPacks.shared
     @State private var open = false
+    @State private var pictures = SkiPictures.shared
+    @AppStorage(SkiChoice.look) private var skiLook = PaintedLook.golden
 
     var body: some View {
         let region = packs.region(for: route)
@@ -36,9 +38,7 @@ struct RunMap: View {
     /// Still on the page, so the page scrolls; a tap opens it to move around.
     private func map(_ folder: URL, _ signs: SkiSigns) -> some View {
         Button { open = true } label: {
-            TopoMap(route: route, here: here, folder: folder, signs: signs, moves: false, picked: picked)
-                .allowsHitTesting(false)
-                .frame(maxWidth: .infinity).frame(height: 320)
+            face(folder, signs)
                 .overlay(alignment: .topTrailing) {
                     Image(systemName: "arrow.up.left.and.arrow.down.right")
                         .padding(10)
@@ -50,11 +50,36 @@ struct RunMap: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Route on the map, north at the top")
+        .accessibilityLabel(SkiGround.isPainted(route, folder) ? "Trail map of the resort with the day's runs" : "Route on the map, north at the top")
         .accessibilityHint("Opens the map")
         .accessibilityIdentifier("run-map")
         // Beside the button, not in it: the credits open too.
         .overlay(alignment: .bottomTrailing) { MapCredits(folder: folder) }
+    }
+}
+
+extension RunMap {
+    /// A ski day is on the resort's painted map, unless the finger is on its
+    /// heights: only the flat map can show that moment.
+    @ViewBuilder fileprivate func face(_ folder: URL, _ signs: SkiSigns) -> some View {
+        let state = SkiGround.isPainted(route, folder) ? pictures.states[SkiPictures.key(route, folder, signs, skiLook)] ?? .painting : SkiPictures.State.absent
+        Group {
+            switch state {
+            case .ready(let picture) where here == nil:
+                SkiPicturePreview(picture: picture, picked: picked)
+            case .painting:
+                ProgressView { Text("Painting the resort").font(.callout) }
+                    .frame(maxWidth: .infinity).frame(height: 260)
+                    .background(Theme.raised)
+            default:
+                TopoMap(route: route, here: here, folder: folder, signs: signs, moves: false, picked: picked)
+                    .allowsHitTesting(false)
+                    .frame(maxWidth: .infinity).frame(height: 320)
+            }
+        }
+        .task(id: "\(folder.path) \(skiLook.rawValue)") {
+            if SkiGround.isPainted(route, folder) { pictures.want(route, folder: folder, signs: signs, look: skiLook) }
+        }
     }
 }
 
@@ -68,8 +93,7 @@ struct FullMap: View {
     @Environment(\.dismiss) private var dismiss
     @State private var removing = false
     @State private var choosing = false
-    /// The 3D view instead of the flat map.
-    @State private var solid = false
+    @State private var shows: MapGround
     @State private var tools: MapTools
 
     init(route: RouteDrawing?, folder: URL, region: MapRegion, picked: Int? = nil) {
@@ -78,6 +102,7 @@ struct FullMap: View {
         self.region = region
         self.picked = picked
         _tools = State(initialValue: MapTools(region: region))
+        _shows = State(initialValue: route.map { SkiGround.isPainted($0, folder) } == true ? .painted : .flat)
     }
 
     var body: some View {
@@ -85,12 +110,12 @@ struct FullMap: View {
             ground
                 .ignoresSafeArea(edges: .bottom)
                 .overlay(alignment: .topTrailing) {
-                    if route != nil { MapDimension(solid: $solid) }
+                    if let route { MapDimension(ground: $shows, painted: SkiGround.isPainted(route, folder)) }
                 }
                 .overlay(alignment: .bottomTrailing) {
                     VStack(alignment: .trailing, spacing: 0) {
                         FilmChip()
-                        MapControls(tools: tools, grades: route?.grades, locates: !solid, solid: solid)
+                        if shows != .painted { MapControls(tools: tools, grades: route?.grades, locates: shows == .flat, solid: shows == .solid) }
                         MapCredits(folder: folder)
                     }
                 }
@@ -103,12 +128,16 @@ struct FullMap: View {
                         Button("Remove map", systemImage: "trash") { removing = true }
                     }
                     ToolbarItem(placement: .topBarTrailing) {
-                        Button("Map look", systemImage: "square.3.layers.3d") { choosing = true }
-                            .accessibilityIdentifier("map-look")
+                        if shows == .painted {
+                            SkiPictureLook()
+                        } else {
+                            Button("Map look", systemImage: "square.3.layers.3d") { choosing = true }
+                                .accessibilityIdentifier("map-look")
+                        }
                     }
                     ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } }
                 }
-                .sheet(isPresented: $choosing) { MapLookSheet(ski: SkiGround.file(in: folder) != nil, solid: solid) }
+                .sheet(isPresented: $choosing) { MapLookSheet(ski: SkiGround.file(in: folder) != nil, solid: shows == .solid) }
                 .confirmationDialog("Remove the \(region.name) map from this phone?", isPresented: $removing, titleVisibility: .visible) {
                     Button("Remove map", role: .destructive) {
                         dismiss()
@@ -121,7 +150,9 @@ struct FullMap: View {
     }
 
     @ViewBuilder private var ground: some View {
-        if solid, let route {
+        if shows == .painted, let route {
+            SkiPictureGround(route: route, folder: folder, signs: SkiSigns(region: region.skiSigns), picked: picked)
+        } else if shows == .solid, let route {
             RunTerrain(route: route, folder: folder, graded: tools.graded)
         } else {
             TopoMap(route: route, here: nil, folder: folder, signs: SkiSigns(region: region.skiSigns), moves: true, graded: tools.graded, picked: picked, tools: tools)

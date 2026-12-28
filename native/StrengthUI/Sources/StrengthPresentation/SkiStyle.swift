@@ -14,7 +14,8 @@ public enum SkiStyle {
     /// The picture of a difficulty's mark on the map.
     public static func image(_ d: SkiDifficulty) -> String { "ski-\(d.rawValue)" }
 
-    static let liftColour = "#3a3a3a", plain = "#5f5f5f"
+    /// The plates of the painted map's lifts.
+    static let liftColour = "#781840", plain = "#5f5f5f"
 
     private static var level: [Any] { ["coalesce", ["get", "difficulty"], ""] }
 
@@ -55,27 +56,35 @@ public enum SkiStyle {
         paint["line-dasharray"] = [2, 2.5]
         dashed["paint"] = paint
         dashed["layout"] = ["line-cap": "butt", "line-join": "round"]
+        // A lift is never only a line: its towers stand across it, as on a printed map.
+        var towers = line("ski-lift-towers", "lifts", liftColour, [(11, 3), (14, 8), (17, 13)])
+        paint = towers["paint"] as? [String: Any] ?? [:]
+        paint["line-dasharray"] = [0.25, 2.2]
+        towers["paint"] = paint
+        towers["layout"] = ["line-cap": "butt", "line-join": "round"]
         return [
             line("ski-piste-edge", "pistes", SkiSign.edge, [(11, 1.6), (14, 4), (17, 8)], opacity: 0.8),
             line("ski-piste", "pistes", colour, [(11, 0.8), (14, 2), (17, 4.5)], opacity: 0.8, ["!", ungraded]),
             dashed,
-            line("ski-lift-edge", "lifts", SkiSign.edge, [(11, 1.4), (14, 3), (17, 5)], opacity: 0.8),
-            line("ski-lift", "lifts", liftColour, [(11, 0.5), (14, 1), (17, 1.8)]),
+            line("ski-lift-edge", "lifts", SkiSign.edge, [(11, 2.2), (14, 4.4), (17, 7)], opacity: 0.8),
+            line("ski-lift", "lifts", liftColour, [(11, 1), (14, 2), (17, 3)]),
+            towers,
         ]
     }
 
     static let marksFrom = 12.0
 
     static func words(_ signs: SkiSigns) -> [[String: Any]] {
-        func name(_ id: String, _ layer: String, _ colour: String) -> [String: Any] {
+        func name(_ id: String, _ layer: String, _ colour: String, on halo: String = SkiSign.edge) -> [String: Any] {
             ["id": id, "type": "symbol", "source": source, "source-layer": layer, "minzoom": 12.5, "metadata": ["parts": ["ski", "names"]],
              "layout": ["text-field": ["coalesce", ["get", "name:en"], ["get", "name"], ""], "text-font": ["Noto Sans Medium"], "text-size": 12,
                         "symbol-placement": "line", "symbol-spacing": 260, "text-max-angle": 50, "text-offset": [0, 0.9]],
-             "paint": ["text-color": colour, "text-halo-color": SkiSign.edge, "text-halo-width": 1.6]]
+             "paint": ["text-color": colour, "text-halo-color": halo, "text-halo-width": halo == SkiSign.edge ? 1.6 : 2.4]]
         }
         return [
             name("ski-piste-name", "pistes", SkiSign.black),
-            name("ski-lift-name", "lifts", liftColour),
+            // White on the lift's colour, so it is not taken for a run's.
+            name("ski-lift-name", "lifts", SkiSign.edge, on: liftColour),
             // Last, so placed first: a name makes room for a mark, never covers it.
             ["id": "ski-mark", "type": "symbol", "source": source, "source-layer": "pistes", "minzoom": marksFrom,
              "filter": among(SkiDifficulty.allCases.filter { signs.sign($0) != nil }),
