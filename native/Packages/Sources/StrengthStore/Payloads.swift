@@ -19,15 +19,15 @@ public enum ISOTime {
         f.formatOptions = [.withInternetDateTime]
         return f
     }()
+    private static let postgres =
+        try? NSRegularExpression(pattern: #"^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(\.\d+)?(Z|[+-]\d{2}(:?\d{2})?)$"#)
     public static func string(_ date: Date) -> String { formatter.string(from: date) }
     public static func date(_ s: String) -> Date? {
         if let d = formatter.date(from: s) { return d }
         if let d = plain.date(from: s) { return d }
         // Postgres timestamptz text: "2026-12-06 10:00:00.123+00" or with T and microseconds.
         let normalized = s.replacingOccurrences(of: " ", with: "T")
-        let pattern = #"^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(\.\d+)?(Z|[+-]\d{2}(:?\d{2})?)$"#
-        guard let re = try? NSRegularExpression(pattern: pattern),
-              let m = re.firstMatch(in: normalized, range: NSRange(normalized.startIndex..., in: normalized))
+        guard let re = postgres, let m = re.firstMatch(in: normalized, range: NSRange(normalized.startIndex..., in: normalized))
         else { return nil }
         func g(_ i: Int) -> String {
             guard let r = Range(m.range(at: i), in: normalized) else { return "" }

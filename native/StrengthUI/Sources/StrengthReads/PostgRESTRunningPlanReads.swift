@@ -35,13 +35,8 @@ extension PostgRESTAnalysisReads: RunningPlanReads {
             guard let thisWeek = Self.weekStart(of: today), let monday = Self.day(thisWeek, plus: 7 * offset),
                   let sunday = Self.day(monday, plus: 6)
             else { throw ReadError.refused("unreadable day") }
-            let inWeek = try await get([EffortRow].self, "v_external_plan_sessions", [
-                ("select", "planned_effort_id,source_label,revision,source_kind,confirmed_at,position,planned_on,title,description,distance_km,duration_min,target,steps,source_labels"),
-                ("modality", "eq.running"), ("planned_on", "gte.\(monday)"), ("planned_on", "lte.\(sunday)"),
-                ("order", "planned_on.asc,position.asc"),
-            ])
             var state = RunningPlanState(today: today, weekStart: monday)
-            state.runs = inWeek.map { $0.run(sourceLabel: nil) }
+            state.runs = try await plannedRuns(from: monday, to: sunday)
             if let row = try await confirmed.first, row.withdrawnAt == nil { state.live = row.plan }
             if let row = try await newest.first, row.plan.confirmedAt == nil, row.dismissedAt == nil {
                 // Every run, in pages: a correction sends them all back.
@@ -56,6 +51,15 @@ extension PostgRESTAnalysisReads: RunningPlanReads {
             }
             return state
         }
+    }
+
+    /// The runs in force between two days, by day.
+    func plannedRuns(from: String, to: String) async throws -> [PlannedRun] {
+        try await get([EffortRow].self, "v_external_plan_sessions", [
+            ("select", "planned_effort_id,source_label,revision,source_kind,confirmed_at,position,planned_on,title,description,distance_km,duration_min,target,steps,source_labels"),
+            ("modality", "eq.running"), ("planned_on", "gte.\(from)"), ("planned_on", "lte.\(to)"),
+            ("order", "planned_on.asc,position.asc"),
+        ]).map { $0.run(sourceLabel: nil) }
     }
 
     /// The Monday on or before a calendar day.
@@ -209,20 +213,20 @@ extension PostgRESTAnalysisReads: RunningPlanWrites {
     }
 
     /// One POST in the athlete's session. No answer is `.offline`; a 401 is `.signedOut`.
-    private func planPost(_ request: URLRequest) async throws -> (Data, Int) {
-        var (data, status) = try await planPostOnce(request)
+    func planPost(_ request: URLRequest, method: String = "POST") async throws -> (Data, Int) {
+        var (data, status) = try await planPostOnce(request, method)
         if status == 401, Self.isClockSkew(data) {
             // As `get` does: waiting fixes it, a new token would not.
             try? await Task.sleep(for: skewDelay)
-            (data, status) = try await planPostOnce(request)
+            (data, status) = try await planPostOnce(request, method)
         }
         guard status != 401 else { throw RunningPlanError.signedOut }
         return (data, status)
     }
 
-    private func planPostOnce(_ request: URLRequest) async throws -> (Data, Int) {
+    private func planPostOnce(_ request: URLRequest, _ method: String) async throws -> (Data, Int) {
         var req = request
-        req.httpMethod = "POST"
+        req.httpMethod = method
         req.setValue(config.anonKey, forHTTPHeaderField: "apikey")
         req.setValue("application/json", forHTTPHeaderField: "Accept")
         let token: String
@@ -327,6 +331,13 @@ private struct PlanEnvelope<Args: Encodable & Sendable>: Encodable, Sendable {
         self.args = args
     }
 
+    static var thisApp: [String: String] { PlanClient.thisApp }
+
+    enum CodingKeys: String, CodingKey { case name, version, client, args, mutationId = "mutation_id" }
+}
+
+/// Which app a mutation is from.
+enum PlanClient {
     static var thisApp: [String: String] {
         #if os(macOS)
         let platform = "mac"
@@ -335,8 +346,6 @@ private struct PlanEnvelope<Args: Encodable & Sendable>: Encodable, Sendable {
         #endif
         return ["platform": platform, "build": Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "native"]
     }
-
-    enum CodingKeys: String, CodingKey { case name, version, client, args, mutationId = "mutation_id" }
 }
 
 private struct PlanMutationAnswer: Decodable, Sendable {

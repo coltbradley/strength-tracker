@@ -57,6 +57,9 @@ final class MapPacks {
     /// An earlier version of a region, shown until the one listed now is here.
     private(set) var older: [String: URL] = [:]
 
+    /// The folders on show, and on how many pages: these are not removed.
+    @ObservationIgnored private(set) var open: [URL: Int] = [:]
+
     @ObservationIgnored private let store: MapStore
     @ObservationIgnored private var session: URLSession?
 
@@ -67,7 +70,7 @@ final class MapPacks {
         }
         #if DEBUG
         // The UI test's small region, read from the Mac's own disk.
-        if AppModel.isFixture, let path = ProcessInfo.processInfo.environment["DEMO_MAP"] {
+        if MapHome.isFixture, let path = ProcessInfo.processInfo.environment["DEMO_MAP"] {
             let demo = MapRegion(id: "demo", name: "Mount Tamalpais", bbox: [-122.63, 37.89, -122.57, 37.942],
                                  release: URL(fileURLWithPath: path), files: [], skiSigns: "north-america")
             regions = [demo]
@@ -86,9 +89,13 @@ final class MapPacks {
             Task { @MainActor in self?.heard(item, event) }
         }
         #if DEBUG
-        if AppModel.isFixture { return }
+        if MapHome.isFixture { return }
         #endif
         store.dropUnlisted()
+        #if os(macOS)
+        // Its maps are the ones it makes around a run (`MapAreas`).
+        if found.isEmpty { return }
+        #endif
         let config = URLSessionConfiguration.background(withIdentifier: "productions.graphite.strength.maps")
         // Wi-Fi only. "Expensive" alone would let 5G through.
         config.allowsCellularAccess = false
@@ -158,6 +165,22 @@ final class MapPacks {
         if region.isHere { return region.release }
         if case .ready(let folder) = states[region.id] { return folder }
         return older[region.id]
+    }
+
+    /// All a listed region takes: every version, and what has arrived of one.
+    func place(_ region: MapRegion) -> URL {
+        #if DEBUG
+        if MapHome.isFixture { return region.release }
+        #endif
+        return store.place(region)
+    }
+
+    /// For as long as a page shows it.
+    func keep(_ folder: URL) async {
+        open[folder, default: 0] += 1
+        while !Task.isCancelled { try? await Task.sleep(for: .seconds(3600)) }
+        open[folder, default: 1] -= 1
+        if open[folder] == 0 { open[folder] = nil }
     }
 
     func remove(_ region: MapRegion) {
@@ -237,8 +260,10 @@ final class MapStore: NSObject, URLSessionDownloadDelegate, @unchecked Sendable 
     }
 
     private static var root: URL {
-        AppModel.dataDirectory.deletingLastPathComponent().appendingPathComponent("Maps", isDirectory: true)
+        MapHome.dataDirectory.deletingLastPathComponent().appendingPathComponent("Maps", isDirectory: true)
     }
+
+    func place(_ r: MapRegion) -> URL { Self.root.appendingPathComponent(r.id, isDirectory: true) }
 
     private func folder(_ r: MapRegion) -> URL {
         Self.root.appendingPathComponent(r.id, isDirectory: true).appendingPathComponent(r.version, isDirectory: true)
@@ -355,7 +380,7 @@ final class MapStore: NSObject, URLSessionDownloadDelegate, @unchecked Sendable 
                 report?(item, .ready(done))
             }
         } catch {
-            report?(item, .failed("The map could not be saved. Check the free space on this phone."))
+            report?(item, .failed("The map could not be saved. Check the free space on this \(MapHome.device)."))
         }
     }
 

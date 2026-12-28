@@ -130,7 +130,7 @@ struct RunDistance {
 
 /// Altitude against distance in steps of about 10 m, broken where either is
 /// missing.
-struct GradeProfile {
+struct GradeProfile: Equatable {
     struct Step: Equatable {
         var metres: Double
         var altitude: Double

@@ -189,10 +189,13 @@ public struct ActivityPage: Codable, Sendable, Equatable {
     public var activities: [Activity]
     public var copies: [ActivityCopy]
     public var weeks: [EnduranceWeek]
-    public init(activities: [Activity], copies: [ActivityCopy], weeks: [EnduranceWeek]) {
+    /// There are older ones than these. nil in a copy saved before it was asked.
+    public var hasOlder: Bool?
+    public init(activities: [Activity], copies: [ActivityCopy], weeks: [EnduranceWeek], hasOlder: Bool? = nil) {
         self.activities = activities
         self.copies = copies
         self.weeks = weeks
+        self.hasOlder = hasOlder
     }
 }
 
@@ -632,9 +635,13 @@ public struct WellnessSignal: Codable, Hashable, Sendable {
     public var bandHigh: Double?
     public var historyDays: Int
     public var evaluable: Bool
+    /// Where the 7-day mean sits against the band: below, within or above. nil
+    /// when the server cannot say, or this read did not ask.
+    public var position: String?
 
     public init(item: String, source: String = "garmin", origin: String, attribution: String?, today: String, recentMean: Double?,
-                recentN: Int, baselineN: Int, bandLow: Double?, bandHigh: Double?, historyDays: Int, evaluable: Bool) {
+                recentN: Int, baselineN: Int, bandLow: Double?, bandHigh: Double?, historyDays: Int, evaluable: Bool,
+                position: String? = nil) {
         self.item = item
         self.source = source
         self.origin = origin
@@ -647,10 +654,11 @@ public struct WellnessSignal: Codable, Hashable, Sendable {
         self.bandHigh = bandHigh
         self.historyDays = historyDays
         self.evaluable = evaluable
+        self.position = position
     }
 
     enum CodingKeys: String, CodingKey {
-        case item, source, origin, attribution, today, evaluable
+        case item, source, origin, attribution, today, evaluable, position
         case recentMean = "recent_mean", recentN = "recent_n", baselineN = "baseline_n"
         case bandLow = "band_low", bandHigh = "band_high", historyDays = "history_days"
     }
@@ -669,6 +677,7 @@ public struct WellnessSignal: Codable, Hashable, Sendable {
         bandHigh = try c.lossyDouble(.bandHigh)
         historyDays = try c.decode(Int.self, forKey: .historyDays)
         evaluable = try c.decodeIfPresent(Bool.self, forKey: .evaluable) ?? false
+        position = try c.decodeIfPresent(String.self, forKey: .position)
     }
 }
 

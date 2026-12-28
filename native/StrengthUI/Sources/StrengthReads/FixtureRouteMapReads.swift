@@ -22,7 +22,7 @@ extension FixtureReads: RouteMapReads {
     ]
 
     /// The start of an encoded line is a shorter line.
-    private static func line(of id: String) -> String {
+    static func line(of id: String) -> String {
         let shares: [String: Double] = ["r-1": 0.5, "r-2": 0.34, "r-3": 0.34, "r-4": 0.2]
         return String(demoRun.prefix(Int(Double(demoRun.count) * (shares[id] ?? 1))))
     }

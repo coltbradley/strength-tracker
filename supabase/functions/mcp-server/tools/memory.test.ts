@@ -51,8 +51,8 @@ Deno.test("get_memory defaults to a bounded, deterministic first page", async ()
     { column: "updated_at", ascending: false },
     { column: "id", ascending: true },
   ]);
-  assertStringIncludes(result.content.at(-1)?.text ?? "", '"page_size": 100');
-  assertStringIncludes(result.content.at(-1)?.text ?? "", '"snapshot": false');
+  assertStringIncludes(result.content.at(-1)?.text ?? "", '"page_size":100');
+  assertStringIncludes(result.content.at(-1)?.text ?? "", '"snapshot":false');
 });
 
 Deno.test("get_memory reports a sentinel and next offset for another page", async () => {
@@ -62,8 +62,8 @@ Deno.test("get_memory reports a sentinel and next offset for another page", asyn
   const result = await t.run({ offset: 10, page_size: 3 });
   assertEquals(t.calls[0].range, [10, 13]);
   assertEquals(t.calls[0].filters.includes(`eq:user_id=${otherOwner}`), true);
-  assertStringIncludes(result.content.at(-1)?.text ?? "", '"has_more": true');
-  assertStringIncludes(result.content.at(-1)?.text ?? "", '"next_offset": 13');
+  assertStringIncludes(result.content.at(-1)?.text ?? "", '"has_more":true');
+  assertStringIncludes(result.content.at(-1)?.text ?? "", '"next_offset":13');
   assertEquals(
     JSON.parse(result.content.at(-1)?.text ?? "{}").data.memory.length,
     3,
@@ -71,7 +71,7 @@ Deno.test("get_memory reports a sentinel and next offset for another page", asyn
 
   const next = await t.run({ offset: 13, page_size: 3 });
   assertEquals(t.calls[1].range, [13, 16]);
-  assertStringIncludes(next.content.at(-1)?.text ?? "", '"has_more": false');
+  assertStringIncludes(next.content.at(-1)?.text ?? "", '"has_more":false');
   assertEquals(
     JSON.parse(next.content.at(-1)?.text ?? "{}").data.memory.length,
     1,

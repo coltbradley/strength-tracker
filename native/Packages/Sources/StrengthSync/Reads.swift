@@ -3,6 +3,7 @@
 // no response serves the cache as "offline"; a read the server ANSWERED with
 // an error serves the cache as "couldn't refresh" (never as offline).
 
+import CoreBridge
 import ErrorReports
 import Foundation
 #if canImport(FoundationNetworking)
@@ -51,9 +52,11 @@ public struct ResolvedPrescription: Codable, Equatable, Sendable, Identifiable {
     public var tracking: String?
     /// primary / accessory / prehab / optional; nil = unspecified. Carried so a copy keeps it.
     public var role: String?
+    /// The coach's target RPE, for the same reason.
+    public var targetRpe: Double?
 
     enum CodingKeys: String, CodingKey {
-        case id, position, sets, notes, section, tracking, role
+        case id, position, sets, notes, section, tracking, role, targetRpe = "target_rpe"
         case plannedWorkoutId = "planned_workout_id", exerciseId = "exercise_id", exerciseName = "exercise_name"
         case repsMin = "reps_min", repsMax = "reps_max", restSeconds = "rest_seconds", loadKg = "load_kg"
         case loadPctTm = "load_pct_tm", resolvedLoadKg = "resolved_load_kg", supersetGroup = "superset_group"
@@ -83,6 +86,7 @@ public struct ResolvedPrescription: Codable, Equatable, Sendable, Identifiable {
         section = try c.decodeIfPresent(String.self, forKey: .section)
         tracking = try c.decodeIfPresent(String.self, forKey: .tracking)
         role = try c.decodeIfPresent(String.self, forKey: .role)
+        targetRpe = Self.lossy(c, .targetRpe)
     }
 
     static func lossy(_ c: KeyedDecodingContainer<CodingKeys>, _ k: CodingKeys) -> Double? {
@@ -96,10 +100,34 @@ public struct ExerciseInfo: Codable, Equatable, Sendable, Identifiable {
     public var id: String
     public var name: String
     public var equipment: String?
-    public init(id: String, name: String, equipment: String?) {
+    /// What it trains and how, only on rows from the whole-library read: what
+    /// stands in for a lift is chosen by them.
+    public var primaryMuscles: [String]?
+    public var mechanic: String?
+    public var force: String?
+    public var category: String?
+    public var level: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, equipment, mechanic, force, category, level
+        case primaryMuscles = "primary_muscles"
+    }
+
+    public init(id: String, name: String, equipment: String?, primaryMuscles: [String]? = nil, mechanic: String? = nil,
+                force: String? = nil, category: String? = nil, level: String? = nil) {
         self.id = id
         self.name = name
         self.equipment = equipment
+        self.primaryMuscles = primaryMuscles
+        self.mechanic = mechanic
+        self.force = force
+        self.category = category
+        self.level = level
+    }
+
+    public var libraryLift: LibraryLift {
+        LibraryLift(id: id, name: name, equipment: equipment, muscles: primaryMuscles ?? [], mechanic: mechanic, force: force,
+                    category: category, level: level)
     }
 }
 
@@ -109,15 +137,18 @@ public struct SessionSummary: Codable, Hashable, Sendable, Identifiable {
     public var startedAt: String
     public var endedAt: String?
     public var sessionRpe: Double?
-    public init(id: String, plannedWorkoutId: String?, startedAt: String, endedAt: String?, sessionRpe: Double?) {
+    /// The lifter's own words about the session.
+    public var notes: String?
+    public init(id: String, plannedWorkoutId: String?, startedAt: String, endedAt: String?, sessionRpe: Double?, notes: String? = nil) {
         self.id = id
         self.plannedWorkoutId = plannedWorkoutId
         self.startedAt = startedAt
         self.endedAt = endedAt
         self.sessionRpe = sessionRpe
+        self.notes = notes
     }
     enum CodingKeys: String, CodingKey {
-        case id
+        case id, notes
         case plannedWorkoutId = "planned_workout_id", startedAt = "started_at", endedAt = "ended_at"
         case sessionRpe = "session_rpe"
     }
@@ -148,14 +179,21 @@ public protocol StrengthSync: Sendable {
     /// Planned days from `from` to `to` (local dates, inclusive): the week strip and today.
     func week(from: String, to: String) async -> Cached<TodayPlan>?
     func prescriptions(plannedWorkoutId: String) async -> Cached<[ResolvedPrescription]>?
+    /// What the last of these reads saved on this phone: shown first, while the read itself is made.
+    func savedWeek(from: String, to: String) -> Cached<TodayPlan>?
+    func savedPrescriptions(plannedWorkoutId: String) -> Cached<[ResolvedPrescription]>?
     func exercises(ids: [String]) async -> Cached<[ExerciseInfo]>?
     /// Every exercise this account can see, for search (ExerciseLibrary.swift).
     func exerciseLibrary() async -> Cached<[ExerciseInfo]>?
+    /// The library as this phone last read it, at once and without asking.
+    func heldLibrary() -> [ExerciseInfo]?
     func exerciseDemo(id: String) async -> Cached<ExerciseDemo>?
     /// Add a private exercise. Online only: the server makes its id.
     func addExercise(_ new: NewExercise, ownerId: String) async throws -> ExerciseInfo
     func sessionSets(sessionId: String) async -> Cached<[SetRow]>?
     func recentSessions() async -> Cached<[SessionSummary]>?
+    /// Every session of one planned day, however old, newest first.
+    func sessions(plannedWorkoutId: String) async -> Cached<[SessionSummary]>?
     func plannedWorkouts(ids: [String]) async -> Cached<[PlannedWorkout]>?
     /// "Last time" for these exercises, from sessions other than `excludingSession`.
     func lastActuals(exerciseIds: [String], excludingSession: String?) async -> Cached<[String: LastActual]>?
@@ -168,6 +206,15 @@ public protocol StrengthSync: Sendable {
 public extension StrengthSync {
     /// A read source with no bodyweight series (fixtures) answers nothing.
     func bodyweight(ownerId: String) async -> Cached<[BodyweightPoint]>? { nil }
+    func heldLibrary() -> [ExerciseInfo]? { nil }
+    /// One whose recent sessions are all it has.
+    func sessions(plannedWorkoutId: String) async -> Cached<[SessionSummary]>? { nil }
+}
+
+/// Reads made up for a demo or a test have saved nothing.
+public extension StrengthSync {
+    func savedWeek(from: String, to: String) -> Cached<TodayPlan>? { nil }
+    func savedPrescriptions(plannedWorkoutId: String) -> Cached<[ResolvedPrescription]>? { nil }
 }
 
 public final class SupabaseReads: StrengthSync, @unchecked Sendable {
@@ -250,6 +297,18 @@ public final class SupabaseReads: StrengthSync, @unchecked Sendable {
             }
             return Cached(value: value, fetchedAt: at, stale: reason)
         }
+    }
+
+    /// The copy an earlier read saved, without asking the server. It says how
+    /// old it is, and no more: a real read follows and says why, if it fails.
+    func saved<T: Codable & Sendable>(_ key: String) -> Cached<T>? {
+        guard let (data, at) = try? cache.get(key), let value = try? JSONDecoder().decode(T.self, from: data) else { return nil }
+        return Cached(value: value, fetchedAt: at, stale: nil)
+    }
+
+    public func savedWeek(from: String, to: String) -> Cached<TodayPlan>? { saved(Self.weekKey(from, to)) }
+    public func savedPrescriptions(plannedWorkoutId: String) -> Cached<[ResolvedPrescription]>? {
+        saved(Self.prescriptionsKey(plannedWorkoutId))
     }
 
     func decode<T: Decodable>(_ t: T.Type, _ data: Data) throws -> T { try JSONDecoder().decode(t, from: data) }
@@ -347,8 +406,17 @@ public final class SupabaseReads: StrengthSync, @unchecked Sendable {
     public func recentSessions() async -> Cached<[SessionSummary]>? {
         await cached("recent_sessions", "recent-sessions") {
             try decode([SessionSummary].self, try await get("sessions", [
-                ("select", "id,planned_workout_id,started_at,ended_at,session_rpe"), ("discarded_at", "is.null"),
+                ("select", "id,planned_workout_id,started_at,ended_at,session_rpe,notes"), ("discarded_at", "is.null"),
                 ("order", "started_at.desc,id.desc"), ("limit", "\(SessionHistory.pageSize)"),
+            ]))
+        }
+    }
+
+    public func sessions(plannedWorkoutId: String) async -> Cached<[SessionSummary]>? {
+        await cached("day_sessions", "day-sessions:\(plannedWorkoutId)") {
+            try decode([SessionSummary].self, try await get("sessions", [
+                ("select", "id,planned_workout_id,started_at,ended_at,session_rpe,notes"), ("planned_workout_id", "eq.\(plannedWorkoutId)"),
+                ("discarded_at", "is.null"), ("order", "started_at.desc,id.desc"),
             ]))
         }
     }

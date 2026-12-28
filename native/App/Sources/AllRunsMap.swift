@@ -25,7 +25,6 @@ struct AllRunsMap: View {
     @Environment(\.dismiss) private var dismiss
     @State private var tools: MapTools
     @State private var choosing = false
-    @State private var removing = false
     @State private var filter = AllRunsFilter()
     @State private var all: AllRuns?
     @State private var shown: AllRunsShown?
@@ -47,10 +46,11 @@ struct AllRunsMap: View {
             AllRunsGround(shown: shown, mark: list?.at, folder: folder, signs: SkiSigns(region: region.skiSigns), tools: tools) { place, metres in tapped(place, metres) }
                 .accessibilityIdentifier("all-runs-map")
                 .ignoresSafeArea(edges: .bottom)
+                .keepsMap(folder)
                 .overlay(alignment: .top) { filters }
                 .overlay(alignment: .bottomTrailing) {
                     VStack(alignment: .trailing, spacing: 0) {
-                        MapControls(tools: tools, grades: nil)
+                        MapControls(tools: tools, tints: [], skis: false)
                         card.padding(.horizontal, Theme.gutter).padding(.bottom, Tokens.s4)
                         MapCredits(folder: folder)
                     }
@@ -60,9 +60,6 @@ struct AllRunsMap: View {
                 .toolbarBackground(.visible, for: .navigationBar)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button("Remove map", systemImage: "trash") { removing = true }
-                    }
                     ToolbarItem(placement: .topBarTrailing) {
                         Button("Map look", systemImage: "square.3.layers.3d") { choosing = true }
                             .accessibilityIdentifier("map-look")
@@ -71,14 +68,6 @@ struct AllRunsMap: View {
                 }
                 .sheet(isPresented: $choosing) { MapLookSheet(ski: SkiGround.file(in: folder) != nil) }
                 .sheet(item: $list) { PickedRunsSheet(picked: $0, reads: reads, timeZone: timeZone) }
-                .confirmationDialog("Remove the \(region.name) map from this phone?", isPresented: $removing, titleVisibility: .visible) {
-                    Button("Remove map", role: .destructive) {
-                        dismiss()
-                        MapPacks.shared.remove(region)
-                    }
-                } message: {
-                    Text("Your runs stay. The map can be downloaded again.")
-                }
         }
         .task(id: reload) { await load() }
         .onChange(of: filter) { Task { await show() } }

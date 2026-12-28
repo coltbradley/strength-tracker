@@ -18,14 +18,22 @@ import StrengthStore
 public struct ExerciseDemo: Codable, Equatable, Sendable {
     public var images: [String]
     public var instructions: [String]
-    public init(images: [String], instructions: [String]) {
+    /// nil: a copy saved before they were read.
+    public var secondaryMuscles: [String]?
+    enum CodingKeys: String, CodingKey {
+        case images, instructions
+        case secondaryMuscles = "secondary_muscles"
+    }
+    public init(images: [String], instructions: [String], secondaryMuscles: [String]? = nil) {
         self.images = images
         self.instructions = instructions
+        self.secondaryMuscles = secondaryMuscles
     }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         images = try c.decodeIfPresent([String].self, forKey: .images) ?? []
         instructions = try c.decodeIfPresent([String].self, forKey: .instructions) ?? []
+        secondaryMuscles = try c.decodeIfPresent([String].self, forKey: .secondaryMuscles)
     }
 
     /// `exercises.images` holds paths, never URLs; the host is this constant
@@ -102,11 +110,6 @@ public enum ExerciseLibrary {
     public static func search(_ library: [ExerciseInfo], _ query: String, limit: Int = 30) -> [ExerciseInfo] {
         Array(Fuzzy.rank(library, query) { $0.name }.prefix(limit))
     }
-
-    /// Names close to a new one: two rows for one movement split its history.
-    public static func near(_ library: [ExerciseInfo], _ name: String) -> [ExerciseInfo] {
-        name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? [] : search(library, name, limit: 5)
-    }
 }
 
 public extension SupabaseReads {
@@ -119,7 +122,7 @@ public extension SupabaseReads {
             var rows: [ExerciseInfo] = []
             for n in 0..<10 {
                 let got = try decode([ExerciseInfo].self, try await get("exercises", [
-                    ("select", "id,name,equipment"), ("order", "name.asc,id.asc"), ("limit", "\(page)"), ("offset", "\(n * page)"),
+                    ("select", "id,name,equipment,primary_muscles,mechanic,force,category,level"), ("order", "name.asc,id.asc"), ("limit", "\(page)"), ("offset", "\(n * page)"),
                 ]))
                 rows += got
                 if got.count < page { break }
@@ -128,11 +131,16 @@ public extension SupabaseReads {
         }
     }
 
+    func heldLibrary() -> [ExerciseInfo]? {
+        guard let (data, _) = try? cache.get(Self.libraryKey) else { return nil }
+        return try? JSONDecoder().decode([ExerciseInfo].self, from: data)
+    }
+
     /// Read one at a time and kept, so the steps survive a basement.
     func exerciseDemo(id: String) async -> Cached<ExerciseDemo>? {
         await cached("exercise_demo", "exercise-demo:\(id)") {
             let rows = try decode([ExerciseDemo].self, try await get("exercises", [
-                ("select", "images,instructions"), ("id", "eq.\(id)"), ("limit", "1"),
+                ("select", "images,instructions,secondary_muscles"), ("id", "eq.\(id)"), ("limit", "1"),
             ]))
             return rows.first ?? ExerciseDemo(images: [], instructions: [])
         }
@@ -166,7 +174,8 @@ public extension SupabaseReads {
                 throw status >= 500 && e.code == nil ? NewExerciseError.noAnswer : NewExerciseError.refused(e.message)
             }
             guard let id = try? JSONDecoder().decode(String.self, from: data), !id.isEmpty else { throw NewExerciseError.noAnswer }
-            let made = ExerciseInfo(id: id, name: new.trimmedName, equipment: new.storedEquipment)
+            let made = ExerciseInfo(id: id, name: new.trimmedName, equipment: new.storedEquipment, primaryMuscles: [muscle],
+                                    mechanic: new.compound ? "compound" : "isolation", category: "strength", level: "intermediate")
             remember(made)
             return made
         }

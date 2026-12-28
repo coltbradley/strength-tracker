@@ -1,4 +1,5 @@
 import CoreBridge
+import StrengthPresentation
 import StrengthStore
 import StrengthSync
 import SwiftUI
@@ -14,6 +15,7 @@ struct StrengthApp: App {
     init() {
         UNUserNotificationCenter.current().delegate = notificationDelegate
         GarminSync.registerBackgroundTasks()
+        SystemParts.dress()
     }
 
     var body: some Scene {
@@ -22,16 +24,24 @@ struct StrengthApp: App {
                 .environment(model)
                 .environment(rest)
                 .tint(Theme.accent)
+                // Whatever names no type of its own, a form's rows above all.
+                .font(Words.body)
                 #if DEBUG
                 // The walkthrough asks for its theme: CI's simulator ignores the appearance setting.
                 .preferredColorScheme(AppModel.fixtureScheme)
                 #endif
                 .onChange(of: scenePhase) { _, phase in
                     if phase == .active { model.becameActive() }
-                    if phase == .background { model.garmin.schedule() }
+                    if phase == .background {
+                        model.left()
+                        model.garmin.schedule()
+                    }
                 }
                 // A run or ski day, or a coach's workout files (ST-53), shared from Files or Mail.
-                .onOpenURL { model.activityFiles.opened($0) }
+                // Or a tap on one of the app's own widgets.
+                .onOpenURL { url in
+                    if let place = GlancePlace(url) { Asks.shared.place = place } else { model.activityFiles.opened(url) }
+                }
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
                     model.becameActive()
                 }
@@ -68,17 +78,21 @@ struct RootView: View {
             case .misconfigured(let message):
                 Text(message).font(Typeface.sans(16)).padding(Theme.gutter).foregroundStyle(Theme.text)
             case .signedIn:
-                MainShell()
+                // One account's tabs, and what they hold, are never another's.
+                MainShell().id(model.account?.ownerId)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.paper.ignoresSafeArea())
         .onAppear { model.settings[SettingKeys.appearance].apply() }
         .onChange(of: model.settings[SettingKeys.appearance]) { _, a in a.apply() }
+        // A rest belongs to the account that was lifting: its alert goes with it.
+        .onChange(of: model.phase) { _, phase in if phase == .signedOut { rest.stop() } }
         .fullScreenCover(item: $model.presentedSession) { s in
             if let account = model.account {
                 SessionView(model: SessionModel(session: s, account: account, rest: rest,
                                                 deviceUnit: model.settings.unit))
+                    .modifier(AskedCheckIn())
             }
         }
     }
@@ -86,30 +100,49 @@ struct RootView: View {
 
 enum MainTab: String, CaseIterable { case train, program, record, trends }
 
+private struct TabIsShownKey: EnvironmentKey {
+    static let defaultValue = true
+}
+
+extension EnvironmentValues {
+    /// False inside a tab that is kept but not on screen. A tab is built once,
+    /// so what must be fresh when it is shown again reads this.
+    var tabIsShown: Bool {
+        get { self[TabIsShownKey.self] }
+        set { self[TabIsShownKey.self] = newValue }
+    }
+}
+
 /// The PWA's shell: a header with the wordmark and the sync mark, the screen,
 /// and a bottom bar of mono tabs (TRAIN · PROGRAM · RECORD · TRENDS) with a dot over the current.
+/// A tab is built when first opened and kept from then on: its scroll, its
+/// search and its open page are there on the way back. Tapping the current tab
+/// builds it anew, at its first page.
 struct MainShell: View {
     @Environment(AppModel.self) private var model
     @State private var tab: MainTab = .train
     @State private var showSettings = false
     /// Bumped when an import from shared files changed the running plan.
     @State private var planChanges = 0
+    @State private var visited: Set<MainTab> = [.train]
+    /// Bumped to send a tab back to its first page.
+    @State private var roots: [MainTab: Int] = [:]
 
     var body: some View {
         VStack(spacing: 0) {
-            AppHeader(showSettings: $showSettings)
-            Group {
-                switch tab {
-                case .train: TodayView()
-                case .program: ProgramView().id(planChanges)
-                case .record: RecordTab()
-                case .trends: TrendsTab()
+            AppHeader(screen: tab.rawValue.capitalized, showSettings: $showSettings)
+            // Laid over, so a page that is too wide widens itself at most, never the bars and the other tabs.
+            Color.clear.overlay(alignment: .topLeading) {
+                ZStack(alignment: .topLeading) {
+                    ForEach(MainTab.allCases, id: \.self) { t in
+                        if t == tab || visited.contains(t) { kept(t) }
+                    }
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
             FilmChip()
-            BottomTabs(tab: $tab)
+            BottomTabs(tab: tab, choose: choose)
         }
+        .onChange(of: tab) { _, t in visited.insert(t) }
         // A film goes on whatever screen is open, but never while lifting.
         .task(id: model.account?.ownerId) { FilmExporter.shared.attach(model) }
         .onChange(of: model.activeSession != nil) { _, isLifting in FilmExporter.shared.lifting(isLifting) }
@@ -120,21 +153,75 @@ struct MainShell: View {
             planChanges += 1
         })
         .modifier(ActivityFilesHandoff { tab = .record })
+        .modifier(AskedCheckIn(isOnTop: model.presentedSession == nil && !showSettings))
+        .onChange(of: Asks.shared.place, initial: true) { _, place in if let place { go(place) } }
+        .onChange(of: Asks.shared.start, initial: true) { _, asked in if asked != nil { go(.today) } }
+    }
+
+    /// Asked for from outside the app. A workout on screen stays on screen.
+    private func go(_ place: GlancePlace) {
+        // Said by the sheet itself, over whatever is open (AskedCheckIn).
+        if place == .checkIn {
+            showSettings = false
+            return
+        }
+        guard model.presentedSession == nil else {
+            Asks.shared.place = nil
+            return
+        }
+        showSettings = false
+        if case .program = place {
+            tab = .program // It takes the day itself.
+            return
+        }
+        tab = .train
+        Asks.shared.place = nil
+        if place == .session { model.presentedSession = model.activeSession }
+    }
+
+    private func choose(_ t: MainTab) {
+        if t == tab { roots[t, default: 0] += 1 } else { tab = t }
+    }
+
+    /// One tab, out of sight, out of reach and out of VoiceOver's way unless it is the current one.
+    private func kept(_ t: MainTab) -> some View {
+        let isShown = t == tab
+        return screen(t)
+            .id(roots[t, default: 0])
+            .environment(\.tabIsShown, isShown)
+            .opacity(isShown ? 1 : 0)
+            .allowsHitTesting(isShown)
+            .accessibilityHidden(!isShown)
+            .zIndex(isShown ? 1 : 0)
+    }
+
+    @ViewBuilder private func screen(_ t: MainTab) -> some View {
+        switch t {
+        case .train: TodayView()
+        case .program: ProgramView().id(planChanges)
+        case .record: RecordTab()
+        case .trends: TrendsTab()
+        }
     }
 }
 
+/// As in the system's own bars, the words here stop growing: wider than the
+/// screen they would push every page off its side (`Typeface.bar`).
 struct AppHeader: View {
+    /// The tab under it, for a report.
+    let screen: String
     @Binding var showSettings: Bool
     @State private var showCoach = false
 
     var body: some View {
-        HStack(spacing: Tokens.s6) {
-            Text("SET").font(Typeface.mono(16, .bold)).tracking(16 * Tokens.track2).foregroundStyle(Theme.text)
+        HStack(spacing: Tokens.s4) {
+            Text("SET").font(Typeface.bar(16, .bold)).tracking(16 * Tokens.track2).foregroundStyle(Theme.text)
             Spacer()
             SyncChip()
+            BugBarButton(screen: screen).inBar
             Button { showCoach = true } label: {
                 Label("Coach", systemImage: "bubble.left").labelStyle(.titleAndIcon)
-                    .font(Typeface.mono(14, .bold)).textCase(.uppercase).foregroundStyle(Theme.textDim)
+                    .font(Typeface.bar(14, .bold)).textCase(.uppercase).foregroundStyle(Theme.textDim)
                     .frame(minHeight: Theme.minTarget)
             }
             .accessibilityIdentifier("open-coach")
@@ -146,25 +233,27 @@ struct AppHeader: View {
             .accessibilityLabel("Settings")
         }
         .padding(.horizontal, Theme.gutter)
-        .frame(minHeight: 64)
+        .frame(minHeight: 48)
         .overlay(alignment: .bottom) { Rectangle().fill(Theme.rule).frame(height: 1) }
     }
 }
 
 struct BottomTabs: View {
-    @Binding var tab: MainTab
+    let tab: MainTab
+    let choose: (MainTab) -> Void
 
     var body: some View {
         HStack {
             ForEach(MainTab.allCases, id: \.self) { t in
-                Button { tab = t } label: {
+                Button { choose(t) } label: {
                     VStack(spacing: 4) {
                         Circle().fill(tab == t ? Theme.accent : .clear).frame(width: 5, height: 5)
                         Text(t.rawValue.uppercased())
-                            .font(Typeface.mono(15, .bold)).tracking(15 * Tokens.track2)
+                            .font(Typeface.bar(15, .bold)).tracking(15 * Tokens.track2)
+                            .lineLimit(1).minimumScaleFactor(0.6)
                             .foregroundStyle(tab == t ? Theme.text : Theme.textDim)
                     }
-                    .frame(maxWidth: .infinity, minHeight: 56)
+                    .frame(maxWidth: .infinity, minHeight: 50)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -186,16 +275,20 @@ struct SyncChip: View {
     var body: some View {
         Button { showQueue = true } label: {
             Text(mark)
-                .font(Typeface.mono(model.counts.pending > 0 ? 14 : 18, .bold))
-                .foregroundStyle(model.counts.dead > 0 ? Theme.danger : Theme.text)
-                .frame(width: 44, height: 44)
-                .overlay(Circle().stroke(model.counts.dead > 0 ? Theme.danger : Theme.rule, lineWidth: 1.5))
+                .font(Typeface.bar(model.counts.pending > 0 ? 13 : 17, .bold)).lineLimit(1).minimumScaleFactor(0.8)
+                .foregroundStyle(model.counts.dead > 0 ? Theme.danger : isWaiting ? Theme.text : Theme.textDim)
+                .frame(width: 30, height: 30)
+                // Ringed only while something waits or is wrong.
+                .overlay(Circle().stroke(model.counts.dead > 0 ? Theme.danger : isWaiting ? Theme.controlOutline : .clear, lineWidth: 1.5))
+                .frame(minWidth: Theme.minTarget, minHeight: Theme.minTarget)
+                .contentShape(Rectangle())
         }
         .accessibilityIdentifier("sync-chip")
         .accessibilityLabel(label)
         .sheet(isPresented: $showQueue) { QueueView() }
     }
 
+    var isWaiting: Bool { model.counts.pending + model.counts.dead + model.counts.held > 0 }
     var held: Bool { model.uploadStatus.state == .held && model.counts.pending > 0 }
 
     var mark: String {

@@ -1,134 +1,234 @@
 import CoreBridge
+import StrengthPresentation
 import StrengthStore
 import StrengthSync
+import StrengthUI
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// One past session: what was done, planned, noted and skipped. It needs only
+/// the session's id, so any screen inside a NavigationStack can open it.
 struct SessionDetailView: View {
     @Environment(AppModel.self) private var model
-    let summary: SessionSummary
-    var title: String?
+    let id: String
+    @State private var summary: SessionSummary?
+    @State private var title: String?
     @State private var sets: [LoggedSet] = []
     @State private var notes: [String: String] = [:]
     @State private var skips: [SessionSkipInsert] = []
+    @State private var planned: [AskedLift] = []
     @State private var stale: Cached<[SetRow]>?
     /// Reads that gave neither an answer nor a saved copy.
     @State private var missing: [String] = []
     @State private var read = false
     @State private var names: [String: String] = [:]
+    @State private var namesFailed = false
+    @State private var openLift: String?
+    /// The reps each lift was the most ever for, where it was.
+    @State private var bests: [String: [Int]] = [:]
+    /// What each lift uses, to draw its bar.
+    @State private var kits: [String: ExerciseInfo] = [:]
+    @State private var sharing: SharedSession?
+
+    /// The unit the session was logged in, when it has just ended; else the account's.
+    private let loggedIn: LoadUnit?
+
+    init(id: String, summary: SessionSummary? = nil, title: String? = nil, unit: LoadUnit? = nil) {
+        self.id = id
+        loggedIn = unit
+        _summary = State(initialValue: summary)
+        _title = State(initialValue: title)
+    }
+
+    var unit: LoadUnit { loggedIn ?? model.settings.unit }
+
+    var page: SessionPage {
+        SessionPage.build(sets: sets.compactMap { RecordSet($0.row, receipt: $0.receipt) }, notes: notes, planned: planned, unit: unit)
+    }
 
     var body: some View {
+        let page = self.page
         ScrollView {
             VStack(alignment: .leading, spacing: Tokens.s6) {
-                if let title { Text(title).font(Typeface.sans(28, .heavy, relativeTo: .title)).foregroundStyle(Theme.text) }
-                Text(RecordView.when(summary)).eyebrow(weight: .bold)
-                if let rpe = summary.sessionRpe {
-                    Text("Session RPE \(jsNumberText(rpe))").font(Typeface.mono(15, .bold)).foregroundStyle(Theme.text)
-                }
-                if let stale, let why = stale.stale { StaleNote(stale: why, asOf: stale.fetchedAt) }
-                if !missing.isEmpty {
-                    Text("Couldn’t load this session’s \(missing.formatted(.list(type: .and))).")
-                        .font(Typeface.sans(14)).foregroundStyle(Theme.textDim)
-                    Button("Try again") { Task { await load() } }.buttonStyle(LinkButtonStyle())
-                }
-                if read, sets.isEmpty, !missing.contains("sets") {
-                    Text("No sets in this session.").font(Typeface.sans(16)).foregroundStyle(Theme.textDim)
-                }
-                ForEach(grouped, id: \.0) { exerciseId, rows in
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text(names[exerciseId] ?? "Exercise").font(Typeface.sans(18, .bold)).foregroundStyle(Theme.text)
-                            .padding(.bottom, Tokens.s4)
-                        ForEach(Array(rows.enumerated()), id: \.element.id) { i, s in
-                            HStack(spacing: Tokens.s6) {
-                                Text("\(i + 1)").font(Typeface.mono(14)).foregroundStyle(Theme.textDim).frame(width: 22, alignment: .leading)
-                                Text(formatSet(s.row, unit: model.settings.unit))
-                                    .font(Typeface.mono(15)).foregroundStyle(Theme.text)
-                                Spacer()
-                                Text(receiptMark(s.receipt)).font(Typeface.mono(15, .bold)).foregroundStyle(receiptColor(s.receipt))
-                                    .accessibilityLabel(s.receipt.label)
-                            }
-                            .frame(minHeight: Theme.minTarget)
-                            if let note = notes[s.id], !note.isEmpty {
-                                Text(note).font(Typeface.sans(14)).foregroundStyle(Theme.textDim)
-                                    .padding(.leading, 22 + Tokens.s6).padding(.bottom, Tokens.s4)
-                            }
-                        }
+                header(page)
+                problems
+                if read {
+                    ForEach(page.lifts) { lift in
+                        SessionLiftCard(lift: lift, name: names[lift.id], review: SetReceipt.needsReview("").label,
+                                        best: Bests.words(bests[lift.id] ?? [])) { openLift = lift.id }
                     }
-                    .cardStyle(radius: Tokens.radiusCard)
                 }
-                if !skips.isEmpty {
-                    VStack(alignment: .leading, spacing: Tokens.s4) {
-                        Text("Skipped").eyebrow(weight: .bold)
-                        ForEach(skips, id: \.id) { k in
-                            Text((names[k.exerciseId] ?? "Exercise") + (k.scope == .warmups ? " · warmups" : "")
-                                 + (k.reason.map { " · \($0)" } ?? ""))
-                                .font(Typeface.sans(16)).foregroundStyle(Theme.text)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .cardStyle(radius: Tokens.radiusCard)
-                    .accessibilityIdentifier("session-skips")
-                }
+                if !skips.isEmpty { SessionSkipsCard(skips: skipped) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(Theme.gutter)
         }
         .background(Theme.paper)
+        .navigationTitle("Session")
         .navigationBarTitleDisplayMode(.inline)
+        .navigationDestination(item: $openLift) { LiftView(exerciseId: $0, name: names[$0]) }
+        .toolbar {
+            if read, !namesFailed, summary?.endedAt != nil, picture(page) != nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { sharing = shared(page) } label: {
+                        Image(systemName: "square.and.arrow.up")
+                    }
+                    .accessibilityLabel("Share a picture")
+                    .accessibilityIdentifier("session-share")
+                }
+            }
+        }
+        // As it is now: a best read after the sheet opened is still drawn on it.
+        .sheet(item: $sharing) { SessionPictureSheet(shared: shared(page) ?? $0) }
         .task { await load() }
         .onChange(of: model.localRevision) { Task { await load() } }
+        .onChange(of: model.logRevision) {
+            // A mark for a set not saved goes as soon as it is.
+            guard let account = model.account, sets.contains(where: { $0.receipt != .saved }) else { return }
+            Task { await loadSets(account) }
+        }
     }
 
-    var grouped: [(String, [LoggedSet])] {
-        var order: [String] = []
-        var by: [String: [LoggedSet]] = [:]
-        for s in sets {
-            if by[s.row.exerciseId] == nil { order.append(s.row.exerciseId) }
-            by[s.row.exerciseId, default: []].append(s)
+    @ViewBuilder
+    func header(_ page: SessionPage) -> some View {
+        Text(SessionPage.title(label: title, lifts: page.lifts.compactMap { names[$0.id] }))
+            .font(Typeface.sans(28, .heavy, relativeTo: .title)).foregroundStyle(Theme.text)
+            .accessibilityAddTraits(.isHeader)
+        if let line { Text(line).font(Words.body).foregroundStyle(Theme.textDim).accessibilityIdentifier("session-line") }
+        if let note = summary?.notes, !note.isEmpty {
+            Text(note).font(Words.body).foregroundStyle(Theme.text)
         }
-        return order.map { ($0, by[$0]!) }
     }
+
+    func shared(_ page: SessionPage) -> SharedSession? { picture(page).map { SharedSession(picture: $0, bar: heaviestBar) } }
+
+    func picture(_ page: SessionPage) -> SessionPicture? {
+        let started = summary.flatMap { ISOTime.date($0.startedAt) }
+        return SessionPicture.build(page: page, title: SessionPage.title(label: title, lifts: page.lifts.compactMap { names[$0.id] }),
+                                    names: names, bests: bests, day: started.map { Dates.localDate($0, .current) } ?? model.localDate,
+                                    started: started, ended: summary?.endedAt.flatMap(ISOTime.date))
+    }
+
+    /// The heaviest bar of the session as this gym loads it, when there was one.
+    var heaviestBar: PlateLoadout? {
+        let prefs = model.account?.prefs.state().prefs ?? [:], gym = GymInventory(model.settings, unit)
+        let bars = sets.map(\.row).filter { $0.setType != .warmup && kits[$0.exerciseId]?.equipment == "barbell" }
+        guard let top = bars.max(by: { $0.loadKg < $1.loadKg }), let kit = kits[top.exerciseId] else { return nil }
+        let p = LoadPresentation.resolve(equipment: kit.equipment, name: kit.name, prescribed: nil,
+                                         overrides: LoadOverrides(barKg: prefs[top.exerciseId]?.barKg), unit: unit, gym: gym)
+        guard let split = p.plateSplit(totalKg: top.loadKg, inventoryKg: gym.platesKg, unit: unit), split.exact, !split.plates.isEmpty
+        else { return nil }
+        return PlateLoadout(split: split, baseKg: p.baseKg, unit: unit, baseName: p.baseName)
+    }
+
+    var line: String? {
+        guard let s = summary, let started = ISOTime.date(s.startedAt) else { return nil }
+        return SessionPage.line(day: Dates.localDate(started, .current), started: started, ended: s.endedAt.flatMap(ISOTime.date),
+                                sets: read && !missing.contains("sets") ? sets.count : nil,
+                                warmups: sets.filter { $0.row.setType == .warmup }.count, rpe: s.sessionRpe, today: model.localDate)
+    }
+
+    @ViewBuilder var problems: some View {
+        if let stale, let why = stale.stale { StaleNote(stale: why, asOf: stale.fetchedAt) }
+        if !missing.isEmpty {
+            dim("Couldn’t load this session’s \(missing.formatted(.list(type: .and))).")
+            Button("Try again") { Task { await load() } }.buttonStyle(LinkButtonStyle())
+        }
+        if namesFailed { dim("Couldn’t load names.") }
+        if !read { ProgressView().frame(maxWidth: .infinity, minHeight: 120) }
+        if read, sets.isEmpty, !missing.contains("sets") { dim(RecordWords.noSetsInSession) }
+    }
+
+    var skipped: [SessionRead.Skip] {
+        skips.map { SessionRead.Skip(id: $0.id, words: RecordWords.skip(names[$0.exerciseId], warmupsOnly: $0.scope == .warmups, reason: $0.reason)) }
+    }
+
+    func dim(_ s: String) -> some View { Text(s).font(Words.note).foregroundStyle(Theme.textDim) }
+
+    // MARK: Loading
 
     func load() async {
         guard let account = model.account else { return }
+        if summary == nil { summary = await find(account) }
+        await loadSets(account)
+        await nameExercises(account)
+        read = true
+        async let plan = account.records.planned(sessionId: id)
+        await nameDay(account)
+        // Only said when it is known: a session without it is still whole.
+        if let answer = await plan { planned = answer.value }
+        await findBests(account)
+    }
+
+    /// Each lift's bests as they stood that day, from the reads its own page is made of.
+    private func findBests(_ account: Account) async {
+        let ids = page.lifts.map(\.id), log = (try? account.log.all()) ?? []
+        guard !ids.isEmpty else { return }
+        for x in await account.reads.exercises(ids: ids.sorted())?.value ?? [] { kits[x.id] = x }
+        // All asked for together: a session of eight lifts is one wait, not eight.
+        let records = account.records, session = id
+        let asked = ids.map { lift in (lift, Task { await records.history(of: lift, besides: session, log: log) }) }
+        for (lift, answer) in asked {
+            let done = sets.map(\.row).filter { $0.exerciseId == lift }.compactMap { PastSet($0) }
+            let history = await answer.value
+            let kit = kits[lift]
+            bests[lift] = Bests.standing(session: done, history: history, isHandHeld: Bests.isHandHeld(equipment: kit?.equipment, name: kit?.name ?? ""))
+        }
+    }
+
+    /// The session's own row, for a page opened by its id alone.
+    private func find(_ account: Account) async -> SessionSummary? {
+        if let rows = await account.localRows(refreshing: false, online: model.isOnline), let all = await rows.record()?.value.sessions,
+           let held = all.first(where: { $0.id == id }) { return held }
+        let server = await account.records.session(id: id)
+        let log = (try? account.log.all()) ?? []
+        return SessionHistory.merged(server?.value ?? [], log: log, readAt: server?.fetchedAt).first { $0.id == id }
+    }
+
+    private func nameDay(_ account: Account) async {
+        guard title == nil, let day = summary?.plannedWorkoutId, let pw = await account.reads.plannedWorkouts(ids: [day])?.value.first else { return }
+        title = DayTitle.of(pw.label, index: pw.dayIndex)
+    }
+
+    private func loadSets(_ account: Account) async {
         // The synced rows (ST-167), with this phone's log already over them.
         if let rows = await account.localRows(refreshing: false, online: model.isOnline),
-           let answer = await rows.session(summary.id, identityMatches: account.worker.identityMatches()) {
+           let answer = await rows.session(id, identityMatches: account.worker.identityMatches()) {
             sets = answer.value.sets
             notes = answer.value.notes
             skips = answer.value.skips
             stale = answer.stale == nil ? nil : Cached(value: [], fetchedAt: answer.fetchedAt, stale: answer.stale)
             missing = []
             names.merge(answer.value.names) { $1 }
-            await nameExercises(account)
-            read = true
             return
         }
-        let server = await account.reads.sessionSets(sessionId: summary.id)
-        sets = (try? SessionWrites.liveSets(account.log, sessionId: summary.id, serverSets: server?.value ?? [],
+        let server = await account.reads.sessionSets(sessionId: id)
+        sets = (try? SessionWrites.liveSets(account.log, sessionId: id, serverSets: server?.value ?? [],
                                             identityMatches: account.worker.identityMatches())) ?? []
-        let savedNotes = await account.records.setNotes(sessionId: summary.id, setIds: sets.map(\.id))
-        let savedSkips = await account.records.skips(sessionId: summary.id)
+        async let notesAnswer = account.records.setNotes(sessionId: id, setIds: sets.map(\.id))
+        async let skipsAnswer = account.records.skips(sessionId: id)
+        let savedNotes = await notesAnswer, savedSkips = await skipsAnswer
         stale = server?.stale == nil ? nil : server
-        missing = [server == nil ? "sets" : nil, savedNotes == nil ? "notes" : nil, savedSkips == nil ? "skipped exercises" : nil]
+        // Begun here, all of it is in this phone's log: nothing is missing offline.
+        let begunHere = ((try? account.log.forSession(id)) ?? []).contains { $0.name == .insertSession }
+        missing = begunHere ? [] : [server == nil ? "sets" : nil, savedNotes == nil ? "notes" : nil, savedSkips == nil ? "skipped exercises" : nil]
             .compactMap { $0 }
 
         // This phone's own copies last: what it wrote is newer than what it read.
         notes = Dictionary((savedNotes?.value ?? []).map { ($0.setId, $0.note) }, uniquingKeysWith: { a, _ in a })
-        notes.merge((try? SessionWrites.localNotes(account.log, sessionId: summary.id)) ?? [:]) { _, mine in mine }
-        let mine = ((try? account.log.forSession(summary.id)) ?? []).filter { $0.name == .insertSessionSkip }
+        notes.merge((try? SessionWrites.localNotes(account.log, sessionId: id)) ?? [:]) { _, mine in mine }
+        let mine = ((try? account.log.forSession(id)) ?? []).filter { $0.name == .insertSessionSkip }
             .compactMap { try? $0.decodeArgs(SessionSkipInsert.self) }
         let known = savedSkips?.value ?? []
         skips = known + mine.filter { m in !known.contains { $0.id == m.id } }
-
-        await nameExercises(account)
-        read = true
     }
 
     private func nameExercises(_ account: Account) async {
         let ids = Set(sets.map(\.row.exerciseId) + skips.map(\.exerciseId)).filter { names[$0] == nil }.sorted()
-        guard !ids.isEmpty, let ex = await account.reads.exercises(ids: ids) else { return }
-        for e in ex.value { names[e.id] = e.name }
+        if !ids.isEmpty, let ex = await account.reads.exercises(ids: ids) {
+            for e in ex.value { names[e.id] = e.name }
+        }
+        namesFailed = ids.contains { names[$0] == nil }
     }
 }
 
@@ -156,9 +256,9 @@ struct QueueView: View {
                     LabeledContent("Saved", value: "\(model.counts.acked)")
                     if model.uploadStatus.state == .held {
                         Text("Held: these changes belong to the account this log was made with. They send when that account is signed in.")
-                            .font(.footnote).foregroundStyle(Theme.textDim)
+                            .font(Words.small).foregroundStyle(Theme.textDim)
                     }
-                    if let e = model.uploadStatus.lastError { Text(e).font(.footnote).foregroundStyle(Theme.textDim) }
+                    if let e = model.uploadStatus.lastError { Text(e).font(Words.small).foregroundStyle(Theme.textDim) }
                 }
                 Section("Not yet saved") {
                     if rows.isEmpty { Text("Nothing waiting.").foregroundStyle(Theme.textDim) }
@@ -170,21 +270,21 @@ struct QueueView: View {
                                 Text(m.state == .dead ? "Needs review"
                                      : m.state == .held ? (m.lastErrorCode == "version_too_old" ? "Needs app update" : "Waiting")
                                      : model.uploadStatus.state == .held ? "Held" : "On this phone")
-                                    .font(.caption).foregroundStyle(m.state == .dead ? Theme.danger : Theme.textDim)
+                                    .font(Words.small).foregroundStyle(m.state == .dead ? Theme.danger : Theme.textDim)
                             }
                             Text(ISOTime.date(m.createdAt)?.formatted(.relative(presentation: .named)) ?? m.createdAt)
-                                .font(.caption).foregroundStyle(Theme.textDim)
+                                .font(Words.small).foregroundStyle(Theme.textDim)
                             if let e = m.lastError {
-                                Text(e.message).font(.caption).foregroundStyle(Theme.textDim)
+                                Text(e.message).font(Words.small).foregroundStyle(Theme.textDim)
                                 if m.state == .dead, !isRetryable(m) {
                                     Text("The server refused this row itself; retrying would get the same answer. Export it before changing anything.")
-                                        .font(.caption).foregroundStyle(Theme.danger)
+                                        .font(Words.small).foregroundStyle(Theme.danger)
                                 }
                             }
                         }
                     }
                 }
-                if let message { Text(message).font(.footnote) }
+                if let message { Text(message).font(Words.small) }
             }
             .navigationTitle("Changes on this phone")
             .navigationBarTitleDisplayMode(.inline)

@@ -49,12 +49,21 @@ final class ExerciseLibraryTests: XCTestCase {
         expectation(for: NSPredicate(format: "label == 'Dumbell Curls'"), evaluatedWith: title)
         waitForExpectations(timeout: 5)
 
-        tap(menu)
-        tap(app.buttons["Report a problem"])
+        tap(app.buttons["bug-button-workout"])
         tap(app.descendants(matching: .any)["report-text"].firstMatch)
         app.typeText("The rest clock stopped")
         shot(app, "report-a-problem")
         tap(app.buttons["report-send"])
         XCTAssertTrue(app.staticTexts["report-sent"].waitForExistence(timeout: 5))
+    }
+
+    func testBugButtonAsksOnTheScreenItIsOn() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uitest"]
+        app.launch()
+        tap(app.buttons["bug-button-train"])
+        XCTAssertTrue(app.descendants(matching: .any)["report-text"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Train'")).firstMatch.exists)
+        tap(app.buttons["Close"])
     }
 }

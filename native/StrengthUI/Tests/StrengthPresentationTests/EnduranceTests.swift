@@ -10,6 +10,15 @@ struct ActivityListTests {
         return ActivityListModel.weeks(page.value, timeZone: utc)
     }
 
+    @Test("one kind lists only its own, without the week's totals for everything; the list reaches years back in two steps")
+    func oneKind() async throws {
+        let page = try #require(await FixtureReads().activities(limit: 50)).value, zone = TimeZone(identifier: "UTC")!
+        let runs = ActivityListModel.weeks(page, only: .runs, timeZone: zone).flatMap(\.rows).map(\.id)
+        #expect(!runs.isEmpty && runs == page.activities.filter { Sport.isRun($0.sport) }.map(\.id))
+        #expect(ActivityListModel.weeks(page, only: .runs, timeZone: zone).allSatisfy { $0.summary == nil })
+        #expect(ActivityListModel.more(than: 200) == 800 && ActivityListModel.more(than: 800) == 3_000 && ActivityListModel.more(than: 3_000) == 6_000)
+    }
+
     @Test("rows say unknown, unrated and indoor in words, never as zero")
     func rows() async throws {
         let weeks = try await fixture()
@@ -41,6 +50,22 @@ struct ActivityListTests {
         #expect(ActivityListModel.weeks(page, timeZone: utc).first?.id == "2026-11-30")
         #expect(ActivityListModel.weeks(page, timeZone: auckland).first?.id == "2026-12-07")
         #expect(ActivityListModel.weeks(page, timeZone: utc).first?.summary == nil)
+    }
+
+    @Test("a page that stops part-way does not head its last week with the whole week's totals")
+    func partWeek() {
+        let runs = ["2026-12-06", "2026-11-26"].map { Activity(id: $0, sport: "run", startedAt: "\($0)T18:00:00+00:00") }
+        let totals = ["2026-11-30", "2026-11-23"].map { EnduranceWeek(weekStart: $0, activities: 4, runs: 4, movingS: nil, distanceM: nil, ascentM: nil, descentM: nil) }
+        var page = ActivityPage(activities: runs, copies: [], weeks: totals, hasOlder: true)
+        #expect(ActivityListModel.weeks(page, timeZone: utc).map { $0.summary != nil } == [true, false])
+        page.hasOlder = false
+        #expect(ActivityListModel.weeks(page, timeZone: utc).map { $0.summary != nil } == [true, true])
+    }
+
+    @Test("a day without a name counts from one, and no screen calls a phone a Mac")
+    func words() {
+        #expect(DayTitle.of(nil, index: 0) == "Day 1" && DayTitle.of(" ", index: 2) == "Day 3" && DayTitle.of("Upper A", index: 0) == "Upper A")
+        #expect(!Freshness.nothingYet.contains("Mac"))
     }
 }
 
@@ -257,8 +282,8 @@ struct WellnessTests {
         let tiles = WellnessModel.tiles(s, today: "2026-12-08", unit: .kg, timeZone: utc)
         #expect(tiles.map(\.title) == ["Sleep", "Resting heart rate", "HRV, overnight", "Weight"])
         #expect(tiles[0].value == "7 h 12 min")
-        #expect(tiles[0].valueNote == "7-day mean, n=7")
-        #expect(tiles[1].bandText == "Your 28-day band 50 bpm to 54 bpm (n=28)")
+        #expect(tiles[0].valueNote == "average of 7 nights")
+        #expect(tiles[1].bandText == "Your usual range 50 bpm to 54 bpm, from 28 nights")
         #expect(tiles[2].points.count == 27)
         #expect(tiles[3].value == "78.4 kg")
         #expect(tiles[3].bandText == "3 in 28 days: 2 from a scale, 1 typed by you")
@@ -277,10 +302,10 @@ struct WellnessTests {
         }
         let young = tile(signal(n: 5, baseline: 9, days: 14))
         #expect(young.value == "60 ms" && young.band == nil)
-        #expect(young.bandText == "Band: not enough nights yet (n=9)")
+        #expect(young.bandText == "No usual range yet, only 9 nights")
         #expect(tile(signal(n: 2, baseline: 20, days: 90)).value == "Not enough data")
         #expect(tile(signal(n: 0, baseline: 20, days: 90)).value == "No recent nights")
-        #expect(tile(signal(n: 5, baseline: 20, days: 90)).bandText == "Band: none, these nights did not vary (n=20)")
+        #expect(tile(signal(n: 5, baseline: 20, days: 90)).bandText == "No usual range: 20 nights that did not vary")
     }
 
     @Test("no weigh-ins is a plain statement, in the athlete's window and unit")

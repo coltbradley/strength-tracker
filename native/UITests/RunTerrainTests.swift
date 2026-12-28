@@ -32,6 +32,7 @@ final class RunTerrainTests: XCTestCase {
         let cancel = app.buttons["film-cancel"].firstMatch
         XCTAssertTrue(cancel.waitForExistence(timeout: 8), "no chip: \(app.debugDescription)")
         XCTAssertGreaterThanOrEqual(cancel.frame.height, 44)
+        XCTAssertGreaterThanOrEqual(cancel.frame.minY, terrain.frame.maxY - 1, "the chip lies on the map")
         shot(app, "film-chip", "light")
 
         XCUIDevice.shared.press(.home)
@@ -62,7 +63,7 @@ final class RunTerrainTests: XCTestCase {
         Thread.sleep(forTimeInterval: 3) // the opening move
     }
 
-    private func open(_ theme: String, _ more: [String] = []) -> XCUIApplication {
+    private func open(_ theme: String, _ more: [String] = [], racing: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-demo", "-\(theme)"] + more
         // As in WalkthroughScreenshots: the simulator reads this Mac's disk.
@@ -75,6 +76,13 @@ final class RunTerrainTests: XCTestCase {
         let run = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Long trail run'")).firstMatch
         for _ in 0..<6 where !(run.waitForExistence(timeout: 2) && run.isHittable) { app.swipeUp() }
         tapWhenReady(run)
+        if racing {
+            let older = app.buttons["same-ground-r-1"]
+            for _ in 0..<4 where !(older.waitForExistence(timeout: 3) && older.isHittable) { app.swipeUp() }
+            tapWhenReady(older)
+            shot(app, "same-ground", theme)
+            for _ in 0..<4 where !app.buttons["run-map"].isHittable { app.swipeDown() }
+        }
         tapWhenReady(app.buttons["run-map"])
         return app
     }
@@ -90,22 +98,32 @@ final class RunTerrainTests: XCTestCase {
     }
 
     private func walk(_ theme: String) {
-        let app = open(theme)
+        let app = open(theme, racing: true)
         let terrain = solid(app)
         waitUntilDrawn(terrain, app)
         XCTAssertFalse(app.buttons["map-locate"].exists, "the 3D view cannot show the phone")
         shot(app, "terrain", theme)
+
+        // The playhead marks a moment on the ground, and where the older run was by then.
+        let playhead = app.descendants(matching: .any)["playhead"].firstMatch
+        XCTAssertTrue(playhead.waitForExistence(timeout: 5))
+        playhead.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5)).press(forDuration: 0.05, thenDragTo: playhead.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.5)))
+        XCTAssertTrue((playhead.value as? String ?? "").contains("Heart rate"), "\(playhead.value ?? "")")
+        XCTAssertTrue((playhead.value as? String ?? "").contains("Of Sun 18 Oct"), "\(playhead.value ?? "")")
+        shot(app, "terrain-playhead", theme)
 
         terrain.swipeLeft()
         terrain.pinch(withScale: 2.5, velocity: 2)
         Thread.sleep(forTimeInterval: 1)
         shot(app, "terrain-turned", theme)
 
-        tapWhenReady(app.buttons["map-steepness"])
+        tapWhenReady(app.buttons["map-tint"])
+        tapWhenReady(app.buttons["Steepness"].firstMatch)
         tapWhenReady(app.buttons["terrain-whole"])
         Thread.sleep(forTimeInterval: 2)
         shot(app, "terrain-steepness", theme)
-        app.buttons["map-steepness"].tap()
+        app.buttons["map-tint"].tap()
+        tapWhenReady(app.buttons["One colour"].firstMatch)
 
         // Another look, drawn on the same ground.
         tapWhenReady(app.buttons["map-look"])

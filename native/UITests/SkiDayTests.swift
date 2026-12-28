@@ -22,6 +22,18 @@ final class SkiDayTests: XCTestCase {
         e.tap()
     }
 
+    /// The page under an open map has a playhead of its own.
+    private func topmost(_ all: XCUIElementQuery) -> XCUIElement {
+        XCTAssertTrue(all.firstMatch.waitForExistence(timeout: 8))
+        // The map's own comes a moment after the map, before or after the page's.
+        // The page's is covered, so it cannot be tapped.
+        for _ in 0..<20 {
+            if let own = all.allElementsBoundByIndex.first(where: \.isHittable) { return own }
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+        return all.firstMatch
+    }
+
     private func reach(_ e: XCUIElement, in app: XCUIApplication) {
         for _ in 0..<8 where !(e.exists && e.isHittable) { app.swipeUp() }
         XCTAssertTrue(e.exists && e.isHittable, "\(e) out of reach")
@@ -85,15 +97,40 @@ final class SkiDayTests: XCTestCase {
         let painted = app.descendants(matching: .any)["ski-picture"].firstMatch
         XCTAssertTrue(painted.waitForExistence(timeout: 60), "the resort is painted")
         shot(app, "ski-trail-map-golden", theme)
-        app.buttons["ski-picture-look"].firstMatch.tap()
+        // A part off, and the picture is drawn without it; it is remembered.
+        func shows(_ what: String) {
+            let drawn = expectation(for: NSPredicate(format: "value CONTAINS %@", what), evaluatedWith: painted)
+            wait(for: [drawn], timeout: 60)
+        }
+        tapWhenReady(app.buttons["map-look"])
+        let names = app.switches["ski-part-dayNames"].firstMatch, parts = app.scrollViews["ski-picture-sheet"]
+        XCTAssertTrue(parts.waitForExistence(timeout: 5))
+        shot(app, "ski-parts", theme)
+        for _ in 0..<4 where !(names.isHittable && names.frame.maxY < app.frame.maxY - 40) { parts.swipeUp() }
+        XCTAssertEqual(names.value as? String, "1")
+        names.switches.firstMatch.tap()
+        XCTAssertEqual(names.value as? String, "0")
+        shows("Names of your runs and lifts")
+        for _ in 0..<3 where !app.buttons["Frost"].firstMatch.isHittable { parts.swipeDown() }
         tapWhenReady(app.buttons["Frost"].firstMatch)
-        // Gone while Frost is painted, unless that was too quick to see.
-        _ = painted.waitForNonExistence(timeout: 3)
-        XCTAssertTrue(painted.waitForExistence(timeout: 60))
-        shot(app, "ski-trail-map-frost", theme, after: 2)
+        shows("Frost, without")
+        // Back on, for whoever opens the map next.
+        for _ in 0..<4 where !(names.isHittable && names.frame.maxY < app.frame.maxY - 40) { parts.swipeUp() }
+        names.switches.firstMatch.tap()
+        XCTAssertEqual(names.value as? String, "1")
+        app.buttons["Close"].firstMatch.tap()
+
+        // The playhead: a moment of the day on the picture, then on the other maps.
+        let playhead = app.descendants(matching: .any)["playhead"].firstMatch
+        XCTAssertTrue(playhead.waitForExistence(timeout: 5))
+        XCTAssertGreaterThanOrEqual(playhead.frame.height, 44)
+        playhead.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5)).press(forDuration: 0.05, thenDragTo: playhead.coordinate(withNormalizedOffset: CGVector(dx: 0.09, dy: 0.5)))
+        playhead.coordinate(withNormalizedOffset: CGVector(dx: 0.09, dy: 0.5)).tap()
+        XCTAssertTrue((playhead.value as? String ?? "").contains("km/h"), "\(playhead.value ?? "")")
+        shot(app, "ski-trail-map-frost", theme)
         tapWhenReady(app.buttons["map-2d"])
         XCTAssertTrue(app.buttons["map-locate"].waitForExistence(timeout: 8))
-        XCTAssertFalse(app.buttons["map-steepness"].exists, "steepness is for a run on foot")
+        XCTAssertFalse(app.buttons["map-tint"].exists, "one run brought out keeps its own colour")
         shot(app, "ski-map", theme, after: 4)
         tapWhenReady(app.buttons["map-look"])
         let part = app.switches["map-part-ski"].firstMatch
@@ -110,6 +147,19 @@ final class SkiDayTests: XCTestCase {
 
         tapWhenReady(whole)
         XCTAssertTrue(whole.waitForNonExistence(timeout: 5))
+
+        // The whole day on the painted map, by speed. That tap can scroll the
+        // page, and the middle of a half-hidden map is not the map.
+        for _ in 0..<3 { app.swipeDown() }
+        tapWhenReady(app.buttons["run-map"])
+        tapWhenReady(app.buttons["map-tint"])
+        tapWhenReady(app.buttons["Speed"].firstMatch)
+        XCTAssertTrue(app.descendants(matching: .any)["tint-legend"].firstMatch.waitForExistence(timeout: 5))
+        tapWhenReady(topmost(app.buttons.matching(identifier: "highlight-Fastest")))
+        shot(app, "ski-trail-map-speed", theme, after: 2)
+        app.buttons["map-tint"].tap()
+        tapWhenReady(app.buttons["One colour"].firstMatch)
+        app.buttons["Done"].tap()
         app.terminate()
     }
 }

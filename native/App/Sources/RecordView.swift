@@ -1,8 +1,9 @@
-// The Record tab (ST-155): lifts with their goals, then every past session.
-// The PWA's History.tsx. Every number comes from a SQL view through
-// `RecordSource`; the order and the words are `Records` and `RecordText`.
+// The Record tab (ST-155): the goals, then either every past session by week or
+// every lift. Every number comes from a SQL view through `RecordSource`; the
+// order and the words are `Records`, `RecordText` and `PastWeek`.
 
 import CoreBridge
+import StrengthPresentation
 import StrengthStore
 import StrengthSync
 import SwiftUI
@@ -13,6 +14,8 @@ import SwiftUI
 final class GoalBoard {
     private(set) var goals: [GoalProgress] = []
     private(set) var loaded = false
+    /// Asked and not answered; before the first answer this is false too.
+    private(set) var failed = false
     private(set) var stale: Cached<[GoalProgress]>?
     /// The goal just unpinned, for Undo.
     private(set) var removed: GoalProgress?
@@ -28,6 +31,7 @@ final class GoalBoard {
         guard pending == 0 else { return }
         if let answer { goals = answer.value }
         loaded = answer != nil
+        failed = answer == nil
         stale = answer?.stale == nil ? nil : answer
     }
 
@@ -84,8 +88,10 @@ struct RecordView: View {
     @State private var board = GoalBoard()
     @State private var index: Cached<RecordIndex>?
     @State private var names: [String: String] = [:]
+    @State private var namesFailed = false
+    @State private var page: Page = .sessions
     @State private var search = ""
-    @State private var allLifts = false
+    @Environment(\.tabIsShown) private var tabIsShown
 
     @State private var history = SessionHistory()
     @State private var newest: Cached<[SessionSummary]>?
@@ -105,103 +111,198 @@ struct RecordView: View {
     /// The last load or look to start, so an earlier one's answer is not shown over it.
     @State private var latest = 0
 
+    /// What the lists are made of, worked out when `Basis` changes and never in `body`.
+    @State private var entries: [RecordIndexEntry] = []
+    @State private var weeks: [PastWeek] = []
+
+    /// The runs, ski days and the rest a search also looks through; read when one begins.
+    @State private var activities: RecordTimeline?
+    @State private var activitiesRead: Cached<ActivityPage>?
+    @State private var activitiesFailed = false
+    @FocusState private var isTyping: Bool
+    static let activitiesSearched = ActivityListModel.reach
+
     enum Destination: Hashable {
         case session(SessionSummary)
-        case lift(id: String, name: String)
+        case lift(id: String)
     }
 
-    static let liftsShown = 6
+    enum Page: String, CaseIterable { case sessions, lifts }
+
     var unit: LoadUnit { model.settings.unit }
+    /// One search over both pages: its answers take the place of either.
+    var isSearching: Bool { search.contains { $0.isLetter || $0.isNumber } }
 
     var body: some View {
-        // Read here so a change to this phone's log redraws the overlay.
-        let _ = model.logRevision
-        let log = (try? model.account?.log.all()) ?? []
-        let entries = index?.value.entries ?? []
-        let lists = Records.lists(local == nil ? Records.overlay(entries, log: log, readAt: index?.fetchedAt) : entries, goals: board.goals,
-                                  names: names, search: search)
-        let sessions = local == nil ? SessionHistory.merged(history.sessions, log: log, readAt: newest?.fetchedAt) : history.sessions
+        let lists = Records.lists(entries, goals: board.goals, names: names, search: search)
         NavigationStack {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: Tokens.s6) {
-                    Text("Record").font(Typeface.sans(34, .heavy, relativeTo: .largeTitle))
-                        .tracking(34 * Tokens.trackTight).foregroundStyle(Theme.text).padding(.top, Tokens.s9)
-                    TextField("Search your exercises", text: $search)
-                        .font(Typeface.sans(16)).foregroundStyle(Theme.text)
-                        .autocorrectionDisabled().textInputAutocapitalization(.never)
-                        .frame(minHeight: Theme.minTarget)
-                        .cardStyle(padding: Tokens.s4)
-                        .accessibilityIdentifier("record-search")
-                    lifts(lists)
-                    if search.isEmpty { past(sessions) }
+                    header
+                    searchField
+                    problems
+                    if page == .lifts, !isSearching { ExerciseLibraryLink() }
+                    goals(lists.pinned)
+                    if isSearching {
+                        let found = self.found
+                        if !lists.recent.isEmpty { lifts(lists.recent, hasGoals: !lists.pinned.isEmpty) }
+                        else if lists.pinned.isEmpty, found.isEmpty, read { note(nothing) }
+                        results(found)
+                        ExerciseLibraryLink(query: search)
+                    } else {
+                        switch page {
+                        case .sessions: past
+                        case .lifts: lifts(lists.recent, hasGoals: !lists.pinned.isEmpty)
+                        }
+                    }
                 }
                 .padding(.horizontal, Theme.gutter)
                 .padding(.bottom, Tokens.s9)
             }
             .background(Theme.paper)
             .toolbar(.hidden, for: .navigationBar)
+            // A stack does not hide its own page with it.
+            .accessibilityHidden(!tabIsShown)
             .navigationDestination(item: $open) { d in
                 switch d {
-                case .session(let s): SessionDetailView(summary: s, title: s.plannedWorkoutId.flatMap { labels[$0] })
-                case .lift(let id, let name): LiftView(exerciseId: id, name: name, board: board)
+                case .session(let s): SessionDetailView(id: s.id, summary: s, title: s.plannedWorkoutId.flatMap { labels[$0] })
+                case .lift(let id): LiftView(exerciseId: id, name: names[id], board: board)
                 }
             }
             .refreshable { await load(refreshing: true) }
+            .onChange(of: basis, initial: true) { _, now in if let now { arrange(now) } }
+            .task(id: lookingFor) { await findActivities() }
             .task { await load() }
             .onChange(of: model.localRevision) { Task { await load() } }
+            // The tab is kept: read again when it is shown again.
+            .onChange(of: tabIsShown) { _, isShown in if isShown { Task { await load() } } }
             .onChange(of: model.logRevision) { Task { await look() } }
             .onChange(of: model.presentedSession) { Task { await look() } }
         }
     }
 
-    // MARK: lifts
+    // MARK: the top
 
-    @ViewBuilder
-    func lifts(_ lists: (pinned: [RecordRow], recent: [RecordRow])) -> some View {
+    var header: some View {
+        // Side by side where they fit; one under the other in large type.
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .center, spacing: Tokens.s8) {
+                title
+                Spacer(minLength: 0)
+                pages.frame(width: 190)
+            }
+            VStack(alignment: .leading, spacing: Tokens.s4) {
+                title
+                pages
+            }
+        }
+        .padding(.top, Tokens.s9)
+    }
+
+    var title: some View {
+        Text("Record").font(Typeface.sans(30, .heavy, relativeTo: .largeTitle)).tracking(30 * Tokens.trackTight).accessibilityAddTraits(.isHeader)
+            .tracking(34 * Tokens.trackTight).foregroundStyle(Theme.text)
+            .fixedSize()
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    var pages: some View {
+        Picker("Show", selection: $page) {
+            Text("Sessions").tag(Page.sessions)
+            Text("Lifts").tag(Page.lifts)
+        }
+        .pickerStyle(.segmented)
+        .frame(minHeight: Theme.minTarget)
+        // Its place is kept, so the field does not move under the first letter typed.
+        .opacity(isSearching ? 0 : 1)
+        .disabled(isSearching)
+        .accessibilityHidden(isSearching)
+    }
+
+    var searchField: some View {
+        HStack(spacing: Tokens.s4) {
+            Image(systemName: "magnifyingglass").foregroundStyle(Theme.textDim).accessibilityHidden(true)
+            TextField("Find a lift, a session, a run or a day", text: $search, prompt: Text("Lift, session, run or day").foregroundStyle(Theme.placeholder))
+                .font(Words.body).foregroundStyle(Theme.text)
+                .autocorrectionDisabled().textInputAutocapitalization(.never)
+                .submitLabel(.search)
+                .focused($isTyping)
+                .accessibilityIdentifier("record-search")
+            if !search.isEmpty {
+                Button { search = "" } label: {
+                    Image(systemName: "xmark").foregroundStyle(Theme.textDim)
+                        .frame(width: Theme.minTarget, height: Theme.minTarget)
+                }
+                .accessibilityLabel("Clear search")
+            }
+        }
+        .padding(.leading, Tokens.s6)
+        .frame(minHeight: Tokens.tap)
+        .background(Theme.input, in: RoundedRectangle(cornerRadius: Tokens.rCard))
+        .overlay(RoundedRectangle(cornerRadius: Tokens.rCard).stroke(Theme.controlOutline, lineWidth: 1))
+    }
+
+    /// Only what went wrong.
+    @ViewBuilder var problems: some View {
         if let index, let stale = index.stale { StaleNote(stale: stale, asOf: index.fetchedAt) }
         else if let goals = board.stale, let stale = goals.stale { StaleNote(stale: stale, asOf: goals.fetchedAt) }
-        if read, index == nil {
-            note("Couldn’t load your lifts. Pull down to try again.")
-        }
-        if read, local != nil, e1rms == nil { note("Couldn’t load your e1RMs. Pull down to try again.") }
-        if read, !board.loaded { note("Couldn’t load your goals. Pull down to try again.") }
+        else if page == .sessions || isSearching, let newest, let stale = newest.stale { StaleNote(stale: stale, asOf: newest.fetchedAt) }
+        if read, index == nil { note("Couldn’t load your lifts. Pull down to try again.") }
+        if read, page == .lifts || isSearching, local != nil, e1rms == nil { note("Couldn’t load your estimated maxes. Pull down to try again.") }
+        if namesFailed { note("Couldn’t load names. Pull down to try again.") }
+        if board.failed { note("Couldn’t load your goals. Pull down to try again.") }
         if let m = board.message { note(m).accessibilityIdentifier("goal-message") }
-        if !lists.pinned.isEmpty {
-            Text("Pinned").eyebrow(weight: .bold).padding(.top, Tokens.s6)
-            ForEach(lists.pinned) { liftRow($0) }
+    }
+
+    func note(_ s: String) -> some View {
+        Text(s).font(Words.note).foregroundStyle(Theme.textDim)
+    }
+
+    // MARK: goals and lifts
+
+    // Ids by section: a lift that gains or loses its goal moves between two lists
+    // of one lazy stack, and a row with the same id in both keeps its old words.
+
+    @ViewBuilder
+    func goals(_ rows: [RecordRow]) -> some View {
+        if !rows.isEmpty {
+            Text("Goals").eyebrow(weight: .bold).padding(.top, Tokens.s4)
+            ForEach(rows.map { SectionRow(section: "goal", row: $0) }) { r in goalRow(r.row) }
         }
-        if !lists.recent.isEmpty {
-            let shown = allLifts || !search.isEmpty ? lists.recent : Array(lists.recent.prefix(Self.liftsShown))
-            Text("Lifts").eyebrow(weight: .bold).padding(.top, Tokens.s6)
-            ForEach(shown) { liftRow($0) }
-            if shown.count < lists.recent.count {
-                Button("Show all \(lists.recent.count) lifts") { allLifts = true }.buttonStyle(LinkButtonStyle())
-            }
-        } else if !search.isEmpty, lists.pinned.isEmpty, index != nil {
-            note("No lift you have logged matches “\(search)”.")
+    }
+
+    @ViewBuilder
+    func lifts(_ rows: [RecordRow], hasGoals: Bool) -> some View {
+        if !rows.isEmpty {
+            Text(hasGoals ? "Other lifts" : "Lifts").eyebrow(weight: .bold).padding(.top, Tokens.s4)
+            ForEach(rows.map { SectionRow(section: "lift", row: $0) }) { r in liftRow(r.row) }
+        } else if !hasGoals, index != nil {
+            note("No lifts logged yet.")
         }
         if index?.value.truncated == true { note("This is a long log: the lifts you did longest ago may be missing here.") }
     }
 
-    func liftRow(_ r: RecordRow) -> some View {
-        Button { open = .lift(id: r.exerciseId, name: r.name) } label: {
+    struct SectionRow: Identifiable {
+        let section: String
+        let row: RecordRow
+        var id: String { "\(section)|\(row.exerciseId)" }
+    }
+
+    func goalRow(_ r: RecordRow) -> some View {
+        Button { open = .lift(id: r.exerciseId) } label: {
             HStack {
                 VStack(alignment: .leading, spacing: Tokens.s2) {
-                    Text(r.name).font(Typeface.sans(18, .bold)).foregroundStyle(Theme.text)
+                    Text(r.name).font(Words.strong).foregroundStyle(Theme.text)
                     if let g = r.goal {
-                        Text(RecordText.goal(g, unit)).font(Typeface.mono(14)).foregroundStyle(Theme.text)
+                        Text(RecordText.goal(g, unit)).font(Words.plain).foregroundStyle(Theme.textDim)
+                        if let pct = g.pctOfTarget {
+                            ProgressView(value: min(max(pct, 0), 100), total: 100).tint(Theme.accent).accessibilityHidden(true)
+                        }
                     }
-                    Text(meta(r)).font(Typeface.sans(14)).foregroundStyle(Theme.textDim)
                 }
                 .multilineTextAlignment(.leading)
                 Spacer()
-                if r.goal == nil, let kg = r.e1rmKg {
-                    VStack(alignment: .trailing, spacing: Tokens.s2) {
-                        Text(RecordText.e1rm(kg, unit)).font(Typeface.mono(15, .bold)).foregroundStyle(Theme.text)
-                        Text("e1RM").font(Typeface.mono(12)).foregroundStyle(Theme.textDim)
-                    }
-                }
-                Image(systemName: "chevron.right").foregroundStyle(Theme.textDim)
+                chevron
             }
             .frame(minHeight: Theme.minTarget)
             .cardStyle(radius: Tokens.radiusCard)
@@ -210,47 +311,162 @@ struct RecordView: View {
         .accessibilityIdentifier("lift-\(r.exerciseId)")
     }
 
-    func meta(_ r: RecordRow) -> String {
-        guard let day = ISOTime.date(r.lastAt) else { return "Not logged yet" }
-        let n = r.recentSessions
-        let count = n == 0 ? "no sessions in \(Records.recentWindowDays) days"
-            : "\(n) \(n == 1 ? "session" : "sessions") in \(Records.recentWindowDays) days"
-        return "\(day.formatted(.dateTime.day().month(.abbreviated).year())) · \(count)"
-            + (r.onPhone ? " · on phone, not sent yet" : "")
+    func liftRow(_ r: RecordRow) -> some View {
+        Button { open = .lift(id: r.exerciseId) } label: {
+            HStack {
+                VStack(alignment: .leading, spacing: Tokens.s2) {
+                    Text(r.name).font(Words.strong).foregroundStyle(Theme.text)
+                    Text(RecordText.lift(r, today: model.localDate, timeZone: .current)).font(Words.note).foregroundStyle(Theme.textDim)
+                }
+                .multilineTextAlignment(.leading)
+                Spacer()
+                if let kg = r.e1rmKg {
+                    VStack(alignment: .trailing, spacing: Tokens.s2) {
+                        Text(RecordText.e1rm(kg, unit)).font(Typeface.mono(15, .bold)).foregroundStyle(Theme.text)
+                        Text("Estimated max").font(Words.small).foregroundStyle(Theme.textDim)
+                    }
+                }
+                chevron
+            }
+            .frame(minHeight: Theme.minTarget)
+            .cardStyle(radius: Tokens.radiusCard)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("lift-\(r.exerciseId)")
     }
 
-    func note(_ s: String) -> some View {
-        Text(s).font(Typeface.sans(14)).foregroundStyle(Theme.textDim)
+    var chevron: some View {
+        Image(systemName: "chevron.right").foregroundStyle(Theme.textDim).accessibilityHidden(true)
     }
 
     // MARK: past sessions
 
-    @ViewBuilder
-    func past(_ sessions: [SessionSummary]) -> some View {
-        Text("Sessions").eyebrow(weight: .bold).padding(.top, Tokens.s6)
-        if let newest, let stale = newest.stale { StaleNote(stale: stale, asOf: newest.fetchedAt) }
-        if read, newest == nil { note("Couldn’t load your sessions. Pull down to try again.") }
-        else if read, sessions.isEmpty { note("No sessions yet.") }
-        ForEach(sessions) { s in
-            Button { open = .session(s) } label: {
-                HStack {
-                    VStack(alignment: .leading, spacing: Tokens.s2) {
-                        Text(s.plannedWorkoutId.flatMap { labels[$0] } ?? "Workout")
-                            .font(Typeface.sans(18, .bold)).foregroundStyle(Theme.text)
-                        Text(Self.when(s)).font(Typeface.mono(14)).textCase(.uppercase).foregroundStyle(Theme.textDim)
-                    }
-                    Spacer()
-                    if let rpe = s.sessionRpe {
-                        Text("RPE \(jsNumberText(rpe))").font(Typeface.mono(14, .bold)).foregroundStyle(Theme.text)
-                    }
-                    Image(systemName: "chevron.right").foregroundStyle(Theme.textDim)
-                }
-                .frame(minHeight: Theme.minTarget)
-                .cardStyle(radius: Tokens.radiusCard)
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("history-row")
+    /// Everything `entries` and `weeks` are made from: a change to any of it makes them again.
+    struct Basis: Equatable {
+        var owner: String?
+        var log: Int
+        var isLocal: Bool
+        var index: RecordIndex?
+        var indexAt: Date?
+        var isStale: Bool
+        var history: SessionHistory
+        var newestAt: Date?
+        var labels: [String: String]
+        var names: [String: String]
+        var today: String
+        var startsOn: Int
+    }
+
+    /// nil out of sight, where nothing is worked out; coming back always is a change.
+    var basis: Basis? {
+        guard tabIsShown else { return nil }
+        return Basis(owner: model.account?.ownerId, log: model.logRevision, isLocal: local != nil, index: index?.value, indexAt: index?.fetchedAt,
+                     isStale: index?.stale != nil, history: history, newestAt: newest?.fetchedAt, labels: labels, names: names,
+                     today: model.localDate, startsOn: model.settings[SettingKeys.weekStartsOn])
+    }
+
+    /// The log is read here, once a change, and laid over what was not local.
+    private func arrange(_ b: Basis) {
+        let log = b.isLocal ? [] : (try? model.account?.log.all()) ?? []
+        let held = b.index?.entries ?? []
+        let laid = b.isLocal ? held : Records.overlay(held, log: log, readAt: b.indexAt)
+        entries = laid
+        weeks = byWeek(b, laid, log)
+    }
+
+    /// The sessions with what is known of each: a count only where the lifts'
+    /// lists are as new as the sessions, so "no sets" is never a guess.
+    private func byWeek(_ b: Basis, _ entries: [RecordIndexEntry], _ log: [Mutation]) -> [PastWeek] {
+        let all = b.isLocal ? b.history.sessions : SessionHistory.merged(b.history.sessions, log: log, readAt: b.newestAt)
+        let contents = Records.contents(entries)
+        let isWhole = b.index?.truncated == false && !b.isStale
+        let past = all.compactMap { s -> PastSession? in
+            guard let started = ISOTime.date(s.startedAt) else { return nil }
+            let held = contents[s.id]
+            return PastSession(id: s.id, started: started, ended: s.endedAt.flatMap(ISOTime.date), label: s.plannedWorkoutId.flatMap { b.labels[$0] },
+                               lifts: (held?.lifts ?? []).compactMap { b.names[$0] }, sets: held?.sets ?? (isWhole ? 0 : nil))
         }
+        return PastWeek.list(past, today: b.today, timeZone: .current, startsOn: b.startsOn)
+    }
+
+    @ViewBuilder var past: some View {
+        if read, newest == nil { note("Couldn’t load your sessions. Pull down to try again.") }
+        else if read, weeks.isEmpty { note("No sessions yet.") }
+        weekCards(FoundWeek.list(weeks, []), marked: false)
+        older
+    }
+
+    // MARK: a search
+
+    /// Past sessions, runs, ski days and the rest that match, in one list.
+    var found: [FoundWeek] {
+        let done = activities?.weeks(.all, search: search, startsOn: model.settings[SettingKeys.weekStartsOn]) ?? []
+        return FoundWeek.list(FindSessions.matching(search, in: weeks), done)
+    }
+
+    var nothing: String {
+        activities == nil && !activitiesFailed ? "Looking through your runs and ski days…" : "Nothing here matches “\(search)”."
+    }
+
+    /// Read again when a search begins, a file was added, or it is another day.
+    var lookingFor: String? {
+        guard isSearching, tabIsShown else { return nil }
+        return "\(model.account?.ownerId ?? "")|\(model.localDate)|\(model.activityFiles.changes)"
+    }
+
+    /// The Endurance page's own list, from the same reads and in the account's
+    /// time zone. The lifts and sessions never wait for it.
+    private func findActivities() async {
+        guard lookingFor != nil, let reads = RunReads.source(for: model) else {
+            activitiesFailed = lookingFor != nil
+            return
+        }
+        async let answer = reads.activities(limit: Self.activitiesSearched)
+        async let named = reads.accountTimeZone()
+        let (page, zone) = await (answer, AccountDay.zone(named))
+        guard !Task.isCancelled else { return }
+        if let page, let zone {
+            activitiesRead = page
+            activities = RecordTimeline.build(history: nil, activities: page.value, lifts: nil, today: AccountDay(Date(), zone).today, timeZone: zone)
+        }
+        activitiesFailed = page == nil || zone == nil
+    }
+
+    /// What a search found. What was not searched, it says.
+    @ViewBuilder
+    func results(_ weeks: [FoundWeek]) -> some View {
+        if read, newest == nil { note("Couldn’t load your sessions. Pull down to try again.") }
+        weekCards(weeks, marked: true)
+        if activitiesFailed {
+            note(activities == nil ? "Couldn’t load your runs and ski days, so they were not searched." : "Couldn’t load your newest runs and ski days.")
+        } else if newest?.stale == nil, let activitiesRead, let stale = activitiesRead.stale {
+            StaleNote(stale: stale, asOf: activitiesRead.fetchedAt)
+        }
+        if activities?.hasOlderActivities == true { note("Only the newest \(Self.activitiesSearched) runs and ski days are searched.") }
+        if index?.value.truncated == true, weeks.isEmpty { note("This is a long log: the lifts you did longest ago may be missing here.") }
+        if newest != nil, !history.complete { note("Older sessions are not searched until they are shown.") }
+        older
+    }
+
+    /// `marked`: with a sign and a colour for what each row is, where there is more than one kind.
+    func weekCards(_ weeks: [FoundWeek], marked: Bool) -> some View {
+        ForEach(weeks) { week in
+            Text(week.title).eyebrow(weight: .bold).padding(.top, Tokens.s4)
+            VStack(spacing: 0) {
+                ForEach(week.rows) { row in
+                    if row.id != week.rows.first?.id { Rectangle().fill(Theme.ruleHair).frame(height: 1) }
+                    switch row {
+                    case .session(let s): sessionRow(s, marked: marked)
+                    case .activity(let a): activityRow(a)
+                    }
+                }
+            }
+            .padding(.horizontal, Tokens.s8)
+            .cardStyle(padding: 0, radius: Tokens.radiusCard)
+        }
+    }
+
+    @ViewBuilder var older: some View {
         if let olderStale, let stale = olderStale.stale { StaleNote(stale: stale, asOf: olderStale.fetchedAt) }
         if olderFailed { note("Couldn’t load older sessions.") }
         if newest != nil, !history.complete {
@@ -260,13 +476,48 @@ struct RecordView: View {
         }
     }
 
-    static func when(_ s: SessionSummary) -> String {
-        guard let d = ISOTime.date(s.startedAt) else { return s.startedAt }
-        let f = DateFormatter()
-        // The year only where it is not this one: history goes back past it now.
-        f.dateFormat = Calendar.current.isDate(d, equalTo: Date(), toGranularity: .year) ? "EEE d MMM · HH:mm" : "EEE d MMM yyyy · HH:mm"
-        let day = f.string(from: d)
-        return s.endedAt == nil ? "\(day) · open" : day
+    func sessionRow(_ row: PastWeek.Row, marked: Bool) -> some View {
+        Button { openSession(row.session) } label: {
+            words(row.title, row.line(today: model.localDate), symbol: marked ? "dumbbell" : nil, Theme.accent)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("history-row")
+    }
+
+    /// Opens on the Endurance side, where its page is.
+    func activityRow(_ row: RecordTimeline.Row) -> some View {
+        Button {
+            isTyping = false
+            model.activityFiles.opening = row.source
+        } label: {
+            words(row.title, row.line, symbol: row.symbol, Theme.info)
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Opens it under Endurance")
+        .accessibilityIdentifier("found-\(row.source)")
+    }
+
+    func words(_ title: String, _ line: String, symbol: String?, _ tint: Color) -> some View {
+        HStack(spacing: Tokens.s6) {
+            if let symbol { Image(systemName: symbol).foregroundStyle(tint).frame(width: 24).accessibilityHidden(true) }
+            VStack(alignment: .leading, spacing: Tokens.s1) {
+                Text(title).font(Words.strong).foregroundStyle(Theme.text)
+                Text(line).font(Words.note).foregroundStyle(Theme.textDim)
+            }
+            .multilineTextAlignment(.leading)
+            Spacer(minLength: 0)
+            chevron
+        }
+        .padding(.vertical, Tokens.s6)
+        .frame(minHeight: Theme.minTarget)
+        .contentShape(Rectangle())
+    }
+
+    /// With the row's own facts, so the page has its first line at once.
+    private func openSession(_ s: PastSession) {
+        let log = (try? model.account?.log.all()) ?? []
+        let all = local == nil ? SessionHistory.merged(history.sessions, log: log, readAt: newest?.fetchedAt) : history.sessions
+        if let summary = all.first(where: { $0.id == s.id }) { open = .session(summary) }
     }
 
     // MARK: loading
@@ -359,7 +610,7 @@ struct RecordView: View {
     private func label(_ sessions: [SessionSummary], _ account: Account) async {
         let ids = Array(Set(sessions.compactMap(\.plannedWorkoutId)).filter { labels[$0] == nil })
         if let pw = await account.reads.plannedWorkouts(ids: ids) {
-            for w in pw.value { labels[w.id] = w.label ?? "Day \(w.dayIndex ?? 0)" }
+            for w in pw.value { labels[w.id] = DayTitle.of(w.label, index: w.dayIndex) }
         }
     }
 
@@ -379,137 +630,6 @@ struct RecordView: View {
             let some = Array(ids[start..<min(start + 80, ids.count)])
             for e in await account.reads.exercises(ids: some)?.value ?? [] { names[e.id] = e.name }
         }
-    }
-}
-
-/// One lift: its goal, its best e1RM, the most reps at each load, and recent e1RMs.
-struct LiftView: View {
-    @Environment(AppModel.self) private var model
-    let exerciseId: String
-    let name: String
-    let board: GoalBoard
-    @State private var records: Cached<LiftRecords>?
-    @State private var read = false
-    @State private var confirmUnpin = false
-
-    var unit: LoadUnit { model.settings.unit }
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Tokens.s6) {
-                Text(name).font(Typeface.sans(28, .heavy, relativeTo: .title)).foregroundStyle(Theme.text)
-                if let records, let stale = records.stale { StaleNote(stale: stale, asOf: records.fetchedAt) }
-                if let source = model.account?.records { goalCard(source) }
-                if let r = records?.value {
-                    if let best = r.bestE1rm {
-                        section("Best e1RM") { line(RecordText.e1rm(best.bestE1rmKg, unit), day(best.performedAt)) }
-                    }
-                    if !r.reps.isEmpty {
-                        section("Best set at each load") {
-                            ForEach(r.reps) { p in
-                                let t = RecordText.best(p, unit)
-                                line("\(t.load) · \(t.value)", day(p.performedAt))
-                            }
-                        }
-                        .accessibilityIdentifier("rep-records")
-                    }
-                    if !r.recentE1rms.isEmpty {
-                        section("Recent e1RM") {
-                            ForEach(r.recentE1rms) { line(RecordText.e1rm($0.bestE1rmKg, unit), day($0.performedAt)) }
-                        }
-                    }
-                    if r.bestE1rm == nil, r.reps.isEmpty { dim("No working sets saved for this lift yet.") }
-                    if r.truncated { dim("This is a long log: a record from its oldest part may be missing here.") }
-                } else if read {
-                    dim("Couldn’t load this lift’s records.")
-                    Button("Try again") { Task { await load() } }.buttonStyle(LinkButtonStyle())
-                } else {
-                    ProgressView()
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(Theme.gutter)
-        }
-        .background(Theme.paper)
-        .navigationBarTitleDisplayMode(.inline)
-        .task { await load() }
-    }
-
-    func load() async {
-        guard let source = model.account?.records else { return }
-        if let r = await source.lift(exerciseId: exerciseId) { records = r }
-        read = true
-    }
-
-    // MARK: goal
-
-    @ViewBuilder
-    func goalCard(_ source: RecordSource) -> some View {
-        VStack(alignment: .leading, spacing: Tokens.s4) {
-            Text("Goal").eyebrow(weight: .bold)
-            if let g = board.goal(exerciseId) {
-                HStack(spacing: Tokens.s6) {
-                    Button("−") { board.step(exerciseId, up: false, unit: unit, source) }
-                        .buttonStyle(KeyButtonStyle()).frame(width: 64)
-                        .accessibilityLabel("Lower goal").accessibilityIdentifier("goal-down")
-                    Text(RecordText.load(g.targetE1rmKg, unit)).font(Typeface.mono(22, .bold)).foregroundStyle(Theme.text)
-                        .frame(maxWidth: .infinity).accessibilityIdentifier("goal-target")
-                    Button("+") { board.step(exerciseId, up: true, unit: unit, source) }
-                        .buttonStyle(KeyButtonStyle()).frame(width: 64)
-                        .accessibilityLabel("Raise goal").accessibilityIdentifier("goal-up")
-                }
-                dim(RecordText.goal(g, unit) + (g.targetDate.map { " · by \(TrainingMaxView.dayText($0))" } ?? ""))
-                // `goals` does not say who set a row, and only the coach sets a date.
-                if confirmUnpin, let by = g.targetDate {
-                    dim("\(RecordText.load(g.targetE1rmKg, unit)) by \(TrainingMaxView.dayText(by)) may be your coach’s goal. Tap again to remove it.")
-                }
-                Button("Unpin goal") {
-                    if g.targetDate != nil, !confirmUnpin { confirmUnpin = true; return }
-                    confirmUnpin = false
-                    board.unpin(exerciseId, source)
-                }
-                .buttonStyle(LinkButtonStyle()).accessibilityIdentifier("goal-unpin")
-            } else if board.removed?.exerciseId == exerciseId {
-                dim("Goal removed.")
-                Button("Undo") { board.undo(source) }.buttonStyle(LinkButtonStyle()).accessibilityIdentifier("goal-undo")
-            } else if !board.loaded {
-                dim("Your goals couldn’t be loaded, so there may already be one here.")
-            } else if let kg = records?.value.recentE1rms.first?.bestE1rmKg {
-                Button("Pin a goal") { board.pin(exerciseId, e1rmKg: kg, unit: unit, source) }
-                    .buttonStyle(LinkButtonStyle()).accessibilityIdentifier("goal-pin")
-            } else {
-                dim("A goal needs an e1RM first: a working set of 1 to 8 reps with a load.")
-            }
-            if let m = board.message { dim(m).accessibilityIdentifier("goal-message") }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .cardStyle(radius: Tokens.radiusCard)
-    }
-
-    // MARK: pieces
-
-    func section(_ title: String, @ViewBuilder _ content: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(title).eyebrow(weight: .bold).padding(.bottom, Tokens.s4)
-            content()
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .cardStyle(radius: Tokens.radiusCard)
-    }
-
-    func line(_ value: String, _ when: String) -> some View {
-        HStack {
-            Text(value).font(Typeface.mono(15)).foregroundStyle(Theme.text)
-            Spacer()
-            Text(when).font(Typeface.mono(14)).foregroundStyle(Theme.textDim)
-        }
-        .frame(minHeight: 32)
-        .accessibilityElement(children: .combine)
-    }
-
-    func dim(_ s: String) -> some View { Text(s).font(Typeface.sans(14)).foregroundStyle(Theme.textDim) }
-
-    func day(_ iso: String) -> String {
-        ISOTime.date(iso)?.formatted(.dateTime.day().month(.abbreviated).year()) ?? ""
+        namesFailed = ids.contains { names[$0] == nil }
     }
 }

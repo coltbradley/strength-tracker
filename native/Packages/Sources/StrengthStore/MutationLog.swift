@@ -266,6 +266,10 @@ public final class MutationLog: @unchecked Sendable {
                 t.add(column: "max_version", .integer)
             }
         }
+        // Counting what is unsent reads the index, not every write ever made.
+        m.registerMigration("v4-state-index") { db in
+            try db.create(index: "mutation_log_state", on: "mutation_log", columns: ["state"])
+        }
         return m
     }
 
@@ -440,6 +444,14 @@ public final class MutationLog: @unchecked Sendable {
         try db.read { try Mutation.order(Mutation.CodingKeys.seq).fetchAll($0) }
     }
 
+    /// The writes with these names, in the order made: the sets are most of the log.
+    public func named(_ names: [MutationName]) throws -> [Mutation] {
+        try db.read {
+            try Mutation.filter(names.map(\.rawValue).contains(Mutation.CodingKeys.name))
+                .order(Mutation.CodingKeys.seq).fetchAll($0)
+        }
+    }
+
     /// The mutations the server has acknowledged.
     public func ackedIds() throws -> [String] {
         try db.read {
@@ -492,11 +504,12 @@ public final class MutationLog: @unchecked Sendable {
 
     public func counts() throws -> Counts {
         try db.read { db in
-            func n(_ s: MutationState) throws -> Int {
-                try Mutation.filter(Mutation.CodingKeys.state == s.rawValue).fetchCount(db)
+            var by: [String: Int] = [:]
+            for row in try Row.fetchAll(db, sql: "SELECT state, COUNT(*) AS n FROM mutation_log GROUP BY state") {
+                by[row["state"]] = row["n"]
             }
-            return Counts(pending: try n(.pending) + n(.sending), dead: try n(.dead), acked: try n(.acked),
-                          held: try n(.held))
+            func n(_ s: MutationState) -> Int { by[s.rawValue] ?? 0 }
+            return Counts(pending: n(.pending) + n(.sending), dead: n(.dead), acked: n(.acked), held: n(.held))
         }
     }
 

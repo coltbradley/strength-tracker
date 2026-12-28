@@ -10,7 +10,7 @@ import SwiftUI
 /// Settings' way to the two pages.
 struct CoachSettingsSection: View {
     var body: some View {
-        Section("Coach") {
+        Section(titled: "Coach") {
             NavigationLink("What the coach remembers") { CoachMemoryView() }
                 .accessibilityIdentifier("settings-coach-memory")
             NavigationLink("Connect an assistant") { ConnectAssistantView() }
@@ -46,21 +46,21 @@ struct CoachMemoryView: View {
     @State private var changes = 0
 
     var body: some View {
-        Form {
+        FormPage {
             Section {
                 EmptyView()
-            } footer: {
+            } footer: { FormFoot {
                 Text("The coach reads these before every answer. Correct or delete anything that isn’t right, and its next answer uses the change.")
-            }
+            } }
             if let problem = list.problem {
                 Section {
                     Text(verbatim: problem.readMessage).foregroundStyle(Theme.text)
                         .accessibilityIdentifier("memory-problem")
                     Button("Try again") { Task { await load() } }
                         .accessibilityIdentifier("memory-retry")
-                } footer: {
+                } footer: { FormFoot {
                     if !list.sections.isEmpty { Text("What’s below was read earlier and may be out of date.") }
-                }
+                } }
             }
             if list.isLoading { Section { ProgressView("Loading…") } }
             if list.isEmpty {
@@ -77,7 +77,7 @@ struct CoachMemoryView: View {
                             .accessibilityHint("Correct or delete")
                             .accessibilityIdentifier("memory-\(memory.id)")
                     }
-                } header: { Text(section.title) }
+                } header: { FormHead(section.title) }
             }
         }
         .navigationTitle("What the coach remembers")
@@ -187,7 +187,7 @@ struct CoachMemoryEditor: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            FormPage {
                 if let problem {
                     Section {
                         Text(verbatim: problem.writeMessage).foregroundStyle(Theme.danger)
@@ -204,13 +204,13 @@ struct CoachMemoryEditor: View {
                         if memory.kind == nil { Text("Other").tag(CoachMemoryKind?.none) }
                     }
                     .accessibilityIdentifier("memory-kind")
-                } footer: {
+                } footer: { FormFoot {
                     VStack(alignment: .leading, spacing: Tokens.s2) {
                         if let kind = draft.kind { Text(kind.meaning) }
                         Text("\(draft.length) of \(CoachMemoryDraft.maxLength) characters")
                             .foregroundStyle(draft.tooLong ? Theme.danger : Theme.textDim)
                     }
-                }
+                } }
                 .disabled(busy || isGone)
                 Section {
                     Button("Delete this memory", role: .destructive) { confirmDelete = true }

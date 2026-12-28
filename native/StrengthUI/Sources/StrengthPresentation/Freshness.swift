@@ -23,5 +23,5 @@ public enum Freshness {
 
     /// When a read has no answer at all (`Cached` is nil). `Cached?` does not
     /// say whether the server was unreachable or refused, so neither is claimed.
-    public static let nothingYet = "Nothing saved on this Mac yet, and nothing could be loaded."
+    public static let nothingYet = "Nothing is saved on this device yet, and nothing could be loaded."
 }

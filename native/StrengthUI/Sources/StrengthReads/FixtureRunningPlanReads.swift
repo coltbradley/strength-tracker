@@ -233,6 +233,12 @@ actor FixtureRunningPlan {
         f.calendar = Calendar(identifier: .gregorian)
         f.locale = Locale(identifier: "en_US_POSIX")
         f.dateFormat = "yyyy-MM-dd"
+        #if os(macOS)
+        // The Mac's sample lives on the sample's own day.
+        f.timeZone = TimeZone(identifier: "UTC")
+        return f.string(from: FixtureReads.now)
+        #else
         return f.string(from: Date())
+        #endif
     }
 }

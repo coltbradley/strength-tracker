@@ -1,5 +1,6 @@
-// The Record tab's three segments (frames N1 and N2, ST-179): Strength is this
-// app's own screen; Endurance and Body are the Mac app's, over the same reads.
+// The Record tab's two segments (frames N1 and N2, ST-179): Strength is this
+// app's own screen; Endurance is the Mac app's, over the same reads. Body is
+// under Trends, which also draws it with `BodySignals` below.
 //
 // Those reads keep what they fetched (routes, heart rate, sleep) in one folder
 // that belongs to one account: another account's sign-in empties it, and so
@@ -15,9 +16,10 @@ import Supabase
 import SwiftUI
 
 enum RunReads {
-    typealias Source = any EnduranceReads & AccountReads & AnalysisReads & TrainingWeekReads & TrainingTrendsReads & RunningZonesReads & RunningPlanReads & RunningPlanWrites & PlannedRunReads & RouteMapReads
+    typealias Source = any EnduranceReads & AccountReads & AnalysisReads & TrainingWeekReads & TrainingTrendsReads & RunningZonesReads & RunningPlanReads & RunningPlanWrites & PlannedRunReads & RouteMapReads & CheckinReads & AdaptationReads
 
-    static let cache = AccountCache(directory: AppModel.dataDirectory.appendingPathComponent("run-reads", isDirectory: true))
+    static let folder = AppModel.dataDirectory.appendingPathComponent("run-reads", isDirectory: true)
+    static let cache = AccountCache(directory: folder)
 
     /// Opening the folder again ends every reader opened before it, so every
     /// screen shares the one that is open for the signed-in account.
@@ -77,7 +79,7 @@ enum RunReads {
 }
 
 struct RecordTab: View {
-    enum Segment: String, CaseIterable { case strength, endurance, body }
+    enum Segment: String, CaseIterable { case strength, endurance }
 
     @State private var segment: Segment = .strength
 
@@ -90,19 +92,12 @@ struct RecordTab: View {
             .frame(minHeight: Theme.minTarget)
             .padding(.horizontal, Theme.gutter)
             .padding(.top, Tokens.s4)
-            switch segment {
-            case .strength: RecordView()
-            case .endurance: RunReadsView { reads, zone, reload in
-                VStack(spacing: 0) {
-                    AddActivityRow()
-                    MapRows(reads: reads, timeZone: zone)
-                    EnduranceScreen(reads: reads, timeZone: zone, reload: reload + model.activityFiles.changes, opening: opening)
+            // Both stay, so going across and back keeps the place in each.
+            ZStack {
+                side(.strength) { RecordView() }
+                if segment == .endurance || sawEndurance {
+                    side(.endurance) { endurance.onAppear { sawEndurance = true } }
                 }
-            }
-            .routeMaps()
-            case .body: RunReadsView { reads, zone, reload in
-                bodySignals(reads, zone, reload)
-            }
             }
         }
         .background(Theme.paper)
@@ -111,13 +106,32 @@ struct RecordTab: View {
     }
 
     @Environment(AppModel.self) private var model
+    @Environment(\.tabIsShown) private var tabIsShown
+    @State private var sawEndurance = false
+
+    private func side(_ it: Segment, @ViewBuilder _ content: () -> some View) -> some View {
+        let isShown = it == segment
+        return content()
+            .environment(\.tabIsShown, tabIsShown && isShown)
+            .opacity(isShown ? 1 : 0)
+            .allowsHitTesting(isShown)
+            .accessibilityHidden(!isShown)
+            .zIndex(isShown ? 1 : 0)
+    }
+
+    private var endurance: some View {
+        RunReadsView { reads, zone, reload in
+            VStack(spacing: 0) {
+                AddActivityRow()
+                MapRows(reads: reads, timeZone: zone)
+                EnduranceScreen(reads: reads, timeZone: zone, reload: reload + model.activityFiles.changes, opening: opening)
+            }
+        }
+        .routeMaps()
+    }
 
     private var opening: Binding<String?> {
         Binding(get: { model.activityFiles.opening }, set: { model.activityFiles.opening = $0 })
-    }
-
-    private func bodySignals(_ reads: RunReads.Source, _ zone: TimeZone, _ reload: Int) -> some View {
-        BodySignals(reads: reads, timeZone: zone, unit: model.settings.unit, reload: reload)
     }
 }
 
@@ -140,9 +154,12 @@ struct BodySignals: View {
 /// Opens the account's reads and asks for its time zone before showing a day.
 /// The phone's own zone is never used in its place (docs/rules/offline.md).
 struct RunReadsView<Content: View>: View {
+    /// In a sheet, whose name belongs in the bar.
+    var isSheet = false
     @ViewBuilder let content: (RunReads.Source, TimeZone, Int) -> Content
 
     @Environment(AppModel.self) private var model
+    @Environment(\.tabIsShown) private var tabIsShown
     @State private var reads: RunReads.Source?
     @State private var zone: TimeZone?
     @State private var asked = false
@@ -167,11 +184,14 @@ struct RunReadsView<Content: View>: View {
             }
             .scrollContentBackground(.hidden)
             .background(Theme.paper)
-            .navigationBarTitleDisplayMode(.inline)
+            .pageTitle(opened: isSheet)
+            // A stack does not hide its own page with it.
+            .accessibilityHidden(!tabIsShown)
             .refreshable { reload += 1 }
         }
         // Another day, or the app coming back on one: read again.
         .onChange(of: model.localDate) { reload += 1 }
+        .onChange(of: tabIsShown) { _, isShown in if isShown { reload += 1 } }
         .task(id: reload) {
             if reads == nil { reads = RunReads.source(for: model) }
             guard zone == nil else { return }

@@ -69,8 +69,8 @@ struct PaintedMapTests {
     }
 
     private static func words(_ map: PaintedMap) -> [(text: String, colour: String, halo: Float)] {
-        map.ink.compactMap { ink in
-            guard case .word(let letters, _, let colour, let halo) = ink else { return nil }
+        map.marks.compactMap { mark in
+            guard case .word(let letters, _, let colour, let halo) = mark.ink else { return nil }
             return (letters.map(\.text).joined(), colour, halo)
         }
     }
@@ -107,6 +107,29 @@ struct PaintedMapTests {
         #expect(light(middle) > 1.4 * beside.reduce(0, +) / Float(beside.count))
     }
 
+    @Test("every part can be turned off by itself, and what goes with the lifts goes with them")
+    func parts() throws {
+        let g = try Self.ground(), run = try #require(g.pistes.first { $0.name == "Long Way" })
+        let map = PaintedScene(g, legs: [(3, .run, [run.line])], width: 900, height: 635).map(.golden, signs: .northAmerica, heights: { "\(Int($0)) m" }, advance: { _ in 0.6 })
+        func names(_ part: PaintedPart) -> [String] {
+            Self.words(PaintedMap(width: 0, height: 0, pixels: [], front: [], marks: map.marks.filter { $0.part == part }, day: [:], way: map.way)).map(\.text)
+        }
+        #expect(names(.dayNames).contains("Long Way") && names(.otherNames) == ["Plunge"], "the run skied is told from the one beside it")
+        #expect(names(.dayNames).contains("SUNNY") && Set(map.marks.map(\.part)).isSuperset(of: [.day, .lifts, .chairs]))
+        #expect(!PaintedPart.shows(.chairs, off: [.lifts]) && PaintedPart.shows(.dayNames, off: [.lifts]))
+        #expect(PaintedPart.read(PaintedPart.write([.chairs, .otherNames])) == [.chairs, .otherNames] && PaintedPart.read("chairs,moon") == [.chairs])
+        #expect(try JSONDecoder().decode([PaintedMark].self, from: JSONEncoder().encode(map.marks)) == map.marks, "kept with the picture")
+    }
+
+    @Test("a point of the route is found in the picture, between two others too, and nowhere else")
+    func way() throws {
+        func stop(_ x: Double, _ px: Float, _ isSeen: Bool) -> PaintedWay.Stop { .init(x: x, y: 0.5, at: SIMD2(px, 40), isSeen: isSeen) }
+        let way = PaintedWay(lines: [[stop(0.1, 100, true), stop(0.2, 200, true), stop(0.3, 260, false)]])
+        let a = try #require(way.place(.init(x: 0.15, y: 0.5))), b = try #require(way.place(.init(x: 0.29, y: 0.501)))
+        #expect(abs(a.at.x - 150) < 0.01 && a.isSeen && abs(b.at.x - 254) < 0.01 && !b.isSeen)
+        #expect(way.place(.init(x: 0.6, y: 0.5)) == nil)
+    }
+
     @Test("a hill hides what is behind it")
     func hidden() throws {
         let g = try Self.ground(), scene = PaintedScene(g, legs: [], width: 900, height: 635), view = scene.view, far = view.distances(g)
@@ -127,6 +150,23 @@ struct PaintedMapTests {
 
 @Suite("Lifts in the 3D view")
 struct SceneLiftTests {
+    @Test("the colours take the place of the day's line, under the names, and stop at a hill")
+    func colours() throws {
+        func stop(_ x: Double, _ isSeen: Bool) -> PaintedWay.Stop { .init(x: x, y: 0.5, at: SIMD2(Float(x) * 1_000, 50), isSeen: isSeen) }
+        let way = PaintedWay(lines: [[stop(0.1, true), stop(0.2, true), stop(0.3, true), stop(0.4, false), stop(0.5, false)]])
+        func mark(_ part: PaintedPart, _ width: Float) -> PaintedMark { PaintedMark(part: part, ink: .line([], width: width, colour: "#000000", strength: 1)) }
+        let marks = [mark(.runs, 1), mark(.day, 20), mark(.day, 13), mark(.lifts, 2), mark(.dayNames, 3)]
+        #expect(way.shown(marks, off: [.lifts], tint: nil) == [marks[0], marks[1], marks[2], marks[4]])
+        let line = [0.1, 0.2, 0.3, 0.4, 0.5].map { RouteDrawing.Point(x: $0, y: 0.5) }
+        let tint = try #require(RouteTint(RouteGrades(lines: [GradeLine(band: .up, line: line)], notes: [])))
+        for off in [Set<PaintedPart>(), [.day]] {
+            let all = way.shown(marks, off: off, tint: tint)
+            #expect(all.map(\.part) == [.runs] + (off.isEmpty ? [.day, .day] : []) + [.day, .day, .lifts, .dayNames])
+            let colour = all[all.count - 3]
+            #expect(colour.ink == .line([SIMD2(100, 50), SIMD2(200, 50), SIMD2(300, 50)], width: 13.6, colour: GradeBand.up.hex(dark: false), strength: 1))
+        }
+    }
+
     @Test("a lift stands over the ground on its whole way, and a stub is left out")
     func stands() throws {
         let route = try #require(RouteDrawing(ActivityRoute(segments: [FixtureReads.demoRun], kmMarkers: [], trimRadiusM: 200))), (sw, ne) = route.corners

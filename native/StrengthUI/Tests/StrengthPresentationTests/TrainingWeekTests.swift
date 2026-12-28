@@ -64,6 +64,29 @@ struct TodayTests {
         #expect(m.sides[0].counts == "Lifts this week 1 · your minimum 3 · next: Thu 10 Dec, Upper B")
     }
 
+    @Test("what was recorded opens, and a planned day names lifts that open")
+    func pages() async throws {
+        let w = try await base(), m = today(w), lift = try #require(m.sides[0].items.first)
+        #expect(lift.page == nil && lift.lifts.map(\.name) == ["Barbell Squat", "Barbell Deadlift"])
+        #expect(m.sides[1].items.first?.page == .activity("tr-2"))
+        var done = w
+        done.sessions.append(session("a", plan: "tw-2", "2026-12-08T07:00:00+00:00", ended: "2026-12-08T08:00:00+00:00"))
+        #expect(today(done).sides[0].items.first?.page == .session("a"))
+    }
+
+    @Test("a planned run stands in for the empty line, and its hold is the day's first sentence")
+    func plannedRun() async throws {
+        var w = try await base()
+        w.activities.removeAll { $0.id == "tr-2" }
+        let hold = PlanHold(sentence: "Hold running. Talk to your running coach before Easy.", message: "…")
+        var plan = PlanToday(runs: [], unread: "Not read", source: nil, hold: nil, holdUnknown: nil)
+        let calm = TodayModel.build(w, unit: .kg, now: noon, plan: plan)
+        #expect(calm.sides[1].empty == nil && calm.plan == plan && calm.verdict == w.picture.verdict.sentence)
+        plan.hold = hold
+        let held = TodayModel.build(w, unit: .kg, now: noon, plan: plan)
+        #expect(held.verdict == hold.sentence && held.isSafety)
+    }
+
     @Test("a second session of either kind keeps its own slot")
     func second() async throws {
         var w = try await base()
@@ -87,7 +110,8 @@ struct TodayTests {
         var m = today(w)
         #expect(m.sides.map(\.empty) == ["Nothing planned today", "No run recorded today"])
         #expect(m.sides.flatMap(\.items).isEmpty)
-        #expect(m.sides[1].note == "Planned runs are not shown on this screen yet.")
+        #expect(m.sides[1].note == nil && m.plan == nil)
+        #expect(TodayModel.build(w, unit: .kg, now: noon, planFailed: true).sides[1].note == "Could not check for a planned run.")
         #expect(m.sides[0].counts.hasSuffix("next: Thu 10 Dec, Upper B"))
         #expect(m.strip[1].spoken == "Tue 8 Dec: nothing planned or recorded")
 
@@ -116,7 +140,7 @@ struct TodayTests {
         w.sessions.append(session("a", plan: "tw-2", "2026-12-08T07:00:00+00:00", ended: "2026-12-08T12:00:00+00:00"))
         w.activities.append(Activity(id: "wl", sport: "strength", startedAt: "2026-12-08T07:00:00+00:00", source: "manual", origin: "manual"))
         let m = today(w)
-        #expect(m.sides[1].items[0].load == "about 210 AU, estimated")
+        #expect(m.sides[1].items[0].load == "load about 210, estimated")
         #expect(m.sides[1].items[1].tag == "Watch copy, not counted" && m.sides[1].items[1].load == nil)
         #expect(m.sides[1].items[1].facts?.hasSuffix("unrated · entered by you") == true)
         #expect(m.sides[0].items[0].facts == "300 min (over 4 h, so it may have been left open) · no sets logged · unrated")
@@ -126,8 +150,8 @@ struct TodayTests {
     func loadLine() {
         let l = LoadText.line(LoadLine(weekStart: "2026-12-07", loadAu: 900, loadAuEst: 210, sessions: 5, ratedSessions: 3, estimatedSessions: 1, withheldSessions: 1,
                                        usual: LoadBand(minAu: 1000, maxAu: 1450, weeks: 6)))
-        #expect(l.value == "900 AU rated + about 210 AU estimated · 3 of 5 sessions rated")
-        #expect(l.detail == "1 unrated and left out · 1 more left out because of where it came from · your usual week 1,000 to 1,450 AU (6 weeks)")
+        #expect(l.value == "900, plus about 210 estimated · 3 of 5 sessions rated")
+        #expect(l.detail == "1 unrated and left out · 1 more left out because of where it came from · your usual week 1,000 to 1,450, from 6 weeks")
         let none = LoadText.line(LoadLine(weekStart: "2026-12-07", sessions: 2, usualMissing: "vs usual: not enough rated sessions"))
         #expect(none.value == "Load unknown · 0 of 2 sessions rated")
     }
@@ -178,20 +202,21 @@ struct WeekTests {
     @Test("the week's rows and totals follow the lead, and the plan is two counts, never a ratio")
     func week() async throws {
         var w = try await fullWeek()
-        var m = WeekModel.build(w, now: noon)
+        var m = WeekModel.build(w, now: noon, unit: .kg)
         #expect(m.title == "This week" && m.range == "Mon 7 Dec to Sun 13 Dec")
         #expect(m.days.map(\.items.count) == [2, 2, 0, 1, 0, 1, 0])
         #expect(m.days[0].items.map(\.modality) == [.lift, .run])
-        #expect(m.days[0].items[0].facts == "52 min · 18 sets · RPE 7" && m.days[0].items[0].load == "364 AU")
-        #expect(m.totals.map(\.label) == ["Load", "Legs", "Run", "Plan"])
-        #expect(m.totals[1].value == "quads 6 · glutes 4.5 · hamstrings 0 · calves 0 · adductors 0")
-        #expect(m.totals[2].value == "2 runs · 72 min · 12.3 km · ↑24 m · ↓22 m + 1 unknown")
-        #expect(m.totals[3].value == "Lifting days planned 4 · done 1")
-        #expect(m.totals[3].detail == "sessions done: 1 lift, 2 runs · your minimum: 3 lifts, 2 runs")
+        #expect(m.days[0].items[0].facts == "52 min · 18 sets · RPE 7" && m.days[0].items[0].load == "load 364")
+        #expect(m.totals.map(\.label) == ["Lifting", "Load", "Legs", "Run", "Plan"])
+        #expect(m.totals[0].value == "1 session · 14 working sets · 4,120 kg moved")
+        #expect(m.totals[2].value == "quads 6 · glutes 4.5 · hamstrings 0 · calves 0 · adductors 0")
+        #expect(m.totals[3].value == "2 runs · 72 min · 12.3 km · ↑24 m · ↓22 m + 1 unknown")
+        #expect(m.totals[4].value == "Lifting days planned 4 · done 1")
+        #expect(m.totals[4].detail == "sessions done: 1 lift, 2 runs · your minimum: 3 lifts, 2 runs")
         w.picture.season?.lead = "endurance"
-        m = WeekModel.build(w, now: noon)
+        m = WeekModel.build(w, now: noon, unit: .kg)
         #expect(m.days[0].items.map(\.modality) == [.run, .lift])
-        #expect(m.totals.map(\.label) == ["Load", "Run", "Legs", "Plan"])
+        #expect(m.totals.map(\.label) == ["Lifting", "Load", "Run", "Legs", "Plan"])
         let words = m.totals.map { $0.value + ($0.detail ?? "") }.joined()
         #expect(!words.contains("%"))
     }
@@ -204,7 +229,7 @@ struct WeekTests {
                   planned("now", "2026-12-08", "Now"), planned("later", "2026-12-09", "Later", exercises: 0)]
         w.sessions = [session("s", plan: "open", "2026-12-07T17:00:00+00:00", ended: nil)]
         w.activities = []
-        let days = WeekModel.build(w, now: noon).days
+        let days = WeekModel.build(w, now: noon, unit: .kg).days
         #expect(days[0].items.map(\.stateText) == ["Started, not finished", "Draft, no exercises yet", "Skipped", "Planned, no session"])
         #expect(days[0].items[3].title == "Day 1")
         #expect(days[1].items.map(\.state) == [.planned])
@@ -222,7 +247,7 @@ struct WeekTests {
         w.sessions = [session("s", plan: "d", "2026-12-09T17:00:00+00:00", ended: "2026-12-09T18:00:00+00:00"),
                       session("o", plan: "old", "2026-12-08T17:00:00+00:00", ended: "2026-12-08T18:00:00+00:00")]
         w.activities = []
-        let days = WeekModel.build(w, now: noon).days
+        let days = WeekModel.build(w, now: noon, unit: .kg).days
         #expect(days[0].items.map(\.stateText) == ["Done on Wed 9 Dec"])
         #expect(days[1].items.map(\.title) == ["Upper"] && days[1].items[0].tag == "Planned for Fri 4 Dec")
         #expect(days[2].items.map(\.tag) == ["Planned for Mon 7 Dec"])
@@ -237,7 +262,7 @@ struct WeekTests {
                       session("before", "2026-12-06T10:59:00+00:00", ended: "2026-12-06T12:00:00+00:00")]
         w.activities = [Activity(id: "last", sport: "run", startedAt: "2026-12-13T10:59:00+00:00"),
                         Activity(id: "next", sport: "run", startedAt: "2026-12-13T11:00:00+00:00")]
-        let days = WeekModel.build(w, now: noon).days
+        let days = WeekModel.build(w, now: noon, unit: .kg).days
         #expect(days[0].items.map(\.id) == ["in"])
         #expect(days[6].items.map(\.id) == ["last"])
         #expect(days.flatMap(\.items).count == 2)
@@ -247,9 +272,9 @@ struct WeekTests {
     func otherWeeks() async throws {
         var w = try await fullWeek()
         w.weekStart = "2026-11-30"
-        #expect(WeekModel.build(w, now: noon).title == "Last week")
+        #expect(WeekModel.build(w, now: noon, unit: .kg).title == "Last week")
         w.weekStart = "2026-12-28"
-        let m = WeekModel.build(w, now: noon)
+        let m = WeekModel.build(w, now: noon, unit: .kg)
         #expect(m.title == "Week of Mon 28 Dec" && m.range == "Mon 28 Dec to Sun 3 Jan")
         #expect(m.totals.map(\.label) == ["Plan"])
         #expect(m.days.filter(\.isToday).isEmpty)
@@ -262,13 +287,14 @@ struct WeekTests {
                               plan: WeekPlan(plannedDays: 6, plannedDaysDone: 1))
         w.counts?.walksHikes = 1
         w.counts?.disruptionKinds = ["time_zone"]
-        let t = WeekModel.build(w, now: noon).totals
-        #expect(t[0].value == "No sessions this week")
-        #expect(t[1].value == "No lower-body hard sets logged this week")
-        #expect(t[2].value == "1 run · time unknown · distance unknown · ascent unknown · descent unknown")
-        #expect(t[2].detail == "1 walk or hike not in these sums")
-        #expect(t[3].value == "Lifting days planned 6 · done 1")
-        #expect(t[3].detail?.hasPrefix("sessions done:") == true)
-        #expect(t[3].detail?.hasSuffix("this week: time zone") == true)
+        let t = WeekModel.build(w, now: noon, unit: .kg).totals
+        #expect(t[0].value == "No sets this week")
+        #expect(t[1].value == "No sessions this week")
+        #expect(t[2].value == "No lower-body working sets logged this week")
+        #expect(t[3].value == "1 run · time unknown · distance unknown · ascent unknown · descent unknown")
+        #expect(t[3].detail == "1 walk or hike not in these sums")
+        #expect(t[4].value == "Lifting days planned 6 · done 1")
+        #expect(t[4].detail?.hasPrefix("sessions done:") == true)
+        #expect(t[4].detail?.hasSuffix("this week: time zone") == true)
     }
 }

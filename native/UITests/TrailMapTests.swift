@@ -38,7 +38,7 @@ final class TrailMapTests: XCTestCase {
         let locate = app.buttons["map-locate"]
         XCTAssertTrue(locate.waitForExistence(timeout: 8))
         XCTAssertGreaterThanOrEqual(locate.frame.height, 44)
-        XCTAssertFalse(app.buttons["map-steepness"].exists)
+        XCTAssertFalse(app.buttons["map-tint"].exists)
         shot(app, "trail-map", theme)
 
         // Another look, and a part turned off and on again.
@@ -73,14 +73,37 @@ final class TrailMapTests: XCTestCase {
         XCTAssertTrue(map.waitForExistence(timeout: 8))
         XCTAssertTrue(app.staticTexts["Biggest climbs"].waitForExistence(timeout: 5))
         tapWhenReady(map)
-        let steepness = app.buttons["map-steepness"]
-        XCTAssertTrue(steepness.waitForExistence(timeout: 8))
-        let legend = app.descendants(matching: .any)["grade-legend"].firstMatch
+        let colour = app.buttons["map-tint"], legend = app.descendants(matching: .any)["tint-legend"].firstMatch
+        XCTAssertTrue(colour.waitForExistence(timeout: 8))
         XCTAssertFalse(legend.exists, "the map opens plain")
-        steepness.tap()
-        XCTAssertTrue(legend.waitForExistence(timeout: 5))
-        shot(app, "trail-map-steepness", theme)
-        steepness.tap()
+        for kind in ["Pace", "Heart rate", "Steepness"] {
+            colour.tap()
+            tapWhenReady(app.buttons[kind].firstMatch)
+            XCTAssertTrue(legend.waitForExistence(timeout: 5))
+            shot(app, "trail-map-\(kind.lowercased().replacingOccurrences(of: " ", with: "-"))", theme)
+        }
+        // One tap and the playhead is at the day's best.
+        // The page under the map has a playhead of its own.
+        let best = app.buttons.matching(identifier: "highlight-Fastest minute")
+        XCTAssertTrue(best.firstMatch.waitForExistence(timeout: 8))
+        // The map's own comes a moment after the map, before or after the page's.
+        // The page's is covered, so it cannot be tapped.
+        var own: XCUIElement?
+        for _ in 0..<20 where own == nil {
+            own = best.allElementsBoundByIndex.first(where: \.isHittable)
+            if own == nil { Thread.sleep(forTimeInterval: 0.5) }
+        }
+        XCTAssertNotNil(own, "the map has no best minute to tap")
+        own?.tap()
+        let moved = app.descendants(matching: .any).matching(identifier: "playhead").matching(NSPredicate(format: "value CONTAINS 'Pace'")).firstMatch
+        XCTAssertTrue(moved.waitForExistence(timeout: 5))
+        shot(app, "trail-map-highlight", theme)
+        // Remembered, until it is one colour again.
+        app.buttons["Done"].tap()
+        tapWhenReady(map)
+        XCTAssertTrue(legend.waitForExistence(timeout: 8), "the choice is remembered")
+        colour.tap()
+        tapWhenReady(app.buttons["One colour"].firstMatch)
         XCTAssertTrue(legend.waitForNonExistence(timeout: 5))
         app.buttons["Done"].tap()
 

@@ -7,7 +7,9 @@
 
 #if DEBUG
 
+import CoreBridge
 import Foundation
+import StrengthPresentation
 import StrengthStore
 import StrengthSync
 
@@ -73,8 +75,9 @@ struct DemoReads: StrengthSync {
             Self.day("pw-a", -6, "Upper A"), Self.day("pw-b", -5, "Lower B"), Self.day("pw-c", -4, "Upper B", skipped: true),
             Self.day(Self.workoutId, 0, "Full Body · Squat Focus", count: 5),
         ] + FixturePlans.shared.extraDays).filter { ($0.scheduledDate ?? "") >= from && ($0.scheduledDate ?? "") <= to }
+        // Read before anything the demo logs, as recentSessions is: it never gains a finished day.
         return Cached(value: TodayPlan(workouts: days, doneWorkoutIds: ["pw-a"], programNames: ["p1": "Off-season block 2"]),
-                      fetchedAt: Date(), stale: nil)
+                      fetchedAt: .distantPast, stale: nil)
     }
 
     func prescriptions(plannedWorkoutId: String) async -> Cached<[ResolvedPrescription]>? {
@@ -84,7 +87,8 @@ struct DemoReads: StrengthSync {
     static let squatFocus: [ResolvedPrescription] = [
         rx("rx1", "ex-squat", "Barbell Squat", pos: 0, sets: 1, reps: (8, 15), kg: 60, rest: 120, setType: "warmup",
            notes: "Top set is the session. Stop at a hard 3 if speed drops."),
-        rx("rx2", "ex-squat", "Barbell Squat", pos: 1, sets: 3, reps: (3, 5), kg: 112.5, rest: 180),
+        rx("rx2", "ex-squat", "Barbell Squat", pos: 1, sets: 3, reps: (3, 5), kg: 112.5, rest: 180,
+           notes: "Pause the first rep of each set."),
         rx("rx3", "ex-rdl", "Romanian Deadlift", pos: 2, sets: 3, reps: (8, 10), kg: 100, group: 1),
         rx("rx4", "ex-facepull", "Face Pull", pos: 3, sets: 3, reps: (12, 15), kg: 25, group: 1),
         rx("rx5", "ex-row", "Dumbbell Row", pos: 4, sets: 3, reps: (10, 12), kg: 58.97, rest: 90,
@@ -102,15 +106,25 @@ struct DemoReads: StrengthSync {
     }
 
     func exerciseLibrary() async -> Cached<[ExerciseInfo]>? {
-        Cached(value: [ExerciseInfo(id: "ex-dip", name: "Dips", equipment: "body only"),
-                       ExerciseInfo(id: "ex-curl", name: "Dumbbell Curl", equipment: "dumbbell"),
-                       ExerciseInfo(id: "ex-plank", name: "Plank", equipment: "body only")],
-               fetchedAt: Date(), stale: nil)
+        func x(_ id: String, _ name: String, _ kit: String, _ muscle: String, _ force: String, _ mechanic: String = "compound") -> ExerciseInfo {
+            ExerciseInfo(id: id, name: name, equipment: kit, primaryMuscles: [muscle], mechanic: mechanic, force: force,
+                         category: "strength", level: "beginner")
+        }
+        return Cached(value: [
+            x("ex-dip", "Dips", "body only", "triceps", "push"), x("ex-curl", "Dumbbell Curl", "dumbbell", "biceps", "pull", "isolation"),
+            x("ex-plank", "Plank", "body only", "abdominals", "static", "isolation"),
+            x("ex-squat", "Barbell Squat", "barbell", "quadriceps", "push"), x("ex-legpress", "Leg Press", "machine", "quadriceps", "push"),
+            x("ex-hack", "Hack Squat", "machine", "quadriceps", "push"), x("ex-goblet", "Goblet Squat", "dumbbell", "quadriceps", "push"),
+            x("ex-rdl", "Romanian Deadlift", "barbell", "hamstrings", "pull"),
+            x("ex-legcurl", "Seated Leg Curl", "machine", "hamstrings", "pull", "isolation"),
+            x("ex-row", "Dumbbell Row", "dumbbell", "middle back", "pull"), x("ex-facepull", "Face Pull", "cable", "shoulders", "pull"),
+        ], fetchedAt: Date(), stale: nil)
     }
 
     func exerciseDemo(id: String) async -> Cached<ExerciseDemo>? {
-        let steps = id == "ex-squat" ? ["Set the bar on your upper back.", "Sit down between your heels.", "Stand up."] : []
-        return Cached(value: ExerciseDemo(images: [], instructions: steps), fetchedAt: Date(), stale: nil)
+        let steps = id == "ex-squat" ? ["Set the bar on your upper back. Keep your elbows under it.", "Sit down between your heels.", "Stand up."] : []
+        return Cached(value: ExerciseDemo(images: [], instructions: steps, secondaryMuscles: id == "ex-squat" ? ["glutes", "hamstrings"] : nil),
+                      fetchedAt: Date(), stale: nil)
     }
 
     func addExercise(_ new: NewExercise, ownerId: String) async throws -> ExerciseInfo {
@@ -125,7 +139,9 @@ struct DemoReads: StrengthSync {
 
     func recentSessions() async -> Cached<[SessionSummary]>? {
         let s = [SessionSummary(id: "past-1", plannedWorkoutId: "pw-a", startedAt: Self.iso(-6) + "T17:30:00.000Z",
-                                endedAt: Self.iso(-6) + "T18:40:00.000Z", sessionRpe: 7)]
+                                endedAt: Self.iso(-6) + "T18:40:00.000Z", sessionRpe: 7, notes: "Slept badly, moved well anyway."),
+                 SessionSummary(id: "past-2", plannedWorkoutId: nil, startedAt: Self.iso(-13) + "T17:30:00.000Z",
+                                endedAt: Self.iso(-13) + "T18:22:00.000Z", sessionRpe: nil)]
         // Read before anything the demo logs: this list never gains it.
         return Cached(value: s, fetchedAt: .distantPast, stale: nil)
     }
@@ -143,6 +159,8 @@ struct DemoReads: StrengthSync {
                    set("ex-row", 54.43, 10, 1, typed: 60, unit: "lb", entry: "per_side")]
         var out: [String: LastActual] = [:]
         out["ex-squat"] = LastActual(top: squat.last!, run: squat)
+        let press = [set("ex-legpress", 160, 10, 0, typed: 160, unit: "kg"), set("ex-legpress", 160, 10, 1, typed: 160, unit: "kg")]
+        out["ex-legpress"] = LastActual(top: press.last!, run: press)
         out["ex-row"] = LastActual(top: row.last!, run: row)
         return Cached(value: out.filter { exerciseIds.contains($0.key) }, fetchedAt: Date(), stale: nil)
     }
@@ -297,9 +315,9 @@ final class FixtureRecords: RecordSource, @unchecked Sendable {
     }
 
     func recordIndex() async -> Cached<RecordIndex>? {
-        let rows = [("ex-squat", 128.3), ("ex-row", 73.9)]
-        return fresh(RecordIndex(entries: rows.map { id, kg in
-            RecordIndexEntry(exerciseId: id, sessions: [.init(id: "past-1", sets: 3, at: at(-6))], setIds: [],
+        let rows = [("ex-squat", 128.3, 3), ("ex-row", 73.9, 2)]
+        return fresh(RecordIndex(entries: rows.map { id, kg, sets in
+            RecordIndexEntry(exerciseId: id, sessions: [.init(id: "past-1", sets: sets, at: at(-6)), .init(id: "past-2", sets: sets, at: at(-13))], setIds: [],
                              e1rms: [SessionE1rm(exerciseId: id, sessionId: "past-1", performedAt: at(-6), bestE1rmKg: kg)])
         }, truncated: false))
     }
@@ -314,9 +332,41 @@ final class FixtureRecords: RecordSource, @unchecked Sendable {
         if exerciseId != "ex-squat" {
             return fresh(LiftRecords(bestE1rm: e1("past-1", -6, 73.9), recentE1rms: [e1("past-1", -6, 73.9)], reps: [reps(54.43, 12, -6)]))
         }
-        return fresh(LiftRecords(bestE1rm: e1("past-0", -80, 131),
-                                 recentE1rms: [e1("past-1", -6, 128.3), e1("past-2", -13, 126)],
-                                 reps: [reps(120, 3, -80), reps(110, 5, -6), reps(102.06, 8, -13)]))
+        let weekly: [(Int, Double)] = [(-6, 128.3), (-13, 126), (-20, 127.1), (-34, 122.5), (-41, 124), (-55, 121.8), (-62, 125.4), (-80, 131),
+                                       (-94, 119.6), (-108, 121), (-122, 117.2), (-143, 114.9), (-164, 116.1), (-171, 112)]
+        return fresh(LiftRecords(bestE1rm: e1("past-8", -80, 131),
+                                 recentE1rms: weekly.enumerated().map { i, w in e1("past-\(i + 1)", w.0, w.1) },
+                                 reps: [reps(120, 3, -80), reps(110, 5, -6), reps(102.06, 8, -13), reps(100, 5, -34), reps(90, 8, -62)]))
+    }
+
+    func liftSets(exerciseId: String) async -> Cached<LiftSets>? {
+        let last = await DemoReads().lastActuals(exerciseIds: [exerciseId], excludingSession: nil)?.value[exerciseId]?.run ?? []
+        // The same work a week earlier, one rep short.
+        let before = last.map { s in
+            var s = s
+            s.id += "-before"
+            s.sessionId = "past-2"
+            s.reps -= 1
+            s.performedAt = at(-13)
+            return s
+        }
+        return fresh(LiftSets(rows: last + before, hasOlder: false))
+    }
+
+    func liftWeeks(exerciseId: String, from: String) async -> Cached<[String: Int]>? {
+        guard exerciseId == "ex-squat", let first = Dates.dayNumber(from) else { return fresh([:]) }
+        let counts = [6, 8, 9, 0, 9, 10, 6, 8, 9, 11, 9, 3]
+        return fresh(Dictionary(uniqueKeysWithValues: counts.enumerated().map { (Dates.day(fromNumber: first + 7 * $0), $1) }))
+    }
+
+    func session(id: String) async -> Cached<[SessionSummary]>? {
+        fresh((await DemoReads().recentSessions()?.value ?? []).filter { $0.id == id })
+    }
+
+    func planned(sessionId: String) async -> Cached<[AskedLift]>? {
+        guard sessionId == "past-1" else { return fresh([]) }
+        return fresh([AskedLift(id: "rx-past", exerciseId: "ex-squat", sets: 3, repsMin: 3, repsMax: 5, tracking: "reps",
+                                load: WrittenSet(kg: 110, entry: "total", reps: 0), isLoadUnclear: false)])
     }
 
     func goals() async -> Cached<[GoalProgress]>? { fresh(lock.withLock { pinned }) }

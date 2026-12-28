@@ -19,41 +19,87 @@ final class RunningPlanSide {
 
     /// nil until an answer, or when there never was one.
     private(set) var answer: Cached<RunningPlanState>?
+    /// Other weeks of the plan, by their Monday. A shown week can lie across two.
+    private var weeks: [String: Cached<RunningPlanState>] = [:]
+    /// The Mondays asked for, answered or not.
+    private var tried: Set<String> = []
+    /// The days on screen.
+    private var wanted: [String] = []
     /// The first read has finished, answered or not.
     private(set) var asked = false
     private(set) var source: RunReads.Source?
     private(set) var zone: TimeZone?
-    /// The server's word on today, read only when a run is planned today.
+    /// The server's word on today.
     private(set) var picture: TrainingPicture?
-    private var askedHold = false
+    /// The same with its age, for the line on Today. nil when nothing answered.
+    private(set) var told: Cached<TrainingPicture>?
+    private(set) var askedHold = false
     /// Withdrawn here: a saved answer from before it must not bring it back.
     private var withdrawn: String?
 
     var importing = false
     var withdrawing: PlanWithdrawal?
 
-    /// `verdict` also reads whether the server holds running today.
-    func load(_ app: AppModel, verdict: Bool = false) async {
+    /// `days` are the ones shown; `verdict` also reads whether the server holds running today.
+    func load(_ app: AppModel, days: [String]? = nil, verdict: Bool = false) async {
+        if let days { wanted = days }
         guard let source = RunReads.source(for: app) else { return }
         self.source = source
+        async let told = Self.told(source, verdict)
         let new = await source.runningPlan(week: 0)
         guard !Task.isCancelled else { return }
-        if let new, new.stale == nil || withdrawn == nil || new.value.live?.id != withdrawn { answer = new }
+        if let new, isCurrent(new) { answer = new }
         asked = true
         if zone == nil { zone = AccountDay.zone(await source.accountTimeZone()) }
-        guard verdict, let today = today(device: app.localDate), !today.runs.isEmpty else { return }
-        let fresh = await Self.picture(source, day: day(device: app.localDate))
+        if verdict { keepVerdict(await told, app) }
+        await loadOthers()
+    }
+
+    private func isCurrent(_ new: Cached<RunningPlanState>) -> Bool {
+        new.stale == nil || withdrawn == nil || new.value.live?.id != withdrawn
+    }
+
+    /// Other days are on screen now.
+    func show(_ days: [String]) {
+        wanted = days
+        Task { await loadOthers() }
+    }
+
+    /// The plan's weeks that hold the days on screen, besides the account's own.
+    private func loadOthers() async {
+        guard let source, let base = answer?.value.weekStart else { return }
+        for monday in ProgramWeek.mondays(wanted) where monday != base {
+            guard !Task.isCancelled else { return }
+            guard let offset = ProgramWeek.offset(monday, from: base) else { continue }
+            let new = await source.runningPlan(week: offset)
+            guard !Task.isCancelled else { return }
+            // Weeks are asked for by distance, so the answer says which one it is.
+            if let new, new.value.weekStart == monday, isCurrent(new) { weeks[monday] = new }
+            tried.insert(monday)
+        }
+    }
+
+    private func keepVerdict(_ new: Cached<TrainingPicture>?, _ app: AppModel) {
         guard !Task.isCancelled else { return }
+        told = new.map { Cached(value: Self.demo($0.value, day: day(device: app.localDate)), fetchedAt: $0.fetchedAt, stale: $0.stale) }
         // What was held stays held when nothing answered.
-        picture = fresh ?? picture
+        picture = PlanToday.picture(told) ?? picture
         askedHold = true
     }
 
-    /// `day` is only for the demo, whose made-up answer has a day of its own.
+    private static func told(_ source: RunReads.Source, _ wanted: Bool) async -> Cached<TrainingPicture>? {
+        wanted ? await source.picture() : nil
+    }
+
     static func picture(_ source: RunReads.Source, day: String) async -> TrainingPicture? {
-        let picture = PlanToday.picture(await source.today())
+        PlanToday.picture(await source.picture()).map { demo($0, day: day) }
+    }
+
+    /// `day` is only for the demo, whose made-up answer has a day of its own.
+    private static func demo(_ picture: TrainingPicture, day: String) -> TrainingPicture {
         #if DEBUG
-        if AppModel.isFixture, var demo = picture {
+        if AppModel.isFixture {
+            var demo = picture
             demo.asOf = day
             if ProcessInfo.processInfo.arguments.contains("-run-held") {
                 demo.runningHold = .held(Verdict(row: 4, sentence: "Hold running: left shin 4/10 today.", side: "running",
@@ -74,7 +120,25 @@ final class RunningPlanSide {
         answer.map { PlanWeekModel.build($0.value, today: day(device: device), zone: zone) }
     }
 
-    func strip(device: String) -> [String: String] { week(device: device)?.strip ?? [:] }
+    private var states: [Cached<RunningPlanState>] { [answer].compactMap { $0 } + Array(weeks.values) }
+
+    /// What the plan says about these days. nil: no answer about a plan at all.
+    func shown(_ days: [String], device: String) -> ShownRuns? {
+        guard answer != nil else { return nil }
+        return ShownRuns.build(days, from: states.map(\.value), today: day(device: device))
+    }
+
+    /// A part of these days has not been asked for yet.
+    func isReading(_ days: [String]) -> Bool {
+        ProgramWeek.mondays(days).contains { $0 != answer?.value.weekStart && !tried.contains($0) }
+    }
+
+    /// A saved answer behind these days, when there is one.
+    func saved(_ days: [String]) -> Cached<RunningPlanState>? {
+        states.first { state in state.stale != nil && days.contains { state.value.covers($0) } }
+    }
+
+    func strip(_ days: [String], device: String) -> [String: String] { shown(days, device: device)?.strip ?? [:] }
 
     func today(device: String) -> PlanToday? {
         answer.flatMap { PlanToday.build($0.value, day: day(device: device), picture: picture, asked: askedHold) }
@@ -82,7 +146,7 @@ final class RunningPlanSide {
 
     /// The plan has something to say about `date`, a run or an unread day.
     func speaks(on date: String) -> Bool {
-        answer.map { PlanToday.build($0.value, day: date, picture: nil) != nil } ?? false
+        states.first { $0.value.covers(date) }.map { PlanToday.build($0.value, day: date, picture: nil) != nil } ?? false
     }
 
     func withdraw() async throws {
@@ -90,6 +154,7 @@ final class RunningPlanSide {
         try await source.withdrawPlan(id: live.id)
         withdrawn = live.id
         if let state = answer?.value { answer?.value = PlanWeekModel.withdrawn(state) }
+        for (monday, held) in weeks { weeks[monday]?.value = PlanWeekModel.withdrawn(held.value) }
     }
 }
 
@@ -99,11 +164,15 @@ final class RunningPlanSide {
 struct RunningPlanSection: View {
     @Environment(AppModel.self) private var model
     @Bindable var running: RunningPlanSide
+    /// The days Program shows, and how many weeks from this one they are.
+    let days: [String]
+    let away: Int
 
     var body: some View {
         let week = running.week(device: model.localDate)
+        let shown = running.shown(days, device: model.localDate)
         VStack(alignment: .leading, spacing: Tokens.s6) {
-            if let week, week.card != nil || !week.days.isEmpty { runs(week) }
+            if let shown, week?.card != nil || !shown.days.isEmpty { runs(shown) }
             if let card = week?.card { planCard(card) }
             if running.asked && week?.card == nil && week?.draft == nil {
                 Button { running.importing = true } label: {
@@ -122,14 +191,17 @@ struct RunningPlanSection: View {
         }
     }
 
-    func runs(_ week: PlanWeekModel) -> some View {
+    func runs(_ shown: ShownRuns) -> some View {
         VStack(alignment: .leading, spacing: Tokens.s4) {
             Text("Planned runs").eyebrow(Theme.accent, weight: .bold).padding(.top, Tokens.s4)
-            if let stale = running.answer?.stale, let at = running.answer?.fetchedAt { StaleNote(stale: stale, asOf: at) }
-            if week.days.isEmpty {
-                Text("The plan has no runs this week.").font(Typeface.sans(15)).foregroundStyle(Theme.textDim)
+            if let saved = running.saved(days), let stale = saved.stale { StaleNote(stale: stale, asOf: saved.fetchedAt) }
+            if running.isReading(days) {
+                ProgressView()
+            } else if let note = shown.note(away: away) {
+                Text(note).font(Words.plain).foregroundStyle(Theme.textDim)
+                    .accessibilityIdentifier("planned-runs-note")
             }
-            ForEach(week.days) { PlannedDayRow(day: $0, today: running.day(device: model.localDate)) }
+            ForEach(shown.days) { PlannedDayRow(day: $0, today: running.day(device: model.localDate)) }
         }
     }
 
@@ -352,7 +424,10 @@ struct RunningPlanSheets: ViewModifier {
         showCoach = true
     }
 
-    private func reload() { Task { await running.load(model) } }
+    private func reload() {
+        model.glance.planChanged(model)
+        Task { await running.load(model) }
+    }
 }
 
 // MARK: - Today

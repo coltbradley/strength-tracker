@@ -136,3 +136,48 @@ Deno.test("#143: get_program reads target_rpe and returns it as stored, null sta
   assertStringIncludes(rxCall.columns, "target_rpe");
   assertStringIncludes(t.meta.description, "target_rpe");
 });
+
+const WINDOW_FIXTURES = {
+  programs: [{ id: "prog-1", name: "Block", confirmed_at: "2026-01-01T00:00:00Z" }],
+  v_plan_workouts: [{ id: "d-1", day_index: 0, label: "PUSH", scheduled_date: "2026-12-28" }],
+  v_resolved_prescriptions: [],
+};
+
+Deno.test("get_program: from and to read only those days, and the answer says it is a part", async () => {
+  const t = toolHarness(registerGetProgram, "get_program", WINDOW_FIXTURES);
+  const body = payload(await t.run({ from: "2026-12-28", to: "2026-12-28" }));
+  const days = t.calls.find((c) => c.table === "v_plan_workouts")!;
+  assertEquals(days.filters, [
+    `eq:user_id=${TEST_USER}`,
+    "in:program_id=prog-1",
+    "gte:scheduled_date=2026-12-28",
+    "lte:scheduled_date=2026-12-28",
+  ]);
+  assertEquals(body.metadata.window, { from: "2026-12-28", to: "2026-12-28" });
+  assertStringIncludes(body.metadata.window_note, "not the whole program");
+});
+
+Deno.test("get_program: an empty window points at the other programs, never at an empty plan", async () => {
+  const t = toolHarness(registerGetProgram, "get_program", { ...WINDOW_FIXTURES, v_plan_workouts: [] });
+  const body = payload(await t.run({ from: "2027-06-01" }));
+  assertStringIncludes(body.metadata.window_note, "list_programs");
+});
+
+Deno.test("get_program: without a window nothing is filtered or added", async () => {
+  const t = toolHarness(registerGetProgram, "get_program", WINDOW_FIXTURES);
+  const body = payload(await t.run({}));
+  const days = t.calls.find((c) => c.table === "v_plan_workouts")!;
+  assertEquals(days.filters, [`eq:user_id=${TEST_USER}`, "in:program_id=prog-1"]);
+  assertEquals("window" in body.metadata || "window_note" in body.metadata, false);
+});
+
+Deno.test("get_program: a window that ends before it starts, or is not a date, is refused in words", async () => {
+  const t = toolHarness(registerGetProgram, "get_program", WINDOW_FIXTURES);
+  const backwards = await t.run({ from: "2026-12-29", to: "2026-12-28" });
+  assertEquals(backwards.isError, true);
+  assertStringIncludes(backwards.content[0].text, "from must be on or before to");
+  const wrong = await t.run({ from: "tomorrow" });
+  assertEquals(wrong.isError, true);
+  assertStringIncludes(wrong.content[0].text, "from");
+  assertEquals(t.calls.length, 0, "refused before any read");
+});

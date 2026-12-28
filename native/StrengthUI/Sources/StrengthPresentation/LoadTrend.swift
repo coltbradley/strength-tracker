@@ -31,7 +31,7 @@ public struct LoadTrendModel: Equatable, Sendable {
     public struct LinePoint: Equatable, Sendable, Identifiable {
         public var line: Line
         public var day: Int
-        /// AU per week.
+        /// Load per week.
         public var value: Double
         /// False where fewer sessions were rated than the line needs: dashed.
         public var solid: Bool
@@ -68,6 +68,7 @@ public struct LoadTrendModel: Equatable, Sendable {
     public var spoken: String
 
     public static let explainer = "This is how much you've trained, smoothed. It isn't fitness, and it can't tell you you're ready. Use it to see whether you're building, holding or backing off."
+    public static let formula = "Training load is a session's minutes times the effort (RPE) you gave it. A session you did not rate is left out, or estimated from how hard your recent ones were and shown apart."
     public static let empty = "No finished sessions in this window."
 
     /// nil when there is nothing in the window.
@@ -122,30 +123,31 @@ public struct LoadTrendModel: Equatable, Sendable {
         TrendsText.week(monday, partialTo: w.inProgress ? today : nil)
     }
 
-    /// "1,640 AU rated + ~210 est · 6 of 7 rated · usual week 1,500–2,100 AU".
+    /// "Training load 1,640, plus about 210 estimated · 6 of 7 sessions rated ·
+    /// your usual week 1,500 to 2,100, from 6 weeks".
     static func text(_ w: LoadWeek) -> String {
         var out: [String] = []
         if w.sessions == 0 {
             out.append(w.withheldSessions == 0 ? "no sessions" : "no session whose load counts here")
         } else {
-            let rated = w.loadAu.map { "\(EnduranceText.whole($0)) AU rated" } ?? "none rated"
-            out.append(w.loadAuEst.map { "\(rated) + ~\(EnduranceText.whole($0)) est" } ?? rated)
+            let figures = [w.loadAu.map { EnduranceText.whole($0) }, w.loadAuEst.map { "about \(EnduranceText.whole($0)) estimated" }].compactMap { $0 }
+            out.append("training load \(figures.isEmpty ? "unknown" : figures.joined(separator: ", plus "))")
             out.append("\(w.ratedSessions) of \(TrendsText.count(w.sessions, "session")) rated")
             let unknown = w.sessions - w.ratedSessions - w.estimatedSessions
-            if unknown > 0 { out.append("\(unknown) unrated with no estimate, so this is a floor") }
+            if unknown > 0 { out.append("\(unknown) unrated with no estimate, so there was more than this") }
         }
-        if w.withheldSessions > 0 { out.append("\(w.withheldSessions) more not counted (source)") }
+        if w.withheldSessions > 0 { out.append("\(w.withheldSessions) more not counted because of where \(w.withheldSessions == 1 ? "it" : "they") came from") }
         if !w.coverageMet {
-            out.append("vs usual: not enough rated sessions")
+            out.append("too few sessions rated to compare with your usual")
         } else if let low = w.usualMinAu, let high = w.usualMaxAu {
-            out.append("usual \(w.inProgress ? "full " : "")week \(TrendsText.range(low, high)) AU (n=\(w.usualWeeks))")
+            out.append("your usual \(w.inProgress ? "full " : "")week \(TrendsText.range(low, high)), from \(TrendsText.count(w.usualWeeks, "week"))")
         } else {
-            out.append("usual: not enough rated weeks yet (n=\(w.usualWeeks))")
+            out.append("no usual range yet, only \(TrendsText.count(w.usualWeeks, "rated week"))")
         }
         return out.joined(separator: " · ")
     }
 
-    /// The server's daily value in AU per week, as spec 3.4 plots it. A missing
+    /// The server's daily value per week, as spec 3.4 plots it. A missing
     /// day breaks the line; so does a change between solid and dashed.
     static func line(_ line: Line, _ days: [LoadDay]) -> [LinePoint] {
         var out: [LinePoint] = [], stretch = 0

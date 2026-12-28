@@ -1,11 +1,11 @@
 // The map around a run or ski day, fetched by the phone itself when the page is
 // opened, wherever in the world that was (docs/decisions.md, 2026-12-27 "The map
 // comes with the run"). Made once, kept, and used by every run inside it.
+// Shared with the Mac app, which makes its own.
 
 import Foundation
 import Observation
 import StrengthPresentation
-import UIKit
 
 @MainActor @Observable
 final class MapAreas {
@@ -22,6 +22,20 @@ final class MapAreas {
         var area: MapArea
         var region: MapRegion
         var askedSki: Bool
+        /// The place it is named after, when one was found.
+        var name: String?
+    }
+
+    /// A piece of the world on this phone, for Settings.
+    struct Saved {
+        var id: String
+        var name: String?
+        var bbox: [Double]
+        /// More than one after it was made again with its lifts and pistes.
+        var folders: [URL]
+        var isGrowing: Bool
+        /// Touched each time a run there is opened.
+        var used: [URL] { folders.map { $0.appendingPathComponent(MapAreas.about) } }
     }
 
     /// What `area.json` in each folder says.
@@ -32,6 +46,8 @@ final class MapAreas {
 
     private var kept: [Kept] = []
     private(set) var states: [String: State] = [:]
+    /// Those getting their lifts and pistes now, copied from the map that is here.
+    private var growing: Set<String> = []
     @ObservationIgnored private var triedSki: Set<String> = []
     /// One up at each sign-out: a map begun before it is not kept.
     @ObservationIgnored private var owner = 0
@@ -42,15 +58,15 @@ final class MapAreas {
     private static let isLive = ProcessInfo.processInfo.environment["LIVE_MAPS"] != nil
     #endif
     /// Bytes; the maps longest unused go first.
-    private static let most: Int64 = 1_500_000_000
+    static let most: Int64 = 1_500_000_000
 
     private static var root: URL {
-        AppModel.dataDirectory.deletingLastPathComponent().appendingPathComponent("MapAreas", isDirectory: true)
+        MapHome.dataDirectory.deletingLastPathComponent().appendingPathComponent("MapAreas", isDirectory: true)
     }
 
     private init() {
         #if DEBUG
-        if AppModel.isFixture, !Self.isLive { return }
+        if MapHome.isFixture, !Self.isLive { return }
         #endif
         let files = FileManager.default
         let folders = (try? files.contentsOfDirectory(at: Self.root, includingPropertiesForKeys: nil)) ?? []
@@ -80,11 +96,23 @@ final class MapAreas {
         let b = area.bbox, signs = SkiSigns(lat: (b[1] + b[3]) / 2, lon: (b[0] + b[2]) / 2)
         let ski = [SkiMap.file, AreaMaker.noSki].contains { FileManager.default.fileExists(atPath: folder.appendingPathComponent($0).path) }
         let region = MapRegion(id: folder.lastPathComponent, name: name ?? String(localized: "This area"), bbox: b, release: folder, files: [], skiSigns: signs.rawValue, made: true)
-        return Kept(area: area, region: region, askedSki: ski)
+        return Kept(area: area, region: region, askedSki: ski, name: name)
     }
 
     /// Those on this phone, the last used first.
     var regions: [MapRegion] { kept.map(\.region) }
+
+    var saved: [Saved] {
+        var out: [Saved] = []
+        for one in kept {
+            if let i = out.firstIndex(where: { $0.id == one.area.id }) {
+                out[i].folders.append(one.region.release)
+            } else {
+                out.append(Saved(id: one.area.id, name: one.name, bbox: one.area.bbox, folders: [one.region.release], isGrowing: growing.contains(one.area.id)))
+            }
+        }
+        return out
+    }
 
     func region(for route: RouteDrawing) -> MapRegion? {
         guard let area = MapArea(around: route) else { return nil }
@@ -102,7 +130,7 @@ final class MapAreas {
     /// `again` is the person asking.
     func want(_ route: RouteDrawing, again: Bool = false) {
         #if DEBUG
-        if AppModel.isFixture, !Self.isLive { return }
+        if MapHome.isFixture, !Self.isLive { return }
         #endif
         guard let area = MapArea(around: route) else { return }
         let skis = !route.legs.isEmpty, here = best(area)
@@ -123,11 +151,15 @@ final class MapAreas {
     }
 
     private func fetch(_ area: MapArea, skis: Bool, onto old: Kept?) {
-        let folder = Self.root.appendingPathComponent("\(area.id)_\(UUID().uuidString.prefix(8))", isDirectory: true), id = area.id, name = old?.region.name, asker = owner
+        let folder = Self.root.appendingPathComponent("\(area.id)_\(UUID().uuidString.prefix(8))", isDirectory: true), id = area.id, name = old?.name, asker = owner
         // Enough to end what was begun when the phone is put away.
-        let left = UIApplication.shared.beginBackgroundTask(withName: "map")
+        let release = MapHome.hold("map")
+        if old != nil { growing.insert(id) }
         Task {
-            defer { if left != .invalid { UIApplication.shared.endBackgroundTask(left) } }
+            defer {
+                release()
+                if old != nil { growing.remove(id) }
+            }
             do {
                 let made = try await Self.make(area, skis: skis, from: old?.region.release, name: name, in: folder) { done in
                     Task { @MainActor [weak self] in
@@ -179,6 +211,15 @@ final class MapAreas {
         }
     }
 
+    /// From Settings: unlike `remove`, it comes back when a run there is opened.
+    func free(_ id: String) throws {
+        for one in kept where one.area.id == id {
+            try FileManager.default.removeItem(at: one.region.release)
+            kept.removeAll { $0.region.id == one.region.id }
+        }
+        states[id] = nil
+    }
+
     /// Sign-out: these maps, and their names, say where the last person ran.
     func forget() throws {
         owner += 1
@@ -193,7 +234,7 @@ final class MapAreas {
         case .notConnectedToInternet, .dataNotAllowed, .networkConnectionLost: String(localized: "There is no connection. The map comes when there is one.")
         case .timedOut: String(localized: "The map servers took too long.")
         default:
-            (error as NSError).domain == NSCocoaErrorDomain ? String(localized: "The map could not be saved. Check the free space on this phone.")
+            (error as NSError).domain == NSCocoaErrorDomain ? String(localized: "The map could not be saved. Check the free space on this \(MapHome.device).")
                 : String(localized: "The map servers did not answer.")
         }
     }

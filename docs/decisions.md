@@ -9933,3 +9933,188 @@ and "always designate lifts and runs differently. Maybe we add little 3d lifts?"
 - **Live lift status** was "not planned" (2026-12-27) because an offline map cannot keep it true.
   The owner wants it later, with the time it was read. Not built.
 - Unproven: how long painting takes on an iPhone, and a real track on it.
+
+## 2026-12-28: Parts of the trail map switch on and off, and a playhead runs along every route (ST-179)
+
+The owner: the maps feel "kinda cluttered", worst on ski days; "we just need to turn on and off
+things in the map and have it remember the choice"; and "drag a playhead and see where in the
+route I was and see some instant stats at that point".
+
+- **The painted map is a landscape with marks on it.** Every mark belongs to one of eight parts
+  (`PaintedPart`). The landscape and all the marks are kept; a switch only draws again, it does
+  not paint again. Names take their places in a fixed order (peaks, runs skied, lifts, other
+  runs), so a switch never moves the names that stay.
+- **Until someone chooses, a ski day is quiet.** The names of runs not skied, and towers and
+  chairs, start off on the painted map; summer trails, fire roads and distances start off on the
+  flat and 3D maps of a ski day. Lift plates and station houses are smaller.
+- **Ski days and runs remember their own switches,** on this phone only.
+- **One playhead for every map** (`RouteTimeline`, `PlayheadBar`): under the map on the page and
+  on the open map, marking the painted, flat and 3D view. It takes the place of a ski day's
+  height chart, which showed the same line. The route's place still comes from distance run and
+  the kilometre markers (ST-177: the stored route has no times).
+- **A figure the watch does not have at that moment is a dash,** never the neighbour's. Behind a
+  hill the marker is a ring. A ski day shows speed and which run or lift it is; no distance,
+  which is partly lifts, and no steepness on a lift.
+- Unproven: how it feels under a finger on an iPhone, and how fast a switch redraws there.
+
+## 2026-12-28: The route in colour, and the day's best moments (ST-179)
+
+The owner chose these two from a list of what else a map could show.
+
+- **One control, "Colour", for every map:** steepness, pace (speed on skis) or heart rate, in five
+  steps with their ranges in the legend. It replaces the Steepness button. Only what the activity
+  has samples for is offered; the choice is kept on this phone, ski days apart from runs.
+- **What is unknown stays the plain line, and a lift is never coloured** (`RouteTint`). A stretch
+  under 40 m joins the one before it, so a stumble is not a stripe.
+- **The steps:** pace runs from slow to fast within that run, since a trail and a track share no
+  scale; ski speed has the same steps every day; heart rate uses the athlete's own five zones when
+  they are set, else low to high within the activity. No step is called good or bad.
+- **On the painted map the colours take the place of the day's line,** and the names of the runs skied
+  step beside it, which otherwise hid half the colour.
+- **Highlights are places to go to, not scores:** one tap moves the playhead. The fastest minute
+  is over a whole minute, as one sample of a watch is easily wrong. None is on a lift, or where
+  the route is left out near home.
+- One ski run brought out of the day keeps its own colour; the day's map has the others.
+- **Racing an earlier self** is wanted too, on one condition: the app finds the same route by
+  itself, with nothing to tag. Not built.
+
+## 2026-12-28: The trail map shows the day first, and its layers lie as they do on the hill (ST-179)
+
+The owner: the houses "are in front of the trees and don't integrate"; "get the layering right";
+"explore different data representations to see what is clearer"; "we don't want complexity".
+
+- **Compared on Northstar:** every name, names of the day only, numbered runs, and the line in
+  colour. The day's names won: one name for each piste however often it was skied. Numbers send
+  the eye to a list, and pile up where a piste is skied twice.
+- **What was skied and ridden is named; the rest is drawn quietly.** Lifts not ridden are one thin
+  cable. If the watch told no lift from a run, every lift counts as ridden. Seven switches in place
+  of eight: "All the other names" covers runs and lifts. It, the other runs' colours, and towers
+  and chairs start off.
+- **Lift houses are painted into the landscape** (`PaintedHouse`): boards, snow, a drift, a shadow,
+  the same air, and trees before them. They stay when lifts are switched off. Cables come down to
+  them. Magic carpets have none.
+- **Trees and houses nearer than the day's line overlap its edge.** None reaches past its middle: a
+  tree that would is drawn smaller or left out, so the line is never lost in a wood.
+- **Names of the day stand straight beside the line,** never on it.
+
+## 2026-12-28: One look for every native screen
+
+Today, the session, Program and Record were drawn in Chivo on outlined cards; Trends, Body, Season, Week and Endurance, which the Mac shares, in the system's type on borderless ones. The colours, type, cards and buttons are now one module, `StrengthStyle`, in the StrengthUI package, and both the app and the shared screens draw with it. The colours are still generated from `pwa/src/styles.css`. A tab opens with its name large at the left; a page opened from it has its name in the bar. The Mac keeps the system's type and card. Lifting is the accent colour and running the info colour on every screen.
+
+Logged sets are written one way (`SetWords`: "110 kg × 5, 5, 4", "65 lb each × 12"), days one way (`Dates.day`), and a day without a name counts from one (`DayTitle`).
+
+## 2026-12-28: Older runs of the same way are found, not marked
+
+A run's page compares it with the older runs that went over the same ground in the same direction. Nobody draws a course: the lines say which runs share at least half of this one (or 5 km of a long one), and each time is of the stretch all of them share, at least a kilometre. Times include stops, as the watch has them. One can be picked to run beside this one on the map, with how many seconds ahead or behind. It is worked out on the phone from the account's own routes (ST-177); the newest five are compared, since each is a whole recording. Ski days are left out: a day is many short runs, and the season's page already counts those. Rejected: courses the athlete names and saves (another thing to look after), and matching runs in SQL (the routes would have to be compared on the server for a picture only the phone shows).
+## 2026-12-27: A pack can say what the ground is
+
+- **`ground.pmtiles` holds what covers the ground, bare ground's own colour and the
+  ecoregion**, from ESA WorldCover 2021, its Sentinel-2 picture and RESOLVE Ecoregions
+  2017. All are CC BY 4.0, so it is a file of its own beside the ODbL ones, with its own
+  licence, credit and list of ecoregions in the manifest and in the file.
+- **512-pixel lossless WebP, like the elevation**, so the phone needs no new decoder.
+  Zoom 12 is class (red) and ecoregion number (green) on the elevation's own grid; zoom
+  10 is colour. The two never share a picture. Bay Area: 7.7 MB, 5.7 of it classes.
+- **Classes are ESA's numbers, untouched.** Snow and ice is where 2021 had it, never a
+  claim about a day, and no place name decides anything.
+- **Colour comes only from ground that is bare all through**, not under snow or in blue
+  shade, and spreads 2 to 4 km so that thin soil under scrub has one. Black is unknown.
+  The snow mark, 0.25, rests on White Sands, Handies Peak and the Mer de Glace.
+- **A source that does not answer fails the build**, before the long steps. Only
+  `--ground none`, a choice in the workflow, leaves the file out; the app then draws as
+  before.
+
+## 2026-12-28: The iPhone's strength screens lead with one fact and one action
+
+The owner asked for the app to feel like one design, with strength and analytics cared for as much as endurance, and no complexity.
+
+- **Today** puts the workout and Start above everything except safety and problems. A finish shows as done from the phone's log only until a later server read can answer.
+- **Visited tabs stay alive** and read again when shown; tapping the current tab returns it to its start. All of it resets with the account.
+- **A plan's per-hand load reads "65 lb each"**, as a logged set does.
+- **The live session** keeps the plan, last time and the coach's words on screen while resting. "End rest" hides the countdown and cancels its alert but keeps the clock, so the next set records the real rest. After a superset's last set, or when nothing is left, the clock only measures, and the dock leads with "Finish session".
+- **Removing a set is a void with no replacement.** Removing the newest also stops its clock. A set logged on another device cannot be fixed until its note has been read, so the note is never lost.
+- **Finish** says what was done beside last time, as plain facts, then opens the finished session.
+- **Record opens on past sessions**, with lifts behind a switch. Every lift and every session has one page, opened by its id from anywhere. What was planned stands beside what was done, never as a score. Body signals live only under Trends.
+- **Trends is six short blocks**, each a question, one sentence, one picture and one way in: worth noticing, lifts, muscles, week, running, body. This replaces the "Load first" order of frames R1 to R3; with an endurance lead, running follows the first block. Flags are separate facts, never combined, and the block is absent when there are none. Lifts show two server values side by side, with no difference worked out on the phone. Load lines, medians and estimates moved to a page of their own.
+- **Muscles are a heatmap** of eight weeks (`v_weekly_fractional_sets`): bars with a minimum tick were compared, and showed only one week. The running week is never outlined as too little.
+
+## 2026-12-28: The Mac plans, and wears the phone's look
+
+The Mac has the phone's type, colours and cards, and four panes: Today, Program, Record and Trends. Lift and session
+pages, run maps and ski maps share source with the phone. This supersedes "The Mac keeps the system's type and card".
+The Garmin pane is gone, because its delivery did nothing.
+
+Program edits plans; sets are still logged only on the phone. The Mac does not link StrengthPackages, which would bring
+GRDB, supabase-swift and macOS 15, so the payload builder moved to StrengthCore and both apps use it. Edits, trades and
+new days go through the registered mutations; added rows (guarded by the lock trigger) and draft answers (guarded by the
+revision) are direct writes, as on the phone. Moving a day to an empty date waits for a locking function, so the Mac
+offers a copy. Copying or saving a day now carries its target RPE, which the phone used to drop.
+
+## 2026-12-28: Widgets, Siri and the coming days
+
+The iPhone app keeps one versioned snapshot of the coming days for widgets and Siri: names, plans and done marks, with
+no notes, health or location. It is deleted at sign-out and on an account change. The widgets stay off until the
+extension holds the app group. A start asked for from outside goes through Today's own start.
+
+## 2026-12-28: Swaps, warm-ups, bests and the share picture
+
+A swap in a session is a skip plus an added lift: the plan is never edited and there is no new kind of write. The
+stand-in's sets carry no prescription id. Suggested warm-ups are computed, never stored, and logged as warm-up sets. A
+best is a fact read from live sets and the record views, and is not shown if any of that was not read afresh. The share
+picture leaves out notes, ratings and skips. Record's search covers only what the phone holds.
+
+## 2026-12-28: Saved first, one search, one day mark
+
+- **Saved first:** Today and Program show the plan this phone saved while they ask the server. The saved copy says how old
+  it is; a read that then fails says why. The live session still keeps LOG off until its sets are read.
+- **Program** can look at any week. A running plan's runs are matched to the days on screen by date, whichever of the
+  plan's Monday weeks they are in; a week that gave no answer is said to be unread, never to have no runs. Today and
+  Program take a day's mark from one place (`PlanDayMark`). A plan written on the phone refreshes the widget's snapshot.
+- **Record** has one search over lifting and activities. Strength results never wait for the activities. A planned day is
+  counted in exercises on every device (`PlanWords.day`); "lifts" as a count is for chairlifts. A session with no plan
+  stores no name; `SessionPage.title` names it from its lifts. Weeks the server totals stay on Monday.
+- **Trends** shows once its notices and first two blocks are read, or after two seconds. Notices that come later stand
+  last until the page is opened again, so nothing being read is pushed.
+- **Check-in** is one tap for energy and one per tag; the note and the place of a pain open when wanted. After saving it
+  says at most one line, a count from history read in the last ten minutes: never a score, a mean or advice. Check-ins
+  still feed no daily trend. Siri opens the sheet and does not save by itself.
+- **The Mac's plan** keeps no queue. Typed text not in the plan stays on screen, waits behind an unsettled change, and is
+  asked about before a window closes (macOS 15 and later) or the app quits. On macOS 14 closing sends it.
+
+## 2026-12-28: The MCP server guides its reader
+
+The server returns `instructions` and four argument-free prompts (`lib/guidance.ts`). They are signposts, not gates: the
+tools and the database still enforce every rule, and no prompt counts as approval. The in-app coach sees neither, so
+nothing it needs may live only there. Answers are compact JSON. `get_program` takes optional `from` and `to`, and a
+partial answer says so. Reads that do not need each other's answer run together, each still scoped to `db.ownerId`
+(`lib/roundTrips.test.ts`). The tools and the coach's allowlist are unchanged. Not done: merging tools, output schemas.
+
+## 2026-12-28: The exercise library is browsed from Record, and its demo moves
+
+One in-memory index per account serves the library and the picker, with the existing matcher and the swap feature's
+ranking. The start and end photos play as a loop that can be paused, and stand still side by side under Reduce Motion.
+
+## 2026-12-28: What the phone saves is controlled in Settings
+
+The full-screen maps no longer offer to remove the map. Settings, Saved on this phone, lists what can be fetched or made
+again (maps, ski pictures, the film, saved runs and routes) with sizes, and removes one or all. The log, unsent writes,
+waiting activity files, the offline plan, the synced copy and preferences are never offered. Nothing open, downloading or
+being made is removed. A page that reads shows its saved copy at once (`SavedCopy`), and the server's answer replaces it.
+
+## 2026-12-28: The live session gets back what the old app had learned
+
+RPE tapped during a rest or mid-round rates the set just logged, as a correction; after the rest it is for the next set.
+The plan suggests whether a set is a warm-up and one tap beside LOG decides; once working sets have begun, an owed warm-up
+is no longer suggested. Any logged set can be fixed from the List. Bodyweight lifts, timed holds included, show a load
+only when asked for or not zero; `load_kg` is unchanged. The finish draft stays on the phone until the session is finished
+or discarded. A planned day that is not done can be trained on any date and keeps its own.
+
+## 2026-12-28: Today's one line, the whole list of runs, and the bug button
+
+- **Today** can carry one line. It repeats the server's verdict in its own order and adds no threshold. The phone can
+  answer adaptation proposals through the owner's existing update: a yes is recorded and edits no plan. A saved copy never
+  supports an all-clear, and a hold is never hidden or put away.
+- **The activity list** goes on by itself to 3,000, in pages of the server's 1,000, and can show one kind only. A track run
+  without a route says its line falls in the part left off near the start.
+- **The bug button** is in the bar of every tab, of a workout and of a map. It first floated over the page, as the PWA's
+  did, and lay on the set numbers and the coach's words.

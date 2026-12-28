@@ -1,11 +1,13 @@
 // The app's composition root: auth, the per-account log and cache, the upload
 // worker, and the triggers that run it (append, foreground, network, backoff).
 
+import CryptoKit
 import CoreBridge
 import ErrorReports
 import Foundation
 import Network
 import Observation
+import StrengthPresentation
 import StrengthStore
 import StrengthSync
 import Supabase
@@ -16,6 +18,7 @@ struct ActiveSession: Codable, Equatable, Hashable, Identifiable {
     var id: String
     var plannedWorkoutId: String?
     var startedAt: String
+    /// The planned day's name (`DayTitle`); nil with no plan, and then `SessionPage.title` names it.
     var label: String?
 }
 
@@ -111,6 +114,8 @@ final class AppModel {
     }
     /// This phone's own Garmin sync (GarminSync.swift).
     private(set) var garmin = GarminSync()
+    /// What the widgets and Siri's answers may say (GlanceKeeper.swift).
+    let glance = GlanceKeeper()
     /// The session screen, shown over everything while open.
     var presentedSession: ActiveSession?
     /// Open the presented session straight on its End screen (the orphan card's Finish).
@@ -140,6 +145,8 @@ final class AppModel {
             if Self.isFixture || Self.isSignInScreen { return }
             #endif
             settings.save()
+            // The widgets' words are written by Today, so it reads again.
+            if settings.unit != oldValue.unit || settings[SettingKeys.weekStartsOn] != oldValue[SettingKeys.weekStartsOn] { localRevision += 1 }
             if settings.localStoreOn != oldValue.localStoreOn {
                 keepLocalStore()
                 localRevision += 1 // Read again, from where the switch now says.
@@ -203,6 +210,8 @@ final class AppModel {
             return
         }
         if AppModel.isFixture {
+            // A film left by an earlier run would answer for this one's.
+            if ProcessInfo.processInfo.arguments.contains("-short-film") { try? FileManager.default.removeItem(at: FilmExporter.folder) }
             client = nil
             config = nil
             coach = FixtureCoach()
@@ -280,6 +289,7 @@ final class AppModel {
                         self.open(ownerId: session.user.id.uuidString.lowercased(), email: session.user.email)
                     } else if event == .initialSession {
                         self.phase = .signedOut
+                        self.glance.forget(self.reporter)
                         self.keepLocalStore() // What a sign-out cut short left.
                     }
                 case .signedOut:
@@ -306,6 +316,7 @@ final class AppModel {
             return
         }
         close()
+        glance.opened(ownerId, reporter)
         guard let client, let config else { return }
         do {
             let dir = AppModel.dataDirectory
@@ -351,7 +362,7 @@ final class AppModel {
         notice = nil
         activeSession = try? account.log.value(ActiveSession.self, for: "active_session")
         account.log.onChange { [weak self] in
-            Task { @MainActor in self?.refreshLocal() }
+            Task { @MainActor in self?.refreshLocalSoon() }
         }
         Task {
             await account.worker.onStatus { status in
@@ -398,6 +409,19 @@ final class AppModel {
         notice = nil
     }
 
+    /// One set is three changes to the log within moments (written, sending,
+    /// saved): the screens draw them once.
+    private func refreshLocalSoon() {
+        guard !refreshIsDue else { return }
+        refreshIsDue = true
+        Task {
+            try? await Task.sleep(for: .milliseconds(50))
+            refreshIsDue = false
+            refreshLocal()
+        }
+    }
+    @ObservationIgnored private var refreshIsDue = false
+
     func refreshLocal() {
         guard let account else { return }
         counts = (try? account.log.counts()) ?? counts
@@ -432,8 +456,16 @@ final class AppModel {
         return BuildExpiry(buildDate: built)
     }
 
+    /// When the app last left the front.
+    @ObservationIgnored private var leftAt: Date?
+
+    func left() { leftAt = Date() }
+
     func becameActive() {
         localDate = AppModel.today()
+        // Back after a while: the screens read again, as a coach or the Mac may have changed the plan.
+        if let leftAt, Date().timeIntervalSince(leftAt) > 60 { localRevision += 1 }
+        leftAt = nil
         // Back in the foreground: held writes are asked again (offline.md).
         if let account {
             let worker = account.worker, grace = account.grace
@@ -479,6 +511,7 @@ final class AppModel {
     /// The routes, heart rate and sleep saved for offline reading go at sign-out.
     private func forgetRuns() {
         activityFiles.forgetEarly()
+        glance.forget(reporter)
         do { try RunReads.forget() } catch {
             // Another account's sign-in empties the folder again before using it.
             reporter.report(ErrorEvents.failedRead(read: "clear_saved_runs", status: nil, code: nil))
@@ -488,19 +521,24 @@ final class AppModel {
     // MARK: starting a workout
 
     /// The session insert is durable in the log BEFORE the pointer to it exists.
-    func startSession(_ w: PlannedWorkout?) {
-        guard let log = account?.log, activeSession == nil else { return }
-        let s = ActiveSession(id: UUID().uuidString.lowercased(), plannedWorkoutId: w?.id,
-                              startedAt: ISOTime.string(Date()), label: w?.label ?? "Workout")
+    /// False, with the reason in `notice`, when this phone could not save it.
+    @discardableResult
+    func startSession(_ w: PlannedWorkout?) -> Bool {
+        guard let log = account?.log, activeSession == nil else { return true }
+        let s = ActiveSession(id: UUID().uuidString.lowercased(), plannedWorkoutId: w?.id, startedAt: ISOTime.string(Date()),
+                              label: w.map { DayTitle.of($0.label, index: $0.dayIndex) })
         do {
             try SessionWrites.startSession(log, SessionInsert(id: s.id, plannedWorkoutId: s.plannedWorkoutId, startedAt: s.startedAt))
         } catch {
-            return
+            notice = "Couldn’t start. This phone could not save the session: \(error.localizedDescription)"
+            return false
         }
+        notice = nil
         setActive(s)
         flush()
         RestController.requestPermission()
         presentedSession = s
+        return true
     }
 
     // MARK: open sessions (ST-148: the overnight sweep and the orphan card)
@@ -514,11 +552,37 @@ final class AppModel {
     /// so a 23:50 start is never auto-completed at midnight. Online only: a
     /// failure waits for the next run.
     func reconcileOpenSessions() async {
+        let key = "\(account?.ownerId ?? "")|\(localDate)"
+        // Asked twice at once, by Today and by a start from outside: one sweep answers both.
+        if let sweep, sweep.key == key { return await sweep.task.value }
+        let task = Task { await sweepOpenSessions() }
+        sweep = (key, task)
+        await task.value
+        if sweep?.key == key { sweep = nil }
+        sweeps += 1
+    }
+    @ObservationIgnored private var sweep: (key: String, task: Task<Void, Never>)?
+    @ObservationIgnored private var sweeps = 0
+
+    /// Whether another open session has been looked for, as well as this phone
+    /// can: false when nothing was heard in eight seconds.
+    func openSessionsChecked() async -> Bool {
+        let before = sweeps
+        Task { await reconcileOpenSessions() }
+        for _ in 0..<80 {
+            if sweeps != before { return true }
+            do { try await Task.sleep(for: .milliseconds(100)) } catch { return false }
+        }
+        return false
+    }
+
+    private func sweepOpenSessions() async {
         guard let account, let port = account.openSessions else { return }
         let held = activeSession
         guard sweepGate.shouldRun(holdingLiveSession: held != nil) else { return }
         // Flush first, so a finish or discard queued offline is not mistaken
         // for an abandoned session; whatever is still queued is excluded.
+        let begun = startedHere(account)
         await account.flushNow()
         do {
             let pending = try SessionWrites.pendingUpdateSessionIds(account.log)
@@ -535,11 +599,30 @@ final class AppModel {
                 notice = r.autoCompleted == 1 ? "An unfinished session from a past day was auto-completed"
                     : "\(r.autoCompleted) unfinished sessions were auto-completed"
             }
-            orphan = r.orphan
+            // Asked before this answer: a workout may have started, or closed, meanwhile.
+            orphan = OpenSessions.unclaimed(r.orphan, activeId: activeSession?.id, startedSince: startedHere(account).subtracting(begun),
+                                            pendingUpdateIds: try SessionWrites.pendingUpdateSessionIds(account.log))
             refreshLocal()
         } catch {
             // Offline or refused: the next run reconciles.
         }
+    }
+
+    /// Planned days finished on this phone that a plan read at `readAt` cannot show yet.
+    func finishedHere(readAt: Date?) -> Set<String> {
+        // Read here, so a change to the log redraws what asks.
+        let key = "\(logRevision)|\(readAt?.timeIntervalSince1970 ?? 0)|\(account?.ownerId ?? "")"
+        if let finishedDays, finishedDays.key == key { return finishedDays.days }
+        guard let log = try? account?.log.named([.insertSession, .patchSession]) else { return [] }
+        let days = SessionHistory.finishedDays(log, readAt: readAt)
+        finishedDays = (key, days)
+        return days
+    }
+    /// The last answer: a screen asks once for every day it draws.
+    @ObservationIgnored private var finishedDays: (key: String, days: Set<String>)?
+
+    private func startedHere(_ account: Account) -> Set<String> {
+        Set(((try? account.log.named([.insertSession])) ?? []).compactMap(\.sessionId))
     }
 
     /// The orphan card's Resume and Finish: take the open session over on this
@@ -549,10 +632,9 @@ final class AppModel {
         guard let account else { return }
         var label: String?
         if let pw = o.plannedWorkoutId, let days = await account.reads.plannedWorkouts(ids: [pw]) {
-            label = days.value.first?.label
+            label = days.value.first.map { DayTitle.of($0.label, index: $0.dayIndex) }
         }
-        let s = ActiveSession(id: o.id, plannedWorkoutId: o.plannedWorkoutId, startedAt: o.startedAt,
-                              label: label ?? "Workout")
+        let s = ActiveSession(id: o.id, plannedWorkoutId: o.plannedWorkoutId, startedAt: o.startedAt, label: label)
         setActive(s)
         orphan = nil
         presentedSessionOpensAtEnd = finish
@@ -587,6 +669,10 @@ final class AppModel {
     func setActive(_ s: ActiveSession?) {
         try? account?.log.setValue(s, for: "active_session")
         activeSession = s
+        // The session in hand is never also one to pick up or discard.
+        if s != nil { orphan = nil }
+        refreshLocal()
+        glance.session(self)
         activityFiles.send()
     }
 
@@ -696,6 +782,16 @@ enum PlanOperations {
         let id = UUID().uuidString.lowercased()
         UserDefaults.standard.set(id, forKey: key)
         return id
+    }
+
+    /// The id of a copy's nth row. The same at every try: a resend that differs
+    /// in anything is refused as another change (`mutation_id_reused`).
+    static func rowId(_ operation: String, _ n: Int) -> String {
+        var b = Array(SHA256.hash(data: Data("\(operation):\(n)".utf8)).prefix(16))
+        b[6] = (b[6] & 0x0F) | 0x80
+        b[8] = (b[8] & 0x3F) | 0x80
+        let id = UUID(uuid: (b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7], b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]))
+        return id.uuidString.lowercased()
     }
 
     static func done(owner: String, intent: String) {

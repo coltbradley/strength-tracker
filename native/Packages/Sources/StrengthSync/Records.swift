@@ -8,6 +8,7 @@ import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
+import StrengthPresentation
 import StrengthStore
 import Supabase
 
@@ -38,62 +39,6 @@ public struct SessionE1rm: Codable, Equatable, Sendable, Identifiable {
         self.sessionId = sessionId
         self.performedAt = performedAt
         self.bestE1rmKg = bestE1rmKg
-    }
-}
-
-/// `v_strength_benchmark_points`: the best single set at one load in one session.
-public struct RepRecord: Codable, Equatable, Sendable, Identifiable {
-    public var kind: String
-    public var loadKg: Double
-    /// "reps" or "seconds".
-    public var measure: String
-    public var sessionId: String
-    public var performedAt: String
-    public var bestValue: Double
-    public var id: String { "\(kind)|\(loadKg)|\(sessionId)" }
-    enum CodingKeys: String, CodingKey {
-        case kind, measure
-        case loadKg = "load_kg", sessionId = "session_id", performedAt = "performed_at", bestValue = "best_value"
-    }
-    public init(kind: String, loadKg: Double, measure: String, sessionId: String, performedAt: String, bestValue: Double) {
-        self.kind = kind
-        self.loadKg = loadKg
-        self.measure = measure
-        self.sessionId = sessionId
-        self.performedAt = performedAt
-        self.bestValue = bestValue
-    }
-}
-
-/// `v_goal_progress`.
-public struct GoalProgress: Codable, Equatable, Sendable, Identifiable {
-    /// nil while the pin is on its way to the server.
-    public var goalId: String?
-    public var exerciseId: String
-    public var exerciseName: String?
-    public var targetE1rmKg: Double
-    public var targetDate: String?
-    /// Best of the last 45 days.
-    public var recentBestE1rmKg: Double?
-    public var alltimeBestE1rmKg: Double?
-    public var pctOfTarget: Double?
-    public var id: String { exerciseId }
-    enum CodingKeys: String, CodingKey {
-        case goalId = "goal_id", exerciseId = "exercise_id", exerciseName = "exercise_name"
-        case targetE1rmKg = "target_e1rm_kg", targetDate = "target_date", recentBestE1rmKg = "recent_best_e1rm_kg"
-        case alltimeBestE1rmKg = "alltime_best_e1rm_kg", pctOfTarget = "pct_of_target"
-    }
-    public init(goalId: String?, exerciseId: String, exerciseName: String? = nil, targetE1rmKg: Double,
-                targetDate: String? = nil, recentBestE1rmKg: Double? = nil, alltimeBestE1rmKg: Double? = nil,
-                pctOfTarget: Double? = nil) {
-        self.goalId = goalId
-        self.exerciseId = exerciseId
-        self.exerciseName = exerciseName
-        self.targetE1rmKg = targetE1rmKg
-        self.targetDate = targetDate
-        self.recentBestE1rmKg = recentBestE1rmKg
-        self.alltimeBestE1rmKg = alltimeBestE1rmKg
-        self.pctOfTarget = pctOfTarget
     }
 }
 
@@ -162,15 +107,25 @@ public struct RecordRow: Equatable, Sendable, Identifiable {
 
 public enum Records {
     public static let recentWindowDays = 90
+    /// A lift whose name is not known here. Never its id, which is no name.
+    public static let unnamed = RecordWords.unnamed
     static let keepSetIds = 25
 
     static func buildIndex(sets: [RecordSetRow], e1rms: [SessionE1rm]) -> [RecordIndexEntry] {
         var by: [String: RecordIndexEntry] = [:]
+        // Where each session stands in its lift's list: a long log has thousands of sets.
+        var place: [String: [String: Int]] = [:]
         for s in sets.sorted(by: { $0.performedAt > $1.performedAt }) {
-            var e = by[s.exerciseId] ?? RecordIndexEntry(exerciseId: s.exerciseId)
-            add(&e.sessions, s.sessionId, s.performedAt)
-            if e.setIds.count < keepSetIds { e.setIds.append(.init(id: s.id, sessionId: s.sessionId)) }
-            by[s.exerciseId] = e
+            // Newest first, so a session's first set here is its newest.
+            if let i = place[s.exerciseId]?[s.sessionId] {
+                by[s.exerciseId]?.sessions[i].sets += 1
+            } else {
+                place[s.exerciseId, default: [:]][s.sessionId] = by[s.exerciseId]?.sessions.count ?? 0
+                by[s.exerciseId, default: RecordIndexEntry(exerciseId: s.exerciseId)].sessions.append(.init(id: s.sessionId, sets: 1, at: s.performedAt))
+            }
+            if let held = by[s.exerciseId]?.setIds.count, held < keepSetIds {
+                by[s.exerciseId]?.setIds.append(.init(id: s.id, sessionId: s.sessionId))
+            }
         }
         for r in e1rms.sorted(by: { $0.performedAt > $1.performedAt }) { by[r.exerciseId]?.e1rms.append(r) }
         return by.values.sorted { $0.exerciseId < $1.exerciseId }
@@ -219,11 +174,36 @@ public enum Records {
         return by.values.filter { !$0.sessions.isEmpty }.sorted { $0.exerciseId < $1.exerciseId }
     }
 
-    /// Lowercase, without accents or punctuation.
-    static func searchKey(_ s: String) -> String {
-        s.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "en_US_POSIX")).lowercased()
-            .split { !($0.isASCII && ($0.isLetter || $0.isNumber)) }.joined(separator: " ")
+    /// One lift's sets with this phone's log laid over them, as `overlay` does.
+    public static func overlaySets(_ rows: [SetRow], exerciseId: String, log: [Mutation], readAt: Date?) -> [RecordSet] {
+        var voided = Set<String>(), discarded = Set<String>()
+        for m in log {
+            if m.name == .voidSet, let id = m.entityId { voided.insert(id) }
+            if m.name == .patchSession, let p = try? m.decodeArgs(SessionPatch.self), p.discardedAt != nil { discarded.insert(p.sessionId) }
+        }
+        var all = rows
+        var held = Set(rows.map(\.id))
+        for m in log where m.name == .logSet && m.mayBeMissing(from: readAt) {
+            guard let s = try? m.decodeArgs(SetRow.self), s.exerciseId == exerciseId, held.insert(s.id).inserted else { continue }
+            all.append(s)
+        }
+        return all.filter { !voided.contains($0.id) && !discarded.contains($0.sessionId) }.compactMap { RecordSet($0) }
     }
+
+    /// What each session holds, from the lifts' own lists: its lifts in the
+    /// order they were finished, and its sets.
+    public static func contents(_ index: [RecordIndexEntry]) -> [String: (lifts: [String], sets: Int)] {
+        var by: [String: [(id: String, at: String, sets: Int)]] = [:]
+        for e in index {
+            for s in e.sessions { by[s.id, default: []].append((id: e.exerciseId, at: s.at, sets: s.sets)) }
+        }
+        return by.mapValues { lifts in
+            let inOrder = lifts.sorted { a, b in a.at != b.at ? a.at < b.at : a.id < b.id }
+            return (lifts: inOrder.map { $0.id }, sets: inOrder.reduce(0) { $0 + $1.sets })
+        }
+    }
+
+    static func searchKey(_ s: String) -> String { SearchWords.key(s) }
 
     /// Most recent local day first, then most sessions in the window, then
     /// name. A lift with a goal is pinned and is not repeated under `recent`.
@@ -231,13 +211,13 @@ public enum Records {
                              now: Date = Date(), calendar: Calendar = .current) -> (pinned: [RecordRow], recent: [RecordRow]) {
         let goalBy = Dictionary(goals.map { ($0.exerciseId, $0) }, uniquingKeysWith: { a, _ in a })
         var rows = index.map { e in
-            RecordRow(exerciseId: e.exerciseId, name: names[e.exerciseId] ?? goalBy[e.exerciseId]?.exerciseName ?? e.exerciseId,
+            RecordRow(exerciseId: e.exerciseId, name: names[e.exerciseId] ?? goalBy[e.exerciseId]?.exerciseName ?? unnamed,
                       lastAt: e.lastAt, recentSessions: e.recentSessions(now: now), e1rmKg: e.e1rmKg, onPhone: e.onPhone,
                       goal: goalBy[e.exerciseId])
         }
         let logged = Set(index.map(\.exerciseId))
         for g in goals where !logged.contains(g.exerciseId) {
-            rows.append(RecordRow(exerciseId: g.exerciseId, name: names[g.exerciseId] ?? g.exerciseName ?? g.exerciseId,
+            rows.append(RecordRow(exerciseId: g.exerciseId, name: names[g.exerciseId] ?? g.exerciseName ?? unnamed,
                                   lastAt: "", recentSessions: 0, e1rmKg: g.alltimeBestE1rmKg, onPhone: false, goal: g))
         }
         let words = searchKey(search).split(separator: " ")
@@ -255,18 +235,8 @@ public enum Records {
         return (sorted.filter { $0.goal != nil }, sorted.filter { $0.goal == nil })
     }
 
-    /// The record at each load, heaviest first: the view's row with the most
-    /// reps (or seconds), the earliest one when it was only equalled since.
-    public static func best(_ points: [RepRecord]) -> [RepRecord] {
-        var by: [String: RepRecord] = [:]
-        for p in points {
-            let key = "\(p.kind)|\(p.loadKg)"
-            if let held = by[key], held.bestValue > p.bestValue
-                || (held.bestValue == p.bestValue && held.performedAt <= p.performedAt) { continue }
-            by[key] = p
-        }
-        return by.values.sorted { $0.loadKg != $1.loadKg ? $0.loadKg > $1.loadKg : $0.kind < $1.kind }
-    }
+    /// The record at each load, heaviest first.
+    public static func best(_ points: [RepRecord]) -> [RepRecord] { RepRecord.best(points) }
 
     // MARK: goal targets
 
@@ -305,15 +275,17 @@ public enum RecordText {
     public static func e1rm(_ kg: Double?, _ unit: LoadUnit) -> String { kg.map { load($0, unit) } ?? "—" }
 
     public static func goal(_ g: GoalProgress, _ unit: LoadUnit) -> String {
-        guard let best = g.recentBestE1rmKg else { return "Goal \(load(g.targetE1rmKg, unit)) · no e1RM in the last 45 days" }
+        guard let best = g.recentBestE1rmKg else { return "Goal \(load(g.targetE1rmKg, unit)) · no estimate in the last 45 days" }
         let pct = g.pctOfTarget.map { " · \(jsNumberText($0))%" } ?? ""
         return "\(load(best, unit)) of \(load(g.targetE1rmKg, unit))\(pct)"
     }
 
-    public static func best(_ p: RepRecord, _ unit: LoadUnit) -> (load: String, value: String) {
-        let n = jsNumberText(p.bestValue)
-        let value = p.measure == "seconds" ? "\(n) s" : p.bestValue == 1 ? "1 rep" : "\(n) reps"
-        return (p.loadKg == 0 ? "BW" : load(p.loadKg, unit), value)
+    /// "Tue 22 Dec · 1 session in 90 days".
+    public static func lift(_ r: RecordRow, today: String, timeZone: TimeZone) -> String {
+        guard let at = ISOTime.date(r.lastAt) else { return "Not logged yet" }
+        let day = Dates.day(Dates.localDate(at, timeZone), today: today)
+        let count = r.recentSessions == 0 ? "no sessions" : r.recentSessions == 1 ? "1 session" : "\(r.recentSessions) sessions"
+        return "\(day) · \(count) in \(Records.recentWindowDays) days" + (r.onPhone ? " · on phone, not sent yet" : "")
     }
 }
 
@@ -323,16 +295,59 @@ public enum RecordText {
 public struct LiftRecords: Codable, Equatable, Sendable {
     /// The highest session e1RM ever, and when.
     public var bestE1rm: SessionE1rm?
-    /// The newest sessions' e1RMs, newest first.
+    /// The newest sessions' e1RMs, newest first: 26 weeks of them and more.
     public var recentE1rms: [SessionE1rm]
+    /// The best at each load.
     public var reps: [RepRecord]
+    /// Every session's best at every load, over the 26 weeks the page charts.
+    public var points: [RepRecord]
     /// More rows than one read allows: a record may be missing.
     public var truncated: Bool
-    public init(bestE1rm: SessionE1rm?, recentE1rms: [SessionE1rm], reps: [RepRecord], truncated: Bool = false) {
+    public init(bestE1rm: SessionE1rm?, recentE1rms: [SessionE1rm], reps: [RepRecord], points: [RepRecord] = [], truncated: Bool = false) {
         self.bestE1rm = bestE1rm
         self.recentE1rms = recentE1rms
         self.reps = reps
+        self.points = points
         self.truncated = truncated
+    }
+
+    /// A copy saved before there were `points` still opens.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        bestE1rm = try c.decodeIfPresent(SessionE1rm.self, forKey: .bestE1rm)
+        recentE1rms = try c.decode([SessionE1rm].self, forKey: .recentE1rms)
+        reps = try c.decode([RepRecord].self, forKey: .reps)
+        points = try c.decodeIfPresent([RepRecord].self, forKey: .points) ?? []
+        truncated = try c.decode(Bool.self, forKey: .truncated)
+    }
+}
+
+/// One lift's newest sets, warm-ups included, newest first.
+public struct LiftSets: Codable, Equatable, Sendable {
+    public var rows: [SetRow]
+    public var hasOlder: Bool
+    public init(rows: [SetRow], hasOlder: Bool) {
+        self.rows = rows
+        self.hasOlder = hasOlder
+    }
+}
+
+public extension LiftFacts {
+    init(records: LiftRecords?, sets: Cached<LiftSets>?, weeks: [String: Int]?, goalKg: Double?, exerciseId: String, log: [Mutation]) {
+        self.init()
+        estimates = (records?.recentE1rms ?? []).compactMap(Self.estimate)
+        best = records?.bestE1rm.flatMap(Self.estimate)
+        points = (records?.points ?? []).compactMap(Self.best)
+        self.records = (records?.reps ?? []).compactMap(Self.best)
+        // With no answer, what this phone holds is only a part: nothing is shown as the lift's sets.
+        self.sets = sets.map { Records.overlaySets($0.value.rows, exerciseId: exerciseId, log: log, readAt: $0.fetchedAt) }
+        hasOlderSets = sets?.value.hasOlder ?? false
+        self.weeks = weeks
+        self.goalKg = goalKg
+    }
+
+    private static func estimate(_ e: SessionE1rm) -> LiftEstimate? {
+        ISOTime.date(e.performedAt).map { LiftEstimate(sessionId: e.sessionId, at: $0, kg: e.bestE1rmKg) }
     }
 }
 
@@ -356,6 +371,12 @@ public protocol RecordSource: Sendable {
     /// Every session's e1RMs, for an index whose sets come from the local store.
     func sessionE1rms() async -> Cached<[SessionE1rm]>?
     func lift(exerciseId: String) async -> Cached<LiftRecords>?
+    func liftSets(exerciseId: String) async -> Cached<LiftSets>?
+    /// Working sets by week from the Monday `from`; a week with none is absent.
+    func liftWeeks(exerciseId: String, from: String) async -> Cached<[String: Int]>?
+    /// A session by its id: one row, or none when it is gone.
+    func session(id: String) async -> Cached<[SessionSummary]>?
+    func planned(sessionId: String) async -> Cached<[AskedLift]>?
     func goals() async -> Cached<[GoalProgress]>?
     /// Pin, or move the target. A date the coach set is left alone.
     func setGoal(exerciseId: String, targetKg: Double) async throws
@@ -383,6 +404,8 @@ public final class RecordService: RecordSource {
     public func setNotes(sessionId: String, setIds: [String]) async -> Cached<[SetNote]>? {
         await reads.setNotes(sessionId: sessionId, setIds: setIds)
     }
+    public func session(id: String) async -> Cached<[SessionSummary]>? { await reads.session(id: id) }
+    public func planned(sessionId: String) async -> Cached<[AskedLift]>? { await reads.planned(sessionId: sessionId) }
 
     static let page = 1000
     static let maxPages = 20
@@ -437,15 +460,41 @@ public final class RecordService: RecordSource {
             let e1rm = [("select", "exercise_id,session_id,performed_at,best_e1rm_kg"), ("exercise_id", "eq.\(exerciseId)")]
             let best = try reads.decode([SessionE1rm].self, try await reads.get(
                 "v_session_best_e1rm", e1rm + [("order", "best_e1rm_kg.desc,performed_at.asc"), ("limit", "1")]))
+            // More than one a day for 26 weeks. Counted, not cut by date, so a lift left alone for longer still has its newest.
             let recent = try reads.decode([SessionE1rm].self, try await reads.get(
-                "v_session_best_e1rm", e1rm + [("order", "performed_at.desc"), ("limit", "12")]))
+                "v_session_best_e1rm", e1rm + [("order", "performed_at.desc"), ("limit", "200")]))
             let points: (rows: [RepRecord], truncated: Bool) = try await Self.scan(at: \.performedAt, key: \.id) { cursor, strict in
                 var q = [("select", "kind,load_kg,measure,session_id,performed_at,best_value"), ("exercise_id", "eq.\(exerciseId)"),
                          ("order", "performed_at.desc"), ("limit", "\(Self.page)")]
                 if let cursor { q.append(("performed_at", "\(strict ? "lt" : "lte").\(cursor)")) }
                 return try reads.decode([RepRecord].self, try await reads.get("v_strength_benchmark_points", q))
             }
-            return LiftRecords(bestE1rm: best.first, recentE1rms: recent, reps: Records.best(points.rows), truncated: points.truncated)
+            let since = LiftPage.since(Date())
+            return LiftRecords(bestE1rm: best.first, recentE1rms: recent, reps: Records.best(points.rows),
+                               points: points.rows.filter { p in ISOTime.date(p.performedAt).map { $0 >= since } ?? false },
+                               truncated: points.truncated)
+        }
+    }
+
+    static let liftSetsLimit = 400
+
+    public func liftSets(exerciseId: String) async -> Cached<LiftSets>? {
+        await reads.cached("lift_sets", "lift-sets:\(exerciseId)") {
+            let rows = try reads.decode([SetRow].self, try await reads.get("v_live_sets", [
+                ("select", "id,session_id,exercise_id,prescription_id,set_index,set_type,load_kg,reps,performed_at,rest_seconds_actual,load_entry,rpe,entered_load,entered_unit,duration_seconds"),
+                ("exercise_id", "eq.\(exerciseId)"), ("order", "performed_at.desc,id.desc"), ("limit", "\(Self.liftSetsLimit)"),
+            ]))
+            return LiftSets(rows: rows, hasOlder: rows.count >= Self.liftSetsLimit)
+        }
+    }
+
+    public func liftWeeks(exerciseId: String, from: String) async -> Cached<[String: Int]>? {
+        await reads.cached("lift_weeks", "lift-weeks:\(exerciseId)") {
+            struct Week: Decodable { var week_start: String; var working_sets: Int }
+            let rows = try reads.decode([Week].self, try await reads.get("v_weekly_volume", [
+                ("select", "week_start,working_sets"), ("exercise_id", "eq.\(exerciseId)"), ("week_start", "gte.\(from)"), ("order", "week_start"),
+            ]))
+            return Dictionary(rows.map { ($0.week_start, $0.working_sets) }, uniquingKeysWith: +)
         }
     }
 

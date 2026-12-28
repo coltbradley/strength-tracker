@@ -137,8 +137,37 @@ public struct ActivityWeek: Identifiable, Equatable, Sendable {
     public var rows: [ActivityRow]
 }
 
+/// What the list of activities shows.
+public enum ActivityKind: String, CaseIterable, Identifiable, Sendable {
+    case all = "All", runs = "Runs", ski = "Ski", walks = "Walks"
+    public var id: String { rawValue }
+
+    func includes(_ sport: String) -> Bool {
+        switch self {
+        case .all: true
+        case .runs: Sport.isRun(sport)
+        case .ski: sport == "ski"
+        case .walks: sport == "walk" || sport == "hike"
+        }
+    }
+}
+
 public enum ActivityListModel {
-    public static func weeks(_ page: ActivityPage, timeZone: TimeZone) -> [ActivityWeek] {
+    /// How many to ask for after `asked`: all of several years in two more steps.
+    public static func more(than asked: Int) -> Int { asked < 800 ? 800 : asked < reach ? reach : asked + reach }
+    /// As far back as the list goes by itself.
+    public static let reach = 3_000
+
+    /// One kind only has no totals: the server's are for everything in the week.
+    public static func weeks(_ page: ActivityPage, only kind: ActivityKind = .all, timeZone: TimeZone) -> [ActivityWeek] {
+        guard kind != .all else { return weeks(of: page, timeZone: timeZone) }
+        var some = page
+        some.activities.removeAll { !kind.includes($0.sport) }
+        some.weeks = []
+        return weeks(of: some, timeZone: timeZone)
+    }
+
+    private static func weeks(of page: ActivityPage, timeZone: TimeZone) -> [ActivityWeek] {
         let copies = Dictionary(grouping: page.copies, by: \.duplicateOf)
         let totals = Dictionary(page.weeks.map { ($0.weekStart, $0) }, uniquingKeysWith: { a, _ in a })
         var order: [String] = []
@@ -150,7 +179,9 @@ public enum ActivityListModel {
             if rows[week] == nil { order.append(week) }
             rows[week, default: []].append(row(a, day, copies[a.id] ?? []))
         }
-        return order.map { ActivityWeek(id: $0, summary: totals[$0].map(summary), rows: rows[$0]!) }
+        // The last week of a page that stops part-way is only partly here: its totals would not match its rows.
+        let partial = page.hasOlder == true ? order.last : nil
+        return order.map { ActivityWeek(id: $0, summary: $0 == partial ? nil : totals[$0].map(summary), rows: rows[$0]!) }
     }
 
     static func row(_ a: Activity, _ day: String, _ copies: [ActivityCopy]) -> ActivityRow {
@@ -331,6 +362,8 @@ public struct ActivityDetailModel: Equatable, Sendable {
     public var route: RouteDrawing?
     /// Where on the route the athlete was, by time. Empty when it cannot be told.
     var track: [RouteTrackPoint] = []
+    /// Every moment of the route, to drag through; nil without one.
+    public var timeline: RouteTimeline?
     /// Under the line when there is one, in its place when there is not.
     public var routeCaption: String
     /// A ski day has a page of its own; nil for every other sport.
@@ -367,7 +400,11 @@ public struct ActivityDetailModel: Equatable, Sendable {
         )
         model.climbs = profile.biggestClimbs()
         if skis { model.ski = .build(a, d, route: route, charts: charts.charts) }
-        if let route { model.track = RouteTrack.build(route, d.streams, distanceM: a.distanceM) }
+        if let route {
+            model.track = RouteTrack.build(route, d.streams, distanceM: a.distanceM)
+            model.timeline = RouteTimeline(a, d, route: route, charts: charts.charts, timeZone: timeZone)
+            model.route?.tints = model.timeline?.tints(grades: route.grades, zones: d.hrZones) ?? [RouteTint(route.grades)].compactMap { $0 }
+        }
         return model
     }
 
@@ -503,6 +540,8 @@ public struct ActivityDetailModel: Equatable, Sendable {
     static func routeCaption(_ a: Activity, _ drawing: RouteDrawing?, _ route: ActivityRoute?) -> String {
         if drawing != nil, let r = route { return "The first and last \(r.trimRadiusM) m are left off. Only you can see this." }
         if Sport.isIndoor(a.sport) { return "No route: indoors, no GPS." }
+        // Hidden, not lost: the server leaves off everything near the start.
+        if a.sport == "track" { return "No route: a track lies wholly within the part near the start that is left off." }
         return "No route for this activity."
     }
 }
@@ -664,6 +703,8 @@ public struct RouteDrawing: Equatable, Sendable {
     public var markers: [Marker]
     /// How steep each part was, or nil when it is not known.
     public internal(set) var grades: RouteGrades?
+    /// The ways to colour it that this activity has the samples for.
+    public internal(set) var tints: [RouteTint] = []
     /// A ski day's runs and lifts, those that can be placed; empty otherwise.
     public internal(set) var legs: [RouteLeg] = []
     /// What a film of this run says about it.

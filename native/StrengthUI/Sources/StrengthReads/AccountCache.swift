@@ -63,6 +63,17 @@ public final class AccountCache: @unchecked Sendable {
         try wipe()
     }
 
+    /// Frees the room and stays open: the account's marker is kept, so the
+    /// stores handed out go on saving for it.
+    public func removeEntries() throws {
+        lock.lock()
+        defer { lock.unlock() }
+        guard FileManager.default.fileExists(atPath: directory.path) else { return }
+        for file in try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) where file.pathExtension == "entry" {
+            try FileManager.default.removeItem(at: file)
+        }
+    }
+
     // MARK: Files
 
     private struct Entry: Codable {

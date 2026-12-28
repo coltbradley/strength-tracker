@@ -18,10 +18,20 @@ private func complete(_ name: String = "  Belt Squat ", equipment: String = "mac
 }
 
 @Suite struct ExerciseLibraryTests {
+    @Test func whatAReadSavedIsThereWithoutAskingAgain() async throws {
+        let s = Script([(200, "[]")]), cache = try ReadCache.inMemory()
+        let r = try reads(s, cache)
+        #expect(r.savedPrescriptions(plannedWorkoutId: "d") == nil, "nothing saved is not an empty day")
+        _ = await r.prescriptions(plannedWorkoutId: "d")
+        let saved = try #require(r.savedPrescriptions(plannedWorkoutId: "d"))
+        #expect(saved.value.isEmpty && saved.stale == nil && s.requests.count == 1)
+    }
+
     @Test func creatingAsksTheServerForTheIdAndNeverNamesAnOwner() async throws {
         let s = Script([(200, "\"\(made)\"")])
         let x = try await reads(s).addExercise(complete(), ownerId: "me")
-        #expect(x == ExerciseInfo(id: made, name: "Belt Squat", equipment: "machine"))
+        #expect(x == ExerciseInfo(id: made, name: "Belt Squat", equipment: "machine", primaryMuscles: ["quadriceps"],
+                                  mechanic: "compound", category: "strength", level: "intermediate"))
         let req = try #require(s.requests.first)
         #expect(req.httpMethod == "POST" && req.url?.path == "/rest/v1/rpc/add_custom_exercise")
         let body = try #require(JSONSerialization.jsonObject(with: req.httpBody!) as? [String: Any])
@@ -95,12 +105,13 @@ private func complete(_ name: String = "  Belt Squat ", equipment: String = "mac
     }
 
     @Test func stepsSurviveOfflineAndPhotosAreOnlyEverOurHost() async throws {
-        let s = Script([(200, #"[{"images":["Barbell_Squat/0.jpg","https://evil.example/a.jpg","../x/0.jpg","a/0.jpg\n"],"instructions":["Stand up."]}]"#),
+        let s = Script([(200, #"[{"images":["Barbell_Squat/0.jpg","https://evil.example/a.jpg","../x/0.jpg","a/0.jpg\n"],"instructions":["Stand up."],"secondary_muscles":["glutes"]}]"#),
                         (-1, ""), (200, #"[{"images":null,"instructions":null}]"#)])
         let r = try reads(s)
         let first = try #require(await r.exerciseDemo(id: "squat"))
         #expect(first.value.photos.map(\.absoluteString) == [ExerciseDemo.imageBase + "Barbell_Squat/0.jpg"])
-        #expect(await r.exerciseDemo(id: "squat")?.value.instructions == ["Stand up."])
+        #expect(first.value.secondaryMuscles == ["glutes"])
+        #expect(await r.exerciseDemo(id: "squat")?.value == first.value)
         #expect(await r.exerciseDemo(id: "custom")?.value == ExerciseDemo(images: [], instructions: []))
     }
 

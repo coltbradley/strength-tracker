@@ -1,23 +1,40 @@
+import StrengthPresentation
+import StrengthReads
 import StrengthStore
 import StrengthSync
 import SwiftUI
 
-/// Check in (components/CheckInSheet.tsx): words, tags, an optional 1-5
-/// energy, and Pain: where, which side, whether it changed training. Pain
-/// threads onto the matching open episode or opens one (the athlete's own,
-/// so confirmed); open episodes from earlier days are asked about ("still
-/// there?" / "cleared up"). Every input is optional; any one is a check-in.
+/// Check in: one tap for energy, one a tag, done. A note, and where a pain is,
+/// open only when wanted. Pain threads onto the matching open episode or opens
+/// one (the athlete's own, so confirmed); open episodes from earlier days are
+/// asked about ("still there?" / "cleared up"). Every input is optional; any
+/// one is a check-in, and there may be many a day. Once saved, the sheet gives
+/// back one line from what was just read (CheckinHistory), or says only that
+/// it saved.
 struct CheckInSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
+    /// Opened by Siri, a shortcut or the Action button (AskedCheckIn).
+    var isAsked = false
     @State private var note = ""
+    @State private var noteOpen = false
+    @FocusState private var noteFocused: Bool
     @State private var tags: [String] = []
     @State private var energy: Int?
     @State private var pain = PainAnswer()
+    /// False when the pain is one already tracked, so where it is needs no asking.
+    @State private var placing = true
     @State private var injuries: [InjuryState] = []
     @State private var injuriesKnown = false
+    @State private var injuriesRead = false
+    /// When the injuries last came fresh from the server.
+    @State private var injuriesAt: Date?
     @State private var answered: Set<String> = []
     @State private var error: String?
+    @State private var past: PastCheckins?
+    @State private var pastRead = false
+    @State private var saved: SavedCheckin?
 
     var painOn: Bool { tags.contains("pain") }
     var match: InjuryState? {
@@ -26,76 +43,176 @@ struct CheckInSheet: View {
     }
     var asks: [InjuryState] { Injuries.stillThere(injuries, today: model.localDate).filter { !answered.contains($0.episodeId) } }
     var hasAnything: Bool { !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !tags.isEmpty || energy != nil }
-    var canSave: Bool { hasAnything && (!painOn || injuriesKnown) }
+    /// Only a pain with a place has to be matched to the injury history first.
+    var canSave: Bool { hasAnything && (!painOn || pain.region == nil || injuriesKnown) }
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: Tokens.s8) {
-                    ForEach(asks) { e in stillThere(e) }
-                    Text("How are you feeling?").font(Typeface.sans(24, .heavy)).foregroundStyle(Theme.text)
-                    TextField("Anything worth noting", text: $note, axis: .vertical)
-                        .font(Typeface.sans(18)).lineLimit(2...5)
-                        .padding(Tokens.s8)
-                        .background(Theme.input, in: RoundedRectangle(cornerRadius: Tokens.rCard))
-                        .overlay(RoundedRectangle(cornerRadius: Tokens.rCard).stroke(Theme.controlOutline, lineWidth: 1.5))
-                        .accessibilityIdentifier("checkin-note")
-                    Text("Tags").eyebrow(weight: .bold)
-                    FlowRow(items: CheckinInsert.tags.map(\.value)) { value in
-                        let label = CheckinInsert.tags.first { $0.value == value }!.label
-                        Button(label) { toggle(value) }
-                            .buttonStyle(KeyButtonStyle(selected: tags.contains(value), size: 15))
-                            .fixedSize()
-                            .accessibilityIdentifier("tag-\(value)")
-                    }
-                    if painOn { painSection }
-                    Text("Energy").eyebrow(weight: .bold)
-                    HStack(spacing: Tokens.s4) {
-                        ForEach(1...5, id: \.self) { n in
-                            Button("\(n)") { energy = energy == n ? nil : n }
-                                .buttonStyle(KeyButtonStyle(selected: energy == n, size: 18))
-                                .accessibilityLabel("Energy \(n) of 5")
-                        }
-                    }
-                    HStack { Text("drained"); Spacer(); Text("full of it") }
-                        .font(Typeface.mono(12)).foregroundStyle(Theme.textDim)
-                    if let error { Text(error).font(Typeface.sans(14)).foregroundStyle(Theme.danger) }
-                    Button("Check in") { save() }
-                        .buttonStyle(PrimaryButtonStyle(height: Tokens.tap, size: 20, enabled: canSave))
-                        .disabled(!canSave)
-                        .accessibilityIdentifier("checkin-save")
+                VStack(alignment: .leading, spacing: Tokens.s9) {
+                    if saved == nil { form } else { answer }
+                    strip
                 }
                 .padding(Theme.gutter)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .safeAreaInset(edge: .bottom, spacing: 0) { bar }
             .background(Theme.paper.ignoresSafeArea())
             .navigationTitle("Check in")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    if saved == nil { Button("Cancel") { dismiss() } }
+                }
+            }
             .task { await loadInjuries() }
+            .task { await loadPast() }
         }
         .presentationDetents([.large])
+        // Saved and pocketed: the next check-in starts empty.
+        .onChange(of: scenePhase) { _, phase in if phase == .background, saved != nil { dismiss() } }
+        .onChange(of: Asks.shared.place) { _, place in takeAsk(place) }
     }
+
+    // MARK: Asking
+
+    @ViewBuilder
+    var form: some View {
+        energyKeys
+        VStack(alignment: .leading, spacing: Tokens.s4) {
+            Text("Anything else?").eyebrow(weight: .bold)
+            FlowRow(items: CheckinInsert.tags.map(\.value)) { value in tagKey(value) }
+        }
+        if painOn { painSection }
+        ForEach(asks) { e in stillThere(e) }
+        noteField
+    }
+
+    var energyKeys: some View {
+        VStack(alignment: .leading, spacing: Tokens.s4) {
+            Text("How is your energy?").font(Words.title).foregroundStyle(Theme.text)
+            HStack(spacing: Tokens.s4) {
+                ForEach(1...5, id: \.self) { n in energyKey(n) }
+            }
+            HStack {
+                Text("Drained")
+                Spacer()
+                Text("Full of it")
+            }
+            .font(Words.note).foregroundStyle(Theme.textDim)
+            .accessibilityHidden(true)
+        }
+    }
+
+    func energyKey(_ n: Int) -> some View {
+        let end = n == 1 ? ", drained" : n == 5 ? ", full of it" : ""
+        return Button("\(n)") { energy = energy == n ? nil : n }
+            .buttonStyle(KeyButtonStyle(selected: energy == n, height: Tokens.tapLog, size: 24))
+            .accessibilityLabel("Energy \(n) of 5\(end)")
+            .accessibilityAddTraits(energy == n ? .isSelected : [])
+            .accessibilityIdentifier("energy-\(n)")
+    }
+
+    func tagKey(_ value: String) -> some View {
+        let label = CheckinInsert.tags.first { $0.value == value }?.label ?? value
+        let isOn = tags.contains(value)
+        return Button(label) { toggle(value) }
+            .buttonStyle(KeyButtonStyle(selected: isOn, height: Tokens.tap, size: 16))
+            .fixedSize()
+            .accessibilityAddTraits(isOn ? .isSelected : [])
+            .accessibilityIdentifier("tag-\(value)")
+    }
+
+    @ViewBuilder
+    var noteField: some View {
+        if noteOpen {
+            TextField("Anything worth noting", text: $note, axis: .vertical)
+                .font(Typeface.sans(18)).lineLimit(2...5)
+                .focused($noteFocused)
+                .padding(Tokens.s8)
+                .background(Theme.input, in: RoundedRectangle(cornerRadius: Tokens.rCard))
+                .overlay(RoundedRectangle(cornerRadius: Tokens.rCard).stroke(Theme.controlOutline, lineWidth: 1.5))
+                .accessibilityIdentifier("checkin-note")
+                .onAppear { noteFocused = true }
+        } else {
+            Button("Add a note") { noteOpen = true }
+                .buttonStyle(LinkButtonStyle())
+                .accessibilityIdentifier("checkin-add-note")
+        }
+    }
+
+    // MARK: Saved
+
+    @ViewBuilder
+    var answer: some View {
+        VStack(alignment: .leading, spacing: Tokens.s4) {
+            Label("Saved", systemImage: "checkmark").font(Words.title).foregroundStyle(Theme.text)
+                .accessibilityIdentifier("checkin-saved")
+            if let line {
+                Text(line).font(Words.heading).foregroundStyle(Theme.text)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("checkin-line")
+            }
+        }
+    }
+
+    /// Said only from a history that was just read; what it may say of an
+    /// injury, only when those were too.
+    var line: String? {
+        guard let saved, let past, past.isFresh(at: saved.at) else { return nil }
+        let known = injuriesAt.map { saved.at.timeIntervalSince($0) < CheckinHistory.freshFor } ?? false
+        // About an injury whose history was not read afresh: nothing is claimed.
+        if saved.pain != nil, !known { return nil }
+        return past.history.line(for: saved.id, pain: saved.pain, open: known ? injuries.filter { $0.closedOn == nil }.map(Self.tracked) : [])
+    }
+
+    nonisolated static func tracked(_ e: InjuryState) -> TrackedPain {
+        TrackedPain(label: e.label, openedOn: e.openedOn, reports: e.reports)
+    }
+
+    nonisolated static func opened(_ e: SymptomEpisodeInsert) -> TrackedPain {
+        tracked(InjuryState(episodeId: e.id, bodyRegion: e.bodyRegion, side: e.side, openedOn: e.openedOn, closedOn: nil,
+                            lastReportedAt: nil, lastReportedOn: nil, reports: 0, state: "active"))
+    }
+
+    @ViewBuilder
+    var strip: some View {
+        if let past {
+            if !past.history.isEmpty {
+                CheckinStrip(history: past.history)
+                if let stale = past.stale { StaleNote(stale: stale, asOf: past.readAt) }
+            }
+        } else if pastRead {
+            Text("Couldn’t load your last 14 days.").font(Words.note).foregroundStyle(Theme.textDim)
+        }
+    }
+
+    /// The one button, always in reach.
+    var bar: some View {
+        VStack(alignment: .leading, spacing: Tokens.s4) {
+            if let error { Text(error).font(Words.note).foregroundStyle(Theme.danger) }
+            if saved == nil {
+                Button("Check in") { save() }
+                    .buttonStyle(PrimaryButtonStyle(height: Tokens.tap, size: 20, enabled: canSave))
+                    .disabled(!canSave)
+                    .accessibilityIdentifier("checkin-save")
+            } else {
+                Button("Done") { dismiss() }
+                    .buttonStyle(PrimaryButtonStyle(height: Tokens.tap, size: 20))
+                    .accessibilityIdentifier("checkin-done")
+            }
+        }
+        .padding(.horizontal, Theme.gutter)
+        .padding(.vertical, Tokens.s6)
+        .background(Theme.paper)
+    }
+
+    // MARK: Pain
 
     var painSection: some View {
         VStack(alignment: .leading, spacing: Tokens.s6) {
-            if !injuriesKnown {
-                Text("Couldn’t load your injury history, so pain can’t be matched to it yet.")
-                    .font(Typeface.sans(14)).foregroundStyle(Theme.danger)
-                Button("Try again") { Task { await loadInjuries() } }.buttonStyle(KeyButtonStyle()).fixedSize()
-            }
-            Text("Where").eyebrow(weight: .bold)
-            FlowRow(items: bodyRegions) { r in
-                Button(r) { pain.region = pain.region == r ? nil : r }
-                    .buttonStyle(KeyButtonStyle(selected: pain.region == r, size: 15)).fixedSize()
-                    .accessibilityIdentifier("region-\(r)")
-            }
-            Text("Side").eyebrow(weight: .bold)
-            HStack(spacing: Tokens.s4) {
-                ForEach([(EpisodeSide.left, "Left"), (.right, "Right"), (.bilateral, "Both")], id: \.0) { side, label in
-                    Button(label) { pain.side = pain.side == side ? nil : side }
-                        .buttonStyle(KeyButtonStyle(selected: pain.side == side, size: 15))
-                }
-            }
+            if !injuriesKnown { injuriesMissing }
+            if placing { painPlace }
             Text("Did it change training?").eyebrow(weight: .bold)
             HStack(spacing: Tokens.s4) {
                 ForEach(TrainingImpact.allCases, id: \.self) { i in
@@ -105,22 +222,58 @@ struct CheckInSheet: View {
                 }
             }
             if let match {
-                Text("Adds to \(match.label), being tracked since \(ProgramView.short(match.openedOn)).")
-                    .font(Typeface.sans(14)).foregroundStyle(Theme.textDim)
+                Text("Adds to \(match.label), being tracked since \(Dates.day(match.openedOn, today: model.localDate)).")
+                    .font(Words.note).foregroundStyle(Theme.textDim)
                     .accessibilityIdentifier("pain-match")
             }
+            if !placing {
+                Button("Somewhere else") {
+                    placing = true
+                    pain.region = nil
+                    pain.side = nil
+                }
+                .buttonStyle(LinkButtonStyle())
+            }
         }
-        .padding(Tokens.s6)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: Tokens.rCard))
+        .cardStyle(padding: Tokens.s6)
+    }
+
+    @ViewBuilder
+    var injuriesMissing: some View {
+        if injuriesRead {
+            Text("Couldn’t load your injury history. Pain can be saved without a place, or try again.")
+                .font(Words.note).foregroundStyle(Theme.danger)
+            Button("Try again") { Task { await loadInjuries() } }.buttonStyle(KeyButtonStyle()).fixedSize()
+        } else {
+            Text("Loading your injury history…").font(Words.note).foregroundStyle(Theme.textDim)
+        }
+    }
+
+    @ViewBuilder
+    var painPlace: some View {
+        Text("Where").eyebrow(weight: .bold)
+        FlowRow(items: bodyRegions) { r in
+            Button(r) { pain.region = pain.region == r ? nil : r }
+                .buttonStyle(KeyButtonStyle(selected: pain.region == r, size: 15)).fixedSize()
+                .accessibilityIdentifier("region-\(r)")
+        }
+        Text("Side").eyebrow(weight: .bold)
+        HStack(spacing: Tokens.s4) {
+            ForEach([(EpisodeSide.left, "Left"), (.right, "Right"), (.bilateral, "Both")], id: \.0) { side, label in
+                Button(label) { pain.side = pain.side == side ? nil : side }
+                    .buttonStyle(KeyButtonStyle(selected: pain.side == side, size: 15))
+            }
+        }
     }
 
     func stillThere(_ e: InjuryState) -> some View {
         VStack(alignment: .leading, spacing: Tokens.s4) {
-            Text("Your \(e.label): still there?").font(Typeface.sans(17, .bold)).foregroundStyle(Theme.text)
+            Text("Your \(e.label): still there?").font(Words.strong).foregroundStyle(Theme.text)
             HStack(spacing: Tokens.s4) {
                 Button("Still there") {
                     answered.insert(e.episodeId)
                     if !tags.contains("pain") { toggle("pain") }
+                    placing = false
                     pain = PainAnswer(region: e.bodyRegion, side: e.side == .na ? nil : e.side, impact: pain.impact)
                 }
                 .buttonStyle(KeyButtonStyle(size: 15))
@@ -135,14 +288,59 @@ struct CheckInSheet: View {
 
     func toggle(_ value: String) {
         if tags.contains(value) { tags.removeAll { $0 == value } } else { tags.append(value) }
-        if value == "pain" && !tags.contains("pain") { pain = PainAnswer() } // pain off clears its answers
+        if value == "pain" && !tags.contains("pain") { // pain off clears its answers
+            pain = PainAnswer()
+            placing = true
+        }
     }
 
     func loadInjuries() async {
         guard let account = model.account else { return }
         let read = await account.reads.injuries(ownerId: account.ownerId)
+        // Nothing moves under an answer already saved.
+        guard saved == nil else { return }
+        injuriesRead = true
         injuriesKnown = read != nil
+        injuriesAt = read.flatMap { $0.stale == nil ? $0.fetchedAt : nil }
         injuries = Injuries.withPending(read?.value ?? [], log: account.log)
+    }
+
+    /// The last 14 days, in the account's own calendar.
+    func loadPast() async {
+        let owner = model.account?.ownerId
+        guard let owner, let source = RunReads.source(for: model) else {
+            pastRead = true
+            return
+        }
+        let zone = AccountDay.zone(await source.accountTimeZone())
+        if let zone {
+            let today = AccountDay(Date(), zone).today
+            let read = await source.checkins(ownerId: owner, since: CheckinHistory.since(today))
+            guard !Task.isCancelled, let account = model.account, account.ownerId == owner else { return }
+            past = read.map { PastCheckins(server: $0.value, readAt: $0.stale == nil ? Date() : $0.fetchedAt, stale: $0.stale, zone: zone, log: account.log) }
+        }
+        pastRead = true
+    }
+
+    /// Asked for from outside while Today's own check-in is open: it is here already.
+    func takeAsk(_ place: GlancePlace?) {
+        guard !isAsked, place == .checkIn else { return }
+        Asks.shared.place = nil
+        if saved != nil { startOver() }
+    }
+
+    func startOver() {
+        note = ""
+        noteOpen = false
+        tags = []
+        energy = nil
+        pain = PainAnswer()
+        placing = true
+        answered = []
+        error = nil
+        saved = nil
+        Task { await loadInjuries() }
+        Task { await loadPast() }
     }
 
     func clearedUp(_ e: InjuryState) {
@@ -158,15 +356,125 @@ struct CheckInSheet: View {
     }
 
     func save() {
-        guard let account = model.account else { return }
-        let w = Injuries.checkinWrites(ownerId: account.ownerId, now: ISOTime.string(Date()), today: model.localDate,
+        guard saved == nil, let account = model.account else { return }
+        let now = Date()
+        let matched = match.map(Self.tracked)
+        let w = Injuries.checkinWrites(ownerId: account.ownerId, now: ISOTime.string(now), today: model.localDate,
                                        note: note, tags: tags, energy: energy, pain: pain, injuries: injuries)
         do {
             try SessionWrites.checkIn(account.log, episode: w.episode, checkin: w.checkin)
-            model.flush()
-            dismiss()
         } catch {
             self.error = error.localizedDescription
+            return
+        }
+        model.flush()
+        error = nil
+        noteFocused = false
+        past?.took(account.log, at: now)
+        saved = SavedCheckin(id: w.checkin.id, at: now, pain: matched ?? w.episode.map(Self.opened))
+        UIAccessibility.post(notification: .announcement, argument: ["Saved.", line].compactMap { $0 }.joined(separator: " "))
+    }
+}
+
+/// The check-in this sheet has just put in the log.
+struct SavedCheckin {
+    let id: String
+    let at: Date
+    /// The injury it is about, as it was before it: one already open, or one it opened.
+    let pain: TrackedPain?
+}
+
+/// The check-ins the server answered with, and this phone's own on top.
+struct PastCheckins {
+    let server: [CheckinRow]
+    let readAt: Date
+    let stale: StaleReason?
+    let zone: TimeZone
+    private(set) var history: CheckinHistory
+
+    init(server: [CheckinRow], readAt: Date, stale: StaleReason?, zone: TimeZone, log: MutationLog) {
+        self.server = server
+        self.readAt = readAt
+        self.stale = stale
+        self.zone = zone
+        history = Self.merged(server, zone, log, Date())
+    }
+
+    /// The log has changed: read it again, on the day it now is.
+    mutating func took(_ log: MutationLog, at now: Date) {
+        history = Self.merged(server, zone, log, now)
+    }
+
+    func isFresh(at now: Date) -> Bool { stale == nil && now.timeIntervalSince(readAt) < CheckinHistory.freshFor }
+
+    private static func merged(_ server: [CheckinRow], _ zone: TimeZone, _ log: MutationLog, _ now: Date) -> CheckinHistory {
+        let phone = ((try? log.all()) ?? []).filter { $0.name == .insertCheckin }.compactMap { m -> CheckinRow? in
+            guard let c = try? m.decodeArgs(CheckinInsert.self) else { return nil }
+            return CheckinRow(id: c.id, recordedAt: c.recordedAt, energy: c.energy, tags: c.tags)
+        }
+        return CheckinHistory(server: server, phone: phone, today: AccountDay(now, zone).today, zone: zone)
+    }
+}
+
+/// The last 14 days, each check-in a mark by its time of day: its energy, or a
+/// dot when none was given. Today's are written out below.
+struct CheckinStrip: View {
+    let history: CheckinHistory
+    private static let height: CGFloat = 104
+    private static let mark: CGFloat = 14
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Tokens.s4) {
+            Text("Energy, last 14 days").eyebrow(weight: .bold)
+            HStack(alignment: .top, spacing: Tokens.s4) {
+                VStack(alignment: .leading) {
+                    Text("Early")
+                    Spacer(minLength: 0)
+                    Text("Late")
+                }
+                .frame(height: Self.height)
+                GeometryReader { g in picture(g.size.width) }
+                    .frame(height: Self.height)
+            }
+            .font(Typeface.fixed(12)).foregroundStyle(Theme.textDim)
+            HStack {
+                Text(history.firstDay)
+                Spacer()
+                Text("Today")
+            }
+            .font(Words.small).foregroundStyle(Theme.textDim)
+            if let today = history.todayLine {
+                Text(today).font(Words.note).foregroundStyle(Theme.text)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(history.spoken)
+        .accessibilityIdentifier("checkin-strip")
+    }
+
+    private func picture(_ width: CGFloat) -> some View {
+        let column = width / CGFloat(CheckinHistory.days)
+        let room = Self.height - Self.mark
+        return ZStack(alignment: .topLeading) {
+            RoundedRectangle(cornerRadius: Tokens.rSeg).fill(Theme.surfaceCurrent)
+                .frame(width: column, height: Self.height)
+                .offset(x: width - column)
+            ForEach(history.marks(gap: Double(Self.mark / room))) { m in
+                face(m)
+                    .frame(width: column, height: Self.mark)
+                    .offset(x: CGFloat(m.column) * column, y: CGFloat(m.y) * room)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func face(_ m: CheckinHistory.Mark) -> some View {
+        let color = m.isToday ? Theme.text : Theme.textDim
+        if let energy = m.energy {
+            Text("\(energy)").font(Typeface.fixed(13, .bold, isMono: true)).foregroundStyle(color)
+        } else {
+            Circle().fill(color).frame(width: 6, height: 6)
         }
     }
 }
@@ -175,6 +483,7 @@ struct CheckInSheet: View {
 /// only once the athlete says yes. Online; a failed read shows nothing.
 struct InjuryProposalCard: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.tabIsShown) private var tabIsShown
     @State private var proposals: [InjuryProposal] = []
     @State private var error: String?
 
@@ -188,7 +497,7 @@ struct InjuryProposalCard: View {
                         .font(Typeface.mono(13)).foregroundStyle(Theme.textDim)
                     if let n = p.note { Text(verbatim: n).font(Typeface.sans(15)).foregroundStyle(Theme.text) }
                     Text("Add this to your injury history?").font(Typeface.sans(15)).foregroundStyle(Theme.textDim)
-                    HStack(spacing: Tokens.s4) {
+                    FlowLayout(spacing: Tokens.s4) {
                         Button("Yes, that’s right") { Task { await decide(p, yes: true) } }
                             .buttonStyle(PrimaryButtonStyle(height: Tokens.tapMin, size: 16)).fixedSize()
                             .accessibilityIdentifier("proposal-yes")
@@ -202,7 +511,7 @@ struct InjuryProposalCard: View {
             }
             if let error { Text(error).font(Typeface.sans(14)).foregroundStyle(Theme.danger) }
         }
-        .task { await load() }
+        .task(id: tabIsShown) { if tabIsShown { await load() } }
     }
 
     func load() async {

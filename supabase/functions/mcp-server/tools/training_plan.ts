@@ -22,7 +22,7 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp";
 import { z } from "zod";
 import type { Db } from "../lib/db.ts";
-import { must, visibleExerciseIds } from "../lib/db.ts";
+import { must, visibleExerciseIds, visibleExerciseNames } from "../lib/db.ts";
 import { assertIsoDate, todayIso } from "../lib/dates.ts";
 import { trimmedSingleLineName, trimmedText } from "../lib/writeValidation.ts";
 import {
@@ -245,7 +245,8 @@ export function registerGetTrainingPlan(
         "current phase's focus and progression. Each phase lists the live " +
         "programs filed under it; pass a phase's id as upsert_program's " +
         "phase_id to add parsed days to that phase's program instead of " +
-        "creating another. There is at most one live plan; an unconfirmed one " +
+        "creating another. For goals, races, exit gates and pending season " +
+        "drafts, read get_season. There is at most one live plan; an unconfirmed one " +
         "is a proposal awaiting the user's approval and is returned with " +
         "confirmed=false.",
       annotations: {
@@ -256,7 +257,7 @@ export function registerGetTrainingPlan(
     },
     () =>
       guard(ctx, "get_training_plan", async () => {
-        const plan = await livePlan(db);
+        const [plan, today] = await Promise.all([livePlan(db), todayIso(db)]);
         if (plan === null) {
           return jsonResult({
             data: {
@@ -288,8 +289,12 @@ export function registerGetTrainingPlan(
           "plan phases",
         ) as unknown as PhaseRow[];
 
-        // Programs filed under each phase, live ones only.
-        const programs =
+        // Names for the primary lifts, through the same visibility gate every
+        // exercise read takes. An id that no longer resolves is returned bare.
+        const allIds = [
+          ...new Set(phases.flatMap((p) => p.primary_exercise_ids ?? [])),
+        ];
+        const readPrograms = async () =>
           phases.length === 0
             ? []
             : (must(
@@ -309,6 +314,11 @@ export function registerGetTrainingPlan(
                 confirmed_at: string | null;
                 phase_id: string;
               }[]);
+        // Programs filed under each phase, live ones only, beside the names.
+        const [programs, names] = await Promise.all([
+          readPrograms(),
+          visibleExerciseNames(db, allIds),
+        ]);
         const programsByPhase = new Map<
           string,
           { id: string; name: string; confirmed: boolean }[]
@@ -323,27 +333,6 @@ export function registerGetTrainingPlan(
           programsByPhase.set(p.phase_id, list);
         }
 
-        // Names for the primary lifts, through the same visibility gate every
-        // exercise read takes. An id that no longer resolves is returned bare.
-        const allIds = [
-          ...new Set(phases.flatMap((p) => p.primary_exercise_ids ?? [])),
-        ];
-        const names = new Map<string, string>();
-        if (allIds.length > 0) {
-          const visible = await visibleExerciseIds(db, allIds);
-          if (visible.size > 0) {
-            const rows = must(
-              await db.client
-                .from("exercises")
-                .select("id, name")
-                .in("id", [...visible]),
-              "exercise names",
-            ) as { id: string; name: string }[];
-            for (const r of rows) names.set(r.id, r.name);
-          }
-        }
-
-        const today = await todayIso(db);
         const shaped = phases.map((p) => ({
           id: p.id,
           position: p.position,
@@ -423,7 +412,9 @@ export function registerSetTrainingPlan(
       title: "Set training plan",
       description:
         "Write the user's long-term training plan: an objective and its " +
-        "dated phases, each with a focus and a progression rule. This is the " +
+        "dated phases, each with a focus and a progression rule. For a season " +
+        "with goals, races or exit gates, use propose_season, which leaves the " +
+        "current plan in force until the athlete confirms in the app. This is the " +
         "STRATEGY above programs, written rarely and revised deliberately. " +
         "It writes a NEW plan and supersedes the current one (the old plan " +
         "stays in the database as history), so to revise a plan restate all " +

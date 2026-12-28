@@ -20,6 +20,8 @@ struct PaintedStyle: Sendable {
     var sun: SIMD2<Float>
     var treeSize: Float, mist: Float, clearFor: Float, beams: Float
     var glows: Bool
+    /// A house's boards in the light and out of it, and its windows.
+    var boards: [Colour], window: Colour
     /// What the lines and words are written in.
     var ink: String, track: String, trackCore: String, cable: String, plate: String
 
@@ -34,13 +36,13 @@ struct PaintedStyle: Sendable {
             return PaintedStyle(floor: all("#232f54", "#4b4a5e"), snow: all("#aeb0e6", "#fff3e0"), lake: all("#f4b48f", "#3d5a99", "#7f9fc0"),
                                 tree: all("#1d2b4f", "#8a6552", "#26365c", "#b98358"), cloud: all("#c98fa6", "#fff0cf"), sky: all("#6f86c4", "#e8a898", "#ffd9a0"),
                                 air: c("#f3c3a4"), glint: c("#ffe2a8"), shadow: c("#6a69b4"), beam: c("#fff0c8"),
-                                steps: 5, softness: 0.6, lit: -0.42, sun: SIMD2(0.92, 0.22), treeSize: 1, mist: 0.6, clearFor: 6_500, beams: 1.15, glows: true,
+                                steps: 5, softness: 0.6, lit: -0.42, sun: SIMD2(0.92, 0.22), treeSize: 1, mist: 0.6, clearFor: 6_500, beams: 1.15, glows: true, boards: all("#b5654a", "#5a2f42"), window: c("#ffd27a"),
                                 ink: "#2c2350", track: "#d61e48", trackCore: "#ff6e78", cable: "#2c2350", plate: "#781840")
         case .frost:
             return PaintedStyle(floor: all("#4a7196", "#6f95b3"), snow: all("#d6e3f4", "#ffffff"), lake: all("#cfe4f0", "#5d96c4", "#8cc7d9"),
                                 tree: all("#3f658b", "#7ba0bb", "#4a7196", "#93b3c8"), cloud: all("#dfeaf4", "#ffffff"), sky: all("#b7d3ea", "#d9e8f3", "#fbf4ec"),
                                 air: c("#e6eff7"), glint: c("#ffffff"), shadow: c("#a6bfdf"), beam: c("#ffffff"),
-                                steps: 3, softness: 0.5, lit: -0.12, sun: SIMD2(0.74, 0.36), treeSize: 1.15, mist: 0.5, clearFor: 6_500, beams: 0.45, glows: false,
+                                steps: 3, softness: 0.5, lit: -0.12, sun: SIMD2(0.74, 0.36), treeSize: 1.15, mist: 0.5, clearFor: 6_500, beams: 0.45, glows: false, boards: all("#b4544a", "#6f3a4a"), window: c("#ffe3a6"),
                                 ink: "#23456f", track: "#e84824", trackCore: "#ff925c", cable: "#1d3557", plate: "#a11d33")
         }
     }
@@ -55,35 +57,93 @@ struct PaintedPicture {
     let far: [Float]
     /// Four bytes a pixel.
     let pixels: [UInt8]
+    let houses: [PaintedHouse]
+    /// Where a tree or a house stands in front of the day's line, a byte a pixel: how much of the pixel it covers.
+    let front: [UInt8]
 
-    init(_ ground: PaintedGround, _ view: PaintedView, _ look: PaintedLook) {
+    /// `trail` is what the day went over, on the ground.
+    init(_ ground: PaintedGround, _ view: PaintedView, _ look: PaintedLook, trail: [[SIMD2<Float>]] = []) {
         self.view = view
         let far = view.distances(ground), style = PaintedStyle.of(look)
         self.far = far
-        var brush = Brush(ground: ground, view: view, style: style, w: view.width, h: view.height)
-        pixels = far.withUnsafeBufferPointer { brush.paint($0.baseAddress!) }
+        let houses = far.withUnsafeBufferPointer { PaintedHouse.all(ground, view, $0.baseAddress!) }
+        self.houses = houses
+        var brush = Brush(ground: ground, view: view, style: style, houses: houses, w: view.width, h: view.height)
+        (pixels, front) = far.withUnsafeBufferPointer { brush.paint($0.baseAddress!, trail) }
     }
 }
 
 private struct Brush {
     typealias Colour = SIMD3<Float>
 
-    let ground: PaintedGround, view: PaintedView, style: PaintedStyle
+    let ground: PaintedGround, view: PaintedView, style: PaintedStyle, houses: [PaintedHouse]
     let w: Int, h: Int
     let large = Grain(21), fine = Grain(22), beams = Grain(23)
     /// The design was drawn 3,400 pixels wide.
     var unit: Float { Float(w) / 3_400 }
 
-    mutating func paint(_ far: UnsafePointer<Float>) -> [UInt8] {
+    mutating func paint(_ far: UnsafePointer<Float>, _ trail: [[SIMD2<Float>]]) -> ([UInt8], [UInt8]) {
         let picture = UnsafeMutablePointer<Colour>.allocate(capacity: w * h)
         defer { picture.deallocate() }
         picture.initialize(repeating: .zero, count: w * h)
         land(picture, far)
         water(picture, far)
         clouds(picture, far)
-        let trees = trees(far)
-        wood(picture, far, trees)
-        return finish(picture)
+        let line = stamp(trail, far, 15 * unit), trees = opened(trees(far), stamp(trail, far, 2.5 * unit))
+        var front = [UInt8](repeating: 0, count: w * h)
+        front.withUnsafeMutableBufferPointer { front in
+            line.withUnsafeBufferPointer { wood(picture, far, trees, line: $0.baseAddress!, front: front.baseAddress!) }
+        }
+        return (finish(picture), front)
+    }
+
+    /// How far away the day's line is at each pixel within `reach` of it; 0 where it is not.
+    private func stamp(_ trail: [[SIMD2<Float>]], _ far: UnsafePointer<Float>, _ reach: Float) -> [Float] {
+        var out = [Float](repeating: 0, count: w * h)
+        let n = Int(reach.rounded(.up))
+        for line in trail {
+            for p in PaintedView.along(line, 4 * view.scale) {
+                let to = view.seen(p), at = view.pixel(to.u, to.d, ground.height(p.x, p.y)), c = Int(at.x), r = Int(at.y)
+                guard at.x >= 0, c < w, r >= 0, r < h, far[r * w + c] >= to.d - 45 * view.scale else { continue }
+                let rows = max(0, r - n)...min(h - 1, r + n), columns = max(0, c - n)...min(w - 1, c + n), most = n * n
+                for y in rows {
+                    let dy = (y - r) * (y - r)
+                    for x in columns {
+                        let dx = (x - c) * (x - c), i = y * w + x
+                        guard dx + dy <= most else { continue }
+                        if out[i] == 0 || to.d < out[i] { out[i] = to.d }
+                    }
+                }
+            }
+        }
+        return out
+    }
+
+    /// A tree before the day's line reaches no higher than its middle: a small one stands there, or none.
+    private func opened(_ trees: [Tree], _ middle: [Float]) -> [Tree] {
+        var out: [Tree] = []
+        out.reserveCapacity(trees.count)
+        for var t in trees {
+            let side = Int(t.tall * 0.09), foot = Int(t.r), middleOfTree = Int(t.c)
+            var free = max(1, Int(t.tall))
+            for k in 0..<free where foot - k >= 0 && foot - k < h {
+                let row = (foot - k) * w
+                var isAt = false
+                for c in [middleOfTree - side, middleOfTree, middleOfTree + side] where c >= 0 && c < w {
+                    if middle[row + c] > t.d { isAt = true }
+                }
+                if isAt {
+                    free = k
+                    break
+                }
+            }
+            if free < Int(t.tall) {
+                guard Float(free) > t.tall * 0.5 else { continue }
+                t.tall = Float(free)
+            }
+            out.append(t)
+        }
+        return out
     }
 
     /// Rows or strips side by side on every core.
@@ -250,6 +310,7 @@ private struct Brush {
                     let clump = large.at(p.x / (520 * k), p.y / (520 * k)) * 0.5 + large.at(p.x / (240 * k), p.y / (240 * k)) * 0.25
                     guard chance < (isFar ? 0.85 : 0.96 - max(0, clump) * 0.5) * grown, ground.shore.read(p.x, p.y) < 0 else { continue }
                     let at = view.pixel(uu, dd, z), c = Int(at.x), r = Int(at.y)
+                    guard !houses.contains(where: { $0.bars(at.x, at.y) }) else { continue }
                     guard c >= 0, c < w, r >= 2, r <= h + 60, far[min(max(r - 1, 0), h - 1) * w + c] >= dd - (isFar ? 500 : 60 * k) else { continue }
                     let air = airy(p, dd, z)
                     guard air <= 0.93, fade >= (air - 0.45) * 1.1 else { continue }
@@ -264,7 +325,7 @@ private struct Brush {
         return out
     }
 
-    private func wood(_ picture: UnsafeMutablePointer<Colour>, _ far: UnsafePointer<Float>, _ trees: [Tree]) {
+    private func wood(_ picture: UnsafeMutablePointer<Colour>, _ far: UnsafePointer<Float>, _ trees: [Tree], line: UnsafePointer<Float>, front: UnsafeMutablePointer<UInt8>) {
         // Upright strips: a tree is drawn by each strip it stands in.
         let strips = 24, sun = max(0.5, style.sun.x * 1.2)
         each(strips) { strip in
@@ -283,7 +344,14 @@ private struct Brush {
                     }
                 }
             }
+            // Back to front: a house comes before the first tree that is nearer.
+            for h in houses { yard(h, picture, far, from, to) }
+            var standing = houses[...]
             for t in trees {
+                while let h = standing.first, h.d >= t.d {
+                    house(h, picture, from, to, line, front)
+                    standing.removeFirst()
+                }
                 let wide = t.tall * 0.27, c = Int(t.c), reach = Int(wide + 1)
                 guard c - reach < to, c + reach >= from else { continue }
                 let dark = mix(mix(style.tree[0], style.tree[2], t.clump), style.air, t.air), lit = mix(mix(style.tree[1], style.tree[3], t.clump), style.air, t.air), high = Int(t.tall)
@@ -293,11 +361,81 @@ private struct Brush {
                     let n = Int(half + 1), edge = style.lit + 0.3 * (tier - 0.5)
                     for v in max(-n, from - c)..<max(max(-n, from - c), min(n + 1, to - c)) {
                         let cover = min(1, half + 0.5 - Float(abs(v)))
-                        if cover > 0 { picture[r * w + c + v] = mix(picture[r * w + c + v], Float(v) / (half + 0.01) < edge ? lit : dark, cover) }
+                        guard cover > 0 else { continue }
+                        let i = r * w + c + v
+                        picture[i] = mix(picture[i], Float(v) / (half + 0.01) < edge ? lit : dark, cover)
+                        if line[i] > t.d { front[i] = max(front[i], UInt8(cover * 255)) }
                     }
                 }
             }
+            for h in standing { house(h, picture, from, to, line, front) }
         }
+    }
+
+    // MARK: houses
+
+    /// Each pixel around a house between two columns, with its place in the house's own units.
+    private func around(_ h: PaintedHouse, _ from: Int, _ to: Int, _ each: (Int, SIMD2<Float>) -> Void) {
+        typealias H = PaintedHouse
+        let c0 = max(from, Int(h.at.x + H.left * h.n)), c1 = min(to, Int(h.at.x + H.right * h.n) + 1)
+        let r0 = max(0, Int(h.at.y + H.top * h.n)), r1 = min(self.h, Int(h.at.y + H.bottom * h.n) + 1)
+        guard c0 < c1, r0 < r1 else { return }
+        for r in r0..<r1 { for c in c0..<c1 { each(r * w + c, (SIMD2(Float(c), Float(r)) - h.at) / h.n) } }
+    }
+
+    private func grain(_ x: Float, _ y: Float) -> Float { fine.at(x, y) + fine.at(x * 2.3 + 9, y * 2.3) / 2 }
+
+    /// Trodden snow around it, the light from its gate, and its shadow.
+    private func yard(_ h: PaintedHouse, _ picture: UnsafeMutablePointer<Colour>, _ far: UnsafePointer<Float>, _ from: Int, _ to: Int) {
+        let air = airy(h.ground, h.d, ground.height(h.ground.x, h.ground.y)), seed = h.ground / 40
+        around(h, from, to) { i, p in
+            // On its own hill only, not on what lies behind.
+            guard far[i] < 1e8, abs(far[i] - h.d) < 160 * view.scale else { return }
+            let g = grain(p.x / 11 + seed.x, p.y / 6 + seed.y), q = (p - SIMD2(3, 8)) / SIMD2(36, 13)
+            let reach = 1 - (q * q).sum().squareRoot() + g * 0.35
+            let snow = mix(style.snow[0], style.snow[1], light(0.62 + g * 0.35))
+            picture[i] = mix(picture[i], mix(snow, style.air, air), min(1, max(0, reach * 3.2)) * 0.95)
+            let away = (p - SIMD2(-9, 11)) / SIMD2(13, 7)
+            picture[i] = mix(picture[i], style.window, exp(-(away * away).sum()) * (style.glows ? 0.5 : 0.22) * (1 - air))
+            let along = (p.x - 6) / 44
+            if along > 0, along < 1 {
+                let middle = 7 + 6 * along, half = 7.5 * (1 - along) + 1.5 + g * 2
+                picture[i] = mix(picture[i], mix(style.shadow, style.air, air), min(1, max(0, (half - abs(p.y - middle)) / 1.5)) * 0.55 * (1 - air))
+            }
+        }
+    }
+
+    private func house(_ h: PaintedHouse, _ picture: UnsafeMutablePointer<Colour>, _ from: Int, _ to: Int, _ line: UnsafePointer<Float>, _ front: UnsafeMutablePointer<UInt8>) {
+        let air = airy(h.ground, h.d, ground.height(h.ground.x, h.ground.y)), seed = h.ground / 40
+        around(h, from, to) { i, p in
+            var sum = Colour.zero, count: Float = 0
+            for k in 0..<9 {
+                if let q = board(p + SIMD2(Float(k % 3) / 3, Float(k / 3) / 3) / h.n, seed) { (sum, count) = (sum + q, count + 1) }
+            }
+            guard count > 0 else { return }
+            picture[i] = mix(picture[i], mix(sum / count, style.air, air), count / 9)
+            if line[i] > 0 { front[i] = max(front[i], UInt8(count / 9 * 255)) }
+        }
+    }
+
+    /// The colour of a house at a point of it.
+    private func board(_ p: SIMD2<Float>, _ seed: SIMD2<Float>) -> Colour? {
+        typealias H = PaintedHouse
+        // The snow on the roof has no straight edge.
+        let soft = SIMD2(fine.at(p.y / 7 + seed.x, p.x / 9), fine.at(p.x / 6 + seed.x, p.y / 9 + seed.y)) * SIMD2(1.6, 3.4)
+        if let face = H.face(p + soft), face == .snow || face == .roof {
+            let g = grain(p.x / 9 + seed.x, p.y / 5 + seed.y)
+            return mix(style.snow[0], style.snow[1], light(face == .snow ? 1 : 0.42 + g * 0.55 - (p.x - 8) * 0.012))
+        }
+        guard let face = H.face(p), face == .front || face == .side else { return nil }
+        let at = H.wall(p, face), g = grain(p.x / 5 + seed.x, at.foot / 2 + seed.y)
+        // Snow blown against the wall.
+        if at.foot < 2.2 + fine.at(p.x / 5 + seed.y, 3) * 5 { return mix(style.snow[0], style.snow[1], face == .front ? 0.8 : 0.25) }
+        if H.isLight(p, face) { return style.window * (0.78 + 0.03 * at.foot + g * 0.3) }
+        // Boards of uneven colour, a dark joint between them, and shade under the eaves.
+        let row = (at.foot / 2.6).rounded(.down), joint: Float = at.foot / 2.6 - row < 0.2 ? 0.62 : 1
+        let tone = 1 + fine.at(p.x / 16 + row * 5.7 + seed.x, row * 3.1) * 0.9 + g * 0.35
+        return (face == .front ? style.boards[0] : style.boards[1]) * joint * max(0.4, tone) * (at.eaves < 4 ? 0.55 : 1)
     }
 
     /// The low sun, its beams through the air, and out to bytes.

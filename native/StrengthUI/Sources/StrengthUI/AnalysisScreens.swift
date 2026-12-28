@@ -1,145 +1,63 @@
-// The Mac's analysis screens: training history, lift trends, and the season
+// The analysis screens: every lift's trend, and the season
 // with the planned days around today. Read-only. Every number shown comes
 // from a StrengthPresentation model; loads print through StrengthCore.
 
 #if canImport(SwiftUI)
-import Charts
 import StrengthCore
 import StrengthPresentation
 import StrengthReads
+import StrengthStyle
 import SwiftUI
 
-// MARK: History
+// MARK: All lifts
 
-public struct HistoryScreen: View {
-    let reads: any AnalysisReads
-    let timeZone: TimeZone
-    let reload: Int
-
-    public init(reads: any AnalysisReads, timeZone: TimeZone, reload: Int) {
-        self.reads = reads
-        self.timeZone = timeZone
-        self.reload = reload
-    }
-
-    public var body: some View {
-        let reads = reads
-        ReadView(reload: reload, timeZone: timeZone, load: { await reads.history(limit: nil) }) { page in
-            let weeks = HistoryModel.weeks(page, timeZone: timeZone)
-            if weeks.isEmpty {
-                ContentUnavailableView("No sessions yet", systemImage: "dumbbell",
-                                       description: Text("Sessions logged on the iPhone appear here."))
-            } else {
-                List {
-                    ForEach(weeks) { week in
-                        Section("Week of \(Dates.shortDay(week.id))") {
-                            ForEach(week.rows) { HistoryRowView(row: $0) }
-                        }
-                    }
-                }
-            }
-        }
-        .navigationTitle("History")
-    }
-}
-
-struct HistoryRowView: View {
-    let row: HistoryRow
-    var body: some View {
-        HStack(alignment: .firstTextBaseline) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(row.title).font(.headline)
-                Text(Dates.shortDay(row.localDate)).font(.subheadline).foregroundStyle(.secondary)
-            }
-            Spacer()
-            if row.isOpen {
-                Text("In progress").foregroundStyle(.orange)
-            } else if let minutes = row.durationMinutes {
-                Text("\(minutes) min").foregroundStyle(.secondary)
-            }
-            Text("\(row.workingSets) working · \(row.totalSets) sets")
-                .monospacedDigit()
-                .frame(minWidth: 140, alignment: .trailing)
-            if let rpe = row.sessionRpe {
-                Text("RPE \(rpe.formatted(.number.precision(.fractionLength(0...1))))")
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .padding(.vertical, 2)
-    }
-}
-
-// MARK: Lift trends
-
+/// Every lift of the window in the rows Trends uses, then the ones done at a
+/// fixed weight.
 public struct TrendsScreen: View {
-    let reads: any AnalysisReads
+    let reads: any AnalysisReads & TrainingTrendsReads
     let timeZone: TimeZone
     let unit: LoadUnit
+    let today: String
     let weeks: Int
     let reload: Int
+    let openLift: ((String, String) -> Void)?
 
-    /// `weeks`: how far back the window reaches.
-    public init(reads: any AnalysisReads, timeZone: TimeZone, unit: LoadUnit, weeks: Int, reload: Int) {
+    /// `weeks`: how far back the window reaches. `today`: the athlete's local date.
+    public init(reads: any AnalysisReads & TrainingTrendsReads, timeZone: TimeZone, unit: LoadUnit, today: String, weeks: Int, reload: Int,
+                openLift: ((String, String) -> Void)? = nil) {
         self.reads = reads
         self.timeZone = timeZone
         self.unit = unit
+        self.today = today
         self.weeks = weeks
         self.reload = reload
+        self.openLift = openLift
     }
 
     public var body: some View {
-        let reads = reads
-        let weeks = weeks
-        ReadView(reload: reload, timeZone: timeZone, load: { await reads.liftTrends(weeks: weeks) }) { data in
-            let trends = LiftTrends.build(data, timeZone: timeZone)
-            if trends.isEmpty {
-                ContentUnavailableView("No working sets in this window", systemImage: "chart.xyaxis.line",
-                                       description: Text("Estimated 1RM needs working sets of 1 to 8 reps."))
-            } else {
-                ScrollView {
-                    LazyVGrid(columns: cardColumns(minimum: 380), spacing: 16) {
-                        ForEach(trends) { LiftTrendCard(trend: $0, unit: unit) }
+        let reads = reads, weeks = weeks, window = TrendWindow.ending(today, weeks: 26)
+        ScrollView {
+            LazyVGrid(columns: cardColumns(minimum: 420), spacing: 16) {
+                CardFrame(title: "Estimated max") {
+                    BlockRead(reload: reload, timeZone: timeZone, load: { await reads.liftTrends(weeks: weeks) }) { data in
+                        let rows = LiftTrends.rows(data, timeZone: timeZone, unit: unit, today: today)
+                        if rows.isEmpty { NoteText(LiftTrends.empty) } else {
+                            NoteText(LiftTrends.about(weeks: weeks))
+                            LiftRows(rows: rows, openLift: openLift)
+                        }
                     }
-                    .padding(16)
+                }
+                CardFrame(title: "At one weight") {
+                    BlockRead(reload: reload, timeZone: timeZone, load: { await reads.strengthPanel(window) }) { data in
+                        let rows = StrengthPanelModel.build(data, unit: unit).benchmarks
+                        NoteText(rows.isEmpty ? StrengthPanelModel.noBenchmarks : StrengthPanelModel.aboutBenchmarks)
+                        LiftRows(rows: rows, openLift: openLift)
+                    }
                 }
             }
+            .padding(16)
         }
-        .navigationTitle("Lift trends")
-    }
-}
-
-struct LiftTrendCard: View {
-    @Environment(\.screenColors) private var colors
-    let trend: LiftTrend
-    let unit: LoadUnit
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(trend.name).font(.headline).lineLimit(1)
-                Spacer()
-                if let latest = trend.latestText(unit) {
-                    Text(latest).font(.title3.monospacedDigit())
-                }
-            }
-            HStack {
-                if let change = trend.changeText(unit) { Text(change) }
-                Spacer()
-                if let best = trend.bestText(unit) { Text("Best \(best)") }
-            }
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            Chart(trend.points) { p in
-                LineMark(x: .value("Date", p.date), y: .value("e1RM (\(unit.rawValue))", LiftTrend.plotValue(p, unit)))
-                PointMark(x: .value("Date", p.date), y: .value("e1RM (\(unit.rawValue))", LiftTrend.plotValue(p, unit)))
-                    .symbolSize(18)
-            }
-            .chartYScale(domain: .automatic(includesZero: false))
-            .chartYAxisLabel("e1RM, \(unit.rawValue)")
-            .frame(height: 160)
-        }
-        .padding(12)
-        .background(colors.map { AnyShapeStyle($0.card) } ?? AnyShapeStyle(.background.secondary), in: RoundedRectangle(cornerRadius: 10))
+        .screenTitle("All lifts")
     }
 }
 
@@ -170,33 +88,28 @@ public struct SeasonScreen: View {
     }
 
     public var body: some View {
-        #if os(macOS)
-        VSplitView {
-            seasonPane
-            calendarPane
-        }
-        .navigationTitle("Season")
-        #else
-        // One page to scroll: two panes would each get half a phone.
         ScrollView {
+            #if os(macOS)
+            HStack(alignment: .top, spacing: 0) {
+                seasonPane.frame(maxWidth: .infinity)
+                calendarPane.frame(width: 340).padding(.top, 16)
+            }
+            .frame(maxWidth: 1240)
+            #else
             VStack(spacing: 0) {
                 seasonPane
                 calendarPane
             }
+            #endif
         }
-        .navigationTitle("Season")
-        #endif
+        .screenTitle("Season")
     }
 
     var seasonPane: some View {
         let reads = reads
         return ReadView(reload: reload, timeZone: timeZone, load: { await reads.season() }) { snapshot in
             if let timeline = SeasonTimeline.build(snapshot, today: today) {
-                #if os(macOS)
-                ScrollView { season(timeline, snapshot) }
-                #else
                 season(timeline, snapshot)
-                #endif
             } else {
                 ContentUnavailableView("No season plan", systemImage: "calendar",
                                        description: Text("A plan drafted with the coach shows here once it exists."))
@@ -232,15 +145,6 @@ public struct SeasonScreen: View {
                 ContentUnavailableView("No planned days", systemImage: "list.bullet.rectangle",
                                        description: Text("Nothing is scheduled from \(Dates.shortDay(from)) to \(Dates.shortDay(to))."))
             } else {
-                #if os(macOS)
-                Table(rows) {
-                    TableColumn("Date") { Text(Dates.shortDay($0.date)) }
-                    TableColumn("Day") { Text($0.title) }
-                    TableColumn("Exercises") { row in Text(row.exerciseCount.map(String.init) ?? "") }
-                    TableColumn("State") { DayStateBadge(state: $0.state) }
-                }
-                #else
-                // A table on a phone shows its first column only.
                 CardFrame(title: "Planned days") {
                     ForEach(rows) { row in
                         if row.id != rows.first?.id { Divider() }
@@ -257,33 +161,23 @@ public struct SeasonScreen: View {
                     }
                 }
                 .padding([.horizontal, .bottom], 16)
-                #endif
             }
         }
         .frame(minHeight: 180)
     }
 }
 
+/// Filled is done, an outline is not, as on Week.
 struct DayStateBadge: View {
     let state: DayState
     var body: some View {
         Text(state.label)
-            .font(.caption.weight(.semibold))
+            .font(Words.smallStrong)
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
-            .background(tint.opacity(0.18), in: Capsule())
-            // The system's colours on their own tint are too faint to read.
-            .foregroundStyle(.primary)
-    }
-
-    var tint: Color {
-        switch state {
-        case .done: .green
-        case .today: .blue
-        case .upcoming: .secondary
-        case .draft: .purple
-        case .skipped, .notDone: .orange
-        }
+            .foregroundStyle(Theme.text)
+            .background(state == .done ? Theme.key : Color.clear, in: Capsule())
+            .overlay(Capsule().strokeBorder(state == .today ? Theme.text : Theme.controlOutline))
     }
 }
 
@@ -292,59 +186,66 @@ struct SeasonTimelineView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(timeline.objective).font(.title3.weight(.semibold))
-                if !timeline.isConfirmed {
-                    Text("Draft, not confirmed").font(.caption).foregroundStyle(.orange)
-                }
-                Spacer()
-                Text("\(Dates.shortDay(timeline.startsOn)) to \(Dates.shortDay(timeline.endsOn))")
-                    .foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(timeline.objective).font(Words.heading).fixedSize(horizontal: false, vertical: true)
+                if !timeline.isConfirmed { TagText("Draft, not confirmed") }
+                NoteText("\(Dates.shortDay(timeline.startsOn)) to \(Dates.shortDay(timeline.endsOn))")
             }
-            ForEach(timeline.lanes) { lane in
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack {
-                        Text(lane.title).font(.subheadline.weight(.semibold))
-                        if let current = lane.current {
-                            Text("Now: \(current.phaseName)\(current.daysInPhase.map { ", day \($0)" } ?? "")")
-                                .font(.caption).foregroundStyle(.secondary)
-                        } else {
-                            Text("No confirmed phase").font(.caption).foregroundStyle(.secondary)
-                        }
-                    }
-                    LaneBar(lane: lane, todayFraction: timeline.todayFraction)
-                        .frame(height: 34)
-                }
-            }
+            ForEach(timeline.lanes) { LaneView(lane: $0, todayFraction: timeline.todayFraction) }
+            if timeline.todayFraction != nil { NoteText("The upright line is today.") }
         }
+    }
+}
+
+/// A side's phases to scale, numbered, with their names in full underneath: a
+/// short phase has no room for its own.
+struct LaneView: View {
+    let lane: TimelineLane
+    let todayFraction: Double?
+
+    var ink: Color { lane.id == "running" ? Theme.info : Theme.accent }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(lane.title).font(Words.noteStrong)
+            LaneBar(lane: lane, todayFraction: todayFraction, ink: ink).frame(height: 30).accessibilityHidden(true)
+            Text(lane.names).font(Words.note).fixedSize(horizontal: false, vertical: true)
+            NoteText(lane.now)
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 
 struct LaneBar: View {
     let lane: TimelineLane
     let todayFraction: Double?
+    let ink: Color
 
     var body: some View {
         GeometryReader { geo in
             let w = geo.size.width
             ZStack(alignment: .topLeading) {
-                RoundedRectangle(cornerRadius: 6).fill(.quaternary)
-                ForEach(lane.phases) { phase in
-                    RoundedRectangle(cornerRadius: 6)
-                        .fill(phase.isCurrent ? Color.accentColor.opacity(0.55) : Color.accentColor.opacity(0.22))
-                        .overlay(alignment: .leading) {
-                            Text(phase.name).font(.caption).lineLimit(1).padding(.horizontal, 6)
-                        }
+                RoundedRectangle(cornerRadius: 6).fill(Theme.key)
+                ForEach(Array(lane.phases.enumerated()), id: \.element.id) { i, phase in
+                    segment(phase, "\(i + 1)")
                         .frame(width: max(2, (phase.endFraction - phase.startFraction) * w - 2), height: geo.size.height)
                         .offset(x: phase.startFraction * w)
                         .help("\(phase.name): \(Dates.shortDay(phase.startsOn)) to \(Dates.shortDay(phase.endsOn))\(phase.focus.map { ". \($0)" } ?? "")")
                 }
                 if let today = todayFraction {
-                    Rectangle().fill(.red).frame(width: 2, height: geo.size.height).offset(x: today * w - 1)
-                        .accessibilityLabel("Today")
+                    Rectangle().fill(Theme.text).frame(width: 2, height: geo.size.height).offset(x: today * w - 1)
                 }
             }
         }
+    }
+
+    func segment(_ phase: TimelinePhase, _ number: String) -> some View {
+        RoundedRectangle(cornerRadius: 6)
+            .fill(ink.opacity(phase.isCurrent ? 1 : 0.3))
+            .overlay {
+                Text(number).font(Words.smallStrong).lineLimit(1).minimumScaleFactor(0.9)
+                    .foregroundStyle(phase.isCurrent ? Theme.onAccent : Theme.text)
+            }
     }
 }
 #endif

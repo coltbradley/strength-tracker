@@ -206,8 +206,6 @@ struct LoadPicture: View {
                 StackDrawing()
                 Text(text).font(Typeface.mono(16, .bold)).foregroundStyle(Theme.text)
                     .accessibilityIdentifier("stack-text")
-                Text("Pin-stack machine · the number on the pin is the load")
-                    .font(Typeface.sans(14)).foregroundStyle(Theme.textDim)
                 styleSwitch(p)
             }
             .frame(maxWidth: .infinity)

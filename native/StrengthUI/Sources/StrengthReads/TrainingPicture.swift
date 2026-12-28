@@ -115,25 +115,48 @@ public struct VerdictFacts: Codable, Sendable, Equatable {
     public var nrs: Double?
     /// The day of the reading, or the day an illness began.
     public var day: String?
-    /// The bone stress signs, in words.
+    /// The bone stress signs, or a lift's fatigue flag, in words.
     public var flag: String?
+    /// e1rm_down, rpe_up_at_load or missed_reps, the last of them on `latestOn`.
+    public var flagKind: String?
+    public var latestOn: String?
+    /// `exercises.name`: untrusted text, shown plain.
+    public var lift: String?
+    public var exerciseId: String?
+    /// The table a waiting proposal is in.
+    public var source: String?
 
-    public init(site: String? = nil, nrs: Double? = nil, day: String? = nil, flag: String? = nil) {
+    public init(site: String? = nil, nrs: Double? = nil, day: String? = nil, flag: String? = nil, flagKind: String? = nil,
+                latestOn: String? = nil, lift: String? = nil, exerciseId: String? = nil, source: String? = nil) {
         self.site = site
         self.nrs = nrs
         self.day = day
         self.flag = flag
+        self.flagKind = flagKind
+        self.latestOn = latestOn
+        self.lift = lift
+        self.exerciseId = exerciseId
+        self.source = source
     }
 
     public init(from decoder: Decoder) throws {
         let c = try? decoder.container(keyedBy: CodingKeys.self)
-        site = try? c?.decode(String.self, forKey: .site)
+        func text(_ key: CodingKeys) -> String? { try? c?.decode(String.self, forKey: key) }
+        site = text(.site)
         nrs = try? c?.decode(Double.self, forKey: .nrs)
-        day = try? c?.decode(String.self, forKey: .day)
-        flag = try? c?.decode(String.self, forKey: .flag)
+        day = text(.day)
+        flag = text(.flag)
+        flagKind = text(.flagKind)
+        latestOn = text(.latestOn)
+        lift = text(.lift)
+        exerciseId = text(.exerciseId)
+        source = text(.source)
     }
 
-    enum CodingKeys: String, CodingKey { case site, nrs, day, flag }
+    enum CodingKeys: String, CodingKey {
+        case site, nrs, day, flag, lift, source
+        case flagKind = "flag_kind", latestOn = "latest_on", exerciseId = "exercise_id"
+    }
 }
 
 public struct PictureSeason: Codable, Sendable, Equatable {

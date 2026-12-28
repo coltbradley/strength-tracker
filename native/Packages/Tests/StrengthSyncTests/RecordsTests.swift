@@ -4,6 +4,7 @@ import Foundation
 import FoundationNetworking
 #endif
 import Testing
+import StrengthPresentation
 import StrengthStore
 @testable import StrengthSync
 
@@ -79,6 +80,16 @@ private func setRow(_ id: String, _ ex: String, _ s: String, _ at: String) -> Se
         #expect(!r.url!.absoluteString.contains("+"))
     }
 
+    @Test func aDaysOwnSessionsAreAskedForByTheDay() async throws {
+        let row = #"[{"id":"s1","planned_workout_id":"day","started_at":"2025-03-02T08:00:00+00:00","ended_at":"2025-03-02T09:00:00+00:00","session_rpe":null,"notes":null}]"#
+        let s = Script([(200, row)])
+        let got = await try reads(s).sessions(plannedWorkoutId: "day")
+        #expect(SessionHistory.finished("day", in: got?.value ?? [])?.id == "s1")
+        let q = query(try #require(s.requests.last))
+        #expect(q["planned_workout_id"] == "eq.day" && q["discarded_at"] == "is.null" && q["order"] == "started_at.desc,id.desc")
+        #expect(await try reads(Script([(-1, "")])).sessions(plannedWorkoutId: "day") == nil, "no answer is not none")
+    }
+
     @Test func mergesUnsentSessionsAndDropsDiscardedOnes() throws {
         let log = try MutationLog.inMemory(ownerId: "o")
         try SessionWrites.startSession(log, SessionInsert(id: "mine", plannedWorkoutId: nil, startedAt: "2026-03-02T10:00:00.000Z"))
@@ -100,6 +111,45 @@ private func setRow(_ id: String, _ ex: String, _ s: String, _ at: String) -> Se
         #expect(try ids(nil) == ["mine", "old"])
         // A later read that lacks it is right: it was discarded somewhere else.
         #expect(try ids(acked.addingTimeInterval(3600)) == ["old"])
+    }
+
+    @Test func aDayIsFinishedHereUntilTheServerCanSaySo() throws {
+        func log(_ id: String) throws -> MutationLog {
+            let log = try MutationLog.inMemory(ownerId: "o")
+            try SessionWrites.startSession(log, SessionInsert(id: id, plannedWorkoutId: "day", startedAt: "2026-03-02T10:00:00.000Z"))
+            return log
+        }
+        let end = ISOTime.date("2026-03-02T10:52:30.000Z")!
+        let mine = try log("mine")
+        #expect(SessionHistory.finishedDays(try mine.all(), readAt: nil).isEmpty, "an open session is not finished")
+        try SessionWrites.finish(mine, sessionId: "mine", endedAt: end, sessionRpe: nil)
+        #expect(SessionHistory.finishedDays(try mine.all(), readAt: end.addingTimeInterval(3600)) == ["day"], "not sent: only this phone knows")
+        for m in try mine.all() { try mine.markAcked(m.mutationId, now: end) }
+        #expect(SessionHistory.finishedDays(try mine.all(), readAt: end.addingTimeInterval(-60)) == ["day"])
+        #expect(SessionHistory.finishedDays(try mine.all(), readAt: end.addingTimeInterval(3600)).isEmpty, "a later read answers for itself")
+
+        let refused = try log("refused")
+        try SessionWrites.finish(refused, sessionId: "refused", endedAt: end, sessionRpe: nil)
+        let patch = try refused.all().first { $0.name == .patchSession }!
+        try refused.markDead(patch.mutationId, error: MutationError(message: "no", code: "42501", status: 403))
+        #expect(SessionHistory.finishedDays(try refused.all(), readAt: nil).isEmpty)
+
+        let gone = try log("gone")
+        try SessionWrites.finish(gone, sessionId: "gone", endedAt: end, sessionRpe: nil)
+        try SessionWrites.discard(gone, sessionId: "gone")
+        #expect(SessionHistory.finishedDays(try gone.all(), readAt: nil).isEmpty)
+    }
+
+    @Test func aDoneDayOpensItsNewestFinishedSession() {
+        func one(_ id: String, _ start: String, _ end: String?) -> SessionSummary {
+            SessionSummary(id: id, plannedWorkoutId: "day", startedAt: start, endedAt: end, sessionRpe: nil)
+        }
+        let first = one("first", "2026-03-02T08:00:00+00:00", "2026-03-02T08:52:30+00:00")
+        let again = one("again", "2026-03-02T10:00:00.000Z", "2026-03-02T10:20:00.000Z")
+        let open = one("open", "2026-03-02T12:00:00.000Z", nil)
+        #expect(SessionHistory.finished("day", in: [first, open, again])?.id == "again")
+        #expect(SessionHistory.finished("other", in: [first]) == nil)
+        #expect(first.minutes == 52 && open.minutes == nil)
     }
 
     @Test func noFreshAnswerIsNotAnEmptyPage() async throws {
@@ -198,6 +248,86 @@ private func setRow(_ id: String, _ ex: String, _ s: String, _ at: String) -> Se
         #expect(best.map(\.loadKg) == [120, 100])
         #expect(best.last?.performedAt == "1" && best.last?.bestValue == 6)
     }
+
+    @Test func aLiftWithNoNameYetIsNeverItsId() {
+        let goals = [GoalProgress(goalId: "h", exerciseId: "dead", targetE1rmKg: 200)]
+        let l = Records.lists(index(), goals: goals, names: [:], search: "", now: now, calendar: utc)
+        #expect((l.pinned + l.recent).map(\.name) == ["Exercise", "Exercise", "Exercise"])
+    }
+
+    @Test func aSessionIsItsLiftsAndAllTheirSets() {
+        let c = Records.contents(index())
+        #expect(c["A"]?.lifts == ["squat", "bench"] && c["A"]?.sets == 3)
+        #expect(c["C"]?.lifts == ["bench"] && c["gone"] == nil)
+    }
+
+    @Test func aLiftsSetsHaveThisPhonesLogOverThem() throws {
+        let log = try MutationLog.inMemory(ownerId: "o")
+        try log.append([NewMutation(name: .voidSet, payload: SetVoidInsert(setId: "s1"), sessionId: "A", entityId: "s1")])
+        try SessionWrites.logSet(log, setRow("new", "squat", "D", "2026-12-08T09:00:00.000Z"))
+        try SessionWrites.logSet(log, setRow("other", "bench", "D", "2026-12-08T09:05:00.000Z"))
+        let rows = [setRow("s1", "squat", "A", "2026-12-07T10:00:00+00:00"), setRow("s2", "squat", "A", "2026-12-07T10:05:00+00:00")]
+        let sets = Records.overlaySets(rows, exerciseId: "squat", log: try log.all(), readAt: now)
+        #expect(sets.map(\.id) == ["s2", "new"])
+    }
+
+    @Test func aLiftSavedBeforeThereWerePointsStillOpens() throws {
+        let old = #"{"recentE1rms":[],"reps":[],"truncated":false}"#
+        #expect(try JSONDecoder().decode(LiftRecords.self, from: Data(old.utf8)).points.isEmpty)
+    }
+
+    @Test func weeksAreCountedByTheServer() async throws {
+        let s = Script([(200, #"[{"week_start":"2026-12-07","working_sets":9}]"#)])
+        let weeks = await RecordService(reads: try reads(s), ownerId: "o").liftWeeks(exerciseId: "squat", from: "2026-10-12")
+        #expect(weeks?.value == ["2026-12-07": 9])
+        #expect(s.requests[0].url!.path.hasSuffix("v_weekly_volume") && query(s.requests[0])["week_start"] == "gte.2026-10-12")
+    }
+
+    @Test func whatWasPlannedIsTheDaysOwnRow() async throws {
+        let row = #"{"prescription_id":"p","exercise_id":"squat","reps_min":3,"reps_max":5,"prescribed_load_kg":112.5,"prescribed_load_entry":null,"prescribed_entered_load":null,"prescribed_entered_unit":null,"actual_load_entry":"per_side"}"#
+        let s = Script([(200, "[\(row),\(row)]"), (200, #"[{"id":"p","sets":3,"tracking":"reps"}]"#)])
+        let planned = try #require(await try reads(s).planned(sessionId: "A")?.value)
+        #expect(planned.count == 1 && planned[0].sets == 3 && planned[0].load?.kg == 112.5)
+        // The plan does not say whether its number is one hand's; the log does.
+        #expect(planned[0].isLoadUnclear)
+        #expect(query(s.requests[0])["session_id"] == "eq.A" && query(s.requests[1])["id"] == "in.(p)")
+    }
+}
+
+/// What a best is read against: all of a lift's past, or nothing.
+@Suite struct LiftHistoryTests {
+    private func rows(_ n: Int) -> String {
+        "[" + (0..<n).map { i in
+            #"{"id":"s\#(i)","session_id":"A","exercise_id":"squat","set_index":\#(i),"set_type":"working","load_kg":100,"reps":5,"performed_at":"2026-12-07T10:00:00+00:00","load_entry":"total","entered_load":null,"rpe":null}"#
+        }.joined(separator: ",") + "]"
+    }
+    private func source(_ answers: [(Int, String)]) throws -> RecordService { RecordService(reads: try reads(Script(answers)), ownerId: "o") }
+
+    @Test func oneReadIsAllOfAShortLogWithThisPhonesOverIt() async throws {
+        let log = try MutationLog.inMemory(ownerId: "o")
+        try SessionWrites.logSet(log, setRow("new", "squat", "D", "2026-12-08T09:00:00.000Z"))
+        let h = try #require(await try source([(200, rows(2))]).history(of: "squat", besides: "D", log: try log.all()))
+        #expect(h.sets.map(\.id) == ["s0", "s1", "new"] && h.older.isEmpty)
+        #expect(h.sets[0].set.kg == 100 && h.sets[0].set.entry == "total")
+    }
+
+    @Test func aLongLogAddsTheRecordsItsSetsDoNotHold() async throws {
+        func point(_ kg: Int, _ reps: Int, _ session: String) -> String {
+            #"{"kind":"rep_capacity","load_kg":\#(kg),"measure":"reps","session_id":"\#(session)","performed_at":"2026-01-01T00:00:00+00:00","best_value":\#(reps)}"#
+        }
+        let points = "[\(point(120, 3, "old")),\(point(100, 5, "A")),\(point(130, 1, "now"))]"
+        let h = try #require(await try source([(200, rows(400)), (200, "[]"), (200, "[]"), (200, points)]).history(of: "squat", besides: "now", log: []))
+        #expect(h.sets.count == 400 && h.older == [.init(kg: 120, reps: 3)])
+    }
+
+    @Test func halfAPastIsNone() async throws {
+        #expect(await try source([(-1, "")]).history(of: "squat", besides: "D", log: []) == nil)
+        #expect(await try source([(200, rows(400)), (-1, "")]).history(of: "squat", besides: "D", log: []) == nil)
+        // A saved copy may lack what another device has logged since.
+        let s = try source([(200, rows(1)), (-1, "")])
+        #expect(await s.history(of: "squat", besides: "D", log: []) != nil)
+        #expect(await s.history(of: "squat", besides: "D", log: []) == nil)
+    }
 }
 
 @Suite struct GoalTests {
@@ -267,15 +397,13 @@ private func setRow(_ id: String, _ ex: String, _ s: String, _ at: String) -> Se
 @Suite struct RecordDecimalsTests {
     @Test(arguments: [LoadUnit.kg, .lb], [102.06, 142.88, 61.24, 21.25, 117.333333, 58.97, 0, 100])
     func everyLoadOnTheRecordScreens(_ unit: LoadUnit, _ kg: Double) {
-        let point = RepRecord(kind: "rep_capacity", loadKg: kg, measure: "reps", sessionId: "s", performedAt: "", bestValue: 5)
         let goal = GoalProgress(goalId: "g", exerciseId: "x", targetE1rmKg: kg, recentBestE1rmKg: kg / 1.07, pctOfTarget: 93.5)
-        let texts = [RecordText.e1rm(kg, unit), RecordText.goal(goal, unit), RecordText.best(point, unit).load, RecordText.best(point, unit).value]
+        let texts = [RecordText.e1rm(kg, unit), RecordText.goal(goal, unit)]
         for t in texts { #expect(t.firstMatch(of: #/\d\.(?!(25|75)\b)\d{2,}/#) == nil, "\(t)") }
     }
 
     @Test func words() {
         #expect(RecordText.load(102.06, .lb) == "225 lb")
         #expect(RecordText.e1rm(nil, .kg) == "—")
-        #expect(RecordText.best(RepRecord(kind: "hold_time", loadKg: 0, measure: "seconds", sessionId: "s", performedAt: "", bestValue: 45), .kg) == ("BW", "45 s"))
     }
 }

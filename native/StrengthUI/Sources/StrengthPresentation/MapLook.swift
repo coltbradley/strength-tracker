@@ -73,6 +73,10 @@ public enum MapPart: String, CaseIterable, Sendable, Identifiable {
         allCases.filter { ($0 != .ski || ski) && ($0 != .flakes || solid) }
     }
 
+    /// What nobody chose yet. On a ski day the summer's trails and their
+    /// distances say nothing and cross every run. Ski days keep a choice of their own.
+    public static func usuallyOff(skiDay: Bool) -> Set<MapPart> { skiDay ? [.trails, .tracks, .distances] : [] }
+
     /// The saved form, "names,hills". A part this build does not know is dropped.
     public static func read(_ saved: String) -> Set<MapPart> {
         Set(saved.split(separator: ",").compactMap { MapPart(rawValue: String($0)) })

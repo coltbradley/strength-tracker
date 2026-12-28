@@ -103,7 +103,7 @@ private func service(_ rec: Recorder, log: MutationLog? = nil) -> PlanEditServic
         #expect(rows.map(\.position) == [5, 6])
         #expect(rows.map(\.id) == ["n1", "n2"])
         let a = try json(rows[0]), b = try json(rows[1])
-        #expect(a.keys.count == 19 && Set(a.keys) == Set(b.keys), "every row has every key")
+        #expect(a.keys.count == 20 && Set(a.keys) == Set(b.keys), "every row has every key")
         #expect(b["load_kg"] is NSNull && b["role"] is NSNull)
         #expect(a["entered_unit"] as? String == "lb")
         #expect(a["load_kg"] as? Double == load.loadKg)
@@ -129,6 +129,22 @@ private func service(_ rec: Recorder, log: MutationLog? = nil) -> PlanEditServic
         #expect(q["load_kg"] == nil, "an untouched load is not in the patch")
         #expect(throws: PlanEditError.self) { try PlanEditor.rowPatch(sets: 0, repsMin: 5, repsMax: 5, restSeconds: nil, load: nil) }
         #expect(throws: PlanEditError.self) { try PlanEditor.rowPatch(sets: 3, repsMin: 8, repsMax: 5, restSeconds: nil, load: nil) }
+    }
+
+    @Test func theRowEditorSendsOnlyWhatChanged() throws {
+        var r = rx("a", "squat", pos: 0)
+        r.setType = .backoff
+        func changes(sets: Int = 3, rest: Int? = nil, warmup: Bool = false) throws -> [String: PlanValue] {
+            try PlanEditor.rowChanges(r, sets: sets, repsMin: 5, repsMax: 5, restSeconds: rest, load: nil, warmup: warmup)
+        }
+        #expect(try changes().isEmpty, "an untouched row writes nothing")
+        #expect(try changes(sets: 4) == ["sets": .int(4)], "no rest is made up, and a back-off set stays one")
+        #expect(try changes(rest: 90) == ["rest_seconds": .int(90)])
+        #expect(try changes(warmup: true) == ["set_type": .string("warmup")])
+        r.restSeconds = 90
+        #expect(try changes() == ["rest_seconds": .null], "a rest taken away is cleared")
+        r.setType = .warmup
+        #expect(try changes(rest: 90) == ["set_type": .string("working")])
     }
 
     @Test func locksAreRefusalsInThePWAsWords() {

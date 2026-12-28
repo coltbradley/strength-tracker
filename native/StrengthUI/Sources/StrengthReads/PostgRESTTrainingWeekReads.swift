@@ -5,6 +5,14 @@
 import Foundation
 
 extension PostgRESTAnalysisReads: TrainingWeekReads {
+    public func picture() async -> Cached<TrainingPicture>? {
+        await cached("picture", "phone:picture") { try await freshPicture() }
+    }
+
+    private func freshPicture() async throws -> TrainingPicture {
+        try await get(TrainingPicture.self, "rpc/training_picture_today", [("p_user", try await userId())])
+    }
+
     public func today() async -> Cached<TrainingWeek>? {
         await cached("today", "mac:today") { try await trainingWeek(offset: 0, glance: true) }
     }
@@ -13,9 +21,14 @@ extension PostgRESTAnalysisReads: TrainingWeekReads {
         await cached("week", "mac:week:\(offset)") { try await trainingWeek(offset: offset, glance: false) }
     }
 
+    private func weekTotals(_ monday: String, unless glance: Bool) async throws -> WeekTotals? {
+        if glance { return nil }
+        return try await weekTotals(monday)
+    }
+
     func trainingWeek(offset: Int, glance: Bool) async throws -> TrainingWeek {
         // First, alone: it says which day and week it is for this account.
-        let picture = try await get(TrainingPicture.self, "rpc/training_picture_today", [("p_user", try await userId())])
+        let picture = try await freshPicture()
         guard let monday = Self.day(picture.lines.load.weekStart, plus: 7 * offset),
               let sunday = Self.day(monday, plus: 6), let before = Self.day(monday, plus: -1), let after = Self.day(monday, plus: 8)
         else { throw ReadError.refused("unreadable week") }
@@ -40,7 +53,9 @@ extension PostgRESTAnalysisReads: TrainingWeekReads {
         async let counts = get([WeekCounts].self, "v_weekly_continuity", [
             ("select", "lifts,runs,walks_hikes,min_lifts,min_runs,disruption_kinds"), ("week_start", "eq.\(monday)"),
         ])
-        async let totals: WeekTotals? = glance ? nil : try await weekTotals(monday)
+        // A choice inside an `async let` itself has crashed the task's allocator
+        // ("freed pointer was not the last allocation"): it is made in the call.
+        async let totals = weekTotals(monday, unless: glance)
 
         let planned = try await days
         var sessions = try await inWindow
@@ -87,7 +102,7 @@ extension PostgRESTAnalysisReads: TrainingWeekReads {
         async let legs = get([WeekLegs].self, "v_legs_weekly", [
             ("select", "runs,run_moving_min,run_km,runs_without_distance,ascent_m,runs_without_ascent,descent_m,runs_without_descent,quadriceps_sets,glutes_sets,hamstrings_sets,calves_sets,adductors_sets"), week,
         ])
-        async let plan = get([WeekPlan].self, "v_weekly_summary", [("select", "planned_days,planned_days_done"), week])
+        async let plan = get([WeekPlan].self, "v_weekly_summary", [("select", "sessions,working_sets,tonnage_kg,planned_days,planned_days_done"), week])
         return try await WeekTotals(load: load.first, legs: legs.first, plan: plan.first)
     }
 

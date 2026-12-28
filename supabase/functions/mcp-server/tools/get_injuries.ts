@@ -56,26 +56,43 @@ export function registerGetInjuries(
           )
           .eq("user_id", db.ownerId);
         if (args.state) q = q.eq("state", args.state);
-        const injuries = must(
-          await q.order("opened_on", { ascending: false }),
-          "injuries",
-        ) as InjuryRow[];
-
-        const ids = injuries.map((i) => i.episode_id);
-        const linked =
-          ids.length === 0
-            ? []
-            : (must(
-                await db.client
-                  .from("checkins")
-                  .select(
-                    "episode_id, recorded_at, note, energy, training_impact",
-                  )
-                  .eq("user_id", db.ownerId)
-                  .in("episode_id", ids)
-                  .order("recorded_at", { ascending: true }),
-                "injury check-ins",
-              ) as LinkedCheckin[]);
+        // Confirmed injuries (then their check-ins) and the proposals do not
+        // depend on each other, so they are read together.
+        const [{ injuries, linked }, proposalRows] = await Promise.all([
+          (async () => {
+            const injuries = must(
+              await q.order("opened_on", { ascending: false }),
+              "injuries",
+            ) as InjuryRow[];
+            const ids = injuries.map((i) => i.episode_id);
+            const linked =
+              ids.length === 0
+                ? []
+                : (must(
+                    await db.client
+                      .from("checkins")
+                      .select(
+                        "episode_id, recorded_at, note, energy, training_impact",
+                      )
+                      .eq("user_id", db.ownerId)
+                      .in("episode_id", ids)
+                      .order("recorded_at", { ascending: true }),
+                    "injury check-ins",
+                  ) as LinkedCheckin[]);
+            return { injuries, linked };
+          })(),
+          (async () =>
+            must(
+              await db.client
+                .from("v_injury_proposals")
+                .select(
+                  "episode_id, body_region, side, opened_on, closed_on, status, note, proposed_at",
+                )
+                .eq("user_id", db.ownerId)
+                .order("proposed_at", { ascending: false }),
+              "injury proposals",
+            ) as Record<string, unknown>[])(),
+        ]);
 
         const data = injuries.map((i) => ({
           ...i,
@@ -85,16 +102,7 @@ export function registerGetInjuries(
         }));
         // Waiting on the lifter. Read from their own view, never merged into
         // `injuries`: a proposal is not an injury until they say so.
-        const proposals = (must(
-          await db.client
-            .from("v_injury_proposals")
-            .select(
-              "episode_id, body_region, side, opened_on, closed_on, status, note, proposed_at",
-            )
-            .eq("user_id", db.ownerId)
-            .order("proposed_at", { ascending: false }),
-          "injury proposals",
-        ) as Record<string, unknown>[]).map((p) => ({
+        const proposals = proposalRows.map((p) => ({
           ...p,
           confirmation: "pending_athlete_confirmation",
         }));

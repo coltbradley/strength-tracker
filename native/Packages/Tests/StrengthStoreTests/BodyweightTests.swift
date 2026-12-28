@@ -125,5 +125,16 @@ private let t0 = ISOTime.date("2026-12-08T07:30:00.000Z")!
         let patch = (env["args"] as! [String: Any])["patch"] as! [String: Any]
         #expect(patch["bodyweight_kg"] as? Double == 81.65)
         #expect(patch["session_rpe"] == nil)
+        #expect(patch["notes"] == nil)
+    }
+
+    @Test func aSessionNoteRidesOnItsFinish() throws {
+        let log = try MutationLog.inMemory(ownerId: owner)
+        try SessionWrites.startSession(log, SessionInsert(id: "s1", plannedWorkoutId: nil, startedAt: "2026-12-08T07:00:00.000Z"))
+        try SessionWrites.finish(log, sessionId: "s1", endedAt: t0, sessionRpe: 7, note: "  Bar speed good \n")
+        let env = try #require(MutationEnvelopes.envelope(for: try log.all().last!, replacementSetId: nil, client: [:]))
+        #expect(env["name"] as? String == "finish_session")
+        let patch = (env["args"] as! [String: Any])["patch"] as! [String: Any]
+        #expect(patch["notes"] as? String == "Bar speed good")
     }
 }

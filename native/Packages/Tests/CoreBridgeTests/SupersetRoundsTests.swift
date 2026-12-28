@@ -28,6 +28,16 @@ private func play(_ start: [RoundMember], first: String) -> [(id: String, decisi
     return out
 }
 
+@Test func skippingTheMemberTheRoundWaitsForClosesIt() {
+    // A1 has done round 2, A2 has not: skipping A2 leaves nobody owing it.
+    let pair = members([("A1", 2, 3, false), ("A2", 1, 3, false)])
+    #expect(SupersetRounds.skipClosesRound(members: pair, mine: 1))
+    #expect(!SupersetRounds.skipClosesRound(members: pair, mine: 0))
+    // A3 still owes the round.
+    let circuit = members([("A1", 2, 3, false), ("A2", 1, 3, false), ("A3", 1, 3, false)])
+    #expect(!SupersetRounds.skipClosesRound(members: circuit, mine: 1))
+}
+
 @Test func circuitWithSkippedMiddleMemberRestsOnlyAfterTheLastMember() {
     // A1/A2/A3, three rounds each, A2 skipped.
     let start = members([("A1", 0, 3, false), ("A2", 0, 3, true), ("A3", 0, 3, false)])

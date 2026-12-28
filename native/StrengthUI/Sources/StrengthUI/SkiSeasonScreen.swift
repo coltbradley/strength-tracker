@@ -7,6 +7,7 @@
 #if canImport(SwiftUI)
 import StrengthPresentation
 import StrengthReads
+import StrengthStyle
 import SwiftUI
 
 public struct SkiSeasonScreen: View {
@@ -39,7 +40,7 @@ public struct SkiSeasonScreen: View {
                                        description: Text("Ski days from your watch appear here after a sync."))
             }
         }
-        .navigationTitle("Ski season")
+        .screenTitle("Ski season")
         #if os(iOS)
         // Without its own ground the back button lies on top of what scrolls under it.
         .toolbarBackground(colors.map { AnyShapeStyle($0.page) } ?? AnyShapeStyle(.background), for: .navigationBar)
@@ -65,7 +66,7 @@ public struct SkiSeasonScreen: View {
                 if let top = season.top { fastest(top) }
                 SkiMostSkiedView(reads: reads, season: season, reload: reload)
                 VStack(alignment: .leading, spacing: 0) {
-                    Text("Days").font(.headline).padding(.bottom, 4)
+                    Text("Days").font(Words.strong).padding(.bottom, 4)
                     ForEach(season.days) { day in
                         Button { show(day.id) } label: { SkiSeasonDayRow(day: day) }
                             .buttonStyle(.plain)
@@ -92,21 +93,21 @@ public struct SkiSeasonScreen: View {
                     }
                 } label: {
                     HStack(spacing: 6) {
-                        Text(season.winter.title).font(.title2.weight(.semibold)).multilineTextAlignment(.leading)
-                        Image(systemName: "chevron.up.chevron.down").font(.callout).accessibilityHidden(true)
+                        Text(season.winter.title).font(Words.title).multilineTextAlignment(.leading)
+                        Image(systemName: "chevron.up.chevron.down").font(Words.plain).accessibilityHidden(true)
                     }
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
                 }
-                .foregroundStyle(.primary)
+                .foregroundStyle(Theme.text)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityLabel("Season, \(season.winter.title)")
                 .accessibilityIdentifier("ski-season-choose")
             } else {
-                Text(season.winter.title).font(.title2.weight(.semibold))
+                Text(season.winter.title).font(Words.title)
             }
-            Text(season.count).font(.headline).accessibilityIdentifier("ski-season-count")
-            Text(season.winter.dates).font(.callout).foregroundStyle(.secondary)
+            Text(season.count).font(Words.strong).accessibilityIdentifier("ski-season-count")
+            Text(season.winter.dates).font(Words.plain).foregroundStyle(Theme.textDim)
         }
     }
 
@@ -114,14 +115,14 @@ public struct SkiSeasonScreen: View {
         Button { show(top.activityId) } label: {
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Top speed").font(.caption).foregroundStyle(.secondary)
-                    Text(top.speed).font(.title3.weight(.semibold)).monospacedDigit()
-                    Text(top.date).font(.callout)
-                    if let coverage = top.coverage { Text(coverage).font(.caption).foregroundStyle(.secondary) }
+                    Text("Top speed").font(Words.small).foregroundStyle(Theme.textDim)
+                    Text(top.speed).font(Words.heading).monospacedDigit()
+                    Text(top.date).font(Words.plain)
+                    if let coverage = top.coverage { Text(coverage).font(Words.small).foregroundStyle(Theme.textDim) }
                 }
                 .multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
-                Image(systemName: "chevron.right").foregroundStyle(.secondary).accessibilityHidden(true)
+                Image(systemName: "chevron.right").foregroundStyle(Theme.textDim).accessibilityHidden(true)
             }
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .contentShape(Rectangle())
@@ -140,14 +141,14 @@ private struct SkiSeasonDayRow: View {
         HStack(spacing: 10) {
             // One under the other, so large text has the whole width.
             VStack(alignment: .leading, spacing: 2) {
-                Text(day.date).font(.callout).foregroundStyle(.secondary)
-                Text(day.title).font(.body.weight(.semibold))
-                Text(day.height).font(.body).monospacedDigit()
-                Text(day.detail).font(.callout).monospacedDigit().foregroundStyle(.secondary)
+                Text(day.date).font(Words.plain).foregroundStyle(Theme.textDim)
+                Text(day.title).font(Words.strong)
+                Text(day.height).font(Words.body).monospacedDigit()
+                Text(day.detail).font(Words.plain).monospacedDigit().foregroundStyle(Theme.textDim)
             }
             .multilineTextAlignment(.leading)
             Spacer(minLength: 0)
-            Image(systemName: "chevron.right").foregroundStyle(.secondary).accessibilityHidden(true)
+            Image(systemName: "chevron.right").foregroundStyle(Theme.textDim).accessibilityHidden(true)
         }
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
@@ -175,7 +176,7 @@ private struct SkiMostSkiedView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("Runs skied most often").font(.headline).padding(.bottom, 4)
+            Text("Runs skied most often").font(Words.strong).padding(.bottom, 4)
             if let answer, answer.season == season.id {
                 if let model = answer.model {
                     ForEach(model.rows) { row($0) }
@@ -184,18 +185,18 @@ private struct SkiMostSkiedView: View {
                         if answer.unread > 0 { Text("Some names could not be read from the map on this device.") }
                         if answer.isSaved { Text("From the copy saved on this device.") }
                     }
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .font(Words.plain)
+                    .foregroundStyle(Theme.textDim)
                     .padding(.top, 4)
                     // The names and signs are the map's, so its credit is under them.
                     if !model.rows.isEmpty { SkiCreditView().padding(.top, 8) }
                 } else {
-                    Text("Your runs could not be read. They need a connection the first time.").font(.callout).foregroundStyle(.secondary)
+                    Text("Your runs could not be read. They need a connection the first time.").font(Words.plain).foregroundStyle(Theme.textDim)
                 }
             } else {
                 HStack(spacing: 8) {
                     ProgressView()
-                    Text("Finding the names of your runs").font(.callout).foregroundStyle(.secondary)
+                    Text("Finding the names of your runs").font(Words.plain).foregroundStyle(Theme.textDim)
                 }
                 .frame(minHeight: 44)
             }
@@ -207,8 +208,8 @@ private struct SkiMostSkiedView: View {
         HStack(spacing: 10) {
             ZStack { if let sign = row.sign { SkiMark(sign: sign) } }.frame(width: 26)
             VStack(alignment: .leading, spacing: 1) {
-                Text(row.name).font(.body.weight(.semibold))
-                Text(row.detail).font(.callout).foregroundStyle(.secondary).monospacedDigit()
+                Text(row.name).font(Words.strong)
+                Text(row.detail).font(Words.plain).foregroundStyle(Theme.textDim).monospacedDigit()
             }
             Spacer(minLength: 0)
         }

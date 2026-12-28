@@ -7,10 +7,19 @@ import Foundation
 extension PostgRESTAnalysisReads: EnduranceReads {
     public func activities(limit: Int) async -> Cached<ActivityPage>? {
         await cached("activities", "mac:activities:\(limit)") {
-            let rows = try await get([Activity].self, "v_live_activities", [
-                ("select", "id,sport,sport_raw,name,started_at,elapsed_s,moving_s,distance_m,ascent_m,descent_m,avg_hr,max_hr,avg_power_w,power_source,perceived_rpe,rpe_recorded_at,source,origin,source_device"),
-                ("order", "started_at.desc,id.desc"), ("limit", String(limit)),
-            ])
+            // One more than asked for says whether there are older ones.
+            var found: [Activity] = []
+            while found.count <= limit {
+                // The server gives at most 1000 rows to a request.
+                let part = min(1_000, limit + 1 - found.count)
+                let rows = try await get([Activity].self, "v_live_activities", [
+                    ("select", "id,sport,sport_raw,name,started_at,elapsed_s,moving_s,distance_m,ascent_m,descent_m,avg_hr,max_hr,avg_power_w,power_source,perceived_rpe,rpe_recorded_at,source,origin,source_device"),
+                    ("order", "started_at.desc,id.desc"), ("limit", String(part)),
+                ] + (found.isEmpty ? [] : [("offset", String(found.count))]))
+                found += rows
+                if rows.count < part { break }
+            }
+            let rows = Array(found.prefix(limit))
             guard !rows.isEmpty else { return ActivityPage(activities: [], copies: [], weeks: []) }
             async let copies = copies(of: rows.map(\.id))
             async let skied = withSkiDays(rows)
@@ -19,7 +28,7 @@ extension PostgRESTAnalysisReads: EnduranceReads {
                 ("select", "week_start,activities,runs,moving_s,distance_m,ascent_m,descent_m,activities_without_distance,activities_without_ascent,activities_without_descent"),
                 ("order", "week_start.desc"), ("limit", String(limit)),
             ])
-            return try await ActivityPage(activities: skied, copies: copies, weeks: weeks)
+            return try await ActivityPage(activities: skied, copies: copies, weeks: weeks, hasOlder: found.count > limit)
         }
     }
 
@@ -56,7 +65,7 @@ extension PostgRESTAnalysisReads: EnduranceReads {
             async let routes = get([ActivityRoute].self, "activity_routes", [
                 ("select", "segments,km_markers,trim_radius_m"), of,
             ])
-            async let legs = activity.sport == "ski" ? try await skiLegs(of: id) : nil
+            async let legs = skiLegs(of: activity)
             async let skied = withSkiDays([activity])
             let note = try await notes.first
             var gear: GearMileage?
@@ -75,6 +84,12 @@ extension PostgRESTAnalysisReads: EnduranceReads {
     /// A ski day's runs and lifts, or nil when the server does not have the view
     /// yet: the app can be newer than the server, and the rest of the day is
     /// still true. Any other failure is one, as for every part of an activity.
+    /// nil for anything but skiing. Chosen in here, not beside the `async let` (see `trainingWeek`).
+    private func skiLegs(of activity: Activity) async throws -> [SkiLeg]? {
+        guard activity.sport == "ski" else { return nil }
+        return try await skiLegs(of: activity.id)
+    }
+
     func skiLegs(of id: String) async throws -> [SkiLeg]? {
         do {
             return try await get([SkiLeg].self, "v_ski_legs", [

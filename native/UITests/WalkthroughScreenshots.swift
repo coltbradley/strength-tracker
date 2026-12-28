@@ -44,22 +44,39 @@ final class WalkthroughScreenshots: XCTestCase {
             .appendingPathComponent("MapPack", isDirectory: true).path
         app.launch()
         XCTAssertTrue(app.buttons["start-pw-fixture-1"].waitForExistence(timeout: 10))
+        // One line says what waits and why. A yes is saved and moves nothing.
+        let line = app.buttons["today-line"]
+        XCTAssertTrue(line.waitForExistence(timeout: 8))
+        XCTAssertTrue(line.label.contains("volume down 40%"), line.label)
         shot(app, "02-today", mode)
+        line.tap()
+        XCTAssertTrue(app.buttons["today-line-accept"].waitForExistence(timeout: 5))
+        shot(app, "02-today-line", mode)
+        app.buttons["today-line-accept"].tap()
+        XCTAssertTrue(app.staticTexts["today-line-answered"].waitForExistence(timeout: 5))
+        app.buttons["today-line-done"].tap()
+        XCTAssertTrue(app.buttons["today-line-done"].waitForNonExistence(timeout: 5))
 
         // The coach's proposed injury history: a yes/no, not a fact until yes.
+        // It is asked under the workout, never over it.
+        XCTAssertTrue(app.buttons["start-pw-fixture-1"].isHittable, "the workout starts without scrolling")
         XCTAssertTrue(app.buttons["proposal-yes"].waitForExistence(timeout: 5))
+        for _ in 0..<5 where !app.buttons["proposal-yes"].isHittable { app.swipeUp(velocity: .slow) }
         shot(app, "02a-injury-proposal", mode)
         tapWhenReady(app.buttons["proposal-yes"])
         XCTAssertTrue(app.buttons["proposal-yes"].waitForNonExistence(timeout: 5))
 
+        for _ in 0..<5 where !app.buttons["check-in"].isHittable { app.swipeDown(velocity: .slow) }
         tapWhenReady(app.buttons["check-in"])
         tapWhenReady(app.buttons["Still there"])   // the open left-knee episode
         XCTAssertTrue(app.staticTexts["pain-match"].waitForExistence(timeout: 5))
         tapWhenReady(app.buttons["impact-modified"])
         tapWhenReady(app.buttons["tag-slept_badly"])
         shot(app, "02b-check-in-pain", mode)
-        app.swipeUp()
         tapWhenReady(app.buttons["checkin-save"])
+        XCTAssertTrue(app.staticTexts["checkin-line"].waitForExistence(timeout: 5), "a check-in gives a line back")
+        shot(app, "02b-check-in-saved", mode)
+        tapWhenReady(app.buttons["checkin-done"])
         XCTAssertTrue(app.buttons["start-pw-fixture-1"].waitForExistence(timeout: 5))
 
         // Program tab: the coach's draft, then this week.
@@ -97,7 +114,13 @@ final class WalkthroughScreenshots: XCTestCase {
         shot(app, "03-focus", mode)
 
         XCTAssertTrue(app.staticTexts["plate-text"].exists, "the plate picture is drawn for a barbell")
-        XCTAssertTrue(app.staticTexts["last-time"].exists, "Last time is shown")
+        XCTAssertTrue(app.staticTexts["last-time"].waitForExistence(timeout: 5), "Last time is shown")
+        // The rack is taken: what would do instead, and back without choosing.
+        tapWhenReady(app.buttons["session-menu"])
+        tapWhenReady(app.buttons["Swap this lift"])
+        XCTAssertTrue(app.buttons["swap-ex-legpress"].waitForExistence(timeout: 8))
+        shot(app, "03b-something-else", mode)
+        app.buttons["Cancel"].firstMatch.tap()
         app.buttons["log-set"].tap()
         sleep(2) // the demo transport acknowledges after a moment: On this phone -> Saved
         shot(app, "04-rest-last-set", mode)
@@ -138,7 +161,7 @@ final class WalkthroughScreenshots: XCTestCase {
         sleep(2)
         shot(app, "10-per-hand-logged", mode)
 
-        tapWhenReady(app.buttons["fix-last"])
+        tapWhenReady(app.buttons["fix-last-card"])
         XCTAssertTrue(app.textFields["fix-load"].waitForExistence(timeout: 5))
         shot(app, "11-fix-last", mode)
         app.buttons["Cancel"].tap()
@@ -154,27 +177,49 @@ final class WalkthroughScreenshots: XCTestCase {
         sleep(1)
 
         tapWhenReady(app.buttons["session-menu"])
-        tapWhenReady(app.buttons["Finish workout"])
+        tapWhenReady(app.buttons["Finish session"])
         XCTAssertTrue(app.buttons["finish"].waitForExistence(timeout: 5))
         shot(app, "13-finish", mode)
         app.buttons["finish"].tap()
+        XCTAssertTrue(app.buttons["session-done"].waitForExistence(timeout: 5))
+        shot(app, "13a-finished", mode)
+        app.buttons["session-done"].tap()
 
         tapWhenReady(app.buttons["tab-record"])
         sleep(1)
         shot(app, "14-record", mode)
 
+        // The library: the lifter's own first, and one exercise's page.
+        app.buttons["Lifts"].tap()
+        tapWhenReady(app.buttons["open-library"])
+        tapWhenReady(app.buttons["library-own-ex-squat"])
+        XCTAssertTrue(app.buttons["exercise-own"].waitForExistence(timeout: 5))
+        shot(app, "14a-exercise", mode)
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.textFields["library-search"].waitForExistence(timeout: 5))
+        shot(app, "14b-library", mode)
+        app.navigationBars.buttons.firstMatch.tap()
+        tapWhenReady(app.buttons["Sessions"])
+
         // A lift: its records, and a goal moved, unpinned and put back (ST-155).
         tapWhenReady(app.buttons["lift-ex-squat"])
+        XCTAssertTrue(app.staticTexts["Barbell Squat"].waitForExistence(timeout: 5))
+        let goal = app.buttons["goal-row"]
+        XCTAssertTrue(goal.waitForExistence(timeout: 5))
+        shot(app, "15-lift", mode)
+        for _ in 0..<3 where !goal.isHittable { app.swipeUp() }
+        goal.tap()
         XCTAssertTrue(app.staticTexts["135 kg"].waitForExistence(timeout: 5))
+        if !app.buttons["goal-unpin"].isHittable { app.swipeUp() }
         app.buttons["goal-up"].tap()
         XCTAssertTrue(app.staticTexts["137.5 kg"].waitForExistence(timeout: 5))
-        shot(app, "15-lift", mode)
+        shot(app, "15-lift-goal", mode)
         app.buttons["goal-unpin"].tap()
         tapWhenReady(app.buttons["goal-undo"])
         XCTAssertTrue(app.staticTexts["137.5 kg"].waitForExistence(timeout: 5))
         app.navigationBars.buttons.firstMatch.tap()
 
-        // Runs and body signals, from made-up reads (ST-179).
+        // Runs, from made-up reads (ST-179).
         tapWhenReady(app.buttons["Endurance"])
         let run = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Long trail run'")).firstMatch
         XCTAssertTrue(app.buttons["add-activity"].waitForExistence(timeout: 5))
@@ -186,29 +231,36 @@ final class WalkthroughScreenshots: XCTestCase {
         Thread.sleep(forTimeInterval: 4) // the map draws after it appears
         shot(app, "18-run", mode)
         tapWhenReady(map)
-        XCTAssertTrue(app.buttons["Remove map"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["map-look"].waitForExistence(timeout: 8))
         Thread.sleep(forTimeInterval: 4)
         shot(app, "18-run-map", mode)
         app.buttons["Done"].tap()
         app.swipeUp()
         shot(app, "19-run-charts", mode)
         app.navigationBars.buttons.firstMatch.tap()
-        tapWhenReady(app.buttons["Body"])
-        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'Resting'")).firstMatch.waitForExistence(timeout: 5))
-        shot(app, "20-body", mode)
         tapWhenReady(app.buttons["Strength"])
 
         // A finished session: what was skipped and why, and a set's note.
         // Once sent, the workout just finished is the server's to list, and the
         // demo's server never does; until then it is a row above this one.
         let rows = app.buttons.matching(identifier: "history-row")
-        for _ in 0..<4 where !(rows.count > 0 && rows.element(boundBy: rows.count - 1).isHittable) { app.swipeUp() }
-        XCTAssertGreaterThan(rows.count, 0, "no past session listed")
-        let past = rows.element(boundBy: rows.count - 1)
+        let upper = rows.matching(NSPredicate(format: "label CONTAINS 'Upper A'"))
+        XCTAssertTrue(upper.firstMatch.waitForExistence(timeout: 5), "no past session listed")
+        // The oldest of them: the one just finished may still be above it.
+        for _ in 0..<4 where !upper.element(boundBy: upper.count - 1).isHittable { app.swipeUp() }
+        let past = upper.element(boundBy: upper.count - 1)
         tapWhenReady(past)
         XCTAssertTrue(app.staticTexts["Left knee felt fine, stopped a rep early."].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Face Pull · Cable station busy"].exists)
         shot(app, "16-past-session", mode)
+        tapWhenReady(app.buttons["session-share"])
+        XCTAssertTrue(app.descendants(matching: .any)["session-picture"].firstMatch.waitForExistence(timeout: 5))
+        shot(app, "16b-share-picture", mode)
+        app.buttons["picture-close"].tap()
+        // A lift's name leads to its page.
+        for _ in 0..<3 where !app.buttons["session-lift-ex-squat"].isHittable { app.swipeUp() }
+        app.buttons["session-lift-ex-squat"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["lift-lead"].firstMatch.waitForExistence(timeout: 5))
         app.terminate()
     }
 }

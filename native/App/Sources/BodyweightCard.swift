@@ -4,12 +4,14 @@
 // Reads `v_bodyweight` only (both homes), with this phone's queue applied.
 
 import CoreBridge
+import StrengthPresentation
 import StrengthStore
 import StrengthSync
 import SwiftUI
 
 struct BodyweightCard: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.tabIsShown) private var tabIsShown
     @State private var points: [BodyweightPoint] = []
     @State private var fresh = false
     @State private var loaded = false
@@ -58,7 +60,7 @@ struct BodyweightCard: View {
             if showHistory { history }
         }
         .cardStyle(radius: Tokens.rPanel)
-        .task(id: "\(model.account?.ownerId ?? "")|\(model.logRevision)") { await load() }
+        .task(id: "\(model.account?.ownerId ?? "")|\(model.logRevision)|\(tabIsShown)") { if tabIsShown { await load() } }
     }
 
     func editor(_ e: Editing) -> some View {
@@ -165,6 +167,6 @@ struct BodyweightCard: View {
 
     static func day(_ iso: String) -> String {
         guard let d = ISOTime.date(iso) else { return iso }
-        return d.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
+        return Dates.day(Dates.localDate(d, .current), today: AppModel.today())
     }
 }

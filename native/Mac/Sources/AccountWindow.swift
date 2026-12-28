@@ -31,7 +31,7 @@ struct AccountWindow<Content: View>: View {
                 ProgressView()
             }
         }
-        .frame(minWidth: 900, minHeight: 560)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onReceive(NotificationCenter.default.publisher(for: .strengthRefresh)) { _ in reload += 1 }
         .task(id: reload) {
             let answer = AccountDay.zone(await reads.accountTimeZone())

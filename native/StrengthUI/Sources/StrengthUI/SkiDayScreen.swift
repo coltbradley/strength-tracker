@@ -6,6 +6,7 @@
 #if canImport(SwiftUI)
 import Charts
 import StrengthPresentation
+import StrengthStyle
 import SwiftUI
 
 /// The region's lifts and pistes around a route, when they are on this device.
@@ -48,11 +49,12 @@ struct SkiDayView: View {
                     }
                     VStack(alignment: .leading, spacing: 6) {
                         if let route = model.route { ground(route) }
-                        Text(model.routeCaption).font(.callout).foregroundStyle(.secondary)
+                        Text(model.routeCaption).font(Words.plain).foregroundStyle(Theme.textDim)
                     }
                     .id(Self.map)
                     if !day.facts.isEmpty { FactGrid(facts: day.facts) }
-                    if let profile = day.profile { heights(profile) }
+                    // The map's playhead shows the same heights.
+                    if let profile = day.profile, routeMap == nil || model.timeline == nil { heights(profile) }
                     if !day.rows.isEmpty { list(page) }
                     ActivityNotes(notes: model.notes)
                 }
@@ -67,15 +69,14 @@ struct SkiDayView: View {
     // MARK: the map
 
     @ViewBuilder private func ground(_ route: RouteDrawing) -> some View {
-        let here = at.flatMap(model.routePoint)
         if let routeMap {
-            routeMap(route, here, picked)
+            routeMap(RouteMapRequest(route: route, at: $at, timeline: model.timeline?.named(day, places), picked: picked))
         } else {
-            RouteView(route: route, here: here, picked: picked).frame(maxWidth: .infinity).frame(height: 260)
+            RouteView(route: route, here: at.flatMap(model.routePoint), picked: picked).frame(maxWidth: .infinity).frame(height: 260)
         }
         if let row = day.rows.first(where: { $0.id == picked }) {
             HStack {
-                Text(row.title(places[row.id])).font(.callout.weight(.semibold))
+                Text(row.title(places[row.id])).font(Words.plainStrong)
                 Spacer()
                 Button("Whole day") { picked = nil }
                     .frame(minHeight: 44)
@@ -90,23 +91,23 @@ struct SkiDayView: View {
         let span = day.rows.first { $0.id == picked }?.span
         return VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline) {
-                Text("Height through the day").font(.headline)
+                Text("Height through the day").font(Words.strong)
                 Spacer()
                 Text(at.flatMap { day.height(at: $0, of: model.chartEnd) } ?? "Drag to read")
-                    .font(.callout.monospacedDigit()).foregroundStyle(.secondary)
+                    .font(Words.plain.monospacedDigit()).foregroundStyle(Theme.textDim)
             }
-            Text(profile.caption).font(.caption).foregroundStyle(.secondary)
+            Text(profile.caption).font(Words.small).foregroundStyle(Theme.textDim)
             Chart {
                 if let span {
                     RectangleMark(xStart: .value("Start", span.lowerBound), xEnd: .value("End", span.upperBound))
-                        .foregroundStyle(.secondary.opacity(0.25))
+                        .foregroundStyle(Theme.textDim.opacity(0.25))
                 }
                 ForEach(profile.points) { p in
                     LineMark(x: .value("Time", p.t), y: .value(profile.title, p.value), series: .value("Run", p.run))
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(Theme.text)
                         .lineStyle(StrokeStyle(lineWidth: 1.5))
                 }
-                if let at { RuleMark(x: .value("Time", at)).foregroundStyle(.secondary) }
+                if let at { RuleMark(x: .value("Time", at)).foregroundStyle(Theme.textDim) }
             }
             .chartXScale(domain: 0...model.chartEnd)
             .chartYScale(domain: .automatic(includesZero: false))
@@ -128,9 +129,9 @@ struct SkiDayView: View {
 
     private func list(_ page: ScrollViewProxy) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(day.listTitle).font(.headline).padding(.bottom, 4)
+            Text(day.listTitle).font(Words.strong).padding(.bottom, 4)
             if unread {
-                Text("The names of the runs could not be read from the map on this device.").font(.callout).foregroundStyle(.secondary)
+                Text("The names of the runs could not be read from the map on this device.").font(Words.plain).foregroundStyle(Theme.textDim)
             }
             ForEach(day.rows) { row in
                 if row.kind != .lift, row.isPlaced {
@@ -190,9 +191,9 @@ struct HeadlineFact: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(fact.label).font(.callout).foregroundStyle(.secondary)
-            Text(fact.value).font(.largeTitle.weight(.bold)).monospacedDigit()
-            if let detail = fact.detail { Text(detail).font(.callout).foregroundStyle(.secondary) }
+            Text(fact.label).font(Words.plain).foregroundStyle(Theme.textDim)
+            Text(fact.value).font(Words.figure).monospacedDigit()
+            if let detail = fact.detail { Text(detail).font(Words.plain).foregroundStyle(Theme.textDim) }
         }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier(id)
@@ -205,9 +206,9 @@ public struct SkiCreditView: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(SkiCredit.words).font(.caption).foregroundStyle(.secondary)
+            Text(SkiCredit.words).font(Words.small).foregroundStyle(Theme.textDim)
             ForEach(SkiCredit.links, id: \.url) { link in
-                Link(link.title, destination: link.url).font(.callout).frame(minHeight: 44)
+                Link(link.title, destination: link.url).font(Words.plain).frame(minHeight: 44)
             }
         }
         .accessibilityElement(children: .contain)
@@ -225,9 +226,9 @@ struct SkiRowView: View {
         HStack(spacing: 10) {
             ZStack {
                 if row.kind == .lift {
-                    Image(systemName: "arrow.up").font(.caption).foregroundStyle(.secondary)
+                    Image(systemName: "arrow.up").font(Words.small).foregroundStyle(Theme.textDim)
                 } else if row.kind == .climb {
-                    Image(systemName: "figure.hiking").font(.callout)
+                    Image(systemName: "figure.hiking").font(Words.plain)
                 } else if let sign = place?.difficulty.flatMap(signs.sign) {
                     SkiMark(sign: sign)
                 }
@@ -235,10 +236,10 @@ struct SkiRowView: View {
             .frame(width: 26)
             VStack(alignment: .leading, spacing: 1) {
                 if row.kind == .lift {
-                    Text(row.title(place)).font(.callout).foregroundStyle(.secondary)
+                    Text(row.title(place)).font(Words.plain).foregroundStyle(Theme.textDim)
                 } else {
-                    Text(row.title(place)).font(.body.weight(.semibold))
-                    if let detail = row.detail(place, signs) { Text(detail).font(.callout).foregroundStyle(.secondary) }
+                    Text(row.title(place)).font(Words.strong)
+                    if let detail = row.detail(place, signs) { Text(detail).font(Words.plain).foregroundStyle(Theme.textDim) }
                 }
             }
             .monospacedDigit()

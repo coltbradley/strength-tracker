@@ -18,7 +18,7 @@ Branch of origin: `feat/strengthcore-swift`.
 | `StrengthStore/` | `StrengthStore` | `SyncedStore`: the account's synced rows and cursors in SQLite (GRDB), one file per account, and the local views screens read. Later: mutation log, overlay projection, export and repair. | Built: the store and its views. The iPhone app reads it behind a switch, off by default |
 | `StrengthSync/` | `StrengthSync` | `SyncPull`: the pull engine over `sync_pull`. Later: the Realtime ping and the upload worker. | Built: the pull. The iPhone app runs it behind the same switch |
 | `StrengthUI/` | `StrengthUI` | The read contract (`StrengthReads`), sign-in (`StrengthAuth`), pure view models (`StrengthPresentation`), the Garmin delivery seam (`GarminDelivery`), the iPhone's own Garmin sync (`GarminPull`) and SwiftUI screens (`StrengthUI`). | Started: Mac analysis screens |
-| `Mac/` | | The macOS app target (XcodeGen, SwiftUI, no Catalyst). | Read-only on the signed-in account: today, week, history, endurance, zones, body, trends, season; Garmin placeholder |
+| `Mac/` | | The macOS app target (XcodeGen, SwiftUI, no Catalyst). | Read-only on the signed-in account: Today, Program, Record (every session and activity, lift and session pages), Trends, runs and ski days, Season |
 | `fixtures/` | | `sync-pull.json`, the real `sync_pull`'s recorded answers, and `local-views.json`, the real views' (both generated, never edited). | |
 | app targets | | iPhone app, widgets, controls, Live Activity. | iPhone v0 built (`project.yml`, `App/`, `Widgets/`); TestFlight build 13 (ST-145), which predates the latest code here |
 | `parity-ledger.md` | | Every TypeScript module and test file being moved, and its Swift status. | Per file; per-test rows not generated |
@@ -137,7 +137,7 @@ Why it looks the way it does: `docs/decisions.md` 2026-12-07 and
 | `project.yml` | XcodeGen spec. `StrengthApp.xcodeproj` is generated and gitignored. |
 | `Packages/` | SwiftPM: `StrengthStore` (mutation log, read cache, session writes, receipts), `StrengthSync` (upload worker, `MutationTransport`, PostgREST writes, `StrengthSync` reads), `CoreBridge` (StrengthCore under the app's call-site names; the temporary shim it replaced is gone). |
 | `App/` | SwiftUI app: sign-in, Today, Session, Fix last, Finish, History, queue, settings. |
-| `Widgets/`, `Shared/` | Rest timer Live Activity. |
+| `Widgets/`, `Shared/` | Rest timer Live Activity. The "Next workout" widgets are built but switched off until the extension holds the app group (`project.yml`, target `RestActivity`). They read `GlanceSnapshot`, which `App/Sources/GlanceKeeper.swift` writes. |
 | `UITests/` | XCUITest smoke: log a set offline, fix it, finish. |
 | `scripts/` | `write-secrets.sh`, `build.sh`, `archive.sh`, `check-release.sh`, `make-icon.swift`. |
 
@@ -245,7 +245,7 @@ them, until `training_maxes` has one. Rules:
 
 - Colours, type sizes, spacing and radii come from `pwa/src/styles.css`:
   `node native/scripts/generate-tokens.mjs` writes
-  `App/Sources/Tokens.generated.swift`, and `--check` fails if it is stale.
+  `StrengthUI/Sources/StrengthStyle/Tokens.generated.swift`, and `--check` fails if it is stale.
   Screens use `Theme` roles only, never a literal colour.
 - Type is the PWA's self-hosted Chivo and Chivo Mono (variable fonts, SIL OFL),
   converted from `pwa/public/fonts/*.woff2` to TTF into `App/Resources/Fonts`.
@@ -368,6 +368,8 @@ StrengthUI/
     TrainingTrendsReads.swift PostgRESTTrainingTrendsReads.swift
     FixtureTrainingTrendsReads.swift
                                     the Trends page, one read per card
+    RecordReads.swift PostgRESTRecordReads.swift FixtureRecordReads.swift
+                                    one lift, one past session, and each session's lifts
     PhaseGates.swift PhaseTransitions.swift
                                     a phase's exit conditions, what the server says of
                                     them, and the recorded moves (phase_transitions)
@@ -380,7 +382,12 @@ StrengthUI/
     SecretStore.swift               the kept session: the Keychain, or a fake in tests
     SignInRules.swift               the typed code, the resend wait, the build's configuration
   Sources/StrengthPresentation/     pure view models, builds on Linux
-    History.swift Season.swift LiftTrends.swift Freshness.swift Dates.swift
+    Season.swift LiftTrends.swift Freshness.swift Dates.swift
+    LiftPage.swift SessionPage.swift RecordPages.swift
+                                    a lift's page and a past session's, on every device
+    PictureWindow.swift             moving around the trail map on the Mac
+    RecordTimeline.swift DeskPlaces.swift
+                                    the Mac's one list of everything done, and its way around
     Endurance.swift Wellness.swift  the activity list, one activity, the wellness tiles
     AccountDay.swift                today and the windows around it, in the account's zone
     TrainingDays.swift Today.swift Week.swift
@@ -397,7 +404,12 @@ StrengthUI/
   Sources/StrengthUI/               SwiftUI screens (#if canImport(SwiftUI))
 Mac/
   project.yml                       XcodeGen: macOS 14 app, sandboxed, unsigned by default
-  Sources/StrengthMacApp.swift      window, sidebar, settings (load unit)
+  Sources/StrengthMacApp.swift      the app, its menu bar, settings (load unit)
+  Sources/Desk.swift                the window: sidebar, kept panes, back and forward (`DeskPlaces`)
+  Sources/Panes.swift               what each pane holds, and the pages opened on one
+  Sources/Plan/                     the Program pane
+  Sources/Maps/                     the trail map, the 3D view and the playhead under the pointer; what
+                                    makes and draws them is App/Sources', listed in project.yml
   Sources/MacAccount.swift          configuration, session and reads; what each state shows
   Sources/SignInView.swift          email, then the six-digit code
   Sources/AccountWindow.swift       waits for the account's zone, turns the day over
@@ -420,8 +432,8 @@ Rules this code is held to:
   is "unrated"; week totals are `v_weekly_endurance`, with what they leave out.
 - **Today and Week follow the server's day and lead** (`TrainingWeekReads`).
   The account's day is `as_of`, never the device's. The side that does not lead
-  still has its card. The Mac's screens do not read a coach's running plan yet
-  and say so.
+  still has its card. Today shows the planned run too; Week says that it does
+  not yet.
 - **A running coach's plan** (ST-53) is laid out in the iPhone app's
   `RunningPlanViews.swift` and `PlanImport.swift`. Each screen reads it in a task
   of its own, so lifting never waits for it. Its FIT and ZIP files also arrive from

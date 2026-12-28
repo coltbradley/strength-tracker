@@ -1,5 +1,6 @@
 // Asking for a film of a run, and what is seen of it while it is made.
 
+import AVKit
 import StrengthPresentation
 import SwiftUI
 import UIKit
@@ -83,7 +84,7 @@ struct FilmProgress: View {
         HStack(spacing: Tokens.s4) {
             if case .ready(let url) = film.stage {
                 Button { sharing = SharedFilm(url: url) } label: {
-                    Label(FilmText.ready, systemImage: "square.and.arrow.up")
+                    Label(FilmText.ready, systemImage: "play.fill")
                         .font(Typeface.sans(16, .bold))
                         .padding(.horizontal, Tokens.s4)
                         .frame(minHeight: Theme.minTarget)
@@ -110,12 +111,11 @@ struct FilmProgress: View {
         }
         .foregroundStyle(Theme.text)
         .sheet(item: $sharing) { shared in
-            ShareFilm(url: shared.url) { done in
+            FilmViewer(url: shared.url) {
                 sharing = nil
                 // Sent or saved: the copy here has done its work.
-                if done { film.clear() }
+                film.clear()
             }
-            .presentationDetents([.medium, .large])
         }
     }
 
@@ -148,6 +148,53 @@ struct FilmChip: View {
                 .padding(Tokens.s4)
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("film-chip")
+        }
+    }
+}
+
+/// The film itself, to play and drag through before it goes anywhere.
+private struct FilmViewer: View {
+    let url: URL
+    let sent: () -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var player: AVPlayer?
+    @State private var isSharing = false
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: Tokens.s8) {
+                VideoPlayer(player: player)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color.black)
+                    .accessibilityIdentifier("film-player")
+                Button(FilmText.share) {
+                    player?.pause()
+                    isSharing = true
+                }
+                .buttonStyle(PrimaryButtonStyle())
+                .accessibilityIdentifier("film-share")
+                .padding(.horizontal, Theme.gutter)
+                .padding(.bottom, Tokens.s8)
+            }
+            .background(Theme.paper)
+            .navigationTitle(FilmText.film)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Close") { dismiss() }.accessibilityIdentifier("film-viewer-close") } }
+        }
+        .onAppear {
+            guard player == nil else { return }
+            let made = AVPlayer(url: url)
+            player = made
+            made.play()
+        }
+        .onDisappear { player?.pause() }
+        .sheet(isPresented: $isSharing) {
+            ShareFilm(url: url) { done in
+                isSharing = false
+                if done { sent() }
+            }
+            .presentationDetents([.medium, .large])
         }
     }
 }

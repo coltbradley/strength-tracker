@@ -92,14 +92,14 @@ struct PostgRESTTrainingWeekReadsTests {
         let server = StubServer()
         server.route("training_picture_today", 200, pictureJSON())
         planned(server)
-        server.route("v_weekly_summary", 200, #"[{"planned_days":4,"planned_days_done":1}]"#)
+        server.route("v_weekly_summary", 200, #"[{"planned_days":4,"planned_days_done":1,"sessions":3,"working_sets":54,"tonnage_kg":18400}]"#)
         server.route("v_weekly_load_vs_usual", 200, #"[{"week_start":"2026-12-07","load_au":null,"load_au_est":210,"sessions":2,"rated_sessions":0,"estimated_sessions":1,"withheld_sessions":1,"coverage_met":false,"usual_min_au":1000,"usual_max_au":1450,"usual_weeks":6}]"#)
         let got = try #require(await reads(server).week(offset: offset))
         #expect(got.value.weekStart == monday)
         for view in ["v_weekly_summary", "v_weekly_load_vs_usual", "v_legs_weekly", "v_weekly_continuity"] {
             #expect(server.query(view)["week_start"] == ["eq.\(monday)"], "\(view)")
         }
-        #expect(got.value.totals?.plan == WeekPlan(plannedDays: 4, plannedDaysDone: 1))
+        #expect(got.value.totals?.plan == WeekPlan(plannedDays: 4, plannedDaysDone: 1, sessions: 3, workingSets: 54, tonnageKg: 18_400))
         #expect(got.value.totals?.legs == nil)
         let load = try #require(got.value.totals?.load?.line)
         #expect(load.loadAu == nil && load.loadAuEst == 210)

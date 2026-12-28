@@ -51,6 +51,7 @@ struct SettingsView: View {
     @State private var confirmSignOut = false
     @State private var confirmReset = false
     @State private var problem: String?
+    @State private var storage = StorageModel()
 
     /// A picker or toggle over one key.
     func value<V>(_ key: SettingKey<V>) -> Binding<V> {
@@ -64,9 +65,9 @@ struct SettingsView: View {
     }
 
     var body: some View {
-        Form {
+        FormPage {
             Section {
-                Picker("Display unit", selection: Binding(get: { model.settings.unit }, set: { u in
+                Picker("Unit", selection: Binding(get: { model.settings.unit }, set: { u in
                     do { try model.setUnit(u) } catch { problem = error.localizedDescription }
                 })) {
                     ForEach(LoadUnit.allCases, id: \.self) { Text($0.rawValue).tag($0) }
@@ -80,15 +81,28 @@ struct SettingsView: View {
                 Picker("Week starts on", selection: value(SettingKeys.weekStartsOn)) {
                     ForEach(weekStarts, id: \.self) { Text(Calendar.current.weekdaySymbols[$0]).tag($0) }
                 }
-            } header: { Text("Display") } footer: {
+            } header: { FormHead("Units and look") } footer: { FormFoot {
                 Text("The log keeps kilograms either way. The unit changes what you read and type; a session can still use its own.")
-            }
+            } }
             Section {
                 NavigationLink("Plates, bars and load steps") { GymSettingsView() }
                     .accessibilityIdentifier("settings-gym")
+                NavigationLink("Training maxes") { TrainingMaxView() }
+                    .accessibilityIdentifier("settings-training-maxes")
                 NavigationLink("Exercise settings") { ExerciseOverridesView() }
                     .accessibilityIdentifier("settings-exercises")
-            } header: { Text("Gym") }
+            } header: { FormHead("Gym") } footer: { FormFoot { Text("A percentage in the plan is worked out from your training max.") } }
+            Section {
+                Stepper("Default rest \(clockText(model.settings[SettingKeys.defaultRest]))", value: value(SettingKeys.defaultRest),
+                        in: 0...SettingKeys.maxRestSeconds, step: 15)
+                    .accessibilityIdentifier("settings-rest")
+                Toggle("Start rest after each set", isOn: value(SettingKeys.autoStartRest))
+                    .accessibilityIdentifier("settings-auto-rest")
+                Toggle("Sound when rest ends", isOn: value(SettingKeys.restSound))
+                NotificationRow()
+            } header: { FormHead("Rest") } footer: { FormFoot {
+                Text("The default is for when neither the plan nor the exercise sets a rest. With automatic rest off, the time between sets is still recorded.")
+            } }
             Section {
                 // Bound to the unit it was typed in: a row that goes away on a
                 // unit switch still saves its own half.
@@ -99,56 +113,38 @@ struct SettingsView: View {
                 .id(unit)
                 .accessibilityIdentifier("settings-fallback-load")
                 Stepper("\(model.settings[SettingKeys.fallbackReps]) reps", value: value(SettingKeys.fallbackReps), in: 1...100)
-            } header: { Text("First time on an exercise") } footer: {
+            } header: { FormHead("First time on an exercise") } footer: { FormFoot {
                 Text("What a set opens with when there is no plan and no history.")
-            }
-            Section {
-                Stepper("Default rest \(clockText(model.settings[SettingKeys.defaultRest]))", value: value(SettingKeys.defaultRest),
-                        in: 0...SettingKeys.maxRestSeconds, step: 15)
-                    .accessibilityIdentifier("settings-rest")
-                Toggle("Start rest after each set", isOn: value(SettingKeys.autoStartRest))
-                    .accessibilityIdentifier("settings-auto-rest")
-                Toggle("Sound when rest ends", isOn: value(SettingKeys.restSound))
-                NotificationRow()
-            } header: { Text("Rest") } footer: {
-                Text("The default is for when neither the plan nor the exercise sets a rest. With automatic rest off, the time between sets is still recorded.")
-            }
-            Section {
-                NavigationLink("Training maxes") { TrainingMaxView() }
-                    .accessibilityIdentifier("settings-training-maxes")
-            } footer: {
-                Text("The number a “% TM” prescription resolves against.")
-            }
+            } }
+            CoachSettingsSection()
             Section {
                 NavigationLink { GarminSettingsView() } label: {
                     LabeledContent("Garmin", value: model.garmin.summary)
                 }
                 .accessibilityIdentifier("settings-garmin")
-            } footer: {
+            } header: { FormHead("Watch") } footer: { FormFoot {
                 Text("Runs, rides, ski days, sleep and weigh-ins from your watch.")
-            }
-            CoachSettingsSection()
-            Section("Account") {
+            } }
+            Section(titled: "Account") {
                 if let email = model.account?.email { LabeledContent("Signed in", value: email) }
                 Button("Sign out", role: .destructive) { confirmSignOut = true }
             }
             Section {
-                Toggle("Send through the mutation contract", isOn: Binding(
+                Toggle("Send changes the current way", isOn: Binding(
                     get: { model.settings.mutationsOn }, set: { model.settings.mutationsOn = $0 }))
                     .accessibilityIdentifier("settings-mutations")
                 Toggle("Keep my training on this phone (trial)", isOn: Binding(
                     get: { model.settings.localStoreOn }, set: { model.settings.localStoreOn = $0 }))
                     .accessibilityIdentifier("settings-local-store")
-            } header: {
-                Text("Sync")
-            } footer: {
-                Text("On unless support asks you to turn it off. Off sends this phone's writes the older direct way, which works until the server retires it. The trial downloads your training and plan, so Today, Program and Record open from this phone and work offline. Turning it off deletes that copy, never a set you logged.")
-            }
+            } header: { FormHead("Sync") } footer: { FormFoot {
+                Text("Leave the first on unless support asks you to turn it off. The trial downloads your training and plan, so Today, Program and Record open from this phone and work offline. Turning it off deletes that copy, never a set you logged.")
+            } }
+            StorageSettingsSection(storage: storage)
             Section {
-                LabeledContent("Version", value: Bundle.main.versionString)
-                if let expiry = model.expiry { LabeledContent("TestFlight build", value: expiry.summary) }
                 NavigationLink("Report a problem") { ReportProblemView(screen: "Settings") }
                     .accessibilityIdentifier("settings-report")
+                LabeledContent("Version", value: Bundle.main.versionString)
+                if let expiry = model.expiry { LabeledContent("TestFlight build", value: expiry.summary) }
                 Button("Reset settings", role: .destructive) { confirmReset = true }
                     .accessibilityIdentifier("settings-reset")
                     .confirmationDialog("Reset settings to defaults?", isPresented: $confirmReset, titleVisibility: .visible) {
@@ -156,7 +152,7 @@ struct SettingsView: View {
                     } message: {
                         Text("This phone's preferences only. Your workouts, training maxes and exercise settings stay.")
                     }
-            } header: { Text("About") }
+            } header: { FormHead("Help") }
         }
         .navigationTitle("Settings")
         .toolbar {
@@ -271,7 +267,7 @@ struct ExerciseOverridesView: View {
     }
 
     var body: some View {
-        Form {
+        FormPage {
             Section {
                 ForEach(ids, id: \.self) { id in
                     VStack(alignment: .leading, spacing: Tokens.s2) {
@@ -283,9 +279,9 @@ struct ExerciseOverridesView: View {
                     .accessibilityAction(named: "Clear") { clear(id) }
                 }
                 if prefs.isEmpty { Text("None yet.").foregroundStyle(Theme.textDim) }
-            } footer: {
+            } footer: { FormFoot {
                 Text("Set these from an exercise's menu during a workout. Swipe to clear one. They are saved to your account and never change a logged load.")
-            }
+            } }
             if let problem { Section { Text(problem).foregroundStyle(Theme.danger) } }
         }
         .navigationTitle("Exercise settings")

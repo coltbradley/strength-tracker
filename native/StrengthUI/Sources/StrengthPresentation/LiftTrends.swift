@@ -22,31 +22,42 @@ public struct LiftTrend: Identifiable, Equatable, Sendable {
     /// Oldest first.
     public var points: [TrendPoint]
 
-    public var latest: TrendPoint? { points.last }
-    public var bestKg: Double? { points.map(\.e1rmKg).reduce(nil) { m, x in m.map { Swift.max($0, x) } ?? x } }
+}
 
-    /// The number a chart plots for a point: the same converted value
-    /// `formatLoad` prints, so a mark and its label never disagree.
-    public static func plotValue(_ p: TrendPoint, _ unit: LoadUnit) -> Double {
-        DisplayLoad.convertedLoadValue(p.e1rmKg, unit)
-    }
+/// A lift in the lists of Trends: where it stands, and where it was. Two of
+/// the server's values side by side; the difference is left to the reader.
+public struct LiftRow: Identifiable, Equatable, Sendable {
+    public var id: String
+    public var exerciseId: String
+    public var name: String
+    /// "147 kg".
+    public var value: String
+    /// "Steady", or what the value is of.
+    public var status: String?
+    /// "134 kg in mid-June".
+    public var was: String?
+    /// Empty where the values are not weights, so cannot share the height.
+    public var line: [DrawnPoint] = []
 
-    /// "142.5 kg" in the lifter's unit, converted at most one decimal.
-    public func latestText(_ unit: LoadUnit) -> String? {
-        latest.map { DisplayLoad.formatLoadWithUnit($0.e1rmKg, unit) }
-    }
+    public var spoken: String { [name, value, status, was.map { "It was \($0)" }].compactMap { $0 }.joined(separator: ". ") }
 
-    public func bestText(_ unit: LoadUnit) -> String? {
-        bestKg.map { DisplayLoad.formatLoadWithUnit($0, unit) }
-    }
-
-    /// "+12.5 kg since Mon 15 Sep" across the window; nil with fewer than two
-    /// points. The difference is taken in kg and converted once.
-    public func changeText(_ unit: LoadUnit) -> String? {
-        guard points.count >= 2, let first = points.first, let last = points.last else { return nil }
-        let diff = last.e1rmKg - first.e1rmKg
-        let sign = diff > 0 ? "+" : (diff < 0 ? "−" : "±")
-        return "\(sign)\(DisplayLoad.formatLoadWithUnit(Swift.abs(diff), unit)) since \(Dates.shortDay(first.localDate))"
+    /// Every line gets the same height for the same percentage, so a flat lift
+    /// looks flat beside one that moved. Under 5% either way none fills it.
+    static func draw(_ series: [[(day: Int, value: Double)]], from: Int, to: Int, breakAfter: Int? = nil) -> [[DrawnPoint]] {
+        func middle(_ s: [(day: Int, value: Double)]) -> Double { ((s.map(\.value).min() ?? 0) + (s.map(\.value).max() ?? 0)) / 2 }
+        let reach = series.map { s -> Double in
+            let m = middle(s)
+            return m > 0 ? ((s.map(\.value).max() ?? 0) - m) / m : 0
+        }.max() ?? 0
+        let full = max(reach, 0.05), span = Double(max(1, to - from))
+        return series.map { s in
+            let m = middle(s)
+            var stretch = 0
+            return s.enumerated().map { i, p in
+                if let breakAfter, i > 0, p.day - s[i - 1].day > breakAfter { stretch += 1 }
+                return DrawnPoint(id: i, x: Double(p.day - from) / span, y: m > 0 ? 0.5 + (p.value / m - 1) / full / 2 : 0.5, stretch: stretch)
+            }
+        }
     }
 }
 
@@ -72,6 +83,29 @@ public enum LiftTrends {
             if a.points.count != b.points.count { return a.points.count > b.points.count }
             if a.name != b.name { return a.name < b.name }
             return a.exerciseId < b.exerciseId
+        }
+    }
+
+    public static let empty = "No working sets of 1 to 8 reps with weight in this time."
+    public static func about(weeks: Int) -> String {
+        "From the best set of each session over \(weeks) weeks. The lift you train most is first."
+    }
+
+    /// Every lift of the window, drawn alike.
+    public static func rows(_ data: LiftTrendData, timeZone: TimeZone, unit: LoadUnit, today: String) -> [LiftRow] {
+        let trends = build(data, timeZone: timeZone)
+        let series = trends.map { t in t.points.compactMap { p in Dates.dayNumber(p.localDate).map { (day: $0, value: p.e1rmKg) } } }
+        let end = Dates.dayNumber(today) ?? 0
+        let lines = LiftRow.draw(series, from: series.compactMap { $0.first?.day }.min() ?? end, to: end)
+        return zip(trends, lines).compactMap { t, line in
+            guard let first = t.points.first, let last = t.points.last, let day = Dates.dayNumber(last.localDate) else { return nil }
+            return LiftRow(
+                id: t.id, exerciseId: t.exerciseId, name: t.name, value: DisplayLoad.formatLoadWithUnit(last.e1rmKg, unit),
+                status: end - day >= 28 ? "Last in \(TrendsText.partOfMonth(last.localDate, today: today))" : nil,
+                was: first.localDate == last.localDate ? nil
+                    : "\(DisplayLoad.formatLoadWithUnit(first.e1rmKg, unit)) in \(TrendsText.partOfMonth(first.localDate, today: today))",
+                line: line
+            )
         }
     }
 }

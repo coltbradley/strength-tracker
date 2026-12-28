@@ -27,8 +27,10 @@ export function registerGetVolume(
       description:
         "Weekly training volume: tonnage (load x reps, working sets only) and " +
         "working-set counts, per exercise per ISO week, newest week first. " +
-        "This is the view for trend questions — whether volume is climbing, " +
-        "which lifts carry it, where a deload actually landed. Weeks are " +
+        "Use it for how much work each lift got: whether its volume is climbing, " +
+        "which lifts carry the week, where a deload landed. For whole-week " +
+        "totals and planned days use get_week_summary; for sets per muscle, " +
+        "get_strength_status; for e1RM and bodyweight, get_trends. Weeks are " +
         "bucketed in the user's own timezone. Ask for the window you actually " +
         "want — `weeks` for a lookback, `since` for an absolute date — rather " +
         "than reading a whole history and ignoring most of it. Optionally " +

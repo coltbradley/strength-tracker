@@ -30,6 +30,13 @@ public struct TimelineLane: Identifiable, Equatable, Sendable {
     public var phases: [TimelinePhase]
     /// What `v_phase_state` says for this track, if anything is confirmed.
     public var current: PhaseState?
+
+    /// "1 Accumulation, 2 Intensification": the bars' numbers, in their order.
+    public var names: String { phases.enumerated().map { "\($0.offset + 1) \($0.element.name)" }.joined(separator: ", ") }
+
+    public var now: String {
+        current.map { c in "Now: \(c.phaseName)" + (c.daysInPhase.map { ", day \($0)" } ?? "") } ?? "No confirmed phase"
+    }
 }
 
 public struct SeasonTimeline: Equatable, Sendable {
@@ -126,7 +133,7 @@ public enum PlanCalendarModel {
             .map { d in
                 PlanDayRow(
                     id: d.id, date: d.scheduledDate!,
-                    title: d.label.flatMap { $0.isEmpty ? nil : $0 } ?? "Day \((d.dayIndex ?? 0) + 1)",
+                    title: DayTitle.of(d.label, index: d.dayIndex),
                     exerciseCount: d.exerciseCount, state: DayState.of(d, done: done, today: today)
                 )
             }

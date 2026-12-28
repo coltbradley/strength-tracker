@@ -1,5 +1,5 @@
-// Finding an exercise, adding a private one, and seeing how it is done
-// (ST-156): the PWA's ExercisePicker, NewExerciseSheet and ExerciseDemoSheet.
+// Finding an exercise and adding a private one (ST-156): the PWA's
+// ExercisePicker and NewExerciseSheet. How one is done is ExerciseDemoView.
 
 import CoreBridge
 import StrengthStore
@@ -12,52 +12,79 @@ struct ExercisePicker: View {
     let account: Account
     var fieldId = "exercise-search"
     var allowsNew = true
+    /// Nothing is listed until something is typed, where a shorter list leads.
+    var isQuiet = false
+    /// Where one lift takes another's place: which are left out, and which are listed but not to be picked.
+    var choice: (String) -> SwapChoice = { _ in .open }
+    /// The list, once it is here: what this phone holds first, then the server's.
+    var onLoad: (([ExerciseInfo]) -> Void)?
     let pick: (ExerciseInfo) -> Void
 
     @State private var query = ""
-    @State private var library: [ExerciseInfo] = []
-    @State private var failed = false
+    /// The last search answered, and what was typed for it.
+    @State private var found: [LibraryLift] = []
+    @State private var answered = ""
     @State private var adding = false
     /// Delivered once the new-exercise sheet has gone, so two sheets never close at once.
     @State private var chosen: ExerciseInfo?
 
+    nonisolated static let shown = 30
+
     var typed: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
+    var shelf: ExerciseShelf { ExerciseShelf.of(account) }
+
+    var results: [LibraryLift] {
+        guard typed.isEmpty else { return found }
+        return isQuiet ? [] : Array((shelf.index?.lifts ?? []).prefix(Self.shown))
+    }
 
     var body: some View {
-        let results = ExerciseLibrary.search(library, query)
+        let matches = self.results
+        let results = matches.filter { choice($0.id) != .current }
         Section {
-            TextField("Search exercises", text: $query)
-                .autocorrectionDisabled()
-                .textInputAutocapitalization(.never)
-                .submitLabel(.search)
-                .accessibilityIdentifier(fieldId)
-                .task { await load() }
-                .sheet(isPresented: $adding, onDismiss: deliver) {
-                    NewExerciseSheet(account: account, library: $library, initialName: typed, reload: load) {
-                        chosen = $0
-                        adding = false
-                    }
-                }
+            field
             ForEach(results) { x in
-                Button { pick(x) } label: { ExerciseRowLabel(x) }.accessibilityIdentifier("add-pick-\(x.id)")
+                PickerRow(account: account, lift: x, isHere: choice(x.id) == .inWorkout) { if let info = shelf.info(x.id) { pick(info) } }
             }
-            if library.isEmpty {
-                Text(failed ? "The exercise list isn’t on this phone yet. It needs a connection the first time." : "Loading exercises…")
+            if shelf.index == nil {
+                Text(shelf.failed ? "The exercise list isn’t on this phone yet. It needs a connection the first time." : "Loading exercises…")
                     .foregroundStyle(Theme.textDim)
-            } else if results.isEmpty {
-                Text("No exercise matches “\(typed)”.").foregroundStyle(Theme.textDim)
+            } else if results.isEmpty, !typed.isEmpty, answered == typed {
+                Text(matches.isEmpty ? ExerciseWords.nothing(.init(query: typed)) : "Nothing else matches “\(typed)”.").foregroundStyle(Theme.textDim)
             }
             if allowsNew, !typed.isEmpty {
-                Button(results.isEmpty ? "Add “\(typed)” as a new exercise" : "Not here? Add “\(typed)”") { adding = true }
+                Button(matches.isEmpty ? "Add “\(typed)” as a new exercise" : "Not here? Add “\(typed)”") { adding = true }
                     .accessibilityIdentifier("new-exercise")
             }
         }
     }
 
-    func load() async {
-        let read = await account.reads.exerciseLibrary()
-        if let read { library = read.value }
-        failed = read == nil
+    var field: some View {
+        TextField("Search exercises", text: $query)
+            .autocorrectionDisabled()
+            .textInputAutocapitalization(.never)
+            .submitLabel(.search)
+            .accessibilityIdentifier(fieldId)
+            .task { await shelf.load(account, fresh: true) }
+            .task(id: LibraryAsk(ask: .init(query: typed), revision: shelf.revision)) { await search(typed) }
+            .onChange(of: shelf.revision, initial: true) { if !shelf.infos.isEmpty { onLoad?(shelf.infos) } }
+            .sheet(isPresented: $adding, onDismiss: deliver) {
+                NewExerciseSheet(account: account, initialName: typed) {
+                    chosen = $0
+                    adding = false
+                }
+            }
+    }
+
+    func search(_ text: String) async {
+        guard !text.isEmpty, let index = shelf.index else {
+            found = []
+            return
+        }
+        let answer = await Task.detached(priority: .userInitiated) { index.search(text, limit: Self.shown) }.value
+        guard !Task.isCancelled else { return }
+        found = answer
+        answered = text
     }
 
     func deliver() {
@@ -67,54 +94,89 @@ struct ExercisePicker: View {
     }
 }
 
-struct ExerciseRowLabel: View {
-    let x: ExerciseInfo
-    init(_ x: ExerciseInfo) { self.x = x }
+/// An exercise in any list: its name, what it trains and what it uses.
+struct ExerciseRow: View {
+    let lift: LibraryLift
+    /// Said in place of what it trains.
+    var note: String?
+
     var body: some View {
-        VStack(alignment: .leading) {
-            Text(x.name).font(Typeface.sans(17, .bold)).foregroundStyle(Theme.text)
-            if let eq = x.equipment { Text(eq).font(Typeface.mono(13)).foregroundStyle(Theme.textDim) }
+        let line = note ?? ExerciseWords.line(lift)
+        VStack(alignment: .leading, spacing: Tokens.s1) {
+            Text(lift.name).font(Words.strong).foregroundStyle(Theme.text)
+            if !line.isEmpty { Text(line).font(Words.note).foregroundStyle(Theme.textDim) }
         }
-        .frame(minHeight: 44)
+        .multilineTextAlignment(.leading)
+        .frame(maxWidth: .infinity, minHeight: Theme.minTarget, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+}
+
+/// A row to choose, with how it is done beside it.
+private struct PickerRow: View {
+    let account: Account
+    let lift: LibraryLift
+    /// Already in the workout, so there is nothing to choose.
+    let isHere: Bool
+    let choose: () -> Void
+    /// On the row, which is on screen when it is tapped; the search field may not be.
+    @State private var demo: ExerciseDemoSheet.Target?
+
+    var body: some View {
+        HStack(spacing: Tokens.s4) {
+            Button(action: choose) { ExerciseRow(lift: lift, note: isHere ? SwapChoice.hereAlready : nil) }
+                .buttonStyle(.plain)
+                .disabled(isHere)
+                .accessibilityIdentifier("add-pick-\(lift.id)")
+            Button { demo = .init(id: lift.id, name: lift.name) } label: {
+                Image(systemName: "info.circle").font(Words.heading).foregroundStyle(Theme.textDim)
+                    .frame(width: Theme.minTarget, height: Theme.minTarget)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("How to do \(lift.name)")
+            .accessibilityIdentifier("add-demo-\(lift.id)")
+        }
+        .sheet(item: $demo) { ExerciseDemoSheet(account: account, target: $0) }
     }
 }
 
 struct NewExerciseSheet: View {
     let account: Account
-    @Binding var library: [ExerciseInfo]
-    let reload: () async -> Void
     let done: (ExerciseInfo) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var new: NewExercise
     @State private var saving = false
     @State private var error: String?
 
-    init(account: Account, library: Binding<[ExerciseInfo]>, initialName: String, reload: @escaping () async -> Void,
-         done: @escaping (ExerciseInfo) -> Void) {
+    /// Close to the name typed.
+    @State private var near: [LibraryLift] = []
+
+    var shelf: ExerciseShelf { ExerciseShelf.of(account) }
+
+    init(account: Account, initialName: String, done: @escaping (ExerciseInfo) -> Void) {
         self.account = account
-        _library = library
-        self.reload = reload
         self.done = done
         _new = State(initialValue: NewExercise(name: initialName))
     }
 
     var body: some View {
-        let near = ExerciseLibrary.near(library, new.name)
         NavigationStack {
-            Form {
+            FormPage {
                 Section {
                     TextField("Name", text: $new.name).accessibilityIdentifier("new-exercise-name")
-                } footer: {
+                } footer: { FormFoot {
                     if !new.trimmedName.isEmpty, let problem = new.nameProblem { Text(problem).foregroundStyle(Theme.danger) }
-                }
+                } }
                 if !near.isEmpty {
                     Section {
                         ForEach(near) { x in
-                            Button { done(x) } label: { ExerciseRowLabel(x) }.accessibilityIdentifier("near-\(x.id)")
+                            Button { if let info = shelf.info(x.id) { done(info) } } label: { ExerciseRow(lift: x) }
+                                .accessibilityIdentifier("near-\(x.id)")
                         }
-                    } header: { Text("Already in your library?") } footer: {
+                    } header: { FormHead("Already in your library?") } footer: { FormFoot {
                         Text("Tap one to use it instead. Two entries for one movement split its history and the weight it suggests.")
-                    }
+                    } }
                 }
                 Section {
                     choice("What it uses", $new.equipment, NewExercise.equipmentChoices).accessibilityIdentifier("new-exercise-equipment")
@@ -123,21 +185,32 @@ struct NewExerciseSheet: View {
                         Text("Isolation").tag(false)
                         Text("Compound").tag(true)
                     }
-                } footer: {
+                } footer: { FormFoot {
                     Text("What it uses sets the plate maths and whether you type one side. Choose Other if you’re unsure.")
-                }
+                } }
                 Section {
                     if let error { Text(error).foregroundStyle(Theme.danger).accessibilityIdentifier("new-exercise-error") }
                     Button(saving ? "Adding…" : near.isEmpty ? "Add to library" : "None of those, add it") { Task { await save() } }
                         .disabled(saving || !new.isComplete)
                         .accessibilityIdentifier("new-exercise-save")
-                } footer: { Text("Only you can see it.") }
+                } footer: { FormFoot { Text("Only you can see it.") } }
             }
             .navigationTitle("New exercise")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(saving) } }
             .interactiveDismissDisabled(saving)
+            .task(id: LibraryAsk(ask: .init(query: new.trimmedName), revision: shelf.revision)) { await findNear(new.trimmedName) }
         }
+    }
+
+    /// Two entries for one movement split its history.
+    func findNear(_ name: String) async {
+        guard !name.isEmpty, let index = shelf.index else {
+            near = []
+            return
+        }
+        let answer = await Task.detached(priority: .userInitiated) { index.search(name, limit: 5) }.value
+        if !Task.isCancelled { near = answer }
     }
 
     func choice(_ label: String, _ value: Binding<String?>, _ options: [String]) -> some View {
@@ -151,99 +224,13 @@ struct NewExerciseSheet: View {
         saving = true
         defer { saving = false }
         do {
-            done(try await account.reads.addExercise(new, ownerId: account.ownerId))
+            let made = try await account.reads.addExercise(new, ownerId: account.ownerId)
+            await shelf.added(made)
+            done(made)
         } catch {
             self.error = error.localizedDescription
             // It may have landed: a fresh list puts it under "Already in your library?".
-            if error as? NewExerciseError == .noAnswer { await reload() }
-        }
-    }
-}
-
-/// The seed's photos and steps for one movement. The steps are kept on the
-/// phone; the photos are fetched each time and never stored.
-struct ExerciseDemoSheet: View {
-    struct Target: Identifiable {
-        let id: String, name: String
-    }
-    let account: Account
-    let target: Target
-    @Environment(\.dismiss) private var dismiss
-    @State private var demo: ExerciseDemo?
-    @State private var failed = false
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Tokens.s6) {
-                    if let demo {
-                        if demo.photos.isEmpty && demo.instructions.isEmpty {
-                            Text("No demo for this one. Exercises added by hand have no photos or steps.")
-                        }
-                        ForEach(Array(demo.photos.enumerated()), id: \.offset) { i, url in
-                            DemoPhoto(url: url, label: "\(target.name), " + (i == 0 ? "start position" : i == 1 ? "end position" : "photo \(i + 1)"))
-                        }
-                        ForEach(Array(demo.instructions.enumerated()), id: \.offset) { i, step in
-                            HStack(alignment: .firstTextBaseline, spacing: Tokens.s4) {
-                                Text("\(i + 1)").font(Typeface.mono(15)).foregroundStyle(Theme.textDim)
-                                Text(step)
-                            }
-                            .accessibilityElement(children: .combine)
-                        }
-                        if !demo.photos.isEmpty {
-                            Text("The steps are kept on this phone. Photos need a connection.")
-                                .font(Typeface.sans(13)).foregroundStyle(Theme.textDim)
-                        }
-                    } else if failed {
-                        Text("Couldn’t load the demo. It needs a connection the first time; after that the steps stay on this phone.")
-                    } else {
-                        ProgressView().frame(maxWidth: .infinity)
-                    }
-                }
-                .font(Typeface.sans(17)).foregroundStyle(Theme.text)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(Theme.gutter)
-            }
-            .background(Theme.paper.ignoresSafeArea())
-            .navigationTitle(target.name)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.accessibilityIdentifier("demo-done") }
-            }
-            .task {
-                demo = await account.reads.exerciseDemo(id: target.id)?.value
-                failed = demo == nil
-            }
-        }
-    }
-}
-
-/// One photo, absent when it cannot load.
-private struct DemoPhoto: View {
-    let url: URL
-    let label: String
-    @State private var image: UIImage?
-
-    private static let session: URLSession = {
-        let c = URLSessionConfiguration.ephemeral
-        c.urlCache = nil
-        return URLSession(configuration: c)
-    }()
-
-    var body: some View {
-        Group {
-            if let image {
-                Image(uiImage: image).resizable().scaledToFit()
-                    .clipShape(RoundedRectangle(cornerRadius: Tokens.rCard))
-                    .accessibilityLabel(label)
-            } else {
-                Color.clear.frame(height: 0).accessibilityHidden(true)
-            }
-        }
-        .task(id: url) {
-            guard let (data, response) = try? await Self.session.data(from: url),
-                  (response as? HTTPURLResponse)?.statusCode == 200 else { return }
-            image = UIImage(data: data)
+            if error as? NewExerciseError == .noAnswer { await shelf.load(account, fresh: true) }
         }
     }
 }

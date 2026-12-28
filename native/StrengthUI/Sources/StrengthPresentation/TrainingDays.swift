@@ -53,11 +53,15 @@ public struct TrainingItem: Identifiable, Equatable, Sendable {
     public var tag: String?
     /// Time, distance, sets, effort and source, joined with dots.
     public var facts: String?
-    /// "364 AU", "about 210 AU, estimated", or "load unknown".
+    /// "load 364", "load about 210, estimated", or "load unknown".
     public var load: String?
+    /// What was recorded, to open; nil for a day that is only planned.
+    public var page: DeskPage?
+    /// The lifts of a planned day, each once, in its order.
+    public var lifts: [ExerciseName]
 
     init(id: String, modality: Modality, noun: String? = nil, state: State, stateText: String, title: String,
-         tag: String? = nil, facts: String? = nil, load: String? = nil) {
+         tag: String? = nil, facts: String? = nil, load: String? = nil, page: DeskPage? = nil, lifts: [ExerciseName] = []) {
         self.id = id
         self.modality = modality
         self.noun = noun ?? modality.rawValue
@@ -67,6 +71,8 @@ public struct TrainingItem: Identifiable, Equatable, Sendable {
         self.tag = tag
         self.facts = facts
         self.load = load
+        self.page = page
+        self.lifts = lifts
     }
 
     /// Filled means done, an outline means planned (native-focus 3.3). A draft
@@ -120,7 +126,7 @@ struct TrainingDays {
             let when = on.map(Dates.shortDay) ?? "another day"
             let done = session.endedAt != nil
             return TrainingItem(id: d.id, modality: .lift, state: done ? .done : .open,
-                                stateText: done ? "Done on \(when)" : "Started \(when), not finished", title: Self.title(d))
+                                stateText: done ? "Done on \(when)" : "Started \(when), not finished", title: Self.title(d), page: .session(session.id))
         }
         for s in week.sessions where date(s) == day && !merged.contains(s.id) {
             let from = s.plannedWorkoutId.flatMap { id in (week.days + week.otherDays).first { $0.id == id } }
@@ -143,12 +149,13 @@ struct TrainingDays {
         } else {
             (state, text) = (.planned, "Planned")
         }
-        return TrainingItem(id: d.id, modality: .lift, state: state, stateText: text, title: Self.title(d), facts: exercises(d.id))
+        return TrainingItem(id: d.id, modality: .lift, state: state, stateText: text, title: Self.title(d),
+                            facts: exercises(d.id).map { $0.map(\.name).joined(separator: ", ") }, lifts: exercises(d.id) ?? [])
     }
 
     func item(_ s: HistorySession, title: String, tag: String?) -> TrainingItem {
         guard s.endedAt != nil else {
-            return TrainingItem(id: s.id, modality: .lift, state: .open, stateText: "Started, not finished", title: title, tag: tag)
+            return TrainingItem(id: s.id, modality: .lift, state: .open, stateText: "Started, not finished", title: title, tag: tag, page: .session(s.id))
         }
         let load = loads[s.id]
         let sets = week.setCounts.first { $0.sessionId == s.id }?.totalSets
@@ -158,16 +165,16 @@ struct TrainingDays {
         let facts = [minutes, sets.map { $0 == 1 ? "1 set" : "\($0) sets" } ?? "no sets logged",
                      s.sessionRpe.map { "RPE \(Self.trimmed($0))" } ?? "unrated"]
         return TrainingItem(id: s.id, modality: .lift, state: .done, stateText: "Done", title: title, tag: tag,
-                            facts: facts.compactMap { $0 }.joined(separator: " · "), load: Self.load(load))
+                            facts: facts.compactMap { $0 }.joined(separator: " · "), load: Self.load(load), page: .session(s.id))
     }
 
-    /// "Barbell Squat, Barbell Deadlift": each exercise once, in plan order.
-    func exercises(_ day: String) -> String? {
+    /// Each exercise once, in plan order; nil when none were read.
+    func exercises(_ day: String) -> [ExerciseName]? {
         let names = Dictionary(week.exercises.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
         var seen: Set<String> = []
         let rows = week.lifts.filter { $0.plannedWorkoutId == day }.sorted { $0.position < $1.position }
             .filter { seen.insert($0.exerciseId).inserted }
-        return rows.isEmpty ? nil : rows.map { names[$0.exerciseId] ?? "an exercise" }.joined(separator: ", ")
+        return rows.isEmpty ? nil : rows.map { ExerciseName(id: $0.exerciseId, name: names[$0.exerciseId] ?? "an exercise") }
     }
 
     // MARK: Runs
@@ -184,7 +191,7 @@ struct TrainingDays {
                 id: a.id, modality: .run, noun: watchLift ? nil : Sport.noun(a.sport), state: .done, stateText: "Done \(EnduranceText.clock(started, zone))", title: row.title,
                 tag: watchLift ? "Watch copy, not counted" : nil,
                 facts: [row.facts.isEmpty ? nil : row.facts, hr, row.rating, row.source == "entered by you" ? row.source : "from \(row.source)"].compactMap { $0 }.joined(separator: " · "),
-                load: watchLift ? nil : Self.load(loads[a.id])
+                load: watchLift ? nil : Self.load(loads[a.id]), page: .activity(a.id)
             )
         }
     }
@@ -194,13 +201,13 @@ struct TrainingDays {
     func date(_ s: HistorySession) -> String? { Dates.instant(s.startedAt).map { Dates.localDate($0, zone) } }
 
     static func title(_ d: PlannedDay) -> String {
-        d.label.flatMap { $0.isEmpty ? nil : $0 } ?? "Day \((d.dayIndex ?? 0) + 1)"
+        DayTitle.of(d.label, index: d.dayIndex)
     }
 
     /// Rated load, or an estimate named as one, or neither.
     static func load(_ l: SessionLoad?) -> String {
-        if let au = l?.loadAu { return "\(EnduranceText.whole(au)) AU" }
-        if let est = l?.loadAuEst { return "about \(EnduranceText.whole(est)) AU, estimated" }
+        if let au = l?.loadAu { return "load \(EnduranceText.whole(au))" }
+        if let est = l?.loadAuEst { return "load about \(EnduranceText.whole(est)), estimated" }
         return "load unknown"
     }
 
@@ -264,9 +271,9 @@ enum LoadText {
             return GlanceLine(label: "Load", value: "No sessions this week", detail: usual(l))
         }
         var value: [String] = []
-        if let au = l.loadAu { value.append("\(EnduranceText.whole(au)) AU rated") }
-        if let est = l.loadAuEst { value.append("about \(EnduranceText.whole(est)) AU estimated") }
-        let figures = value.isEmpty ? "Load unknown" : value.joined(separator: " + ")
+        if let au = l.loadAu { value.append(EnduranceText.whole(au)) }
+        if let est = l.loadAuEst { value.append("about \(EnduranceText.whole(est)) estimated") }
+        let figures = value.isEmpty ? "Load unknown" : value.joined(separator: ", plus ")
         let left = l.sessions - l.ratedSessions - l.estimatedSessions
         let missing = [
             left > 0 ? "\(left) unrated and left out" : nil,
@@ -279,6 +286,6 @@ enum LoadText {
 
     static func usual(_ l: LoadLine) -> String {
         guard let u = l.usual else { return l.usualMissing ?? "vs usual: not enough data" }
-        return "your usual week \(EnduranceText.whole(u.minAu)) to \(EnduranceText.whole(u.maxAu)) AU (\(u.weeks) weeks)"
+        return "your usual week \(EnduranceText.whole(u.minAu)) to \(EnduranceText.whole(u.maxAu)), from \(TrendsText.count(u.weeks, "week"))"
     }
 }

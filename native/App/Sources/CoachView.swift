@@ -179,8 +179,9 @@ struct CoachView: View {
                     Button { Task { await send() } } label: {
                         Image(systemName: "arrow.up").font(.system(size: 18, weight: .bold))
                             .frame(width: 48, height: 48)
-                            .foregroundStyle(Theme.onAccent)
-                            .background(canSend ? Theme.accent : Theme.completed, in: Circle())
+                            .foregroundStyle(canSend ? Theme.onAccent : Theme.textDim)
+                            .background(canSend ? Theme.accent : Theme.key, in: Circle())
+                            .overlay(Circle().stroke(canSend ? Color.clear : Theme.rule, lineWidth: 1))
                     }
                     .disabled(!canSend)
                     .accessibilityLabel("Send")
@@ -232,7 +233,7 @@ struct CoachView: View {
             let type = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType
             guard let data = try? Data(contentsOf: url),
                   let a = CoachAttachment.make(name: url.lastPathComponent, type: type, bytes: data) else {
-                error = "Can’t read \(url.lastPathComponent) — try a photo, PDF, CSV or text file"
+                error = "Can’t read \(url.lastPathComponent). Try a photo, PDF, CSV or text file"
                 continue
             }
             files.append(a)

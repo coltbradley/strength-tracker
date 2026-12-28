@@ -1,6 +1,7 @@
 // Week (ST-133; frames W1 to W3): a row per day, then the server's totals.
 
 import Foundation
+import StrengthCore
 import StrengthReads
 
 public struct WeekDay: Identifiable, Equatable, Sendable {
@@ -22,7 +23,7 @@ public struct WeekModel: Equatable, Sendable {
     public var totals: [GlanceLine]
     public var note: String
 
-    public static func build(_ w: TrainingWeek, now: Date) -> WeekModel {
+    public static func build(_ w: TrainingWeek, now: Date, unit: LoadUnit) -> WeekModel {
         let days = TrainingDays(w)
         let current = w.picture.lines.load.weekStart
         let gap = (Dates.dayNumber(w.weekStart) ?? 0) - (Dates.dayNumber(current) ?? 0)
@@ -34,15 +35,21 @@ public struct WeekModel: Equatable, Sendable {
                 WeekDay(id: day, title: Dates.shortDay(day), isToday: day == days.today, items: days.items(on: day),
                         empty: day < days.today ? "Nothing planned or recorded" : "Nothing planned")
             },
-            totals: gap > 0 ? [plan(w, days)] : totals(w, days), note: days.plannedRuns
+            totals: gap > 0 ? [plan(w, days)] : totals(w, days, unit), note: days.plannedRuns
         )
     }
 
-    /// Load, then the lead's row, the other side's, and the plan's two counts.
-    static func totals(_ w: TrainingWeek, _ days: TrainingDays) -> [GlanceLine] {
+    /// What was lifted, the load, then the lead's row, the other side's, and the plan's two counts.
+    static func totals(_ w: TrainingWeek, _ days: TrainingDays, _ unit: LoadUnit) -> [GlanceLine] {
         let load = w.totals?.load.map { LoadText.line($0.line) } ?? GlanceLine(label: "Load", value: "No sessions this week")
         let run = running(w), legs = legs(w.totals?.legs)
-        return [load] + (days.lead == .strength ? [legs, run] : [run, legs]) + [plan(w, days)]
+        return [lifting(w.totals?.plan, unit), load] + (days.lead == .strength ? [legs, run] : [run, legs]) + [plan(w, days)]
+    }
+
+    static func lifting(_ p: WeekPlan?, _ unit: LoadUnit) -> GlanceLine {
+        guard let p, let sets = p.workingSets, sets > 0 || (p.sessions ?? 0) > 0 else { return GlanceLine(label: "Lifting", value: "No sets this week") }
+        return GlanceLine(label: "Lifting", value: [p.sessions.map { TrendsText.count($0, "session") }, LiftedText.line(sets: sets, kg: p.tonnageKg, unit)]
+            .compactMap { $0 }.joined(separator: " · "))
     }
 
     static func running(_ w: TrainingWeek) -> GlanceLine {
@@ -66,9 +73,9 @@ public struct WeekModel: Equatable, Sendable {
     static func legs(_ l: WeekLegs?) -> GlanceLine {
         let muscles = l.map { [("quads", $0.quadricepsSets), ("glutes", $0.glutesSets), ("hamstrings", $0.hamstringsSets),
                                ("calves", $0.calvesSets), ("adductors", $0.adductorsSets)] } ?? []
-        guard muscles.contains(where: { $0.1 > 0 }) else { return GlanceLine(label: "Legs", value: "No lower-body hard sets logged this week") }
+        guard muscles.contains(where: { $0.1 > 0 }) else { return GlanceLine(label: "Legs", value: "No lower-body working sets logged this week") }
         return GlanceLine(label: "Legs", value: muscles.map { "\($0.0) \(TrainingDays.trimmed($0.1))" }.joined(separator: " · "),
-                          detail: "lower-body hard sets")
+                          detail: "lower-body working sets")
     }
 
     /// Planned and done, side by side and never divided.
