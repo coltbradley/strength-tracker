@@ -120,7 +120,7 @@ public struct SceneLook: Equatable, Sendable {
         l.roof = colour("#b09c86")
         l.lawn = colour("#4c6a3c")
         l.lamps = 0.85
-        l.landmarkCalm = 0.35
+        l.landmarkCalm = 0.55
         l.line = colour("#ffa42e")
         l.lineEdge = colour("#1c1008")
         return l
@@ -171,7 +171,7 @@ public struct SceneLook: Equatable, Sendable {
         l.street = SIMD4(colour("#a59f92"), 1)
         l.walls = [colour("#efe9da"), colour("#cfc8b8")]
         l.roof = colour("#faf6ea")
-        l.landmarkCalm = 0.7
+        l.landmarkCalm = 0.9
         l.lawn = colour("#cfd3b8")
         l.trailEdge = SIMD4(colour("#f8f3e6"), 0.55)
         l.nameInk = colour("#060505")

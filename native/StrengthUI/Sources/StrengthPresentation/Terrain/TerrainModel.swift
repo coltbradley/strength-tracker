@@ -36,6 +36,9 @@ public struct TerrainLabel: Equatable, Sendable, Identifiable {
     public var kind: Kind
     public var text: String
     public var at: SIMD3<Float>
+    /// What stands below a landmark's name: down to where, and how far to each side.
+    var foot: Float?
+    var half: Float = 0
     public var id: String { "\(kind) \(text)" }
 }
 
@@ -72,7 +75,8 @@ public struct TerrainModel: Sendable {
     let unitsPerMetre: Float
     let unitsPerCell: Float
 
-    public init?(route: RouteDrawing, grid: TerrainGrid, peaks: [Peak] = []) {
+    /// `bridges` are the map's own, in `Mercator` units: a run over one is held up there.
+    public init?(route: RouteDrawing, grid: TerrainGrid, peaks: [Peak] = [], bridges: [[SIMD2<Double>]] = []) {
         let box = grid.box
         let measured = grid.heights.filter { !$0.isNaN }
         guard let low = measured.min() else { return nil }
@@ -136,7 +140,11 @@ public struct TerrainModel: Sendable {
                 return (spot(p), Lane(at: spot(k.at), lane: Float(k.lane), wide: Float(k.wide)))
             }, on: surface)
         }
-        let whole = lifted(route.lines.enumerated().flatMap { laid($1, RouteSpan(line: $0, from: 0, to: .infinity)) }), line = whole.map(\.line)
+        let onGround = route.lines.enumerated().flatMap { laid($1, RouteSpan(line: $0, from: 0, to: .infinity)) }
+        for piece in onGround where !bridges.isEmpty {
+            decks += Self.held(piece.line, bridges.map { $0.map { let p = surface.spot($0.x, $0.y); return SIMD2(p.0, p.1) } }, but: decks, unit: unit) { surface.height($0.x, $0.y) }
+        }
+        let whole = lifted(onGround), line = whole.map(\.line)
         guard let first = line.first?.first, let last = line.last?.last else { return nil }
         self.line = line
         lanes = route.strands == nil ? [] : whole.map(\.lanes)
@@ -163,10 +171,10 @@ public struct TerrainModel: Sendable {
         for d in decks where d.bridge.isNamed {
             guard let t = d.bridge.spans.first?.towers.first(where: { abs(surface.spot(Mercator.x($0.lon), Mercator.y($0.lat)).0) < Self.size / 2 }) else { continue }
             let at = surface.spot(Mercator.x(t.lon), Mercator.y(t.lat)), road = d.near(SIMD2(at.0, at.1)).at
-            labels.append(TerrainLabel(kind: .landmark, text: d.bridge.name, at: SIMD3(road.x, road.y + ((d.bridge.top - low) * up - road.y) * SceneLandmarks.taller, road.z)))
+            labels.append(TerrainLabel(kind: .landmark, text: d.bridge.name, at: SIMD3(road.x, road.y + ((d.bridge.top - low) * up - road.y) * SceneLandmarks.taller, road.z), foot: road.y, half: d.half))
         }
         for l in landmarks where l.landmark.isNamed {
-            labels.append(TerrainLabel(kind: .landmark, text: l.landmark.name, at: l.at + SIMD3(0, l.landmark.tall * up * l.landmark.larger, 0)))
+            labels.append(TerrainLabel(kind: .landmark, text: l.landmark.name, at: l.at + SIMD3(0, l.landmark.tall * up * l.landmark.larger, 0), foot: l.at.y, half: max(10, l.landmark.clears) * 0.7 * l.landmark.larger * unit))
         }
         label(.north, "N", box.west + box.width / 2, box.north)
         let known = labels.filter { $0.kind == .landmark }.map(\.at)
@@ -210,7 +218,7 @@ public struct TerrainModel: Sendable {
     func isUnderBridge(_ p: SIMD2<Float>) -> Bool {
         decks.contains { d in
             let n = d.near(p)
-            return n.off < 30 * unitsPerMetre && n.at.y > (height(x: p.x, z: p.y) ?? 0) + 8 * unitsPerMetre * Self.exaggeration
+            return n.off < max(30 * unitsPerMetre, d.half + 10 * unitsPerMetre) && n.at.y > (height(x: p.x, z: p.y) ?? 0) + 8 * unitsPerMetre * Self.exaggeration
         }
     }
 

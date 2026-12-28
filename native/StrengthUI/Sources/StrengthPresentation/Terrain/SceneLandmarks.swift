@@ -86,7 +86,7 @@ enum SceneLandmarks {
                 let v = TerrainModel.unit(Point(c.x - a.x, 0, c.z - a.z))
                 return Point(-v.z, 0, v.x)
             }
-            let whole = d.along[d.along.count - 1], deep = max(9 * up, 0.007)
+            let whole = d.along[d.along.count - 1], deep = max((b.spans.isEmpty ? 4.5 : 9) * up, 0.007)
             /// The way below the road down to the ground or a little into the sea.
             func ground(_ p: Point) -> Float { (model.height(x: p.x, z: p.z) ?? 0) - 0.012 }
 
@@ -119,17 +119,19 @@ enum SceneLandmarks {
                 for t in towers {
                     let p = d.at(t), side = across(t), high = top(t), wide = max(0.006, 11 * unit), ahead = Point(side.z, 0, -side.x)
                     if b.hasLegs {
+                        // Above a run it is as slim as it can be, or it hides the line behind it.
+                        let slim: Float = d.isCrossed ? 0.66 : 1
                         let out = half + wide * 0.4
                         for k in [-1, 1] as [Float] {
                             // Slimmer with each step up.
                             let q = p + side * (out * k)
-                            for (from, to, share) in [(ground(p), p.y, 1.25), (p.y, p.y + (high - p.y) * 0.5, 1), (p.y + (high - p.y) * 0.5, high, 0.78)] as [(Float, Float, Float)] {
+                            for (from, to, share) in [(ground(p), p.y, 1.25), (p.y, p.y + (high - p.y) * 0.5, slim), (p.y + (high - p.y) * 0.5, high, slim * 0.78)] as [(Float, Float, Float)] {
                                 bar(Point(q.x, from, q.z), Point(q.x, to, q.z), wide * share, wide * share, ink)
                             }
                         }
                         for (share, tall) in [(0.24, 1.1), (0.50, 1), (0.75, 0.9), (0.965, 0.9)] as [(Float, Float)] {
                             let m = Point(p.x, p.y + (high - p.y) * share, p.z)
-                            bar(m - side * out, m + side * out, wide * 0.55, wide * 0.7 * tall, ink)
+                            bar(m - side * out, m + side * out, wide * 0.55 * slim, wide * 0.7 * tall * slim, ink)
                         }
                         // Crossed below the road.
                         let foot = max(0, ground(p) + 0.012), h = p.y - deep - foot
@@ -138,7 +140,7 @@ enum SceneLandmarks {
                         }
                         bar(Point(p.x, ground(p), p.z) - ahead * 0, Point(p.x, max(0, ground(p) + 0.012) + 0.008, p.z), out + wide * 1.8, wide * 2.2, inks[.stone]!)
                     } else {
-                        bar(Point(p.x, ground(p), p.z), Point(p.x, high, p.z), wide * 1.1, wide * 1.1, ink)
+                        bar(Point(p.x, ground(p), p.z), Point(p.x, high, p.z), wide * 0.85, wide * 0.85, ink)
                     }
                 }
                 // The cables: from end to tower a long slack, between towers a curve down to the road.
@@ -178,13 +180,13 @@ extension SceneLook {
     /// A landmark's own colour, as far as this look has colours.
     func ink(_ ink: Landmark.Ink) -> Colour {
         let own: Colour = switch ink {
-        case .orange: Self.colour("#d1451f")
+        case .orange: Self.colour("#bd4327")
         case .white: Self.colour("#f6efe2")
         case .stone: Self.colour("#c9b7a0")
         case .glass: Self.colour("#7d9aac")
         case .terracotta: Self.colour("#c98a62")
         case .dark: Self.colour("#4a3f3c")
         }
-        return own + (walls[ink == .white ? 0 : 1] - own) * (ink == .orange ? landmarkCalm * 0.5 : landmarkCalm)
+        return own + (walls[ink == .white ? 0 : 1] - own) * (ink == .orange ? landmarkCalm * 0.6 : landmarkCalm)
     }
 }
