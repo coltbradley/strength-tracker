@@ -527,12 +527,15 @@ struct TodayView: View {
     private func setCount(_ id: String, _ account: Account, _ rows: LocalSync?) async -> SetTally? {
         let isMe = account.worker.identityMatches()
         if let one = await rows?.session(id, identityMatches: isMe) { return SetTally(one.value.sets) }
+        // What the server had been given before it was asked: a set among it that is not in a fresh answer was fixed elsewhere.
+        let sent = Set((try? account.log.ackedIds()) ?? [])
         let server = await account.reads.sessionSets(sessionId: id)
         let isFresh = server != nil && server?.stale == nil
         // Begun here, every set of it is in this phone's log.
         let begunHere = ((try? account.log.forSession(id)) ?? []).contains { $0.name == .insertSession }
         guard isFresh || begunHere else { return nil }
-        return (try? SessionWrites.liveSets(account.log, sessionId: id, serverSets: server?.value ?? [], identityMatches: isMe)).map { SetTally($0) }
+        return (try? SessionWrites.liveSets(account.log, sessionId: id, serverSets: server?.value ?? [], identityMatches: isMe,
+                                              settled: isFresh ? sent : [])).map { SetTally($0) }
     }
 
     // MARK: dates

@@ -271,10 +271,13 @@ struct SessionDetailView: View {
             record.names.merge(answer.value.names) { $1 }
             return
         }
+        // What the server had been given before it was asked: a set among it that is not in a fresh answer was fixed elsewhere.
+        let sent = Set((try? account.log.ackedIds()) ?? [])
         let server = await account.reads.sessionSets(sessionId: id)
         record.isFresh = server != nil && server?.stale == nil
         record.sets = (try? SessionWrites.liveSets(account.log, sessionId: id, serverSets: server?.value ?? [],
-                                                   identityMatches: account.worker.identityMatches())) ?? []
+                                                   identityMatches: account.worker.identityMatches(),
+                                                   settled: record.isFresh ? sent : [])) ?? []
         async let notesAnswer = account.records.setNotes(sessionId: id, setIds: sets.map(\.id))
         async let skipsAnswer = account.records.skips(sessionId: id)
         let savedNotes = await notesAnswer, savedSkips = await skipsAnswer
