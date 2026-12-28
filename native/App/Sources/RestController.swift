@@ -3,6 +3,7 @@
 // rest, keyed by its start, and never for "End rest now" (AGENTS).
 
 import ActivityKit
+import CoreBridge
 import Foundation
 import Observation
 import UserNotifications
@@ -27,6 +28,9 @@ final class RestController {
     private var clock: RestState?
     /// The rest to show, if any.
     var rest: RestState? { clock?.shown == false ? nil : clock }
+    /// The countdown has run out; the clock goes on, for the next set's rest.
+    private(set) var isOver = false
+    @ObservationIgnored private var ending: Task<Void, Never>?
     private var activity: Activity<RestActivityAttributes>?
     private static let key = "rest_state_v1"
 
@@ -35,6 +39,7 @@ final class RestController {
            let r = try? JSONDecoder().decode(RestState.self, from: data) {
             clock = r
             activity = Activity<RestActivityAttributes>.activities.first { $0.attributes.sessionId == r.sessionId }
+            watchForTheEnd()
         }
     }
 
@@ -46,14 +51,15 @@ final class RestController {
         return Int(s.rounded())
     }
 
-    func start(sessionId: String, seconds: Int, shown: Bool, sound: Bool, exerciseName: String, next: String?) {
+    func start(sessionId: String, seconds: Int, shown: Bool, sound: Bool, exerciseName: String, next: String?,
+               startedAt now: Date = Date()) {
         stop(cancelNotification: true)
-        let now = Date()
         let r = RestState(sessionId: sessionId, startedAt: now, endsAt: now.addingTimeInterval(TimeInterval(seconds)),
                           exerciseName: exerciseName, next: next, shown: shown && seconds > 0, sound: sound)
         clock = r
         persist()
-        guard rest != nil else { return }
+        watchForTheEnd()
+        guard rest != nil, !isOver else { return }
         scheduleNotification(r)
         startActivity(r)
     }
@@ -66,6 +72,23 @@ final class RestController {
         }
         clock = nil
         persist()
+        watchForTheEnd()
+        endActivity()
+    }
+
+    /// "End rest now": the countdown and its alert go, the clock stays, so the
+    /// next set still records how long the rest really was.
+    func endEarly() {
+        guard var r = clock else { return }
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [r.notificationId])
+        r.shown = false
+        clock = r
+        persist()
+        watchForTheEnd()
+        endActivity()
+    }
+
+    private func endActivity() {
         let current = activity
         activity = nil
         let all = Activity<RestActivityAttributes>.activities
@@ -75,17 +98,46 @@ final class RestController {
         }
     }
 
+    /// −30 and +30, while the rest runs. Once it is over its alert has fired,
+    /// and moving the end would fire it again.
     func add(seconds: Int) {
-        guard var r = rest else { return }
-        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [r.notificationId])
-        r.endsAt = max(Date(), r.endsAt).addingTimeInterval(TimeInterval(seconds))
+        let now = Date()
+        guard var r = rest, r.endsAt > now else { return }
+        r.endsAt = RestRules.moved(r.endsAt, by: seconds, now: now)
+        guard r.endsAt > now else {
+            UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [r.notificationId])
+            clock = r
+            persist()
+            watchForTheEnd()
+            endActivity()
+            return
+        }
         clock = r
         persist()
-        scheduleNotification(r)
+        watchForTheEnd()
+        scheduleNotification(r) // the same identifier: it replaces the one before
         let state = RestActivityAttributes.ContentState(startedAt: r.startedAt, endsAt: r.endsAt,
                                                         exerciseName: r.exerciseName, next: r.next)
         let a = activity
         Task { await a?.update(ActivityContent(state: state, staleDate: r.endsAt)) }
+    }
+
+    /// Flips `isOver` once, at the end, so a screen need not ask every second.
+    private func watchForTheEnd() {
+        ending?.cancel()
+        ending = nil
+        guard let r = rest else {
+            isOver = false
+            return
+        }
+        let left = r.endsAt.timeIntervalSinceNow
+        isOver = left <= 0
+        guard left > 0 else { return }
+        ending = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(left))
+            guard !Task.isCancelled else { return }
+            self?.isOver = true
+        }
     }
 
     private func persist() {

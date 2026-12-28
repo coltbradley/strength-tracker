@@ -17,6 +17,7 @@ final class LogASetSmokeTests: XCTestCase {
         let log = app.buttons["log-set"]
         XCTAssertTrue(log.waitForExistence(timeout: 10))
         XCTAssertEqual(app.textFields["load-field"].value as? String, "60")
+        wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: log)], timeout: 10)
         log.tap()
 
         let line = app.staticTexts["last-set-line"]
@@ -42,10 +43,14 @@ final class LogASetSmokeTests: XCTestCase {
         XCTAssertEqual(app.buttons["session-menu"].label.contains("0/12"), true)
 
         app.buttons["session-menu"].tap()
-        app.buttons["Finish workout"].tap()
+        app.buttons["Finish session"].tap()
         let finish = app.buttons["finish"]
         XCTAssertTrue(finish.waitForExistence(timeout: 5))
         finish.tap()
+        // The finished session's own page, then back to Today.
+        let done = app.buttons["session-done"]
+        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        done.tap()
         XCTAssertTrue(app.buttons["tab-train"].waitForExistence(timeout: 5))
     }
 }

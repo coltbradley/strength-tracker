@@ -78,6 +78,8 @@ struct RootView: View {
         .background(Theme.paper.ignoresSafeArea())
         .onAppear { model.settings[SettingKeys.appearance].apply() }
         .onChange(of: model.settings[SettingKeys.appearance]) { _, a in a.apply() }
+        // A rest belongs to the account that was lifting: its alert goes with it.
+        .onChange(of: model.phase) { _, phase in if phase == .signedOut { rest.stop() } }
         .fullScreenCover(item: $model.presentedSession) { s in
             if let account = model.account {
                 SessionView(model: SessionModel(session: s, account: account, rest: rest,

@@ -117,6 +117,15 @@ struct Draft: Equatable {
     var carried: TypedValue?
     var carriedText: String?
 
+    /// The lifter's own number: from here it is what they typed, not the plan's.
+    mutating func type(_ text: String) {
+        guard text != load else { return }
+        load = text
+        source = nil
+        carried = nil
+        carriedText = nil
+    }
+
     /// What to write: the carried pair while untouched, else the field in `unit`.
     func typedForWrite(_ unit: LoadUnit) -> (value: Double, unit: LoadUnit)? {
         if let carried, load == carriedText { return (carried.value, carried.unit) }
@@ -124,6 +133,13 @@ struct Draft: Equatable {
         guard let v = Double(text.isEmpty ? "0" : text) else { return nil }
         return (v, unit)
     }
+}
+
+/// What the lifter has entered on the finish, kept across a "Back".
+struct EndDraft: Equatable {
+    var rpe: Double?
+    var bodyweight = ""
+    var note = ""
 }
 
 /// How a typed pair reads in `unit`: as typed in its own unit, else a quote.
@@ -155,6 +171,10 @@ final class SessionModel {
     var openEntryId: String?
     var unit: LoadUnit
     var loading = true
+    /// The first reads have answered or failed. The plan is on screen before
+    /// that, but LOG waits: the sets decide `set_index`, and the equipment
+    /// decides whether a number is one hand's.
+    private(set) var ready = false
     var asOf: Date?
     var stale: StaleReason?
     var error: String?
@@ -178,6 +198,12 @@ final class SessionModel {
     var discardAttempt: String?
     /// What became of a discard that is not done yet (waiting, refused).
     var discardNotice: String?
+    var end = EndDraft()
+
+    /// Notes on sets another device logged, and whether they have been read.
+    private var serverNotes: [String: String] = [:]
+    private var knowsServerNotes = false
+    private var tapLock = TapLock()
 
     init(session: ActiveSession, account: Account, rest: RestController, deviceUnit: LoadUnit) {
         self.session = session
@@ -200,12 +226,21 @@ final class SessionModel {
     private var extras: [ExtraExercise] = []
     private var planLoaded = false
 
+    /// The reads go together, and the plan shows as soon as it is here: in
+    /// turn, each with its own time limit, they held the screen blank for a
+    /// minute on a weak connection.
     func load() async {
         loading = true
         defer { loading = false }
         prefs = account.prefs.state().prefs
+        extras = (try? account.log.value([ExtraExercise].self, for: "session_extras:\(session.id)")) ?? []
+        for x in extras { exerciseInfo[x.id] = ExerciseInfo(id: x.id, name: x.name, equipment: x.equipment) }
+        skips = (try? account.log.value([String: SkipRecord].self, for: "session_skips:\(session.id)")) ?? [:]
+        let reads = account.reads, sessionId = session.id
+        async let setsRead = reads.sessionSets(sessionId: sessionId)
+
         var rx: [ResolvedPrescription] = []
-        if let pw = session.plannedWorkoutId, let r = await account.reads.prescriptions(plannedWorkoutId: pw) {
+        if let pw = session.plannedWorkoutId, let r = await reads.prescriptions(plannedWorkoutId: pw) {
             rx = r.value
             asOf = r.fetchedAt
             stale = r.stale
@@ -214,33 +249,66 @@ final class SessionModel {
         rxRows = sorted.map(RxRow.init)
         rxById = Dictionary(sorted.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         knownRxIds = Set(rxRows.map(\.id))
-        extras = (try? account.log.value([ExtraExercise].self, for: "session_extras:\(session.id)")) ?? []
-        for x in extras { exerciseInfo[x.id] = ExerciseInfo(id: x.id, name: x.name, equipment: x.equipment) }
-        skips = (try? account.log.value([String: SkipRecord].self, for: "session_skips:\(session.id)")) ?? [:]
-        let read = await account.reads.sessionSets(sessionId: session.id)
+        planLoaded = true
+        refreshSets()
+        let opening = openEntryId == nil ? firstUnfinished()?.id ?? entries.first?.id : nil
+        if let opening { openEntryId = opening }
+
+        let planned = Array(Set(rx.map(\.exerciseId) + extras.map(\.id)))
+        async let infoRead = Self.exercises(planned, reads)
+        async let lastRead = Self.lastActuals(planned, reads, excluding: sessionId)
+        let read = await setsRead
         if let read { serverSets = read.value }
         blockedReason = try? SessionWrites.logBlockedReason(
-            account.log, sessionId: session.id, serverReadFresh: read != nil && read?.stale == nil)
+            account.log, sessionId: sessionId, serverReadFresh: read != nil && read?.stale == nil)
+        let info = await infoRead, last = await lastRead
+        for e in info { exerciseInfo[e.id] = e }
+        lastActuals.merge(last) { $1 }
         refreshSets()
-        // Names and equipment for the plan's exercises AND any set's, so an
-        // entry built for orphan sets is named (Entries.buildEntries).
-        let exerciseIds = Array(Set(rx.map(\.exerciseId) + sets.map(\.row.exerciseId)))
-        if let ex = await account.reads.exercises(ids: exerciseIds) {
-            for e in ex.value { exerciseInfo[e.id] = e }
+        // An exercise only the sets know, so an entry built for orphan sets is
+        // named (Entries.buildEntries).
+        let others = Set(sets.map(\.row.exerciseId)).subtracting(planned)
+        if !others.isEmpty {
+            let info = await Self.exercises(Array(others), reads)
+            let last = await Self.lastActuals(Array(others), reads, excluding: sessionId)
+            for e in info { exerciseInfo[e.id] = e }
+            lastActuals.merge(last) { $1 }
+            rebuildEntries()
         }
-        planLoaded = true
-        rebuildEntries()
-        let exerciseIdsForLast = Array(Set(entries.map(\.exerciseId)))
-        if let last = await account.reads.lastActuals(exerciseIds: exerciseIdsForLast, excludingSession: session.id) {
-            lastActuals = last.value
-        }
-        if openEntryId == nil { openEntryId = firstUnfinished()?.id ?? entries.first?.id }
+        // The sets can say the first exercise is already done, unless the lifter has moved on.
+        if openEntryId == opening { openEntryId = firstUnfinished()?.id ?? openEntryId ?? entries.first?.id }
+        ready = true
+        await readServerNotes()
+    }
+
+    private static func exercises(_ ids: [String], _ reads: StrengthSync) async -> [ExerciseInfo] {
+        ids.isEmpty ? [] : await reads.exercises(ids: ids)?.value ?? []
+    }
+
+    private static func lastActuals(_ ids: [String], _ reads: StrengthSync, excluding: String) async -> [String: LastActual] {
+        ids.isEmpty ? [:] : await reads.lastActuals(exerciseIds: ids, excludingSession: excluding)?.value ?? [:]
+    }
+
+    /// Sets this phone did not write, whose notes only the server holds.
+    private var foreignSets: Set<String> {
+        let mine = ((try? account.log.forSession(session.id)) ?? []).filter { $0.name == .logSet }.compactMap(\.entityId)
+        return Set(serverSets.map(\.id)).subtracting(mine)
+    }
+
+    private func readServerNotes() async {
+        let ids = foreignSets
+        guard !ids.isEmpty, let read = await account.records.setNotes(sessionId: session.id, setIds: ids.sorted()) else { return }
+        serverNotes = Dictionary(read.value.map { ($0.setId, $0.note) }, uniquingKeysWith: { _, last in last })
+        knowsServerNotes = read.stale == nil
+        refreshSets()
     }
 
     func refreshSets() {
         sets = (try? SessionWrites.liveSets(account.log, sessionId: session.id, serverSets: serverSets,
                                             identityMatches: identityMatches)) ?? sets
-        notes = (try? SessionWrites.localNotes(account.log, sessionId: session.id)) ?? notes
+        if let mine = try? SessionWrites.localNotes(account.log, sessionId: session.id) {
+            notes = serverNotes.merging(mine) { $1 }
+        }
         rebuildEntries()
     }
 
@@ -318,9 +386,9 @@ final class SessionModel {
         }
     }
 
-    /// "warmup 2" / "set 3": what `e`'s next set is, for the rest banner.
+    /// "warm-up 2" / "set 3": what `e`'s next set is, for the rest banner.
     func nextSetLabel(_ e: Entry) -> String {
-        nextKind(e) == .warmup ? "warmup \(count(e, .warmup) + 1)" : "set \(progress(e) + 1)"
+        nextKind(e) == .warmup ? "warm-up \(count(e, .warmup) + 1)" : "set \(progress(e) + 1)"
     }
 
     /// How far `e` has got in one kind's round, as the round maths counts it
@@ -353,6 +421,21 @@ final class SessionModel {
     }
 
     func firstUnfinished() -> Entry? { entries.first { !isFinished($0) } }
+
+    /// Every exercise is met or skipped: finishing is what is left.
+    var nothingLeft: Bool {
+        let open = entries.first { $0.id == openEntryId }
+        return SessionWords.nothingLeft(finished: entries.map(isFinished),
+                                        openIsPlanned: open.map { !$0.brackets.isEmpty || skips[$0.id] != nil } ?? false)
+    }
+
+    /// "Set 2 of 3", for `e`'s next set.
+    func step(_ e: Entry) -> String {
+        let warm = nextKind(e) == .warmup
+        return SessionWords.step(isWarmup: warm, done: warm ? count(e, .warmup) : progress(e), of: warm ? e.warmupSets : e.targetSets)
+    }
+
+    func coachNotes(_ e: Entry) -> [String] { SessionWords.coachNotes(e.brackets.map(\.notes)) }
 
     // MARK: load presentation (ST-153)
 
@@ -464,7 +547,9 @@ final class SessionModel {
     // MARK: drafts
 
     func draft(for e: Entry) -> Draft {
-        if let d = drafts[e.id] { return d }
+        // Staged as another kind (the warm-ups were skipped or un-skipped
+        // since), a draft would log a working set as a warm-up.
+        if let d = drafts[e.id], (d.setType == .warmup) == (nextKind(e) == .warmup) { return d }
         // Warmups and working sets walk their own brackets and carry their
         // own numbers: the warmup's 60 is not the top set.
         let kind = nextKind(e)
@@ -540,6 +625,7 @@ final class SessionModel {
     /// Log the next set of `e`. The set is durable (On this phone) when this returns true.
     @discardableResult
     func log(_ e: Entry, draft d: Draft) -> Bool {
+        guard ready, tapLock.allows(Date()) else { return false }
         error = nil
         guard identityMatches else {
             error = "This workout belongs to a different account than the one signed in, so nothing was logged."
@@ -592,6 +678,7 @@ final class SessionModel {
             self.error = error.localizedDescription
             return false
         }
+        tapLock.hold(Date())
         // The staged RPE clears after every log; load and reps carry forward.
         var next = d
         next.rpe = nil
@@ -610,15 +697,18 @@ final class SessionModel {
         // Next: the member still owing this round, else the next round's
         // first; once the whole run is finished, the first unfinished entry.
         let upNext = decision.next.flatMap { id in entries.first { $0.id == id } } ?? firstUnfinished()
+        openEntryId = upNext?.id ?? openEntryId
         if decision.startsRest {
+            // After a superset's own last set, and when nothing is left, the
+            // clock only measures: no countdown and no alert (Session.tsx pairFinished).
+            let supersetDone = run.members.count > 1 && decision.next == nil
             rest.start(sessionId: session.id, seconds: restSeconds(e, bracket: bracket),
-                       shown: settings[SettingKeys.autoStartRest], sound: settings[SettingKeys.restSound], exerciseName: e.name,
+                       shown: settings[SettingKeys.autoStartRest] && !supersetDone && !nothingLeft, sound: settings[SettingKeys.restSound], exerciseName: e.name,
                        next: upNext.map { "\($0.name), \(nextSetLabel($0))" })
         } else {
             // Mid-round: no rest, straight to the member who still owes it.
             rest.stop(cancelNotification: true)
         }
-        openEntryId = upNext?.id ?? openEntryId
         return true
     }
 
@@ -626,37 +716,63 @@ final class SessionModel {
     /// set_index), never a held copy, so nothing targets a voided row.
     var lastSet: LoggedSet? { sets.last }
 
-    /// The set's number within its exercise as the lifter counts it (1-based).
-    func ordinal(of s: SetRow) -> Int {
-        let same = sets.filter { $0.row.exerciseId == s.exerciseId }.map(\.row)
-        return (same.firstIndex { $0.id == s.id } ?? same.count) + 1
+    /// "Barbell Squat · Set 2 · 112.5 kg × 5": a set, for the sheets about it.
+    /// Warm-ups and sets are numbered apart, as everywhere else.
+    func describe(_ s: SetRow) -> String {
+        let warm = s.setType == .warmup
+        let same = sets.map(\.row).filter { $0.exerciseId == s.exerciseId && ($0.setType == .warmup) == warm }
+        let number = (same.firstIndex { $0.id == s.id } ?? same.count) + 1
+        return [entryName(for: s.exerciseId), SessionWords.place(isWarmup: warm, number: number),
+                formatSet(s, unit: unit, namesWarmup: false)].joined(separator: " · ")
+    }
+
+    /// The entry a logged set belongs to.
+    func entry(holding s: SetRow) -> Entry? {
+        entries.first { e in setsFor(e).contains { $0.row.id == s.id } } ?? entries.first { $0.exerciseId == s.exerciseId }
     }
 
     func entryName(for exerciseId: String) -> String {
         entries.first { $0.exerciseId == exerciseId }?.name ?? "Exercise"
     }
 
-    /// Fix last: a correction in the SET's own load convention.
     /// The unit and text a correction starts from: the set's own typed pair,
     /// else its stored kg total at two decimals (exact for numeric(6,2)).
-    static func correctionPrefill(_ s: SetRow) -> (unit: LoadUnit, text: String) {
-        let mode = LoadEntryMode(rawValue: s.loadEntry ?? "total") ?? .total
+    func correctionPrefill(_ s: SetRow) -> (unit: LoadUnit, text: String) {
+        // No load was lifted, so there is no typed pair to keep: this workout's unit.
+        if s.loadKg == 0 { return (unit, "0") }
+        let mode = correctionMode(s)
         if let el = s.enteredLoad, let u = s.enteredUnit.flatMap(LoadUnit.init(rawValue:)) {
             return (u, jsNumberText(el))
         }
         return (.kg, jsNumberText(toTypedDisplay(mode == .perSide ? s.loadKg / 2 : s.loadKg, .kg)))
     }
 
-    func correct(_ original: SetRow, load: String, reps: Int, rpe: Double?, setType: SetType) -> Bool {
+    /// How a correction's number is meant (Corrections.entryMode).
+    func correctionMode(_ s: SetRow) -> LoadEntryMode {
+        Corrections.entryMode(loadKg: s.loadKg, stored: s.loadEntry, exercise: entry(holding: s).map(loadEntryMode) ?? .total)
+    }
+
+    func correct(_ original: SetRow, load: String, reps: Int, seconds: Int?, rpe: Double?, setType: SetType) -> Bool {
         error = nil
-        let mode = LoadEntryMode(rawValue: original.loadEntry ?? "total") ?? .total
-        let prefill = Self.correctionPrefill(original)
+        guard identityMatches else {
+            error = "This workout belongs to a different account than the one signed in, so nothing was changed."
+            return false
+        }
+        // The fixed set is a new row, and its note has to come along.
+        if notes[original.id] == nil, !knowsServerNotes, foreignSets.contains(original.id) {
+            error = "This set’s note could not be read yet, and fixing it now could lose it. Try again in a moment."
+            Task { await readServerNotes() }
+            return false
+        }
+        let mode = correctionMode(original)
+        let prefill = correctionPrefill(original)
         do {
             let built: BuiltLoad
             if load == prefill.text {
                 // The load was not touched: keep it exactly, so a reps- or
                 // RPE-only fix never rewrites what was lifted.
-                built = BuiltLoad(loadKg: original.loadKg, loadEntry: mode, enteredLoad: original.enteredLoad,
+                built = BuiltLoad(loadKg: original.loadKg, loadEntry: LoadEntryMode(rawValue: original.loadEntry ?? "total") ?? .total,
+                                  enteredLoad: original.enteredLoad,
                                   enteredUnit: original.enteredUnit.flatMap(LoadUnit.init(rawValue:)))
             } else {
                 let text = load.replacingOccurrences(of: ",", with: ".").trimmingCharacters(in: .whitespaces)
@@ -667,11 +783,35 @@ final class SessionModel {
                 built = try buildSetLoad(typedValue: typed, typedUnit: prefill.unit, loadEntry: typed == 0 ? .total : mode,
                                          maxTotalKg: 999)
             }
-            try SessionWrites.correct(account.log, original: original, built: built, reps: reps, setType: setType, rpe: rpe)
+            try SessionWrites.correct(account.log, original: original, built: built, reps: reps, setType: setType, rpe: rpe,
+                                      durationSeconds: seconds, note: notes[original.id])
         } catch {
             self.error = error.localizedDescription
             return false
         }
+        refreshSets()
+        account.flushSoon()
+        return true
+    }
+
+    /// Take a set back (Session.tsx voidSet): a void, never a delete.
+    func remove(_ s: SetRow) -> Bool {
+        error = nil
+        guard identityMatches else {
+            error = "This workout belongs to a different account than the one signed in, so nothing was removed."
+            return false
+        }
+        // The rest was being measured from this set, which no longer counts.
+        let startedTheClock = lastSet?.row.id == s.id
+        let holder = entry(holding: s)
+        do {
+            try SessionWrites.remove(account.log, s)
+        } catch {
+            self.error = error.localizedDescription
+            return false
+        }
+        if startedTheClock { rest.stop() }
+        if let holder { drafts[holder.id] = nil }
         refreshSets()
         account.flushSoon()
         return true
@@ -749,22 +889,51 @@ final class SessionModel {
         return outcome
     }
 
-    func finish(sessionRpe: Double?, bodyweightKg: Double? = nil) -> Bool {
+    /// The finish, lift by lift, in the order of the workout.
+    var finishedLifts: [FinishedLift] {
+        var seen: Set<String> = []
+        return entries.map { e in
+            let own = setsFor(e).map(\.row), skip = skips[e.id]
+            let isFirst = seen.insert(e.exerciseId).inserted
+            let last = isFirst ? (lastActuals[e.exerciseId]?.run ?? []) : []
+            return FinishedLift(exerciseId: e.exerciseId, name: e.name,
+                                sets: own.filter { $0.setType != .warmup }.map(writtenSet),
+                                warmups: own.filter { $0.setType == .warmup }.map(writtenSet),
+                                last: last.map(writtenSet), isSkipped: skip?.scope == .exercise, reason: skip?.reason)
+        }
+    }
+
+    func finishLead(now: Date) -> String {
+        let started = ISOTime.date(session.startedAt) ?? now
+        let warmups = sets.filter { $0.row.setType == .warmup }.count
+        return SessionWords.lead(seconds: now.timeIntervalSince(started), sets: sets.count - warmups, warmups: warmups)
+    }
+
+    var needReview: Int { sets.filter(\.receipt.isReview).count }
+
+    var receiptLine: String? {
+        ReceiptWords.line(total: sets.count, saved: sets.filter { $0.receipt == .saved }.count, needReview: needReview)
+    }
+
+    /// Ends the session: its row as this phone now knows it, or nil when that was refused.
+    func finish(sessionRpe: Double?, bodyweightKg: Double? = nil, note: String? = nil) -> SessionSummary? {
+        let endedAt = Date()
         do {
             // One row per entry STILL skipped when Finish is tapped (End.tsx).
             let rows = skips.values.sorted { $0.exerciseId < $1.exerciseId }.map {
                 SessionSkipInsert(sessionId: session.id, prescriptionId: $0.prescriptionId, exerciseId: $0.exerciseId,
                                   scope: $0.scope, reason: $0.reason)
             }
-            try SessionWrites.finish(account.log, sessionId: session.id, endedAt: Date(), sessionRpe: sessionRpe,
-                                     bodyweightKg: bodyweightKg, skips: rows)
+            try SessionWrites.finish(account.log, sessionId: session.id, endedAt: endedAt, sessionRpe: sessionRpe,
+                                     bodyweightKg: bodyweightKg, note: note, skips: rows)
         } catch {
             self.error = error.localizedDescription
-            return false
+            return nil
         }
         rest.stop(cancelNotification: true)
         account.flushSoon()
-        return true
+        return SessionSummary(id: session.id, plannedWorkoutId: session.plannedWorkoutId, startedAt: session.startedAt,
+                              endedAt: ISOTime.string(endedAt), sessionRpe: sessionRpe)
     }
 }
 
@@ -778,20 +947,53 @@ struct SkipRecord: Codable, Equatable {
 
 extension SessionModel {
     func skip(_ e: Entry, scope: SessionSkipInsert.Scope, reason: String?) {
+        let kind = nextKind(e)
+        let closesRound = scope == .exercise && closesRoundBySkipping(e, kind)
         let trimmed = reason?.trimmingCharacters(in: .whitespacesAndNewlines)
         skips[e.id] = SkipRecord(exerciseId: e.exerciseId, prescriptionId: e.brackets.first?.id, scope: scope,
                                  reason: (trimmed?.isEmpty ?? true) ? nil : String(trimmed!.prefix(200)))
         persistSkips()
+        // What was staged was the skipped kind's.
+        drafts[e.id] = nil
         // Skipping the open member moves to whoever is NOW in its superset
         // (SessionFocus, through SupersetRounds), else the first unfinished entry.
         if scope == .exercise, openEntryId == e.id {
             openEntryId = SupersetRounds.now(round(of: e, .warmup).members)
                 ?? SupersetRounds.now(round(of: e, .working).members) ?? firstUnfinished()?.id ?? e.id
         }
+        if closesRound { startRestAfterSkipping(e, kind) }
+        if nothingLeft { rest.endEarly() }
     }
+
+    private func closesRoundBySkipping(_ e: Entry, _ kind: BracketKind) -> Bool {
+        let run = round(of: e, kind)
+        return SupersetRounds.skipClosesRound(members: run.members, mine: run.mine)
+    }
+
+    /// The round waited only for the skipped member, so its rest began with
+    /// the newest set of the others (Session.tsx startRestAfterSkippedPartner).
+    private func startRestAfterSkipping(_ e: Entry, _ kind: BracketKind) {
+        let partners = round(of: e, kind).members.filter { $0.id != e.id && !$0.skipped }.map(\.id)
+        var newest: (entry: Entry, row: SetRow)?
+        for p in entries where partners.contains(p.id) {
+            for s in setsFor(p) where Self.kind(of: s) == kind {
+                if let held = newest, SetRow.chronological(s.row, held.row) { continue }
+                newest = (entry: p, row: s.row)
+            }
+        }
+        guard let last = newest, let at = ISOTime.date(last.row.performedAt) else { return }
+        let bracket = last.entry.brackets.first { $0.id == last.row.prescriptionId }
+        rest.start(sessionId: session.id, seconds: restSeconds(last.entry, bracket: bracket),
+                   shown: settings[SettingKeys.autoStartRest] && !nothingLeft, sound: settings[SettingKeys.restSound],
+                   exerciseName: last.entry.name,
+                   next: firstOpen.map { "\($0.name), \(nextSetLabel($0))" }, startedAt: at)
+    }
+
+    private var firstOpen: Entry? { entries.first { $0.id == openEntryId && !isFinished($0) } ?? firstUnfinished() }
 
     func unskip(_ e: Entry) {
         skips[e.id] = nil
+        drafts[e.id] = nil
         persistSkips()
     }
 
@@ -801,10 +1003,15 @@ extension SessionModel {
 
     /// Note on the LAST set (the Note target is derived from the live sets).
     func saveNote(_ text: String, on set: SetRow) -> Bool {
+        error = nil
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return false }
+        guard identityMatches else {
+            error = "This workout belongs to a different account than the one signed in, so the note was not saved."
+            return false
+        }
         do {
-            try SessionWrites.setNote(account.log, sessionId: session.id, setId: set.id, note: String(t.prefix(500)))
+            try SessionWrites.setNote(account.log, sessionId: session.id, setId: set.id, note: t)
         } catch {
             self.error = error.localizedDescription
             return false
@@ -814,23 +1021,10 @@ extension SessionModel {
         return true
     }
 
-    /// "Last time · 60 kg × 8, 8, 6", in this entry's convention (Session.tsx lastTime).
+    /// "Last time 110 kg × 5, 5, 4".
     func lastTimeText(_ e: Entry) -> String? {
-        guard let a = lastActuals[e.exerciseId] else { return nil }
-        let mode = loadEntryMode(e)
-        func shown(_ s: SetRow) -> String {
-            let typedHere = s.enteredLoad != nil && s.enteredUnit == unit.rawValue && (s.loadEntry ?? nil) == mode.rawValue
-            let kg = mode == .perSide ? s.loadKg / 2 : s.loadKg
-            let value = formatLoad(kg, unit, typed: typedHere ? TypedValue(value: s.enteredLoad!, unit: unit) : nil)
-            return "\(value) \(unit.rawValue)\(mode == .perSide ? "/side" : "")"
-        }
-        if e.isTick { return nil }
-        if a.run.allSatisfy({ $0.loadKg == 0 }) { return "Last time · \(a.run.map { "\($0.reps)" }.joined(separator: ", ")) reps" }
-        let run = a.run.isEmpty ? [a.top] : a.run
-        let same = run.allSatisfy { $0.loadKg == run[0].loadKg }
-        let body = same ? "\(shown(run[0])) × \(run.map { "\($0.reps)" }.joined(separator: ", "))"
-            : run.map { "\(shown($0)) × \($0.reps)" }.joined(separator: " · ")
-        return "Last time · \(body)"
+        guard !e.isTick, let a = lastActuals[e.exerciseId] else { return nil }
+        return FinishedLift.lastTime((a.run.isEmpty ? [a.top] : a.run).map(writtenSet), unit)
     }
 
     /// The staged total in kg, for the load picture (presentation only).
