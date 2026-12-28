@@ -75,7 +75,8 @@ struct SettingsView: View {
                 .pickerStyle(.segmented)
                 .accessibilityIdentifier("settings-unit")
                 Picker("Distance", selection: value(SettingKeys.distance)) {
-                    ForEach(DistanceUnit.allCases, id: \.self) { Text($0.label).tag($0) }
+                    // Short, as kg and lb are: the words do not fit half a row in large type.
+                    ForEach(DistanceUnit.allCases, id: \.self) { Text($0.symbol).tag($0) }
                 }
                 .pickerStyle(.segmented)
                 .accessibilityIdentifier("settings-distance")

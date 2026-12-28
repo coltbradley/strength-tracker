@@ -16,9 +16,9 @@ final class DistanceSettingTests: XCTestCase {
         shot(app, "run-in-km")
 
         tapWhenReady(app.buttons["Settings"].firstMatch)
-        let miles = app.buttons["Miles"].firstMatch
+        let miles = app.buttons["mi"].firstMatch
         XCTAssertTrue(app.descendants(matching: .any)["settings-distance"].firstMatch.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["Kilometres"].firstMatch.isSelected, "nobody's screen changes unasked")
+        XCTAssertTrue(app.buttons["km"].firstMatch.isSelected, "nobody's screen changes unasked")
         tapWhenReady(miles)
         XCTAssertTrue(miles.isSelected)
         shot(app, "settings-distance")
@@ -26,7 +26,10 @@ final class DistanceSettingTests: XCTestCase {
 
         // The tab was kept behind Settings: nothing of it is still in kilometres.
         openRun(app)
-        XCTAssertTrue(says("9:55 /mi", app).waitForExistence(timeout: 8))
+        // The facts are made only when they are scrolled to.
+        let pace = says("9:55 /mi", app)
+        for _ in 0..<10 where !pace.waitForExistence(timeout: 2) { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(pace.exists)
         XCTAssertTrue(says("15.3 mi", app).exists)
         XCTAssertTrue(says("4,429 ft", app).exists)
         XCTAssertFalse(says("/km", app).exists)
