@@ -12,7 +12,7 @@ struct Frame {
     look: vec4f,       // what it looks at; how far that is
     right: vec4f,      // half the width of the view, one unit ahead
     up: vec4f,         // half its height
-    ahead: vec4f,      // its middle
+    ahead: vec4f,      // its middle; how far times over the same ground lie apart, 0 to 1
     ground: vec4f,     // half the block east and south; its highest point; model units in a metre
     sunAt: vec4f,      // the sun on the screen, 0 to 1; how far it is in view; width by height
     size: vec4f,       // pixels across and down; the line's radius; one pixel, one unit away
@@ -535,7 +535,7 @@ struct Dark {
 /// The soft dark beside the line, away from the sun: it touches the ground.
 @vertex fn touch_v(@location(0) a: vec4f, @location(1) b: vec4f) -> Dark {
     let away = -normalize(f.sun.xz) * f.size.z * 0.9;
-    let xz = a.xy + away + a.zw * (b.x * 2.6 + b.w * 2.0) * f.size.z;
+    let xz = a.xy + away + a.zw * (b.x * 2.6 + b.w * 2.0 * f.ahead.w) * f.size.z;
     let p = vec3f(xz.x, shade(xz).y + 0.002, xz.y);
     return Dark(closer(p, 0.03), p, b.x, b.z);
 }
@@ -601,12 +601,18 @@ fn seen(at: vec3f) -> f32 {
 }
 
 /// `side.w` is how many widths of the line this strand lies beside the first
-/// time over the same ground, `up.w` the angle round the band.
+/// time over the same ground, `up.w` the angle round the band, `c.w` how wide
+/// the strand is, 2 more for a part painted over the line. From afar the
+/// strands are one line, a little wider each time (RouteStrands.shutWidth).
 fn band(a: vec4f, side: vec4f, up: vec4f, c: vec4f, more: f32, by: f32) -> Line {
-    let r = f.size.z * c.w;
+    let over = step(1.5, c.w);
+    let wide = c.w - 2.0 * over;
+    let shut = select(0.0, 2.7 - 1.7 * wide, wide > 0.0);
+    // Thin before they are apart, so that the whole never swells on the way.
+    let r = f.size.z * mix(shut, wide, min(1.0, 2.0 * f.ahead.w)) * (1.0 + 0.1 * over);
     let n = side.xyz * cos(up.w) + up.xyz * sin(up.w);
     let round = side.xyz * cos(up.w) + up.xyz * sin(up.w) * 0.55;
-    let xz = a.xz + normalize(side.xz) * side.w * f.size.z * 2.0;
+    let xz = a.xz + normalize(side.xz) * side.w * f.size.z * 2.0 * f.ahead.w;
     // As high over the ground there as the middle is here.
     let middle = vec3f(xz.x, a.y + shade(xz).y - shade(a.xz).y, xz.y);
     let p = middle + round * r * more + vec3f(0.0, r * 0.35, 0.0);

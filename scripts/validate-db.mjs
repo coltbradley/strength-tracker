@@ -19243,11 +19243,12 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
       [{ segments: [POLY, null] }, "a null segment"],
       [{ sha: "abc" }, "a file hash that is not a sha256"],
       [{ segments: Array(51).fill(POLY) }, "more than 50 segments"],
+      [{ segments: ["?".repeat(300_001)] }, "over 300 kB"],
     ];
     for (const [o, what] of cases) assertEq(await codeOf(() => route(E2, E.owner, o)), "23514", what);
     for (const [col, val, what] of [
       ["point_count", "1", "one point is not a line"],
-      ["point_count", "3001", "over 3,000 points"],
+      ["point_count", "50001", "over 50,000 points"],
       ["min_lat", "44", "a box whose south edge is north of its north edge"],
       ["km_markers", "'{}'::jsonb", "markers that are not an array"],
       ["source_points", "2", "fewer points read than stored"],
@@ -19262,7 +19263,23 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
       assertEq(await codeOf(() => asService(q, [E2, E.owner, [POLY], sha("e")])), "23514", what);
     }
     await route(E2, E.owner, { sha: sha("e"), trim: 100 });
+    const light = (segments) => codeOf(() => asService(`update activity_routes set light_segments = $2 where activity_id = $1`, [E2, segments]));
+    for (const [bad, what] of [[[], "no light segment"], [["has space"], "a light line outside the alphabet"], [[POLY, null], "a null light segment"],
+      [["?".repeat(20_001)], "a light line over 20 kB"]]) assertEq(await light(bad), "23514", what);
+    assertEq([await light([POLY]), await light(null)], [null, null], "a light line, or none yet");
     assertEq((await one(`select trim_radius_m from activity_routes where activity_id = $1`, [E2])).trim_radius_m, 100, "the floor itself is legal");
+  });
+
+  await check("20261228110000: a route as long as an ultra's is stored whole; a row held before has its light line, unless it was too large", async () => {
+    const L = await activity(E.bare, "long"), M = await activity(E.bare, "m");
+    await route(L, E.bare, { sha: sha("long"), segments: ["?".repeat(300_000)] });
+    await asService(`update activity_routes set point_count = 1200 where activity_id = $1`, [L]);
+    await route(M, E.bare, { sha: sha("m") });
+    const sql = await readFile(join(root, "supabase/migrations/20261228110000_full_routes.sql"), "utf8");
+    await db.exec(/^update public\.activity_routes[^;]*;/m.exec(sql)[0]);
+    assertEq((await db.query(`select light_segments from activity_routes where activity_id = any($1) order by point_count`, [[L, M]])).rows,
+      [{ light_segments: [POLY] }, { light_segments: null }]);
+    await asService(`delete from activity_routes where activity_id = any($1)`, [[L, M]]);
   });
 
   await check("ST-56 + ST-178: attaching a file moves the route with the canonical row; a hidden row never holds one", async () => {

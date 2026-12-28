@@ -11,6 +11,8 @@ final class StubServer: @unchecked Sendable {
     private var routes: [String: (Int, String)] = [:]
     private(set) var requests: [URLRequest] = []
     var offline = false
+    /// A column this server's database does not have yet.
+    var lacks: String?
 
     func route(_ table: String, _ status: Int = 200, _ body: String) {
         lock.lock(); defer { lock.unlock() }
@@ -42,6 +44,7 @@ final class StubServer: @unchecked Sendable {
         // A routed body is the whole result: any page past the first is empty.
         let offset = URLComponents(url: req.url!, resolvingAgainstBaseURL: false)?
             .queryItems?.first { $0.name == "offset" }?.value.flatMap(Int.init) ?? 0
+        if let lacks, req.url!.query!.contains(lacks) { return (Data(#"{"code":"42703","message":"column does not exist"}"#.utf8), 400) }
         if offset > 0 { return (Data("[]".utf8), 200) }
         guard let (status, body) = routes[table] else { return (Data("[]".utf8), 200) }
         return (Data(body.utf8), status)

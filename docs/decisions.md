@@ -10641,3 +10641,38 @@ Mapterhorn and Overture ask for no place on the map itself.
   in the account's read cache. One Swift rule then serves this run and the others, offline too, and the server scans no
   arrays. The first look at a kind of run costs up to 20 reads, 60 for the months; after that one a run. The run's page is
   not made to wait. A change of the summary's rule needs a new cache key (`formDigestsKey`).
+
+## 2026-12-28: The same ground again is one line until there is room (iPhone and Mac)
+
+- **From afar ground gone over again is one line,** a little wider each time over it, with no number. The strands that lay side
+  by side at every zoom made a bundle of a route run four times, and a knot wherever two bundles met. Tried and dropped: thin
+  seams in the one line (still a bundle), a richer colour each time (it fights the colours of pace and heart rate), and the old
+  strands with calmer joins.
+- **Close by it opens into each time, side by side.** It begins where a point of the screen is 4 metres and ends at 2, on the
+  flat map, in 3D and in the film alike. The strands get thin before they part, so the line never swells or jumps on the way.
+  The painted map is one picture that is come close to, so its strands stay apart in it; the small sketch stays one line.
+- **All times over share one line, its bends a little rounded,** and a pass moves over to it and off it within the stretch it is
+  shared. A pass that leaves for less than 100 metres is still counted there. The route is looked at every ten metres of its
+  own length, however many points it has.
+- **The playhead says which time it is:** "2nd of 4 times here", in its line and to VoiceOver. On the flat map the other times
+  over that ground stand back while it is there, which is seen once they lie apart. There is no chooser of passes: moving the
+  playhead does it.
+- **In colour the last time shows** where they are one line, and the legend says so; close by each time has its own colours.
+- Only drawing moves, as before: distances, times and the playhead keep the recorded places. A run and a lift are never the
+  same ground, and a lift ridden twice keeps its thin width.
+
+## 2026-12-28: A route keeps its whole shape (ST-178)
+
+- **Every point that moves the line by a metre or more is kept,** on foot and on skis, in place of at most 500 (3,000 on a ski
+  day). A metre is less than a watch is wrong by from one second to the next. Seven hours at a point a second come to some
+  3,000 to 6,000 points and 8 to 15 kB, a 25-run ski day to about 6,000 and 14 kB. The privacy trim is as it was.
+- **50,000 points and 300 kB are for damaged files.** A run of 30 hours keeps less than half of that.
+- **Precision stays 5,** a step of about a metre. Six would add size below what the watch knows, and an installed app would read
+  such a line ten times too far away, as nothing in the line says which it is.
+- **The simplifier works in pieces of 1,000 points,** so the worst file costs a bounded number of steps in the edge worker: a
+  zigzag of 200,000 points about a second here, where one piece would take minutes. Each piece keeps its two ends.
+- **`light_segments` is the same line with at most 500 points,** about 2 kB, made from the points that were kept. The map of
+  every run, the runs beside a run and where trails are used read it, so they cost what they did. A ski season still reads the
+  whole lines, because a day's runs are shares of their length, but only those that are new.
+- **Both derivation versions went up** (3, and 4 for a ski day: never the same number), so the next route backfill makes every
+  route again. The phone's own backfill, which stops for good once it is done, remembers which drawing it did and goes once more.
