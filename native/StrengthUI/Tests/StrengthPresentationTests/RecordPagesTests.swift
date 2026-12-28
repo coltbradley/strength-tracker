@@ -138,8 +138,8 @@ private func set(_ id: String, _ session: String, _ day: String, _ kg: Double, _
     }
 
     @Test("what was planned, in words") func planned() {
-        func p(_ sets: Int?, _ low: Int, _ high: Int, _ kg: Double? = nil, tracking: String = "reps", entry: String? = "total", unclear: Bool = false) -> PlannedLift {
-            PlannedLift(id: "p", exerciseId: "squat", sets: sets, repsMin: low, repsMax: high, tracking: tracking,
+        func p(_ sets: Int?, _ low: Int, _ high: Int, _ kg: Double? = nil, tracking: String = "reps", entry: String? = "total", unclear: Bool = false) -> AskedLift {
+            AskedLift(id: "p", exerciseId: "squat", sets: sets, repsMin: low, repsMax: high, tracking: tracking,
                         load: kg.map { WrittenSet(kg: $0, entry: entry, reps: 0) }, isLoadUnclear: unclear)
         }
         #expect(SessionPage.plan([p(3, 3, 5, 112.5)], .kg) == "Planned 3 × 3–5 at 112.5 kg")

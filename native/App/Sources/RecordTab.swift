@@ -1,5 +1,6 @@
-// The Record tab's three segments (frames N1 and N2, ST-179): Strength is this
-// app's own screen; Endurance and Body are the Mac app's, over the same reads.
+// The Record tab's two segments (frames N1 and N2, ST-179): Strength is this
+// app's own screen; Endurance is the Mac app's, over the same reads. Body is
+// under Trends, which also draws it with `BodySignals` below.
 //
 // Those reads keep what they fetched (routes, heart rate, sleep) in one folder
 // that belongs to one account: another account's sign-in empties it, and so
@@ -77,7 +78,7 @@ enum RunReads {
 }
 
 struct RecordTab: View {
-    enum Segment: String, CaseIterable { case strength, endurance, body }
+    enum Segment: String, CaseIterable { case strength, endurance }
 
     @State private var segment: Segment = .strength
 
@@ -100,9 +101,6 @@ struct RecordTab: View {
                 }
             }
             .routeMaps()
-            case .body: RunReadsView { reads, zone, reload in
-                bodySignals(reads, zone, reload)
-            }
             }
         }
         .background(Theme.paper)
@@ -114,10 +112,6 @@ struct RecordTab: View {
 
     private var opening: Binding<String?> {
         Binding(get: { model.activityFiles.opening }, set: { model.activityFiles.opening = $0 })
-    }
-
-    private func bodySignals(_ reads: RunReads.Source, _ zone: TimeZone, _ reload: Int) -> some View {
-        BodySignals(reads: reads, timeZone: zone, unit: model.settings.unit, reload: reload)
     }
 }
 

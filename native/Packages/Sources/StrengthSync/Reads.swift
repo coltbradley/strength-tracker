@@ -109,15 +109,18 @@ public struct SessionSummary: Codable, Hashable, Sendable, Identifiable {
     public var startedAt: String
     public var endedAt: String?
     public var sessionRpe: Double?
-    public init(id: String, plannedWorkoutId: String?, startedAt: String, endedAt: String?, sessionRpe: Double?) {
+    /// The lifter's own words about the session.
+    public var notes: String?
+    public init(id: String, plannedWorkoutId: String?, startedAt: String, endedAt: String?, sessionRpe: Double?, notes: String? = nil) {
         self.id = id
         self.plannedWorkoutId = plannedWorkoutId
         self.startedAt = startedAt
         self.endedAt = endedAt
         self.sessionRpe = sessionRpe
+        self.notes = notes
     }
     enum CodingKeys: String, CodingKey {
-        case id
+        case id, notes
         case plannedWorkoutId = "planned_workout_id", startedAt = "started_at", endedAt = "ended_at"
         case sessionRpe = "session_rpe"
     }
@@ -347,7 +350,7 @@ public final class SupabaseReads: StrengthSync, @unchecked Sendable {
     public func recentSessions() async -> Cached<[SessionSummary]>? {
         await cached("recent_sessions", "recent-sessions") {
             try decode([SessionSummary].self, try await get("sessions", [
-                ("select", "id,planned_workout_id,started_at,ended_at,session_rpe"), ("discarded_at", "is.null"),
+                ("select", "id,planned_workout_id,started_at,ended_at,session_rpe,notes"), ("discarded_at", "is.null"),
                 ("order", "started_at.desc,id.desc"), ("limit", "\(SessionHistory.pageSize)"),
             ]))
         }

@@ -69,7 +69,7 @@ targets:
       # This phone's own Garmin sync.
       - package: StrengthUI
         product: GarminPull
-      # Record's Endurance and Body segments (ST-179).
+      # Record's Endurance segment (ST-179).
       - package: StrengthUI
         product: StrengthReads
       - package: StrengthUI

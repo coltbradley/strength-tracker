@@ -30,7 +30,7 @@ public struct RecordSet: Equatable, Sendable, Identifiable {
 }
 
 /// What the plan asked of one prescription, as it stood that day (`v_adherence`).
-public struct PlannedLift: Equatable, Sendable, Identifiable {
+public struct AskedLift: Equatable, Sendable, Identifiable {
     public var id: String
     public var exerciseId: String
     /// nil when the plan's row could not be read.
@@ -84,7 +84,7 @@ public struct SessionPage: Equatable, Sendable {
     public var lifts: [Lift]
 
     /// `sets` in the order they were done.
-    public static func build(sets: [RecordSet], notes: [String: String], planned: [PlannedLift], unit: LoadUnit) -> SessionPage {
+    public static func build(sets: [RecordSet], notes: [String: String], planned: [AskedLift], unit: LoadUnit) -> SessionPage {
         var order: [String] = []
         var by: [String: [RecordSet]] = [:]
         for s in sets {
@@ -133,7 +133,7 @@ public struct SessionPage: Equatable, Sendable {
     }
 
     /// "Planned 3 × 3–5 at 112.5 kg".
-    static func plan(_ rows: [PlannedLift], _ unit: LoadUnit) -> String? {
+    static func plan(_ rows: [AskedLift], _ unit: LoadUnit) -> String? {
         guard !rows.isEmpty else { return nil }
         return "Planned " + rows.map { r in
             let sets = r.sets.map { TrendsText.count($0, "set") }

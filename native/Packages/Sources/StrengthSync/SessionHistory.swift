@@ -1,7 +1,9 @@
 // The whole session history, a page at a time (ST-155), and what a finished
-// session holds besides its sets: skips and set notes.
+// session holds besides its sets: skips, set notes and what its plan asked for.
 
+import CoreBridge
 import Foundation
+import StrengthPresentation
 import StrengthStore
 
 /// The pages read so far. Pages are cut on (started_at, id), so two sessions
@@ -66,6 +68,7 @@ public struct SessionHistory: Equatable, Sendable {
             guard var held = byId[p.sessionId] else { continue }
             held.endedAt = held.endedAt ?? p.endedAt
             held.sessionRpe = held.sessionRpe ?? p.sessionRpe
+            held.notes = held.notes ?? p.notes
             byId[p.sessionId] = held
         }
         let dated: [(row: SessionSummary, start: Date)] = byId.values.map { row in
@@ -100,12 +103,95 @@ public struct SetNote: Codable, Equatable, Sendable {
     }
 }
 
+/// One prescription as a session answered it, from `v_adherence`: the load is
+/// the one planned for that day, a percentage of that day's training max included.
+public struct PlannedRow: Codable, Equatable, Sendable {
+    public var prescriptionId: String
+    public var exerciseId: String
+    public var repsMin: Int
+    public var repsMax: Int
+    public var loadKg: Double?
+    public var loadEntry: String?
+    public var enteredLoad: Double?
+    public var enteredUnit: String?
+    public var loggedEntry: String?
+    /// From the prescription itself; the view does not carry them.
+    public var sets: Int?
+    public var tracking: String?
+    enum CodingKeys: String, CodingKey {
+        case sets, tracking
+        case prescriptionId = "prescription_id", exerciseId = "exercise_id", repsMin = "reps_min", repsMax = "reps_max"
+        case loadKg = "prescribed_load_kg", loadEntry = "prescribed_load_entry", enteredLoad = "prescribed_entered_load"
+        case enteredUnit = "prescribed_entered_unit", loggedEntry = "actual_load_entry"
+    }
+
+    /// One a prescription, in the order they were first answered.
+    static func lifts(_ rows: [PlannedRow]) -> [AskedLift] {
+        var order: [String] = []
+        var by: [String: [PlannedRow]] = [:]
+        for r in rows {
+            if by[r.prescriptionId] == nil { order.append(r.prescriptionId) }
+            by[r.prescriptionId, default: []].append(r)
+        }
+        return order.compactMap { id in
+            guard let all = by[id], let r = all.first else { return nil }
+            // One side says "per hand" and the other says nothing: the numbers may be on different scales.
+            let isUnclear = all.contains { ($0.loadEntry == "per_side" && $0.loggedEntry == nil) || ($0.loadEntry == nil && $0.loggedEntry == "per_side") }
+            let load = r.loadKg.map { WrittenSet(kg: $0, entry: r.loadEntry, enteredLoad: r.enteredLoad, enteredUnit: r.enteredUnit, reps: 0) }
+            return AskedLift(id: id, exerciseId: r.exerciseId, sets: r.sets, repsMin: r.repsMin, repsMax: r.repsMax,
+                               tracking: r.tracking, load: load, isLoadUnclear: isUnclear)
+        }
+    }
+}
+
+public extension RecordSet {
+    /// nil when its time cannot be read.
+    init?(_ s: SetRow, receipt: SetReceipt = .saved) {
+        guard let at = ISOTime.date(s.performedAt) else { return nil }
+        self.init(id: s.id, sessionId: s.sessionId, exerciseId: s.exerciseId, at: at, type: s.setType,
+                  set: WrittenSet(kg: s.loadKg, entry: s.loadEntry, enteredLoad: s.enteredLoad, enteredUnit: s.enteredUnit, reps: s.reps,
+                                  seconds: s.durationSeconds),
+                  rpe: s.rpe, unsaved: receipt == .saved ? nil : receipt.label)
+    }
+}
+
 public extension SupabaseReads {
+    /// One session, for a page opened by its id.
+    func session(id: String) async -> Cached<[SessionSummary]>? {
+        await cached("session", "session:\(id)") {
+            try decode([SessionSummary].self, try await get("sessions", [
+                ("select", "id,planned_workout_id,started_at,ended_at,session_rpe,notes"), ("id", "eq.\(id)"), ("discarded_at", "is.null"),
+            ]))
+        }
+    }
+
+    /// What the plan asked for, for the sets this session logged against it.
+    func planned(sessionId: String) async -> Cached<[AskedLift]>? {
+        let answer: Cached<[PlannedRow]>? = await cached("session_planned", "planned:\(sessionId)") {
+            var rows = try decode([PlannedRow].self, try await get("v_adherence", [
+                ("select", "prescription_id,exercise_id,reps_min,reps_max,prescribed_load_kg,prescribed_load_entry,prescribed_entered_load,prescribed_entered_unit,actual_load_entry"),
+                ("session_id", "eq.\(sessionId)"), ("order", "performed_at.asc,set_id.asc"),
+            ]))
+            guard !rows.isEmpty else { return [] }
+            struct Asked: Decodable { var id: String; var sets: Int; var tracking: String? }
+            let asked = try decode([Asked].self, try await get("prescriptions", [
+                ("select", "id,sets,tracking"), ("id", Self.inList(Set(rows.map(\.prescriptionId)).sorted())),
+            ]))
+            let by = Dictionary(asked.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+            for i in rows.indices {
+                rows[i].sets = by[rows[i].prescriptionId]?.sets
+                rows[i].tracking = by[rows[i].prescriptionId]?.tracking
+            }
+            return rows
+        }
+        return answer.map { Cached(value: PlannedRow.lifts($0.value), fetchedAt: $0.fetchedAt, stale: $0.stale) }
+    }
+
     /// The page of sessions that started before `last` (the last row held).
     func sessions(before last: SessionSummary) async -> Cached<[SessionSummary]>? {
         await cached("older_sessions", "sessions-before:\(last.startedAt):\(last.id)") {
             try decode([SessionSummary].self, try await get("sessions", [
-                ("select", "id,planned_workout_id,started_at,ended_at,session_rpe"), ("discarded_at", "is.null"),
+                ("select", "id,planned_workout_id,started_at,ended_at,session_rpe,notes"), ("discarded_at", "is.null"),
                 ("or", "(started_at.lt.\"\(last.startedAt)\",and(started_at.eq.\"\(last.startedAt)\",id.lt.\(last.id)))"),
                 ("order", "started_at.desc,id.desc"), ("limit", "\(SessionHistory.pageSize)"),
             ]))

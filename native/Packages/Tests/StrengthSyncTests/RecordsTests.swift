@@ -4,6 +4,7 @@ import Foundation
 import FoundationNetworking
 #endif
 import Testing
+import StrengthPresentation
 import StrengthStore
 @testable import StrengthSync
 
@@ -198,6 +199,50 @@ private func setRow(_ id: String, _ ex: String, _ s: String, _ at: String) -> Se
         #expect(best.map(\.loadKg) == [120, 100])
         #expect(best.last?.performedAt == "1" && best.last?.bestValue == 6)
     }
+
+    @Test func aLiftWithNoNameYetIsNeverItsId() {
+        let goals = [GoalProgress(goalId: "h", exerciseId: "dead", targetE1rmKg: 200)]
+        let l = Records.lists(index(), goals: goals, names: [:], search: "", now: now, calendar: utc)
+        #expect((l.pinned + l.recent).map(\.name) == ["Exercise", "Exercise", "Exercise"])
+    }
+
+    @Test func aSessionIsItsLiftsAndAllTheirSets() {
+        let c = Records.contents(index())
+        #expect(c["A"]?.lifts == ["squat", "bench"] && c["A"]?.sets == 3)
+        #expect(c["C"]?.lifts == ["bench"] && c["gone"] == nil)
+    }
+
+    @Test func aLiftsSetsHaveThisPhonesLogOverThem() throws {
+        let log = try MutationLog.inMemory(ownerId: "o")
+        try log.append([NewMutation(name: .voidSet, payload: SetVoidInsert(setId: "s1"), sessionId: "A", entityId: "s1")])
+        try SessionWrites.logSet(log, setRow("new", "squat", "D", "2026-12-08T09:00:00.000Z"))
+        try SessionWrites.logSet(log, setRow("other", "bench", "D", "2026-12-08T09:05:00.000Z"))
+        let rows = [setRow("s1", "squat", "A", "2026-12-07T10:00:00+00:00"), setRow("s2", "squat", "A", "2026-12-07T10:05:00+00:00")]
+        let sets = Records.overlaySets(rows, exerciseId: "squat", log: try log.all(), readAt: now)
+        #expect(sets.map(\.id) == ["s2", "new"])
+    }
+
+    @Test func aLiftSavedBeforeThereWerePointsStillOpens() throws {
+        let old = #"{"recentE1rms":[],"reps":[],"truncated":false}"#
+        #expect(try JSONDecoder().decode(LiftRecords.self, from: Data(old.utf8)).points.isEmpty)
+    }
+
+    @Test func weeksAreCountedByTheServer() async throws {
+        let s = Script([(200, #"[{"week_start":"2026-12-07","working_sets":9}]"#)])
+        let weeks = await RecordService(reads: try reads(s), ownerId: "o").liftWeeks(exerciseId: "squat", from: "2026-10-12")
+        #expect(weeks?.value == ["2026-12-07": 9])
+        #expect(s.requests[0].url!.path.hasSuffix("v_weekly_volume") && query(s.requests[0])["week_start"] == "gte.2026-10-12")
+    }
+
+    @Test func whatWasPlannedIsTheDaysOwnRow() async throws {
+        let row = #"{"prescription_id":"p","exercise_id":"squat","reps_min":3,"reps_max":5,"prescribed_load_kg":112.5,"prescribed_load_entry":null,"prescribed_entered_load":null,"prescribed_entered_unit":null,"actual_load_entry":"per_side"}"#
+        let s = Script([(200, "[\(row),\(row)]"), (200, #"[{"id":"p","sets":3,"tracking":"reps"}]"#)])
+        let planned = try #require(await try reads(s).planned(sessionId: "A")?.value)
+        #expect(planned.count == 1 && planned[0].sets == 3 && planned[0].load?.kg == 112.5)
+        // The plan does not say whether its number is one hand's; the log does.
+        #expect(planned[0].isLoadUnclear)
+        #expect(query(s.requests[0])["session_id"] == "eq.A" && query(s.requests[1])["id"] == "in.(p)")
+    }
 }
 
 @Suite struct GoalTests {
@@ -267,15 +312,13 @@ private func setRow(_ id: String, _ ex: String, _ s: String, _ at: String) -> Se
 @Suite struct RecordDecimalsTests {
     @Test(arguments: [LoadUnit.kg, .lb], [102.06, 142.88, 61.24, 21.25, 117.333333, 58.97, 0, 100])
     func everyLoadOnTheRecordScreens(_ unit: LoadUnit, _ kg: Double) {
-        let point = RepRecord(kind: "rep_capacity", loadKg: kg, measure: "reps", sessionId: "s", performedAt: "", bestValue: 5)
         let goal = GoalProgress(goalId: "g", exerciseId: "x", targetE1rmKg: kg, recentBestE1rmKg: kg / 1.07, pctOfTarget: 93.5)
-        let texts = [RecordText.e1rm(kg, unit), RecordText.goal(goal, unit), RecordText.best(point, unit).load, RecordText.best(point, unit).value]
+        let texts = [RecordText.e1rm(kg, unit), RecordText.goal(goal, unit)]
         for t in texts { #expect(t.firstMatch(of: #/\d\.(?!(25|75)\b)\d{2,}/#) == nil, "\(t)") }
     }
 
     @Test func words() {
         #expect(RecordText.load(102.06, .lb) == "225 lb")
         #expect(RecordText.e1rm(nil, .kg) == "—")
-        #expect(RecordText.best(RepRecord(kind: "hold_time", loadKg: 0, measure: "seconds", sessionId: "s", performedAt: "", bestValue: 45), .kg) == ("BW", "45 s"))
     }
 }
