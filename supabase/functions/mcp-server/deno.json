@@ -1,8 +1,8 @@
 {
   "imports": {
     "@modelcontextprotocol/sdk/": "npm:/@modelcontextprotocol/sdk@^1.25.0/",
-    "@sentry/deno": "npm:@sentry/deno@^10.73.0",
-    "@supabase/supabase-js": "npm:@supabase/supabase-js@^2.120.0",
+    "@sentry/deno": "npm:@sentry/deno@^10.78.2",
+    "@supabase/supabase-js": "npm:@supabase/supabase-js@^2.121.0",
     "zod": "npm:zod@^4.6.7"
   }
 }
