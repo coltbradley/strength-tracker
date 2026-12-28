@@ -29,6 +29,8 @@ struct OpenMap<Ground: View, Marks: View, Foot: View, More: View>: View {
     @State private var seat = UUID()
     @State private var isClosing = false
     @State private var isReporting = false
+    /// While the screen turns the controls are away: they would slide across the map.
+    @State private var isTurning = false
 
     var body: some View {
         GeometryReader { room in
@@ -37,12 +39,13 @@ struct OpenMap<Ground: View, Marks: View, Foot: View, More: View>: View {
             // Each in a stack, which is one view to the layout whatever is in it.
             MapLayout(edges: edges, isSideways: isSideways, isBare: cover.isBare, footIsAway: footIsAway) {
                 ZStack { ground() }
-                veiled(cover.isBare) { bar(isSideways, safe.top) }
-                veiled(cover.isBare) { marks(isSideways) }
-                veiled(cover.isBare) { FilmChip() }
-                veiled(cover.isBare || footIsAway) { foot(isSideways) }
+                veiled(cover.isBare || isTurning) { bar(isSideways, safe.top) }
+                veiled(cover.isBare || isTurning) { marks(isSideways) }
+                veiled(cover.isBare || isTurning) { FilmChip() }
+                veiled(cover.isBare || footIsAway || isTurning) { foot(isSideways) }
             }
             .ignoresSafeArea()
+            .onChange(of: isSideways) { isTurning = !isStill && !cover.isAssisted }
         }
         .background(Theme.paper.ignoresSafeArea())
         .statusBarHidden(cover.isBare)
@@ -50,6 +53,11 @@ struct OpenMap<Ground: View, Marks: View, Foot: View, More: View>: View {
         .accessibilityAction(.escape) { shut() }
         .sheet(isPresented: $isReporting) { ReportSheet(screen: "Map") }
         .onChange(of: hasVoiceOver || hasSwitches, initial: true) { _, isOn in cover.isAssisted = isOn }
+        .task(id: isTurning) {
+            guard isTurning else { return }
+            try? await Task.sleep(for: .milliseconds(400))
+            isTurning = false
+        }
         .onChange(of: turns) { _, turns in MapRotation.shared.sit(seat, turns: turns) }
         .onAppear { MapRotation.shared.sit(seat, turns: turns) }
         .onDisappear { MapRotation.shared.leave(seat) }
@@ -60,7 +68,7 @@ struct OpenMap<Ground: View, Marks: View, Foot: View, More: View>: View {
     private func veiled(_ isAway: Bool, @ViewBuilder _ content: () -> some View) -> some View {
         ZStack { content() }
             .opacity(isAway ? 0 : 1)
-            .animation(isStill ? nil : .easeOut(duration: 0.2), value: isAway)
+            .animation(isStill || isTurning ? nil : .easeOut(duration: 0.2), value: isAway)
             .allowsHitTesting(!isAway)
             .accessibilityHidden(isAway)
     }

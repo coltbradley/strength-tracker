@@ -10621,6 +10621,27 @@ Mapterhorn and Overture ask for no place on the map itself.
 - **Where:** the season page, which is empty without a plan and where the question belongs; Program already holds the days, a
   draft and the coach's plan. Today has one line when a race is within 16 weeks. Nothing is stored and no migration was needed.
 
+## 2026-12-28: Running form is compared only at like speed and slope, and only with the runner's own runs (iPhone and Mac)
+
+- **What is shown.** A card on a run's page; behind it "Fresh and tired" first, then the usual, each measure through the run,
+  by speed, by slope, and over the months (reached from that page, not from Trends). No score and no number to aim for:
+  a change is said in its unit, or "no clear change". Missing is "not recorded by the watch", never zero.
+- **Like for like.** Ten-second blocks of running, sorted by speed (0.25 m/s) and slope (nine bins). Walking (under 140 steps
+  a minute), standing and pauses are left out and said. Two runs, or two thirds of one, are compared only over what both have.
+- **Fresh and tired** is the first against the last third after ten minutes. It needs 24 minutes after those and 5 minutes of
+  matched running, and a change past both the watch's own error and what the run's wander gives. In made-up runs without a change,
+  5 to 7 of 100 were said to have one in any measure; a contact time drifting 14 ms was seen in 9 of 10 three-hour runs, 4 of
+  10 at an hour and a half and 1 or 2 of 10 at an hour. The rule prefers silence.
+- **Heart rate** is compared only when a strap is likely: what the athlete said (`hr_source`) wins, else beat intervals or
+  balance were recorded. Otherwise it is left out as probably from the wrist. It is in bpm at the same speed; the app had no
+  decoupling rule to follow.
+- **The usual** is where nine of ten of the 20 runs before it fall, of the same kind (trail, treadmill, road and track), from
+  four runs on. Contact, ratio and bounce are compared only between runs measured the same way, strap or wrist.
+- **Worked out on the phone, no new view.** Each run's samples are read once, made into a summary of a few kilobytes and kept
+  in the account's read cache. One Swift rule then serves this run and the others, offline too, and the server scans no
+  arrays. The first look at a kind of run costs up to 20 reads, 60 for the months; after that one a run. The run's page is
+  not made to wait. A change of the summary's rule needs a new cache key (`formDigestsKey`).
+
 ## 2026-12-28: four more widgets and two controls, each with its own small file
 
 - **What earned a place:** This week, Next race, Last night and Last route, and two controls, Workout and Check in. The ski season

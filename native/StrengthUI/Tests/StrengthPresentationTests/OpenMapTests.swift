@@ -16,19 +16,14 @@ struct OpenMapTests {
         #expect(!cover.isBare)
     }
 
-    @Test("the full-screen button hides, though its own touch reaches the map before or after")
+    @Test("the full-screen button only hides, and never with VoiceOver on")
     func button() {
-        let now = Date(timeIntervalSince1970: 0)
         var cover = MapCover()
-        cover.tap(at: now)
-        cover.hide(at: now)
+        cover.hide()
+        cover.hide()
         #expect(cover.isBare)
-        cover.tap(at: now + 0.3)
-        #expect(cover.isBare)
-        cover.tap(at: now + 1)
-        #expect(!cover.isBare)
         cover.isAssisted = true
-        cover.hide(at: now + 2)
+        cover.hide()
         #expect(!cover.isBare)
     }
 

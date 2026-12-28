@@ -87,7 +87,8 @@ struct OnTrackTests {
     func kinds() {
         var d = twoRaces()
         d.races[1].distanceKm = 5
-        #expect(Set(build(d)?.lines.map(\.kind) ?? []).isSubset(of: [.time, .strength]))
+        let kinds = Set(build(d)?.lines.map(\.kind) ?? [])
+        #expect(kinds.isSubset(of: [.time, .strength]))
         d.races[1].distanceKm = 42.195
         d.races[1].descentM = 80
         #expect(line(build(d), .descent) == nil && line(build(d), .longRun) != nil)

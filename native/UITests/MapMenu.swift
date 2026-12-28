@@ -9,7 +9,9 @@ extension XCUIApplication {
         menu.tap()
         for item in items {
             let button = buttons[item].firstMatch
-            XCTAssertTrue(button.waitForExistence(timeout: 5), "no \(item) in the menu: \(debugDescription)", file: file, line: line)
+            // At the largest text the menu scrolls.
+            for _ in 0..<6 where !(button.waitForExistence(timeout: 1) && button.isHittable) { collectionViews.firstMatch.swipeUp(velocity: .slow) }
+            XCTAssertTrue(button.exists, "no \(item) in the menu: \(debugDescription)", file: file, line: line)
             button.tap()
         }
     }

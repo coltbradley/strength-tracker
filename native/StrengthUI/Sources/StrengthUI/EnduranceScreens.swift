@@ -240,11 +240,13 @@ struct ActivityDetailView: View {
                     ActivityHeader(model: model).id(Self.top)
                     switch showing {
                     case .overview:
-                        RunStoryView(id: id, reads: reads as? any RunStoryReads, timeZone: timeZone, above: 20)
                         line
+                        // Under the map: it comes a moment later, and would push the map away.
+                        RunStoryView(id: id, reads: reads as? any RunStoryReads, timeZone: timeZone, above: 20)
                         if let ground { SameGroundView(ground: ground, racing: $racing) }
                         FactGrid(facts: model.facts)
                         if let fuel = model.fuel, let reads = reads as? any FuelReads { RunFuelView(subject: fuel, reads: reads, timeZone: timeZone) }
+                        if model.isRun { RunFormCard(id: id, reads: reads, timeZone: timeZone, at: $at) }
                         ActivityNotes(notes: model.notes)
                         RaceRunEntry(reads: reads, id: id, timeZone: timeZone).racePages(reads, timeZone)
                     case .workout:

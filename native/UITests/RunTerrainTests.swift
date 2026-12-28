@@ -41,8 +41,7 @@ final class RunTerrainTests: XCTestCase {
 
         // It leaves by itself, and the film is still where it was asked for.
         XCTAssertTrue(ready.waitForNonExistence(timeout: 40), "the chip stays over the page")
-        XCTAssertEqual(ask.label, "Film ready")
-        ask.tap()
+        app.chooseOnMap("Film ready")
         XCTAssertTrue(app.buttons["film-share"].waitForExistence(timeout: 8))
         app.buttons["film-viewer-close"].tap()
         XCTAssertTrue(app.buttons["film-share"].waitForNonExistence(timeout: 5))

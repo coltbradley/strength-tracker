@@ -116,8 +116,7 @@ final class TrailMapTests: XCTestCase {
         app.buttons["Done"].tap()
         tapWhenReady(map)
         XCTAssertTrue(legend.waitForExistence(timeout: 8), "the choice is remembered")
-        colour.tap()
-        tapWhenReady(app.buttons["One colour"].firstMatch)
+        app.chooseOnMap("Colour the route by", "One colour")
         XCTAssertTrue(legend.waitForNonExistence(timeout: 5))
         app.buttons["Done"].tap()
 
