@@ -42,6 +42,7 @@ let package = Package(
                 "StrengthStore", "CoreBridge",
                 .product(name: "Supabase", package: "supabase-swift"),
                 .product(name: "ErrorReports", package: "StrengthUI"),
+                .product(name: "StrengthPresentation", package: "StrengthUI"),
                 .product(name: "StrengthReads", package: "StrengthUI"),
                 .product(name: "SyncedStore", package: "StrengthStore"),
                 .product(name: "SyncPull", package: "StrengthSync"),

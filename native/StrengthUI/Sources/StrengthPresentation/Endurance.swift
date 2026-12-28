@@ -150,7 +150,9 @@ public enum ActivityListModel {
             if rows[week] == nil { order.append(week) }
             rows[week, default: []].append(row(a, day, copies[a.id] ?? []))
         }
-        return order.map { ActivityWeek(id: $0, summary: totals[$0].map(summary), rows: rows[$0]!) }
+        // The last week of a page that stops part-way is only partly here: its totals would not match its rows.
+        let partial = page.hasOlder == true ? order.last : nil
+        return order.map { ActivityWeek(id: $0, summary: $0 == partial ? nil : totals[$0].map(summary), rows: rows[$0]!) }
     }
 
     static func row(_ a: Activity, _ day: String, _ copies: [ActivityCopy]) -> ActivityRow {

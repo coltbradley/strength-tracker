@@ -22,6 +22,8 @@ public struct EnduranceScreen: View {
     @Binding var opening: String?
 
     /// An activity's id, or `skiSeason`.
+    /// How many activities the list asks for; "Show older" asks for more.
+    @State private var asked = 200
     @State private var selected: String?
     /// The newest season with a ski day in it.
     @State private var ski: SkiSeason?
@@ -65,7 +67,8 @@ public struct EnduranceScreen: View {
 
     var list: some View {
         let reads = reads
-        return ReadView(reload: reload, timeZone: timeZone, load: { await reads.activities(limit: 200) }) { page in
+        let asked = asked
+        return ReadView(reload: reload &+ asked, timeZone: timeZone, load: { await reads.activities(limit: asked) }) { page in
             let weeks = ActivityListModel.weeks(page, timeZone: timeZone)
             if weeks.isEmpty {
                 ContentUnavailableView("No activities yet", systemImage: "figure.run",
@@ -86,6 +89,12 @@ public struct EnduranceScreen: View {
                                 }
                             }
                         }
+                    }
+                    if page.hasOlder == true {
+                        Button("Show older") { self.asked += 200 }
+                            .font(Words.plainStrong)
+                            .foregroundStyle(Theme.accent)
+                            .listRowBackground(colors?.card)
                     }
                 }
             }

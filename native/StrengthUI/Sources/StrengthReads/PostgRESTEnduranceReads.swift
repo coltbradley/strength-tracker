@@ -7,10 +7,12 @@ import Foundation
 extension PostgRESTAnalysisReads: EnduranceReads {
     public func activities(limit: Int) async -> Cached<ActivityPage>? {
         await cached("activities", "mac:activities:\(limit)") {
-            let rows = try await get([Activity].self, "v_live_activities", [
+            // One more than asked for says whether there are older ones.
+            let found = try await get([Activity].self, "v_live_activities", [
                 ("select", "id,sport,sport_raw,name,started_at,elapsed_s,moving_s,distance_m,ascent_m,descent_m,avg_hr,max_hr,avg_power_w,power_source,perceived_rpe,rpe_recorded_at,source,origin,source_device"),
-                ("order", "started_at.desc,id.desc"), ("limit", String(limit)),
+                ("order", "started_at.desc,id.desc"), ("limit", String(limit + 1)),
             ])
+            let rows = Array(found.prefix(limit))
             guard !rows.isEmpty else { return ActivityPage(activities: [], copies: [], weeks: []) }
             async let copies = copies(of: rows.map(\.id))
             async let skied = withSkiDays(rows)
@@ -19,7 +21,7 @@ extension PostgRESTAnalysisReads: EnduranceReads {
                 ("select", "week_start,activities,runs,moving_s,distance_m,ascent_m,descent_m,activities_without_distance,activities_without_ascent,activities_without_descent"),
                 ("order", "week_start.desc"), ("limit", String(limit)),
             ])
-            return try await ActivityPage(activities: skied, copies: copies, weeks: weeks)
+            return try await ActivityPage(activities: skied, copies: copies, weeks: weeks, hasOlder: found.count > limit)
         }
     }
 

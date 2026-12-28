@@ -126,7 +126,7 @@ public enum PlanCalendarModel {
             .map { d in
                 PlanDayRow(
                     id: d.id, date: d.scheduledDate!,
-                    title: d.label.flatMap { $0.isEmpty ? nil : $0 } ?? "Day \((d.dayIndex ?? 0) + 1)",
+                    title: DayTitle.of(d.label, index: d.dayIndex),
                     exerciseCount: d.exerciseCount, state: DayState.of(d, done: done, today: today)
                 )
             }

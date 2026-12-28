@@ -194,7 +194,7 @@ struct TrainingDays {
     func date(_ s: HistorySession) -> String? { Dates.instant(s.startedAt).map { Dates.localDate($0, zone) } }
 
     static func title(_ d: PlannedDay) -> String {
-        d.label.flatMap { $0.isEmpty ? nil : $0 } ?? "Day \((d.dayIndex ?? 0) + 1)"
+        DayTitle.of(d.label, index: d.dayIndex)
     }
 
     /// Rated load, or an estimate named as one, or neither.

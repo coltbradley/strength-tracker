@@ -42,6 +42,22 @@ struct ActivityListTests {
         #expect(ActivityListModel.weeks(page, timeZone: auckland).first?.id == "2026-12-07")
         #expect(ActivityListModel.weeks(page, timeZone: utc).first?.summary == nil)
     }
+
+    @Test("a page that stops part-way does not head its last week with the whole week's totals")
+    func partWeek() {
+        let runs = ["2026-12-06", "2026-11-26"].map { Activity(id: $0, sport: "run", startedAt: "\($0)T18:00:00+00:00") }
+        let totals = ["2026-11-30", "2026-11-23"].map { EnduranceWeek(weekStart: $0, activities: 4, runs: 4, movingS: nil, distanceM: nil, ascentM: nil, descentM: nil) }
+        var page = ActivityPage(activities: runs, copies: [], weeks: totals, hasOlder: true)
+        #expect(ActivityListModel.weeks(page, timeZone: utc).map { $0.summary != nil } == [true, false])
+        page.hasOlder = false
+        #expect(ActivityListModel.weeks(page, timeZone: utc).map { $0.summary != nil } == [true, true])
+    }
+
+    @Test("a day without a name counts from one, and no screen calls a phone a Mac")
+    func words() {
+        #expect(DayTitle.of(nil, index: 0) == "Day 1" && DayTitle.of(" ", index: 2) == "Day 3" && DayTitle.of("Upper A", index: 0) == "Upper A")
+        #expect(!Freshness.nothingYet.contains("Mac"))
+    }
 }
 
 @Suite("Activity detail")

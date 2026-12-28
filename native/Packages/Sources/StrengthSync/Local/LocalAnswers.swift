@@ -11,6 +11,7 @@
 
 import CoreBridge
 import Foundation
+import StrengthPresentation
 import StrengthReads
 import StrengthStore
 import SyncedStore
@@ -110,7 +111,7 @@ extension LocalSync {
 
             let days = try r.days(Array(Set(sessions.compactMap(\.plannedWorkoutId))))
             return LocalRecord(sessions: sessions,
-                               labels: Dictionary(uniqueKeysWithValues: days.map { ($0.id, $0.label ?? "Day \($0.day_index ?? 0)") }),
+                               labels: Dictionary(uniqueKeysWithValues: days.map { ($0.id, DayTitle.of($0.label, index: $0.day_index)) }),
                                lifts: lifts, names: Self.names(try r.exercises(lifts.map(\.exerciseId))))
         }
     }

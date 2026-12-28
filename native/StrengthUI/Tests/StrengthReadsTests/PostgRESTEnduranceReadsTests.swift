@@ -22,6 +22,17 @@ struct PostgRESTEnduranceReadsTests {
         #expect(server.query("activities")["discarded_at"] == ["is.null"])
     }
 
+    @Test("one more than asked for says there are older ones")
+    func older() async throws {
+        let server = StubServer()
+        let two = Self.run.replacingOccurrences(of: #""a1""#, with: #""a2""#)
+        server.route("v_live_activities", 200, "[\(Self.run),\(two)]")
+        let cut = try #require(await makeReads(server).activities(limit: 1)).value
+        #expect(cut.activities.map(\.id) == ["a1"] && cut.hasOlder == true)
+        #expect(server.query("v_live_activities")["limit"] == ["2"])
+        #expect(try #require(await makeReads(server).activities(limit: 2)).value.hasOlder == false)
+    }
+
     @Test("no activities: one request and an empty page")
     func empty() async throws {
         let server = StubServer()

@@ -7,7 +7,7 @@ import Foundation
 extension FixtureReads: EnduranceReads {
     public func activities(limit: Int) async -> Cached<ActivityPage>? {
         let all = (Self.efforts + [skiEffort]).sorted { $0.startedAt > $1.startedAt }
-        return wrap(ActivityPage(activities: Array(all.prefix(limit)), copies: Self.effortCopies, weeks: Self.effortWeeks))
+        return wrap(ActivityPage(activities: Array(all.prefix(limit)), copies: Self.effortCopies, weeks: Self.effortWeeks, hasOlder: all.count > limit))
     }
 
     public func activity(id: String) async -> Cached<ActivityDetail>? {

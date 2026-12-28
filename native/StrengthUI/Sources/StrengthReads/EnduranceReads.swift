@@ -189,10 +189,13 @@ public struct ActivityPage: Codable, Sendable, Equatable {
     public var activities: [Activity]
     public var copies: [ActivityCopy]
     public var weeks: [EnduranceWeek]
-    public init(activities: [Activity], copies: [ActivityCopy], weeks: [EnduranceWeek]) {
+    /// There are older ones than these. nil in a copy saved before it was asked.
+    public var hasOlder: Bool?
+    public init(activities: [Activity], copies: [ActivityCopy], weeks: [EnduranceWeek], hasOlder: Bool? = nil) {
         self.activities = activities
         self.copies = copies
         self.weeks = weeks
+        self.hasOlder = hasOlder
     }
 }
 
