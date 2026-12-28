@@ -48,8 +48,10 @@ export function registerExerciseNotes(
           .eq("user_id", db.ownerId)
           .order("updated_at", { ascending: false });
         if (args.exercise_id) q = q.eq("exercise_id", args.exercise_id);
-        const rows = must(await q, "exercise notes");
-        const cost_labels = await costLabels(db, args.exercise_id ? [args.exercise_id] : undefined);
+        const [rows, cost_labels] = await Promise.all([
+          (async () => must(await q, "exercise notes"))(),
+          costLabels(db, args.exercise_id ? [args.exercise_id] : undefined),
+        ]);
         return jsonResult({
           data: { notes: rows, cost_labels },
           metadata: { count: rows.length, ...(cost_labels.length > 0 ? { cost_note: COST_LABEL_NOTE } : {}) },

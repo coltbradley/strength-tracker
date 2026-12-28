@@ -37,7 +37,8 @@ export function registerGetWeekSummary(
         "average session RPE, and planned days against planned days DONE. " +
         "Newest week first. Ask this before reading sessions or sets to " +
         "answer anything shaped like 'how was last week' or 'am I keeping up " +
-        "with the plan' — it is one query where those are dozens of rows to " +
+        "with the plan' (get_trends beside it says how the lifts and " +
+        "bodyweight are moving) — it is one query where those are dozens of rows to " +
         "add up, and it counts the same way the app does.\n\n" +
         "planned_days and planned_days_done are two COUNTS and are " +
         "deliberately not a percentage. A week with no plan has no adherence " +

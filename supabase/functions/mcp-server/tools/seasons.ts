@@ -663,78 +663,86 @@ export function registerGetSeason(server: McpServer, db: Db, ctx: RequestContext
         "running) derived from confirmed transitions, the transition history, " +
         "the season's events (races, tests), and what is waiting for the " +
         "athlete to confirm: season drafts, phase changes and disruptions. " +
-        "Gates are definitions only: this does not say whether one has " +
-        "passed. Pending items are proposals, not facts.",
+        "Gates are definitions only: get_guardrails says whether one has " +
+        "passed. Pending items are proposals, not facts. Use this rather than " +
+        "get_training_plan for goals, races and which phase is in effect; " +
+        "get_training_plan lists the programs filed under each phase.",
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
       inputSchema: {},
     },
     () =>
       guard(ctx, "get_season", async () => {
-        const plan = await livePlan(db);
-        const [phases, state, transitions] = plan === null
-          ? [[], [], []] as [PhaseRow[], StateRow[], Record<string, unknown>[]]
-          : await Promise.all([
-            planPhases(db, plan.id),
-            phaseState(db, plan.id),
+        // The plan's own reads need its id; the rest need only the caller.
+        const [[plan, phases, state, transitions], events, seasonDrafts, disruptionProposals, disruptions] = await Promise.all([
+          (async () => {
+            const plan = await livePlan(db);
+            const [phases, state, transitions] = plan === null
+              ? [[], [], []] as [PhaseRow[], StateRow[], Record<string, unknown>[]]
+              : await Promise.all([
+                planPhases(db, plan.id),
+                phaseState(db, plan.id),
+                (async () => must(
+                  await db.client
+                    .from("phase_transitions")
+                    .select(
+                      "id, from_phase_id, to_phase_id, kind, effective_on, revised_ends_on, " +
+                        "reason, proposed_by, confirmed_at, dismissed_at, created_at",
+                    )
+                    .eq("user_id", db.ownerId)
+                    .eq("plan_id", plan.id)
+                    .order("effective_on", { ascending: true }),
+                  "phase transitions",
+                ) as unknown as Record<string, unknown>[])(),
+              ]);
+            return [plan, phases, state, transitions] as const;
+          })(),
+          (async () =>
             must(
               await db.client
-                .from("phase_transitions")
+                .from("events")
                 .select(
-                  "id, from_phase_id, to_phase_id, kind, effective_on, revised_ends_on, " +
-                    "reason, proposed_by, confirmed_at, dismissed_at, created_at",
+                  "id, kind, name, event_on, priority, distance_km, ascent_m, descent_m, " +
+                    "terrain, exercise_id, attempts, activity_id, notes",
                 )
                 .eq("user_id", db.ownerId)
-                .eq("plan_id", plan.id)
-                .order("effective_on", { ascending: true }),
-              "phase transitions",
-            ) as unknown as Record<string, unknown>[],
-          ]);
-
-        const events = must(
-          await db.client
-            .from("events")
-            .select(
-              "id, kind, name, event_on, priority, distance_km, ascent_m, descent_m, " +
-                "terrain, exercise_id, attempts, activity_id, notes",
-            )
-            .eq("user_id", db.ownerId)
-            .is("discarded_at", null)
-            .order("event_on", { ascending: true })
-            .limit(100),
-          "events",
-        ) as unknown as Record<string, unknown>[];
-
-        const seasonDrafts = must(
-          await db.client
-            .from("season_proposals")
-            .select("id, objective, starts_on, ends_on, lead, live_plan_id, created_at")
-            .eq("user_id", db.ownerId)
-            .is("confirmed_at", null)
-            .is("dismissed_at", null)
-            .order("created_at", { ascending: false })
-            .limit(10),
-          "season proposals",
-        ) as unknown as Record<string, unknown>[];
-
-        const disruptionProposals = must(
-          await db.client
-            .from("v_disruption_proposals")
-            .select("disruption_id, kind, starts_on, ends_on, fever_days, episode_id, note, proposed_at")
-            .eq("user_id", db.ownerId)
-            .order("starts_on", { ascending: false })
-            .limit(20),
-          "disruption proposals",
-        ) as unknown as Record<string, unknown>[];
-
-        const disruptions = must(
-          await db.client
-            .from("v_disruptions")
-            .select("disruption_id, kind, starts_on, ends_on, ongoing, days, fever_days, episode_id, note")
-            .eq("user_id", db.ownerId)
-            .order("starts_on", { ascending: false })
-            .limit(20),
-          "disruptions",
-        ) as unknown as Record<string, unknown>[];
+                .is("discarded_at", null)
+                .order("event_on", { ascending: true })
+                .limit(100),
+              "events",
+            ) as unknown as Record<string, unknown>[])(),
+          (async () =>
+            must(
+              await db.client
+                .from("season_proposals")
+                .select("id, objective, starts_on, ends_on, lead, live_plan_id, created_at")
+                .eq("user_id", db.ownerId)
+                .is("confirmed_at", null)
+                .is("dismissed_at", null)
+                .order("created_at", { ascending: false })
+                .limit(10),
+              "season proposals",
+            ) as unknown as Record<string, unknown>[])(),
+          (async () =>
+            must(
+              await db.client
+                .from("v_disruption_proposals")
+                .select("disruption_id, kind, starts_on, ends_on, fever_days, episode_id, note, proposed_at")
+                .eq("user_id", db.ownerId)
+                .order("starts_on", { ascending: false })
+                .limit(20),
+              "disruption proposals",
+            ) as unknown as Record<string, unknown>[])(),
+          (async () =>
+            must(
+              await db.client
+                .from("v_disruptions")
+                .select("disruption_id, kind, starts_on, ends_on, ongoing, days, fever_days, episode_id, note")
+                .eq("user_id", db.ownerId)
+                .order("starts_on", { ascending: false })
+                .limit(20),
+              "disruptions",
+            ) as unknown as Record<string, unknown>[])(),
+        ]);
 
         const name = new Map(phases.map((p) => [p.id, p.name]));
         const decided = transitions.filter((t) => t.confirmed_at !== null);

@@ -143,8 +143,9 @@ export function errorResult(text: string): CallToolResult {
 }
 
 /**
- * Success result: data pretty-printed as JSON in a text block, optionally
- * preceded by extra text blocks (e.g. the upsert_program markdown table).
+ * Success result: data as compact JSON in a text block, optionally preceded by
+ * extra text blocks (e.g. the upsert_program markdown table). Never indented:
+ * the reader is a model, and indentation was about a third of a large answer.
  */
 export function jsonResult(
   data: unknown,
@@ -153,7 +154,7 @@ export function jsonResult(
   return {
     content: [
       ...preamble.map((text) => ({ type: "text" as const, text })),
-      { type: "text" as const, text: JSON.stringify(data, null, 2) },
+      { type: "text" as const, text: JSON.stringify(data) },
     ],
   };
 }
@@ -192,7 +193,10 @@ export async function guard(
     // tool's arguments are the caller's training data.
     await captureError(err, { request_id: ctx.requestId, tool });
     return errorResult(
-      `Unexpected server error. Reference request_id ${ctx.requestId} in the function logs.`,
+      "Unexpected server error. The fault is in the server, not in what you sent, so changing the " +
+        "arguments will not help. A read can be tried once more. After a write, read the record back " +
+        "before trying again: it may already have been saved. If it fails again, tell the user, with " +
+        `request_id ${ctx.requestId} for the function logs.`,
     );
   }
 }
