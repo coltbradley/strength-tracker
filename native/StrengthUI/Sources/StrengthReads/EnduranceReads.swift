@@ -211,9 +211,15 @@ public struct ActivityLap: Codable, Hashable, Sendable {
     public var descentM: Double?
     public var avgHr: Double?
     public var avgSpeedMps: Double?
+    /// What ended it, in FIT's words: manual, distance, time, sessionEnd.
+    public var lapTrigger: String?
+    /// The step of a guided workout: warmup, active, rest, recovery, interval, cooldown.
+    public var intensity: String?
 
     public init(lapIndex: Int, elapsedS: Double?, movingS: Double?, distanceM: Double?, ascentM: Double?,
-                descentM: Double?, avgHr: Double?, avgSpeedMps: Double?) {
+                descentM: Double?, avgHr: Double?, avgSpeedMps: Double?, lapTrigger: String? = nil, intensity: String? = nil) {
+        self.lapTrigger = lapTrigger
+        self.intensity = intensity
         self.lapIndex = lapIndex
         self.elapsedS = elapsedS
         self.movingS = movingS
@@ -227,10 +233,13 @@ public struct ActivityLap: Codable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey {
         case lapIndex = "lap_index", elapsedS = "elapsed_s", movingS = "moving_s", distanceM = "distance_m"
         case ascentM = "ascent_m", descentM = "descent_m", avgHr = "avg_hr", avgSpeedMps = "avg_speed_mps"
+        case lapTrigger = "lap_trigger", intensity
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        lapTrigger = try c.decodeIfPresent(String.self, forKey: .lapTrigger)
+        intensity = try c.decodeIfPresent(String.self, forKey: .intensity)
         lapIndex = try c.decode(Int.self, forKey: .lapIndex)
         elapsedS = try c.lossyDouble(.elapsedS)
         movingS = try c.lossyDouble(.movingS)

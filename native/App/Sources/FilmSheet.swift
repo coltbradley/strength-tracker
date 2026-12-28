@@ -93,7 +93,11 @@ struct FilmProgress: View {
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("film-ready")
             } else {
-                if film.isDrawing || film.stage == .joining { ProgressView() }
+                if case .making(let share) = film.stage {
+                    ProgressView(value: share).progressViewStyle(.linear).tint(Theme.accent).frame(width: 56).accessibilityHidden(true)
+                } else if film.stage == .joining {
+                    ProgressView()
+                }
                 Text(words)
                     .font(Typeface.sans(16, .bold))
                     .monospacedDigit()

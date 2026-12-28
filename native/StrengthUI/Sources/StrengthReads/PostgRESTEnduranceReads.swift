@@ -42,7 +42,7 @@ extension PostgRESTAnalysisReads: EnduranceReads {
             let of = ("activity_id", "eq.\(id)")
             async let copies = copies(of: [id])
             async let laps = get([ActivityLap].self, "activity_laps", [
-                ("select", "lap_index,elapsed_s,moving_s,distance_m,ascent_m,descent_m,avg_hr,avg_speed_mps"),
+                ("select", "lap_index,elapsed_s,moving_s,distance_m,ascent_m,descent_m,avg_hr,avg_speed_mps,lap_trigger,intensity"),
                 of, ("order", "lap_index.asc"),
             ])
             async let streams = get([ActivityStream].self, "activity_streams", [

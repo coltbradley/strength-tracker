@@ -268,14 +268,14 @@ final class FilmExporter {
                 stage = .waiting(why)
                 return
             case .make(let i):
-                stage = .making(job.progress())
+                stage = .making(self.job?.shown() ?? 0)
                 let stop = FilmStop()
                 self.stop = stop
                 do {
                     let made = try await studio.make(i, job.frames(i), stop, pace) { [weak self] drawn in
                         Task { @MainActor in
-                            guard let self, self.turn == mine, self.stop === stop, let job = self.job, self.isDrawing else { return }
-                            self.stage = .making(job.progress(drawn))
+                            guard let self, self.turn == mine, self.stop === stop, self.isDrawing, let share = self.job?.shown(drawn) else { return }
+                            self.stage = .making(share)
                         }
                     }
                     guard turn == mine else { return }
@@ -301,7 +301,11 @@ final class FilmExporter {
                 } catch {
                     guard turn == mine else { return }
                     if around.isAway { stage = .waiting(.away); return }
-                    self.job?.unjoined()
+                    model?.reporter.report(ErrorEvents.failedRead(read: "film_join", status: nil, code: "av\(abs((error as NSError).code))"))
+                    var lost: Set<Int> = []
+                    for i in 0..<job.pieces where await !FilmStudio.isWhole(Self.piece(i), job.frames(i).count) { lost.insert(i) }
+                    guard turn == mine else { return }
+                    self.job?.unjoined(unreadable: lost)
                     save()
                 }
             }
@@ -556,9 +560,26 @@ final class FilmStudio: @unchecked Sendable {
             try track.insertTimeRange(CMTimeRange(start: .zero, duration: length), of: own, at: at)
             at = CMTimeAdd(at, length)
         }
-        guard let session = AVAssetExportSession(asset: whole, presetName: AVAssetExportPresetPassthrough) else { throw SceneFailure.noMemory }
+        do {
+            try await export(whole, AVAssetExportPresetPassthrough, to: film)
+        } catch {
+            // Some phones will not copy the pieces as they are. Encoded once more, they join.
+            try Task.checkCancellation()
+            try await export(whole, AVAssetExportPresetHighestQuality, to: film)
+        }
+    }
+
+    private static func export(_ whole: AVAsset, _ preset: String, to film: URL) async throws {
+        guard let session = AVAssetExportSession(asset: whole, presetName: preset) else { throw SceneFailure.noMemory }
         session.shouldOptimizeForNetworkUse = true
         try? FileManager.default.removeItem(at: film)
         try await session.export(to: film, as: .mp4)
+    }
+
+    /// A piece that can be read, as long as it should be.
+    static func isWhole(_ piece: URL, _ frames: Int) async -> Bool {
+        guard let track = try? await AVURLAsset(url: piece).loadTracks(withMediaType: .video).first,
+              let range = try? await track.load(.timeRange) else { return false }
+        return range.duration.seconds >= Double(frames - 1) / Double(FilmPlan.fps)
     }
 }

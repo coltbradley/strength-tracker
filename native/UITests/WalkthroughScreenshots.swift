@@ -235,8 +235,10 @@ final class WalkthroughScreenshots: XCTestCase {
         Thread.sleep(forTimeInterval: 4)
         shot(app, "18-run-map", mode)
         app.buttons["Done"].tap()
+        tapWhenReady(app.buttons["Charts"])
         app.swipeUp()
         shot(app, "19-run-charts", mode)
+        app.swipeDown()
         app.navigationBars.buttons.firstMatch.tap()
         tapWhenReady(app.buttons["Strength"])
 

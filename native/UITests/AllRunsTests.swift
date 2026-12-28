@@ -92,6 +92,7 @@ final class AllRunsTests: XCTestCase {
         // The whole list, and one run opened from it.
         tapWhenReady(facts)
         tapWhenReady(app.buttons["all-runs-run-a-trail"])
+        tapWhenReady(app.buttons["Splits"])
         XCTAssertTrue(app.staticTexts["Biggest climbs"].waitForExistence(timeout: 8))
         app.terminate()
     }

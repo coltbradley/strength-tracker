@@ -24,6 +24,11 @@ final class MapAreas {
         var askedSki: Bool
         /// The place it is named after, when one was found.
         var name: String?
+
+        var isRecent: Bool {
+            let made = try? region.release.appendingPathComponent("streets.pmtiles").resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+            return made.map { $0.timeIntervalSinceNow > -180 * 86_400 } ?? false
+        }
     }
 
     /// A piece of the world on this phone, for Settings.
@@ -86,8 +91,10 @@ final class MapAreas {
         var room = Self.most
         for (one, _, bytes) in found.sorted(by: { $0.used > $1.used }) {
             room -= bytes
-            // The same ground twice: the older was opened when the newer came.
+            // The same ground twice: the older was opened when the newer came. Or a
+            // map that lies wholly inside a larger one of the same detail.
             let isDouble = kept.contains { $0.area == one.area && ($0.askedSki || !one.askedSki) }
+                || found.contains { $0.0.area != one.area && $0.0.area.holds(one.area) && ($0.0.askedSki || !one.askedSki) }
             if room < 0 || isDouble { try? files.removeItem(at: one.region.release) } else { kept.append(one) }
         }
     }
@@ -155,13 +162,15 @@ final class MapAreas {
         // Enough to end what was begun when the phone is put away.
         let release = MapHome.hold("map")
         if old != nil { growing.insert(id) }
+        // The world changes slowly: half a year is as old as a piece used again may be.
+        let beside = kept.filter { $0.area.touches(area) && $0.isRecent }.map(\.region.release)
         Task {
             defer {
                 release()
                 if old != nil { growing.remove(id) }
             }
             do {
-                let made = try await Self.make(area, skis: skis, from: old?.region.release, name: name, in: folder) { done in
+                let made = try await Self.make(area, skis: skis, from: old?.region.release, beside: beside, name: name, in: folder) { done in
                     Task { @MainActor [weak self] in
                         if let self, asker == owner, case .making(let before) = states[id], done > before { states[id] = .making(done) }
                     }
@@ -180,8 +189,8 @@ final class MapAreas {
         }
     }
 
-    private nonisolated static func make(_ area: MapArea, skis: Bool, from old: URL?, name: String?, in folder: URL, progress: @escaping @Sendable (Double) -> Void) async throws -> String? {
-        let maker = AreaMaker(fetch: MapWeb().fetch, decode: { try TerrainImage.pixels($0) }), files = FileManager.default
+    private nonisolated static func make(_ area: MapArea, skis: Bool, from old: URL?, beside: [URL], name: String?, in folder: URL, progress: @escaping @Sendable (Double) -> Void) async throws -> String? {
+        let maker = AreaMaker(fetch: MapWeb().fetch, here: beside, decode: { try TerrainImage.pixels($0) }), files = FileManager.default
         var root = folder.deletingLastPathComponent(), values = URLResourceValues()
         try files.createDirectory(at: root, withIntermediateDirectories: true)
         // It can be fetched again, so it stays out of the phone's backup.

@@ -283,15 +283,24 @@ struct MapRows: View {
     @State private var open: MapRegion?
 
     var body: some View {
-        // Every map made around a run would be a long list; the last used are enough.
-        let here = Array(areas.regions.prefix(4))
+        let here = packs.regions.filter { packs.folder($0) != nil } + areas.regions
         if !packs.regions.isEmpty || !here.isEmpty {
             VStack(alignment: .leading, spacing: Tokens.s4) {
-                ForEach(packs.regions) { region in
-                    if packs.folder(region) != nil { row(region) }
-                    MapOffer(region: region)
+                // One row however many places there are.
+                if here.count == 1 {
+                    Button { open = here[0] } label: { row(here[0].name) }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("open-map")
+                } else if !here.isEmpty {
+                    Menu {
+                        ForEach(Array(here.enumerated()), id: \.element.id) { i, region in
+                            Button(Self.name(i, here)) { open = region }
+                        }
+                    } label: { row("\(here[0].name) and \(here.count - 1) more") }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("open-map")
                 }
-                ForEach(here) { row($0) }
+                ForEach(packs.regions) { MapOffer(region: $0) }
             }
             .padding(.horizontal, Theme.gutter)
             .padding(.vertical, Tokens.s4)
@@ -301,23 +310,25 @@ struct MapRows: View {
         }
     }
 
-    private func row(_ region: MapRegion) -> some View {
-        Button { open = region } label: {
-            HStack {
-                VStack(alignment: .leading, spacing: Tokens.s1) {
-                    Label("Everywhere you’ve run", systemImage: "map").font(Typeface.sans(17, .bold))
-                    Text(region.name).font(Typeface.sans(15)).foregroundStyle(Theme.textDim)
-                }
-                Spacer()
-                Image(systemName: "chevron.right").foregroundStyle(Theme.textDim).accessibilityHidden(true)
+    /// Two maps of one town are told apart by a number.
+    private static func name(_ i: Int, _ all: [MapRegion]) -> String {
+        let before = all[..<i].filter { $0.name == all[i].name }.count
+        return before == 0 ? all[i].name : "\(all[i].name) \(before + 1)"
+    }
+
+    private func row(_ place: String) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: Tokens.s1) {
+                Label("Everywhere you’ve run", systemImage: "map").font(Typeface.sans(17, .bold))
+                Text(place).font(Typeface.sans(15)).foregroundStyle(Theme.textDim)
             }
-            .foregroundStyle(Theme.text)
-            .frame(minHeight: Theme.minTarget)
-            .cardStyle()
-            .contentShape(Rectangle())
+            Spacer()
+            Image(systemName: "chevron.right").foregroundStyle(Theme.textDim).accessibilityHidden(true)
         }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("open-map")
+        .foregroundStyle(Theme.text)
+        .frame(minHeight: Theme.minTarget)
+        .cardStyle()
+        .contentShape(Rectangle())
     }
 }
 

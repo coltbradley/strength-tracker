@@ -172,7 +172,7 @@ struct AreaMakerTests {
         let a = area(), world = try World(a)
         let name = try await AreaMaker(fetch: world.fetch, decode: World.slope).make(a, in: folder, skis: true) { _ in }
         #expect(name == "Quailtown")
-        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted() == ["contours.pmtiles", "ski-none", "streets.pmtiles", "terrain.pmtiles", "trails.pmtiles"])
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted() == ["closest.pmtiles", "contours.pmtiles", "ski-none", "streets.pmtiles", "terrain.pmtiles", "trails.pmtiles"])
         func features(_ file: String, _ layer: String) throws -> [VectorTile.Feature] {
             let pack = try PMTiles(file: folder.appendingPathComponent("\(file).pmtiles"))
             #expect(pack.maxZoom <= 14)
@@ -182,6 +182,42 @@ struct AreaMakerTests {
         let trail = try features("trails", "trail")
         #expect(trail.count == 1 && trail[0].lines.count == 1 && trail[0].tags["kind"]?.text == "trail")
         #expect(try features("trails", "trail_name").first?.name == "Quail Way" && !features("contours", "contour").isEmpty && !features("streets", "roads").isEmpty)
+    }
+
+    @Test("what a map beside it holds is not asked for again, and the map is the same")
+    func again() async throws {
+        let other = FileManager.default.temporaryDirectory.appendingPathComponent("area-\(UUID().uuidString)")
+        defer { for f in [folder, other] { try? FileManager.default.removeItem(at: f) } }
+        let small = area(1), whole = area(2), world = try World(whole)
+        #expect(whole.touches(small) && small.touches(whole))
+        _ = try await AreaMaker(fetch: world.fetch, decode: World.slope).make(small, in: folder, skis: false) { _ in }
+        // A server without a single tile the first map had.
+        let bytes = Asked()
+        let counted: MapFetch = { url, part in
+            await bytes.add(url, part)
+            return try await world.fetch(url, part)
+        }
+        _ = try await AreaMaker(fetch: counted, here: [folder], decode: World.slope).make(whole, in: other, skis: false) { _ in }
+        let few = await bytes.tiles
+        let fresh = Asked(), third = FileManager.default.temporaryDirectory.appendingPathComponent("area-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: third) }
+        _ = try await AreaMaker(fetch: { await fresh.add($0, $1); return try await world.fetch($0, $1) }, decode: World.slope).make(whole, in: third, skis: false) { _ in }
+        #expect(await few < fresh.tiles)
+        for name in ["streets", "terrain", "trails", "contours", "closest"] {
+            let file = "\(name).pmtiles"
+            #expect(try Data(contentsOf: other.appendingPathComponent(file)) == Data(contentsOf: third.appendingPathComponent(file)), "\(name)")
+        }
+        // The same ground whole asks for no tile at all.
+        let none = Asked(), fourth = FileManager.default.temporaryDirectory.appendingPathComponent("area-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: fourth) }
+        _ = try await AreaMaker(fetch: { await none.add($0, $1); return try await world.fetch($0, $1) }, here: [third], decode: World.slope).make(whole, in: fourth, skis: false) { _ in }
+        #expect(await none.tiles == 0)
+    }
+
+    /// Bytes asked for beyond the first 16 KB of a file, and whole tiles in small ones.
+    private actor Asked {
+        var tiles = 0
+        func add(_ url: URL, _ part: Range<UInt64>?) { if let part, part.lowerBound > 0 { tiles += part.count } }
     }
 
     @Test("no streets is no map, and ski servers that do not answer are no reason for none")

@@ -10118,3 +10118,15 @@ or discarded. A planned day that is not done can be trained on any date and keep
   without a route says its line falls in the part left off near the start.
 - **The bug button** floats on every tab and over the workout's body, never over its dock, as the PWA's did (hold, then
   drag). A map carries it in the bar. UI tests show it only when they ask (`-bug-button`).
+
+## 2026-12-28: A track run is read as the workout it was
+
+- **Reps** are found in the recorded pace, sharpened by lap presses or the watch's own steps where there are any
+  (`RepSession`). The page says how it knows. A length that fits no track distance is said as "about". Nothing is stored,
+  and a run that does not look like a workout shows none. The oval is drawn from distance, not from GPS, and says so.
+- **A run's page** has parts: Workout, Overview, Charts, Splits; only those with something in them. An opened page hides
+  the Record tab's own switch, and the maps and the add row scroll away with the list.
+- **Maps** are pieces: a new area takes what a map beside it already holds (up to half a year old) and asks the servers
+  only for the rest. The closest street tiles are kept for this. A map that lies inside a larger one goes at next launch.
+- **A film's bar** goes from nothing to full once. Pieces that will not join are kept, joined again, then encoded once more;
+  only an unreadable piece is drawn again.

@@ -131,7 +131,15 @@ struct FilmJobTests {
         #expect(job.end == .failed && job.next(.init()) == .nothing)
         var other = FilmJob(spec(), now: now)
         (0..<10).forEach { other.made($0) }
+        #expect(other.shown() == 0.99)
         other.unjoined()
-        #expect(other.next(.init()) == .make(0))
+        #expect(other.next(.init()) == .join)
+        // Only what cannot be read is made again, and the bar does not go back for it.
+        other.unjoined(unreadable: [3])
+        #expect(other.next(.init()) == .make(3) && other.shown() == 0.99)
+        other.made(3)
+        // Pieces made well in between do not keep it going for ever.
+        other.unjoined()
+        #expect(other.end == .failed)
     }
 }

@@ -84,6 +84,8 @@ final class GoalBoard {
 }
 
 struct RecordView: View {
+    /// Whether a page is over the record: what is above it goes then.
+    @Binding var isOpen: Bool
     @Environment(AppModel.self) private var model
     @State private var board = GoalBoard()
     @State private var index: Cached<RecordIndex>?
@@ -141,14 +143,14 @@ struct RecordView: View {
                     header
                     searchField
                     problems
-                    if page == .lifts, !isSearching { ExerciseLibraryLink() }
+                    if page == .lifts, !isSearching { ExerciseLibraryLink(opened: { isOpen = true }) }
                     goals(lists.pinned)
                     if isSearching {
                         let found = self.found
                         if !lists.recent.isEmpty { lifts(lists.recent, hasGoals: !lists.pinned.isEmpty) }
                         else if lists.pinned.isEmpty, found.isEmpty, read { note(nothing) }
                         results(found)
-                        ExerciseLibraryLink(query: search)
+                        ExerciseLibraryLink(query: search, opened: { isOpen = true })
                     } else {
                         switch page {
                         case .sessions: past
@@ -161,6 +163,8 @@ struct RecordView: View {
             }
             .background(Theme.paper)
             .toolbar(.hidden, for: .navigationBar)
+            .onAppear { isOpen = open != nil }
+            .onChange(of: open) { _, d in isOpen = d != nil }
             .navigationDestination(item: $open) { d in
                 switch d {
                 case .session(let s): SessionDetailView(id: s.id, summary: s, title: s.plannedWorkoutId.flatMap { labels[$0] })

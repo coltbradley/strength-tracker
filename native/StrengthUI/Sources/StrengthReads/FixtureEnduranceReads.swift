@@ -14,6 +14,7 @@ extension FixtureReads: EnduranceReads {
         if id == skiEffort.id { return wrap(skiDetail) }
         if let day = skiSeason.first(where: { $0.activity.id == id }) { return wrap(ActivityDetail(activity: day.activity)) }
         guard let a = (Self.efforts + Self.routeEfforts).first(where: { $0.id == id }) else { return wrap(ActivityDetail(activity: nil)) }
+        if a.sport == "track" { return wrap(Self.trackDetail(a)) }
         if id == "r-1" {
             return wrap(ActivityDetail(activity: a, streams: Self.streams(5_400, hilly: true, metres: 13_100),
                                        route: ActivityRoute(segments: [Self.line(of: id)], kmMarkers: Array(Self.demoKm.prefix(12)), trimRadiusM: 200)))
@@ -84,7 +85,7 @@ extension FixtureReads: EnduranceReads {
                  distanceM: 10_300, ascentM: 35, source: "fit_upload", origin: "athlete_file"),
         Activity(id: "a-hike", sport: "hike", startedAt: "2026-11-29T09:00:00+00:00", elapsedS: 5_405, movingS: 5_100,
                  distanceM: 5_200, ascentM: 410, descentM: 405, avgHr: 112, maxHr: 139, origin: "garmin_api", sourceDevice: "fenix 7 Pro Solar"),
-    ]
+    ] + trackDays
 
     /// An aerobic threshold of 140 bpm and a lactate threshold of 165.
     static func zoneTime(_ total: Int, _ uncovered: Int, _ seconds: [Int]) -> HRZoneTime {
@@ -163,8 +164,8 @@ extension FixtureReads: EnduranceReads {
 
     static let effortWeeks = [
         EnduranceWeek(weekStart: "2026-12-07", activities: 1, runs: 1, movingS: 2_400, distanceM: 7_100, ascentM: nil, descentM: nil),
-        EnduranceWeek(weekStart: "2026-11-30", activities: 2, runs: 2, movingS: 12_748, distanceM: 34_900, ascentM: 1_365, descentM: 1_350, withoutDescent: 1),
-        EnduranceWeek(weekStart: "2026-11-23", activities: 1, runs: 0, movingS: 5_100, distanceM: 5_200, ascentM: 410, descentM: 405),
+        EnduranceWeek(weekStart: "2026-11-30", activities: 3, runs: 3, movingS: 15_448, distanceM: 43_200, ascentM: 1_365, descentM: 1_350, withoutAscent: 1, withoutDescent: 2),
+        EnduranceWeek(weekStart: "2026-11-23", activities: 2, runs: 1, movingS: 7_700, distanceM: 13_100, ascentM: 410, descentM: 405, withoutAscent: 1, withoutDescent: 1),
     ]
 
     static let effortLaps = [

@@ -25,8 +25,8 @@ struct ActivityListTests {
         #expect(weeks.map(\.id) == ["2026-12-07", "2026-11-30", "2026-11-23"])
         #expect(weeks[0].rows[0].title == "Treadmill run")
         #expect(weeks[0].rows[0].facts == "40:00 · 7.1 km · no elevation (indoor)")
-        #expect(weeks[1].rows[1].facts == "1:02:15 · 10.3 km · ↑35 ↓ unknown")
-        #expect(weeks[1].rows[1].rating == "unrated")
+        #expect(weeks[1].rows[2].facts == "1:02:15 · 10.3 km · ↑35 ↓ unknown")
+        #expect(weeks[1].rows[2].rating == "unrated")
     }
 
     @Test("one effort in two sources is one row that names the copy that counts")
@@ -39,8 +39,8 @@ struct ActivityListTests {
     @Test("a week's totals are the server's, and say what they leave out")
     func summary() async throws {
         let weeks = try await fixture()
-        #expect(weeks[1].summary == "2 runs · 3:32:28 · 34.9 km · ↑1,365 m · ↓1,350 m + 1 unknown")
-        #expect(weeks[2].summary == "1 walk or hike · 1:25:00 · 5.2 km · ↑410 m · ↓405 m")
+        #expect(weeks[1].summary == "3 runs · 4:17:28 · 43.2 km · ↑1,365 m + 1 unknown · ↓1,350 m + 2 unknown")
+        #expect(weeks[2].summary == "1 run · 1 walk or hike · 2:08:20 · 13.1 km · ↑410 m + 1 unknown · ↓405 m + 1 unknown")
         #expect(weeks[0].summary == "1 run · 40:00 · 7.1 km")
     }
 

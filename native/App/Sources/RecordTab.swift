@@ -85,16 +85,19 @@ struct RecordTab: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Picker("Record", selection: $segment) {
-                ForEach(Segment.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
+            // An opened page has its way back, and nothing above it.
+            if !(segment == .strength ? strengthIsOpen : enduranceIsOpen) {
+                Picker("Record", selection: $segment) {
+                    ForEach(Segment.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .frame(minHeight: Theme.minTarget)
+                .padding(.horizontal, Theme.gutter)
+                .padding(.top, Tokens.s4)
             }
-            .pickerStyle(.segmented)
-            .frame(minHeight: Theme.minTarget)
-            .padding(.horizontal, Theme.gutter)
-            .padding(.top, Tokens.s4)
             // Both stay, so going across and back keeps the place in each.
             ZStack {
-                side(.strength) { RecordView() }
+                side(.strength) { RecordView(isOpen: $strengthIsOpen) }
                 if segment == .endurance || sawEndurance {
                     side(.endurance) { endurance.onAppear { sawEndurance = true } }
                 }
@@ -108,6 +111,8 @@ struct RecordTab: View {
     @Environment(AppModel.self) private var model
     @Environment(\.tabIsShown) private var tabIsShown
     @State private var sawEndurance = false
+    @State private var strengthIsOpen = false
+    @State private var enduranceIsOpen = false
 
     private func side(_ it: Segment, @ViewBuilder _ content: () -> some View) -> some View {
         let isShown = it == segment
@@ -121,11 +126,13 @@ struct RecordTab: View {
 
     private var endurance: some View {
         RunReadsView { reads, zone, reload in
-            VStack(spacing: 0) {
-                AddActivityRow()
-                MapRows(reads: reads, timeZone: zone)
-                EnduranceScreen(reads: reads, timeZone: zone, reload: reload + model.activityFiles.changes, opening: opening)
-            }
+            EnduranceScreen(reads: reads, timeZone: zone, reload: reload + model.activityFiles.changes, opening: opening,
+                            top: AnyView(VStack(spacing: 0) {
+                                AddActivityRow()
+                                MapRows(reads: reads, timeZone: zone)
+                            }), isOpen: $enduranceIsOpen)
+            // The segment above says it already.
+            .toolbar(.hidden, for: .navigationBar)
         }
         .routeMaps()
     }

@@ -103,6 +103,10 @@ public struct FilmJob: Equatable, Sendable {
     public private(set) var manifest: FilmManifest
     public private(set) var end: End?
     private var failures = 0
+    /// Kept apart: pieces that are made well say nothing about the joining.
+    private var joinFailures = 0
+    /// As far as it was ever said to be.
+    private var reached = 0.0
 
     public init(_ spec: FilmSpec, now: Date) {
         manifest = FilmManifest(hash: spec.hash, spec: spec, started: now, done: [])
@@ -143,6 +147,12 @@ public struct FilmJob: Equatable, Sendable {
         return end == .ready ? 1 : min(0.99, Double(whole) / Double(manifest.spec.frames))
     }
 
+    /// What is shown: from nothing to all of it, once. Work done over does not count back.
+    public mutating func shown(_ drawn: Int = 0) -> Double {
+        reached = max(reached, progress(drawn))
+        return reached
+    }
+
     public mutating func made(_ piece: Int) {
         guard end == nil, (0..<pieces).contains(piece) else { return }
         manifest.done.insert(piece)
@@ -158,10 +168,12 @@ public struct FilmJob: Equatable, Sendable {
         if failures > 2 { end = .failed }
     }
 
-    /// The pieces would not join: all of them are made again, once.
-    public mutating func unjoined() {
-        failed()
-        manifest.done = []
+    /// The pieces would not join. Only those that cannot be read are made
+    /// again; the others are what the film is made of.
+    public mutating func unjoined(unreadable: Set<Int> = []) {
+        joinFailures += 1
+        if joinFailures > 2 { end = .failed }
+        manifest.done.subtract(unreadable)
     }
 
     public mutating func joined() {
