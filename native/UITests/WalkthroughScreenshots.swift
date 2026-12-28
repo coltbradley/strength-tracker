@@ -131,6 +131,14 @@ final class WalkthroughScreenshots: XCTestCase {
         XCTAssertTrue(note.waitForExistence(timeout: 5))
         note.tap()
         note.typeText("Bar speed good")
+        // A late keyboard moves the sheet.
+        let save = app.buttons["note-save"]
+        XCTAssertTrue(save.waitForExistence(timeout: 5))
+        for _ in 0..<12 {
+            let before = save.frame
+            Thread.sleep(forTimeInterval: 0.5)
+            if save.frame == before, app.keyboards.firstMatch.exists { break }
+        }
         shot(app, "05-note", mode)
         tapWhenReady(app.buttons["note-save"])
         XCTAssertTrue(app.staticTexts["last-set-note"].waitForExistence(timeout: 5))

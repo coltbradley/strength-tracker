@@ -233,6 +233,7 @@ struct RecordSearchField: View {
     @Binding var text: String
     let prompt: String
     let id: String
+    @FocusState private var isTyping: Bool
 
     var body: some View {
         HStack(spacing: Tokens.s4) {
@@ -241,6 +242,7 @@ struct RecordSearchField: View {
                 .font(Words.body).foregroundStyle(Theme.text)
                 .autocorrectionDisabled().textInputAutocapitalization(.never)
                 .submitLabel(.search)
+                .focused($isTyping)
                 .accessibilityIdentifier(id)
             if !text.isEmpty {
                 Button { text = "" } label: {
@@ -254,5 +256,8 @@ struct RecordSearchField: View {
         .frame(minHeight: Theme.minTarget)
         .background(Theme.input, in: RoundedRectangle(cornerRadius: Tokens.rCard))
         .overlay(RoundedRectangle(cornerRadius: Tokens.rCard).stroke(Theme.controlOutline, lineWidth: 1))
+        // The whole box, not the line of text in it.
+        .contentShape(Rectangle())
+        .onTapGesture { isTyping = true }
     }
 }

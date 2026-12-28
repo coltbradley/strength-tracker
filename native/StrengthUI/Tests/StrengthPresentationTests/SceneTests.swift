@@ -99,6 +99,30 @@ struct SceneGroundTests {
         #expect(out.count == columns * s.model.box.rows * 4)
     }
 
+    @Test("a valley is darker, a crest lighter, and an even slope neither, however steep")
+    func open() throws {
+        func middle(_ height: @escaping (Double, Double) -> Float) throws -> (ways: [Int], all: [UInt8]) {
+            let m = try Scene(height).model, open = SceneGround.open(m), columns = m.box.columns
+            #expect(open.count == columns * m.box.rows)
+            // Across the middle row, from its middle to a place well up the side.
+            return ([0, columns / 4].map { Int(open[m.box.rows / 2 * columns + columns / 2 + $0]) }, open)
+        }
+        let level = Int(SceneGround.level)
+        #expect(try middle { x, y in Float(300 + 500 * x + 200 * y) }.all.allSatisfy { abs(Int($0) - level) <= 3 })
+        let valley = try middle { x, _ in Float(300 + 900 * abs(x - 0.5)) }.ways, crest = try middle { x, _ in Float(900 - 900 * abs(x - 0.5)) }.ways
+        #expect(valley[0] < level - 15 && abs(valley[1] - level) < 12)
+        #expect(crest[0] > level + 5 && abs(crest[1] - level) < 12)
+        #expect(level - valley[0] > crest[0] - level)
+    }
+
+    @Test("clouds and fog keep clear of a circle that holds the whole run and little more")
+    func around() throws {
+        let m = try Scene().model, far = m.line.joined().map { length(SIMD3($0.x - m.around.x, 0, $0.z - m.around.y)) }
+        #expect(abs((far.max() ?? 0) - m.around.z) < 1e-3)
+        #expect(m.around.z < TerrainModel.size * 0.75)
+        #expect(TerrainModel.around([]) == nil)
+    }
+
     @Test("no tree stands on a trail, on the run or in water, and the same wood grows every time")
     func trees() throws {
         let s = try Scene(), names = PaintedName.choose(s.cover, s.model, followed: [], line: s.line, paths: true, tracks: true, advance: advance)

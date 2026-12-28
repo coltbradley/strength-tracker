@@ -9,8 +9,26 @@ extension XCUIApplication {
         menu.tap()
         for item in items {
             let button = buttons[item].firstMatch
-            XCTAssertTrue(button.waitForExistence(timeout: 5), "no \(item) in the menu: \(debugDescription)", file: file, line: line)
-            button.tap()
+            guard launchArguments.contains(where: { $0.contains("Accessibility") }) else {
+                XCTAssertTrue(button.waitForExistence(timeout: 5), "no \(item) in the menu: \(debugDescription)", file: file, line: line)
+                button.tap()
+                continue
+            }
+            // At the largest text the menu scrolls, and is shorter than the window. An item is in it when
+            // its first line stands in the window's middle, or when the menu's end is reached and nothing moves.
+            let window = windows.firstMatch.frame
+            var last = CGRect.null
+            for _ in 0..<8 {
+                let frame = button.waitForExistence(timeout: 1) ? button.frame : .null
+                let y = frame.minY + frame.height * 0.3
+                if !frame.isNull, (window.minY + window.height * 0.25...window.minY + window.height * 0.6).contains(y) || frame == last { break }
+                last = frame
+                collectionViews.firstMatch.swipeUp(velocity: .slow)
+                Thread.sleep(forTimeInterval: 0.8)
+            }
+            XCTAssertTrue(button.exists, "no \(item) in the menu: \(debugDescription)", file: file, line: line)
+            // Its middle may be cut off, which a plain tap throws on.
+            button.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.3)).tap()
         }
     }
 

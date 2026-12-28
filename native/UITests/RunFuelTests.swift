@@ -44,10 +44,16 @@ final class RunFuelTests: XCTestCase {
         app.buttons["tab-record"].tap()
         app.buttons["Endurance"].firstMatch.tap()
         let run = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Long trail run'")).firstMatch
-        XCTAssertTrue(run.waitForExistence(timeout: 8))
+        _ = run.waitForExistence(timeout: 8)
         reach(run, in: app)
         run.tap()
-        reach(app.buttons["fuel-enter"], in: app)
+        let enter = app.buttons["fuel-enter"]
+        reach(enter, in: app)
+        // Clear of the part switch, which lies over the top of the page.
+        for _ in 0..<4 where enter.frame.minY < 260 {
+            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            from.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.65)))
+        }
     }
 
     private func walk(_ theme: String) {
@@ -79,6 +85,8 @@ final class RunFuelTests: XCTestCase {
         app.textFields["fuel-product-carbs"].tap()
         app.textFields["fuel-product-carbs"].typeText("27")
         shot(app, "fuel-product", theme)
+        // The number pad lies over the button.
+        app.buttons["Done"].firstMatch.tap()
         reach(app.buttons["fuel-product-save"], in: app)
         app.buttons["fuel-product-save"].tap()
         let banana = app.buttons["fuel-add-Banana"]

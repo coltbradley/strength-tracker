@@ -16,6 +16,12 @@ struct RestActivityBundle: WidgetBundle {
         // On once this extension holds the app group too: see project.yml.
         #if GLANCE_WIDGETS
         NextWorkoutWidget()
+        WeekWidget()
+        RaceWidget()
+        NightWidget()
+        RouteWidget()
+        WorkoutControl()
+        CheckInControl()
         #endif
     }
 }

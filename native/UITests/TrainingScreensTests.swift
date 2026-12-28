@@ -46,6 +46,13 @@ final class TrainingScreensTests: XCTestCase {
     /// Down the page until `e` can be pressed; it must be a finger's height.
     private func press(_ e: XCUIElement, _ app: XCUIApplication, swipes: Int = 25) {
         reveal(e, app, swipes: swipes)
+        // A read that ends now moves the page, and the tap lands beside it.
+        for _ in 0..<20 {
+            let before = e.exists ? e.frame : .null
+            Thread.sleep(forTimeInterval: 0.3)
+            if e.exists, e.frame == before { break }
+        }
+        reveal(e, app, swipes: swipes)
         XCTAssertTrue(clear(e, app), "\(e) out of reach")
         XCTAssertGreaterThanOrEqual(e.frame.height, 43.9, "\(e)")
         e.tap()
@@ -111,7 +118,17 @@ final class TrainingScreensTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Trends"].waitForExistence(timeout: 5))
     }
 
-    private func lifts(_ theme: String) { behind("open-lift-trends", "All lifts", theme) }
+    private func lifts(_ theme: String) {
+        behind("open-strength", "Strength", theme) { app in
+            let all = app.buttons["open-lift-trends"]
+            reveal(all, app)
+            press(all, app)
+            XCTAssertTrue(app.navigationBars["All lifts"].waitForExistence(timeout: 8))
+            shot(app, "open-lift-trends", theme)
+            back(app)
+            XCTAssertTrue(app.navigationBars["Strength"].waitForExistence(timeout: 5))
+        }
+    }
     /// Two deep: the running page, then the zones on top of it.
     private func zones(_ theme: String) {
         behind("open-running", "Running", theme) { app in

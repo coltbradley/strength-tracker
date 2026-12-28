@@ -153,7 +153,7 @@ struct PlayheadBar: View {
         VStack(alignment: .leading, spacing: 1) {
             Text(at == nil ? "Any moment" : moment.elapsed + (moment.clock.map { " · \($0)" } ?? ""))
                 .font(mono(16, relativeTo: .body))
-            if at != nil, let title = moment.title {
+            if at != nil, let title = moment.line {
                 Text(title).font(sans(14, relativeTo: .callout)).foregroundStyle(Theme.textDim).lineLimit(1)
             }
         }

@@ -10620,3 +10620,198 @@ Mapterhorn and Overture ask for no place on the map itself.
   than "about the same". The load range, the spike cap and a hold are the server's; it adds no limit.
 - **Where:** the season page, which is empty without a plan and where the question belongs; Program already holds the days, a
   draft and the coach's plan. Today has one line when a race is within 16 weeks. Nothing is stored and no migration was needed.
+
+## 2026-12-28: Running form is compared only at like speed and slope, and only with the runner's own runs (iPhone and Mac)
+
+- **What is shown.** A card on a run's page; behind it "Fresh and tired" first, then the usual, each measure through the run,
+  by speed, by slope, and over the months (reached from that page, not from Trends). No score and no number to aim for:
+  a change is said in its unit, or "no clear change". Missing is "not recorded by the watch", never zero.
+- **Like for like.** Ten-second blocks of running, sorted by speed (0.25 m/s) and slope (nine bins). Walking (under 140 steps
+  a minute), standing and pauses are left out and said. Two runs, or two thirds of one, are compared only over what both have.
+- **Fresh and tired** is the first against the last third after ten minutes. It needs 24 minutes after those and 5 minutes of
+  matched running, and a change past both the watch's own error and what the run's wander gives. In made-up runs without a change,
+  5 to 7 of 100 were said to have one in any measure; a contact time drifting 14 ms was seen in 9 of 10 three-hour runs, 4 of
+  10 at an hour and a half and 1 or 2 of 10 at an hour. The rule prefers silence.
+- **Heart rate** is compared only when a strap is likely: what the athlete said (`hr_source`) wins, else beat intervals or
+  balance were recorded. Otherwise it is left out as probably from the wrist. It is in bpm at the same speed; the app had no
+  decoupling rule to follow.
+- **The usual** is where nine of ten of the 20 runs before it fall, of the same kind (trail, treadmill, road and track), from
+  four runs on. Contact, ratio and bounce are compared only between runs measured the same way, strap or wrist.
+- **Worked out on the phone, no new view.** Each run's samples are read once, made into a summary of a few kilobytes and kept
+  in the account's read cache. One Swift rule then serves this run and the others, offline too, and the server scans no
+  arrays. The first look at a kind of run costs up to 20 reads, 60 for the months; after that one a run. The run's page is
+  not made to wait. A change of the summary's rule needs a new cache key (`formDigestsKey`).
+
+## 2026-12-28: The same ground again is one line until there is room (iPhone and Mac)
+
+- **From afar ground gone over again is one line,** a little wider each time over it, with no number. The strands that lay side
+  by side at every zoom made a bundle of a route run four times, and a knot wherever two bundles met. Tried and dropped: thin
+  seams in the one line (still a bundle), a richer colour each time (it fights the colours of pace and heart rate), and the old
+  strands with calmer joins.
+- **Close by it opens into each time, side by side.** It begins where a point of the screen is 4 metres and ends at 2, on the
+  flat map, in 3D and in the film alike. The strands get thin before they part, so the line never swells or jumps on the way.
+  The painted map is one picture that is come close to, so its strands stay apart in it; the small sketch stays one line.
+- **All times over share one line, its bends a little rounded,** and a pass moves over to it and off it within the stretch it is
+  shared. A pass that leaves for less than 100 metres is still counted there. The route is looked at every ten metres of its
+  own length, however many points it has.
+- **The playhead says which time it is:** "2nd of 4 times here", in its line and to VoiceOver. On the flat map the other times
+  over that ground stand back while it is there, which is seen once they lie apart. There is no chooser of passes: moving the
+  playhead does it.
+- **In colour the last time shows** where they are one line, and the legend says so; close by each time has its own colours.
+- Only drawing moves, as before: distances, times and the playhead keep the recorded places. A run and a lift are never the
+  same ground, and a lift ridden twice keeps its thin width.
+
+## 2026-12-28: A route keeps its whole shape (ST-178)
+
+- **Every point that moves the line by a metre or more is kept,** on foot and on skis, in place of at most 500 (3,000 on a ski
+  day). A metre is less than a watch is wrong by from one second to the next. Seven hours at a point a second come to some
+  3,000 to 6,000 points and 8 to 15 kB, a 25-run ski day to about 6,000 and 14 kB. The privacy trim is as it was.
+- **50,000 points and 300 kB are for damaged files.** A run of 30 hours keeps less than half of that.
+- **Precision stays 5,** a step of about a metre. Six would add size below what the watch knows, and an installed app would read
+  such a line ten times too far away, as nothing in the line says which it is.
+- **The simplifier works in pieces of 1,000 points,** so the worst file costs a bounded number of steps in the edge worker: a
+  zigzag of 200,000 points about a second here, where one piece would take minutes. Each piece keeps its two ends.
+- **`light_segments` is the same line with at most 500 points,** about 2 kB, made from the points that were kept. The map of
+  every run, the runs beside a run and where trails are used read it, so they cost what they did. A ski season still reads the
+  whole lines, because a day's runs are shares of their length, but only those that are new.
+- **Both derivation versions went up** (3, and 4 for a ski day: never the same number), so the next route backfill makes every
+  route again. The phone's own backfill, which stops for good once it is done, remembers which drawing it did and goes once more.
+
+## 2026-12-28: What a run says, and where the person stands for the race
+
+Branch `feat/run-status`, migrations 20261228210000 to 210300. Tell the agent a race, and every run after it gets one
+useful line, or an honest quiet one.
+
+**Telling it.** `set_race` (MCP) records a race or changes one: `record_race` finds the same race by its day or its name, fills
+a blank at once, and replaces a value told before only with `confirm_change` after showing was and now. A race is a plain fact
+the athlete states, as a goal is, so it follows `set_goal` and not the season's proposal; a season, a plan and its phases still
+need theirs. Without a stated priority the only main race ahead is the A race. `activity_id` marks a past run as a race. No tool
+deletes one. New column `events.goal_time_s`: their own goal, never a prediction.
+
+**Where they stand.** `race_readiness` gives each measure of the race's lens: `now` (28 days), `asks`, `own` (the same weeks
+before their last race within 20% of the distance, else the best of the 12 weeks before these four), `n` and trust. `asks`
+comes from the race, its goal time or the fuel plan. Where none says, it is unknown: no table of "what a 50k needs" is invented.
+
+**Definitions, for every page that uses the words** (`run_efforts`, `vectors/server/run_efforts.json`):
+- *Like slope:* pieces of 30 s, slope over three of them (40 m of ground or more): up over +5%, down under -5%, flat between.
+- *Held on:* hill-adjusted speed in the last third of moving time after minute 10 against the first, within each band, weighted
+  by the shorter side. Runs of 90 min or more, 4 min of a band on both sides, 10 min in all.
+- *Ground per heartbeat:* hill-adjusted metres per beat, minutes 10 to 70, slopes to 10%, running.
+- *Strap evidence:* the athlete said chest strap, or beat intervals or left/right balance were recorded. Nothing else counts.
+
+**What may be said**, first match is the headline, the second its line:
+
+| Finding | Said when |
+| --- | --- |
+| Bigger jump than the spike rule allows | The catalogue's rule, in its words; distance needs 2% more than the cap (GPS), time only if moving time is over too |
+| Longest run in n weeks | By time, 5% and 5 min past everything in 12 weeks, and a new half hour or 10% |
+| Held or slowed late | 4 points or more against 6 to 10 like long runs, this run alone or the last three |
+| Most climb or descent | 10% and 50 m past 12 weeks, at least 15% of the race's, and its next quarter or 20% |
+| Most fuel taken well | 5 g/h past the best with gut 0 or 1, after 3 such runs |
+| Ground per heartbeat | 3% or more over the last 6 like runs against 6 to 16 before; same heart rate within 8, air within 8 C; strap |
+| Harder than the plan's easy day | 10 min and a quarter of it above a measured aerobic threshold; strap |
+| The plan's key or long day, done | 95 to 115% of its length |
+
+The two sampled findings must also clear the person's own spread: Student's t for z 2.0 on their n, never taking the spread as
+under 2 points (late) or 1.5% (heartbeats). A finding just said is not said again until it has moved on.
+
+**Cut.** Gut trouble (it repeats what they typed), best efforts (the anchor proposals say them), weekly totals (Trends), any
+cause, score or finish time. Time in zones is used only against the plan's own word "easy".
+
+**Proof** (`scripts/run-status-noise.mjs`, twelve synthetic runners a case, a year each, with weather, hills, wrist error, stops
+and missing channels). Nothing changed: 1,156 runs, 95.8% quiet; a change was claimed on 26 (2.2%), and another
+23 lines were true facts (a spike, a longest run, a big descent). Real changes: 5% more ground per
+heartbeat found for 8 of 12, after a median of 10 runs that could test it; 10% for 12 of 12, also 10. Slowing 5 points more late:
+9 of 12, median 5 long runs; 10 points: 12 of 12, median 2. Long runs growing: 12 of 12, median 4. So a real 5% is
+missed for about a third of people: the price of few false ones. The bars were tuned on this generator, not on real runs.
+
+**Speed.** Nothing is stored. A 7 h run with an A race ahead reads in 0.35 s as the athlete and 0.17 s as the service role, because
+history is bounded: 210 days of facts, samples of at most 45 runs. The phone reads it apart from the page, which never waits.
+
+**The coach** gets both in `coach_state` (`race`, `latest_runs`), withheld when a run they rest on may not reach a model, and is
+told to lead with that line. `activity_hr_zone_time` is now executable by the service role, for the easy-day finding: it takes no
+owner, so a caller passes only a run it already found for its owner.
+
+**On the phone** the line is above a run's facts and, for the latest run, on Today until the day after. It is the server's text
+with its heights and distances in this phone's unit: the one exception to "text the server wrote is shown as written".
+
+## 2026-12-28: four more widgets and two controls, each with its own small file
+
+- **What earned a place:** This week, Next race, Last night and Last route, and two controls, Workout and Check in. The ski season
+  is a line of This week while it is on (a ski day in the last 30 days), and leads it only when nobody ran for two weeks. "What did
+  you take on your long run?" is a line of Next workout for as long as Today asks it, never a widget of its own.
+- **One file each** in the app group (`GlanceSheet`), written by `ShelfKeeper` after Today's reads, after a Garmin sync and after
+  a race changed, from fresh answers only. `glance.json` keeps the rule of the entry above: no notes, health or location. Last
+  night and the last route are in files of their own. All go at sign-out and on a change of account.
+- **The app's own numbers and words:** This week is the run totals' week, Last night is the Body page's day with its "no usual
+  range yet", Next race leads with the race the season page does. The race's line is the headline of "On track", nothing new.
+- **"18 min more by Thu"** beside the outlines: they are all of last week, the comparison is not, so the day is said.
+- **The route's file holds a shape in a box of 1,000 by 1,000**, at most about 500 points, with no coordinates and no place name.
+  The widget is for the Home Screen's sizes and, like Last night, `privacySensitive`: hidden while the phone is locked.
+- **Age is always said.** Numbers read on an earlier day say "As of 24 Dec"; a new week asks for the app; an older night stands
+  under its date for two days; a race's days count down by the account's calendar, and "On track" goes after a week unread.
+- **Never:** a readiness score, a share of the plan, a made-up race, or a red or green for a night. Above and below are words.
+- **The controls use an `OpenIntent`,** Apple's way for a control to open its app, compiled into the app and the extension.
+
+## 2026-12-28: The Strength page: what moved, by more than it usually does (iPhone and Mac)
+
+- **One page, not four.** Trends' "Are you getting stronger?" leads to "Strength": main lifts, balance, rest and pacing, training
+  blocks, and "Did it help?". "All lifts" is now reached from there. 4, 8 or 12 weeks is one choice for the first three cards.
+- **"Up" or "down" needs two things:** more than 5%, which the panel's view and the coach already use, and more than that lift swings
+  by itself. The swing comes from the middle step between neighbouring weeks (needs six), never under 1%. A real change under 5% is only
+  a number; within the swing it is "about the same". Main lifts compare the view's own middle of three weeks, a block the server's
+  middle of up to three sessions. In 2,000 made-up lifts that did not change, under 5 in 100 were said to have moved.
+- **Balance has no right answer, so none is named.** Push beside pull, squat beside hinge, in sets a week beside the person's own earlier
+  weeks without the highest and lowest. It speaks only when the difference leaves that range by two sets. No ratio, no score. A new view,
+  `v_weekly_pattern_sets`, groups `v_weekly_volume` by `exercise_pattern`, so movements have one definition.
+- **Left and right cannot be shown.** A set does not say which side it was. The page says so rather than guessing.
+- **Rest** runs from one logged set to the next, so it holds the set itself. It is compared with the plan only outside supersets, from
+  8 rests in 3 sessions. "Less" is when three in four were under the plan and the middle one by 15 s and 15%; "longer" when three in four
+  were a minute over, since the set's own time is in it. Effort needs the first and last set of a session both rated; the rest is left out.
+- **A block** is `block_review_evidence`, with sets, bests and bodyweight beside it. Workouts done and planned are two counts.
+- **"Did it help?" reads `adaptation_outcomes` as frozen** and works nothing out again. It gives before and after, not a verdict: it
+  shows what came after a change, not what caused it.
+
+## 2026-12-28: Fitness, your climbs, a fuller ski season and injuries week by week (iPhone and Mac)
+
+- **Fitness** (Trends, under running) is separate facts with no score: speed at one heart rate, heart rate over long runs, best
+  efforts, and critical speed where the athlete confirmed one. Over 3 months, 6 months, a year or all. The best efforts of the
+  last 8 weeks under "How hard the runs were" are gone, so there is one list. The watch's VO2 max is not shown: the sync does
+  not save it.
+- **Heart rate only from runs with evidence of a chest strap,** by the rule of a run's own page (`HeartSource`).
+- **Speed at the same heart rate** uses level running (under 2.5%) after the first ten minutes and within the first 70, without
+  stops, at the heart rate the athlete ran most at in that time, to 5 bpm. A run needs six minutes within 7.5 bpm of it. Road
+  and trail are never mixed; the one with more runs is shown. **Long runs** use the metres per beat of like slopes, late against
+  early, as a run's own page does.
+- **A change is said only** when the first and last third of the time, four runs each and eight weeks between the ends, differ
+  by more than 2% of speed (3 points for long runs), 1.25 times what one run differs from the next, and chance 1 in 100. In
+  20,000 made-up half years without a change it was said in at most 1 of 100. Where form came and went by half the usual scatter
+  over six weeks, it was said in 1 to 6 of 100. A true change of three scatters from start to end was found in 8 of 10 with 25
+  runs, but 3 of 10 with 14 and 1 of 20 with 10: with few runs it stays silent.
+- **Best efforts** count stops as time, leave out treadmills and anything over 7.5 m/s, and leave out a stretch that ends more
+  than 1% lower than it began. Where heights are unknown that is said beside the effort.
+- **Your climbs** (from Fitness, and from Record under Endurance) are those of at least 50 m gone up twice or more. A run went up
+  it when it passed within 35 m of a place every 100 m, in order. Times are over exactly that piece, stops included; its height
+  is measured once. From there a run opens, whose page has the comparison on the same ground.
+- **Privacy.** Runs are worked down on the device to a few kilobytes and kept in the account's read cache. A summary holds
+  distances along the run, never a place. Routes stay in the copy the map already keeps. Nothing went to a view, a tool, the
+  coach or a sync stream, and there is no migration. Another rule for the summary needs another key (`fitnessKey`).
+- **Ski season** also has the day with the most descent and the lifts ridden most often, by the names on the map. Only the six
+  newest days are open when there are many.
+- **Injuries, week by week** (from Body) sets each confirmed injury above the training load of the same weeks: the most serious
+  answer at a check-in, the worst pain, and the weekly questions as the server scored them for their version. Two versions are
+  named and not compared. Red flags are a list of their own. The scores' view does not leave out unconfirmed proposals, so only
+  what belongs to an episode in `v_injury_state` is asked for or shown. It gives no advice and says that side by side is no cause.
+
+## 2026-12-28: Depth on the maps is baked once, and clouds stay behind the run
+
+- **Shade in the folds, once per map.** How open each place is comes from the heights alone, near and wide, measured from the
+  slope it lies on, so a hillside is not dark for being steep. The dark at the feet of trees, houses and lifts is drawn once
+  into one more picture (up to 2,048 by 2,048, about 5.6 MB). A frame reads one picture more and draws nothing more; a pass over the whole
+  screen would cost every frame and shimmer in a film. Ground that is dark by itself keeps more of its light.
+- **The line keeps its colour in the middle.** Its sides are darker, a thin light runs along the sunny one, and its shade lies on the
+  ground beside it.
+- **Clouds and fog keep out of a circle around the run,** and of everything nearer than what the camera looks at. Fog begins below the
+  block's edge and rises further off. `scripts/scene-air.test.mjs` measures that along a film's way and from low and high.
+- **The painted ski map** has the same: shade in gullies and beside the pistes, darker feet of trees, mist only far from the
+  pistes. Shade there is cooler than light, because grey shade made the snow look dirty.

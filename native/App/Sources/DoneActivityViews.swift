@@ -19,8 +19,10 @@ final class DoneActivitySide {
     private(set) var days: Days = [:]
     private(set) var source: RunReads.Source?
     private(set) var zone: TimeZone?
-    private var owner: String?
+    private(set) var owner: String?
     private var lastRead = LastRead()
+    /// The newest activity read: another one makes the last run's line old.
+    private(set) var newest: String?
 
     /// `isShownAgain`: the page came back into sight, and what was read a moment ago stands.
     func load(_ app: AppModel, isShownAgain: Bool = false) async {
@@ -30,6 +32,8 @@ final class DoneActivitySide {
             // One person's days are never drawn for another.
             owner = app.account?.ownerId
             days = [:]
+            newest = nil
+            self.source = nil
         }
         guard let source = RunReads.source(for: app) else { return }
         self.source = source
@@ -38,6 +42,7 @@ final class DoneActivitySide {
         guard let page = await source.activities(limit: 30), !Task.isCancelled else { return }
         self.zone = zone
         days = DoneActivities.byDay(page.value, timeZone: zone)
+        newest = page.value.activities.first?.id
         lastRead.keep(key)
     }
 }

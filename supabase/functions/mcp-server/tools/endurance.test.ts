@@ -79,10 +79,15 @@ function detailFixtures(eligibleFlag = true) {
   };
 }
 
+// What the app says the run says: coach_run_statuses, one run.
+const SAYS = { rpc: { coach_run_statuses: () => ({ data: [{ activity_id: A1, code: "quiet", headline: "Easy run, as expected. 38 min.", support: null, checked: {} }] }) } };
+
 Deno.test("get_activity: laps, dynamics, descent with provenance, summarized streams", async () => {
-  const t = toolHarness(registerGetActivity, "get_activity", detailFixtures());
+  const t = toolHarness(registerGetActivity, "get_activity", detailFixtures(), undefined, undefined, SAYS);
   const body = payload(await t.run({ activity_id: A1 }));
   for (const c of t.calls) assertEquals(c.filters.includes(`eq:user_id=${TEST_USER}`), true, `${c.table} owner-scoped`);
+  assertEquals(t.rpcCalls, [{ name: "coach_run_statuses", args: { p_user: TEST_USER, p_activities: [A1] } }]);
+  assertEquals(body.data.status, { headline: "Easy run, as expected. 38 min.", support: null }, "the app's own line, first");
   assertEquals(body.data.laps, [{ lap_index: 0, avg_gct_ms: 245 }], "row keys stripped");
   assertEquals(body.data.running_dynamics.avg_gct_ms, 245);
   assertEquals(body.data.descent.method, "altitude_ma5_v1");
@@ -103,7 +108,7 @@ Deno.test("get_activity: refused when the activity's source is not cleared", asy
 Deno.test("get_activity: a duplicate's id resolves to the counted row", async () => {
   const f = detailFixtures();
   f.activities = [{ id: DUP, duplicate_of: A1 }];
-  const t = toolHarness(registerGetActivity, "get_activity", f);
+  const t = toolHarness(registerGetActivity, "get_activity", f, undefined, undefined, SAYS);
   const body = payload(await t.run({ activity_id: DUP }));
   assertEquals([body.metadata.activity_id, body.metadata.resolved_from], [A1, DUP]);
   assertEquals(t.calls[1].filters.includes(`eq:id=${A1}`), true);
@@ -217,14 +222,14 @@ Deno.test("origin policy: a database error is reported, not silently read as 'wi
 Deno.test("get_activity: an import whose details never landed says so, rather than looking unrecorded", async () => {
   const f = detailFixtures();
   f.activities = [{ id: A1, duplicate_of: null, raw_file_path: "u/x.fit", details_written_at: null }];
-  const body = payload(await toolHarness(registerGetActivity, "get_activity", f).run({ activity_id: A1 }));
+  const body = payload(await toolHarness(registerGetActivity, "get_activity", f, undefined, undefined, SAYS).run({ activity_id: A1 }));
   assertEquals(body.metadata.details, "pending");
   assertStringIncludes(body.metadata.note, "NOT evidence");
   f.activities = [{ id: A1, duplicate_of: null, raw_file_path: "u/x.fit", details_written_at: "2026-01-16T08:00:00Z" }];
-  const done = payload(await toolHarness(registerGetActivity, "get_activity", f).run({ activity_id: A1 }));
+  const done = payload(await toolHarness(registerGetActivity, "get_activity", f, undefined, undefined, SAYS).run({ activity_id: A1 }));
   assertEquals([done.metadata.details, done.metadata.note], ["complete", undefined]);
   f.activities = [{ id: A1, duplicate_of: null, raw_file_path: null, details_written_at: null }];
-  const summary = payload(await toolHarness(registerGetActivity, "get_activity", f).run({ activity_id: A1 }));
+  const summary = payload(await toolHarness(registerGetActivity, "get_activity", f, undefined, undefined, SAYS).run({ activity_id: A1 }));
   assertEquals(summary.metadata.details, "summary_only", "no file, no details by design");
 });
 

@@ -62,6 +62,12 @@ public struct GlanceFace: Equatable, Sendable {
         guard let s = snapshot, day >= s.from, day <= s.through else { return ask }
         var face = says(s, day)
         face.week = week(s, day)
+        // In the room under the day's own words. Today is where it is answered.
+        if let fuel = s.fuel, day <= fuel.through, face.also == nil, face.place != .session {
+            face.also = fuel.ask
+            face.spoken = "\(face.spoken) \(fuel.ask)"
+            face.place = .today
+        }
         return face
     }
 
@@ -209,6 +215,15 @@ public enum GlancePlace: Equatable, Sendable {
     case session
     case program(String)
     case checkIn
+    /// The running card in the record, and the ski season.
+    case runs, skiSeason
+    /// One run or ski day.
+    case activity(String)
+    case race(String)
+    /// Every race, with "Add a race".
+    case races
+    /// Last night on the Body page.
+    case body
 
     private static let scheme = "set-glance"
 
@@ -218,6 +233,12 @@ public enum GlancePlace: Equatable, Sendable {
         case .session: "session"
         case .program(let day): "program/\(day)"
         case .checkIn: "check-in"
+        case .runs: "runs"
+        case .skiSeason: "ski-season"
+        case .activity(let id): "activity/\(id)"
+        case .race(let id): "race/\(id)"
+        case .races: "races"
+        case .body: "body"
         }
         return URL(string: "\(Self.scheme)://\(path)") ?? URL(fileURLWithPath: "/")
     }
@@ -228,6 +249,14 @@ public enum GlancePlace: Equatable, Sendable {
         case "today": self = .today
         case "session": self = .session
         case "check-in": self = .checkIn
+        case "runs": self = .runs
+        case "ski-season": self = .skiSeason
+        case "races": self = .races
+        case "body": self = .body
+        case "activity", "race":
+            let id = url.lastPathComponent
+            guard (1...64).contains(id.count), id.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }) else { return nil }
+            self = url.host == "race" ? .race(id) : .activity(id)
         case "program":
             let day = url.lastPathComponent
             guard Dates.dayNumber(day) != nil else { return nil }

@@ -73,7 +73,9 @@ final class GarminSync {
         status.syncing = true
         let task = Task { [weak self] in
             let after = await account.sync(reason, owner: owner)
+            let isNews = self?.status.lastSync != after.lastSync
             self?.status = after
+            if isNews, let model = self?.model { await model.glance.shelf.synced(model) }
         }
         run = task
         let time = UIApplication.shared.beginBackgroundTask(withName: "garmin") { task.cancel() }

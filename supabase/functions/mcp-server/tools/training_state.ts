@@ -33,7 +33,8 @@ export function registerGetTrainingState(server: McpServer, db: Db, ctx: Request
       title: "Get training state",
       description:
         "The athlete's training state as one versioned JSON document (state_version 1), the same " +
-        "one the in-app coach reads every turn: season and goal lens, safety (the engine's verdicts " +
+        "one the in-app coach reads every turn: season and goal lens, where they stand for the race (race), " +
+        "what their last two runs said (latest_runs), safety (the engine's verdicts " +
         "and open confirmed injuries), this week's load per modality beside their usual band, the " +
         "6-week and 7-day load lines, this week's running and legs, domain minutes over 7 days, " +
         "running anchors, the Strength panel, fatigue flags, phase gates as counts, the athlete's " +

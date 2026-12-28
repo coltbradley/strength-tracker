@@ -6,6 +6,7 @@
 #if canImport(SwiftUI)
 import Charts
 import Foundation
+import StrengthCore
 import StrengthPresentation
 import StrengthReads
 import StrengthStyle
@@ -186,7 +187,6 @@ private struct RunStoryMore: View {
             if !story.rows.isEmpty {
                 block("Early, middle, late") {
                     table
-                    if let form = story.form { NoteText(form) }
                 }
             }
             block("Time") {
@@ -208,10 +208,10 @@ private struct RunStoryMore: View {
                 block("Beside your other long runs") {
                     ForEach(story.beside) { RunStoryDots(row: $0, count: story.runs.count) }
                     NoteText("Oldest on the left, this run last.")
-                    TextList(label: "Run by run", rows: story.runs)
+                    TextList(label: "Run by run", one: "run", chart: "story-runs", rows: story.runs)
                 }
             }
-            TextList(label: "Part by part", rows: story.parts)
+            TextList(label: "Part by part", one: "part", chart: "story-parts", rows: story.parts)
             ForEach(story.notes, id: \.self) { NoteText($0) }
         }
         .foregroundStyle(Theme.text)

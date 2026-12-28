@@ -2,6 +2,7 @@ import CoreBridge
 import StrengthPresentation
 import StrengthStore
 import StrengthSync
+import StrengthUI
 import SwiftUI
 
 /// TRAIN: the date, the week strip, today's workout with its Start, and all of
@@ -63,6 +64,7 @@ struct TodayView: View {
                 if canStart && plan != nil { startElse }
                 if let run { RunningTodayCard(today: run) }
                 DoneActivityRows(items: done.days[model.localDate] ?? [], source: done.source, zone: done.zone)
+                if let reads = done.source { RunStatusView(reads: reads, today: model.localDate, reload: done.newest).id(done.owner) }
                 if model.activeSession == nil { WeekReviewRow(zone: done.zone) }
                 OnTrackToday(zone: done.zone)
                 InjuryProposalCard()
@@ -102,6 +104,8 @@ struct TodayView: View {
             keepGlance()
         }
         .task(id: "\(model.account?.ownerId ?? "")|\(model.localDate)|line") { await side.load(model) }
+        // The question is on a widget too, until it is answered.
+        .onChange(of: facts.fuelRun) { keepGlance() }
         .task(id: Asks.shared.start) { await startAsked() }
         // The overnight sweep: on open, and again when the day changes (it
         // stands down then while a live session is held; AppModel.reconcile).
@@ -459,7 +463,8 @@ struct TodayView: View {
         model.glance.soon(model, GlanceKeeper.Shown(
             owner: account.ownerId, day: model.localDate, week: week, unit: model.settings.unit,
             weekStartsOn: model.settings[SettingKeys.weekStartsOn], plan: plan.value, lifts: rx, finished: finishedOnThisPhone,
-            runs: running.answer?.value, today: run, isHoldAsked: running.askedHold, recorded: done.zone == nil ? nil : done.days))
+            runs: running.answer?.value, today: run, isHoldAsked: running.askedHold, recorded: done.zone == nil ? nil : done.days,
+            fuel: facts.fuelRun))
     }
 
     /// "Start today's workout", asked of Siri or a shortcut: the same start as

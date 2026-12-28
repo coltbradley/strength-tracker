@@ -3,6 +3,7 @@
 // thread in StrengthPresentation (BothSides.swift); nothing is here.
 
 #if canImport(SwiftUI)
+import StrengthCore
 import StrengthPresentation
 import StrengthReads
 import StrengthStyle

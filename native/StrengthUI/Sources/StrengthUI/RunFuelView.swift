@@ -190,6 +190,8 @@ public struct FuelSheet: View {
                         nothing(draft)
                         rest(draft)
                         stomach(draft)
+                        // At the largest text they would hide the products from the foot.
+                        if type.isAccessibilitySize { sums(draft) }
                     } else {
                         ProgressView().frame(maxWidth: .infinity)
                     }
@@ -354,12 +356,7 @@ public struct FuelSheet: View {
 
     private func totals(_ draft: FuelDraft) -> some View {
         VStack(alignment: .leading, spacing: Tokens.s4) {
-            if draft.tookNothing {
-                Text("Nothing taken").font(Words.strong).foregroundStyle(Theme.text)
-            } else {
-                HStack(alignment: .top, spacing: Tokens.s6) { ForEach(FuelField.taken, id: \.self) { total($0, draft) } }
-                Text(subject.basis).font(Words.small).foregroundStyle(Theme.textDim)
-            }
+            if !type.isAccessibilitySize { sums(draft) }
             if let problem = draft.problem ?? error {
                 Text(problem).font(Words.plain).foregroundStyle(Theme.danger).accessibilityIdentifier("fuel-sheet-problem")
             }
@@ -375,6 +372,19 @@ public struct FuelSheet: View {
         .overlay(alignment: .top) { Rectangle().fill(Theme.dockEdge).frame(height: 1) }
     }
 
+    @ViewBuilder private func sums(_ draft: FuelDraft) -> some View {
+        VStack(alignment: .leading, spacing: Tokens.s4) {
+            if draft.tookNothing {
+                Text("Nothing taken").font(Words.strong).foregroundStyle(Theme.text)
+            } else {
+                let figures = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: Tokens.s6))
+                    : AnyLayout(HStackLayout(alignment: .top, spacing: Tokens.s6))
+                figures { ForEach(FuelField.taken, id: \.self) { total($0, draft) } }
+                Text(subject.basis).font(Words.small).foregroundStyle(Theme.textDim)
+            }
+        }
+    }
+
     private func total(_ field: FuelField, _ draft: FuelDraft) -> some View {
         let amount = draft.amount(field)
         return VStack(alignment: .leading, spacing: 0) {
@@ -382,8 +392,6 @@ public struct FuelSheet: View {
                 .foregroundStyle(amount == nil ? Theme.textDim : Theme.text)
             Text(amount.map { "\($0) \(field.name.lowercased())" } ?? field.name).font(Words.small).foregroundStyle(Theme.textDim)
         }
-        // The buttons above need the room at the largest sizes.
-        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("fuel-total-\(field.rawValue)")

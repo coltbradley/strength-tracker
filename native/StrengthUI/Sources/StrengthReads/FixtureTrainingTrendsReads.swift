@@ -55,7 +55,7 @@ extension FixtureReads: TrainingTrendsReads {
 
     public func strengthPanel(_ window: TrendWindow) async -> Cached<StrengthPanelData>? {
         var rows: [PrimaryLiftWeek] = []
-        for (id, base, step) in [("Barbell_Squat", 134.0, 0.3), ("Romanian_Deadlift", 108.0, 0.9)] {
+        for (id, base, step) in [("Barbell_Squat", 134.0, 0.3), ("Romanian_Deadlift", 108.0, 0.9), ("Barbell_Bench_Press", 104.0, -0.1)] {
             for i in 0..<Self.trainedWeeks - 1 where !(13...15).contains(i) {
                 let kg = base + step * Double(i) + Double((i * 5) % 3)
                 rows.append(PrimaryLiftWeek(
@@ -74,6 +74,7 @@ extension FixtureReads: TrainingTrendsReads {
                 PrimaryLift(exerciseId: "Barbell_Squat", exerciseName: "Barbell Squat", slot: 1, pinned: true, chart: "e1rm", fixedKind: nil, fixedLoadKg: nil),
                 PrimaryLift(exerciseId: "Romanian_Deadlift", exerciseName: "Romanian Deadlift", slot: 2, pinned: false, chart: "e1rm", fixedKind: nil, fixedLoadKg: nil),
                 PrimaryLift(exerciseId: "Split_Squat", exerciseName: "Dumbbell Split Squat", slot: 3, pinned: false, chart: "fixed_load", fixedKind: "unilateral", fixedLoadKg: 48),
+                PrimaryLift(exerciseId: "Barbell_Bench_Press", exerciseName: "Barbell Bench Press", slot: 4, pinned: false, chart: "e1rm", fixedKind: nil, fixedLoadKg: nil),
             ],
             weeks: rows.sorted { ($0.weekStart, $0.exerciseId) < ($1.weekStart, $1.exerciseId) },
             fixed: [
@@ -111,12 +112,7 @@ extension FixtureReads: TrainingTrendsReads {
                        sport: i % 4 == 3 ? "trail_run" : "run", moderateS: 2_400 + 300 * (i % 4), heavyS: i % 3 == 0 ? 900 : 120,
                        severeS: i % 3 == 0 ? 360 : 0, notEvaluableS: i == 5 ? 900 : 0, lowerBasis: "aet_hr", upperBasis: "speed")
         }
-        let efforts = runs.enumerated().flatMap { i, r in
-            [(300, 4.1), (600, 3.8), (900, 3.6)].map { s, v in
-                RunBestEffort(activityId: r.activityId, startedAt: r.startedAt, sport: r.sport, durationS: s, bestSpeedMps: v - (i % 3 == 0 ? 0 : 0.6))
-            }
-        }
-        return wrap(RunIntensityData(window: Self.window(window), runs: runs, efforts: efforts, anchors: [
+        return wrap(RunIntensityData(window: Self.window(window), runs: runs, anchors: [
             RunAnchor(anchor: "critical_speed", method: "training_bests", confidence: "medium", value: 4.08, powerSource: nil, inUse: true,
                       measuredOn: "2026-11-21", stale: false, staleReason: nil),
             RunAnchor(anchor: "aet_hr", method: "hr_drift", confidence: "medium", value: 146, powerSource: nil, inUse: true,

@@ -48,7 +48,7 @@ final class RecordFiltersTests: XCTestCase {
         shot(app, "record-strength", theme)
         tapWhenReady(app.buttons["filter-lift"])
         let find = app.textFields["pick-lift-search"]
-        tapWhenReady(find)
+        startTyping(find)
         find.typeText("squat")
         shot(app, "record-pick-lift", theme)
         tapWhenReady(app.buttons["pick-lift-ex-squat"])
@@ -78,7 +78,9 @@ final class RecordFiltersTests: XCTestCase {
 
         // With a stretch of time, and kept while another tab is up.
         tapWhenReady(app.buttons["record-dates"])
-        tapWhenReady(app.buttons["Last 3 months"])
+        // A row of the system's own menu, whose height is not ours.
+        XCTAssertTrue(app.buttons["Last 3 months"].waitForExistence(timeout: 5))
+        app.buttons["Last 3 months"].tap()
         XCTAssertTrue(app.buttons["filter-on-span"].waitForExistence(timeout: 5))
         XCTAssertEqual(chips.count, 3)
         tapWhenReady(app.buttons["tab-train"])
@@ -98,7 +100,7 @@ final class RecordFiltersTests: XCTestCase {
         // The search goes with the filters, and says when there is nothing.
         tapWhenReady(app.buttons["All"])
         let search = app.textFields["record-search"]
-        tapWhenReady(search)
+        startTyping(search)
         search.typeText("trail")
         XCTAssertTrue(run.waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["activity-a-ski"].exists)
@@ -119,6 +121,12 @@ final class RecordFiltersTests: XCTestCase {
         XCTAssertTrue(e.waitForExistence(timeout: 8), "\(e) missing")
         XCTAssertGreaterThanOrEqual(e.frame.height, 43.5)
         e.tap()
+    }
+
+    /// The box round a line of text takes the touch: 14 points under the line is still in it.
+    private func startTyping(_ field: XCUIElement) {
+        XCTAssertTrue(field.waitForExistence(timeout: 8), "\(field) missing")
+        field.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).withOffset(CGVector(dx: 0, dy: 14)).tap()
     }
 
     private func shot(_ app: XCUIApplication, _ name: String, _ theme: String) {

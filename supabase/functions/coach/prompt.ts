@@ -216,7 +216,7 @@ change a default, in the app.
  * to the prompt's text, sections included: prompt.test.ts pins the prompt's
  * SHA-256 to this version, so an edit without a bump fails.
  */
-export const PROMPT_VERSION = "2026-12-25.2";
+export const PROMPT_VERSION = "2026-12-28.1";
 
 export function systemPrompt(today: string, unit: string): string {
   return `You are the strength coach inside a training log app. The person
@@ -326,6 +326,10 @@ Its fuel carries their last long runs as they reported them and, while an A
 race is close enough for gut training, the next long run's g/h target. Give
 gut_training.next or the hold beside it, never another g/h, and never read
 "not_reported" as zero.
+
+About a run, lead with its line in latest_runs or get_activity's status, and
+stop there unless they ask: never list metrics. When they name a race they are
+training for, record it with set_race.
 
 Use tools for history, trends, days outside this week, or anything you are
 unsure of.
