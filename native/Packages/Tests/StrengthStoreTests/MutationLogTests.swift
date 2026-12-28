@@ -30,6 +30,45 @@ func makeSet(_ id: String = UUID().uuidString.lowercased(), session: String = "s
         #expect(setWrite.dependencies == [sessionWrite.mutationId])
     }
 
+    @Test func aRemovedSetIsOneVoidBehindItsOwnWrite() throws {
+        let log = try MutationLog.inMemory(ownerId: owner)
+        let s = try makeSet()
+        let write = try SessionWrites.logSet(log, s)
+        let void = try SessionWrites.remove(log, s)
+        #expect(void.name == .voidSet && void.dependencies == [write.mutationId])
+        // Not a correction: the server refuses a set named as its own replacement.
+        #expect(MutationEnvelopes.replacementSetId(for: void, in: log) == nil)
+        #expect(try SessionWrites.liveSets(log, sessionId: "s1", serverSets: [s], identityMatches: true).isEmpty)
+        // A set from another device has no write here to wait behind.
+        #expect(try SessionWrites.remove(log, try makeSet()).dependencies.isEmpty)
+    }
+
+    @Test func aTimedSetsSecondsCanBeFixed() throws {
+        let log = try MutationLog.inMemory(ownerId: owner)
+        var s = try makeSet(typed: 24, reps: 0)
+        s.durationSeconds = 45
+        let built = try buildSetLoad(typedValue: 24, typedUnit: .kg, loadEntry: .total)
+        #expect(try SessionWrites.correct(log, original: s, built: built, reps: 0, setType: .working, rpe: nil,
+                                          durationSeconds: 45) == nil, "nothing changed")
+        let fixed = try SessionWrites.correct(log, original: s, built: built, reps: 0, setType: .working, rpe: nil,
+                                              durationSeconds: 60)
+        #expect(fixed?.durationSeconds == 60 && fixed?.setIndex == s.setIndex && fixed?.performedAt == s.performedAt)
+        // Never on a set that was counted in reps.
+        let reps = try SessionWrites.correct(log, original: try makeSet(typed: 24), built: built, reps: 6, setType: .working,
+                                             rpe: nil, durationSeconds: 60)
+        #expect(reps?.durationSeconds == nil)
+    }
+
+    @Test func aNoteOverTheLimitIsRefusedNotCut() throws {
+        let log = try MutationLog.inMemory(ownerId: owner)
+        #expect(throws: SetWriteRefused.self) {
+            try SessionWrites.setNote(log, sessionId: "s1", setId: "a", note: String(repeating: "x", count: 1001))
+        }
+        let full = String(repeating: "x", count: 1000)
+        try SessionWrites.setNote(log, sessionId: "s1", setId: "a", note: full)
+        #expect(try SessionWrites.localNotes(log, sessionId: "s1") == ["a": full])
+    }
+
     @Test func survivesReopeningTheFile() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let s = try makeSet()

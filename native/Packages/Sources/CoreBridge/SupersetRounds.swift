@@ -134,6 +134,15 @@ public enum SupersetRounds {
         return decision
     }
 
+    /// Skipping `members[mine]` closes a round that waited only for it: the
+    /// rest starts from the newest set of the members already ahead. Counts
+    /// are from before the skip.
+    public static func skipClosesRound(members: [RoundMember], mine: Int) -> Bool {
+        guard members.indices.contains(mine) else { return false }
+        return SessionFocus.skipClosesRound(mineProgress: members[mine].progress,
+                                            others: members.indices.filter { $0 != mine }.map { members[$0].roundCount })
+    }
+
     /// The member the screen should hold open (NOW), or nil when every member
     /// is finished. A pair asks `SessionFocus.supersetRoundView`: the member
     /// with fewer sets, the first when level, never a finished one. A circuit
