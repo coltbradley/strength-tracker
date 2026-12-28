@@ -185,7 +185,7 @@ struct DistanceTests {
             FilmSpec(activity: "a", owner: "o", hidesEnds: true, look: .standard, isDark: false, frames: 570, content: ["x"], unit: unit)
         }
         let km = spec(.km), mi = spec(.mi)
-        #expect(km.hash == FilmSpec.mark(["3", "a", "o", "true", "standard", "false", "", "570", FilmSpec.mark(["x"])]) && mi.hash != km.hash)
+        #expect(km.hash == FilmSpec.mark(["\(FilmSpec.version)", "a", "o", "true", "standard", "false", "", "570", FilmSpec.mark(["x"])]) && mi.hash != km.hash)
         #expect(!String(decoding: try JSONEncoder().encode(km), as: UTF8.self).contains("distance"), "a film left by the last version is still read")
         #expect(try JSONDecoder().decode(FilmSpec.self, from: JSONEncoder().encode(mi)).unit == .mi)
         #expect(mi.inItsUnit { EnduranceText.distance(1_609.344) } == "1.0 mi" && miles { km.inItsUnit { EnduranceText.distance(1_600) } } == "1.6 km")
