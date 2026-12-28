@@ -221,6 +221,24 @@ struct SkiNamesTests {
         #expect(winter.wood.values.filter { $0 > 200 }.count > winter.wood.values.count / 2, "the woods between them stand")
     }
 
+    @Test("in 3D the line of a lift has a colour of its own, in every look")
+    func liftsInThreeD() async throws {
+        let route = try #require(try model(try await demo()).route)
+        let (sw, ne) = route.corners, box = try #require(TerrainBox(south: sw.lat, west: sw.lon, north: ne.lat, east: ne.lon))
+        let scene = try #require(TerrainModel(route: route, grid: TerrainGrid(box: box, heights: [Float](repeating: 1_800, count: box.columns * box.rows))))
+        let up = route.legs.filter { $0.kind == .lift }.flatMap(\.lines).count
+        #expect(up > 0 && scene.ridden.count >= up)
+        let line = try #require(SceneLine(scene))
+        for look in MapLook.allCases {
+            for dark in [false, true] {
+                let light = SceneLook.of(look, dark: dark, Setting(isSnowy: true)), parts = SceneLine.lifts(scene, light)
+                #expect(light.lift != light.line && parts.count == 1)
+                let band = line.band(light.line, over: parts, on: scene).corners
+                #expect(stride(from: 0, to: band.count, by: 16).contains { band[$0 + 12] == light.lift.x && band[$0 + 15] > 2 })
+            }
+        }
+    }
+
     /// A straight kilometre north, and ways beside it at `off` metres.
     private func place(_ ways: [(name: String?, difficulty: SkiDifficulty?, off: Double, from: Double, to: Double)], kind: SkiKind = .run) throws -> SkiPlace? {
         var route = try #require(RouteDrawing(ActivityRoute(segments: [ActivityDetailTests.encode([(45.0, 7.0), (45.00899, 7.0)])], kmMarkers: [], trimRadiusM: 200)))
