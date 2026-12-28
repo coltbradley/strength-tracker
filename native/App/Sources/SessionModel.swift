@@ -360,7 +360,9 @@ final class SessionModel {
     /// Done (Entries.entryMet: the target met, one set for an unprescribed
     /// entry), or skipped for today.
     func isFinished(_ e: Entry) -> Bool {
-        skips[e.id]?.scope == .exercise || Entries.entryMet(e.core, setsFor(e))
+        if skips[e.id]?.scope == .exercise { return true }
+        // Warming up for an added lift is not doing it.
+        return e.brackets.isEmpty ? count(e, .working) > 0 : Entries.entryMet(e.core, setsFor(e))
     }
 
     static func kind(of s: LoggedSet) -> BracketKind { s.row.setType == .warmup ? .warmup : .working }
@@ -380,7 +382,9 @@ final class SessionModel {
     }
 
     /// How far along `e` is, counted as its target is (Entries.progressSets).
-    func progress(_ e: Entry) -> Int { Entries.progressSets(e.core, setsFor(e)) }
+    func progress(_ e: Entry) -> Int {
+        e.brackets.isEmpty ? count(e, .working) : Entries.progressSets(e.core, setsFor(e))
+    }
 
     /// The prescription `e`'s next set stamps.
     func nextBracket(_ e: Entry) -> ResolvedPrescription? {
@@ -426,7 +430,7 @@ final class SessionModel {
                                skipped: skipped || warmupsSkipped(e), rule: owed == 0 ? .noneOwed : .byTarget)
         case .working:
             if e.brackets.isEmpty {
-                return RoundMember(id: e.id, progress: setsFor(e).count, target: 0, skipped: skipped, rule: .oneSet)
+                return RoundMember(id: e.id, progress: count(e, .working), target: 0, skipped: skipped, rule: .oneSet)
             }
             let work = Int(Entries.workingSets(e.core))
             return RoundMember(id: e.id, progress: count(e, .working), target: work, skipped: skipped,
@@ -612,7 +616,8 @@ final class SessionModel {
         }
         // Neither carried nor planned: this exercise's last set here, then last
         // session's, then the lifter's fallback (prefill.ts).
-        let last = setsFor(e).last?.row ?? lastActuals[e.exerciseId]?.top
+        // A warm-up says nothing about the work after it.
+        let last = setsFor(e).last { kind == .warmup || Self.kind(of: $0) == .working }?.row ?? lastActuals[e.exerciseId]?.top
         let planned = bracket.map { $0.resolvedLoadKg != nil || $0.loadKg != nil || $0.enteredLoad != nil } ?? false
         if carryFrom == nil, !planned, !e.isTick {
             let staged = Prefill.field(
@@ -691,6 +696,7 @@ final class SessionModel {
             : SupersetRounds.logDecision(members: run.members, mine: run.mine)
         // The in-round gap is not a rest: a set logged while another member is
         // already ahead this round records null (AGENTS superset rule).
+        let isOwnWarmUp = kind == .warmup && e.warmupSets == 0
         let restBefore: Int? = decision.recordsRest ? rest.elapsed(sessionId: session.id) : nil
         let nextIndex = (sets.filter { $0.row.exerciseId == e.exerciseId }.map(\.row.setIndex).max() ?? -1) + 1
         let row = SetRow(
@@ -722,6 +728,14 @@ final class SessionModel {
         account.flushSoon()
 
         if isFinished(e) { drafts[e.id] = nil }
+        // Warming up keeps the lifter where they are, with no countdown: the
+        // plan asked for no such set, and the plates are what the time goes on.
+        if isOwnWarmUp {
+            openEntryId = e.id
+            rest.start(sessionId: session.id, seconds: restSeconds(e, bracket: bracket), shown: false, sound: false,
+                       exerciseName: e.name, next: nil)
+            return true
+        }
         // Next: the member still owing this round, else the next round's
         // first; once the whole run is finished, the first unfinished entry.
         let upNext = decision.next.flatMap { id in entries.first { $0.id == id } } ?? firstUnfinished()
@@ -968,6 +982,35 @@ final class SessionModel {
         return Alternatives.suggest(for: planned, from: near, done: done, limit: 5).compactMap { x in
             byId[x.id].map { Alternative(exercise: $0, last: last[x.id].flatMap(lastTimeText)) }
         }
+    }
+
+    // MARK: warming up
+
+    /// The way up to `e`'s first working set, where the plan names none, on
+    /// this gym's bar and plates. Gone once the work has begun.
+    func warmUpSteps(_ e: Entry) -> [WarmUpStep] {
+        let p = presentation(e)
+        guard e.warmupSets == 0, !e.isTick, !e.isTimed, skips[e.id] == nil, count(e, .working) == 0, !p.perSide,
+              let total = stagedTotalKg(e) else { return [] }
+        switch p.picture {
+        case .plates where p.baseKnown:
+            return WarmUp.steps(workingKg: total, kit: .plates(baseKg: p.baseKg, inventoryKg: plateInventory), unit: unit)
+        case .stack:
+            return WarmUp.steps(workingKg: total, kit: .stack(stepKg: p.stepKg), unit: unit)
+        default: return []
+        }
+    }
+
+    func isLogged(_ step: WarmUpStep, for e: Entry) -> Bool {
+        setsFor(e).contains { Self.kind(of: $0) == .warmup && abs($0.row.loadKg - step.kg) < 0.02 }
+    }
+
+    /// One tap logs the step as an ordinary warm-up set. What is staged for the work stays staged.
+    func logWarmUp(_ step: WarmUpStep, for e: Entry) {
+        let staged = drafts[e.id]
+        log(e, draft: Draft(load: jsNumberText(step.value), reps: step.reps, rpe: nil, durationSeconds: 0, setType: .warmup,
+                            loadEntry: .total, source: nil, carried: nil, carriedText: nil))
+        drafts[e.id] = staged
     }
 
     // MARK: discard (ST-148)

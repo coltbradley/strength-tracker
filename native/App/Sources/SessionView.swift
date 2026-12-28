@@ -193,6 +193,7 @@ struct SessionView: View {
                             if rest.isOver { RestOverLine(startedAt: r.startedAt) } else { RestBlock(rest: r) }
                         }
                         facts(e)
+                        if !isDone { WarmUpHelp(model: model, entry: e).id(e.id) }
                         if !isDone { LoadPicture(model: model, entry: e, compact: resting != nil && !rest.isOver, openSettings: { configuring = e }) }
                     }
                     if let last = model.lastSet { LastSetCard(model: model, last: last, fixing: $fixing) }
