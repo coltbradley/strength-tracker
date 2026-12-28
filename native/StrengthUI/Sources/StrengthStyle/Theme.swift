@@ -82,9 +82,9 @@ public enum Typeface {
     /// For a picture, which is the same size whatever the phone's text size is.
     public static func fixed(_ size: CGFloat, _ weight: Font.Weight = .regular, isMono: Bool = false) -> Font {
         #if canImport(UIKit)
-        Font(plain(isMono ? "ChivoMono-Medium" : "Chivo-Medium", size, weight))
+        return Font(plain(isMono ? "ChivoMono-Medium" : "Chivo-Medium", size, weight))
         #else
-        .system(size: size, weight: weight, design: isMono ? .monospaced : .default)
+        return .system(size: size, weight: weight, design: isMono ? .monospaced : .default)
         #endif
     }
 
