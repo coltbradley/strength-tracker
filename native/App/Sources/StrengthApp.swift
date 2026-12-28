@@ -18,6 +18,10 @@ struct StrengthApp: App {
         UNUserNotificationCenter.current().delegate = notificationDelegate
         GarminSync.registerBackgroundTasks()
         SystemParts.dress()
+        #if DEBUG
+        // A test of the race card starts without the comparison an earlier run chose.
+        if ProcessInfo.processInfo.arguments.contains("-on-track-race") { UserDefaults.standard.removeObject(forKey: "on-track-beside") }
+        #endif
     }
 
     var body: some Scene {
