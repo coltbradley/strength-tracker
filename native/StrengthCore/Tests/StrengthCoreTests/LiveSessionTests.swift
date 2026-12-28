@@ -40,6 +40,26 @@ import Testing
         #expect(Hold.seconds(from: t, to: t.addingTimeInterval(1e12)) == 7200)
     }
 
+    @Test("a hold's target is reached once, from when it began") func holdTarget() throws {
+        let t = Date(timeIntervalSince1970: 1_000)
+        let hold = HoldClock(entryId: "rx", name: "Plank", start: t, target: 45)
+        #expect(hold.left(at: t) == 45 && hold.left(at: t.addingTimeInterval(44.5)) == 0.5)
+        #expect(hold.left(at: t.addingTimeInterval(45)) == nil && hold.left(at: t.addingTimeInterval(90)) == nil, "opened again past it, it is not said again")
+        let kept = try JSONDecoder().decode(HoldClock.self, from: JSONEncoder().encode(hold))
+        #expect(kept == hold && Hold.seconds(from: kept.start, to: t.addingTimeInterval(90)) == 90, "it went on while the screen was closed")
+        #expect(kept.isWorthKeeping(at: t) && kept.isWorthKeeping(at: t.addingTimeInterval(7199)))
+        #expect(!kept.isWorthKeeping(at: t.addingTimeInterval(7200)) && !kept.isWorthKeeping(at: t.addingTimeInterval(-1)))
+    }
+
+    @Test("sets from another device never take what the lifter entered") func staged() {
+        let warm = NextSlot(kind: .warmup, bracketId: "w"), top = NextSlot(kind: .working, bracketId: "a"), back = NextSlot(kind: .working, bracketId: "b")
+        #expect(StagedNumbers.after(was: top, now: top, isOwn: false) == .keep)
+        #expect(StagedNumbers.after(was: top, now: back, isOwn: false) == .drop, "the top set's load is not the back-off's")
+        #expect(StagedNumbers.after(was: top, now: back, isOwn: true) == .keep)
+        #expect(StagedNumbers.after(was: warm, now: top, isOwn: true) == .keepAs(.warmup), "typed for a warm-up, never logged as work")
+        #expect(StagedNumbers.after(was: warm, now: top, isOwn: false) == .drop)
+    }
+
     @Test("a bodyweight lift hides its load only while that is zero") func addedLoad() {
         #expect(!AddedLoad.isShown(isBodyweight: true, isAsked: false, typed: 0))
         #expect(AddedLoad.isShown(isBodyweight: true, isAsked: true, typed: 0))
