@@ -21,9 +21,11 @@ public struct EnduranceScreen: View {
     /// An activity to open, set from outside and cleared once it is open.
     @Binding var opening: String?
 
-    /// An activity's id, or `skiSeason`.
-    /// How many activities the list asks for; "Show older" asks for more.
+    /// How many activities the list asks for. It asks for more when its end is reached.
     @State private var asked = 200
+    @State private var kind = ActivityKind.all
+    @State private var made = MadeWeeks()
+    /// An activity's id, or `skiSeason`.
     @State private var selected: String?
     /// The newest season with a ski day in it.
     @State private var ski: SkiSeason?
@@ -68,14 +70,23 @@ public struct EnduranceScreen: View {
     var list: some View {
         let reads = reads
         let asked = asked
-        return ReadView(reload: reload &+ asked, timeZone: timeZone, load: { await reads.activities(limit: asked) }) { page in
-            let weeks = ActivityListModel.weeks(page, timeZone: timeZone)
-            if weeks.isEmpty {
+        return ReadView(reload: reload &+ asked, timeZone: timeZone, keepsLast: true, load: { await reads.activities(limit: asked) }) { page in
+            let weeks = made.weeks(page, kind, timeZone)
+            if page.activities.isEmpty {
                 ContentUnavailableView("No activities yet", systemImage: "figure.run",
                                        description: Text("Runs, ski days, walks and hikes from your watch appear here after a sync."))
             } else {
                 List(selection: $selected) {
-                    if let ski {
+                    Section {
+                        Picker("Show", selection: $kind) {
+                            ForEach(ActivityKind.allCases) { Text($0.rawValue).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .accessibilityIdentifier("activity-kind")
+                        .listRowBackground(Color.clear)
+                    }
+                    if let ski, kind == .all || kind == .ski {
                         Section { SkiSeasonEntry(season: ski).tag(Self.skiSeason).listRowBackground(colors?.card) }
                     }
                     ForEach(weeks) { week in
@@ -90,8 +101,14 @@ public struct EnduranceScreen: View {
                             }
                         }
                     }
+                    if weeks.isEmpty, page.hasOlder != true {
+                        Text("None yet.").foregroundStyle(Theme.textDim).listRowBackground(Color.clear)
+                    }
                     if page.hasOlder == true {
-                        Button("Show older") { self.asked += 200 }
+                        Button(asked < ActivityListModel.reach ? "Loading older ones…" : "Show older") { showOlder() }
+                            // Asked for as the end comes into view, once per answer.
+                            .onAppear { if asked < ActivityListModel.reach { showOlder() } }
+                            .id(page.activities.count)
                             .font(Words.plainStrong)
                             .foregroundStyle(Theme.accent)
                             .listRowBackground(colors?.card)
@@ -107,6 +124,8 @@ public struct EnduranceScreen: View {
         }
     }
 
+    private func showOlder() { asked = ActivityListModel.more(than: asked) }
+
     @ViewBuilder var detail: some View {
         if selected == Self.skiSeason {
             SkiSeasonScreen(reads: reads, timeZone: timeZone, reload: reload) { selected = $0 }
@@ -116,6 +135,18 @@ public struct EnduranceScreen: View {
         } else {
             ContentUnavailableView("Pick an activity", systemImage: "figure.run")
         }
+    }
+}
+
+/// The list's weeks, made again only for another answer or another kind.
+@MainActor private final class MadeWeeks {
+    private var last: (page: ActivityPage, kind: ActivityKind, zone: TimeZone, weeks: [ActivityWeek])?
+
+    func weeks(_ page: ActivityPage, _ kind: ActivityKind, _ zone: TimeZone) -> [ActivityWeek] {
+        if let last, last.kind == kind, last.zone == zone, last.page == page { return last.weeks }
+        let weeks = ActivityListModel.weeks(page, only: kind, timeZone: zone)
+        last = (page, kind, zone, weeks)
+        return weeks
     }
 }
 

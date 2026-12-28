@@ -137,6 +137,7 @@ struct MainShell: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .bugButton(tab.rawValue.capitalized)
             FilmChip()
             BottomTabs(tab: tab, choose: choose)
         }

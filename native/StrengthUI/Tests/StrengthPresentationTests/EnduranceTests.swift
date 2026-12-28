@@ -10,6 +10,15 @@ struct ActivityListTests {
         return ActivityListModel.weeks(page.value, timeZone: utc)
     }
 
+    @Test("one kind lists only its own, without the week's totals for everything; the list reaches years back in two steps")
+    func oneKind() async throws {
+        let page = try #require(await FixtureReads().activities(limit: 50)).value, zone = TimeZone(identifier: "UTC")!
+        let runs = ActivityListModel.weeks(page, only: .runs, timeZone: zone).flatMap(\.rows).map(\.id)
+        #expect(!runs.isEmpty && runs == page.activities.filter { Sport.isRun($0.sport) }.map(\.id))
+        #expect(ActivityListModel.weeks(page, only: .runs, timeZone: zone).allSatisfy { $0.summary == nil })
+        #expect(ActivityListModel.more(than: 200) == 800 && ActivityListModel.more(than: 800) == 3_000 && ActivityListModel.more(than: 3_000) == 6_000)
+    }
+
     @Test("rows say unknown, unrated and indoor in words, never as zero")
     func rows() async throws {
         let weeks = try await fixture()

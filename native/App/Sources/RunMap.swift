@@ -136,6 +136,7 @@ struct FullMap: View {
             .toolbarBackground(.visible, for: .navigationBar)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) { BugBarButton(screen: "Map") }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("What the map shows", systemImage: "square.3.layers.3d") { choosing = true }
                         .accessibilityIdentifier("map-look")

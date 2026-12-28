@@ -120,7 +120,7 @@ struct RecordView: View {
     @State private var activitiesRead: Cached<ActivityPage>?
     @State private var activitiesFailed = false
     @FocusState private var isTyping: Bool
-    static let activitiesSearched = 200
+    static let activitiesSearched = ActivityListModel.reach
 
     enum Destination: Hashable {
         case session(SessionSummary)

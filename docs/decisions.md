@@ -10108,3 +10108,13 @@ The plan suggests whether a set is a warm-up and one tap beside LOG decides; onc
 is no longer suggested. Any logged set can be fixed from the List. Bodyweight lifts, timed holds included, show a load
 only when asked for or not zero; `load_kg` is unchanged. The finish draft stays on the phone until the session is finished
 or discarded. A planned day that is not done can be trained on any date and keeps its own.
+
+## 2026-12-28: Today's one line, the whole list of runs, and the bug button
+
+- **Today** can carry one line. It repeats the server's verdict in its own order and adds no threshold. The phone can
+  answer adaptation proposals through the owner's existing update: a yes is recorded and edits no plan. A saved copy never
+  supports an all-clear, and a hold is never hidden or put away.
+- **The activity list** goes on by itself to 3,000, in pages of the server's 1,000, and can show one kind only. A track run
+  without a route says its line falls in the part left off near the start.
+- **The bug button** floats on every tab and over the workout's body, never over its dock, as the PWA's did (hold, then
+  drag). A map carries it in the bar. UI tests show it only when they ask (`-bug-button`).

@@ -8,10 +8,17 @@ extension PostgRESTAnalysisReads: EnduranceReads {
     public func activities(limit: Int) async -> Cached<ActivityPage>? {
         await cached("activities", "mac:activities:\(limit)") {
             // One more than asked for says whether there are older ones.
-            let found = try await get([Activity].self, "v_live_activities", [
-                ("select", "id,sport,sport_raw,name,started_at,elapsed_s,moving_s,distance_m,ascent_m,descent_m,avg_hr,max_hr,avg_power_w,power_source,perceived_rpe,rpe_recorded_at,source,origin,source_device"),
-                ("order", "started_at.desc,id.desc"), ("limit", String(limit + 1)),
-            ])
+            var found: [Activity] = []
+            while found.count <= limit {
+                // The server gives at most 1000 rows to a request.
+                let part = min(1_000, limit + 1 - found.count)
+                let rows = try await get([Activity].self, "v_live_activities", [
+                    ("select", "id,sport,sport_raw,name,started_at,elapsed_s,moving_s,distance_m,ascent_m,descent_m,avg_hr,max_hr,avg_power_w,power_source,perceived_rpe,rpe_recorded_at,source,origin,source_device"),
+                    ("order", "started_at.desc,id.desc"), ("limit", String(part)),
+                ] + (found.isEmpty ? [] : [("offset", String(found.count))]))
+                found += rows
+                if rows.count < part { break }
+            }
             let rows = Array(found.prefix(limit))
             guard !rows.isEmpty else { return ActivityPage(activities: [], copies: [], weeks: []) }
             async let copies = copies(of: rows.map(\.id))

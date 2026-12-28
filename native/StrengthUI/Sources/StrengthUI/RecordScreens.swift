@@ -115,7 +115,7 @@ public struct RecordScreen<Detail: View>: View {
                     }
                 }
                 if timeline.hasOlder(filter) {
-                    Button("Show older") { asked += 200 }.buttonStyle(LinkButtonStyle())
+                    Button("Show older") { asked = ActivityListModel.more(than: asked) }.buttonStyle(LinkButtonStyle())
                 }
             }
             .listStyle(.inset)

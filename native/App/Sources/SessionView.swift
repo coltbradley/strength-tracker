@@ -68,6 +68,7 @@ struct SessionView: View {
                     if mode == .focus { focusBody } else { listBody }
                 }
                 .frame(maxHeight: .infinity)
+                .bugButton("Workout")
                 Dock(model: model, namesExercise: mode == .list, noting: $noting,
                      skipping: $skipping, addingSet: $addingSet, finish: { finishing = true })
             }

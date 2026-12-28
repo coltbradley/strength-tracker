@@ -57,4 +57,14 @@ final class ExerciseLibraryTests: XCTestCase {
         tap(app.buttons["report-send"])
         XCTAssertTrue(app.staticTexts["report-sent"].waitForExistence(timeout: 5))
     }
+
+    func testBugButtonAsksOnTheScreenItIsOn() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uitest", "-bug-button"]
+        app.launch()
+        tap(app.descendants(matching: .any)["bug-button"].firstMatch)
+        XCTAssertTrue(app.descendants(matching: .any)["report-text"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Train'")).firstMatch.exists)
+        tap(app.buttons["Close"])
+    }
 }
