@@ -313,7 +313,7 @@ struct SessionView: View {
                     } else if e.section == nil, i > 0, model.entries[i - 1].section != nil {
                         Text("Main work").eyebrow(weight: .bold).padding(.top, Tokens.s4)
                     }
-                    EntryCard(model: model, entry: e)
+                    EntryCard(model: model, entry: e) { fixing = $0 }
                         .id(e.id)
                         .onTapGesture {
                             model.openEntryId = e.id
@@ -473,6 +473,8 @@ struct LastSetCard: View {
 struct EntryCard: View {
     @Bindable var model: SessionModel
     let entry: Entry
+    /// Any logged set can be fixed, not only the last.
+    let fix: (SetRow) -> Void
 
     var body: some View {
         let logged = model.setsFor(entry)
@@ -510,19 +512,11 @@ struct EntryCard: View {
     func row(_ i: Int, logged: [LoggedSet], upcoming: [ResolvedPrescription]) -> some View {
         if i < logged.count {
             let s = logged[i]
-            HStack(spacing: Tokens.s6) {
-                let isWarmup = s.row.setType == .warmup
-                number(isWarmup, logged[...i].filter { $0.row.setType != .warmup }.count)
-                    .font(Typeface.mono(14)).foregroundStyle(Theme.textDim).frame(width: 22, alignment: .leading)
-                Text(formatSet(s.row, unit: model.unit, namesWarmup: false) + (s.row.restSecondsActual.map { " · rest \(RestBlock.clock(TimeInterval($0)))" } ?? ""))
-                    .font(Typeface.mono(15)).foregroundStyle(Theme.text)
-                Spacer()
-                Text(receiptMark(s.receipt)).font(Typeface.mono(15, .bold)).foregroundStyle(receiptColor(s.receipt))
-                    .accessibilityLabel(s.receipt.label)
-            }
-            .frame(minHeight: Theme.minTarget)
-            .accessibilityElement(children: .combine)
-            .accessibilityIdentifier("logged-set")
+            Button { fix(s.row) } label: { loggedRow(s, logged[...i].filter { $0.row.setType != .warmup }.count) }
+                .buttonStyle(.plain)
+                .disabled(!model.ready)
+                .accessibilityHint("Fixes this set")
+                .accessibilityIdentifier("logged-set")
         } else {
             let isNext = i == logged.count
             let at = i - logged.count
@@ -540,6 +534,23 @@ struct EntryCard: View {
             .padding(.horizontal, isNext ? Tokens.s4 : 0)
             .background(isNext ? Theme.surfaceCurrent : .clear, in: RoundedRectangle(cornerRadius: Tokens.rCard))
         }
+    }
+
+    func loggedRow(_ s: LoggedSet, _ n: Int) -> some View {
+        let rest = s.row.restSecondsActual.map { " · rest \(RestBlock.clock(TimeInterval($0)))" } ?? ""
+        return HStack(spacing: Tokens.s6) {
+            number(s.row.setType == .warmup, n)
+                .font(Typeface.mono(14)).foregroundStyle(Theme.textDim).frame(width: 22, alignment: .leading)
+            Text(formatSet(s.row, unit: model.unit, namesWarmup: false) + rest)
+                .font(Typeface.mono(15)).foregroundStyle(Theme.text)
+            Spacer()
+            Text(receiptMark(s.receipt)).font(Typeface.mono(15, .bold)).foregroundStyle(receiptColor(s.receipt))
+                .accessibilityLabel(s.receipt.label)
+            Image(systemName: "chevron.right").font(Words.note).foregroundStyle(Theme.textDim).accessibilityHidden(true)
+        }
+        .frame(minHeight: Theme.minTarget)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
     }
 
     /// "W" for a warm-up; working sets count from 1, as "Set 1 of 3" does.
