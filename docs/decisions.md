@@ -10333,5 +10333,6 @@ read them yet, and an app that never does draws the same map.
   sources give the minute it was cut, and the release notes name SliceOSM.
 - **Cost for the Bay Area:** 0.9 MB (`trails.pmtiles` goes from 17.9 to 18.8 MB) and about 35 s of work. SliceOSM took
   11 minutes to cut it, asked for first and collected last so that the other steps run meanwhile. The build waits 20 at most.
+  The whole build took 18 minutes on a four-core machine with that cut already on disk; the workflow stops at 40.
 - **A source that refuses, is late or sends something else fails the build.** Only `--facts none`, a choice in the workflow,
   leaves the facts out, and then the file is as before.
