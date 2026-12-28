@@ -170,7 +170,7 @@ func stagedPlanValue(sideKg: Double, unit: LoadUnit, stepKg: Double) -> Double {
 }
 
 @MainActor @Observable
-final class SessionModel {
+final class SessionModel: FixableSession {
     let session: ActiveSession
     let account: Account
     let rest: RestController
@@ -216,7 +216,7 @@ final class SessionModel {
 
     /// Notes on sets another device logged, and whether they have been read.
     private var serverNotes: [String: String] = [:]
-    private var knowsServerNotes = false
+    private(set) var knowsServerNotes = false
     private var tapLock = TapLock()
     /// The hold being timed now.
     private var hold: (entryId: String, start: Date)?
@@ -339,7 +339,7 @@ final class SessionModel {
         return Set(serverSets.map(\.id)).subtracting(mine)
     }
 
-    private func readServerNotes() async {
+    func readServerNotes() async {
         let ids = foreignSets
         guard !ids.isEmpty, let read = await account.records.setNotes(sessionId: session.id, setIds: ids.sorted()) else { return }
         serverNotes = Dictionary(read.value.map { ($0.setId, $0.note) }, uniquingKeysWith: { _, last in last })
@@ -869,16 +869,6 @@ final class SessionModel {
     /// set_index), never a held copy, so nothing targets a voided row.
     var lastSet: LoggedSet? { sets.last }
 
-    /// "Barbell Squat · Set 2 · 112.5 kg × 5": a set, for the sheets about it.
-    /// Warm-ups and sets are numbered apart, as everywhere else.
-    func describe(_ s: SetRow) -> String {
-        let warm = s.setType == .warmup
-        let same = sets.map(\.row).filter { $0.exerciseId == s.exerciseId && ($0.setType == .warmup) == warm }
-        let number = (same.firstIndex { $0.id == s.id } ?? same.count) + 1
-        return [entryName(for: s.exerciseId), SessionWords.place(isWarmup: warm, number: number),
-                formatSet(s, unit: unit, namesWarmup: false)].joined(separator: " · ")
-    }
-
     /// The entry a logged set belongs to.
     func entry(holding s: SetRow) -> Entry? {
         entries.first { e in setsFor(e).contains { $0.row.id == s.id } } ?? entries.first { $0.exerciseId == s.exerciseId }
@@ -888,64 +878,14 @@ final class SessionModel {
         entries.first { $0.exerciseId == exerciseId }?.name ?? "Exercise"
     }
 
-    /// The unit and text a correction starts from: the set's own typed pair,
-    /// else its stored kg total at two decimals (exact for numeric(6,2)).
-    func correctionPrefill(_ s: SetRow) -> (unit: LoadUnit, text: String) {
-        // No load was lifted, so there is no typed pair to keep: this workout's unit.
-        if s.loadKg == 0 { return (unit, "0") }
-        let mode = correctionMode(s)
-        if let el = s.enteredLoad, let u = s.enteredUnit.flatMap(LoadUnit.init(rawValue:)) {
-            return (u, jsNumberText(el))
-        }
-        return (.kg, jsNumberText(toTypedDisplay(mode == .perSide ? s.loadKg / 2 : s.loadKg, .kg)))
-    }
+    // MARK: fixing a set (FixableSession)
 
-    /// How a correction's number is meant (Corrections.entryMode).
-    func correctionMode(_ s: SetRow) -> LoadEntryMode {
-        Corrections.entryMode(loadKg: s.loadKg, stored: s.loadEntry, exercise: entry(holding: s).map(loadEntryMode) ?? .total)
-    }
-
-    func correct(_ original: SetRow, load: String, reps: Int, seconds: Int?, rpe: Double?, setType: SetType) -> Bool {
-        error = nil
-        guard identityMatches else {
-            error = "This workout belongs to a different account than the one signed in, so nothing was changed."
-            return false
-        }
-        // The fixed set is a new row, and its note has to come along.
-        if notes[original.id] == nil, !knowsServerNotes, foreignSets.contains(original.id) {
-            error = "This set’s note could not be read yet, and fixing it now could lose it. Try again in a moment."
-            Task { await readServerNotes() }
-            return false
-        }
-        let mode = correctionMode(original)
-        let prefill = correctionPrefill(original)
-        do {
-            let built: BuiltLoad
-            if load == prefill.text {
-                // The load was not touched: keep it exactly, so a reps- or
-                // RPE-only fix never rewrites what was lifted.
-                built = BuiltLoad(loadKg: original.loadKg, loadEntry: LoadEntryMode(rawValue: original.loadEntry ?? "total") ?? .total,
-                                  enteredLoad: original.enteredLoad,
-                                  enteredUnit: original.enteredUnit.flatMap(LoadUnit.init(rawValue:)))
-            } else {
-                let text = load.replacingOccurrences(of: ",", with: ".").trimmingCharacters(in: .whitespaces)
-                guard let typed = Double(text.isEmpty ? "0" : text) else {
-                    error = "Enter the weight as a number."
-                    return false
-                }
-                built = try buildSetLoad(typedValue: typed, typedUnit: prefill.unit, loadEntry: typed == 0 ? .total : mode,
-                                         maxTotalKg: 999)
-            }
-            try SessionWrites.correct(account.log, original: original, built: built, reps: reps, setType: setType, rpe: rpe,
-                                      durationSeconds: seconds, note: notes[original.id])
-        } catch {
-            self.error = error.localizedDescription
-            return false
-        }
-        refreshSets()
-        account.flushSoon()
-        return true
-    }
+    var fixer: Account? { account }
+    func exerciseName(_ s: SetRow) -> String { entryName(for: s.exerciseId) }
+    func exerciseMode(_ s: SetRow) -> LoadEntryMode { entry(holding: s).map(loadEntryMode) ?? .total }
+    func knowsMode(_ s: SetRow) -> Bool { true }
+    func fixBlockedReason() -> String? { nil }
+    func fixed(adding new: SetRow?) { refreshSets() }
 
     /// The set RPE is for just now, when it is the one just logged (Session.tsx restedSet).
     func ratedSet(_ e: Entry) -> SetRow? {
@@ -962,29 +902,17 @@ final class SessionModel {
     func rate(_ s: SetRow, _ rpe: Double?) -> Bool {
         // Fixed or removed since the question was asked.
         guard sets.contains(where: { $0.row.id == s.id }) else { return false }
-        return correct(s, load: correctionPrefill(s).text, reps: s.reps, seconds: s.durationSeconds, rpe: rpe, setType: s.setType)
+        return correct(s, load: fixStart(s).text, reps: s.reps, seconds: s.durationSeconds, rpe: rpe, setType: s.setType)
     }
 
-    /// Take a set back (Session.tsx voidSet): a void, never a delete.
+    /// Take a set back, and what followed from it here.
     func remove(_ s: SetRow) -> Bool {
-        error = nil
-        guard identityMatches else {
-            error = "This workout belongs to a different account than the one signed in, so nothing was removed."
-            return false
-        }
         // The rest was being measured from this set, which no longer counts.
         let startedTheClock = lastSet?.row.id == s.id
         let holder = entry(holding: s)
-        do {
-            try SessionWrites.remove(account.log, s)
-        } catch {
-            self.error = error.localizedDescription
-            return false
-        }
+        guard void(s) else { return false }
         if startedTheClock { rest.stop() }
         if let holder { drafts[holder.id] = nil }
-        refreshSets()
-        account.flushSoon()
         return true
     }
 

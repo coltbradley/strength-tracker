@@ -10171,3 +10171,19 @@ what it was. A ski day has no town.
 - **Not to scale, and it says so.** A house is drawn about twice its height, or a street of them is a flat floor.
 - **A limit.** At most 180,000 triangles for all blocks, made off the main thread once and never per picture.
 - **One switch**, Buildings and streets, in the 3D view only, kept with the others. The film shows them always.
+
+## 2026-12-28: A finished session says how it went, and can be fixed
+
+The finished session's page sets each lift beside its last time in words ("+2.5 kg at the same reps", "One more rep"), with
+one small mark. It is the same page in Record.
+
+- **Which last time.** The same day of the plan if it was done before, else the last session with the lift. The line says
+  which, with its day and its sets.
+- **No score.** The best set leads: its load, then its reps, then how many sets. A lower number is stated as plainly as a
+  higher one. RPE is not read, so a missing one is never taken as easy. "First time" is said only when all of the past was
+  read; a past that could not be read says so. Two sets that may have been written differently (one hand or both) are shown
+  and not compared.
+- **One way to fix a set.** The live workout and this page share one editor and one write path (`FixableSession`,
+  `SetFixes`): a new row at the same place with the old one's void held behind it, or a void alone after one question.
+- **Refused** for another account's sets, and for sets known only from a saved copy: one of them may have been fixed
+  elsewhere since, and a second fix would leave two.

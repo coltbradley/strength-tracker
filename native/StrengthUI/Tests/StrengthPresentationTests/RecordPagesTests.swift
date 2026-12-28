@@ -134,6 +134,8 @@ private func set(_ id: String, _ session: String, _ day: String, _ kg: Double, _
         let squat = try #require(p.lifts.first)
         #expect(squat.lines.map(\.label) == ["Warm-up", nil, "Back-off"])
         #expect(squat.lines.map(\.words) == ["60 kg × 8", "110 kg × 5, 4", "90 kg × 8"])
+        #expect(squat.sets.map(\.words) == ["Warm-up 1 · 60 kg × 8", "Set 1 · 110 kg × 5 · RPE 8", "Set 2 · 110 kg × 4", "Set 3 · 90 kg × 8 · back-off"])
+        #expect(squat.sets.map(\.id) == ["1", "2", "3", "5"])
         #expect(squat.lines.map(\.rpe) == [nil, "RPE 8 · 1 set not rated", nil])
         #expect(squat.notes == [.init(id: "3", set: "110 kg × 4", text: "Knee fine")])
         #expect(squat.unsaved == ["1 set: On this phone"] && p.lifts[1].unsaved.isEmpty && squat.planned == nil)
