@@ -99,10 +99,10 @@ least. The screen says so.
 
 | Finding | On the Body page |
 |---|---|
-| Range, not number | Every value is a dot on the athlete's own range |
+| Range, not number | Every value is drawn on the athlete's own range, with its two ends as numbers |
 | The average deserves the narrow range | 7 days: the server's band (`v_wellness_signals`, 28 nights, mean ± 0.5 SD) |
 | A single night needs a wider one | Today: mean ± 1 SD, worked out from that same band. A night is listed as standing out only when both signals agree or one is past 2 SD |
-| Swing | 7 days: SD over mean, from at least 5 nights, beside the usual |
+| Swing | 7 days: the SD in ms, from at least 5 nights, beside the usual |
 | Outside either way counts | "Below" and "above" are drawn and worded alike |
 | Both signals together | One sentence, only when both have a reading |
 | The rule | Told as what the studies did. Nothing in the app acts on it |

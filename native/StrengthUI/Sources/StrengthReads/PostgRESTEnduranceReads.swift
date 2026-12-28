@@ -141,7 +141,8 @@ extension PostgRESTAnalysisReads: EnduranceReads {
             ])
             async let weighIns = get([WeighIn].self, "v_bodyweight", [
                 ("select", "measured_at,weight_kg,origin"),
-                ("measured_at", "gte.\(weighedSince)"), ("order", "measured_at.asc"),
+                // Newest first: a server's row limit may cut the oldest, never the latest.
+                ("measured_at", "gte.\(weighedSince)"), ("order", "measured_at.desc"),
             ])
             return try await WellnessSnapshot(signals: signals, nights: nights, weighIns: weighIns)
         }

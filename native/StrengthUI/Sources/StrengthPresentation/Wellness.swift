@@ -32,11 +32,6 @@ public struct WellnessTile: Identifiable, Equatable, Sendable {
 public enum WellnessModel {
     public static let footer = "Each signal on its own, with its count. No readiness score, sleep stages, Body Battery or training status, on purpose."
 
-    /// The weigh-ins of the last `span` days on their own.
-    public static func weight(_ s: WellnessSnapshot, span: Int, today: String, unit: LoadUnit, timeZone: TimeZone) -> WellnessTile? {
-        Dates.dayNumber(today).map { weight(s.weighIns, ($0 - span + 1)...$0, unit, timeZone) }
-    }
-
     public static func tiles(_ s: WellnessSnapshot, today: String, unit: LoadUnit, timeZone: TimeZone) -> [WellnessTile] {
         guard let end = Dates.dayNumber(today) else { return [] }
         let days = (end - 27)...end
