@@ -196,6 +196,36 @@ enum GarminReadings {
         return Int(halfUp(n))
     }
 
+    /// One entry for each day a run changed the VO2 max estimate. Nil when the
+    /// answer is something else: never "no readings" when none could be read.
+    static func vo2Max(_ body: JSON?) -> [(day: String, value: Double)]? {
+        guard let body, body != .null else { return [] }
+        guard case .array(let entries) = body else { return nil }
+        var out: [String: Double] = [:], readings = 0
+        for entry in entries {
+            guard entry.object != nil else { return nil }
+            guard let g = entry["generic"], g.object != nil else { continue }
+            readings += 1
+            guard let day = g["calendarDate"]?.string, day.range(of: #"^\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) != nil,
+                  let v = g["vo2MaxPreciseValue"]?.number ?? g["vo2MaxValue"]?.number else { continue }
+            let rounded = halfUp(v * 10) / 10
+            if rounded >= 10, rounded < 100 { out[day] = rounded }
+        }
+        if readings > 0, out.isEmpty { return nil }
+        return out.sorted { $0.key < $1.key }.map { ($0.key, $0.value) }
+    }
+
+    /// The running profile's threshold heart rate, else the default one's. The
+    /// outer nil is an answer that is not a list of profiles.
+    static func threshold(_ body: JSON?) -> Int?? {
+        guard case .array(let profiles)? = body, profiles.allSatisfy({ $0["sport"]?.string != nil }) else { return nil }
+        func read(_ sport: String) -> Int? {
+            guard let v = profiles.first(where: { $0["sport"]?.string == sport })?["lactateThresholdHeartRateUsed"]?.number, (80...230).contains(v) else { return nil }
+            return Int(halfUp(v))
+        }
+        return .some(read("RUNNING") ?? read("DEFAULT"))
+    }
+
     /// Scale readings as the server takes them. Only `timestampGMT` places one:
     /// `date` is the scale's local time dressed as UTC, so a reading with
     /// nothing else is counted and left out.

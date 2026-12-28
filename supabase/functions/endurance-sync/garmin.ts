@@ -19,6 +19,11 @@
 
 export const BASE_URL = "https://personal.connectapi.garmin.com";
 export const TOKEN_PATH = "/personalapitoken-service/personal-api/personal-api-key/token";
+/** Both paths are in Garmin's own client (connect-personal-api-python 1.1). */
+export const VO2MAX_PATH = "/metrics-service/metrics/maxmet/daily";
+export const HEART_RATE_ZONES_PATH = "/biometric-service/heartRateZones/v2";
+/** Garmin answers a range over 367 days with an empty HTTP 400 (reported, not documented). */
+export const VO2MAX_RANGE_DAYS = 366;
 const REFRESH_WINDOW_S = 60 * 60;
 /** One request; a hung Garmin must not hold the sweep past its own budget. */
 const TIMEOUT_MS = 30_000;
@@ -322,6 +327,15 @@ export class GarminClient {
   weightRange(start: string, end: string): Promise<unknown> {
     return this.json(`/weight-service/weight/range/${start}/${end}?includeAll=true`, "weight");
   }
+
+  /** At most VO2MAX_RANGE_DAYS days; the filter leaves out what a walk or a ride changed. */
+  vo2MaxRange(start: string, end: string): Promise<unknown> {
+    return this.json(`${VO2MAX_PATH}/${start}/${end}?sport=RUNNING`, "VO2 max");
+  }
+
+  heartRateZones(): Promise<unknown> {
+    return this.json(HEART_RATE_ZONES_PATH, "heart rate zones");
+  }
 }
 
 // ------------------------------------------------------------ response shapes
@@ -403,6 +417,51 @@ export function parseSleepSeconds(body: unknown): number | null {
   const dto = obj(obj(body)?.dailySleepDTO) ?? obj(body);
   const v = dto?.sleepTimeSeconds;
   return typeof v === "number" && v >= 0 && v <= 86400 ? Math.round(v) : null;
+}
+
+export interface Vo2MaxDay {
+  day: string;
+  vo2max_running: number;
+}
+
+/**
+ * VO2 max: [{ generic: { calendarDate, vo2MaxPreciseValue, vo2MaxValue } }],
+ * one entry for each day a run changed the estimate. Null when this is not
+ * that: the names are not documented, so an answer that holds readings none of
+ * which can be read is "could not be read", never "no readings". An empty body
+ * is an honest nothing.
+ */
+export function parseVo2Max(body: unknown): Vo2MaxDay[] | null {
+  if (body === null) return [];
+  if (!Array.isArray(body)) return null;
+  const out = new Map<string, number>();
+  let readings = 0;
+  for (const entry of body) {
+    if (obj(entry) === null) return null;
+    const g = obj(obj(entry)?.generic);
+    if (g === null) continue;
+    readings++;
+    const v = typeof g.vo2MaxPreciseValue === "number" ? g.vo2MaxPreciseValue : g.vo2MaxValue;
+    if (typeof g.calendarDate !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(g.calendarDate) || typeof v !== "number") continue;
+    const rounded = Math.round(v * 10) / 10;
+    if (rounded >= 10 && rounded < 100) out.set(g.calendarDate, rounded);
+  }
+  if (readings > 0 && out.size === 0) return null;
+  return [...out].map(([day, vo2max_running]) => ({ day, vo2max_running })).sort((a, b) => (a.day < b.day ? -1 : 1));
+}
+
+/**
+ * Heart rate zones: [{ sport, lactateThresholdHeartRateUsed, ... }]. The
+ * running profile's threshold, else the default one's; `bpm` null when it has
+ * none. Null when this is not a list of profiles.
+ */
+export function parseThreshold(body: unknown): { bpm: number | null } | null {
+  if (!Array.isArray(body) || body.some((p) => typeof obj(p)?.sport !== "string")) return null;
+  const read = (sport: string) => {
+    const v = obj(body.find((p) => obj(p)?.sport === sport))?.lactateThresholdHeartRateUsed;
+    return typeof v === "number" && v >= 80 && v <= 230 ? Math.round(v) : null;
+  };
+  return { bpm: read("RUNNING") ?? read("DEFAULT") };
 }
 
 export interface WeightSample {

@@ -15,7 +15,7 @@
 // A download is recorded as sizes only. The Mac opens Garmin's ZIP itself and
 // the phone sends it on as it came, so the body of /mac/file is not part of the
 // comparison (phone.test.ts holds the server to both).
-import { jwtExp, keyFingerprint, parseHrv, parseRestingHr, parseSleepSeconds, parseWeights, rejectedKeyTag, retryAfterSeconds, sha256Hex } from "./garmin.ts";
+import { jwtExp, keyFingerprint, parseHrv, parseRestingHr, parseSleepSeconds, parseThreshold, parseVo2Max, parseWeights, rejectedKeyTag, retryAfterSeconds, sha256Hex } from "./garmin.ts";
 import { handle, type HandlerDeps } from "./handler.ts";
 import { runGarmin, type RunLimits, type StatusPatch } from "./ingest.ts";
 import { remoteTarget } from "./remote_target.ts";
@@ -54,6 +54,8 @@ interface Scenario {
   /** Garmin's answer to the activity list instead of the mock's. */
   list?: string;
   cached?: boolean;
+  /** The server stores VO2 max. The scenarios without it are a phone newer than its server: it asks for neither. */
+  fitness?: boolean;
   before?: (s: FakeStore) => Promise<void> | void;
 }
 
@@ -69,6 +71,12 @@ async function scenarios(): Promise<Scenario[]> {
     activities: [summary(103, "2026-01-15 07:00:00"), summary(102, "2026-01-14 07:00:00"), summary(101, "2026-01-13 07:00:00")],
     downloads: { "101": await zip("101"), "102": await other("102", 2), "103": await other("103", 3) },
   };
+  const generic = (calendarDate: string, vo2MaxPreciseValue: number) => ({ generic: { calendarDate, vo2MaxPreciseValue, vo2MaxValue: Math.round(vo2MaxPreciseValue) }, cycling: null });
+  const fit: MockGarminOptions = {
+    ...one, vo2max: [generic("2025-08-03", 49.7), generic("2026-01-15", 51.24)],
+    zones: [{ sport: "DEFAULT", lactateThresholdHeartRateUsed: 160 }, { sport: "RUNNING", lactateThresholdHeartRateUsed: 168 }],
+  };
+  const read = { vo2max_through: "2026-01-16", threshold_ask_after: "2026-01-20T00:00:00.000Z" };
   const caughtUp: StatusPatch = { wellness_through: "2026-01-15", weight_through: "2026-01-15" };
   return [
     { name: "first run", garmin: one, limits: { wellnessDaysPerRun: 8 } },
@@ -95,6 +103,18 @@ async function scenarios(): Promise<Scenario[]> {
       server: (_p, b) => (b.op === "status" && (b.patch as StatusPatch).wellness_through !== undefined && (b.patch as StatusPatch).last_result === undefined
         ? new Response(JSON.stringify({ error: "Endurance sync failed" }), { status: 500 }) : null) },
     { name: "the activity list is not a list", garmin: one, status: caughtUp, list: `{"message":"maintenance"}` },
+    { name: "fitness: never asked, so a year of it", garmin: fit, status: caughtUp, fitness: true },
+    { name: "fitness: a new run asks again the same day, the threshold waits", garmin: fit, status: { ...caughtUp, ...read }, fitness: true },
+    { name: "fitness: nothing new, so nothing is asked", garmin: { ...fit, activities: [] }, status: { ...caughtUp, ...read }, fitness: true },
+    { name: "fitness: a long gap takes two requests", garmin: fit, limits: { floorDays: 800 }, status: { ...caughtUp, ...read, vo2max_through: "2024-06-01" }, fitness: true },
+    { name: "fitness: refused is remembered and fails nothing", garmin: { ...one, failPaths: { "/metrics-service": 403, "/biometric-service": 404 } }, status: caughtUp, fitness: true },
+    { name: "fitness: no answer now is asked tomorrow", garmin: { ...one, failPaths: { "/metrics-service": 503, "/biometric-service": 429 }, retryAfter: "60" }, status: caughtUp, fitness: true },
+    { name: "fitness: another shape is not read as nothing", garmin: { ...one, vo2max: { items: [] }, zones: { zones: [] } }, status: caughtUp, fitness: true },
+    { name: "fitness: a refusal still stands", garmin: fit, fitness: true,
+      status: { ...caughtUp, vo2max_ask_after: "2026-01-18T00:00:00.000Z", threshold_ask_after: "2026-01-18T00:00:00.000Z" } },
+    { name: "fitness: a run Garmin did not answer asks for nothing more", garmin: { ...fit, failPaths: { "/wellness-service": 503 } }, status: caughtUp, fitness: true },
+    { name: "fitness: our server cannot store it", garmin: fit, status: caughtUp, fitness: true,
+      server: (_p, b) => (b.op === "vo2max" || b.op === "threshold" ? new Response(JSON.stringify({ error: "Endurance sync failed" }), { status: 500 }) : null) },
     { name: "already held", garmin: one, status: caughtUp,
       before: (s) => {
         s.findActivity = () => Promise.resolve({ id: "00000000-0000-4000-8000-000000000001", duplicate_of: null, details_pending: false, raw_sha256: null, raw_file_path: null, needs_file: false });
@@ -108,6 +128,7 @@ async function record(s: Scenario) {
   store.connections.set(U, { vaultSecret: null, enabled: true, keyExpiresAt: "2026-12-01T00:00:00Z", pullMode: "phone" });
   store.devices.set(await sha256Hex(TOKEN), { deviceId: "phone", userId: U, kind: "phone" });
   if (s.status) store.status.set(U, s.status);
+  store.knowsFitness = s.fitness === true;
   await s.before?.(store);
   const deps: HandlerDeps = {
     store, garmin: { fetchFn: () => Promise.reject(new Error("no")), now: () => NOW },
@@ -171,7 +192,7 @@ async function record(s: Scenario) {
     name: s.name, limits: s.limits ?? {}, cached_bearer: s.cached ? fakeJwt(EXP) : null,
     expect: {
       status: result.status, retryable: result.retryable ?? null, activities: result.activities ?? null,
-      wellness_days: result.wellness_days ?? null, weights_inserted: result.weights_inserted ?? null,
+      fitness: result.fitness ?? null, wellness_days: result.wellness_days ?? null, weights_inserted: result.weights_inserted ?? null,
     },
     calls,
   };
@@ -201,6 +222,18 @@ async function parsers() {
       { dateWeightList: [{ samplePk: 1, timestampGMT: at, weight: 70000 }, { samplePk: 1, timestampGMT: at, weight: 71000 }, { samplePk: 2, date: at, weight: 70000 }, { samplePk: 2, timestampGMT: at, weight: 70000 }] },
       w({ samplePk: 1768458600123, timestampGMT: at, weight: 70005 }),
     ], parseWeights),
+    vo2max: each([
+      null, [], {}, "x", [1], [{ generic: null, cycling: {} }], [{ generic: { calendarDate: "2026-01-15", vo2MaxPreciseValue: 51.25, vo2MaxValue: 51 } }],
+      [{ generic: { calendarDate: "2026-01-15", vo2MaxValue: 51 } }], [{ generic: { calendarDate: "2026-01-15", vo2MaxPreciseValue: null, vo2MaxValue: 50 } }],
+      [{ generic: { calendarDate: "2026-01-15", vo2Max: 51 } }], [{ generic: { calendarDate: "2026-01-15", vo2MaxValue: 0 } }],
+      [{ generic: { calendarDate: "2026-01-15", vo2MaxValue: 99.96 } }], [{ generic: { calendarDate: "15 Jan", vo2MaxValue: 51 } }],
+      [{ generic: { calendarDate: "2026-01-16", vo2MaxValue: 52 } }, { generic: { calendarDate: "2026-01-14", vo2MaxValue: 50 } }, { generic: { calendarDate: "2026-01-16", vo2MaxValue: 53 } }],
+    ], parseVo2Max),
+    threshold: each([
+      null, {}, [], [{}], [{ sport: "RUNNING" }], [{ sport: "RUNNING", lactateThresholdHeartRateUsed: 168 }], [{ sport: "DEFAULT", lactateThresholdHeartRateUsed: 161 }],
+      [{ sport: "RUNNING", lactateThresholdHeartRateUsed: null }, { sport: "DEFAULT", lactateThresholdHeartRateUsed: 161 }], [{ sport: "RUNNING", lactateThresholdHeartRateUsed: 40 }],
+      [{ sport: "CYCLING", lactateThresholdHeartRateUsed: 161 }],
+    ], parseThreshold),
     retry_after: each([null, "", "0", "120", "999999", "soon", "Fri, 16 Jan 2026 12:30:00 GMT", "Fri, 16 Jan 2026 11:00:00 GMT"],
       (v) => retryAfterSeconds(v as string | null, NOW.getTime())),
     jwt_exp: each([fakeJwt(EXP), "nonsense", "a.b.c", "", "x.eyJzdWIiOiJ0ZXN0In0.y"], (v) => jwtExp(v as string)),
