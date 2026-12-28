@@ -102,7 +102,7 @@ final class SkiDayTests: XCTestCase {
             let drawn = expectation(for: NSPredicate(format: "value CONTAINS %@", what), evaluatedWith: painted)
             wait(for: [drawn], timeout: 60)
         }
-        tapWhenReady(app.buttons["map-look"])
+        app.chooseOnMap("What the map shows")
         let names = app.switches["ski-part-dayNames"].firstMatch, parts = app.scrollViews["ski-picture-sheet"]
         XCTAssertTrue(parts.waitForExistence(timeout: 5))
         shot(app, "ski-parts", theme)
@@ -129,10 +129,10 @@ final class SkiDayTests: XCTestCase {
         XCTAssertTrue((playhead.value as? String ?? "").contains("km/h"), "\(playhead.value ?? "")")
         shot(app, "ski-trail-map-frost", theme)
         tapWhenReady(app.buttons["map-2d"])
-        XCTAssertTrue(app.buttons["map-locate"].waitForExistence(timeout: 8))
-        XCTAssertFalse(app.buttons["map-tint"].exists, "one run brought out keeps its own colour")
+        XCTAssertTrue(app.mapMenuHas("Show where I am"))
+        XCTAssertFalse(app.mapMenuHas("Colour the route by"), "one run brought out keeps its own colour")
         shot(app, "ski-map", theme, after: 4)
-        tapWhenReady(app.buttons["map-look"])
+        app.chooseOnMap("What the map shows")
         let part = app.switches["map-part-ski"].firstMatch
         let sheet = app.scrollViews["map-look-sheet"]
         XCTAssertTrue(sheet.waitForExistence(timeout: 5))
@@ -152,13 +152,12 @@ final class SkiDayTests: XCTestCase {
         // page, and the middle of a half-hidden map is not the map.
         for _ in 0..<3 { app.swipeDown() }
         tapWhenReady(app.buttons["run-map"])
-        tapWhenReady(app.buttons["map-tint"])
-        tapWhenReady(app.buttons["Speed"].firstMatch)
+        app.chooseOnMap("Colour the route by", "Speed")
         XCTAssertTrue(app.descendants(matching: .any)["tint-legend"].firstMatch.waitForExistence(timeout: 5))
-        tapWhenReady(topmost(app.buttons.matching(identifier: "highlight-Fastest")))
+        tapWhenReady(app.buttons["playhead-best"])
+        tapWhenReady(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Fastest, '")).firstMatch)
         shot(app, "ski-trail-map-speed", theme, after: 2)
-        app.buttons["map-tint"].tap()
-        tapWhenReady(app.buttons["One colour"].firstMatch)
+        app.chooseOnMap("Colour the route by", "One colour")
         app.buttons["Done"].tap()
         app.terminate()
     }

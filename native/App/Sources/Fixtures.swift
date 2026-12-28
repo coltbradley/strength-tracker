@@ -267,6 +267,9 @@ final class FixturePlans: PlanSource, @unchecked Sendable {
     }
 
     func swapOrder(_ first: String, _ second: String) async throws {}
+    func rename(_ plannedWorkoutId: String, to name: String?) async throws {
+        if let i = extraDays.firstIndex(where: { $0.id == plannedWorkoutId }) { extraDays[i].label = name }
+    }
 
     func createDay(ownerId: String, operationId: String, programId: String?, label: String?, scheduledDate: String?,
                    isTemplate: Bool, prescriptions: [PrescriptionInsert]) async throws -> CreatedDay {

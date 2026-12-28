@@ -26,6 +26,8 @@ public struct TrainingTrendsScreen: View {
     let openBody: () -> Void
     let openSeason: (() -> Void)?
     let openReview: (() -> Void)?
+    let openYear: (() -> Void)?
+    let openBothSides: (() -> Void)?
 
     enum Noticed {
         case loading
@@ -39,6 +41,7 @@ public struct TrainingTrendsScreen: View {
     @State private var notices = NoticePlace()
     @State private var settled: Set<TrendsBlock> = []
     @State private var hasWaited = false
+    @AppStorage(RunRange.key) private var runRange = RunRange.week
 
     /// `today` is the athlete's local date. `openLift` gets an exercise's id
     /// and name; without it a lift is not a button. An app with no sidebar
@@ -46,7 +49,7 @@ public struct TrainingTrendsScreen: View {
     public init(reads: any TrainingTrendsReads, timeZone: TimeZone, unit: LoadUnit, today: String, reload: Int,
                 openLift: ((String, String) -> Void)? = nil, openLifts: @escaping () -> Void, openLoad: @escaping () -> Void,
                 openRunning: @escaping () -> Void, openBody: @escaping () -> Void, openSeason: (() -> Void)? = nil,
-                openReview: (() -> Void)? = nil) {
+                openReview: (() -> Void)? = nil, openYear: (() -> Void)? = nil, openBothSides: (() -> Void)? = nil) {
         self.reads = reads
         self.timeZone = timeZone
         self.unit = unit
@@ -59,12 +62,15 @@ public struct TrainingTrendsScreen: View {
         self.openBody = openBody
         self.openSeason = openSeason
         self.openReview = openReview
+        self.openYear = openYear
+        self.openBothSides = openBothSides
     }
 
     public var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 if let page {
+                    if let openYear { YearLink(open: openYear) }
                     LazyVGrid(columns: cardColumns(minimum: 420), spacing: 16) {
                         ForEach(page.shown(notices)) { block($0) }
                     }
@@ -151,68 +157,93 @@ public struct TrainingTrendsScreen: View {
         }
     }
 
+    /// The room a block's read keeps: a closed one needs only its line's.
+    func holds(_ whole: CGFloat, _ isOpen: Bool) -> CGFloat { !isOpen ? 22 : isShown ? whole : 80 }
+
     var lifts: some View {
         let reads = reads, window = TrendWindow.ending(today, weeks: 26)
-        return CardFrame(title: TrendsBlock.lifts.title) {
-            BlockRead(reload: reload, timeZone: timeZone, holds: isShown ? 320 : 80, settled: { settled.insert(.lifts) },
+        return FoldCard(title: TrendsBlock.lifts.title, fold: .trends(.lifts)) { isOpen in
+            BlockRead(reload: reload, timeZone: timeZone, holds: holds(320, isOpen), settled: { settled.insert(.lifts) },
                       load: { await reads.strengthPanel(window) }) { data in
-                LiftsBlock(model: StrengthPanelModel.build(data, unit: unit), weeks: data.window.weeks, openLift: openLift)
+                let model = StrengthPanelModel.build(data, unit: unit)
+                if isOpen { LiftsBlock(model: model, weeks: data.window.weeks, openLift: openLift) } else { FoldLine(model.line) }
             }
-            Divider()
-            CardLink("All lifts", action: openLifts).accessibilityIdentifier("open-lift-trends")
+            if isOpen {
+                Divider()
+                CardLink("All lifts", action: openLifts).accessibilityIdentifier("open-lift-trends")
+            }
         }
     }
 
     var muscles: some View {
         let reads = reads, window = TrendWindow.ending(today, weeks: MuscleSetsModel.weeks)
-        return CardFrame(title: TrendsBlock.muscles.title) {
-            BlockRead(reload: reload, timeZone: timeZone, holds: isShown ? 330 : 80, settled: { settled.insert(.muscles) },
+        return FoldCard(title: TrendsBlock.muscles.title, fold: .trends(.muscles)) { isOpen in
+            BlockRead(reload: reload, timeZone: timeZone, holds: holds(330, isOpen), settled: { settled.insert(.muscles) },
                       load: { await reads.muscleSets(window) }) { data in
-                if let model = MuscleSetsModel.build(data) { MusclesBlock(model: model) } else { NoteText(MuscleSetsModel.empty) }
+                if let model = MuscleSetsModel.build(data) {
+                    if isOpen { MusclesBlock(model: model) } else { FoldLine(model.sentence) }
+                } else {
+                    NoteText(MuscleSetsModel.empty)
+                }
             }
         }
     }
 
     var week: some View {
         let reads = reads, window = TrendWindow.ending(today, weeks: WeekSizeModel.span)
-        return CardFrame(title: TrendsBlock.week.title) {
-            BlockRead(reload: reload, timeZone: timeZone, holds: isShown ? 230 : 80, settled: { settled.insert(.week) },
+        return FoldCard(title: TrendsBlock.week.title, fold: .trends(.week)) { isOpen in
+            BlockRead(reload: reload, timeZone: timeZone, holds: holds(230, isOpen), settled: { settled.insert(.week) },
                       load: { await reads.loadTrend(window) }) { data in
-                if let model = WeekSizeModel.build(data) { WeekSizeBlock(model: model) } else { NoteText(WeekSizeModel.empty) }
+                if let model = WeekSizeModel.build(data) {
+                    if isOpen { WeekSizeBlock(model: model) } else { FoldLine(model.sentence) }
+                } else {
+                    NoteText(WeekSizeModel.empty)
+                }
             }
-            BlockRead(reload: reload, timeZone: timeZone, holds: 22, load: { await reads.lifting(window) }) { data in
-                Text(LiftedText.lastWeek(data, unit: unit)).font(Words.plainStrong).monospacedDigit().fixedSize(horizontal: false, vertical: true)
-            }
-            if let openReview {
+            if isOpen {
+                BlockRead(reload: reload, timeZone: timeZone, holds: 22, load: { await reads.lifting(window) }) { data in
+                    Text(LiftedText.lastWeek(data, unit: unit)).font(Words.plainStrong).monospacedDigit().fixedSize(horizontal: false, vertical: true)
+                }
+                if let openReview {
+                    Divider()
+                    CardLink("Your week in review", action: openReview).accessibilityIdentifier("open-week-review")
+                }
                 Divider()
-                CardLink("Your week in review", action: openReview).accessibilityIdentifier("open-week-review")
+                CardLink("More about training load", action: openLoad).accessibilityIdentifier("open-load")
+                if let openBothSides {
+                    Divider()
+                    CardLink(BothSides.title, action: openBothSides).accessibilityIdentifier("open-both-sides")
+                }
             }
-            Divider()
-            CardLink("More about training load", action: openLoad).accessibilityIdentifier("open-load")
         }
     }
 
     var running: some View {
-        let reads = reads, window = TrendWindow.ending(today, weeks: RunWeeksModel.span)
-        return CardFrame(title: TrendsBlock.running.title) {
-            BlockRead(reload: reload, timeZone: timeZone, holds: isShown ? 210 : 80, settled: { settled.insert(.running) },
-                      load: { await reads.legsTrend(window) }) { data in
-                if let model = RunWeeksModel.build(data) { RunWeeksBlock(model: model) } else { NoteText(RunWeeksModel.empty) }
+        FoldCard(title: TrendsBlock.running.title, fold: .trends(.running)) { isOpen in
+            RunTotalsView(reads: reads, range: $runRange, timeZone: timeZone, today: today, reload: reload, isOpen: isOpen,
+                          holds: holds(360, isOpen), settled: { settled.insert(.running) })
+            if isOpen {
+                Divider()
+                CardLink("More about running", action: openRunning).accessibilityIdentifier("open-running")
             }
-            Divider()
-            CardLink("More about running", action: openRunning).accessibilityIdentifier("open-running")
         }
     }
 
     var bodySignals: some View {
         let reads = reads, window = TrendWindow.ending(today, weeks: 4)
-        return CardFrame(title: TrendsBlock.body.title) {
-            BlockRead(reload: reload, timeZone: timeZone, holds: isShown ? 320 : 80, settled: { settled.insert(.body) },
+        return FoldCard(title: TrendsBlock.body.title, fold: .trends(.body)) { isOpen in
+            BlockRead(reload: reload, timeZone: timeZone, holds: holds(320, isOpen), settled: { settled.insert(.body) },
                       load: { await reads.body(window) }) { data in
-                if let model = BodyModel.build(data, unit: unit, timeZone: timeZone) { BodyBlock(model: model) } else { NoteText(BodyModel.empty) }
+                if let model = BodyModel.build(data, unit: unit, timeZone: timeZone) {
+                    if isOpen { BodyBlock(model: model) } else { FoldLine(model.line) }
+                } else {
+                    NoteText(BodyModel.empty)
+                }
             }
-            Divider()
-            CardLink("Body in detail", action: openBody).accessibilityIdentifier("open-body")
+            if isOpen {
+                Divider()
+                CardLink("Body in detail", action: openBody).accessibilityIdentifier("open-body")
+            }
         }
     }
 
@@ -261,7 +292,7 @@ public struct TrainingLoadScreen: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 WindowPicker(weeks: $weeks)
-                CardFrame(title: "Week by week") {
+                CardFrame(title: "How much you trained") {
                     // The window is part of the key, so changing it reads again.
                     BlockRead(reload: reload * 100 + weeks, timeZone: timeZone, load: { await reads.loadTrend(window) }) { data in
                         if let model = LoadTrendModel.build(data) { LoadCard(model: model) } else { NoteText(LoadTrendModel.empty) }
@@ -297,7 +328,7 @@ public struct RunningTrendsScreen: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 WindowPicker(weeks: $weeks)
-                CardFrame(title: "Week by week") {
+                CardFrame(title: "How far and how hilly") {
                     BlockRead(reload: reload * 100 + weeks, timeZone: timeZone, load: { await reads.legsTrend(window) }) { LegsCard(model: LegsTrendModel.build($0)) }
                 }
                 CardFrame(title: "How hard the runs were") {
@@ -432,9 +463,13 @@ struct Readout: View {
 /// The chart as text, for anyone the drawing does not serve.
 struct TextList: View {
     let label: String
+    /// "week" or "run": what a row is.
+    let one: String
+    /// The chart it is under, whose choice of open or closed it keeps.
+    let chart: String
     let rows: [WeekText]
     var body: some View {
-        DisclosureGroup {
+        FoldSection(label, line: Folds.span(rows, one), fold: .list(chart)) {
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(rows) { row in
                     VStack(alignment: .leading, spacing: 1) {
@@ -445,11 +480,7 @@ struct TextList: View {
                     .accessibilityElement(children: .combine)
                 }
             }
-            .padding(.top, 4)
-        } label: {
-            Text(label).foregroundStyle(Theme.accent).fingerHeight()
         }
-        .font(Words.note)
     }
 }
 
@@ -518,13 +549,8 @@ struct LoadCard: View {
             key
             ForEach(model.notes, id: \.self) { NoteText($0) }
             NoteText(LoadTrendModel.explainer)
-            DisclosureGroup {
-                NoteText(LoadTrendModel.formula).frame(maxWidth: .infinity, alignment: .leading)
-            } label: {
-                Text("What the number is").foregroundStyle(Theme.accent).fingerHeight()
-            }
-            .font(Words.note)
-            TextList(label: "Week by week", rows: model.weeks)
+            FoldSection("What the number is", line: LoadTrendModel.formulaInShort, fold: .loadFormula) { NoteText(LoadTrendModel.formula) }
+            TextList(label: "Week by week", one: "week", chart: "load", rows: model.weeks)
         }
     }
 
@@ -640,7 +666,7 @@ struct WeeklyChartView: View {
             if !chart.bands.isEmpty { NoteText("The shaded range is your usual week.") }
             if chart.bars.contains(where: \.floor) { NoteText("+ marks a week whose total leaves a run out.") }
             if !chart.unknown.isEmpty { NoteText("? marks a week with runs but no value. It is not zero.") }
-            TextList(label: "Week by week", rows: chart.weeks)
+            TextList(label: "Week by week", one: "week", chart: chart.id, rows: chart.weeks)
         }
     }
 
@@ -705,7 +731,7 @@ struct IntensityCard: View {
             Text("One bar per run, oldest first; stacked in this order, from the bottom").font(Words.note).foregroundStyle(Theme.textDim)
         }
         ForEach(model.notes, id: \.self) { NoteText($0) }
-        TextList(label: "Run by run", rows: model.runs.reversed().map { WeekText(monday: $0.index, title: $0.title, text: $0.text) })
+        TextList(label: "Run by run", one: "run", chart: "intensity", rows: model.runs.reversed().map { WeekText(monday: $0.index, title: $0.title, text: $0.text) })
     }
 
     @ViewBuilder var efforts: some View {
@@ -734,7 +760,7 @@ struct IntensityCard: View {
         .frame(height: 120)
         .chartSpoken("Best \(shown.label) pace in each run. \(shown.headline)")
         NoteText(RunIntensityModel.effortsNote)
-        TextList(label: "Run by run", rows: shown.efforts.enumerated().reversed().map { WeekText(monday: $0.offset, title: $0.element.title, text: $0.element.text) })
+        TextList(label: "Run by run", one: "run", chart: "efforts", rows: shown.efforts.enumerated().reversed().map { WeekText(monday: $0.offset, title: $0.element.title, text: $0.element.text) })
     }
 
     /// One hue, darker with intensity; stripes for what could not be placed.

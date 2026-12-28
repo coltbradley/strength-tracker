@@ -108,7 +108,12 @@ targets:
         BuildDate: $(BUILD_DATE)
         UILaunchScreen:
           UIColorName: Paper
-        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        # Only an open map turns; everything else is held upright by the app
+        # delegate (App/Sources/MapRotation.swift).
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
         NSSupportsLiveActivities: true
         # The dot on the offline map (App/Sources/MapTools.swift). Asked at the
         # first tap on the locate button; never stored or sent.

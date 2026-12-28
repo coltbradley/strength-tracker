@@ -99,6 +99,17 @@ public enum Typeface {
         #endif
     }
 
+    #if canImport(UIKit)
+    /// For a segmented control, whose parts share the width: past the largest of
+    /// these sizes "Overview" and "Endurance" are cut. The system's own does not grow at all.
+    static func segment(_ weight: Font.Weight) -> UIFont {
+        let metrics = UIFontMetrics(forTextStyle: .subheadline)
+        let most = metrics.scaledValue(for: 14, compatibleWith: UITraitCollection(preferredContentSizeCategory: .extraLarge))
+        // A plain font of that size: a scaled one is scaled again by the control, past its own maximum.
+        return plain("Chivo-Medium", min(most, metrics.scaledValue(for: 14)), weight)
+    }
+    #endif
+
     /// For a picture, which is the same size whatever the device's text size is.
     public static func fixed(_ size: CGFloat, _ weight: Font.Weight = .regular, isMono: Bool = false) -> Font {
         let name = isMono ? "ChivoMono-Medium" : "Chivo-Medium"
@@ -210,8 +221,8 @@ public enum SystemParts {
         bar.largeTitleTextAttributes = [.font: Typeface.uiFont("Chivo-Medium", 30, .heavy, .largeTitle), .foregroundColor: ink,
                                         .kern: 30 * Tokens.trackTight]
         let segments = UISegmentedControl.appearance()
-        segments.setTitleTextAttributes([.font: Typeface.uiFont("Chivo-Medium", 14, .medium, .subheadline), .foregroundColor: ink], for: .normal)
-        segments.setTitleTextAttributes([.font: Typeface.uiFont("Chivo-Medium", 14, .bold, .subheadline), .foregroundColor: ink], for: .selected)
+        segments.setTitleTextAttributes([.font: Typeface.segment(.medium), .foregroundColor: ink], for: .normal)
+        segments.setTitleTextAttributes([.font: Typeface.segment(.bold), .foregroundColor: ink], for: .selected)
     }
 }
 #endif

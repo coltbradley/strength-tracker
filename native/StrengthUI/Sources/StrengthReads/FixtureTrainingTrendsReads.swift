@@ -90,13 +90,13 @@ extension FixtureReads: TrainingTrendsReads {
     public func legsTrend(_ window: TrendWindow) async -> Cached<LegsTrendData>? {
         let weeks = (0..<Self.trainedWeeks).filter { !(13...15).contains($0) }.map { i -> LegsWeek in
             let now = i == 25, unknown = i == 24
-            let long = now ? 40.0 : 90 + Double((i * 11) % 60)
+            let long = now ? 38.0 : 90 + Double((i * 11) % 60)
             return LegsWeek(
-                weekStart: Self.monday(i), inProgress: now, runs: now ? 1 : 4, eventRuns: 0, runMovingMin: now ? 40 : long + 170,
-                runKm: now ? 7.1 : 48 + Double(i % 5), runsWithoutDistance: 0, longRunMin: long, longRunMinCap: 150,
-                ascentM: now ? nil : 900 + Double((i * 71) % 400), runsWithoutAscent: now ? 1 : 0,
+                weekStart: Self.monday(i), inProgress: now, runs: now ? 2 : 4, eventRuns: 0, runMovingMin: now ? 72 : long + 170,
+                runKm: now ? 12.3 : 48 + Double(i % 5), runsWithoutDistance: 0, longRunMin: long, longRunMinCap: 150,
+                ascentM: now ? 24 : 900 + Double((i * 71) % 400), runsWithoutAscent: now ? 1 : 0,
                 ascentUsualMin: i < 3 ? nil : 900, ascentUsualMax: i < 3 ? nil : 1_290, ascentUsualWeeks: min(i, 6),
-                descentM: now ? nil : 880 + Double((i * 67) % 400), runsWithoutDescent: now || unknown ? 1 : 0,
+                descentM: now ? 22 : 880 + Double((i * 67) % 400), runsWithoutDescent: now || unknown ? 1 : 0,
                 descentUsualMin: i < 3 ? nil : 880, descentUsualMax: i < 3 ? nil : 1_270, descentUsualWeeks: min(i, 6),
                 quadricepsSets: now ? 0 : 8, glutesSets: now ? 0 : 7.5, hamstringsSets: now ? 0 : 5, calvesSets: now ? 0 : 3, adductorsSets: now ? 0 : 2.5,
                 minDoseSets: 4

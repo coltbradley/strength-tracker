@@ -17,6 +17,7 @@ public enum MutationEnvelopes {
         "apply_plan_edit": 1, "swap_day_order": 1, "create_planned_workout": 1,
         "set_exercise_pref": 1,
         "log_bodyweight": 1, "edit_bodyweight": 1, "delete_bodyweight": 1,
+        "rename_activity": 1, "rename_session": 1, "rename_planned_workout": 1,
     ]
 
     static let patchOnly: Set<String> = ["session_rpe", "bodyweight_kg", "notes"]
@@ -63,9 +64,16 @@ public enum MutationEnvelopes {
             var skip = a
             let session = skip.removeValue(forKey: "session_id")
             return ("skip_entries", ["session_id": session as Any, "skips": [skip]])
-        case .insertCheckin, .insertEpisode, .closeEpisode, .sendFeedback:
+        case .insertCheckin, .insertEpisode, .closeEpisode, .sendFeedback,
+             .logRunFuel, .addFuelPreset, .retireFuelPreset, .skipFuelPrompt:
             return nil
-        case .applyPlanEdit, .swapDayOrder, .createPlannedWorkout:
+        case .renameActivity, .renameSession:
+            guard let r = try? m.decodeArgs(Rename.self) else { return nil }
+            var args: [String: Any] = ["name": NSNull()]
+            if let name = r.name { args["name"] = name }
+            args[m.name == .renameSession ? "session_id" : "activity_id"] = r.id
+            return (m.name.rawValue, args)
+        case .applyPlanEdit, .swapDayOrder, .createPlannedWorkout, .renamePlannedWorkout:
             // Held plan edits keep the args they were first sent with.
             return (m.name.rawValue, a)
         case .setExercisePref:

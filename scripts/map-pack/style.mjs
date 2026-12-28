@@ -114,7 +114,8 @@ export function style({ theme, base, glyphs }) {
       route: NOTHING, km: NOTHING, here: NOTHING,
     },
     layers: [
-      { id: "background", type: "background", paint: { "background-color": c.water } },
+      // Seen where the map ends. The sea is a shape of its own in the tiles, so blank ground is never taken for water.
+      { id: "background", type: "background", paint: { "background-color": c.land } },
       fill("land", "earth", null, c.land),
       fill("landcover", "landcover", null, ["match", ["get", "kind"], "forest", c.wood, ["grassland", "scrub", "farmland"], c.grass, "barren", c.rock, c.land]),
       fill("park", "landuse", kind("park", "nature_reserve", "national_park", "protected_area", "golf_course", "recreation_ground", "cemetery"), c.park),

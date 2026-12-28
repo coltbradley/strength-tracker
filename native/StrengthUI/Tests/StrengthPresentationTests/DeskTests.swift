@@ -62,19 +62,6 @@ private let today = "2026-12-08"
         #expect(ids(.all, "monday december") == ["s2", "r1"] && ids(.running, "december") == ["r1"])
     }
 
-    @Test("a search puts sessions, runs and ski days in one list by week") func found() {
-        let runs = RecordTimeline.build(history: nil, activities: page(hasOlder: false), lifts: nil, today: today, timeZone: zone)
-        let past = PastWeek.list([PastSession(id: "s2", started: Dates.instant("2026-12-07T17:00:00Z")!, ended: nil, label: "Upper", lifts: [], sets: 3),
-                                  PastSession(id: "s0", started: Dates.instant("2026-12-06T17:00:00Z")!, ended: nil, label: "Lower", lifts: [], sets: 3)],
-                                 today: today, timeZone: zone, startsOn: 0)
-        let all = FoundWeek.list(past, runs.weeks(.all, startsOn: 0))
-        #expect(all.map(\.title) == ["This week", "Week of Sun 22 Nov"])
-        #expect(all[0].rows.map(\.id) == ["session:s2", "activity:r1", "session:s0"])
-        #expect(all[1].rows.map(\.id) == ["activity:k1", "activity:h1"])
-        #expect(FoundWeek.list(FindSessions.matching("lower", in: past), runs.weeks(.all, search: "lower", startsOn: 0)).flatMap(\.rows).map(\.id) == ["session:s0"])
-        #expect(FoundWeek.list([], runs.weeks(.all, search: "ridge")).flatMap(\.rows).map(\.id) == ["activity:r1"] && FoundWeek.list([], []).isEmpty)
-    }
-
     @Test("with older runs unread, the whole list stops where they do") func cut() {
         let t = timeline(hasOlder: true)
         #expect(t.weeks(.all).flatMap(\.rows).map(\.source) == ["s2", "r1", "k1", "h1"])

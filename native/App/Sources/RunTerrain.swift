@@ -17,6 +17,7 @@ struct MapDimension: View {
     let painted: Bool
     /// The Mac has no flat map.
     var flat = true
+    var font = Typeface.sans(16, .bold)
 
     var body: some View {
         HStack(spacing: 0) {
@@ -32,7 +33,8 @@ struct MapDimension: View {
     private func choice(_ title: String, _ name: String, on: Bool, _ act: @escaping () -> Void) -> some View {
         Button(action: act) {
             Text(title)
-                .font(Typeface.sans(16, .bold))
+                .font(font)
+                .lineLimit(1)
                 .foregroundStyle(on ? Theme.onAccent : Theme.text)
                 .padding(.horizontal, 10)
                 .frame(minWidth: 52, minHeight: Theme.minTarget)
@@ -46,6 +48,19 @@ struct MapDimension: View {
     }
 }
 
+#if os(iOS)
+/// What the open map's buttons ask of the 3D view, and what it says there.
+@MainActor @Observable final class TerrainAsks {
+    /// Counts the taps on "Show the whole run".
+    var returns = 0
+    var filming = false
+    /// The film of this run that is ready, while it is watched.
+    var film: SharedFilm?
+    /// How tall the heights are drawn; none until there is a model to see.
+    fileprivate(set) var scale: String?
+}
+#endif
+
 struct RunTerrain: View {
     let route: RouteDrawing
     let folder: URL
@@ -54,8 +69,14 @@ struct RunTerrain: View {
     /// The playhead's place on the route.
     var here: RouteDrawing.Point?
     var rival: RouteDrawing.Place?
+    #if os(iOS)
+    let asks: TerrainAsks
+    /// A tap on the view, also while there is no model in it yet.
+    let tapped: () -> Void
+    #else
     /// A page's own view stands still, so the page scrolls.
     var moves = true
+    #endif
 
     private enum Stage {
         case building
@@ -69,25 +90,28 @@ struct RunTerrain: View {
     @AppStorage(MapChoice.skiOff) private var skiOff = MapChoice.usualSkiOff
     private var off: String { route.legs.isEmpty ? runOff : skiOff }
     @State private var stage = Stage.building
+    #if os(macOS)
     /// Counts the taps on "Show the whole run".
     @State private var returns = 0
-    #if os(iOS)
-    @State private var filming = false
-    #else
     /// One up for each press on closer, one down for further away.
     @State private var nearer = 0
     #endif
 
     var body: some View {
+        #if os(iOS)
+        @Bindable var asks = asks
+        #endif
         ZStack {
             Theme.paper
             content
         }
         .task(id: "\(look.rawValue) \(scheme == .dark) \(off)") { await build() }
         #if os(iOS)
-        .sheet(isPresented: $filming) {
+        .onDisappear { asks.scale = nil }
+        .sheet(isPresented: $asks.filming) {
             FilmSheet(route: route, folder: folder, base: base, look: look, isDark: scheme == .dark)
         }
+        .filmViewer($asks.film)
         #endif
     }
 
@@ -99,50 +123,52 @@ struct RunTerrain: View {
     @ViewBuilder private var content: some View {
         switch stage {
         case .building:
-            ProgressView { Text(TerrainText.building).foregroundStyle(Theme.text) }
+            waits { ProgressView { Text(TerrainText.building).foregroundStyle(Theme.text) } }
         case .failed:
-            Text(MapHome.device == "Mac" ? TerrainText.failedAlone : TerrainText.failed)
-                .foregroundStyle(Theme.text)
-                .multilineTextAlignment(.center)
-                .padding(32)
-                .accessibilityIdentifier("terrain-failed")
+            waits {
+                Text(MapHome.device == "Mac" ? TerrainText.failedAlone : TerrainText.failed)
+                    .foregroundStyle(Theme.text)
+                    .multilineTextAlignment(.center)
+                    .padding(32)
+                    .accessibilityIdentifier("terrain-failed")
+            }
         case .ready(let set):
             stage(set)
-                .overlay(alignment: .topLeading) { if moves { scale(set.base.hasCity) } }
+                #if os(macOS)
+                .overlay(alignment: .topLeading) { if moves { TerrainScale(text: Self.scale(set)).padding(Tokens.s8) } }
                 .overlay(alignment: .topTrailing) { if moves { actions } }
+                #endif
         }
     }
 
+    /// The iPhone's controls are the open map's own, and a tap here is one on the map.
+    private func waits(@ViewBuilder _ words: () -> some View) -> some View {
+        #if os(iOS)
+        words()
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .onTapGesture(perform: tapped)
+        #else
+        words()
+        #endif
+    }
+
+    private static func scale(_ set: SceneSet) -> String { set.base.hasCity ? TerrainText.townScale : TerrainText.scale }
+
     private func stage(_ set: SceneSet) -> some View {
         #if os(iOS)
-        TerrainView(set: set, tint: tint, gradesAreDark: SceneLook.gradesAreDark(look), returns: returns, here: here.map(route.place), rival: rival)
+        TerrainView(set: set, tint: tint, gradesAreDark: SceneLook.gradesAreDark(look), returns: asks.returns, here: here.map(route.place), rival: rival, tapped: tapped)
         #else
         TerrainView(set: set, tint: tint, gradesAreDark: SceneLook.gradesAreDark(look), returns: returns, nearer: nearer, moves: moves, here: here.map(route.place), rival: rival)
         #endif
     }
 
-    private func scale(_ hasCity: Bool) -> some View {
-        Text(hasCity ? TerrainText.townScale : TerrainText.scale)
-            .font(Typeface.sans(12))
-            .foregroundStyle(Theme.text)
-            .padding(.horizontal, Tokens.s4).padding(.vertical, 4)
-            .background(Theme.raised.opacity(0.85), in: RoundedRectangle(cornerRadius: 6))
-            // Beside the 2D and 3D buttons.
-            .frame(maxWidth: 190, alignment: .leading)
-            .padding(Tokens.s8)
-    }
-
+    #if os(macOS)
     private var actions: some View {
         VStack(alignment: .trailing, spacing: Tokens.s4) {
             round("arrow.counterclockwise", TerrainText.whole, "terrain-whole") { returns += 1 }
-            #if os(iOS)
-            if route.card != nil {
-                round("film", FilmText.share, "terrain-film") { filming = true }
-            }
-            #else
             round("plus", "Closer (⌘+)", "terrain-closer") { nearer += 1 }.keyboardShortcut("=")
             round("minus", "Further away (⌘−)", "terrain-further") { nearer -= 1 }.keyboardShortcut("-")
-            #endif
         }
         // Under the 2D and 3D buttons.
         .padding(.top, Theme.minTarget + Tokens.s4 * 2)
@@ -162,6 +188,7 @@ struct RunTerrain: View {
         .accessibilityLabel(name)
         .accessibilityIdentifier(id)
     }
+    #endif
 
     private func build() async {
         // A change of look keeps the old one in sight until the new one is ready.
@@ -184,14 +211,36 @@ struct RunTerrain: View {
             }.value
             try Task.checkCancellation()
             stage = .ready(set)
+            #if os(iOS)
+            asks.scale = Self.scale(set)
+            #endif
         } catch is CancellationError {
             // The view closed, or the look changed and it is building again.
         } catch {
             guard !Task.isCancelled else { return }
+            #if os(iOS)
+            asks.scale = nil
+            #endif
             #if DEBUG
             if MapHome.isFixture { assertionFailure("the 3D view was not built: \(error)") }
             #endif
             stage = .failed
         }
+    }
+}
+
+/// Said on the view itself: the hills are drawn taller than they are.
+struct TerrainScale: View {
+    let text: String
+    var font = Typeface.sans(12)
+
+    var body: some View {
+        Text(text)
+            .font(font)
+            .foregroundStyle(Theme.text)
+            .padding(.horizontal, Tokens.s4).padding(.vertical, 4)
+            .background(Theme.raised.opacity(0.85), in: RoundedRectangle(cornerRadius: 6))
+            // Beside the 2D and 3D buttons.
+            .frame(maxWidth: 190, alignment: .leading)
     }
 }

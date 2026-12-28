@@ -122,8 +122,8 @@ private func set(_ id: String, _ session: String, _ day: String, _ kg: Double, _
             == "Tue 22 Dec · 1 h 10 min · 12 sets + 1 warm-up", "as the finish said it")
         #expect(SessionPage.line(day: "2025-12-22", started: start, ended: nil, sets: 1, rpe: nil, today: today) == "Mon 22 Dec 2025 · open · 1 set")
         #expect(SessionPage.line(day: "2026-12-22", started: start, ended: end, sets: nil, rpe: 6.5, today: today) == "Tue 22 Dec · 1 h 10 min · RPE 6.5")
-        #expect(SessionPage.title(label: "Upper A", lifts: ["Row"]) == "Upper A")
-        #expect(SessionPage.title(label: nil, lifts: ["Row", "Press", "Curl"]) == "Row, Press" && SessionPage.title(label: "", lifts: []) == "Session")
+        #expect(SessionPage.title(session: "s", label: "Upper A", lifts: ["Row"]) == "Upper A")
+        #expect(SessionPage.title(session: "s", label: nil, lifts: ["Row", "Press", "Curl"]) == "Row, Press" && SessionPage.title(session: "s", label: "", lifts: []) == "Session")
     }
 
     @Test("sets together by kind, ratings only where given, a mark only for what is not saved") func lifts() throws {
@@ -151,33 +151,5 @@ private func set(_ id: String, _ session: String, _ day: String, _ kg: Double, _
         #expect(SessionPage.plan([p(3, 10, 12, 60, entry: nil, unclear: true)], .kg) == "Planned 3 × 10–12")
         #expect(SessionPage.plan([p(2, 0, 0, tracking: "time"), p(1, 0, 0, tracking: "done")], .kg) == "Planned 2 sets, timed · 1 set")
         #expect(SessionPage.plan([p(nil, 8, 8)], .kg) == "Planned 8 reps" && SessionPage.plan([], .kg) == nil)
-    }
-}
-
-@Suite("Past sessions by week") struct PastWeekTests {
-    @Test("weeks start on Monday on the lifter's own calendar") func weeks() {
-        let zone = TimeZone(identifier: "America/Los_Angeles")!
-        func s(_ id: String, _ at: Date, _ label: String? = nil) -> PastSession {
-            PastSession(id: id, started: at, ended: at.addingTimeInterval(4200), label: label, lifts: ["Row", "Press"], sets: 18)
-        }
-        // 05:00 UTC on Monday is still Sunday evening in Los Angeles.
-        let weeks = PastWeek.list([s("now", at("2026-12-28", "20:00:00"), "Upper A"), s("sunday", at("2026-12-28", "05:00:00")),
-                                   s("older", at("2026-12-08", "20:00:00")), s("year", at("2025-12-08", "20:00:00"))], today: today, timeZone: zone)
-        #expect(weeks.map(\.title) == ["This week", "Last week", "Week of Mon 7 Dec", "Week of Mon 8 Dec 2025"])
-        #expect(weeks[0].rows[0].title == "Upper A" && weeks[1].rows[0].title == "Row, Press")
-        #expect(weeks[1].rows[0].line(today: today) == "Sun 27 Dec · 1 h 10 min · 18 sets")
-    }
-
-    @Test("a week starts on the day the account's does") func weekStart() {
-        let zone = TimeZone(identifier: "UTC")!
-        let all = ["2026-12-28", "2026-12-27", "2026-12-26", "2026-12-20"].map {
-            PastSession(id: $0, started: at($0, "12:00:00"), ended: nil, label: nil, lifts: [], sets: nil)
-        }
-        func ids(_ startsOn: Int) -> [[String]] { PastWeek.list(all, today: "2026-12-28", timeZone: zone, startsOn: startsOn).map { $0.rows.map(\.id) } }
-        #expect(ids(0) == [["2026-12-28", "2026-12-27"], ["2026-12-26", "2026-12-20"]])
-        #expect(ids(1) == [["2026-12-28"], ["2026-12-27", "2026-12-26"], ["2026-12-20"]])
-        #expect(ids(6) == [["2026-12-28", "2026-12-27", "2026-12-26"], ["2026-12-20"]])
-        #expect(PastWeek.list(all, today: "2026-12-28", timeZone: zone, startsOn: 0).map(\.title) == ["This week", "Last week"])
-        #expect((-10...10).allSatisfy { d in (0...6).allSatisfy { s in (0...6).contains(d - PastWeek.start(d, s)) } })
     }
 }

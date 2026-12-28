@@ -49,6 +49,9 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   canonical row (20261222400000). It cannot see an athlete agreeing with the
   source, and changing `canonical_sport` would make mapped rows look corrected,
   so such a migration has to re-map them.
+  `name` is the owner's by the same rule: a rename is `name is distinct from
+  source_name`, and `source_name` is what the source called it, set at import
+  (20261228090000).
   Measurements that contradict each other (moving time above elapsed, average
   heart rate above maximum, distance in zero moving time) are WITHHELD as NULL
   by a trigger, never refused: a bad optional field must not cost the import.
@@ -504,6 +507,14 @@ about, never refused, edited or moved.
   rate built on it) when it is false, never the athlete's own totals and
   taps, as `get_race_debriefs` keeps the debrief and withholds the splits.
 - Fuel presets are the second synced setting (`docs/rules/offline.md`).
+- An athlete's client writes fuel through `log_run_fuel` (20261228100000,
+  SECURITY INVOKER) and nothing else: it changes only the fuel fields named
+  and keeps gear, HR source and note as they are when it runs. Never queue an
+  insert into `activity_annotations` with "ignore duplicates": the guard
+  retires the live row before the conflict is seen, so a replay leaves the
+  run with no answer (validate-db, "run fuel: the trap").
+- Counts per product are not stored on the server. The phone that wrote them
+  keeps them in its own log; every other device has the totals.
 
 ## Fuel rules (TP-11)
 

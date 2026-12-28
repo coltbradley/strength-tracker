@@ -144,8 +144,7 @@ public struct AllRuns: Sendable {
                 elsewhere.append((kind, year))
                 continue
             }
-            let name = r.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            runs.append(MappedRun(id: r.id, title: name.isEmpty ? Sport.label(r.sport) : name,
+            runs.append(MappedRun(id: r.id, title: ActivityListModel.title(id: r.id, name: r.name, sport: r.sport),
                                   facts: "\(Dates.shortDay(day)) \(year) · \(r.distanceM.map(EnduranceText.distance) ?? "distance unknown")",
                                   kind: kind, year: year, distanceM: r.distanceM))
             lines.append(inside.map { $0.map(plane.point) })

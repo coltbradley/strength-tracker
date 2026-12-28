@@ -35,6 +35,8 @@ struct TodayView: View {
     @State private var openLine: TodayLine?
     /// What was chosen on the line's page, done once that page has closed.
     @State private var chosen: TodayLine.Action?
+    @State private var fuelling: FuelSubject?
+    @State private var fuelProblem: String?
     /// The reasons put away today, on this phone only (TodayIgnored).
     @AppStorage("today-line-ignored") private var ignored = ""
 
@@ -60,8 +62,9 @@ struct TodayView: View {
                 }
                 if canStart && plan != nil { startElse }
                 if let run { RunningTodayCard(today: run) }
-                DoneActivityRows(done: done, day: model.localDate)
+                DoneActivityRows(items: done.days[model.localDate] ?? [], source: done.source, zone: done.zone)
                 if model.activeSession == nil { WeekReviewRow(zone: done.zone) }
+                OnTrackToday(zone: done.zone)
                 InjuryProposalCard()
                 // A weigh-in on any day, mostly the ones with no session (BodyweightRow).
                 if model.activeSession == nil { BodyweightCard() }
@@ -75,6 +78,10 @@ struct TodayView: View {
         }
         .sheet(isPresented: $checkingIn, onDismiss: { loadBeside() }) { CheckInSheet() }
         .sheet(item: $openLine, onDismiss: actOnLine) { lineSheet($0) }
+        .sheet(item: $fuelling) { RunFuelSheet(run: $0) }
+        .alert("Not saved", isPresented: Binding(get: { fuelProblem != nil }, set: { if !$0 { fuelProblem = nil } })) {
+            Button("OK") {}
+        } message: { Text(fuelProblem ?? "") }
         .sheet(item: $opened) { FinishedSessionSheet(day: $0) }
         .sheet(item: $filling) { w in DayEditorView(workout: w) { await planChanged() } }
         .task(id: "\(model.localDate)|\(model.activeSession?.id ?? "")") { await load() }
@@ -150,7 +157,7 @@ struct TodayView: View {
     func resumeCard(_ s: ActiveSession) -> some View {
         VStack(alignment: .leading, spacing: Tokens.s6) {
             Text("In progress").eyebrow(Theme.current, weight: .bold)
-            title(SessionPage.title(label: s.label, lifts: []))
+            title(SessionPage.title(session: s.id, label: s.label, lifts: []))
             Button("Resume") { model.presentedSession = s }
                 .buttonStyle(PrimaryButtonStyle(height: Tokens.tap, size: 20))
                 .accessibilityIdentifier("resume")
@@ -271,7 +278,7 @@ struct TodayView: View {
         VStack(alignment: .leading, spacing: Tokens.s6) {
             VStack(alignment: .leading, spacing: Tokens.s2) {
                 if let program = plan?.value.programNames[w.programId] { Text(program).eyebrow(weight: .bold) }
-                title(DayTitle.of(w.label, index: w.dayIndex))
+                title(finished[w.id]?.title ?? DayTitle.of(w.label, index: w.dayIndex))
             }
             if isDone(w) {
                 doneRow(w)
@@ -363,6 +370,7 @@ struct TodayView: View {
         f.picture = running.told
         f.adaptations = side.adaptations
         f.injuries = side.injuries
+        f.fuelRun = FuelHistory.toAsk(side.fuel, book: model.fuelBook, today: model.localDate)
         return f
     }
 
@@ -391,6 +399,9 @@ struct TodayView: View {
         case .openDay(let id, _)?: filling = workouts.first { $0.id == id }
         case .start(let id, _)?: if canStart, let w = workouts.first(where: { $0.id == id }) { model.startSession(w) }
         case .checkIn?: checkingIn = true
+        case .addFuel(let run)?: fuelling = run
+        case .skipFuel(let id)?:
+            do { try model.skipFuel(id) } catch { fuelProblem = error.localizedDescription }
         case .decide?, nil: Task { await side.load(model) }
         }
     }
@@ -519,7 +530,7 @@ struct TodayView: View {
         var found: [String: FinishedDay] = [:]
         for w in days {
             guard let s = SessionHistory.finished(w.id, in: sessions) else { continue }
-            found[w.id] = FinishedDay(summary: s, title: DayTitle.of(w.label, index: w.dayIndex), sets: await setCount(s.id, account, rows))
+            found[w.id] = FinishedDay(summary: s, label: DayTitle.of(w.label, index: w.dayIndex), sets: await setCount(s.id, account, rows))
         }
         guard mine == latest else { return }
         finished = found
@@ -593,9 +604,11 @@ extension Account {
 /// A finished planned day: its session, and what Today says of it.
 struct FinishedDay: Identifiable {
     let summary: SessionSummary
-    let title: String
+    /// The planned day's name; nil for a workout that was not planned.
+    let label: String?
     let sets: SetTally?
     var id: String { summary.id }
+    var title: String { SessionPage.title(session: id, label: label, lifts: []) }
 }
 
 /// The finished session, opened over Today.
@@ -605,7 +618,7 @@ struct FinishedSessionSheet: View {
 
     var body: some View {
         NavigationStack {
-            SessionDetailView(id: day.summary.id, summary: day.summary, title: day.title)
+            SessionDetailView(id: day.summary.id, summary: day.summary, title: day.label)
                 .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
         }
     }

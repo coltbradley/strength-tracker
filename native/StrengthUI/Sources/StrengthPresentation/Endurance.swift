@@ -189,9 +189,12 @@ public enum ActivityListModel {
         )
     }
 
-    static func title(_ a: Activity) -> String {
-        let name = a.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return name.isEmpty ? Sport.label(a.sport) : name
+    static func title(_ a: Activity) -> String { title(id: a.id, name: a.name, sport: a.sport) }
+
+    /// What an activity is called wherever it is shown.
+    static func title(id: String, name: String?, sport: String) -> String {
+        let name = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return GivenNames.current.title(ofActivity: id, name.isEmpty ? Sport.label(sport) : name)
     }
 
     static func elevation(_ a: Activity) -> String {
@@ -229,6 +232,12 @@ public struct Fact: Identifiable, Equatable, Sendable {
     public var label: String
     public var value: String
     public var detail: String?
+
+    public init(label: String, value: String, detail: String? = nil) {
+        self.label = label
+        self.value = value
+        self.detail = detail
+    }
 }
 
 public struct LapRow: Identifiable, Equatable, Sendable {
@@ -342,6 +351,7 @@ public struct ZoneTimeModel: Equatable, Sendable {
 }
 
 public struct ActivityDetailModel: Equatable, Sendable {
+    public var id: String
     public var title: String
     /// "Sat 5 Dec · 07:12 to 09:52 · fenix 7 Pro Solar".
     public var subtitle: String
@@ -354,7 +364,10 @@ public struct ActivityDetailModel: Equatable, Sendable {
     public var climbs: [Fact] = []
     /// Seconds the shared time axis runs to.
     public var chartEnd: Double
+    /// The watch's own; empty where the splits say the same.
     public var laps: [LapRow]
+    /// By the kilometre or mile; nil when they cannot be told, or the run is read as a track session.
+    public var splits: RunSplits?
     public var zoneTime: ZoneTimeModel
     public var intensity: [Fact]
     public var intensityBasis: String
@@ -371,6 +384,9 @@ public struct ActivityDetailModel: Equatable, Sendable {
     /// The workout read out of the pace; nil when it does not look like one.
     public var reps: RepSession?
     public var isTrack = false
+    /// What the Fuel card is about; nil when it is not a run.
+    public var fuel: FuelSubject?
+    public var isRun = false
 
     /// nil when the activity no longer counts.
     public static func build(_ d: ActivityDetail, timeZone: TimeZone) -> ActivityDetailModel? {
@@ -394,7 +410,7 @@ public struct ActivityDetailModel: Equatable, Sendable {
                                   metres: a.distanceM, climbed: a.ascentM)
         }
         var model = ActivityDetailModel(
-            title: ActivityListModel.title(a), subtitle: subtitle(a, timeZone),
+            id: a.id, title: ActivityListModel.title(a), subtitle: subtitle(a, timeZone),
             origin: "From \(Origin.line(a, d.copies))", rating: rating(a, timeZone),
             facts: facts(a, d), charts: charts.charts, chartEnd: charts.end, laps: d.laps.map(lap),
             zoneTime: .build(d.hrZones, isRun: Sport.isRun(a.sport)),
@@ -404,6 +420,10 @@ public struct ActivityDetailModel: Equatable, Sendable {
         model.climbs = profile.biggestClimbs()
         model.reps = RepSession.build(d)
         model.isTrack = a.sport == "track"
+        if !model.isTrack || model.reps == nil { model.splits = .build(d) }
+        if model.splits != nil, RunSplits.replace(d.laps) { model.laps = [] }
+        model.fuel = FuelSubject(a)
+        model.isRun = Sport.isRun(a.sport)
         if skis { model.ski = .build(a, d, route: route, charts: charts.charts) }
         if let route {
             model.track = RouteTrack.build(route, d.streams, distanceM: a.distanceM)
@@ -532,7 +552,8 @@ public struct ActivityDetailModel: Equatable, Sendable {
             n.sodiumMg.map { "sodium \(EnduranceText.whole($0)) mg" }, n.fluidMl.map { "fluid \(EnduranceText.whole($0)) ml" },
             n.giSymptoms.flatMap { gut.indices.contains($0) ? gut[$0] : nil },
         ].compactMap { $0 }
-        if !fuel.isEmpty { out.append(Fact(label: "Fuel", value: fuel.joined(separator: " · "), detail: n.carbsGPerH == nil ? nil : "per hour over moving time")) }
+        // A run has its own Fuel card.
+        if !fuel.isEmpty, !Sport.isRun(d.activity?.sport ?? "") { out.append(Fact(label: "Fuel", value: fuel.joined(separator: " · "), detail: n.carbsGPerH == nil ? nil : "per hour over moving time")) }
         if let gear = n.gearName {
             let missing = d.gear?.withoutDistance ?? 0
             let far = d.gear?.distanceKm.map { "\(DistanceUnit.current.wholeDistance($0 * 1000)) in total\(missing > 0 ? " + \(missing) of unknown distance" : "")" }

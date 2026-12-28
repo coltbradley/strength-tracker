@@ -550,6 +550,57 @@
         "version" : 1
       },
       "kind" : "mutation"
+    },
+    {
+      "body" : {
+        "args" : {
+          "name" : "Heavy day",
+          "session_id" : "00000000-0000-4000-8000-0000000000b1"
+        },
+        "client" : {
+          "build" : "fixture",
+          "platform" : "ios"
+        },
+        "issued_at" : "2026-12-06T10:00:00.000Z",
+        "mutation_id" : "00000000-0000-4000-9100-000000000024",
+        "name" : "rename_session",
+        "version" : 1
+      },
+      "kind" : "mutation"
+    },
+    {
+      "body" : {
+        "args" : {
+          "activity_id" : "00000000-0000-4000-8000-000000000601",
+          "name" : "Canyon loop"
+        },
+        "client" : {
+          "build" : "fixture",
+          "platform" : "ios"
+        },
+        "issued_at" : "2026-12-06T10:00:00.000Z",
+        "mutation_id" : "00000000-0000-4000-9100-000000000025",
+        "name" : "rename_activity",
+        "version" : 1
+      },
+      "kind" : "mutation"
+    },
+    {
+      "body" : {
+        "args" : {
+          "activity_id" : "00000000-0000-4000-8000-000000000601",
+          "name" : null
+        },
+        "client" : {
+          "build" : "fixture",
+          "platform" : "ios"
+        },
+        "issued_at" : "2026-12-06T10:00:00.000Z",
+        "mutation_id" : "00000000-0000-4000-9100-000000000026",
+        "name" : "rename_activity",
+        "version" : 1
+      },
+      "kind" : "mutation"
     }
   ]
 }

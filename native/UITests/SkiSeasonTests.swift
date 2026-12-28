@@ -45,7 +45,7 @@ final class SkiSeasonTests: XCTestCase {
         XCTAssertTrue(e.exists && e.isHittable, "\(e) out of reach")
     }
 
-    /// Opens the season from the Endurance list.
+    /// Opens the season from the Record tab.
     private func open(_ theme: String, _ more: String...) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-demo", "-\(theme)"] + more

@@ -94,8 +94,23 @@ public struct SkiPack: Equatable, Sendable {
 }
 
 /// Where the lifts and pistes come from. Their licence asks for this wherever they show.
+/// Whose the map is. OpenStreetMap's name is read without a tap, as its
+/// attribution guidelines ask; the rest may stand behind one.
+public enum MapCredit {
+    public static let short = "© OpenStreetMap"
+    public static let words = "Map © OpenStreetMap contributors, under the Open Database License (ODbL), drawn from Protomaps’ files. "
+        + "Buildings also from Overture Maps Foundation. Heights from Mapterhorn. "
+        + "Ground © ESA WorldCover project 2021, RESOLVE Ecoregions 2017 (CC BY 4.0). Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium."
+    /// Opened only by a tap; nothing about the athlete is in them.
+    public static let links: [(title: String, url: URL)] = [
+        ("OpenStreetMap copyright and licence", URL(string: "https://www.openstreetmap.org/copyright")!),
+        ("Protomaps", URL(string: "https://protomaps.com")!),
+        ("Mapterhorn’s sources", URL(string: "https://mapterhorn.com/attribution/")!),
+        ("ESA WorldCover", URL(string: "https://esa-worldcover.org")!),
+    ]
+}
+
 public enum SkiCredit {
-    public static let short = "Overture (ODbL)"
     public static let words = "Lifts and ski runs © OpenStreetMap contributors, Overture Maps Foundation. Open Database License (ODbL)."
     /// Opened only by a tap; nothing about the athlete is in them.
     public static let links: [(title: String, url: URL)] = [

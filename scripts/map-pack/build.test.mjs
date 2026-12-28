@@ -325,3 +325,11 @@ test("a pack holds unbroken contours, credits and matching hashes", { skip }, as
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("where the map ends it is blank ground, never water", () => {
+  for (const [theme, c] of Object.entries(THEMES)) {
+    const layers = style({ theme, base: "PACK", glyphs: "FONTS" }).layers, paint = (id) => layers.find((l) => l.id === id).paint;
+    assert.equal(paint("background")["background-color"], c.land, theme);
+    assert.equal(paint("water")["fill-color"], c.water, `${theme}: the sea is still drawn, from its own shape`);
+  }
+});

@@ -128,6 +128,8 @@ final class AppModel {
     var notice: String?
     /// Workout files the app was opened with, until the plan import is closed (ST-53).
     private(set) var openedPlanFiles: [URL] = []
+    /// What the Record tab lists, kept while the app runs. A fresh start is everything.
+    var recordChoice = RecordChoice()
     /// Runs and ski days from files (ActivityFiles.swift). Never the workout log.
     let activityFiles = ActivityFiles()
     /// When the overnight sweep may run (Today.tsx's re-run rule).
@@ -404,6 +406,7 @@ final class AppModel {
         phase = .signedIn
         flush()
         syncPrefs(force: true)
+        Task { await names.ask(self) }
         garmin.opened()
         activityFiles.open(for: self)
         keepLocalStore()
@@ -427,7 +430,9 @@ final class AppModel {
     private func close() {
         if let worker = account?.worker { Task { await worker.stop() } }
         activityFiles.close()
+        recordChoice = RecordChoice()
         account = nil
+        _ = names.lay(nil)
         keepLocalStore()
         push = nil
         activeSession = nil
@@ -456,8 +461,15 @@ final class AppModel {
     func refreshLocal() {
         guard let account else { return }
         counts = (try? account.log.counts()) ?? counts
+        if names.lay(account) { namesChanged() }
         logRevision += 1
     }
+
+    /// The names of runs and workouts given on this phone or read from the account (Renaming.swift).
+    let names = NamesKeeper()
+
+    /// What is worked out once and kept is worked out again.
+    func namesChanged() { localRevision += 1 }
 
     func flush() {
         account?.flushSoon()
@@ -495,7 +507,10 @@ final class AppModel {
     func becameActive() {
         localDate = AppModel.today()
         // Back after a while: the screens read again, as a coach or the Mac may have changed the plan.
-        if let leftAt, Date().timeIntervalSince(leftAt) > 60 { localRevision += 1 }
+        if let leftAt, Date().timeIntervalSince(leftAt) > 60 {
+            localRevision += 1
+            Task { await names.ask(self) }
+        }
         leftAt = nil
         // Back in the foreground: held writes are asked again (offline.md).
         if let account {
@@ -797,6 +812,7 @@ protocol PlanSource: Sendable {
     func apply(_ edit: PlanEdit, to plannedWorkoutId: String) async throws
     func insert(_ rows: [PrescriptionInsert]) async throws
     func swapOrder(_ first: String, _ second: String) async throws
+    func rename(_ plannedWorkoutId: String, to name: String?) async throws
     func createDay(ownerId: String, operationId: String, programId: String?, label: String?,
                    scheduledDate: String?, isTemplate: Bool, prescriptions: [PrescriptionInsert]) async throws -> CreatedDay
     func templates() async throws -> [TemplateSummary]
@@ -821,6 +837,9 @@ struct MarkedPlans: PlanSource {
     }
     func swapOrder(_ first: String, _ second: String) async throws {
         try await local.write([.plan]) { try await base.swapOrder(first, second) }
+    }
+    func rename(_ plannedWorkoutId: String, to name: String?) async throws {
+        try await local.write([.plan]) { try await base.rename(plannedWorkoutId, to: name) }
     }
     func createDay(ownerId: String, operationId: String, programId: String?, label: String?, scheduledDate: String?,
                    isTemplate: Bool, prescriptions: [PrescriptionInsert]) async throws -> CreatedDay {

@@ -23,7 +23,7 @@ final class LiveMapTests: XCTestCase {
         Thread.sleep(forTimeInterval: 4)
         keep(app, "live-page")
         map.tap()
-        XCTAssertTrue(app.buttons["map-look"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["map-more"].waitForExistence(timeout: 10))
         Thread.sleep(forTimeInterval: 5)
         keep(app, "live-map")
     }

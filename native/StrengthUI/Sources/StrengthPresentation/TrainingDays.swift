@@ -239,7 +239,7 @@ struct TrainingDays {
         if parts.isEmpty { parts.append("No phase confirmed") }
         if let g = season.goal { parts.append(g.daysToGo == 0 ? "\(g.name) is today" : "\(g.name) in \(g.daysToGo) \(g.daysToGo == 1 ? "day" : "days")") }
         if lead == .unset { parts.append("This season names no lead, so it is shown as balanced") }
-        return FocusLine(title: lead.title, detail: parts.joined(separator: " · "))
+        return FocusLine(title: lead.title, detail: parts.joined(separator: " · "), race: season.goal?.name)
     }
 
     /// The server's picture leaves planned runs out, and these two screens do
@@ -254,6 +254,8 @@ struct TrainingDays {
 public struct FocusLine: Equatable, Sendable {
     public var title: String
     public var detail: String
+    /// The next main race where it is named, which has a page of its own.
+    public var race: String?
 }
 
 /// A label, its value and what qualifies it.

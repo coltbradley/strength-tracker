@@ -32,6 +32,7 @@ struct AllRunsMap: View {
     @State private var asked = false
     @State private var reload = 0
     @State private var list: PickedRuns?
+    @State private var cover = MapCover()
 
     init(reads: any RouteMapReads & EnduranceReads, timeZone: TimeZone, folder: URL, region: MapRegion) {
         self.reads = reads
@@ -42,33 +43,36 @@ struct AllRunsMap: View {
     }
 
     var body: some View {
-        NavigationStack {
+        // The list and the runs opened from it are pages, and pages are upright.
+        OpenMap(title: "Everywhere you’ve run", cover: $cover, turns: list == nil, close: { dismiss() }) {
             AllRunsGround(shown: shown, mark: list?.at, folder: folder, signs: SkiSigns(region: region.skiSigns), tools: tools) { place, metres in tapped(place, metres) }
                 .accessibilityIdentifier("all-runs-map")
-                .ignoresSafeArea(edges: .bottom)
-                .keepsMap(folder)
-                .overlay(alignment: .top) { filters }
-                .overlay(alignment: .bottomTrailing) {
-                    VStack(alignment: .trailing, spacing: 0) {
-                        MapControls(tools: tools, tints: [], skis: false)
-                        card.padding(.horizontal, Theme.gutter).padding(.bottom, Tokens.s4)
-                        MapCredits(folder: folder)
-                    }
+        } marks: { isSideways in
+            VStack(spacing: 0) {
+                HStack(alignment: .top, spacing: 0) {
+                    filters
+                    Spacer(minLength: 0)
+                    FullScreenButton(cover: $cover)
+                        .padding(.top, isSideways ? Theme.minTarget + Tokens.s4 * 2 : Tokens.s4)
+                        .padding(.trailing, Tokens.s4)
                 }
-                .navigationTitle("Everywhere you’ve run")
-                .toolbarBackground(Theme.paper, for: .navigationBar)
-                .toolbarBackground(.visible, for: .navigationBar)
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button("Map look", systemImage: "square.3.layers.3d") { choosing = true }
-                            .accessibilityIdentifier("map-look")
-                    }
-                    ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } }
+                Spacer(minLength: 0)
+                VStack(alignment: .trailing, spacing: 0) {
+                    MapControls(tools: tools, offersPlace: true)
+                    card.frame(maxWidth: isSideways ? 420 : .infinity).padding(.horizontal, Theme.gutter).padding(.bottom, Tokens.s4)
+                    MapCredits(folder: folder)
                 }
-                .sheet(isPresented: $choosing) { MapLookSheet(ski: SkiGround.file(in: folder) != nil) }
-                .sheet(item: $list) { PickedRunsSheet(picked: $0, reads: reads, timeZone: timeZone) }
+                .frame(maxWidth: .infinity, alignment: .trailing)
+            }
+        } foot: { _ in
+            EmptyView()
+        } more: {
+            Button("What the map shows", systemImage: "square.3.layers.3d") { choosing = true }
         }
+        .keepsMap(folder)
+        .onChange(of: cover.isBare) { _, isBare in tools.map?.compassView.isHidden = isBare }
+        .sheet(isPresented: $choosing) { MapLookSheet(ski: SkiGround.file(in: folder) != nil) }
+        .sheet(item: $list) { PickedRunsSheet(picked: $0, reads: reads, timeZone: timeZone).staysUpright() }
         .task(id: reload) { await load() }
         .onChange(of: filter) { Task { await show() } }
     }
@@ -93,9 +97,9 @@ struct AllRunsMap: View {
                         }
                     }
                 }
-                Spacer(minLength: 0)
             }
-            .padding(Theme.gutter)
+            .padding(.leading, Theme.gutter)
+            .padding(.top, Tokens.s4)
         }
     }
 
@@ -103,7 +107,8 @@ struct AllRunsMap: View {
         Menu(content: choices) {
             Label(label, systemImage: "chevron.down")
                 .labelStyle(TrailingIcon())
-                .font(Typeface.sans(16, .bold))
+                .font(Typeface.map(16, .bold))
+                .lineLimit(1).minimumScaleFactor(0.7)
                 .padding(.horizontal, Tokens.s8)
                 .frame(minHeight: Theme.minTarget)
                 .foregroundStyle(Theme.text)
@@ -120,12 +125,12 @@ struct AllRunsMap: View {
             Button { list = PickedRuns(title: shown.facts, runs: shown.runs, at: nil) } label: {
                 VStack(alignment: .leading, spacing: Tokens.s2) {
                     HStack {
-                        Text(shown.facts).font(Typeface.sans(17, .bold)).foregroundStyle(Theme.text)
+                        Text(shown.facts).font(Typeface.map(17, .bold)).foregroundStyle(Theme.text)
                         Spacer()
                         if !shown.runs.isEmpty { Image(systemName: "chevron.right").foregroundStyle(Theme.textDim).accessibilityHidden(true) }
                     }
                     if !shown.bands.isEmpty { UseLegend(bands: shown.bands) }
-                    ForEach(shown.notes, id: \.self) { Text($0).font(Typeface.sans(13)).foregroundStyle(Theme.textDim) }
+                    ForEach(shown.notes, id: \.self) { Text($0).font(Typeface.map(13)).foregroundStyle(Theme.textDim) }
                     if let stale { StaleNote(stale: stale.reason, asOf: stale.at) }
                 }
                 .multilineTextAlignment(.leading)
@@ -139,7 +144,7 @@ struct AllRunsMap: View {
             .accessibilityIdentifier("all-runs-facts")
         } else if asked {
             VStack(alignment: .leading, spacing: 0) {
-                Text("Your runs could not be read. They need a connection the first time.").font(Typeface.sans(15)).foregroundStyle(Theme.text)
+                Text("Your runs could not be read. They need a connection the first time.").font(Typeface.map(15)).foregroundStyle(Theme.text)
                 Button("Try again") { reload += 1 }.buttonStyle(LinkButtonStyle())
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -147,7 +152,7 @@ struct AllRunsMap: View {
         } else {
             HStack(spacing: Tokens.s4) {
                 ProgressView()
-                Text("Reading your runs").font(Typeface.sans(15)).foregroundStyle(Theme.text)
+                Text("Reading your runs").font(Typeface.map(15)).foregroundStyle(Theme.text)
                 Spacer(minLength: 0)
             }
             .cardStyle(padding: Tokens.s6)
@@ -182,7 +187,10 @@ struct AllRunsMap: View {
     }
 
     private func tapped(_ place: RouteDrawing.Place, _ metres: Double) {
-        guard let found = all?.runs(near: place, within: metres, filter) else { return }
+        // A line opens its runs; the ground beside it is a tap on the map.
+        let found = all?.runs(near: place, within: metres, filter)
+        cover.tap(metSomething: found != nil)
+        guard let found else { return }
         let n = found.runs.count
         list = PickedRuns(title: n == 1 ? "1 run here" : "\(n) runs here", runs: found.runs, at: found.at)
     }
@@ -209,7 +217,7 @@ private struct UseLegend: View {
             HStack(spacing: Tokens.s6) { entries(color) }
             VStack(alignment: .leading, spacing: Tokens.s1) { entries(color) }
         }
-        .font(Typeface.sans(13))
+        .font(Typeface.map(13))
         .foregroundStyle(Theme.textDim)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Runs over the same ground: " + bands.map(\.label).joined(separator: ", "))
@@ -250,7 +258,7 @@ private struct PickedRunsSheet: View {
                 Button { open = run.id } label: {
                     HStack {
                         VStack(alignment: .leading, spacing: Tokens.s1) {
-                            Text(verbatim: run.title).font(Typeface.sans(17, .bold)).foregroundStyle(Theme.text)
+                            Text(verbatim: GivenNames.current.title(ofActivity: run.id, run.title)).font(Typeface.sans(17, .bold)).foregroundStyle(Theme.text)
                             Text(run.facts).font(Typeface.sans(15)).foregroundStyle(Theme.textDim)
                         }
                         Spacer()
@@ -309,6 +317,7 @@ private struct AllRunsGround: UIViewRepresentable {
 private final class AllRunsBox: UIView, MLNMapViewDelegate {
     var tapped: ((RouteDrawing.Place, Double) -> Void)?
     private let map = MLNMapView(frame: .zero, styleJSON: TopoMap.blank)
+    private let place = MapSeat()
     private let tools: MapTools
     private var file = "", dark = false, folder: URL?, signs = SkiSigns.words
     private var layers: [[String: Any]] = []
@@ -329,12 +338,8 @@ private final class AllRunsBox: UIView, MLNMapViewDelegate {
         map.maximumZoomLevel = 18.5
         map.tintColor = .systemBlue
         addSubview(map)
-        let tap = UITapGestureRecognizer(target: self, action: #selector(touched))
-        // A double tap still zooms.
-        for other in map.gestureRecognizers ?? [] {
-            if let other = other as? UITapGestureRecognizer, other.numberOfTapsRequired > 1 { tap.require(toFail: other) }
-        }
-        map.addGestureRecognizer(tap)
+        map.automaticallyAdjustsContentInset = false
+        map.addTap(self, #selector(touched(_:)))
     }
 
     @available(*, unavailable)
@@ -342,7 +347,7 @@ private final class AllRunsBox: UIView, MLNMapViewDelegate {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        map.frame = bounds
+        _ = place.fit(map, in: self)
         frameMap()
     }
 
@@ -372,7 +377,7 @@ private final class AllRunsBox: UIView, MLNMapViewDelegate {
             MLNCoordinateBounds(sw: CLLocationCoordinate2D(latitude: box.south, longitude: box.west),
                                 ne: CLLocationCoordinate2D(latitude: box.north, longitude: box.east)),
             // Clear of the filters above and the card below.
-            edgePadding: UIEdgeInsets(top: 72, left: 32, bottom: 200, right: 32), animated: false, completionHandler: nil)
+            edgePadding: bounds.width > bounds.height ? UIEdgeInsets(top: 56, left: 80, bottom: 56, right: 80) : UIEdgeInsets(top: 72, left: 32, bottom: 200, right: 32), animated: false, completionHandler: nil)
         framed = true
         settled = shown?.bounds != nil
         // Debug builds only, as on a run's own map.
@@ -446,6 +451,11 @@ private final class AllRunsBox: UIView, MLNMapViewDelegate {
         if AppModel.isFixture { assertionFailure("the map did not load: \(error)") }
     }
     #endif
+
+    func mapView(_ mapView: MLNMapView, regionWillChangeWith reason: MLNCameraChangeReason, animated: Bool) {
+        guard !reason.isDisjoint(with: [.gesturePan, .gesturePinch, .gestureRotate, .gestureZoomIn, .gestureZoomOut, .gestureOneFingerZoom, .gestureTilt]) else { return }
+        NotificationCenter.default.post(name: .mapMoved, object: nil)
+    }
 
     // MARK: the phone's position, only ever after a tap on the locate button
 

@@ -30,6 +30,8 @@ final class FilmExporter {
     private(set) var fault: String?
     /// The run a film is of, to tell it from the one on the screen.
     private(set) var activity: String?
+    /// "Film ready" was seen over the pages; the film is still on its run's page.
+    private(set) var isPutAway = false
     /// Whether a finger is moving the 3D view: the film steps aside.
     @ObservationIgnored var screenIsMoving = false { didSet { pace.isSlow = screenIsMoving } }
     /// Whether the graphics chip works on a film now.
@@ -37,6 +39,11 @@ final class FilmExporter {
 
     /// Whether it is finished: one on its way is not thrown away for room.
     var isReady: Bool { if case .ready = stage { return true } else { return false } }
+    /// The finished film of one run or ski day.
+    func film(of activity: String) -> URL? {
+        if case .ready(let url) = stage, self.activity == activity { return url }
+        return nil
+    }
     /// The map a film is being made on.
     var map: URL? { studio?.map }
 
@@ -120,6 +127,13 @@ final class FilmExporter {
         go()
     }
 
+    func putAway() {
+        guard isReady else { return }
+        isPutAway = true
+        job?.putAway()
+        save()
+    }
+
     /// Cancelled, shared, signed out: nothing of it stays.
     func clear() {
         turn += 1
@@ -129,6 +143,7 @@ final class FilmExporter {
         job = nil
         studio = nil
         activity = nil
+        isPutAway = false
         fault = nil
         stage = .none
         UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [Self.reminder])
@@ -158,6 +173,7 @@ final class FilmExporter {
         if job.end == .ready {
             self.job = job
             activity = left.spec.activity
+            isPutAway = left.isPutAway == true
             stage = .ready(Self.film)
             return
         }

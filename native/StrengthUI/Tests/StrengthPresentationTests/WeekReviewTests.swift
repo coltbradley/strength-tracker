@@ -36,6 +36,7 @@ private struct OldCopies: WeekReviewReads {
     func trendsLead() async -> Cached<LeadSnapshot>? { nil }
     func loadTrend(_ window: TrendWindow) async -> Cached<LoadTrendData>? { nil }
     func strengthPanel(_ window: TrendWindow) async -> Cached<StrengthPanelData>? { nil }
+    func runHistory(today: String) async -> Cached<RunHistory>? { nil }
     func legsTrend(_ window: TrendWindow) async -> Cached<LegsTrendData>? { nil }
     func runIntensity(_ window: TrendWindow) async -> Cached<RunIntensityData>? { nil }
     func noticing(_ window: TrendWindow) async -> Cached<NoticingData>? {
@@ -44,6 +45,7 @@ private struct OldCopies: WeekReviewReads {
     func muscleSets(_ window: TrendWindow) async -> Cached<MuscleData>? { nil }
     func lifting(_ window: TrendWindow) async -> Cached<LiftingData>? { nil }
     func body(_ window: TrendWindow) async -> Cached<BodyData>? { nil }
+    func trainingYear(_ year: Int, finished: Bool, again: Bool) async -> Cached<TrainingYearRecord>? { nil }
 }
 
 @Suite("Your week")
@@ -73,7 +75,7 @@ struct WeekReviewTests {
     func done() async throws {
         let r = build(try await closed())
         #expect(r.done.map(\.title) == ["Lifting", "Running", "Skiing", "Also"])
-        #expect(r.done.map(\.value) == ["2 sessions · 31 working sets · 9,800 kg moved", "1 run · 50 min · 8.4 km · ↑60 m · ↓58 m",
+        #expect(r.done.map(\.value) == ["2 sessions · 31 working sets · 9,800 kg moved", "50 min · 8.4 km · 1 run · ↑60 m · ↓58 m",
                                         "1 ski day · total descent 3,214 m", "1 walk"])
         #expect(r.done[0].detail == "Lifting days planned 3 · done 2")
         #expect(r.nothing == nil && r.unread == nil)
@@ -100,7 +102,7 @@ struct WeekReviewTests {
         f.week?.totals?.legs = WeekLegs(runs: 2, runMovingMin: nil, runKm: 8.4, runsWithoutDistance: 1, ascentM: nil, runsWithoutAscent: 2, descentM: 58)
         f.week?.activities = [Activity(id: "s", sport: "ski", startedAt: "2026-12-05T09:00:00Z")]
         var r = build(f)
-        #expect(r.done[1].value == "2 runs · time unknown · 8.4 km + 1 unknown · ascent unknown · ↓58 m")
+        #expect(r.done[1].value == "time unknown · 8.4 km + 1 unknown · 2 runs · ascent unknown · ↓58 m")
         #expect(r.done[2].value == "1 ski day · total descent unknown")
 
         f.week = TrainingWeek(picture: FixtureReads.picture, seasonConfirmed: true, weekStart: lastMonday, totals: WeekTotals())

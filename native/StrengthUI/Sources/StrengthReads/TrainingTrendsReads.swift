@@ -5,7 +5,7 @@
 
 import Foundation
 
-public protocol TrainingTrendsReads: Sendable {
+public protocol TrainingTrendsReads: TrainingYearReads, RunTotalsReads {
     /// The season's lead and the leads of the confirmed current phases.
     func trendsLead() async -> Cached<LeadSnapshot>?
     /// Weekly load beside the athlete's usual range, and the two load lines.

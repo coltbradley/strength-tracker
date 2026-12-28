@@ -20,6 +20,10 @@ final class MapTools {
     /// What the route is coloured by, remembered on this phone; ski days keep their own.
     var tint: TintKind? { didSet { UserDefaults.standard.set(tint?.rawValue, forKey: tintKey) } }
     private let tintKey: String
+    /// The playhead put away, the other controls not; remembered on this phone.
+    var playheadIsAway = UserDefaults.standard.bool(forKey: MapChoice.playheadIsAway) {
+        didSet { UserDefaults.standard.set(playheadIsAway, forKey: MapChoice.playheadIsAway) }
+    }
     private(set) var locating = Locating.off
     private(set) var note: Note?
 
@@ -134,50 +138,32 @@ final class MapTools {
 
 // MARK: - On the map
 
-/// The controls over the full map, at its bottom edge above the credits.
+/// Over the full map, at its bottom edge above the credits: only what has
+/// something to say now. The rest is in the map's More menu.
 struct MapControls: View {
     let tools: MapTools
-    /// The ways this route can be coloured.
-    let tints: [RouteTint]
-    let skis: Bool
+    /// What the route is coloured by now.
+    var tint: RouteTint?
     var ground = MapGround.flat
+    /// Beside the map's middle, not across all of a sideways one.
+    var isSideways = false
+    /// The map of every run always offers it; a run's own only while it is on.
+    var offersPlace = false
 
     /// Only the flat map has a dot for the phone.
-    private var locates: Bool { ground == .flat }
-    private var shown: RouteTint? { tints.first { $0.kind == tools.tint } }
+    private var note: MapTools.Note? { ground == .flat ? tools.note : nil }
+    private var locates: Bool { ground == .flat && (offersPlace || tools.locating != .off) }
 
     var body: some View {
-        VStack(alignment: .trailing, spacing: Tokens.s4) {
-            if locates, let note = tools.note { MapNote(note: note) }
-            HStack(alignment: .bottom) {
-                if !tints.isEmpty { colour }
-                Spacer(minLength: 0)
+        if note != nil || locates || tint != nil {
+            VStack(alignment: .trailing, spacing: Tokens.s4) {
+                if let note { MapNote(note: note) }
                 if locates { locate }
+                if let tint { TintLegend(tint: tint, ground: ground, font: Typeface.map(12)).frame(maxWidth: isSideways ? 420 : .infinity) }
             }
-            if let shown { TintLegend(tint: shown, ground: ground) }
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            .padding(Theme.gutter)
         }
-        .padding(Theme.gutter)
-    }
-
-    private var colour: some View {
-        @Bindable var tools = tools
-        return Menu {
-            Picker("Colour the route by", selection: $tools.tint) {
-                Text("One colour").tag(TintKind?.none)
-                ForEach(tints) { Text($0.kind.label(skis: skis)).tag(Optional($0.kind)) }
-            }
-        } label: {
-            Label(shown?.kind.label(skis: skis) ?? "Colour", systemImage: "paintpalette")
-                .font(Typeface.sans(16, .bold))
-                .padding(.horizontal, Tokens.s8)
-                .frame(minHeight: Theme.minTarget)
-                .foregroundStyle(shown == nil ? Theme.text : Theme.onAccent)
-                .background(shown == nil ? Theme.raised : Theme.accent, in: Capsule())
-                .overlay(Capsule().stroke(Theme.rule, lineWidth: 1))
-        }
-        .accessibilityLabel("Colour the route by")
-        .accessibilityValue(shown?.kind.label(skis: skis) ?? "One colour")
-        .accessibilityIdentifier("map-tint")
     }
 
     private var locate: some View {
@@ -186,7 +172,7 @@ struct MapControls: View {
                 if tools.locating == .finding {
                     ProgressView()
                 } else {
-                    Image(systemName: tools.locating == .following ? "location.fill" : "location")
+                    Image(systemName: tools.locating == .following ? "location.fill" : "location").font(.system(size: 17))
                 }
             }
             .frame(width: Theme.minTarget, height: Theme.minTarget)
@@ -195,12 +181,37 @@ struct MapControls: View {
             .overlay(Circle().stroke(Theme.rule, lineWidth: 1))
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(locateLabel)
+        .accessibilityLabel(tools.placeLabel)
         .accessibilityIdentifier("map-locate")
     }
+}
 
-    private var locateLabel: String {
-        switch tools.locating {
+/// "Show where I am", in the menu.
+struct PlaceItem: View {
+    let tools: MapTools
+    var body: some View { Button(tools.placeLabel, systemImage: "location") { tools.locate() } }
+}
+
+/// The ways this route can be coloured, one inside the menu.
+struct TintItem: View {
+    @Bindable var tools: MapTools
+    let tints: [RouteTint]
+    let skis: Bool
+
+    var body: some View {
+        Menu("Colour the route by", systemImage: "paintpalette") {
+            Picker("Colour the route by", selection: $tools.tint) {
+                Text("One colour").tag(TintKind?.none)
+                ForEach(tints) { Text($0.kind.label(skis: skis)).tag(Optional($0.kind)) }
+            }
+            .pickerStyle(.inline)
+        }
+    }
+}
+
+extension MapTools {
+    var placeLabel: String {
+        switch locating {
         case .off: "Show where I am"
         case .finding: "Finding where you are. Stop"
         case .following: "Hide where I am"
@@ -227,9 +238,9 @@ struct MapNote: View {
                 Text("You are outside this map, so there is nothing here to show around you.")
             }
         }
-        .font(Typeface.sans(15))
+        .font(Typeface.map(15))
         .foregroundStyle(Theme.text)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: 420, alignment: .leading)
         .cardStyle()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("map-note")
@@ -273,39 +284,35 @@ enum TintLayer {
 
 // MARK: - Without a run
 
-/// The way to the map of every run from the Endurance list: each region on this
-/// phone, or the offer to download it. Nothing when no region is listed.
-struct MapRows: View {
+/// The way to the map of every run from the Record tab, over whichever region
+/// is on this phone. Nothing while there is none.
+struct MapLink: View {
     let reads: RunReads.Source
     let timeZone: TimeZone
-    @State private var packs = MapPacks.shared
-    @State private var areas = MapAreas.shared
     @State private var open: MapRegion?
 
+    /// The regions on this phone.
+    static var places: [MapRegion] { MapPacks.shared.regions.filter { MapPacks.shared.folder($0) != nil } + MapAreas.shared.regions }
+
     var body: some View {
-        let here = packs.regions.filter { packs.folder($0) != nil } + areas.regions
-        if !packs.regions.isEmpty || !here.isEmpty {
-            VStack(alignment: .leading, spacing: Tokens.s4) {
-                // One row however many places there are.
+        let here = Self.places
+        if !here.isEmpty {
+            Group {
+                // One link however many places there are.
                 if here.count == 1 {
-                    Button { open = here[0] } label: { row(here[0].name) }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("open-map")
-                } else if !here.isEmpty {
+                    Button { open = here[0] } label: { face }.buttonStyle(RowButtonStyle())
+                } else {
                     Menu {
                         ForEach(Array(here.enumerated()), id: \.element.id) { i, region in
                             Button(Self.name(i, here)) { open = region }
                         }
-                    } label: { row("\(here[0].name) and \(here.count - 1) more") }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("open-map")
+                    } label: { face }
                 }
-                ForEach(packs.regions) { MapOffer(region: $0) }
             }
-            // A list's row gives its tap to any button without a style of its own.
-            .buttonStyle(.borderless)
+            .accessibilityLabel("Everywhere you’ve run")
+            .accessibilityIdentifier("open-map")
             .fullScreenCover(item: $open) { region in
-                if let folder = packs.folder(region) { AllRunsMap(reads: reads, timeZone: timeZone, folder: folder, region: region) }
+                if let folder = MapPacks.shared.folder(region) { AllRunsMap(reads: reads, timeZone: timeZone, folder: folder, region: region) }
             }
         }
     }
@@ -316,20 +323,13 @@ struct MapRows: View {
         return before == 0 ? all[i].name : "\(all[i].name) \(before + 1)"
     }
 
-    private func row(_ place: String) -> some View {
-        HStack {
-            VStack(alignment: .leading, spacing: Tokens.s1) {
-                Label("Everywhere you’ve run", systemImage: "map").font(Typeface.sans(17, .bold))
-                Text(place).font(Typeface.sans(15)).foregroundStyle(Theme.textDim)
-            }
-            Spacer()
-            Image(systemName: "chevron.right").foregroundStyle(Theme.textDim).accessibilityHidden(true)
-        }
-        .foregroundStyle(Theme.text)
-        .frame(minHeight: Theme.minTarget)
-        .cardStyle()
-        .contentShape(Rectangle())
-    }
+    private var face: some View { RecordLinkFace(title: "Map", symbol: "map") }
+}
+
+/// The regions that can be downloaded, and one on its way.
+struct MapOffers: View {
+    @State private var packs = MapPacks.shared
+    var body: some View { ForEach(packs.regions) { MapOffer(region: $0) } }
 }
 
 // MARK: - How it looks

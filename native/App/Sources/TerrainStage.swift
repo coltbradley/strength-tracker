@@ -11,10 +11,12 @@ struct TerrainView: UIViewRepresentable {
     let returns: Int
     let here: RouteDrawing.Place?
     let rival: RouteDrawing.Place?
+    let tapped: () -> Void
 
     func makeUIView(context: Context) -> TerrainStage { TerrainStage(set, tint: tint, gradesAreDark: gradesAreDark, returns: returns) }
 
     func updateUIView(_ view: TerrainStage, context: Context) {
+        view.tapped = tapped
         view.wear(set, tint: tint, gradesAreDark: gradesAreDark)
         view.whole(returns)
         view.mark(here, rival: rival)
@@ -32,11 +34,19 @@ final class TerrainStage: UIView, UIGestureRecognizerDelegate, MTKViewDelegate {
         let length: CFTimeInterval
     }
 
+    /// One tap; two show the whole run.
+    var tapped: (() -> Void)?
     private let painter: TerrainPainter
     private let dot = PlayheadDot(), rivalDot = PlayheadDot(isRival: true)
     private var marked: RouteDrawing.Place?
     private var rival: RouteDrawing.Place?
     private var camera: TerrainCamera?
+    /// Nobody moved the view since the whole run was shown.
+    private var isWhole = true
+    /// The size it was last laid out in, and where its middle was in the window.
+    private var laid: (size: CGSize, middle: CGPoint)?
+    /// The picture for a new size is drawn along with that size.
+    private var isResizing = false
     private var returns: Int
     private var move: Move?
     private var clock: CADisplayLink?
@@ -55,6 +65,8 @@ final class TerrainStage: UIView, UIGestureRecognizerDelegate, MTKViewDelegate {
         super.init(frame: .zero)
         view.delegate = self
         view.isUserInteractionEnabled = false
+        // While the screen turns, the picture is cut and not squashed.
+        view.layer.contentsGravity = .resizeAspectFill
         addSubview(view)
         addSubview(rivalDot)
         addSubview(dot)
@@ -99,7 +111,7 @@ final class TerrainStage: UIView, UIGestureRecognizerDelegate, MTKViewDelegate {
         // iOS ends an app that draws while it is not in front.
         guard window != nil, UIApplication.shared.applicationState != .background, let camera = camera?.above(model) else { return }
         // The names follow the text size of the phone.
-        painter.draw(camera, width: width, height: height, type: UIFontMetrics(forTextStyle: .caption1).scaledValue(for: 1)) { [weak self] shown in
+        painter.draw(camera, width: width, height: height, type: UIFontMetrics(forTextStyle: .caption1).scaledValue(for: 1), atOnce: isResizing) { [weak self] shown in
             // The UI test takes its picture once everything it shows was drawn.
             guard let self, self.painter.worn === shown, self.accessibilityValue == nil else { return }
             self.accessibilityValue = "Drawn"
@@ -134,8 +146,10 @@ final class TerrainStage: UIView, UIGestureRecognizerDelegate, MTKViewDelegate {
         // Two pixels to a point is as sharp as this gets, on every phone.
         let sharp = min(2, window?.screen.scale ?? 2), size = CGSize(width: (bounds.width * sharp).rounded(), height: (bounds.height * sharp).rounded())
         view.frame = bounds
-        if view.drawableSize != size { view.drawableSize = size }
+        let isNew = view.drawableSize != size
+        if isNew { view.drawableSize = size }
         guard width > 80, height > 80 else { return }
+        let wasShown = refit()
         if camera == nil {
             let first = home
             camera = first
@@ -150,6 +164,28 @@ final class TerrainStage: UIView, UIGestureRecognizerDelegate, MTKViewDelegate {
             }
         }
         show()
+        guard isNew, wasShown, window != nil else { return }
+        putDot()
+        isResizing = true
+        view.draw()
+        isResizing = false
+    }
+
+    /// Turned, the whole run is shown again if it was; else the ground stays
+    /// where it is on the screen, as large as it was. False the first time.
+    private func refit() -> Bool {
+        let middle = convert(CGPoint(x: bounds.midX, y: bounds.midY), to: nil), old = laid
+        laid = (bounds.size, middle)
+        guard let old, let now = camera else { return false }
+        guard old.size != bounds.size else { return true }
+        let isTurn = MapPlaces.isTurn(from: old.size, to: bounds.size), wasMoving = move != nil
+        move = nil
+        if isWhole, isTurn || wasMoving {
+            camera = home
+        } else {
+            camera = now.resized(from: Float(old.size.height), to: height, movedX: isTurn ? 0 : Float(old.middle.x - middle.x), y: isTurn ? 0 : Float(old.middle.y - middle.y))
+        }
+        return true
     }
 
     private var home: TerrainCamera { TerrainCamera.opening(model, width: width, height: height) }
@@ -168,6 +204,7 @@ final class TerrainStage: UIView, UIGestureRecognizerDelegate, MTKViewDelegate {
         } else {
             go(to: home, in: 0.6)
         }
+        isWhole = true
     }
 
     private func go(to place: TerrainCamera, in length: CFTimeInterval) {
@@ -260,7 +297,9 @@ final class TerrainStage: UIView, UIGestureRecognizerDelegate, MTKViewDelegate {
         let twist = UIRotationGestureRecognizer(target: self, action: #selector(twisted))
         let twice = UITapGestureRecognizer(target: self, action: #selector(tappedTwice))
         twice.numberOfTapsRequired = 2
-        let all: [UIGestureRecognizer] = [turn, across, pinch, twist, twice]
+        let once = UITapGestureRecognizer(target: self, action: #selector(tappedOnce))
+        once.require(toFail: twice)
+        let all: [UIGestureRecognizer] = [turn, across, pinch, twist, twice, once]
         for gesture in all {
             gesture.delegate = self
             addGestureRecognizer(gesture)
@@ -275,6 +314,7 @@ final class TerrainStage: UIView, UIGestureRecognizerDelegate, MTKViewDelegate {
 
     private func change(_ act: (inout TerrainCamera) -> Void) {
         move = nil
+        isWhole = false
         guard var now = camera else { return }
         act(&now)
         camera = now
@@ -282,30 +322,36 @@ final class TerrainStage: UIView, UIGestureRecognizerDelegate, MTKViewDelegate {
     }
 
     @objc private func turned(_ g: UIPanGestureRecognizer) {
+        if g.state == .began { NotificationCenter.default.post(name: .mapMoved, object: nil) }
         let by = g.translation(in: self)
         g.setTranslation(.zero, in: self)
         change { $0.drag(x: Float(by.x), y: Float(by.y)) }
     }
 
     @objc private func slid(_ g: UIPanGestureRecognizer) {
+        if g.state == .began { NotificationCenter.default.post(name: .mapMoved, object: nil) }
         let by = g.translation(in: self)
         g.setTranslation(.zero, in: self)
         change { $0.slide(x: Float(by.x), y: Float(by.y), height: height, over: model) }
     }
 
     @objc private func pinched(_ g: UIPinchGestureRecognizer) {
+        if g.state == .began { NotificationCenter.default.post(name: .mapMoved, object: nil) }
         let by = Float(g.scale)
         g.scale = 1
         change { $0.pinch(by, farthest: 45) }
     }
 
     @objc private func twisted(_ g: UIRotationGestureRecognizer) {
+        if g.state == .began { NotificationCenter.default.post(name: .mapMoved, object: nil) }
         let by = Float(g.rotation)
         g.rotation = 0
         change { $0.turn += by }
     }
 
     @objc private func tappedTwice() { goHome() }
+
+    @objc private func tappedOnce() { tapped?() }
 
     private func action(_ name: String, _ act: @escaping (TerrainStage) -> Void) -> UIAccessibilityCustomAction {
         UIAccessibilityCustomAction(name: name) { [weak self] _ in

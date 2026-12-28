@@ -49,7 +49,7 @@ enum SceneLandmarks {
         }
 
         mutating func add(_ l: TerrainModel.Landed, _ unit: Float) {
-            let m = l.landmark, a = m.bearing * .pi / 180, flat = unit * m.larger, up = flat * TerrainModel.exaggeration
+            let m = l.landmark, a = m.bearing * .pi / 180, flat = unit * m.larger, up = flat * m.taller * TerrainModel.exaggeration
             let ahead = SIMD2(sine(a), -cosine(a)), right = SIMD2(cosine(a), sine(a))
             func at(_ p: Landmark.P) -> Point {
                 let q = (right * p.x + ahead * p.z) * flat
@@ -75,6 +75,26 @@ enum SceneLandmarks {
                         face([foot[k], foot[j], top[j], top[k]], core, colour)
                     }
                     face(top, core, colour)
+                case .loft(let low, let high, let ink, let above):
+                    let foot = low.map { at($0) - Point(0, $0.y == 0 ? 0.02 : 0, 0) }, top = high.map(at), core = (foot + top).reduce(Point(), +) / Float(foot.count + top.count)
+                    for k in foot.indices {
+                        let j = (k + 1) % foot.count
+                        // Along a ridge two corners are one.
+                        face(top[j] == top[k] ? [foot[k], foot[j], top[k]] : [foot[k], foot[j], top[j], top[k]], core, inks[ink]!)
+                    }
+                    if Set(top).count > 2 { face(top, core, inks[above]!) }
+                case .arch(let a, let b, let top, let thick, let ink):
+                    let way = SIMD2(b.x - a.x, b.z - a.z), long = flatLength(way), side = Landmark.P(-way.y, 0, way.x) / long * thick, colour = inks[ink]!, steps = 6
+                    func round(_ k: Int) -> Landmark.P {
+                        let t = .pi * Float(k) / Float(steps)
+                        return a + (b - a) * ((1 - cosine(t)) / 2) + Landmark.P(0, sine(t) * long / 2, 0)
+                    }
+                    let core = at((a + b) / 2 + Landmark.P(0, top - a.y, 0))
+                    for k in 0..<steps {
+                        let p = round(k), q = round(k + 1), r = Landmark.P(q.x, top, q.z), s = Landmark.P(p.x, top, p.z)
+                        for d in [side, -side] { face([at(p + d), at(q + d), at(r + d), at(s + d)], core, colour) }
+                        face([at(p + side), at(q + side), at(q - side), at(p - side)], core, colour)
+                    }
                 }
             }
         }
@@ -186,6 +206,16 @@ extension SceneLook {
         case .glass: Self.colour("#7d9aac")
         case .terracotta: Self.colour("#c98a62")
         case .dark: Self.colour("#4a3f3c")
+        case .sand: Self.colour("#d9b48c")
+        case .rose: Self.colour("#c48f80")
+        case .butter: Self.colour("#dcb763")
+        case .sky: Self.colour("#6f9ab0")
+        case .sage: Self.colour("#8da678")
+        case .brick: Self.colour("#80685e")
+        case .slate: Self.colour("#7b858c")
+        case .bronze: Self.colour("#6f5f54")
+        case .turf: Self.colour("#6f8c48")
+        case .gold: Self.colour("#c2a062")
         }
         return own + (walls[ink == .white ? 0 : 1] - own) * (ink == .orange ? landmarkCalm * 0.6 : landmarkCalm)
     }

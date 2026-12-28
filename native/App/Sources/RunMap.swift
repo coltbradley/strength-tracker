@@ -31,6 +31,7 @@ struct RunMap: View {
             if let region, let folder = packs.folder(region) {
                 map(folder, SkiSigns(region: region.skiSigns))
                     .fullScreenCover(isPresented: $open) { FullMap(route: route, folder: folder, region: region, picked: picked, timeline: asked.timeline, at: asked.at) }
+                if let card = route.card { FilmHere(activity: card.activity) }
                 // An earlier version is showing: the new one is offered under it.
                 if !region.isHere { MapOffer(region: region) }
             } else {
@@ -107,6 +108,8 @@ struct FullMap: View {
     @State private var choosing = false
     @State private var shows: MapGround
     @State private var tools: MapTools
+    @State private var cover = MapCover()
+    @State private var terrain = TerrainAsks()
 
     init(route: RouteDrawing?, folder: URL, region: MapRegion, picked: Int? = nil, timeline: RouteTimeline? = nil, at: Binding<Double?> = .constant(nil)) {
         self.route = route
@@ -121,74 +124,108 @@ struct FullMap: View {
     }
 
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 0) {
-                stage
-                // Beside the map, never on it.
-                FilmChip()
-                if let timeline { panel(timeline) }
-            }
-            .background(Theme.paper)
-            .keepsMap(folder)
-            .onDisappear { pageAt.wrappedValue = at }
-            .navigationTitle("Map")
-            .toolbarBackground(Theme.paper, for: .navigationBar)
-            .toolbarBackground(.visible, for: .navigationBar)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) { BugBarButton(screen: "Map") }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("What the map shows", systemImage: "square.3.layers.3d") { choosing = true }
-                        .accessibilityIdentifier("map-look")
-                }
-                ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } }
-            }
-            .sheet(isPresented: $choosing) {
-                if shows == .painted {
-                    SkiPictureSheet()
-                } else {
-                    MapLookSheet(ski: SkiGround.file(in: folder) != nil, solid: shows == .solid, skiDay: route?.legs.isEmpty == false)
-                }
+        OpenMap(title: "Map", cover: $cover, footIsAway: playheadIsAway, close: { dismiss() }) {
+            ground
+        } marks: { isSideways in
+            marks(isSideways)
+        } foot: { isSideways in
+            if let timeline { panel(timeline, isSideways) }
+        } more: {
+            menu
+        }
+        .keepsMap(folder)
+        .onDisappear { pageAt.wrappedValue = at }
+        .onChange(of: cover.isBare) { _, isBare in tools.map?.compassView.isHidden = isBare }
+        .sheet(isPresented: $choosing) {
+            if shows == .painted {
+                SkiPictureSheet()
+            } else {
+                MapLookSheet(ski: SkiGround.file(in: folder) != nil, solid: shows == .solid, skiDay: route?.legs.isEmpty == false)
             }
         }
     }
 
+    private var playheadIsAway: Bool { timeline != nil && tools.playheadIsAway }
     private var here: RouteDrawing.Point? { at.flatMap { timeline?.place(at: $0) } }
     private var rival: RouteDrawing.Place? { at.flatMap { timeline?.rivalPlace(at: $0) } }
     /// One run brought out of the day has the map's whole attention.
     private var tints: [RouteTint] { picked == nil ? route?.tints ?? [] : [] }
     private var tint: RouteTint? { tints.first { $0.kind == tools.tint } }
 
-    private var stage: some View {
-        ground
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .ignoresSafeArea(edges: timeline == nil ? .bottom : [])
-            .overlay(alignment: .topTrailing) {
-                if let route { MapDimension(ground: $shows, painted: SkiGround.isPainted(route, folder)) }
-            }
-            .overlay(alignment: .bottomTrailing) {
-                VStack(alignment: .trailing, spacing: 0) {
-                    if shows == .flat || !tints.isEmpty { MapControls(tools: tools, tints: tints, skis: timeline?.skis ?? false, ground: shows) }
-                    MapCredits(folder: folder)
+    // MARK: on the map
+
+    /// Upright, full screen hangs under 2D and 3D; sideways, under the bar's own in the other corner.
+    private func marks(_ isSideways: Bool) -> some View {
+        VStack(spacing: 0) {
+            HStack(alignment: .top, spacing: 0) {
+                if isSideways {
+                    VStack(alignment: .leading, spacing: 0) {
+                        dimension
+                        scale.padding(.leading, Tokens.s4)
+                    }
+                    Spacer(minLength: 0)
+                    FullScreenButton(cover: $cover).padding(.top, Theme.minTarget + Tokens.s4 * 2).padding(.trailing, Tokens.s4)
+                } else {
+                    scale.padding([.top, .leading], Tokens.s8)
+                    Spacer(minLength: 0)
+                    VStack(alignment: .trailing, spacing: 0) {
+                        dimension
+                        FullScreenButton(cover: $cover).padding(.top, route == nil ? Tokens.s4 : 0).padding(.trailing, Tokens.s4)
+                    }
                 }
             }
+            Spacer(minLength: 0)
+            MapControls(tools: tools, tint: tint, ground: shows, isSideways: isSideways)
+            MapCredits(folder: folder).frame(maxWidth: .infinity, alignment: .trailing)
+        }
     }
 
-    private func panel(_ timeline: RouteTimeline) -> some View {
-        PlayheadBar(timeline: timeline, at: $at, picked: picked)
+    @ViewBuilder private var menu: some View {
+        Section {
+            if shows == .solid, terrain.scale != nil {
+                if let card = route?.card {
+                    let made = FilmExporter.shared.film(of: card.activity)
+                    Button(made == nil ? FilmText.share : FilmText.ready, systemImage: made == nil ? "film" : "play.fill") {
+                        if let made { terrain.film = SharedFilm(url: made) } else { terrain.filming = true }
+                    }
+                }
+                Button(TerrainText.whole, systemImage: "arrow.counterclockwise") { terrain.returns += 1 }
+            }
+            if !tints.isEmpty { TintItem(tools: tools, tints: tints, skis: timeline?.skis ?? false) }
+            Button("What the map shows", systemImage: "square.3.layers.3d") { choosing = true }
+        }
+        Section {
+            if shows == .flat { PlaceItem(tools: tools) }
+            if timeline != nil {
+                Button(playheadIsAway ? "Show the playhead" : "Hide the playhead", systemImage: "point.topleft.down.to.point.bottomright.curvepath") { tools.playheadIsAway.toggle() }
+            }
+        }
+    }
+
+    @ViewBuilder private var dimension: some View {
+        if let route { MapDimension(ground: $shows, painted: SkiGround.isPainted(route, folder), font: Typeface.map(16, .bold)).fixedSize() }
+    }
+
+    @ViewBuilder private var scale: some View {
+        if shows == .solid, let words = terrain.scale { TerrainScale(text: words, font: Typeface.map(12)) }
+    }
+
+    private func panel(_ timeline: RouteTimeline, _ isSideways: Bool) -> some View {
+        PlayheadBar(timeline: timeline, at: $at, picked: picked, isOnMap: true, isSlim: isSideways)
             .padding(.horizontal, Theme.gutter)
-            .padding(.vertical, Tokens.s4)
+            .padding(.vertical, Tokens.s2)
             .background(Theme.paper)
-            .overlay(alignment: .top) { Rectangle().fill(Theme.rule).frame(height: 1) }
+            // From edge to edge, past the notch too.
+            .overlay(alignment: .top) { Rectangle().fill(Theme.rule).frame(height: 1).padding(.horizontal, -100) }
     }
 
     @ViewBuilder private var ground: some View {
         if shows == .painted, let route {
-            SkiPictureGround(route: route, folder: folder, signs: SkiSigns(region: region.skiSigns), picked: picked, here: here, tint: tint)
+            SkiPictureGround(route: route, folder: folder, signs: SkiSigns(region: region.skiSigns), picked: picked, here: here, tint: tint, tapped: { cover.tap() })
         } else if shows == .solid, let route {
-            RunTerrain(route: route, folder: folder, tint: tint?.kind, here: here, rival: rival)
+            RunTerrain(route: route, folder: folder, tint: tint?.kind, here: here, rival: rival, asks: terrain, tapped: { cover.tap() })
         } else {
-            TopoMap(route: route, here: here, rival: rival, folder: folder, signs: SkiSigns(region: region.skiSigns), moves: true, tint: tint?.kind, picked: picked, tools: tools)
+            TopoMap(route: route, here: here, rival: rival, folder: folder, signs: SkiSigns(region: region.skiSigns), moves: true, tint: tint?.kind, picked: picked, tools: tools, tapped: { cover.tap() })
                 .accessibilityIdentifier("full-map")
         }
     }
@@ -247,6 +284,8 @@ struct TopoMap: UIViewRepresentable {
     var picked: Int?
     /// The full map's; none on the run's page.
     var tools: MapTools?
+    /// One tap on the open map; two come closer.
+    var tapped: (() -> Void)?
 
     @Environment(\.colorScheme) private var scheme
     @AppStorage(MapChoice.look) private var look = MapLook.standard
@@ -265,6 +304,7 @@ struct TopoMap: UIViewRepresentable {
     static func dismantleUIView(_ view: MapBox, coordinator: ()) { view.close() }
 
     func updateUIView(_ view: MapBox, context: Context) {
+        view.tapped = tapped
         view.wear(file: file, dark: dark, route: route, folder: folder, signs: signs) { style }
         view.show(off: MapPart.read(off))
         view.paint(tint: tint)
@@ -332,6 +372,10 @@ struct TopoMap: UIViewRepresentable {
 /// last left, else on the whole region.
 final class MapBox: UIView, MLNMapViewDelegate {
     let map: MLNMapView
+    var tapped: (() -> Void)?
+    private let place = MapSeat()
+    /// Where the map stood when it was last framed.
+    private var whole: (center: CLLocationCoordinate2D, zoom: Double)?
     private var route: RouteDrawing?
     private var folder: URL
     private var signs: SkiSigns
@@ -367,16 +411,26 @@ final class MapBox: UIView, MLNMapViewDelegate {
         map.maximumZoomLevel = 18.5
         // The phone's own dot, apart from the run's line and its marker.
         map.tintColor = .systemBlue
+        // The map may reach under the notch; what must stay clear of it is said where it is framed.
+        map.automaticallyAdjustsContentInset = false
         addSubview(map)
+        if moves { map.addTap(self, #selector(touched)) }
     }
+
+    @objc private func touched() { tapped?() }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not made from a nib") }
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        map.frame = bounds
-        if !framed { frameMap() }
+        let wasWhole = whole.map { abs($0.zoom - map.zoomLevel) < 0.001 && map.isAt($0.center) } ?? false
+        let change = place.fit(map, in: self)
+        if !framed || change == .turned && wasWhole {
+            frameMap()
+        } else if change == .resized, wasWhole {
+            whole = (map.centerCoordinate, map.zoomLevel)
+        }
     }
 
     private func frameMap() {
@@ -391,8 +445,11 @@ final class MapBox: UIView, MLNMapViewDelegate {
         }
         let box: MLNCoordinateBounds
         if let route { box = Self.box(route) } else if let tools { box = Self.box(tools.region) } else { return }
-        map.setVisibleCoordinateBounds(box, edgePadding: UIEdgeInsets(top: 32, left: 32, bottom: 40, right: 32),
+        // Sideways, clear of the notch and of the buttons at the side.
+        let screen = window?.bounds.size ?? .zero, isSideways = screen.width > screen.height, notch = window?.safeAreaInsets ?? .zero
+        map.setVisibleCoordinateBounds(box, edgePadding: UIEdgeInsets(top: 32, left: 32 + notch.left, bottom: 40, right: 32 + notch.right + (isSideways && tools != nil ? 48 : 0)),
                                        animated: false, completionHandler: nil)
+        whole = (map.centerCoordinate, map.zoomLevel)
         // Debug builds only, so the walkthrough fails instead of photographing the world.
         assert(map.zoomLevel > 3, "the map did not open on its place")
     }
@@ -443,7 +500,8 @@ final class MapBox: UIView, MLNMapViewDelegate {
         if let style = map.style { draw(style) }
         guard let place, map.isUserInteractionEnabled, bounds.width > 160, bounds.height > 160 else { return }
         // Come close, the playhead takes the map along.
-        let at = map.convert(CLLocationCoordinate2D(latitude: place.lat, longitude: place.lon), toPointTo: map), room = bounds.insetBy(dx: 60, dy: 70)
+        let at = map.convert(CLLocationCoordinate2D(latitude: place.lat, longitude: place.lon), toPointTo: map), notch = window?.safeAreaInsets ?? .zero
+        let room = bounds.insetBy(dx: 60 + max(notch.left, notch.right), dy: 70)
         guard !room.contains(at) else { return }
         let by = CGPoint(x: at.x - min(room.maxX, max(room.minX, at.x)), y: at.y - min(room.maxY, max(room.minY, at.y)))
         map.setCenter(map.convert(CGPoint(x: bounds.midX + by.x, y: bounds.midY + by.y), toCoordinateFrom: map), animated: false)
@@ -503,6 +561,11 @@ final class MapBox: UIView, MLNMapViewDelegate {
         if let style = map.style { SkiGround.bring(out: now, of: route, in: style) }
     }
 
+    func mapView(_ mapView: MLNMapView, regionWillChangeWith reason: MLNCameraChangeReason, animated: Bool) {
+        guard !reason.isDisjoint(with: [.gesturePan, .gesturePinch, .gestureRotate, .gestureZoomIn, .gestureZoomOut, .gestureOneFingerZoom, .gestureTilt]) else { return }
+        NotificationCenter.default.post(name: .mapMoved, object: nil)
+    }
+
     // MARK: the phone's position, only ever after a tap on the locate button
 
     func mapView(_ mapView: MLNMapView, didUpdate userLocation: MLNUserLocation?) {
@@ -532,5 +595,52 @@ final class MapBox: UIView, MLNMapViewDelegate {
         let mark = MLNPointFeature()
         mark.coordinate = CLLocationCoordinate2D(latitude: p.lat, longitude: p.lon)
         return mark
+    }
+}
+
+// MARK: - An open map view, turned or made larger
+
+extension MLNMapView {
+    /// One tap, once it is sure to be no double tap and no zoom with one finger.
+    func addTap(_ target: Any, _ action: Selector) {
+        let tap = UITapGestureRecognizer(target: target, action: action)
+        for other in gestureRecognizers ?? [] {
+            let taps = (other as? UITapGestureRecognizer)?.numberOfTapsRequired ?? 0, before = (other as? UILongPressGestureRecognizer)?.numberOfTapsRequired ?? 0
+            if taps > 1 || before > 0 { tap.require(toFail: other) }
+        }
+        addGestureRecognizer(tap)
+    }
+
+    /// Within a point of the screen.
+    fileprivate func isAt(_ place: CLLocationCoordinate2D) -> Bool {
+        let there = convert(place, toPointTo: self), here = convert(centerCoordinate, toPointTo: self)
+        return hypot(there.x - here.x, there.y - here.y) < 1
+    }
+}
+
+/// Gives a map view its size. Made larger or smaller, nothing on it moves on
+/// the screen; turned, its middle and its scale stay.
+@MainActor final class MapSeat {
+    enum Change { case none, resized, turned }
+
+    private var laid: (size: CGSize, middle: CGPoint)?
+
+    func fit(_ map: MLNMapView, in box: UIView) -> Change {
+        let size = box.bounds.size, middle = box.convert(CGPoint(x: box.bounds.midX, y: box.bounds.midY), to: nil), old = laid
+        laid = box.window == nil || size.width <= 80 || size.height <= 80 ? nil : (size, middle)
+        guard let old, laid != nil, old.size != size else {
+            map.frame = box.bounds
+            return .none
+        }
+        let center = map.centerCoordinate
+        map.frame = box.bounds
+        // The map learns its size in its own layout.
+        map.layoutIfNeeded()
+        if MapPlaces.isTurn(from: old.size, to: size) { return .turned }
+        // Following the phone, it keeps the phone in its middle.
+        guard map.userTrackingMode == .none else { return .resized }
+        let at = map.convert(center, toPointTo: map)
+        map.setCenter(map.convert(CGPoint(x: at.x + middle.x - old.middle.x, y: at.y + middle.y - old.middle.y), toCoordinateFrom: map), animated: false)
+        return .resized
     }
 }

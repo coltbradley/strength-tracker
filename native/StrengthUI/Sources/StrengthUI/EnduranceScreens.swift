@@ -13,15 +13,13 @@ import SwiftUI
 
 // MARK: List and detail
 
+#if os(macOS)
+/// The Mac's. The iPhone lists these beside the workouts (App/Sources/RecordView.swift).
 public struct EnduranceScreen: View {
     @Environment(\.screenColors) private var colors
     let reads: any EnduranceReads
     let timeZone: TimeZone
     let reload: Int
-    /// An activity to open, set from outside and cleared once it is open.
-    @Binding var opening: String?
-    /// What the app puts over the list. It scrolls away with it.
-    private let top: AnyView?
 
     /// How many activities the list asks for. It asks for more when its end is reached.
     @State private var asked = 200
@@ -34,41 +32,18 @@ public struct EnduranceScreen: View {
 
     private static let skiSeason = "ski-season"
 
-    public init(reads: any EnduranceReads, timeZone: TimeZone, reload: Int, opening: Binding<String?> = .constant(nil), top: AnyView? = nil) {
-        self.top = top
+    public init(reads: any EnduranceReads, timeZone: TimeZone, reload: Int) {
         self.reads = reads
         self.timeZone = timeZone
         self.reload = reload
-        _opening = opening
     }
 
     public var body: some View {
-        #if os(macOS)
         HSplitView {
             list.scrollContentBackground(.hidden).frame(minWidth: 300, idealWidth: 340, maxWidth: 460)
             detail.frame(minWidth: 420, maxWidth: .infinity, maxHeight: .infinity)
         }
         .screenTitle("Endurance")
-        #else
-        list
-            .screenTitle("Endurance")
-            .navigationDestination(item: $selected) { id in
-                Group {
-                    if id == Self.skiSeason {
-                        SkiSeasonScreen(reads: reads, timeZone: timeZone, reload: reload)
-                    } else {
-                        ActivityScreen(reads: reads, id: id, timeZone: timeZone, reload: reload)
-                    }
-                }
-                .pageTitle(opened: true)
-                .toolbar(.visible, for: .navigationBar)
-            }
-            .onChange(of: opening, initial: true) { _, id in
-                guard let id else { return }
-                selected = id
-                opening = nil
-            }
-        #endif
     }
 
     var list: some View {
@@ -77,14 +52,10 @@ public struct EnduranceScreen: View {
         return ReadView(reload: reload &+ asked, timeZone: timeZone, keepsLast: true, load: { await reads.activities(limit: asked) }) { page in
             let weeks = made.weeks(page, kind, timeZone)
             if page.activities.isEmpty {
-                top.padding(.horizontal, 16)
                 ContentUnavailableView("No activities yet", systemImage: "figure.run",
                                        description: Text("Runs, ski days, walks and hikes from your watch appear here after a sync."))
             } else {
                 List(selection: $selected) {
-                    if let top {
-                        Section { top.listRowInsets(EdgeInsets()).listRowBackground(Color.clear).listRowSeparator(.hidden) }
-                    }
                     Section {
                         Picker("Show", selection: $kind) {
                             ForEach(ActivityKind.allCases) { Text($0.rawValue).tag($0) }
@@ -147,13 +118,13 @@ public struct EnduranceScreen: View {
 
 /// The list's weeks, made again only for another answer or another kind.
 @MainActor private final class MadeWeeks {
-    private var last: (page: ActivityPage, kind: ActivityKind, zone: TimeZone, unit: DistanceUnit, weeks: [ActivityWeek])?
+    private var last: (page: ActivityPage, kind: ActivityKind, zone: TimeZone, unit: DistanceUnit, names: Int, weeks: [ActivityWeek])?
 
     func weeks(_ page: ActivityPage, _ kind: ActivityKind, _ zone: TimeZone) -> [ActivityWeek] {
-        let unit = DistanceUnit.current
-        if let last, last.kind == kind, last.zone == zone, last.unit == unit, last.page == page { return last.weeks }
+        let unit = DistanceUnit.current, names = GivenNames.revision
+        if let last, last.kind == kind, last.zone == zone, last.unit == unit, last.names == names, last.page == page { return last.weeks }
         let weeks = ActivityListModel.weeks(page, only: kind, timeZone: zone)
-        last = (page, kind, zone, unit, weeks)
+        last = (page, kind, zone, unit, names, weeks)
         return weeks
     }
 }
@@ -172,21 +143,9 @@ struct SkiSeasonEntry: View {
             Spacer(minLength: 0)
             Image(systemName: "chevron.right").foregroundStyle(Theme.textDim).accessibilityHidden(true)
         }
-        .rowInk()
         .frame(minHeight: 44)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("ski-season")
-    }
-}
-
-private extension View {
-    /// The app's ink. The Mac's list turns a picked row's words light itself.
-    @ViewBuilder func rowInk() -> some View {
-        #if os(macOS)
-        self
-        #else
-        foregroundStyle(Theme.text)
-        #endif
     }
 }
 
@@ -209,11 +168,11 @@ struct ActivityRowView: View {
             Text("\(row.rating) · \(row.source)").foregroundStyle(Theme.textDim)
         }
         .font(Words.plain)
-        .rowInk()
         .padding(.vertical, 3)
         .accessibilityElement(children: .combine)
     }
 }
+#endif
 
 public struct ActivityScreen: View {
     let reads: any EnduranceReads
@@ -268,6 +227,7 @@ struct ActivityDetailView: View {
     @State private var at: Double?
     @State private var part: Part?
     @State private var repState = RepSessionState()
+    @State private var choice = SplitsChoice()
     @Environment(\.routeMap) private var routeMap
     @Environment(\.screenColors) private var colors
 
@@ -278,9 +238,14 @@ struct ActivityDetailView: View {
                 switch showing {
                 case .overview:
                     line
+                    // Under the map: it comes a moment later, and would push the map away.
+                    RunStoryView(id: id, reads: reads as? any RunStoryReads, timeZone: timeZone, above: 20)
                     if let ground { SameGroundView(ground: ground, racing: $racing) }
                     FactGrid(facts: model.facts)
+                    if let fuel = model.fuel, let reads = reads as? any FuelReads { RunFuelView(subject: fuel, reads: reads, timeZone: timeZone) }
+                    if model.isRun { RunFormCard(id: id, reads: reads, timeZone: timeZone, at: $at) }
                     ActivityNotes(notes: model.notes)
+                    RaceRunEntry(reads: reads, id: id, timeZone: timeZone).racePages(reads, timeZone)
                 case .workout:
                     if let reps = model.reps { RepSessionView(session: reps, isTrack: model.isTrack, id: id, reads: reads, timeZone: timeZone, state: repState) }
                 case .charts:
@@ -294,15 +259,12 @@ struct ActivityDetailView: View {
                         Text(model.intensityBasis).font(Words.plain).foregroundStyle(Theme.textDim)
                     }
                 case .splits:
+                    SplitsOrLaps(splits: model.splits, laps: model.laps, choice: $choice, go: goer)
                     if !model.climbs.isEmpty {
                         VStack(alignment: .leading, spacing: 8) {
                             Text("Biggest climbs").font(Words.strong)
                             ForEach(model.climbs) { FactView(fact: $0, prominent: false) }
                         }
-                    }
-                    if !model.laps.isEmpty {
-                        // Seven columns: a phone scrolls them, never squeezes them.
-                        ScrollView(.horizontal, showsIndicators: false) { LapTable(laps: model.laps) }
                     }
                 }
             }
@@ -310,6 +272,8 @@ struct ActivityDetailView: View {
             .frame(maxWidth: 1000, alignment: .leading)
             .textSelection(.enabled)
         }
+        // Each part starts at its top: kept, the place in a long part is past the end of a short one, and the page is empty.
+        .id(showing)
         .background { colors?.page.ignoresSafeArea() }
         .safeAreaInset(edge: .top, spacing: 0) { partPicker }
         // Beside the page, which does not wait for it. Without an answer there is no such part.
@@ -317,6 +281,15 @@ struct ActivityDetailView: View {
             guard ground == nil, let timeline = model.timeline, let routes = reads as? (any EnduranceReads & RouteMapReads) else { return }
             let found = await SameGroundLoad.load(id, timeline, routes, timeZone)
             if !Task.isCancelled { ground = found }
+        }
+    }
+
+    /// From a split to the map, its playhead at the split's start.
+    private var goer: ((Double) -> Void)? {
+        guard model.timeline != nil else { return nil }
+        return { t in
+            at = t
+            part = .overview
         }
     }
 
@@ -354,7 +327,7 @@ struct ActivityDetailView: View {
 
     /// Only those with something in them, always in this order. A track run opens on its workout.
     private var parts: [Part] {
-        [model.reps == nil ? nil : .workout, .overview, .charts, model.climbs.isEmpty && model.laps.isEmpty ? nil : .splits].compactMap { $0 }
+        [model.reps == nil ? nil : .workout, .overview, .charts, model.climbs.isEmpty && model.laps.isEmpty && model.splits == nil ? nil : .splits].compactMap { $0 }
     }
     private var showing: Part { part.flatMap { parts.contains($0) ? $0 : nil } ?? (model.isTrack ? parts[0] : .overview) }
 
@@ -367,7 +340,7 @@ struct ActivityHeader: View {
     let model: ActivityDetailModel
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(model.title).font(Words.title)
+            RenamableTitle(id: model.id, title: model.title)
             Text(model.subtitle).foregroundStyle(Theme.textDim)
             Text(model.origin).foregroundStyle(Theme.textDim)
             Text(model.rating).font(Words.strong).padding(.top, 4)
@@ -616,9 +589,11 @@ private struct ChannelPlot: View, Equatable {
 
 struct LapTable: View {
     let laps: [LapRow]
+    /// Without a name where the switch above it says it.
+    var isNamed = true
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Laps").font(Words.strong)
+            if isNamed { Text("Laps").font(Words.strong) }
             Grid(alignment: .trailing, horizontalSpacing: 18, verticalSpacing: 5) {
                 GridRow {
                     ForEach(LapRow.heads, id: \.self) { Text($0).foregroundStyle(Theme.textDim) }
@@ -637,53 +612,6 @@ struct LapTable: View {
             }
             .font(Words.plain.monospacedDigit())
         }
-    }
-}
-
-// MARK: Weight (the Body page itself is BodyScreen.swift)
-
-struct WellnessTileView: View {
-    let tile: WellnessTile
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(tile.title).font(Words.strong)
-                Spacer()
-                Text(tile.attribution).font(Words.small).foregroundStyle(Theme.textDim)
-            }
-            Text(tile.value).font(Words.title).monospacedDigit()
-            Text(tile.valueNote).font(Words.small).foregroundStyle(Theme.textDim)
-            if !tile.points.isEmpty {
-                Chart {
-                    if let band = tile.band {
-                        RectangleMark(
-                            xStart: .value("Day", tile.days.lowerBound), xEnd: .value("Day", tile.days.upperBound),
-                            yStart: .value("Band", band.lowerBound), yEnd: .value("Band", band.upperBound)
-                        )
-                        .foregroundStyle(Theme.textDim.opacity(0.2))
-                    }
-                    ForEach(tile.points) { p in
-                        // Nights are points, not a line: nothing is drawn for a missing one.
-                        PointMark(x: .value("Day", p.day), y: .value(tile.title, p.value))
-                            .symbol { Circle().fill(p.typed ? Theme.card : Theme.text).overlay(Circle().strokeBorder(Theme.text, lineWidth: 1.5)).frame(width: 7, height: 7) }
-                    }
-                }
-                .chartXScale(domain: tile.days.lowerBound...tile.days.upperBound)
-                .chartYScale(domain: .automatic(includesZero: false))
-                .chartXAxis(.hidden)
-                .frame(height: 90)
-                HStack {
-                    Text("\(tile.days.count) days")
-                    Spacer()
-                    Text("today")
-                }
-                .font(Words.small).foregroundStyle(Theme.textDim)
-            }
-            Text(tile.bandText).font(Words.small).foregroundStyle(Theme.textDim)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .screenCard()
     }
 }
 #endif

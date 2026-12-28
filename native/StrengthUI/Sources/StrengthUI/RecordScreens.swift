@@ -65,7 +65,7 @@ public struct RecordScreen<Detail: View>: View {
             }
             .frame(minWidth: 440, maxWidth: .infinity, maxHeight: .infinity)
         }
-        .task(id: reload &* 1_000 &+ asked / 200) { await load() }
+        .task(id: [reload, asked, GivenNames.revision]) { await load() }
         // After this update: the pane may only just have been shown.
         .onChange(of: search, initial: true) { _, asked in if asked > 0 { Task { isSearching = true } } }
     }

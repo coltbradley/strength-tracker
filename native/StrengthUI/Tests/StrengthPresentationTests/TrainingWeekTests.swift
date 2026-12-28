@@ -210,7 +210,7 @@ struct WeekTests {
         #expect(m.totals.map(\.label) == ["Lifting", "Load", "Legs", "Run", "Plan"])
         #expect(m.totals[0].value == "1 session · 14 working sets · 4,120 kg moved")
         #expect(m.totals[2].value == "quads 6 · glutes 4.5 · hamstrings 0 · calves 0 · adductors 0")
-        #expect(m.totals[3].value == "2 runs · 72 min · 12.3 km · ↑24 m · ↓22 m + 1 unknown")
+        #expect(m.totals[3].value == "72 min · 12.3 km · 2 runs · ↑24 m · ↓22 m + 1 unknown")
         #expect(m.totals[4].value == "Lifting days planned 4 · done 1")
         #expect(m.totals[4].detail == "sessions done: 1 lift, 2 runs · your minimum: 3 lifts, 2 runs")
         w.picture.season?.lead = "endurance"
@@ -291,7 +291,7 @@ struct WeekTests {
         #expect(t[0].value == "No sets this week")
         #expect(t[1].value == "No sessions this week")
         #expect(t[2].value == "No lower-body working sets logged this week")
-        #expect(t[3].value == "1 run · time unknown · distance unknown · ascent unknown · descent unknown")
+        #expect(t[3].value == "time unknown · distance unknown · 1 run · ascent unknown · descent unknown")
         #expect(t[3].detail == "1 walk or hike not in these sums")
         #expect(t[4].value == "Lifting days planned 6 · done 1")
         #expect(t[4].detail?.hasPrefix("sessions done:") == true)

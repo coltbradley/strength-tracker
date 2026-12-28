@@ -31,6 +31,10 @@ struct SessionDetailView: View {
     /// The other sessions of this day of the plan.
     @State private var sameWorkout: Set<String> = []
     @State private var sharing: SharedSession?
+    @AppStorage(Folds.key) private var folds = ""
+    /// Lifts opened or closed by hand on this visit, against the choice kept for all of them.
+    @State private var turned: Set<String> = []
+    @State private var renaming = false
 
     /// The unit the session was logged in, when it has just ended; else the account's.
     private let loggedIn: LoadUnit?
@@ -62,9 +66,10 @@ struct SessionDetailView: View {
                 problems
                 if let last { dim(last) }
                 if read {
+                    if page.lifts.count > 1 { foldAll(page.lifts) }
                     ForEach(page.lifts) { lift in
                         SessionLiftCard(lift: lift, name: names[lift.id], review: SetReceipt.needsReview("").label,
-                                        best: Bests.words(bests[lift.id] ?? []), last: against[lift.id]?.lastTime,
+                                        best: Bests.words(bests[lift.id] ?? []), last: against[lift.id]?.lastTime, isOpen: isOpen(lift.id),
                                         fix: canFix ? { id in fixing = sets.first { $0.id == id }?.row } : nil) { openLift = lift.id }
                     }
                 }
@@ -103,12 +108,46 @@ struct SessionDetailView: View {
 
     @ViewBuilder
     func header(_ page: SessionPage) -> some View {
-        Text(SessionPage.title(label: title, lifts: page.lifts.compactMap { names[$0.id] }))
-            .font(Typeface.sans(28, .heavy, relativeTo: .title)).foregroundStyle(Theme.text)
-            .accessibilityAddTraits(.isHeader)
+        let lifts = page.lifts.compactMap { names[$0.id] }, name = SessionPage.title(session: id, label: title, lifts: lifts)
+        HStack(alignment: .firstTextBaseline, spacing: Tokens.s3) {
+            Text(name)
+                .font(Typeface.sans(28, .heavy, relativeTo: .title)).foregroundStyle(Theme.text)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("session-title")
+            // Once its own name is known: an open one is still the plan's day.
+            if read, summary?.endedAt != nil {
+                RenamePencil { renaming = true }
+                    .accessibilityIdentifier("session-rename")
+                    .sheet(isPresented: $renaming) {
+                        RenameSheet(.session, id: id, title: name, original: SessionPage.original(label: title, lifts: lifts))
+                    }
+            }
+        }
         if let line { Text(line).font(Words.body).foregroundStyle(Theme.textDim).accessibilityIdentifier("session-line") }
         if let note = summary?.notes, !note.isEmpty {
             Text(note).font(Words.body).foregroundStyle(Theme.text)
+        }
+    }
+
+    // MARK: Folding
+
+    private func isOpen(_ lift: String) -> Binding<Bool> {
+        Binding(get: { Folds.isOpen(.sessionLifts, in: folds) != turned.contains(lift) },
+                set: { _ in turned.formSymmetricDifference([lift]) })
+    }
+
+    /// All of them to one line each, or back; how it is left is how the next workout opens.
+    private func foldAll(_ lifts: [SessionPage.Lift]) -> some View {
+        let anyOpen = lifts.contains { !$0.staysOpen && isOpen($0.id).wrappedValue }
+        return HStack {
+            Text("\(lifts.count) lifts").eyebrow(weight: .bold).accessibilityAddTraits(.isHeader)
+            Spacer()
+            Button(anyOpen ? "Fold all" : "Open all") {
+                turned = []
+                folds = Folds.setting(.sessionLifts, open: !anyOpen, in: folds)
+            }
+            .buttonStyle(LinkButtonStyle())
+            .accessibilityIdentifier("fold-session-lifts")
         }
     }
 
@@ -116,7 +155,7 @@ struct SessionDetailView: View {
 
     func picture(_ page: SessionPage) -> SessionPicture? {
         let started = summary.flatMap { ISOTime.date($0.startedAt) }
-        return SessionPicture.build(page: page, title: SessionPage.title(label: title, lifts: page.lifts.compactMap { names[$0.id] }),
+        return SessionPicture.build(page: page, title: SessionPage.title(session: id, label: title, lifts: page.lifts.compactMap { names[$0.id] }),
                                     names: names, bests: bests, day: started.map { Dates.localDate($0, .current) } ?? model.localDate,
                                     started: started, ended: summary?.endedAt.flatMap(ISOTime.date))
     }
@@ -420,6 +459,11 @@ struct QueueView: View {
         case .editBodyweight: "Weigh-in correction"
         case .deleteBodyweight: "Weigh-in removed"
         case .sendFeedback: "Problem report"
+        case .logRunFuel: "Fuel on a run"
+        case .addFuelPreset: "New fuel product"
+        case .retireFuelPreset: "Fuel product removed"
+        case .skipFuelPrompt: "Fuel question put away"
+        case .renameActivity, .renameSession, .renamePlannedWorkout: "New name"
         }
     }
 
