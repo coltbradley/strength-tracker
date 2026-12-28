@@ -7119,6 +7119,87 @@ await db.exec("reset role;");
     assertEq((await sportOf(h.id))[0], "run", "so a later rename is followed");
   });
 
+  // ---- a run the athlete renamed: name differs from source_name
+  let renames = 0;
+  const rename = async (id, name, o = {}) => (await asUser(o.as ?? GA, `select apply_mutation($1::jsonb) as r`, [JSON.stringify({
+    mutation_id: o.mid ?? `99999999-0000-4000-8000-${String(++renames).padStart(12, "0")}`, name: "rename_activity", version: 1,
+    client: { platform: "ios", build: "t" }, args: { activity_id: id, name } })])).rows[0].r;
+  const nameOf = async (id) => { const r = await actRow(id); return [r.name, r.source_name]; };
+  const titled = async (o, title) => {
+    const a = await svcAct(o);
+    await asService(`update activities set name = $2, source_name = $2 where id = $1`, [a.id, title]);
+    return a;
+  };
+
+  await check("names: the owner renames a run, a replay changes nothing, and blank goes back to the watch's title", async () => {
+    const a = (await asService(`insert into activities (user_id, source, external_id, sport, started_at, elapsed_s, name, source_name)
+      values ($1, 'garmin', 'name-a', 'running', '2025-04-01T07:00:00Z', 3600, 'Morning Run', 'forged') returning id`, [GA])).rows[0];
+    assertEq(await nameOf(a.id), ["Morning Run", "Morning Run"], "the import's title is the source's, whatever the writer says");
+    const mid = "99999999-0000-4000-8000-0000000000ff";
+    const r = await rename(a.id, "  Canyon loop ", { mid });
+    assertEq([r.status, r.data], ["accepted", { renamed: true, activity_id: a.id }], "accepted; the ledger holds no name");
+    assertEq(await nameOf(a.id), ["Canyon loop", "Morning Run"], "trimmed, the source's kept");
+    await rename(a.id, "Later");
+    assertEq((await rename(a.id, "  Canyon loop ", { mid })).replayed, true, "the first one, sent again");
+    assertEq((await nameOf(a.id))[0], "Later", "does not undo the later one");
+    for (const blank of [null, "   "]) {
+      await rename(a.id, "Mine");
+      await rename(a.id, blank);
+      assertEq(await nameOf(a.id), ["Morning Run", "Morning Run"], `back with ${JSON.stringify(blank)}`);
+    }
+  });
+
+  await check("names: another account is refused, so is a name that is not one short line, and source_name is not the owner's", async () => {
+    const a = await titled({ source: "garmin", ext: "name-b", at: "2025-04-02T07:00:00Z", fidelity: 10 }, "Morning Run");
+    const other = (await db.query(`select id from auth.users where id <> $1 limit 1`, [GA])).rows[0].id;
+    assertEq([(await rename(a.id, "Theirs", { as: other })).code, (await rename("99999999-0000-4000-8000-00000000dead", "x")).code], ["activity_not_found", "activity_not_found"], "not theirs, or not there");
+    for (const bad of ["a\nb", "a\tb", "a\u202eb", "a\u200bb", "a\u2028b", "x".repeat(81), 7]) {
+      assertEq((await rename(a.id, bad)).code, "invalid_args", JSON.stringify(bad));
+    }
+    assertEq((await rename(a.id, "é".repeat(80))).status, "accepted", "80 characters, not bytes");
+    assertEq(await asUser(GA, `update activities set source_name = 'x' where id = $1`, [a.id]).then(() => null, (e) => e.code), "42501", "not editable");
+  });
+
+  await check("names: a re-sync, an attached file and a title changed at the source all leave the athlete's name", async () => {
+    const at = "2025-04-03T07:00:00Z";
+    const a = await titled({ source: "garmin", ext: "name-c", at, fidelity: 10 }, "Morning Run");
+    await rename(a.id, "Canyon loop");
+    // endurance-sync's insert, with the title since changed at Garmin.
+    await asService(`insert into activities (user_id, source, external_id, sport, started_at, elapsed_s, name)
+      values ($1, 'garmin', 'name-c', 'running', $2, 3600, 'Renamed at Garmin') on conflict (user_id, source, external_id) do nothing`, [GA, at]);
+    await attach(a.id, { at, raw: "running:trail", file: "580:1" });
+    assertEq(await nameOf(a.id), ["Canyon loop", "Morning Run"], "kept");
+  });
+
+  await check("names: whichever copy of a run comes to count, the athlete's name is on it, and can still be taken back", async () => {
+    // An import outranks the renamed row.
+    const g = await titled({ source: "garmin", ext: "name-d", at: "2025-04-04T07:00:00Z", fidelity: 10 }, "Morning Run");
+    await rename(g.id, "Canyon loop");
+    const up = await svcAct({ source: "fit_upload", ext: "name-d-up", at: "2025-04-04T07:00:00Z", fidelity: 40 });
+    assertEq([(await actRow(g.id)).duplicate_of, await nameOf(up.id)], [up.id, ["Canyon loop", "Morning Run"]], "carried by the import");
+    // Renamed by the id the phone still holds: it goes to the row that counts.
+    assertEq((await rename(g.id, "River loop")).data.activity_id, up.id, "the counted row");
+    assertEq([(await nameOf(up.id))[0], (await nameOf(g.id))[0]], ["River loop", "Canyon loop"], "named there");
+    await rename(up.id, null);
+    assertEq(await nameOf(up.id), ["Morning Run", "Morning Run"], "taken back");
+
+    // Two live rows until a file says they are one; the one with the watch's own title wins.
+    const mine = await titled({ source: "archive", ext: "name-e-gpx", at: "2025-04-05T07:10:00Z", fidelity: 20, file: "580:2" }, "Track");
+    const g2 = await titled({ source: "garmin", ext: "name-e", at: "2025-04-05T07:00:00Z", fidelity: 10 }, "Morning Run");
+    await rename(mine.id, "Canyon loop");
+    await attach(g2.id, { at: "2025-04-05T07:10:00Z", file: "580:2" });
+    assertEq([(await actRow(mine.id)).duplicate_of, await nameOf(g2.id)], [g2.id, ["Canyon loop", "Track"]], "carried by the regrouping");
+
+    // A name taken back on the counted row is not revived by a hidden copy that takes over.
+    const at = "2025-04-06T07:00:00Z";
+    const g3 = await titled({ source: "garmin", ext: "name-f", at, fidelity: 10, file: "580:3" }, "Morning Run");
+    await rename(g3.id, "Old");
+    const gpx = await svcAct({ source: "archive", ext: "name-f-gpx", at, fidelity: 20, file: "580:3" });
+    await rename(gpx.id, null);
+    await attach(g3.id, { at, file: "580:3" });
+    assertEq([(await actRow(gpx.id)).duplicate_of, await nameOf(g3.id)], [g3.id, ["Morning Run", "Morning Run"]], "not revived");
+  });
+
   // ---- ST-57 (BE-113): measurements that contradict each other
   const measured = async (o) => (await asService(`insert into activities
       (user_id, source, external_id, sport, started_at, elapsed_s, moving_s, distance_m, avg_hr, max_hr, measurement_conflicts)
@@ -8359,7 +8440,7 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
   // touch beyond this comes from its `authenticated` membership, which M5
   // narrows; a new table here is a reviewed decision, not drift.
   const MUTATOR_TABLE_GRANTS = [
-    "activities:SELECT",
+    "activities:SELECT", "activities:UPDATE",
     "block_reviews:SELECT", "block_reviews:UPDATE", "bodyweight_log:DELETE", "bodyweight_log:INSERT", "bodyweight_log:SELECT", "bodyweight_log:UPDATE",
     "checkins:INSERT", "checkins:SELECT",
     "client_mutations:INSERT", "client_mutations:SELECT",
@@ -8721,11 +8802,11 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
   const addSet = (uid, sid, setId) => asUser(uid, `insert into sets (id, user_id, session_id, exercise_id, set_index, set_type, load_kg, reps)
     values ('${setId}', '${uid}', '${sid}', 'Barbell_Squat', 0, 'working', 100, 5)`);
 
-  await check("registry: the four session lifecycle mutations are published as queued v1", async () => {
+  await check("registry: the five session mutations are published as queued v1", async () => {
     const r = await db.query(`select name, min_version, max_version, mode from mutation_versions
       where name like '%session' order by 1`);
     assertEq(r.rows.map((x) => `${x.name}:${x.min_version}-${x.max_version}:${x.mode}`), [
-      "discard_session:1-1:queued", "finish_session:1-1:queued", "patch_session:1-1:queued", "start_session:1-1:queued",
+      "discard_session:1-1:queued", "finish_session:1-1:queued", "patch_session:1-1:queued", "rename_session:1-1:queued", "start_session:1-1:queued",
     ], "registry rows");
   });
 
@@ -8906,6 +8987,24 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     assertEq([rediscard.status, rediscard.code], ["rejected", "23514"], "and once it has a set it cannot be discarded again");
   });
 
+  await check("rename_session: the owner names a finished workout whose day is locked; the plan keeps its own; blank goes back", async () => {
+    const named = async () => (await db.query(`select name from sessions where id = $1`, [MS(10)])).rows[0].name;
+    const id = nextId();
+    const r = await run(SU, "rename_session", { session_id: MS(10), name: " Heavy day " }, id);
+    assertEq([r.status, r.data, await named()], ["accepted", { renamed: true, session_id: MS(10) }, "Heavy day"], "named; the ledger holds no name");
+    await run(SU, "rename_session", { session_id: MS(10), name: "Later" });
+    assertEq([(await run(SU, "rename_session", { session_id: MS(10), name: " Heavy day " }, id)).replayed, await named()], [true, "Later"], "a replay undoes nothing");
+    assertEq((await run(SO, "rename_session", { session_id: MS(10), name: "Theirs" })).code, "parent_missing", "not another account's");
+    assertEq((await run(SU, "rename_session", { session_id: MS(10) })).code, "invalid_args", "a name left out is not a blank one");
+    assertEq((await run(SU, "rename_session", { session_id: MS(10), name: "a\nb" })).code, "invalid_args", "one line");
+    // The column holds it too: the owner can write the row without the mutation.
+    for (const bad of ["", " x", "a\nb", "a\u200bb", "x".repeat(81)]) {
+      assertEq(await asUser(SU, `update sessions set name = $2 where id = $1`, [MS(10), bad]).then(() => null, (e) => e.code), "23514", JSON.stringify(bad));
+    }
+    await run(SU, "rename_session", { session_id: MS(10), name: "" });
+    assertEq(await named(), null, "the plan's name again");
+  });
+
   // --- record mutations (20261207070100) and plan wrappers (070200) ---------
   const RS = (n) => `55555555-0000-4000-8000-0000000d${String(n).padStart(4, "0")}`;
   const RP = (n) => `66666666-0000-4000-8000-0000000d${String(n).padStart(4, "0")}`;
@@ -8928,7 +9027,7 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
       "delete_cycle_event:queued", "discard_program_draft:online", "dismiss_block_review:queued", "dismiss_cost_label:queued", "dismiss_external_plan:online", "dismiss_injury_proposal:queued", "edit_bodyweight:queued", "import_external_plan:online",
       "log_bodyweight:queued", "log_checkin:queued", "log_cycle_event:queued", "log_set:queued", "match_effort:queued",
       "open_prompt:queued", "open_symptom_episode:queued", "read_block_review:queued", "record_pain_check:queued", "record_red_flags:queued",
-      "remove_cost_label:queued", "set_cost_label:queued", "set_cycle_context:queued", "set_exercise_note:queued", "set_exercise_pref:queued", "set_set_note:queued",
+      "remove_cost_label:queued", "rename_activity:queued", "set_cost_label:queued", "set_cycle_context:queued", "set_exercise_note:queued", "set_exercise_pref:queued", "set_set_note:queued",
       "skip_entries:queued", "stop_cycle_tracking:queued", "swap_day_order:online", "void_set:queued", "withdraw_external_plan:online",
     ], "registry rows");
   });
@@ -9636,6 +9735,9 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
       await go("skip", "skip_entries", { session_id: MS(40), skips: [{ id: RW(40), exercise_id: "Barbell_Squat", scope: "exercise" }] });
       await go("finish", "finish_session", { session_id: MS(40), patch: { ended_at: iso(1000) }, field_timestamps: { ended_at: iso(1000) } });
       await go("discard", "discard_session", { session_id: MS(41), patch: { discarded_at: iso(0) }, field_timestamps: { discarded_at: iso(0) } });
+      await go("name_session", "rename_session", { session_id: MS(40), name: "M5" });
+      await db.query(`insert into activities (id, user_id, source, external_id, sport, started_at, elapsed_s) values ($1, $2, 'garmin', 'm5', 'run', '2026-12-01T07:00:00Z', 60)`, [RW(168), SU]);
+      await go("name_activity", "rename_activity", { activity_id: RW(168), name: "M5" });
       await go("bw_log", "log_bodyweight", { id: RW(41), measured_at: iso(60_000), weight_kg: 80 });
       await go("bw_edit", "edit_bodyweight", { id: RW(41), weight_kg: 80.5 });
       await go("bw_delete", "delete_bodyweight", { id: RW(41) });
