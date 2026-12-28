@@ -301,7 +301,11 @@ private func setRow(_ id: String, _ ex: String, _ s: String, _ at: String) -> Se
             #"{"id":"s\#(i)","session_id":"A","exercise_id":"squat","set_index":\#(i),"set_type":"working","load_kg":100,"reps":5,"performed_at":"2026-12-07T10:00:00+00:00","load_entry":"total","entered_load":null,"rpe":null}"#
         }.joined(separator: ",") + "]"
     }
-    private func source(_ answers: [(Int, String)]) throws -> RecordService { RecordService(reads: try reads(Script(answers)), ownerId: "o") }
+    private func source(_ answers: [(Int, String)], byView: [String: (Int, String)] = [:]) throws -> RecordService {
+        let script = Script(answers)
+        script.byView = byView
+        return RecordService(reads: try reads(script), ownerId: "o")
+    }
 
     @Test func oneReadIsAllOfAShortLogWithThisPhonesOverIt() async throws {
         let log = try MutationLog.inMemory(ownerId: "o")
@@ -316,7 +320,9 @@ private func setRow(_ id: String, _ ex: String, _ s: String, _ at: String) -> Se
             #"{"kind":"rep_capacity","load_kg":\#(kg),"measure":"reps","session_id":"\#(session)","performed_at":"2026-01-01T00:00:00+00:00","best_value":\#(reps)}"#
         }
         let points = "[\(point(120, 3, "old")),\(point(100, 5, "A")),\(point(130, 1, "now"))]"
-        let h = try #require(await try source([(200, rows(400)), (200, "[]"), (200, "[]"), (200, points)]).history(of: "squat", besides: "now", log: []))
+        let h = try #require(await try source([(200, rows(400))], byView: [
+            "v_session_best_e1rm": (200, "[]"), "v_strength_benchmark_points": (200, points),
+        ]).history(of: "squat", besides: "now", log: []))
         #expect(h.sets.count == 400 && h.older == [.init(kg: 120, reps: 3)])
     }
 
@@ -327,6 +333,15 @@ private func setRow(_ id: String, _ ex: String, _ s: String, _ at: String) -> Se
         let s = try source([(200, rows(1)), (-1, "")])
         #expect(await s.history(of: "squat", besides: "D", log: []) != nil)
         #expect(await s.history(of: "squat", besides: "D", log: []) == nil)
+    }
+
+    // Three reads made together: one that fails still means there is no answer.
+    @Test func aLiftsRecordsAreWholeOrNotThere() async throws {
+        let e1rm = #"[{"exercise_id":"squat","session_id":"A","performed_at":"2026-12-07T10:00:00+00:00","best_e1rm_kg":140}]"#
+        let point = #"[{"kind":"rep_capacity","load_kg":120,"measure":"reps","session_id":"A","performed_at":"2026-12-07T10:00:00+00:00","best_value":5}]"#
+        let whole = try await source([], byView: ["v_session_best_e1rm": (200, e1rm), "v_strength_benchmark_points": (200, point)]).lift(exerciseId: "squat")
+        #expect(whole?.stale == nil && whole?.value.bestE1rm?.bestE1rmKg == 140 && whole?.value.recentE1rms.count == 1 && whole?.value.reps.count == 1)
+        #expect(try await source([], byView: ["v_session_best_e1rm": (200, e1rm), "v_strength_benchmark_points": (-1, "")]).lift(exerciseId: "squat") == nil)
     }
 
     // What a finished lift is read against may be a saved copy, and then says so.

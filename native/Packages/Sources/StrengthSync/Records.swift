@@ -438,41 +438,57 @@ public final class RecordService: RecordSource {
 
     public func recordIndex() async -> Cached<RecordIndex>? {
         await reads.cached("record_index", "record-index") {
-            let sets: (rows: [RecordSetRow], truncated: Bool) = try await newestFirst(
-                "v_live_sets", "id,exercise_id,session_id,performed_at", at: \.performedAt, key: \.id)
-            let e1rms: (rows: [SessionE1rm], truncated: Bool) = try await newestFirst(
-                "v_session_best_e1rm", "exercise_id,session_id,performed_at,best_e1rm_kg", at: \.performedAt, key: \.id)
+            // Neither needs the other, so they are one wait.
+            async let setScan = indexSets()
+            async let e1rmScan = indexE1rms()
+            let (sets, e1rms) = try await (setScan, e1rmScan)
             return RecordIndex(entries: Records.buildIndex(sets: sets.rows, e1rms: e1rms.rows),
                                truncated: sets.truncated || e1rms.truncated)
         }
     }
 
+    private func indexSets() async throws -> (rows: [RecordSetRow], truncated: Bool) {
+        try await newestFirst("v_live_sets", "id,exercise_id,session_id,performed_at", at: \.performedAt, key: \.id)
+    }
+
+    private func indexE1rms() async throws -> (rows: [SessionE1rm], truncated: Bool) {
+        try await newestFirst("v_session_best_e1rm", "exercise_id,session_id,performed_at,best_e1rm_kg", at: \.performedAt, key: \.id)
+    }
+
     public func sessionE1rms() async -> Cached<[SessionE1rm]>? {
         await reads.cached("session_e1rms", "session-e1rms") {
-            let e1rms: (rows: [SessionE1rm], truncated: Bool) = try await newestFirst(
-                "v_session_best_e1rm", "exercise_id,session_id,performed_at,best_e1rm_kg", at: \.performedAt, key: \.id)
-            return e1rms.rows
+            try await indexE1rms().rows
         }
     }
 
     public func lift(exerciseId: String) async -> Cached<LiftRecords>? {
         await reads.cached("lift_records", "lift:\(exerciseId)") {
-            let e1rm = [("select", "exercise_id,session_id,performed_at,best_e1rm_kg"), ("exercise_id", "eq.\(exerciseId)")]
-            let best = try reads.decode([SessionE1rm].self, try await reads.get(
-                "v_session_best_e1rm", e1rm + [("order", "best_e1rm_kg.desc,performed_at.asc"), ("limit", "1")]))
+            // None of the three needs another, so they are one wait.
+            async let bestRead = estimates(exerciseId, order: "best_e1rm_kg.desc,performed_at.asc", limit: 1)
             // More than one a day for 26 weeks. Counted, not cut by date, so a lift left alone for longer still has its newest.
-            let recent = try reads.decode([SessionE1rm].self, try await reads.get(
-                "v_session_best_e1rm", e1rm + [("order", "performed_at.desc"), ("limit", "200")]))
-            let points: (rows: [RepRecord], truncated: Bool) = try await Self.scan(at: \.performedAt, key: \.id) { cursor, strict in
-                var q = [("select", "kind,load_kg,measure,session_id,performed_at,best_value"), ("exercise_id", "eq.\(exerciseId)"),
-                         ("order", "performed_at.desc"), ("limit", "\(Self.page)")]
-                if let cursor { q.append(("performed_at", "\(strict ? "lt" : "lte").\(cursor)")) }
-                return try reads.decode([RepRecord].self, try await reads.get("v_strength_benchmark_points", q))
-            }
+            async let recentRead = estimates(exerciseId, order: "performed_at.desc", limit: 200)
+            async let pointsRead = benchmarkPoints(exerciseId)
+            let (best, recent, points) = try await (bestRead, recentRead, pointsRead)
             let since = LiftPage.since(Date())
             return LiftRecords(bestE1rm: best.first, recentE1rms: recent, reps: Records.best(points.rows),
                                points: points.rows.filter { p in ISOTime.date(p.performedAt).map { $0 >= since } ?? false },
                                truncated: points.truncated)
+        }
+    }
+
+    private func estimates(_ exerciseId: String, order: String, limit: Int) async throws -> [SessionE1rm] {
+        try reads.decode([SessionE1rm].self, try await reads.get("v_session_best_e1rm", [
+            ("select", "exercise_id,session_id,performed_at,best_e1rm_kg"), ("exercise_id", "eq.\(exerciseId)"),
+            ("order", order), ("limit", "\(limit)"),
+        ]))
+    }
+
+    private func benchmarkPoints(_ exerciseId: String) async throws -> (rows: [RepRecord], truncated: Bool) {
+        try await Self.scan(at: \.performedAt, key: \.id) { cursor, strict in
+            var q = [("select", "kind,load_kg,measure,session_id,performed_at,best_value"), ("exercise_id", "eq.\(exerciseId)"),
+                     ("order", "performed_at.desc"), ("limit", "\(Self.page)")]
+            if let cursor { q.append(("performed_at", "\(strict ? "lt" : "lte").\(cursor)")) }
+            return try reads.decode([RepRecord].self, try await reads.get("v_strength_benchmark_points", q))
         }
     }
 

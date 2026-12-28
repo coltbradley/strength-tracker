@@ -9,15 +9,20 @@ import StrengthStore
 
 private let config = SupabaseConfig(url: URL(string: "https://example.supabase.co")!, anonKey: "anon")
 
-/// Scripted HTTP answers, in order.
+/// Scripted HTTP answers, in order. Requests made together are taken one at a
+/// time, in whichever order they come; `byView` answers those by what they ask.
 final class Script: @unchecked Sendable {
+    private let lock = NSLock()
+    var byView: [String: (Int, String)] = [:]
     var answers: [(Int, String)]
     var requests: [URLRequest] = []
     var waits: [Duration] = []
     init(_ answers: [(Int, String)]) { self.answers = answers }
     func load(_ r: URLRequest) async throws -> (Data, URLResponse) {
-        requests.append(r)
-        let (status, body) = answers.isEmpty ? (201, "") : answers.removeFirst()
+        let (status, body) = lock.withLock {
+            requests.append(r)
+            return byView[r.url!.lastPathComponent] ?? (answers.isEmpty ? (201, "") : answers.removeFirst())
+        }
         if status == -1 { throw URLError(.notConnectedToInternet) }
         return (Data(body.utf8), HTTPURLResponse(url: r.url!, statusCode: status, httpVersion: nil, headerFields: nil)!)
     }

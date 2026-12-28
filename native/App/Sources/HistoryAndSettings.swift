@@ -280,7 +280,10 @@ struct SessionDetailView: View {
                                                    settled: record.isFresh ? sent : [])) ?? []
         async let notesAnswer = account.records.setNotes(sessionId: id, setIds: sets.map(\.id))
         async let skipsAnswer = account.records.skips(sessionId: id)
+        // The names of the lifts are known to be needed now; those only skipped are asked for after.
+        async let named: Void = nameExercises(account)
         let savedNotes = await notesAnswer, savedSkips = await skipsAnswer
+        await named
         record.knowsServerNotes = savedNotes != nil && savedNotes?.stale == nil
         stale = server?.stale == nil ? nil : server
         // Begun here, all of it is in this phone's log: nothing is missing offline.
