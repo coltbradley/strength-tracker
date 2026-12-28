@@ -170,12 +170,19 @@ struct PostgRESTEnduranceReadsTests {
     @Test("a season's lines come with their own runs only, and from an older server with none")
     func skiLines() async throws {
         let server = StubServer()
-        server.route("activity_routes", 200, #"[{"activity_id":"a1","segments":["_p~iF~ps|U_ulLnnqC"]},{"activity_id":"a2","segments":["_p~iF~ps|U"]}]"#)
+        server.route("activity_routes", 200, #"[{"activity_id":"a1","derived_at":"x","segments":["_p~iF~ps|U_ulLnnqC"]},{"activity_id":"a2","derived_at":"x","segments":["_p~iF~ps|U"]}]"#)
         server.route("v_ski_legs", 200, #"[{"activity_id":"a1","leg_index":1,"kind":"run","started_at":"x","ended_at":"y","vertical_m":"440.0","distance_m":null,"max_speed_mps":null,"start_fraction":"0.1","end_fraction":"0.2"}]"#)
         let reads = makeReads(server)
         let got = try #require(await reads.skiLines(season: "north-2026", days: ["a1", "a2", "a3"])).value
         #expect(got.map(\.activityId) == ["a1", "a2"] && got.map(\.runs.count) == [1, 0] && got[0].runs[0].startFraction == 0.1)
         #expect(server.query("v_ski_legs")["kind"] == ["eq.run"])
+        // Again: what is saved is not fetched, until the server made a line anew.
+        let before = server.requests.count
+        #expect(await reads.skiLines(season: "north-2026", days: ["a1", "a2", "a3"])?.value == got)
+        #expect(!server.requests.dropFirst(before).contains { $0.url!.query!.contains("segments") })
+        server.route("activity_routes", 200, #"[{"activity_id":"a1","derived_at":"y","segments":["_p~iF~ps|U"]},{"activity_id":"a2","derived_at":"x","segments":["_p~iF~ps|U"]}]"#)
+        #expect(await reads.skiLines(season: "north-2026", days: ["a1", "a2"])?.value.map(\.segments) == [["_p~iF~ps|U"], ["_p~iF~ps|U"]])
+        #expect(server.query("activity_routes")["activity_id"] == [#"in.("a1")"#])
         // Another season's saved copy never answers for this one.
         server.offline = true
         #expect(await reads.skiLines(season: "south-2026", days: ["a9"]) == nil)

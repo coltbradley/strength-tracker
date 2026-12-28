@@ -583,12 +583,15 @@ public struct SkiDayRecord: Codable, Hashable, Sendable {
 /// own and nobody else's, like the route it is (ST-177).
 public struct SkiDayLine: Codable, Hashable, Sendable {
     public var activityId: String
+    /// When the server made the line; nil in a copy saved by an older build.
+    public var derivedAt: String?
     /// Encoded polylines, as in `ActivityRoute`.
     public var segments: [String]
     public var runs: [SkiLeg]
 
-    public init(activityId: String, segments: [String], runs: [SkiLeg]) {
+    public init(activityId: String, derivedAt: String? = nil, segments: [String], runs: [SkiLeg]) {
         self.activityId = activityId
+        self.derivedAt = derivedAt
         self.segments = segments
         self.runs = runs
     }

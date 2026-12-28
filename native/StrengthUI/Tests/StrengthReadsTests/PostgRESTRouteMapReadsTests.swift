@@ -42,6 +42,22 @@ struct PostgRESTRouteMapReadsTests {
         #expect(await reads.recordedRoutes()?.value.isEmpty == true)
     }
 
+    @Test("the light line is read, and the whole one only where there is no light one, or the server is older")
+    func light() async throws {
+        let server = StubServer()
+        server.route("v_live_activities", 200, Self.live)
+        server.route("activity_routes", 200, Self.routes(#"{"activity_id":"a1","derived_at":"x","light_segments":["_p~iF~ps|U"],"segments":["_p~iF~ps|U_ulLnnqC"]}"#))
+        #expect(await makeReads(server).recordedRoutes()?.value.map(\.segments) == [["_p~iF~ps|U"]])
+        #expect(!server.requests.contains { $0.url!.query!.contains(",segments") })
+
+        server.route("activity_routes", 200, Self.routes(#"{"activity_id":"a1","derived_at":"x","light_segments":null,"segments":["_p~iF~ps|U_ulLnnqC"]}"#))
+        #expect(await makeReads(server).recordedRoutes()?.value.map(\.segments) == [["_p~iF~ps|U_ulLnnqC"]])
+
+        server.lacks = "light_segments"
+        let older = try #require(await makeReads(server).recordedRoutes())
+        #expect(older.stale == nil && older.value.map(\.segments) == [["_p~iF~ps|U_ulLnnqC"]])
+    }
+
     @Test("offline serves the last whole answer; refused with nothing saved is no answer")
     func offline() async throws {
         let server = StubServer()

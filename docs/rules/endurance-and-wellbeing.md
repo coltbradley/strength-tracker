@@ -116,6 +116,10 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   breaks the line there. No row is stored when nothing is left: an empty route
   never exists, and a re-derivation that empties a row deletes it, since the
   old one shows more than the radius now allows.
+- `segments` leaves out only what is finer than GPS noise (a metre);
+  `light_segments` (20261228110000) is the same line with at most 500 points, of
+  the points in `segments`, and is what a reader of many activities asks for. A
+  leg's fractions are shares of `segments`, never of the light line.
 - Never exposed beyond its owner: no view and no SQL function but
   `export_catalogue()` reads it (validate-db), no Edge Function but
   endurance-sync names it (`scripts/check-invariants.mjs` check 7), and it is

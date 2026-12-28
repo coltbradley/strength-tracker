@@ -2,7 +2,7 @@
 // (route.ts deriveSkiRoute), on made-up days in the open South Atlantic.
 import { backfillRoutes, ingestParsed } from "./ingest.ts";
 import { canonicalSport, haversine, parseActivityFile } from "./parse.ts";
-import { decodePolyline, deriveSkiRoute, MAX_ROUTE_POINTS, MAX_SKI_ROUTE_POINTS, ROUTE_VERSION, SKI_ROUTE_VERSION } from "./route.ts";
+import { decodePolyline, deriveSkiRoute, MAX_LIGHT_POINTS, ROUTE_VERSION, SKI_ROUTE_VERSION } from "./route.ts";
 import { deriveLegs, skiDayFromFit, skiTrack } from "./ski.ts";
 import { assert, assertEquals, FakeStore, skiDay, skiFit, type SkiPhase } from "./test_helpers.ts";
 
@@ -130,8 +130,7 @@ Deno.test("route: a ski day keeps its turns inside the table's limits, and each 
   const { route, placed } = deriveSkiRoute(track, 200, legs.map((l) => [l.from, l.to]));
   const bytes = route!.segments.join("").length;
   console.log(`  ${track.length} records -> ${route!.point_count} points, ${bytes} bytes, ${route!.segments.length} segments`);
-  assert(route!.point_count > MAX_ROUTE_POINTS && route!.point_count <= MAX_SKI_ROUTE_POINTS, "points");
-  assert(bytes <= 20_000, "bytes");
+  assert(route!.point_count > MAX_LIGHT_POINTS && route!.light_segments.flatMap(decodePolyline).length <= MAX_LIGHT_POINTS, "points");
   assertEquals(route!.derivation_version, SKI_ROUTE_VERSION);
   // The trim is every route's: nothing stored is near the start or the finish.
   const line = route!.segments.map(decodePolyline);
@@ -195,7 +194,6 @@ Deno.test("ingest: a ski file stores its legs and its fuller route; a run stores
   store.corrected.set(row.id, "hike");
   assertEquals((await backfillRoutes(store, U, page)).stored, 1);
   assertEquals(store.routes.get(row.id)!.derivation_version, ROUTE_VERSION);
-  assert(store.routes.get(row.id)!.point_count <= MAX_ROUTE_POINTS, "a walk's points");
 });
 
 Deno.test("ingest: legs that cannot be stored fail the route, never the import, and the backfill tries again", async () => {

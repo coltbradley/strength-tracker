@@ -660,6 +660,8 @@ current are skipped without reading their files.
 Run it again after a change to the derivation version or to
 `user_config.route_privacy_radius_m`, and once after `20261227130000_ski_days.sql`:
 ski days already held get their runs and lifts then, and no other route is read.
+After `20261228110000_full_routes.sql` every route is made again: run it once more, or let the
+iPhone do it (from the build of that day on, after a Garmin sync, five files at a time).
 
 What the routes answer besides that (ST-43 to ST-46,
 `docs/superpowers/plans/2026-12-09-endurance-sync-hardening.md`), with no
