@@ -22,9 +22,19 @@ Write: `upsert_program` (always unconfirmed), `confirm_program`,
 
 It can never write `sessions`, `sets`, `set_voids` or `set_notes`: those belong
 to the PWA. See [docs/architecture.md](../../../docs/architecture.md) for what
-each tool does. The lists above are a summary. The full inventory is the
-42-tool surface in that architecture document, verified by the MCP protocol
-tests against `tools/list`.
+each tool does. The lists above are a summary. The full inventory is
+`EXPECTED_ANNOTATIONS` in `lib/protocol.test.ts` (72 tools on 2026-12-28), which
+the tests hold to `tools/list`.
+
+`lib/guidance.ts` holds the server's `instructions` (what this is, which tool to
+start with, how to read it) and four prompts: `check_in_today`,
+`weekly_review`, `plan_next_week` and `look_into_pain`. They are fixed text, take
+no arguments and only ask for reads. They guide; they enforce nothing. The
+in-app coach sees neither, because the Messages API connector passes tools only.
+
+Answers are compact JSON. Claude's apps limit a tool answer to about 150,000
+characters and Claude Code saves one over 50,000 to a file, so read a long
+program with `get_program`'s `from` and `to`.
 
 ## Env vars
 
