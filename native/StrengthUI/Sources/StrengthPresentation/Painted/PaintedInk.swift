@@ -86,8 +86,8 @@ public struct PaintedWay: Sendable, Equatable, Codable {
         let edge = marks.compactMap { m -> Float? in
             if m.part == .day, case .line(_, let width, _, 1) = m.ink { width } else { nil }
         }.max() ?? 18
-        let pieces = tint.lines.flatMap { piece in
-            seen(piece.line, strands.flatMap { s in piece.on.map(s.knots) }).flatMap { part in
+        let blocks = blocks(), pieces = tint.lines.flatMap { piece in
+            seen(piece.line, blocks, strands.flatMap { s in piece.on.map(s.knots) }).flatMap { part in
                 PaintedTrack(line: PaintedStrand.moved(part, by: edge * 0.68), wide: part.map(\.wide)).pieces.map { (band: piece.band, line: $0.line, wide: $0.wide) }
             }
         }
@@ -98,10 +98,10 @@ public struct PaintedWay: Sendable, Equatable, Codable {
     }
 
     /// The parts of a line that no hill hides, in the picture.
-    private func seen(_ line: [RouteDrawing.Point], _ knots: [RouteStrands.Knot]?) -> [[PaintedStrand]] {
+    private func seen(_ line: [RouteDrawing.Point], _ blocks: [Block], _ knots: [RouteStrands.Knot]?) -> [[PaintedStrand]] {
         var out: [[PaintedStrand]] = [[]]
         for k in knots ?? line.map({ .init(at: $0, along: 0, lane: 0, wide: 1) }) {
-            if let at = place(k.at), at.isSeen {
+            if let at = Self.place(k.at, blocks), at.isSeen {
                 out[out.count - 1].append(PaintedStrand(at: at.at, lane: Float(k.lane), wide: Float(k.wide)))
             } else if out.last?.isEmpty == false { out.append([]) }
         }
@@ -109,10 +109,33 @@ public struct PaintedWay: Sendable, Equatable, Codable {
     }
 
     /// The place in the picture of a point of the route; nil when it is not in the picture.
-    public func place(_ p: RouteDrawing.Point) -> (at: SIMD2<Float>, isSeen: Bool)? {
+    public func place(_ p: RouteDrawing.Point) -> (at: SIMD2<Float>, isSeen: Bool)? { Self.place(p, blocks()) }
+
+    /// A few neighbours and the box round them, so that a long day is not walked for every point.
+    private struct Block {
+        var stops: ArraySlice<Stop>
+        var west, east, north, south: Double
+
+        /// No stop of it is nearer, squared.
+        func away(_ p: RouteDrawing.Point) -> Double {
+            let x = max(0, west - p.x, p.x - east), y = max(0, north - p.y, p.y - south)
+            return x * x + y * y
+        }
+    }
+
+    private func blocks() -> [Block] {
+        lines.flatMap { line in
+            stride(from: 0, to: max(0, line.count - 1), by: 40).map { i in
+                let stops = line[i...min(i + 40, line.count - 1)], x = stops.map(\.x), y = stops.map(\.y)
+                return Block(stops: stops, west: x.min()!, east: x.max()!, north: y.min()!, south: y.max()!)
+            }
+        }
+    }
+
+    private static func place(_ p: RouteDrawing.Point, _ blocks: [Block]) -> (at: SIMD2<Float>, isSeen: Bool)? {
         var best: (at: SIMD2<Float>, isSeen: Bool)?, nearest = Double.infinity
-        for line in lines {
-            for (a, b) in zip(line, line.dropFirst()) {
+        for block in blocks where block.away(p) < nearest {
+            for (a, b) in zip(block.stops, block.stops.dropFirst()) {
                 let dx = b.x - a.x, dy = b.y - a.y, length = dx * dx + dy * dy
                 let along = (p.x - a.x) * dx + (p.y - a.y) * dy
                 let f = length > 0 ? min(1, max(0, along / length)) : 0

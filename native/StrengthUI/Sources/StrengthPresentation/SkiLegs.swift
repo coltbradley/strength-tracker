@@ -37,7 +37,7 @@ extension RouteDrawing {
 
     private func spans(from: Double, to: Double) -> [RouteSpan] {
         guard from >= 0, to <= 1, from < to else { return [] }
-        let lengths = lines.map(metres), whole = lengths.reduce(0, +)
+        let lengths = self.lengths.map { $0.last ?? 0 }, whole = lengths.reduce(0, +)
         var before = 0.0, out: [RouteSpan] = []
         for (i, length) in lengths.enumerated() {
             let low = max(0, from * whole - before), high = min(length, to * whole - before)

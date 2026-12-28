@@ -10365,3 +10365,22 @@ page, off the main thread. Nothing is stored, and no server, coach or MCP change
   it. That it was put away is kept with the film, so opening the app again does not bring the chip back. A film is still kept
   for a day.
 - **Closing the chip no longer deletes a finished film.** It is deleted from its own page, or once it is shared.
+
+## 2026-12-28: The same ground again is one line until there is room (iPhone and Mac)
+
+- **From afar ground gone over again is one line,** a little wider each time over it, with no number. The strands that lay side
+  by side at every zoom made a bundle of a route run four times, and a knot wherever two bundles met. Tried and dropped: thin
+  seams in the one line (still a bundle), a richer colour each time (it fights the colours of pace and heart rate), and the old
+  strands with calmer joins.
+- **Close by it opens into each time, side by side.** It begins where a point of the screen is 4 metres and ends at 2, on the
+  flat map, in 3D and in the film alike. The strands get thin before they part, so the line never swells or jumps on the way.
+  The painted map is one picture that is come close to, so its strands stay apart in it; the small sketch stays one line.
+- **All times over share one line, its bends a little rounded,** and a pass moves over to it and off it within the stretch it is
+  shared. A pass that leaves for less than 100 metres is still counted there. The route is looked at every ten metres of its
+  own length, however many points it has.
+- **The playhead says which time it is:** "2nd of 4 times here", in its line and to VoiceOver. On the flat map the other times
+  over that ground stand back while it is there, which is seen once they lie apart. There is no chooser of passes: moving the
+  playhead does it.
+- **In colour the last time shows** where they are one line, and the legend says so; close by each time has its own colours.
+- Only drawing moves, as before: distances, times and the playhead keep the recorded places. A run and a lift are never the
+  same ground, and a lift ridden twice keeps its thin width.

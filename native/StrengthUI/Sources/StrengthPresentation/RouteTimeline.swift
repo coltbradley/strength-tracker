@@ -14,12 +14,20 @@ public struct RouteMoment: Equatable, Sendable {
     public var place: RouteDrawing.Point?
     /// "Run 5 · Drop Stone" on a ski day.
     public var title: String?
+    /// Set where the same ground was gone over more than once.
+    public var pass: RoutePass?
     /// The same ones in the same order at every moment, so they stand still under a moving finger.
     public var facts: [Fact]
 
+    /// Under the time: "Run 5 · Drop Stone · 2nd of 3 times here".
+    public var line: String? {
+        let parts = [title, pass?.words].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
     /// All of it in a sentence, for VoiceOver.
     public var spoken: String {
-        ([title, clock.map { "\(elapsed), at \($0)" } ?? elapsed] + facts.map { "\($0.label) \($0.value == RouteTimeline.unknown ? "unknown" : $0.value)" })
+        ([title, pass?.words, clock.map { "\(elapsed), at \($0)" } ?? elapsed] + facts.map { "\($0.label) \($0.value == RouteTimeline.unknown ? "unknown" : $0.value)" })
             .compactMap { $0 }.joined(separator: ", ")
     }
 }
@@ -162,7 +170,7 @@ public struct RouteTimeline: Equatable, Sendable {
         add("Power", power, 10) { "\(EnduranceText.whole($0)) W" }
         if let rivalFact { facts.append(rivalFact(t)) }
         return RouteMoment(elapsed: EnduranceText.duration(t), clock: started.map { EnduranceText.clock($0.addingTimeInterval(t), timeZone) },
-                           place: here.flatMap(route.point), title: leg?.title, facts: facts)
+                           place: here.flatMap(route.point), title: leg?.title, pass: here.flatMap(route.pass), facts: facts)
     }
 
     public func place(at t: Double) -> RouteDrawing.Point? { distance(at: t).flatMap(route.point) }
@@ -182,7 +190,7 @@ public struct RouteTimeline: Equatable, Sendable {
         return low
     }
 
-    private func distance(at t: Double) -> Double? { between(metres, t) }
+    func distance(at t: Double) -> Double? { between(metres, t) }
 
     /// On the straight line between the samples before and after `t`; nil across a gap.
     private func between(_ samples: [Double?], _ t: Double) -> Double? {
