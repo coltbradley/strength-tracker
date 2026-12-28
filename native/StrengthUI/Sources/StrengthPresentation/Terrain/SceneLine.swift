@@ -138,7 +138,7 @@ public struct SceneLine: Sendable {
     /// far along; the direction across, along the slope, and how far beside the
     /// middle its strand lies; the direction up and the angle round the band;
     /// the colour and how wide, of a single line: 0 at the very ends, 2 more in
-    /// the parts painted by steepness, which lie over it.
+    /// the parts painted by steepness and the lifts, which lie over it.
     public func band(_ colour: SceneLook.Colour, over parts: [Part] = [], on model: TerrainModel) -> (corners: [Float], triangles: [UInt32]) {
         var corners: [Float] = [], triangles: [UInt32] = []
         func add(_ line: [Drawn], _ along: [Float], _ colour: SceneLook.Colour, over: Float) {
@@ -183,6 +183,13 @@ public struct SceneLine: Sendable {
                 lanes.count == line.count ? drawn(line, lanes, model) : line.map { Drawn(at: $0) }
             })
         }
+    }
+
+    /// The lifts of a ski day, in a colour of their own: up is never drawn like down.
+    public static func lifts(_ model: TerrainModel, _ look: SceneLook) -> [Part] {
+        model.ridden.isEmpty ? [] : [Part(colour: look.lift, lines: model.ridden.map { line, lanes in
+            lanes.count == line.count ? drawn(line, lanes, model) : line.map { Drawn(at: $0) }
+        })]
     }
 
     public struct Part: Sendable {

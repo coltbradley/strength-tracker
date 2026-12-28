@@ -58,6 +58,8 @@ public struct TerrainModel: Sendable {
     let lanes: [[Lane]]
     /// The same for `tints`, piece for piece.
     let tintLanes: [TintKind: [[[Lane]]]]
+    /// The parts of a ski day that were ridden and not skied, and how each is drawn.
+    let ridden: [(line: [SIMD3<Float>], lanes: [Lane])]
     /// Most important first: a later one gives way where two would overlap.
     public let labels: [TerrainLabel]
 
@@ -159,6 +161,7 @@ public struct TerrainModel: Sendable {
             tintLanes[tint.kind] = bands.map { $0.1.map(\.lanes) }
         }
         (self.tints, self.tintLanes) = (tints, tintLanes)
+        ridden = followed(route.legs.filter { $0.kind == .lift }.flatMap { leg in zip(leg.lines, leg.on).flatMap { laid($0, $1) } })
         self.decks = decks
 
         var labels: [TerrainLabel] = []

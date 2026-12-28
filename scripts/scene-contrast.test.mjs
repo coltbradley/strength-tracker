@@ -181,7 +181,7 @@ async function measure({ source, looks, grounds, tops, places }) {
     };
     Object.keys(grounds).forEach((kind, i) => {
       const x = ((i + rim + 0.5) / kinds.length * 2 - 1) * X;
-      for (const [what, z] of [...looks.lines[look].map((_, i) => [i ? `steepness ${i}` : "line", lineZ(i)]), ["name", nameZ]]) {
+      for (const [what, z] of [...looks.lines[look].map((_, i) => [i ? `colour ${i}` : "line", lineZ(i)]), ["name", nameZ]]) {
         const [cx, cy] = at(x, z);
         const column = Array.from({ length: 81 }, (_, k) => bright(cx, cy - 40 + k));
         const land = (bright(cx, cy - 40) + bright(cx, cy + 40)) / 2, middle = column[40];
@@ -208,7 +208,7 @@ for (const [where, grounds] of [["on every ground", GROUNDS], ["in a town", TOWN
     const found = await page.evaluate(measure, { source, looks, grounds, tops: TOPS, places: PLACES });
     if (!found) return t.skip("no WebGPU here");
     assert.deepEqual(found.wrong, []);
-    assert.equal(found.out.length, Object.keys(looks.looks).length * Object.keys(PLACES).length * Object.keys(grounds).length * (looks.lines["forest golden"].length + 1));
+    assert.equal(found.out.length, Object.values(looks.lines).reduce((n, lines) => n + lines.length + 1, 0) * Object.keys(PLACES).length * Object.keys(grounds).length);
     // Letters are read against their own edge, which goes all round them; and
     // letters or edge must part from the ground, as the line or its edges do.
     const weak = found.out.filter((m) => m.inside < (m.what === "name" ? 4.5 : 3) || m.outside < 3);
