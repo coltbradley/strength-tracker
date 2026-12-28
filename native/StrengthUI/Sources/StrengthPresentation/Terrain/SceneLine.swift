@@ -161,14 +161,16 @@ public enum SceneStrip {
         }
         var lines: [(points: [SIMD2<Float>], wide: Float, along: [Float])] = []
         for t in cover.trails where t.isTrack ? tracks : paths {
+            // Between houses a footway beside a street is one line too many.
             let points = spaced(t.line, 0.05), wide = t.isTrack ? track : path
-            guard !run.isEmpty else {
+            guard !run.isEmpty || !cover.city.isEmpty else {
                 lines.append((points, wide, []))
                 continue
             }
             var part: [SIMD2<Float>] = []
             for p in points {
-                if !follows(p) {
+                let isBetweenHouses = cover.city.built.values[cover.index(p.x, p.y)] > 90
+                if !isBetweenHouses, !follows(p) {
                     part.append(p)
                     continue
                 }
@@ -179,7 +181,7 @@ public enum SceneStrip {
             lines.append((part, wide, []))
         }
         // A short piece between two touches of the run is a crumb too.
-        return build(lines.filter { run.isEmpty || $0.points.count > 4 })
+        return build(lines.filter { run.isEmpty && cover.city.isEmpty || $0.points.count > 4 })
     }
 
     /// Eight numbers a corner: the middle, the direction across, which side,

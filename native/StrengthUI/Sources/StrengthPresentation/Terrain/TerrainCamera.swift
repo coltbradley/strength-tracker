@@ -159,6 +159,8 @@ func tangent(_ a: Float) -> Float { Float(tan(Double(a))) }
 /// What the 3D view says.
 public enum TerrainText {
     public static let scale = "Heights are drawn 1.3 times as tall"
+    /// Houses are drawn taller still (`SceneCity.tall`).
+    public static let townScale = "Heights are drawn 1.3 times as tall, and buildings a little more"
     public static let building = "Building the 3D view"
     public static let whole = "Show the whole run"
     public static let failed = "The 3D view could not be made from this map. The flat map still works."

@@ -39,6 +39,15 @@ public struct SceneLook: Equatable, Sendable {
     var nameEdge = SIMD4(colour("#140c06"), 0.96)
     var signInk = colour("#fffaf0")
     var signEdge = SIMD4(colour("#342216"), 0.92)
+    /// A town: the ground between its houses, its streets, two colours of wall
+    /// and one of roof, and the lawns of its parks.
+    var paving = colour("#a98f78")
+    var street = SIMD4(colour("#6b6070"), 1)
+    var walls = [colour("#ecd6b8"), colour("#cf9f86")]
+    var roof = colour("#e0c4a2")
+    /// How brightly some of its windows are lit.
+    var lamps: Float = 0
+    var lawn = colour("#6f8a3c")
     public var line = colour("#ff5a1f")
     /// Beside the line, and beside that. No one edge keeps 3 to 1 on every
     /// ground: these two are so far apart that one of them always does.
@@ -103,6 +112,12 @@ public struct SceneLook: Equatable, Sendable {
         l.cool = colour("#40426a")
         l.back = ["#14182c", "#1d2140", "#3a3157", "#8a4d5c", "#d9785a", "#84527a", "#34376b", "#131a3a"].map(colour)
         l.trail = colour("#d8bf98")
+        l.paving = colour("#76695f")
+        l.street = SIMD4(colour("#4a4148"), 1)
+        l.walls = [colour("#c4b19a"), colour("#9a7a68")]
+        l.roof = colour("#b09c86")
+        l.lawn = colour("#4c6a3c")
+        l.lamps = 0.85
         l.line = colour("#ffa42e")
         l.lineEdge = colour("#1c1008")
         return l
@@ -122,6 +137,11 @@ public struct SceneLook: Equatable, Sendable {
         l.cool = colour("#5f9aa3")
         l.back = ["#2f7f8c", "#2f7f8c", "#5fa29f", "#f2d9a6", "#f7e6bb", "#eec48c", "#7fb7ae", "#2f7f8c"].map(colour)
         l.trail = colour("#fbeecb")
+        l.paving = colour("#d99a63")
+        l.street = SIMD4(colour("#8a5a4a"), 1)
+        l.walls = [colour("#f0d4a4"), colour("#c96f47")]
+        l.roof = colour("#f2dcb0")
+        l.lawn = colour("#6f9a6a")
         l.trailEdge = SIMD4(colour("#7a3a1c"), 0.5)
         l.line = colour("#ffffff")
         l.lineEdge = colour("#5c1109")
@@ -143,6 +163,11 @@ public struct SceneLook: Equatable, Sendable {
         l.cool = colour("#b9b4a6")
         l.back = ["#b9b4a4", "#c6c0ae", "#d9d2bf", "#efe8d6", "#f8f3e6", "#f3ecdb", "#e2dccb", "#c9c6ba"].map(colour)
         l.trail = colour("#2a2823")
+        l.paving = colour("#e6dfcf")
+        l.street = SIMD4(colour("#a59f92"), 1)
+        l.walls = [colour("#efe9da"), colour("#cfc8b8")]
+        l.roof = colour("#faf6ea")
+        l.lawn = colour("#cfd3b8")
         l.trailEdge = SIMD4(colour("#f8f3e6"), 0.55)
         l.nameInk = colour("#060505")
         l.nameEdge = SIMD4(colour("#fffaf0"), 0.96)
