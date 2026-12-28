@@ -4,6 +4,7 @@
 // Reads `v_bodyweight` only (both homes), with this phone's queue applied.
 
 import CoreBridge
+import StrengthPresentation
 import StrengthStore
 import StrengthSync
 import SwiftUI
@@ -166,6 +167,6 @@ struct BodyweightCard: View {
 
     static func day(_ iso: String) -> String {
         guard let d = ISOTime.date(iso) else { return iso }
-        return d.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
+        return Dates.day(Dates.localDate(d, .current), today: AppModel.today())
     }
 }

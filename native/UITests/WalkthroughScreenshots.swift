@@ -172,16 +172,23 @@ final class WalkthroughScreenshots: XCTestCase {
 
         // A lift: its records, and a goal moved, unpinned and put back (ST-155).
         tapWhenReady(app.buttons["lift-ex-squat"])
+        XCTAssertTrue(app.staticTexts["Barbell Squat"].waitForExistence(timeout: 5))
+        let goal = app.buttons["goal-row"]
+        XCTAssertTrue(goal.waitForExistence(timeout: 5))
+        shot(app, "15-lift", mode)
+        for _ in 0..<3 where !goal.isHittable { app.swipeUp() }
+        goal.tap()
         XCTAssertTrue(app.staticTexts["135 kg"].waitForExistence(timeout: 5))
+        if !app.buttons["goal-unpin"].isHittable { app.swipeUp() }
         app.buttons["goal-up"].tap()
         XCTAssertTrue(app.staticTexts["137.5 kg"].waitForExistence(timeout: 5))
-        shot(app, "15-lift", mode)
+        shot(app, "15-lift-goal", mode)
         app.buttons["goal-unpin"].tap()
         tapWhenReady(app.buttons["goal-undo"])
         XCTAssertTrue(app.staticTexts["137.5 kg"].waitForExistence(timeout: 5))
         app.navigationBars.buttons.firstMatch.tap()
 
-        // Runs and body signals, from made-up reads (ST-179).
+        // Runs, from made-up reads (ST-179).
         tapWhenReady(app.buttons["Endurance"])
         let run = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Long trail run'")).firstMatch
         XCTAssertTrue(app.buttons["add-activity"].waitForExistence(timeout: 5))
@@ -200,22 +207,22 @@ final class WalkthroughScreenshots: XCTestCase {
         app.swipeUp()
         shot(app, "19-run-charts", mode)
         app.navigationBars.buttons.firstMatch.tap()
-        tapWhenReady(app.buttons["Body"])
-        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'Resting'")).firstMatch.waitForExistence(timeout: 5))
-        shot(app, "20-body", mode)
         tapWhenReady(app.buttons["Strength"])
 
         // A finished session: what was skipped and why, and a set's note.
         // Once sent, the workout just finished is the server's to list, and the
         // demo's server never does; until then it is a row above this one.
         let rows = app.buttons.matching(identifier: "history-row")
-        for _ in 0..<4 where !(rows.count > 0 && rows.element(boundBy: rows.count - 1).isHittable) { app.swipeUp() }
-        XCTAssertGreaterThan(rows.count, 0, "no past session listed")
-        let past = rows.element(boundBy: rows.count - 1)
+        let past = rows.matching(NSPredicate(format: "label CONTAINS 'Upper A'")).firstMatch
+        for _ in 0..<4 where !(past.waitForExistence(timeout: 2) && past.isHittable) { app.swipeUp() }
         tapWhenReady(past)
         XCTAssertTrue(app.staticTexts["Left knee felt fine, stopped a rep early."].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Face Pull · Cable station busy"].exists)
         shot(app, "16-past-session", mode)
+        // A lift's name leads to its page.
+        for _ in 0..<3 where !app.buttons["session-lift-ex-squat"].isHittable { app.swipeUp() }
+        app.buttons["session-lift-ex-squat"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["lift-lead"].firstMatch.waitForExistence(timeout: 5))
         app.terminate()
     }
 }

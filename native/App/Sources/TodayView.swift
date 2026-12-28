@@ -395,7 +395,7 @@ struct FinishedSessionSheet: View {
 
     var body: some View {
         NavigationStack {
-            SessionDetailView(summary: day.summary, title: day.title)
+            SessionDetailView(id: day.summary.id, summary: day.summary, title: day.title)
                 .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
         }
     }

@@ -42,7 +42,7 @@ struct SessionView: View {
     var body: some View {
         if let ended {
             NavigationStack {
-                SessionDetailView(summary: ended, title: model.session.label)
+                SessionDetailView(id: ended.id, summary: ended, title: model.session.label)
                     .toolbar {
                         ToolbarItem(placement: .confirmationAction) {
                             Button("Done") { app.presentedSession = nil }.accessibilityIdentifier("session-done")

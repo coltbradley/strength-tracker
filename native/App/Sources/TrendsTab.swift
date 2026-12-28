@@ -37,7 +37,7 @@ struct TrendsTab: View {
                 .navigationDestination(item: $page) { page in
                     Group {
                         switch page {
-                        case .lift(let lift): LiftPageStub(lift: lift)
+                        case .lift(let lift): LiftView(exerciseId: lift.id, name: lift.name)
                         case .lifts: AllLiftsPage(reads: reads, zone: zone, unit: unit, today: day.today, reload: reload)
                         case .load: TrainingLoadScreen(reads: reads, timeZone: zone, today: day.today, reload: reload)
                         case .running: RunningPage(reads: reads, zone: zone, today: day.today, reload: reload)
@@ -63,18 +63,6 @@ struct OpenLift: Hashable, Identifiable {
     let name: String
 }
 
-/// STUB: Record's page of one lift goes here, opened by the exercise's id.
-private struct LiftPageStub: View {
-    let lift: OpenLift
-
-    var body: some View {
-        ScrollView {
-            Text(lift.name).font(Words.title).foregroundStyle(Theme.text).frame(maxWidth: .infinity, alignment: .leading).padding(Theme.gutter)
-        }
-        .navigationTitle("Lift")
-    }
-}
-
 /// These two open a page of their own, so each holds what it opened: a second
 /// one set on the tab would replace the first instead of going on top.
 private struct AllLiftsPage: View {
@@ -88,7 +76,7 @@ private struct AllLiftsPage: View {
     var body: some View {
         TrendsScreen(reads: reads, timeZone: zone, unit: unit, today: today, weeks: 26, reload: reload,
                      openLift: { lift = OpenLift(id: $0, name: $1) })
-            .navigationDestination(item: $lift) { LiftPageStub(lift: $0).openedPage() }
+            .navigationDestination(item: $lift) { LiftView(exerciseId: $0.id, name: $0.name).openedPage() }
     }
 }
 

@@ -50,7 +50,7 @@ let package = Package(
         ),
         .testTarget(name: "CoreBridgeTests", dependencies: ["CoreBridge"]),
         .testTarget(name: "StrengthStoreTests", dependencies: ["StrengthStore"]),
-        .testTarget(name: "StrengthSyncTests", dependencies: ["StrengthSync", "StrengthStore"]),
+        .testTarget(name: "StrengthSyncTests", dependencies: ["StrengthSync", "StrengthStore", .product(name: "StrengthPresentation", package: "StrengthUI")]),
     ],
     swiftLanguageModes: [.v5]
 )
