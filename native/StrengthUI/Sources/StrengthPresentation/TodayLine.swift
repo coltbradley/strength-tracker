@@ -272,7 +272,7 @@ public struct TodayLine: Identifiable, Equatable, Sendable {
     static func fuel(_ f: TodayFacts) -> TodayLine? {
         guard let run = f.fuelRun else { return nil }
         let day = on(run.localDate, f.today).capitalizedFirst
-        return TodayLine(id: "fuel:\(run.id)", what: "What did you take on your \(run.isRace ? "race" : "long run")?",
+        return TodayLine(id: "fuel:\(run.id)", what: run.question,
                          why: "\(day), \(EnduranceText.duration(Double(run.durationS))). A few taps give your carbs per hour.",
                          details: ["Nothing taken is an answer too. You can always add it later on the run’s own page."],
                          actions: [.addFuel(FuelSubject(run)), .skipFuel(run.id)])

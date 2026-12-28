@@ -28,6 +28,9 @@ const TOWN = { open: [[0, 0, 0, 0], [0, 0]], town: [[0, 0, 0, 0], [0, 0, 255, 0]
   "light roofs": [[0, 0, 0, 0], [0, 0, 255, 0]], "dark roofs": [[0, 0, 0, 0], [0, 0, 255, 0]], bridge: [[0, 0, 255, 0], [0, 0]] };
 /** A flat top under the line there: a roof's shade, or the road of a bridge. */
 const TOPS = { "light roofs": 0, "dark roofs": 7, bridge: "road" };
+/** Where it lies: in the sun or not, how open the ground is (`openT`, 191 where it is level) and how
+ *  much light gets past what stands there (`feetT`). The last two are the brightest and the darkest there are. */
+const PLACES = { sun: [true, 191, 255], shade: [false, 191, 255], "a crest in the sun": [true, 255, 255], "a gully under trees": [false, 0, 0] };
 for (const ground of [...Object.values(GROUNDS), ...Object.values(TOWN)]) ground[1] = [...ground[1], 0, 0].slice(0, 4);
 
 async function browser() {
@@ -41,7 +44,7 @@ async function browser() {
 }
 
 /** Runs in the page: one picture of a flat block for each look, and how the line and the name stand out in it. */
-async function measure({ source, looks, grounds, tops }) {
+async function measure({ source, looks, grounds, tops, places }) {
   const adapter = await navigator.gpu?.requestAdapter();
   if (!adapter) return null;
   const d = await adapter.requestDevice(), T = GPUTextureUsage, B = GPUBufferUsage, wrong = [];
@@ -62,6 +65,7 @@ async function measure({ source, looks, grounds, tops }) {
   const rim = 2, all = Object.values(grounds), kinds = [...Array(rim).fill(all[0]), ...all, ...Array(rim).fill(all[0])], strip = 64;
   const picture = (part, format, none) => texture(kinds.length * strip, 1, format, new Uint8Array(kinds.flatMap((k) => Array(strip).fill(k[part] ?? none)).flat()));
   const cover = picture(0, "rgba8unorm"), more = picture(1, "rgba8unorm"), tint = picture(2, "rgba8unorm", [0, 0, 0, 0]);
+  const byte = (v) => texture(1, 1, "r8unorm", new Uint8Array([v]));
   const side = 16, grain = new Uint8Array(side ** 3 * 2).map((_, i) => 90 + ((i * 7919) % 76));
   const noise = texture(side, side, "rg8unorm", grain, { depth: side });
   // Letters: the left half is a letter's fill, all of it its edge.
@@ -123,11 +127,11 @@ async function measure({ source, looks, grounds, tops }) {
   const linear = (v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4);
   const contrast = (a, b) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
   const out = [];
-  for (const look of Object.keys(looks.looks)) for (const place of ["sun", "shade"]) {
+  for (const look of Object.keys(looks.looks)) for (const place of Object.keys(places)) {
     d.queue.writeBuffer(uniforms, 0, new Float32Array(looks.order.flatMap((n) => field(look, n))));
     // Where the shadow ends, the height, and flat.
-    const shade = texture(2, 2, "rgba16float", new Uint16Array(Array(4).fill([place === "sun" ? 0xc000 : 0x4400, 0, 0, 0]).flat()));
-    const res = { 0: { buffer: uniforms }, 1: shade, 2: noise, 3: cover, 4: t.colour, 5: t.light, 6: words, 7: t.solid, 8: t.near, 9: t.soft, 10: t.rays, 11: more, 14: tint, 12: held, 13: tiled };
+    const shade = texture(2, 2, "rgba16float", new Uint16Array(Array(4).fill([places[place][0] ? 0xc000 : 0x4400, 0, 0, 0]).flat()));
+    const res = { 0: { buffer: uniforms }, 1: shade, 2: noise, 3: cover, 4: t.colour, 5: t.light, 6: words, 7: t.solid, 8: t.near, 9: t.soft, 10: t.rays, 11: more, 14: tint, 15: byte(places[place][1]), 16: byte(places[place][2]), 12: held, 13: tiled };
     const q = d.createCommandEncoder();
     const run = (r, p, more = {}) => {
       r.setPipeline(p.made);
@@ -197,10 +201,10 @@ for (const [where, grounds] of [["on every ground", GROUNDS], ["in a town", TOWN
     await new Promise((done) => server.once("listening", done));
     const page = await b.newPage();
     await page.goto(`http://127.0.0.1:${server.address().port}`);
-    const found = await page.evaluate(measure, { source, looks, grounds, tops: TOPS });
+    const found = await page.evaluate(measure, { source, looks, grounds, tops: TOPS, places: PLACES });
     if (!found) return t.skip("no WebGPU here");
     assert.deepEqual(found.wrong, []);
-    assert.equal(found.out.length, Object.keys(looks.looks).length * 2 * Object.keys(grounds).length * (looks.lines["forest golden"].length + 1));
+    assert.equal(found.out.length, Object.keys(looks.looks).length * Object.keys(PLACES).length * Object.keys(grounds).length * (looks.lines["forest golden"].length + 1));
     // Letters are read against their own edge, which goes all round them; and
     // letters or edge must part from the ground, as the line or its edges do.
     const weak = found.out.filter((m) => m.inside < (m.what === "name" ? 4.5 : 3) || m.outside < 3);

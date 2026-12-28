@@ -1,4 +1,4 @@
-// The runs skied most often in a season, by the names on the map this device
+// The runs skied and the lifts ridden most often in a season, by the names on the map this device
 // holds. Worked out here from the athlete's own lines, which go nowhere
 // (ST-177). A run the map cannot name is counted as that, never guessed.
 
@@ -9,7 +9,7 @@ extension SkiDayLine {
     /// The day's line with its runs on it; nil when there is nothing to draw.
     public var drawing: RouteDrawing? {
         guard var route = RouteDrawing(ActivityRoute(segments: segments, kmMarkers: [], trimRadiusM: 0)) else { return nil }
-        route.legs = route.placed(runs)
+        route.legs = route.placed(legs)
         return route
     }
 }
@@ -25,15 +25,16 @@ public struct SkiRunsOfDay: Equatable, Sendable {
     var activityId: String
     var signs: SkiSigns
     var runs: [Run]
+    var lifts: [Run] = []
 
     /// Reads the map's file: call it off the main actor.
     public static func read(_ activityId: String, _ route: RouteDrawing, from pack: SkiPack) throws -> SkiRunsOfDay {
         let places = try SkiMap(around: route, from: PMTiles(file: pack.file)).map { SkiNames.places(route, on: $0) } ?? [:]
-        let runs = route.legs.compactMap { leg -> Run? in
-            guard leg.kind == .run, let place = places[leg.id], let start = leg.lines.first?.first else { return nil }
+        func found(_ kind: SkiKind) -> [Run] { route.legs.compactMap { leg -> Run? in
+            guard leg.kind == kind, let place = places[leg.id], let start = leg.lines.first?.first else { return nil }
             return Run(place: place, at: route.place(start))
-        }
-        return SkiRunsOfDay(activityId: activityId, signs: pack.signs, runs: runs)
+        } }
+        return SkiRunsOfDay(activityId: activityId, signs: pack.signs, runs: found(.run), lifts: found(.lift))
     }
 }
 
@@ -50,10 +51,12 @@ public struct SkiMostSkied: Equatable, Sendable {
 
     /// Most often first.
     public var rows: [Row]
+    /// Likewise.
+    public var lifts: [Row] = []
     /// What the list covers, in sentences.
     public var notes: [String]
 
-    static let most = 10
+    static let most = 10, mostLifts = 5
     /// Two runs of one name farther apart than this are at two resorts.
     static let apartM = 10_000.0
 
@@ -64,30 +67,33 @@ public struct SkiMostSkied: Equatable, Sendable {
             var times = 0, days: Set<String> = [], levels: [SkiDifficulty: Int] = [:]
         }
         let dates = Dictionary(season.days.map { ($0.id, $0.date) }, uniquingKeysWith: { a, _ in a })
-        var all: [Tally] = [], off = 0
-        for day in days {
-            guard let date = dates[day.activityId] else { continue }
-            for run in day.runs {
-                if run.place.isOffMarked { off += 1 }
-                guard let name = run.place.name else { continue }
-                let i = all.firstIndex { $0.name == name && metres($0.at, run.at) < apartM } ?? all.count
-                if i == all.count { all.append(Tally(name: name, at: run.at, signs: day.signs)) }
-                all[i].times += 1
-                all[i].days.insert(date)
-                if let level = run.place.difficulty { all[i].levels[level, default: 0] += 1 }
+        func tally(_ which: (SkiRunsOfDay) -> [SkiRunsOfDay.Run]) -> [Tally] {
+            var all: [Tally] = []
+            for day in days {
+                guard let date = dates[day.activityId] else { continue }
+                for run in which(day) {
+                    guard let name = run.place.name else { continue }
+                    let i = all.firstIndex { $0.name == name && metres($0.at, run.at) < apartM } ?? all.count
+                    if i == all.count { all.append(Tally(name: name, at: run.at, signs: day.signs)) }
+                    all[i].times += 1
+                    all[i].days.insert(date)
+                    if let level = run.place.difficulty { all[i].levels[level, default: 0] += 1 }
+                }
             }
+            return all.sorted { ($1.times, $1.days.count, $0.name) < ($0.times, $0.days.count, $1.name) }
         }
-        all.sort { ($1.times, $1.days.count, $0.name) < ($0.times, $0.days.count, $1.name) }
+        func often(_ t: Tally) -> String { t.times == 1 ? "once" : "\(t.times) times on \(TrendsText.count(t.days.count, "day"))" }
+        let all = tally(\.runs), off = days.filter { dates[$0.activityId] != nil }.reduce(0) { $0 + $1.runs.filter(\.place.isOffMarked).count }
         let rows = all.prefix(most).enumerated().map { i, t -> Row in
             // One name can be easy at the top and harder below: what it was most often.
             let order = SkiDifficulty.allCases
             let level = t.levels.max { ($0.value, order.firstIndex(of: $0.key)!) < ($1.value, order.firstIndex(of: $1.key)!) }?.key
-            let often = (t.times == 1 ? "once" : "\(t.times) times") + (t.times == 1 ? "" : " on \(t.days.count) \(t.days.count == 1 ? "day" : "days")")
             let word = level.flatMap { t.signs.says($0) ? $0.label : nil }
-            return Row(id: i, name: t.name, sign: level.flatMap(t.signs.sign), detail: [word, often].compactMap { $0 }.joined(separator: " · "),
-                       spoken: [t.name, level?.label, often].compactMap { $0 }.joined(separator: ", "))
+            return Row(id: i, name: t.name, sign: level.flatMap(t.signs.sign), detail: [word, often(t)].compactMap { $0 }.joined(separator: " · "),
+                       spoken: [t.name, level?.label, often(t)].compactMap { $0 }.joined(separator: ", "))
         }
-        return SkiMostSkied(rows: rows, notes: notes(named: all.reduce(0) { $0 + $1.times }, names: all.count, off: off, mapped: days.count, season))
+        let lifts = tally(\.lifts).prefix(mostLifts).enumerated().map { i, t in Row(id: i, name: t.name, sign: nil, detail: often(t), spoken: "\(t.name), \(often(t))") }
+        return SkiMostSkied(rows: rows, lifts: lifts, notes: notes(named: all.reduce(0) { $0 + $1.times }, names: all.count, off: off, mapped: days.count, season))
     }
 
     private static func notes(named: Int, names: Int, off: Int, mapped: Int, _ season: SkiSeason) -> [String] {

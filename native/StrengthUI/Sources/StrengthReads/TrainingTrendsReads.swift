@@ -14,7 +14,7 @@ public protocol TrainingTrendsReads: TrainingYearReads, RunTotalsReads {
     func strengthPanel(_ window: TrendWindow) async -> Cached<StrengthPanelData>?
     /// Weekly running and lower-body sets.
     func legsTrend(_ window: TrendWindow) async -> Cached<LegsTrendData>?
-    /// Minutes by intensity and best efforts per run (the server keeps the last
+    /// Minutes by intensity per run (the server keeps the last
     /// 56 days), and the confirmed anchors.
     func runIntensity(_ window: TrendWindow) async -> Cached<RunIntensityData>?
     /// The server's fatigue flags, and this week's rep records on the panel lifts.
@@ -359,20 +359,6 @@ public struct RunDomains: Codable, Hashable, Sendable {
     }
 }
 
-/// One `v_run_best_efforts` row: a run's best average speed over a duration.
-public struct RunBestEffort: Codable, Hashable, Sendable {
-    public var activityId: String
-    public var startedAt: String
-    public var sport: String
-    public var durationS: Int
-    @LossyNumber public var bestSpeedMps: Double?
-
-    enum CodingKeys: String, CodingKey {
-        case sport
-        case activityId = "activity_id", startedAt = "started_at", durationS = "duration_s", bestSpeedMps = "best_speed_mps"
-    }
-}
-
 /// One `v_zone_sets` row: a live anchor the athlete confirmed.
 public struct RunAnchor: Codable, Hashable, Sendable {
     /// critical_speed (m/s), aet_hr, lthr (bpm) or critical_power (W).
@@ -395,7 +381,6 @@ public struct RunAnchor: Codable, Hashable, Sendable {
 public struct RunIntensityData: Codable, Sendable, Equatable {
     public var window: TrendWindow
     public var runs: [RunDomains]
-    public var efforts: [RunBestEffort]
     public var anchors: [RunAnchor]
 }
 

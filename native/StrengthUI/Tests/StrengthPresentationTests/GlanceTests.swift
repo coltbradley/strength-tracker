@@ -199,8 +199,8 @@ struct GlanceFileTests {
 struct GlancePlaceTests {
     @Test("each place survives its address, and nothing else is one")
     func addresses() {
-        for p in [GlancePlace.today, .session, .checkIn, .program("2026-12-30")] { #expect(GlancePlace(p.url) == p) }
-        for bad in ["set-glance://start", "set-glance://program/2026-13-40", "https://today", "file:///today"] {
+        for p in [GlancePlace.today, .session, .checkIn, .program("2026-12-30"), .runs, .skiSeason, .races, .body, .race("race-next"), .activity("0b1c-9")] { #expect(GlancePlace(p.url) == p) }
+        for bad in ["set-glance://start", "set-glance://program/2026-13-40", "set-glance://race", "set-glance://activity/a%2Fb", "set-glance://activity/", "https://today", "file:///today"] {
             #expect(GlancePlace(URL(string: bad)!) == nil)
         }
     }

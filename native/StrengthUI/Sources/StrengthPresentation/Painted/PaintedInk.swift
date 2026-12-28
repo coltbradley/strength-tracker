@@ -448,12 +448,18 @@ private struct Pen {
 
     mutating func day(_ tracks: [PaintedTrack]) {
         let all = tracks.map(\.line)
-        for l in all { put(.line(l.map { $0 + Point(3, 7) * unit }, width: 21 * unit, colour: style.ink, strength: 0.25)) }
+        // Its shade on the snow: dark against it, and fading out below.
+        for (off, width, strength) in [(Point(5, 11), Float(33), Float(0.16)), (Point(3.5, 7.5), 23, 0.34)] {
+            for l in all { put(.line(l.map { $0 + off * unit }, width: width * unit, colour: style.ink, strength: strength)) }
+        }
         // Names keep off it.
         for p in all.joined() { used.formUnion(cells(p, 9 * unit) ?? []) }
         // The edge stays as wide on a narrow strand, so there is always snow between two.
-        for (wide, edge, colour) in [(Self.track, Float(6.5), SkiSign.edge), (Self.track, 0, style.track), (4.5, 0, style.trackCore)] {
-            for (l, share) in tracks.flatMap(\.pieces) { put(.line(l, width: (wide * share + edge) * unit, colour: colour, strength: 1)) }
+        // Its lighter middle lies towards the light, so that it reads as round.
+        for (wide, edge, up, colour) in [(Self.track, Float(6.5), Float(0), SkiSign.edge), (Self.track, 0, 0, style.track), (4.5, 0, 2, style.trackCore)] {
+            for (l, share) in tracks.flatMap(\.pieces) {
+                put(.line(up == 0 ? l : l.map { $0 - Point(0.5, 1) * (up * share * unit) }, width: (wide * share + edge) * unit, colour: colour, strength: 1))
+            }
         }
     }
 

@@ -74,7 +74,7 @@ struct NextWorkoutView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(face.spoken)
-            if !face.week.isEmpty { GlanceWeek(week: face.week) }
+            if !face.week.isEmpty { GlanceMarks(week: face.week) }
         }
     }
 
@@ -117,7 +117,7 @@ struct NextWorkoutView: View {
 
 /// Seven days: lifting above, running below, each row led by its symbol, so the
 /// two are told apart where the system takes the colours away.
-struct GlanceWeek: View {
+struct GlanceMarks: View {
     let week: [GlanceMark]
 
     var body: some View {

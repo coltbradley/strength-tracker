@@ -490,6 +490,10 @@ public struct FuelHistory: Equatable, Sendable {
 
 // MARK: Today
 
+extension FuelRun {
+    var question: String { "What did you take on your \(isRace ? "race" : "long run")?" }
+}
+
 extension FuelHistory {
     /// The latest run the rule asks about, from today or yesterday, still unanswered here too.
     /// `book` is read only when there is such a run.

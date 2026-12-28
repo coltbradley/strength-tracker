@@ -26,7 +26,7 @@ extension PostgRESTAnalysisReads {
     }
 
     public func skiLines(season: String, days: [String]) async -> Cached<[SkiDayLine]>? {
-        let key = "mac:ski-lines:\(season)"
+        let key = "mac:ski-lines-2:\(season)"
         return await cached("ski_lines", key) {
             // Whole lines, as the runs are shares of their length; so only the new and the remade ones.
             async let made = getByIds(days) { ids in
@@ -46,7 +46,7 @@ extension PostgRESTAnalysisReads {
             return now.compactMap { day in
                 let line = lines[day.activityId]
                 return (line?.segments ?? saved[day.activityId]?.segments).map {
-                    SkiDayLine(activityId: day.activityId, derivedAt: line?.derivedAt ?? day.derivedAt, segments: $0, runs: (runs[day.activityId] ?? []).map(\.leg))
+                    SkiDayLine(activityId: day.activityId, derivedAt: line?.derivedAt ?? day.derivedAt, segments: $0, legs: (runs[day.activityId] ?? []).map(\.leg))
                 }
             }
         }
@@ -59,7 +59,7 @@ extension PostgRESTAnalysisReads {
             return try await getByIds(days) { ids in
                 try await self.pages([SkiRunOfDay].self, "v_ski_legs", [
                     ("select", "activity_id,leg_index,kind,started_at,ended_at,vertical_m,distance_m,max_speed_mps,start_fraction,end_fraction"),
-                    ("activity_id", ids), ("kind", "eq.run"), ("order", "activity_id.asc,leg_index.asc"),
+                    ("activity_id", ids), ("kind", "in.(run,lift)"), ("order", "activity_id.asc,leg_index.asc"),
                 ])
             }
         } catch let error where Self.isMissing(error) {

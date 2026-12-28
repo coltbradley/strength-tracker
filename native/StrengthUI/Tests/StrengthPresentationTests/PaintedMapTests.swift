@@ -75,6 +75,18 @@ struct PaintedMapTests {
         }
     }
 
+    @Test("a gully is darker, a crest lighter, and an even slope neither")
+    func hollow() {
+        func across(_ height: (Float) -> Float) -> Float {
+            let f = Field(x: 0, y: 0, step: 10, columns: 121, rows: 121)
+            for r in 0..<121 { for c in 0..<121 { f.at[r * 121 + c] = height(Float(c - 60) * 10) } }
+            return PaintedGround.hollow(f, 1).at[60 * 121 + 60]
+        }
+        #expect(abs(across { 1_000 + $0 * 0.6 }) < 0.02)
+        #expect(across { abs($0) * 0.5 } > 0.3)
+        #expect(across { -abs($0) * 0.5 } < -0.3)
+    }
+
     @Test("only the resort of the day is drawn, each lift and run whole")
     func resort() throws {
         let g = try Self.ground()

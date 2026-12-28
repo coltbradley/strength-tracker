@@ -451,14 +451,14 @@ struct RunIntensityTests {
                    notEvaluableS: unplaced, lowerBasis: lower, upperBasis: upper)
     }
 
-    func model(_ runs: [RunDomains], efforts: [RunBestEffort] = [], anchors: [RunAnchor] = []) -> RunIntensityModel {
-        RunIntensityModel.build(RunIntensityData(window: window, runs: runs, efforts: efforts, anchors: anchors), timeZone: utc)
+    func model(_ runs: [RunDomains], anchors: [RunAnchor] = []) -> RunIntensityModel {
+        RunIntensityModel.build(RunIntensityData(window: window, runs: runs, anchors: anchors), timeZone: utc)
     }
 
     @Test("no runs and no thresholds: each is said")
     func empty() {
         let m = model([])
-        #expect(m.runs.isEmpty && m.segments.isEmpty && m.durations.isEmpty && m.anchors.isEmpty)
+        #expect(m.runs.isEmpty && m.segments.isEmpty && m.anchors.isEmpty)
         #expect(m.headline == RunIntensityModel.noRuns)
         #expect(m.anchorNote?.hasPrefix("No thresholds confirmed yet") == true)
     }
@@ -482,18 +482,6 @@ struct RunIntensityTests {
     @Test("a run of unknown length says so")
     func unknownTime() {
         #expect(model([run("a", "2026-12-05T07:00:00Z", lower: nil, upper: nil, unplaced: nil)]).headline.hasSuffix("time unknown"))
-    }
-
-    @Test("best efforts name the run and how many runs they come from")
-    func efforts() {
-        let m = model([], efforts: [
-            RunBestEffort(activityId: "a", startedAt: "2026-12-01T07:00:00Z", sport: "run", durationS: 600, bestSpeedMps: 4),
-            RunBestEffort(activityId: "b", startedAt: "2026-12-05T07:00:00Z", sport: "track", durationS: 600, bestSpeedMps: 5),
-            RunBestEffort(activityId: "b", startedAt: "2026-12-05T07:00:00Z", sport: "track", durationS: 120, bestSpeedMps: nil),
-        ])
-        #expect(m.durations.map(\.label) == ["10 min"])
-        #expect(m.durations[0].headline == "Fastest 3:20 /km, Sat 5 Dec · Track run · 2 runs")
-        #expect(m.durations[0].efforts.map(\.pace) == [250, 200])
     }
 
     @Test("anchors carry their basis and staleness; the unused power source is not shown as one")
@@ -538,7 +526,7 @@ struct BodyRowsTests {
         let reads = FixtureReads()
         #expect(TrendsPage.build(try #require(await reads.trendsLead()).value).focus == .strength)
         let strength = StrengthPanelModel.build(try #require(await reads.strengthPanel(window)).value, unit: .kg)
-        #expect(strength.lifts.count == 3 && strength.lifts.allSatisfy { $0.was != nil } && strength.benchmarks.count == 1)
+        #expect(strength.lifts.count == 4 && strength.lifts.allSatisfy { $0.was != nil } && strength.benchmarks.count == 1)
         #expect(NoticingModel.build(try #require(await reads.noticing(window)).value, timeZone: utc)?.lines.count == 3)
         #expect(MuscleSetsModel.build(try #require(await reads.muscleSets(.ending("2026-12-08", weeks: 8))).value)?.others.isEmpty == false)
         let twelve = TrendWindow.ending("2026-12-08", weeks: 12)
