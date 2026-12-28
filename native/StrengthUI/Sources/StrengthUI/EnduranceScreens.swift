@@ -277,6 +277,7 @@ struct ActivityDetailView: View {
                 ActivityHeader(model: model)
                 switch showing {
                 case .overview:
+                    RunStoryView(id: id, reads: reads as? any RunStoryReads, timeZone: timeZone, above: 20)
                     line
                     if let ground { SameGroundView(ground: ground, racing: $racing) }
                     FactGrid(facts: model.facts)

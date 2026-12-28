@@ -10294,3 +10294,41 @@ It opens from Trends, and from one line on Today on Sunday from 17:00 and on Mon
   whole feet, not round ones. A trail's length is there to a tenth of a kilometre, and is turned into miles from that.
 - **Typed miles** are saved to a hundredth of a kilometre, all the plan's column holds. That is finer than a hundredth of a
   mile, so what was typed comes back as typed.
+
+## 2026-12-28: "How it went", the story of a long run (iPhone and Mac)
+
+- **One sentence, one picture, the rest under "More".** For a run of an hour and a half or more, and any race of half an hour. The
+  picture is the ground in 6 to 14 parts that the ground itself makes, and under each how much slower it was than the first third,
+  hills evened out. Tried and left: two lines over the ground (they cross too often to read) and the ground coloured by pace (it
+  makes noise look like news and has no room for heart rate). Time in zones stays on the Charts tab. No score.
+- **Like slopes (`RunPieces`).** Pieces of 50 m, each with its slope over 100 m. Left out: standing still (under 0.3 m/s for 10 s,
+  unless climbing 5 m a minute), the first ten minutes (at most a tenth of the run), and a slow line of people in the first fifth
+  (2½ minutes or more at under 0.6 of the runner's usual speed for the slope). What is left is cut into thirds of its distance.
+  Early and late are compared within the same 5% of slope, where both have 200 m of it, and weighted by the smaller of the two;
+  2 km in all, or 1 km for one kind of slope. Slope left within the 5% is evened out by this run's own pace at each slope. A cost
+  curve from the literature is not used: it is weak evidence for one person. Uphill and downhill begin at 5%, as elsewhere.
+- **"You held steady"** is every run whose late pace is within 10% of early, or within twice the usual spread of the runner's own
+  last long runs (the eight before it, from four on; robust spread) if that is more. **"Slower"** needs more than that and three
+  standard errors, by how the kilometres of this run differ (never taken as less than 7% each). Slower by the 10% but within
+  the errors, it says that the pace went up and down too much. Too few like slopes: it says so.
+- **"Except downhill"** when the whole held but one kind of slope did not: 15%, and four errors. **"Most of all downhill"** when that
+  part changed 8 points more than the next and twice their joint error; else no part is named. Descents are never presumed.
+- **"Steady for about 25 km"** is where level-then-falling fits best, rounded to 5 km (2 on shorter runs), and only when the other
+  places that fit nearly as well lie within a fifth of the run.
+- **"Each beat took you 8% less far"**: metres per beat at like slopes, first third against last, from 5%. It is the measure of
+  the server's drift test (`v_anchor_candidates`), which itself is only for flat, steady runs. **Only with a chest strap.** What
+  the athlete said wins. Else beat-to-beat times for at least half the run, or left against right, are taken as a strap and called
+  "probably": some watches write beat times of their own, and a strap can have them switched off. Without either it is "probably
+  from the wrist", drawn faintly, and no sentence, drift or comparison is made of it. Strap runs are only set beside strap runs.
+- **"That fits tired legs or low fuel. The run alone can't say which."** Only after a finding of slower, with whether fuel was
+  written down. Descents are named when it was downhill that changed most (`docs/endurance-research.md`). Never as a cause.
+- **A sentence from elsewhere leads alone** (`RunStoryView(headline:)`), so the page and a run's one-line status cannot disagree.
+- **How often it is wrong,** on 120 made-up runs each over made-up hills (`RUN_STORY_CASES=120 swift test --filter RunStoryRates`),
+  before the runner's own spread is known. Says slower of an even run: 3% (16 to 50 km), 6% on very rough ground with a noisy
+  barometer, 9% where whole kilometres are stony and others smooth, 1% with walking breaks, 0% out up one climb and back (there it
+  nearly always says it cannot tell). Sees a fade: 35% of runs 12% slower by the end, 94% at 25%, 100% at 35% over 50 km. Names
+  the right part in 178 of the 179 runs where one was named and one had changed most; where all
+  had changed alike it named one in 6%. The turn was off by 3 to 9% of the run on
+  the long ones, about 20% on 30 km. Made-up ground is kinder than real ground: stones, mud and heat are not known to it.
+- **Read by the phone, no new view.** A past run's samples are read once and its dozen numbers kept with the other reads. A run
+  of seven and a half hours at a sample a second is worked out in about 10 ms on a server core.
