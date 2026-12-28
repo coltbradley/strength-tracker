@@ -281,6 +281,7 @@ struct ActivityDetailView: View {
                     if let ground { SameGroundView(ground: ground, racing: $racing) }
                     FactGrid(facts: model.facts)
                     ActivityNotes(notes: model.notes)
+                    RaceRunEntry(reads: reads, id: id, timeZone: timeZone).racePages(reads, timeZone)
                 case .workout:
                     if let reps = model.reps { RepSessionView(session: reps, isTrack: model.isTrack, id: id, reads: reads, timeZone: timeZone, state: repState) }
                 case .charts:
