@@ -82,6 +82,6 @@ struct AskedCheckIn: ViewModifier {
 
     func body(content: Content) -> some View {
         let show = isOnTop && Asks.shared.place == .checkIn
-        content.sheet(isPresented: Binding(get: { show }, set: { if !$0 { Asks.shared.place = nil } })) { CheckInSheet() }
+        content.sheet(isPresented: Binding(get: { show }, set: { if !$0 { Asks.shared.place = nil } })) { CheckInSheet(isAsked: true) }
     }
 }
