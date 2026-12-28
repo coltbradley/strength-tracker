@@ -146,6 +146,8 @@ public struct RacePage: Equatable, Sendable {
     /// Why there is no debrief, splits or run to show.
     public var nothing: [String]
     public var runId: String?
+    /// What was taken in it is asked and shown as on any run's page.
+    public var fuel: FuelSubject?
     public var others: [RaceRow]
     /// Which parts could not be read.
     public var unread: String?
@@ -187,6 +189,7 @@ public struct RacePage: Equatable, Sendable {
             page.laps = laps.map(lap)
             page.debrief = debrief(race.debrief)
             page.runId = race.run?.id
+            page.fuel = race.run.flatMap(FuelSubject.init)
             if race.debrief == nil { page.nothing.append("No debrief is written for this race.") }
             if race.run == nil, race.debrief?.outcome != "dns" { page.nothing.append("No run is linked to this race. Open the run in your record and choose “\(RaceOffer.action)”.") }
         }

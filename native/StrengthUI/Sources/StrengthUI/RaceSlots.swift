@@ -13,17 +13,17 @@ struct RaceHowItWentSlot: View {
     /// The run that was the race, as `ActivityScreen` takes it.
     let runId: String
     let timeZone: TimeZone
-    let reload: Int
-    var body: some View { EmptyView() }
+    var body: some View { RunStoryView(id: runId, reads: reads as? any RunStoryReads, timeZone: timeZone, above: 16) }
 }
 
-/// After a race, under "How it went": carbohydrate an hour in the race.
+/// After a race, under "How it went": what was taken, by the hour.
 struct RaceFuelSlot: View {
     let reads: any RaceDesk
-    let runId: String
+    let fuel: FuelSubject?
     let timeZone: TimeZone
-    let reload: Int
-    var body: some View { EmptyView() }
+    var body: some View {
+        if let fuel, let reads = reads as? any FuelReads { RunFuelView(subject: fuel, reads: reads, timeZone: timeZone) }
+    }
 }
 
 /// Before a race, first on the page: "On track".

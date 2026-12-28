@@ -226,8 +226,8 @@ public struct RaceScreen: View {
 
     @ViewBuilder private func after(_ page: RacePage) -> some View {
         if let run = page.runId {
-            RaceHowItWentSlot(reads: reads, runId: run, timeZone: timeZone, reload: reload)
-            RaceFuelSlot(reads: reads, runId: run, timeZone: timeZone, reload: reload)
+            RaceHowItWentSlot(reads: reads, runId: run, timeZone: timeZone)
+            RaceFuelSlot(reads: reads, fuel: page.fuel, timeZone: timeZone)
             RaceRunMap(reads: reads, id: run, timeZone: timeZone, reload: reload) {
                 if let openRun { openRun(run) } else { pushedRun = run }
             }

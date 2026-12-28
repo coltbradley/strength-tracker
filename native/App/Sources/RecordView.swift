@@ -130,6 +130,7 @@ struct RecordView: View {
 
     // What is on screen, made off the main thread and never in `body`.
     @State private var made: Made?
+    @AppStorage(RunRange.key) private var runRange = RunRange.week
     @State private var shown: RecordList.Shown?
     /// Goes up with every `shown`.
     @State private var stamp = 0
@@ -147,7 +148,7 @@ struct RecordView: View {
         case lift(id: String)
         case lifts, library
         case activity(id: String)
-        case skiSeason
+        case skiSeason, year
     }
 
     private var choice: RecordChoice { model.recordChoice }
@@ -232,23 +233,29 @@ struct RecordView: View {
         return RecordFilters(choice: $model.recordChoice, shown: shown, today: made?.list.today ?? model.localDate) { isPickingLift = true }
     }
 
-    /// To what stands behind the list. A "Year" goes among these links.
+    /// The totals are of every run, so they stand over all of them and not over a part.
+    private var runKinds: Bool { !choice.isNarrowed || choice == .init(side: .endurance, kind: .runs) }
+
+    /// To what stands behind the list.
     private var ways: some View {
         let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
         let hasMap = hasEndurance && runs.zone != nil && !MapLink.places.isEmpty, hasSki = hasEndurance && runs.ski != nil
         return VStack(alignment: .leading, spacing: Tokens.s6) {
-            if hasStrength || hasMap || hasSki {
+            if hasStrength || runs.zone != nil {
                 layout {
                     if hasStrength { RecordLink(title: hasEndurance ? "Lifts" : "Lifts and records", symbol: "dumbbell", id: "open-lifts") { open = .lifts } }
                     if !hasEndurance { RecordLink(title: "Exercise library", symbol: "books.vertical", id: "open-library") { open = .library } }
                     if hasMap, let reads = runs.reads, let zone = runs.zone { MapLink(reads: reads, timeZone: zone) }
                     if hasSki { RecordLink(title: "Ski season", symbol: "figure.skiing.downhill", id: "ski-season") { open = .skiSeason } }
+                    if runs.zone != nil { RecordLink(title: "Year", symbol: "calendar", id: "open-year") { open = .year } }
                 }
                 .cardStyle(padding: 0, radius: Tokens.radiusCard)
             }
             if choice.side == .endurance {
                 MapOffers()
-                // The card with this week's minutes and distance run goes here.
+                if runKinds, let reads = runs.reads, let zone = runs.zone {
+                    RunTotalsCard(reads: reads, range: $runRange, timeZone: zone, today: AccountDay(TrendsTab.now, zone).today, reload: runs.reload)
+                }
             }
         }
     }
@@ -274,6 +281,7 @@ struct RecordView: View {
         case .lifts: LiftsPage(entries: entries, names: names, board: board, problems: liftProblems) { await load(refreshing: true) }
         case .library: ExerciseBrowser()
         case .activity(let id): runPage { reads, zone in ActivityScreen(reads: reads, id: id, timeZone: zone, reload: runs.reload) }
+        case .year: YearView()
         case .skiSeason: runPage { reads, zone in SkiSeasonScreen(reads: reads, timeZone: zone, reload: runs.reload) }
         }
     }
