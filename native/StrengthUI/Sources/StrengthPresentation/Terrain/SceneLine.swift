@@ -164,16 +164,19 @@ public struct SceneLine: Sendable {
     /// The run as a rounded band, sixteen numbers a corner: the middle and how
     /// far along; the direction across, along the slope, and how far beside the
     /// middle its strand lies; the direction up and the angle round the band;
-    /// the colour and the size. Parts painted by steepness lie over it.
-    public func band(_ colour: SceneLook.Colour, over parts: [Part] = [], on model: TerrainModel) -> (corners: [Float], triangles: [UInt32]) {
+    /// the colour and the size. Parts painted by steepness lie over it. What was
+    /// ridden up on a ski day is thinner and in the colour `lift`.
+    public func band(_ colour: SceneLook.Colour, lift: SceneLook.Colour? = nil, over parts: [Part] = [], on model: TerrainModel) -> (corners: [Float], triangles: [UInt32]) {
         var corners: [Float] = [], triangles: [UInt32] = []
-        func add(_ line: [Drawn], _ along: [Float], _ colour: SceneLook.Colour, _ size: Float) {
+        let lifts = lift == nil ? [] : legs.filter { $0.kind == .lift }
+        func add(_ line: [Drawn], _ along: [Float], _ own: SceneLook.Colour, _ size: Float) {
             let points = line.map(\.at)
             guard points.count > 1 else { return }
             let first = UInt32(corners.count / 16), last = points.count - 1
             // One ring more at each end, drawn together to a point.
             for i in -1...points.count {
-                let at = min(last, max(0, i)), p = points[at]
+                let at = min(last, max(0, i)), p = points[at], isRidden = lifts.contains { $0.from < along[at] && along[at] < $0.to }
+                let colour = isRidden ? lift ?? own : own, size = isRidden ? size * 0.55 : size
                 let ahead = TerrainModel.unit(points[min(at + 1, last)] - points[max(at - 1, 0)])
                 var side = TerrainModel.cross(ahead, SIMD3(0, 1, 0))
                 side = (side * side).sum() > 1e-6 ? TerrainModel.unit(side) : SIMD3(1, 0, 0)

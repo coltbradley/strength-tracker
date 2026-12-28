@@ -212,6 +212,76 @@ struct FollowPathTests {
     }
 }
 
+@Suite("Ski film")
+struct SkiFilmTests {
+    private func day() throws -> (shape: Shape, film: FilmPlan) {
+        let s = try #require(try Shape.all().first { $0.name == "ski day" })
+        let card = RunCard(activity: "a", title: "Ski day", day: nil, figures: [.init(.descended, 12_000), .init(.runs, 18)])
+        return (s, FilmPlan(model: s.model, line: s.line, card: card, sight: s.sight, seconds: s.length))
+    }
+
+    @Test("lifts pass quickly, runs get the time, and a long day still fits")
+    func pace() throws {
+        let (s, film) = try day(), pace = FilmPace(s.line, seconds: s.length), legs = s.line.legs
+        #expect(film.frames.count == 900 && legs.count == 36)
+        /// How long the dot is on it, and it is on every one.
+        func shown(_ leg: SceneLine.Leg) -> Float { Float(film.frames.filter { $0.head != nil && $0.seconds > 2.21 && leg.from <= $0.drawn && $0.drawn < leg.to }.count) / 30 }
+        let lifts = legs.filter { $0.kind == .lift }.map(shown), runs = legs.filter { $0.kind == .run }.map(shown)
+        // The first and the last leg are where it sets out and comes to rest.
+        #expect(lifts.dropFirst().allSatisfy { $0 > 0.3 && $0 < 0.9 } && runs.allSatisfy { $0 > 0.6 && $0 < 3.2 }, "\(lifts) \(runs)")
+        #expect(runs.reduce(0, +) > lifts.reduce(0, +) * 1.5)
+        // Three runs, each skied six times: the first time takes longer.
+        #expect(runs[..<3].allSatisfy { $0 > runs[3..<17].max()! })
+        let all = film.frames.dropFirst(70).map { pace.pace($0.seconds) }
+        #expect(zip(all, all.dropFirst()).allSatisfy { $0 <= $1 } && pace.pace(s.length) > 0.9999)
+        // It holds the slope and does not go up and down with every lap.
+        let ups = film.frames.map { $0.view.target.y }, whole = s.line.pieces[0].map(\.y)
+        #expect(ups.max()! - ups.min()! < (whole.max()! - whole.min()!) * 0.35)
+    }
+
+    @Test("it counts only while skiing, and ends on the day's own figures")
+    func counts() throws {
+        let (s, film) = try day(), down = RunCard.Figure(.descended, 12_000), runs = RunCard.Figure(.runs, 18)
+        for leg in s.line.legs where leg.kind == .lift && leg.from > 0 {
+            #expect(film.reached(down, leg.to - 0.003) - film.reached(down, leg.from + 0.003) < 60)
+        }
+        let counted = film.frames.dropFirst(70).map { (film.reached(down, $0.drawn), film.reached(runs, $0.drawn)) }
+        #expect(zip(counted, counted.dropFirst()).allSatisfy { $0.0 <= $1.0 + 1e-6 && $0.1 <= $1.1 })
+        #expect(counted.first!.1 == 0 && Set(counted.map(\.1)) == Set((0...18).map(Double.init)))
+        #expect(film.reached(down, 1) == 12_000 && film.reached(runs, 1) == 18)
+        let one = FilmPlan.words(.runs, 1, .km), many = FilmPlan.words(.runs, 18, .km), feet = FilmPlan.words(.descended, 1_000, .mi)
+        #expect(one.name == "run" && many.number == "18" && many.counting == "runs" && many.symbol == nil && feet.number == "3,281" && feet.counting == "ft down")
+        let words = SceneWords(film.items) { Float($0.text.count) * $0.size * 0.55 }
+        for text in [FilmPlan.small("runs"), FilmPlan.small("run"), FilmPlan.small("m down"), FilmPlan.small("descent"), FilmPlan.total("m")] { #expect(words.places[text] != nil, "\(text.text)") }
+        for k in [0, 200, 450, 899] { #expect(!film.cards(k, words: words, look: .golden).contains { $0.isNaN }) }
+    }
+
+    @Test("a lift does not look like a run, on the ground and in the height profile")
+    func looks() throws {
+        let (s, film) = try day(), look = SceneLook.golden, band = s.line.band(look.line, lift: look.lift, on: s.model).corners
+        var sizes: [SceneLook.Colour: Set<Float>] = [:]
+        for i in stride(from: 0, to: band.count, by: 16) where band[i + 15] > 0 { sizes[SIMD3(band[i + 12], band[i + 13], band[i + 14]), default: []].insert(band[i + 15]) }
+        #expect(Set(sizes.keys) == [look.line, look.lift] && sizes[look.lift]!.max()! < sizes[look.line]!.min()!)
+        #expect(film.ridden.contains(true) && film.ridden.contains(false))
+        #expect(!s.line.band(look.line, on: s.model).corners.isEmpty)
+        // With its ends hidden a day keeps its legs, in the right places.
+        let short = try #require(SceneLine(s.model, hideEnds: true))
+        #expect(short.legs.count >= 34 && short.legs.allSatisfy { $0.from >= 0 && $0.to <= 1.0001 && $0.from < $0.to })
+        #expect(short.legs.last!.seconds < s.line.legs.last!.seconds)
+    }
+
+    @Test("both kinds of film are told apart in the note, and say how long they are")
+    func specs() throws {
+        let (s, _) = try day()
+        var ski = s.route, run = s.route
+        ski.card = RunCard(activity: "a", title: "Day", day: nil, figures: [.init(.descended, 900), .init(.runs, 6)])
+        run.card = RunCard(activity: "a", title: "Day", day: nil, metres: 900, climbed: 6)
+        #expect(RunScene.content(ski, map: "m") != RunScene.content(run, map: "m"))
+        #expect(FilmText.about(30, skis: true).hasPrefix("A film of this ski day, 30 seconds long") && FilmText.about(19, skis: false).hasPrefix("A film of this run, 19 seconds long"))
+        #expect(s.route.filmLength == 30)
+    }
+}
+
 private func size(_ v: SIMD3<Float>) -> Float { (v * v).sum().squareRoot() }
 
 @Suite("The 3D view goes along")

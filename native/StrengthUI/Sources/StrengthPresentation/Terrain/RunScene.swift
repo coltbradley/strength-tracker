@@ -73,7 +73,7 @@ public struct RunScene: Sendable {
     /// that pieces of two different films are never joined.
     public static func content(_ route: RouteDrawing, map: String) -> [String] {
         let card = route.card
-        return [card?.title ?? "", card?.day ?? "", "\(card?.metres ?? -1)", "\(card?.climbed ?? -1)", "\(route.lines.map(\.count))", map]
+        return [card?.title ?? "", card?.day ?? "", (card?.figures ?? []).map { "\($0.kind.rawValue) \($0.total)" }.joined(separator: " "), "\(route.lines.map(\.count))", map]
     }
 }
 

@@ -229,10 +229,12 @@ public struct FilmChipStay: Equatable, Sendable {
 /// What the film's chip and sheet say.
 public enum FilmText {
     public static let share = "Share film"
-    public static func about(_ seconds: Double) -> String { "A film of this run, \(Int(seconds)) seconds long, made on this phone. Nothing is sent until you share it." }
+    public static func about(_ seconds: Double, skis: Bool) -> String { "A film of this \(skis ? "ski day" : "run"), \(Int(seconds)) seconds long, made on this phone. Nothing is sent until you share it." }
     public static let hide = "Hide start and finish"
-    public static let hideMore = "Leaves the first and last part of the run off the film, so it does not show where you set out. The numbers stay those of the whole run."
+    public static let hideMore = "Leaves the first and last part of the way off the film, so it does not show where you set out. The numbers stay those of all of it."
     public static let make = "Make film"
+    /// On the activity's own page.
+    public static let ask = "Make a film"
     public static let goOn = "You can close this and go on. If you leave the app, the film waits and goes on when you are back."
     public static let ready = "Film ready"
     public static let film = "Film"

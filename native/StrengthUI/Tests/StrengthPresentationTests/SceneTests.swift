@@ -415,7 +415,7 @@ struct RunSceneTests {
     func parts() async throws {
         let detail = try #require(await FixtureReads().activity(id: "a-trail")?.value)
         let route = try #require(ActivityDetailModel.build(detail, timeZone: .gmt)?.route), card = try #require(route.card)
-        #expect(card.activity == "a-trail" && card.title == "Long trail run" && card.metres != nil && card.day != nil)
+        #expect(card.activity == "a-trail" && card.title == "Long trail run" && card.figures.map(\.kind) == [.distance, .climbed] && card.day != nil)
         var other = route
         other.card?.title = "Another name"
         #expect(RunScene.content(route, map: "a") != RunScene.content(other, map: "a"))

@@ -65,6 +65,9 @@ final class FilmExporter {
     fileprivate nonisolated static func piece(_ i: Int) -> URL { folder.appendingPathComponent("piece-\(i).mp4") }
     private static let reminder = "film-paused"
 
+    /// Whether the map in this folder has the heights a film is drawn on.
+    static func canFilm(in folder: URL) -> Bool { FileManager.default.fileExists(atPath: folder.appendingPathComponent("terrain.pmtiles").path) }
+
     /// How long the film of a route is. Shorter in a UI test.
     static func seconds(_ route: RouteDrawing) -> Double {
         #if DEBUG
@@ -469,7 +472,7 @@ final class FilmStudio: @unchecked Sendable {
         let usage: MTLTextureUsage = [.renderTarget, .shaderRead]
         CVMetalTextureCacheCreate(kCFAllocatorDefault, nil, shop.device, [kCVMetalTextureUsage: usage.rawValue] as CFDictionary, &cache)
         guard let cache else { throw SceneFailure.noMemory }
-        let made = Stage(shop: shop, set: set, plan: plan, band: try SceneSet.shape(shop, line.band(look.line, on: base.scene.model)), letters: try shop.buffer(letters),
+        let made = Stage(shop: shop, set: set, plan: plan, band: try SceneSet.shape(shop, line.band(look.line, lift: look.lift, on: base.scene.model)), letters: try shop.buffer(letters),
                          letterCount: letters.count / 6, targets: try SceneTargets(shop, width: Self.width, height: Self.height), cache: cache)
         stage = made
         self.base = nil

@@ -9,6 +9,34 @@ final class SkiDayTests: XCTestCase {
     func testSkiDayLight() { walk("light") }
     func testSkiDayDark() { walk("dark") }
 
+    /// Asked for on the day's own page, made without the 3D view, and played there.
+    func testFilm() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-demo", "-light", "-short-film"]
+        app.launchEnvironment["DEMO_MAP"] = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("MapPack", isDirectory: true).path
+        app.launch()
+        tapWhenReady(app.buttons["tab-record"])
+        tapWhenReady(app.buttons["Endurance"])
+        tapWhenReady(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Ski day' AND label CONTAINS '2,280 m'")).firstMatch)
+        let ask = app.buttons["film-here"]
+        XCTAssertTrue(ask.waitForExistence(timeout: 8))
+        XCTAssertEqual(ask.label, "Make a film")
+        reach(ask, in: app)
+        ask.tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'film of this ski day'")).firstMatch.waitForExistence(timeout: 8))
+        shot(app, "ski-film-sheet", "light")
+        tapWhenReady(app.buttons["film-make"])
+        XCTAssertTrue(app.buttons["film-ready"].firstMatch.waitForExistence(timeout: 300), "no film: \(app.debugDescription)")
+        tapWhenReady(app.buttons["film-close"])
+        let ready = NSPredicate(format: "label == 'Film ready'")
+        wait(for: [expectation(for: ready, evaluatedWith: ask)], timeout: 8)
+        ask.tap()
+        XCTAssertTrue(app.buttons["film-share"].waitForExistence(timeout: 8))
+        shot(app, "ski-film", "light", after: 2)
+        app.terminate()
+    }
+
     private func shot(_ app: XCUIApplication, _ name: String, _ theme: String, after: TimeInterval = 1) {
         Thread.sleep(forTimeInterval: after)
         let a = XCTAttachment(screenshot: app.screenshot())

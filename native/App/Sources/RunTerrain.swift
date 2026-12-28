@@ -53,9 +53,17 @@ struct MapDimension: View {
 @MainActor @Observable final class TerrainAsks {
     /// Counts the taps on "Show the whole run".
     var returns = 0
+    /// The film's sheet is up: `askForFilm` puts it there, over any of the grounds.
     var filming = false
     /// The film of this run that is ready, while it is watched.
     var film: SharedFilm?
+    /// The scene of the 3D view that was open, which a film can use again.
+    fileprivate(set) var base: SceneBase?
+
+    /// Plays the film of this run or ski day, or asks to make one.
+    func askForFilm(_ card: RunCard) {
+        if let made = FilmExporter.shared.film(of: card.activity) { film = SharedFilm(url: made) } else { filming = true }
+    }
     /// The playhead playing: the view goes along with it.
     var play: RoutePlay?
     /// A finger moved the map while the playhead was on it: it is the person's until "Follow".
@@ -102,22 +110,18 @@ struct RunTerrain: View {
     #endif
 
     var body: some View {
-        #if os(iOS)
-        @Bindable var asks = asks
-        #endif
         ZStack {
             Theme.paper
             content
         }
         .task(id: "\(look.rawValue) \(scheme == .dark) \(off)") { await build() }
         #if os(iOS)
-        .onDisappear { asks.scale = nil }
+        .onDisappear {
+            asks.scale = nil
+            asks.base = nil
+        }
         // The whole run asked for is a view of the person's own too.
         .onChange(of: asks.returns) { if here != nil { asks.isFree = true } }
-        .sheet(isPresented: $asks.filming) {
-            FilmSheet(route: route, folder: folder, base: base, look: look, isDark: scheme == .dark)
-        }
-        .filmViewer($asks.film)
         #endif
     }
 
@@ -220,6 +224,7 @@ struct RunTerrain: View {
             stage = .ready(set)
             #if os(iOS)
             asks.scale = Self.scale(set)
+            asks.base = set.base
             #endif
         } catch is CancellationError {
             // The view closed, or the look changed and it is building again.

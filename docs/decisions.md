@@ -10376,13 +10376,14 @@ page, off the main thread. Nothing is stored, and no server, coach or MCP change
   turn that sees everything. So a turn begins long before the hill it goes round, and nothing is corrected on the way. The same
   run always gets the same way, or pieces of a film made at different times would not fit.
 - **It need not stay behind the runner.** An out and back, laps and switchbacks do not swing it. Where nothing asks for a turn it
-  drifts round at 3 degrees a second.
-- **Limits** (`Calm`): turning 12 degrees a second and mostly 3, changing by at most 7 a second; tilting 5 a second; coming closer
+  drifts round at 2.4 degrees a second.
+- **Limits** (`Calm`): turning 12 degrees a second and mostly 2.4, changing by at most 7 a second; tilting 5 a second; coming closer
   or going away 35% a second; what it looks at moves at most 0.22 heights of the picture a second. No roll. Why these: steady
   movement is comfortable and a change of it is not (Meta's guide to locomotion comfort); moving pictures make people sick most
   when they go to and fro every 2.5 to 5 seconds (Diels and Howarth 2013), so it turns back only when it must; drums meant to
-  make people sick turn at 60 degrees a second; and RED's guide to panning lets a thing take 7 seconds to cross the picture,
-  which is a little slower than this, as here the eye rests on the dot. The numbers are our own choice within that.
+  make people sick turn at 60 degrees a second; and RED's guide to panning
+  lets a thing take 7 seconds to cross the picture, but leaves out a shot that follows something. Ours follows the dot, and at its
+  limit the ground goes by about two and a half times as fast as that guide. The numbers are our own choice within that.
 - **A film is 19 to 30 seconds long.** A run that moves a lot over its map is shown for longer, not faster. The length comes from
   the route alone, so the film's pieces are known before there is a model.
 - **In the 3D view a finger ends it.** From then on the map is the person's until "Follow", or until the playhead is played again.
@@ -10390,3 +10391,14 @@ page, off the main thread. Nothing is stored, and no server, coach or MCP change
   slowly. With Reduce Motion it never turns: a fade to a view that sees the dot, three seconds apart at least.
 - **Turned to its side and back,** the phone keeps the same ground in the middle at the same size, and the way is planned anew
   from there.
+
+## 2026-12-28: Films of ski days (iPhone)
+
+- **A ski day's film counts descent and runs,** the figures of its own page, and only while skiing: nothing moves on a lift. Away
+  from the lifts it counts climb and descent. `RunCard` holds a list of figures, so another kind of film is another list.
+- **Lifts pass quickly and are not cut,** so the eye keeps its place: 0.45 to 0.7 parts of time each, a run 0.9 to 2.4. A run skied
+  again gets 0.6 of that, the longest of the day 1.3 times. All of it is then fitted into 30 seconds at most.
+- **A lift is thin and blue-grey, a run thick and in the colour of the line,** on the ground, in the 3D view and in the height profile.
+- **For laps on one slope the camera holds the whole slope** and drifts round it; it does not go up and down with each lap.
+- **A film can be asked for on the activity's page** ("Make a film") and over any of the open map's grounds
+  (`TerrainAsks.askForFilm`), without the 3D view. Without heights on the phone the page does not offer it.

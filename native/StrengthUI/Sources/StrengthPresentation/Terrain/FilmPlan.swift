@@ -29,21 +29,39 @@ public enum MapSource: String, CaseIterable, Sendable {
     }
 }
 
-/// What a film says about a run.
+/// What a film says about a run or a ski day.
 public struct RunCard: Equatable, Sendable {
+    /// One of its numbers, which counts up with the line. Another kind of film is other figures.
+    public struct Figure: Equatable, Sendable {
+        /// What it counts along with: every metre of the way, or on a ski day
+        /// only what is climbed on foot, skied down, or a run begun.
+        public enum Kind: String, CaseIterable, Sendable { case distance, climbed, descended, runs }
+        public var kind: Kind
+        public var total: Double
+
+        public init(_ kind: Kind, _ total: Double) {
+            self.kind = kind
+            self.total = total
+        }
+    }
+
     public var activity: String
     public var title: String
     /// "Sat 5 Dec".
     public var day: String?
-    public var metres: Double?
-    public var climbed: Double?
+    /// The first is the large one.
+    public var figures: [Figure]
 
-    public init(activity: String, title: String, day: String?, metres: Double?, climbed: Double?) {
+    public init(activity: String, title: String, day: String?, figures: [Figure]) {
         self.activity = activity
         self.title = title
         self.day = day
-        self.metres = metres
-        self.climbed = climbed
+        self.figures = figures
+    }
+
+    /// A run's.
+    public init(activity: String, title: String, day: String?, metres: Double?, climbed: Double?) {
+        self.init(activity: activity, title: title, day: day, figures: [metres.map { Figure(.distance, $0) }, climbed.map { Figure(.climbed, $0) }].compactMap { $0 })
     }
 }
 
@@ -88,25 +106,26 @@ public struct FilmPlan: Sendable {
     public let items: [WordItem]
     let texts: Texts
     let heights: [Float]
-    /// Climbed up to each of `heights`, as a share of the whole.
-    let climbs: [Float]
+    /// How much of each figure is reached at each of `heights`, as a share of the whole.
+    let grown: [RunCard.Figure.Kind: [Float]]
+    /// Which of `heights` were ridden up.
+    let ridden: [Bool]
 
     struct Texts: Equatable, Sendable {
         var title: String
         var day: String?
-        var metres: Double?
-        var climbed: Double?
+        var figures: [RunCard.Figure]
         var credit: [String]
         var unit = DistanceUnit.km
     }
 
     public init(model: TerrainModel, line: SceneLine, card: RunCard, sources: [MapSource] = MapSource.ground, unit: DistanceUnit = .current, sight: SceneSight? = nil, seconds: Float = FilmPlan.seconds) {
-        texts = Texts(title: card.title, day: card.day, metres: card.metres, climbed: card.climbed, credit: MapSource.credit(sources), unit: unit)
-        heights = (0...240).map { line.point(Float($0) / 240).y }
-        var up: [Float] = [0]
-        for (a, b) in zip(heights, heights.dropFirst()) { up.append(up[up.count - 1] + max(0, b - a)) }
-        let whole = max(up[up.count - 1], 1e-6)
-        climbs = up.map { $0 / whole }
+        texts = Texts(title: card.title, day: card.day, figures: card.figures, credit: MapSource.credit(sources), unit: unit)
+        // A day of many runs up and down needs more points than one run.
+        let parts = line.legs.isEmpty ? 240 : 480, shares = (0...parts).map { Float($0) / Float(parts) }, kinds = shares.map(line.kind)
+        heights = shares.map { line.point($0).y }
+        ridden = kinds.map { $0 == .lift }
+        grown = Self.grown(line, heights, shares, kinds)
 
         let pace = FilmPace(line, seconds: max(seconds, Self.seconds)), last = pace.seconds
         let count = max(2, Int((seconds * Float(Self.fps)).rounded()))
@@ -158,6 +177,45 @@ public struct FilmPlan: Sendable {
         for i in frames.indices where frames[i].head != nil { frames[i].head = line.tip(frames[i].drawn, radius: frames[i].scene(steps: 1).lineRadius) }
         self.frames = frames
         items = Self.items(texts) + peaks.map(\.1)
+    }
+
+    // MARK: the figures
+
+    private static func grown(_ line: SceneLine, _ heights: [Float], _ shares: [Float], _ kinds: [SkiKind?]) -> [RunCard.Figure.Kind: [Float]] {
+        /// Metres one way, on a ski day only where they are its own work.
+        func sum(_ on: SkiKind, _ step: (Float) -> Float) -> [Float] {
+            var out: [Float] = [0]
+            for i in heights.indices.dropFirst() {
+                let counts = line.legs.isEmpty || kinds[i] == on
+                out.append(out[i - 1] + (counts ? max(0, step(heights[i] - heights[i - 1])) : 0))
+            }
+            let whole = out[out.count - 1]
+            // Nothing found to count along with: it grows with the way.
+            return whole > 1e-6 ? out.map { $0 / whole } : shares
+        }
+        let runs = line.legs.filter { $0.kind == .run }
+        return [.distance: shares, .climbed: sum(.climb) { $0 }, .descended: sum(.run) { -$0 },
+                .runs: runs.isEmpty ? shares : shares.map { s in Float(runs.filter { $0.from < s || s >= 1 }.count) / Float(runs.count) }]
+    }
+
+    /// How much of a figure's total is reached with this much of the line.
+    func reached(_ figure: RunCard.Figure, _ share: Float) -> Double {
+        guard let all = grown[figure.kind] else { return figure.total }
+        if share >= 1 { return figure.total }
+        let q = max(0, share) * Float(all.count - 1), i = min(all.count - 2, Int(q))
+        // A run is counted whole as it begins.
+        if figure.kind == .runs { return (figure.total * Double(all[i]) - 0.001).rounded(.up) }
+        return figure.total * Double(all[i] + (all[i + 1] - all[i]) * (q - Float(i)))
+    }
+
+    /// The number, what follows it while it counts and once it is the total, and its name.
+    static func words(_ figure: RunCard.Figure.Kind, _ value: Double, _ unit: DistanceUnit) -> (number: String, counting: String, symbol: String?, name: String) {
+        switch figure {
+        case .distance: (kilometres(value, unit), unit.symbol, unit.symbol, "distance")
+        case .climbed: (metres(value, unit), up(unit), unit.heightSymbol, "climbed")
+        case .descended: (metres(value, unit), "\(unit.heightSymbol) down", unit.heightSymbol, "descent")
+        case .runs: ("\(Int(value))", Int(value) == 1 ? "run" : "runs", nil, Int(value) == 1 ? "run" : "runs")
+        }
     }
 
     // MARK: time
@@ -229,11 +287,18 @@ public struct FilmPlan: Sendable {
     static func credit(_ s: String) -> WordItem { WordItem(s, size: 32, weight: 700, edge: 6, soft: true) }
 
     static func items(_ t: Texts) -> [WordItem] {
-        var out = [title(t.title), small(t.unit.symbol), small(up(t.unit)), small("distance"), small("climbed")]
+        var out = [title(t.title)]
+        for f in t.figures {
+            // One and many are different words.
+            for value in [1, f.total] {
+                let w = words(f.kind, value, t.unit)
+                out += [small(w.counting), small(w.name)] + (w.symbol.map { [total($0)] } ?? [])
+            }
+        }
         out += t.credit.map(credit)
         if let day = t.day { out.append(small(day)) }
         out += "0123456789.,".flatMap { [big(String($0)), small(String($0)), total(String($0))] }
-        return out + [total(t.unit.symbol), total(t.unit.heightSymbol)]
+        return out
     }
 
     static func title(_ s: String) -> WordItem { WordItem(s, size: 108, weight: 800, edge: 9, soft: true) }
@@ -296,26 +361,18 @@ public struct FilmPlan: Sendable {
             if let day = texts.day { _ = write([Self.small(day)], left, 210, f.title) }
         }
         if f.running > 0.005 {
-            let climbed = texts.climbed.map { $0 * Double(climb(f.drawn)) }
-            if let all = texts.metres {
-                let end = write(Self.kilometres(all * Double(f.drawn), unit).map { Self.big(String($0)) }, left, 596, f.running)
-                _ = write([Self.small(unit.symbol)], end + 7, 596, f.running)
-                if let climbed {
-                    let end = write(Self.metres(climbed, unit).map { Self.small(String($0)) }, left, 632, f.running)
-                    _ = write([Self.small(Self.up(unit))], end + 6, 632, f.running)
-                }
-            } else if let climbed {
-                let end = write(Self.metres(climbed, unit).map { Self.big(String($0)) }, left, 596, f.running)
-                _ = write([Self.small(Self.up(unit))], end + 7, 596, f.running)
+            for (i, figure) in texts.figures.enumerated() {
+                let w = Self.words(figure.kind, reached(figure, f.drawn), unit), y: Float = 596 + Float(i) * 36
+                let end = write(w.number.map { i == 0 ? Self.big(String($0)) : Self.small(String($0)) }, left, y, f.running)
+                _ = write([Self.small(w.counting)], end + (i == 0 ? 7 : 6), y, f.running)
             }
         }
         if f.totals > 0.005 {
             var x = left
-            for (number, symbol, label) in [(texts.metres.map { Self.kilometres($0, unit) }, unit.symbol, "distance"), (texts.climbed.map { Self.metres($0, unit) }, unit.heightSymbol, "climbed")] {
-                guard let number else { continue }
-                let end = write(number.map { Self.total(String($0)) }, x, 598, f.totals)
-                let whole = write([Self.total(symbol)], end + 9, 598, f.totals)
-                x = max(whole, write([Self.small(label)], x, 632, f.totals)) + 30
+            for figure in texts.figures {
+                let w = Self.words(figure.kind, figure.total, unit), end = write(w.number.map { Self.total(String($0)) }, x, 598, f.totals)
+                let whole = w.symbol.map { write([Self.total($0)], end + 9, 598, f.totals) } ?? end
+                x = max(whole, write([Self.small(w.name)], x, 632, f.totals)) + 30
             }
         }
         for (i, line) in texts.credit.enumerated() {
@@ -329,13 +386,14 @@ public struct FilmPlan: Sendable {
             let q = min(1, max(0, share)) * Float(heights.count - 1), i = min(heights.count - 2, Int(q)), h = heights[i] + (heights[i + 1] - heights[i]) * (q - Float(i))
             return SIMD2(left + across * min(1, max(0, share)), foot - (h - low) / (high - low) * tall)
         }
-        func stroke(_ to: Float, _ wide: Float, _ c: SceneLook.Colour, _ a: Float) {
+        /// The runs, or the lifts between them: thinner and paler, so the eye follows the skiing.
+        func stroke(_ to: Float, _ wide: Float, _ c: SceneLook.Colour, _ a: Float, lifts: Bool) {
             let shares = heights.indices.map { Float($0) / Float(heights.count - 1) }, points = shares.filter { $0 < to }.map(at) + [at(to)], reach = wide / 2 + 1
             let normals = points.indices.map { i -> SIMD2<Float> in
                 let d = points[min(points.count - 1, i + 1)] - points[max(0, i - 1)], length = flatLength(d)
                 return length > 0 ? SIMD2(-d.y, d.x) / length : SIMD2(0, 1)
             }
-            for i in points.indices.dropLast() {
+            for i in points.indices.dropLast() where ridden[min(ridden.count - 1, i + 1)] == lifts {
                 func end(_ i: Int, _ side: Float) -> [Float] {
                     let p = points[i] + normals[i] * (reach * side)
                     return corner(p.x, p.y, reach * side, wide / 2, c, a, 3)
@@ -343,8 +401,10 @@ public struct FilmPlan: Sendable {
                 out += end(i, -1) + end(i, 1) + end(i + 1, -1) + end(i + 1, -1) + end(i, 1) + end(i + 1, 1)
             }
         }
-        stroke(1, 2.5, ink, 0.38)
-        stroke(f.drawn, 4.5, look.line, 1)
+        stroke(1, 2.5, ink, 0.38, lifts: false)
+        stroke(1, 1.5, ink, 0.22, lifts: true)
+        stroke(f.drawn, 2, ink, 0.75, lifts: true)
+        stroke(f.drawn, 4.5, look.line, 1, lifts: false)
         let dot = at(f.drawn)
         for (radius, colour) in [(Float(8.2), look.line), (4.8, look.line == SIMD3(1, 1, 1) ? look.lineEdge : SIMD3(1, 1, 1))] {
             let r = radius + 1
@@ -352,11 +412,6 @@ public struct FilmPlan: Sendable {
             out += p(-1, -1) + p(-1, 1) + p(1, -1) + p(1, -1) + p(-1, 1) + p(1, 1)
         }
         return out
-    }
-
-    func climb(_ share: Float) -> Float {
-        let q = min(1, max(0, share)) * Float(climbs.count - 1), i = min(climbs.count - 2, Int(q))
-        return climbs[i] + (climbs[i + 1] - climbs[i]) * (q - Float(i))
     }
 }
 

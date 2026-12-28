@@ -190,7 +190,7 @@ struct DistanceTests {
         #expect(try JSONDecoder().decode(FilmSpec.self, from: JSONEncoder().encode(mi)).unit == .mi)
         #expect(mi.inItsUnit { EnduranceText.distance(1_609.344) } == "1.0 mi" && miles { km.inItsUnit { EnduranceText.distance(1_600) } } == "1.6 km")
 
-        let texts = FilmPlan.Texts(title: "Run", day: nil, metres: 24_349, climbed: 1_221.4, credit: [], unit: .mi), items = FilmPlan.items(texts)
+        let texts = FilmPlan.Texts(title: "Run", day: nil, figures: [.init(.distance, 24_349), .init(.climbed, 1_221.4)], credit: [], unit: .mi), items = FilmPlan.items(texts)
         #expect(["mi", "ft up"].allSatisfy { items.contains(FilmPlan.small($0)) } && ["mi", "ft"].allSatisfy { items.contains(FilmPlan.total($0)) })
         #expect(!items.contains(FilmPlan.small("km")) && !items.contains(FilmPlan.total("m")))
         #expect(FilmPlan.kilometres(24_349, .mi) == "15.1" && FilmPlan.metres(1_221.4, .mi) == "4,007")

@@ -192,10 +192,10 @@ public struct FollowPath: Sendable {
 
         /// Half a second in which the speed of a turn stays the same.
         static let step = 4
-        /// Turns are told apart this finely: at one of them a step it is 3 degrees a second.
-        static let round = 240
+        /// Turns are told apart this finely: at one of them a step it is 2.4 degrees a second.
+        static let round = 300
         /// In which speeds it turns, both ways; it may also stand still, and then knows which way it came.
-        static let speeds = [0, 0, 1, 2, 3, 4, -1, -2, -3, -4], ways = [1, -1, 1, 1, 1, 1, -1, -1, -1, -1]
+        static let speeds = [0, 0, 1, 2, 3, 4, 5, -1, -2, -3, -4, -5], ways = [1, -1, 1, 1, 1, 1, 1, -1, -1, -1, -1, -1]
 
         init(_ shot: FollowShot, _ sight: SceneSight, calm: [SIMD3<Float>]) {
             self.shot = shot
@@ -239,7 +239,7 @@ public struct FollowPath: Sendable {
 
         /// The turn over time that costs least, all of it weighed at once.
         func turns(_ now: FollowPath, isFirst: Bool) -> [Float] {
-            let n = shot.dots.count, around = 80, round = Self.round, kinds = Self.speeds.count, steps = (n - 1 + Self.step - 1) / Self.step
+            let n = shot.dots.count, around = Self.round / 3, round = Self.round, kinds = Self.speeds.count, steps = (n - 1 + Self.step - 1) / Self.step
             var nodes = [Float](repeating: 0, count: n * around)
             for a in 0..<around {
                 let turn = Float(a) / Float(around) * 2 * .pi, home = shot.home.at(turn)
@@ -267,7 +267,7 @@ public struct FollowPath: Sendable {
                 for s in 0..<kinds where first == nil ? abs(Self.speeds[s]) < 3 : Self.speeds[s] == 0 && (first! % round + round) % round == i { costs[i * kinds + s] = 0 }
             }
             // Never quite still, and the faster the dearer.
-            let dear: [Float] = [0.22, 0, 0.12, 0.42, 1.1]
+            let dear: [Float] = [0.22, 0, 0.08, 0.26, 0.6, 1.2]
             for j in 0..<steps {
                 var next = [Float](repeating: .infinity, count: round * kinds)
                 for s in 0..<kinds {
@@ -396,7 +396,7 @@ public struct FollowPath: Sendable {
                 return Side(right: SIMD3(cosine(turn), 0, -sine(turn)), up: c.up, out: out, home: shot.home.at(turn).target, far: c.distance)
             }
             // The more of the whole run is kept in it, the more it stays where that is best seen.
-            let rests = (0..<n).map { sides[$0].home + (calm[$0] - sides[$0].up * (middle * 0.8 * distance * high) - sides[$0].home) * now.close }
+            let rests = (0..<n).map { sides[$0].home + (calm[$0] - sides[$0].up * (middle * 0.35 * distance * high) - sides[$0].home) * now.close }
             var on = rests, held = [Bool](repeating: false, count: n * 4)
             let rate2 = FollowShot.rate * FollowShot.rate, bend: Float = 1.0 * rate2 * rate2, slide: Float = 0.35 * rate2, rest: Float = 0.12
             for _ in 0..<8 {

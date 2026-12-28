@@ -17,6 +17,8 @@ struct SkiDayTests {
     @Test("descent first, then the runs and the time, and a top speed only on its run")
     func page() async throws {
         let m = try model(try await demo()), day = try #require(m.ski)
+        // The film counts what the page says, and nothing a lift did.
+        #expect(m.route?.card?.figures == [.init(.descended, 2_280), .init(.runs, 6)])
         #expect(m.title == "Ski day" && m.subtitle.hasPrefix("Ski day · Sat 28 Nov · 09:05 to 10:56"))
         #expect(day.headlines == [Fact(label: "Total descent", value: "2,280 m", detail: "from the watch")])
         #expect(day.facts.map(\.label) == ["Runs found", "Climbed", "Skiing", "On lifts", "Climbing", "Start to finish", "Top speed", "Heart rate"])

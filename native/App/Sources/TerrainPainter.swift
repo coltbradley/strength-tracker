@@ -107,7 +107,7 @@ final class TerrainPainter {
         let line = worn.dressing.line, look = worn.base.look
         if band == nil {
             let parts = tint.map { SceneLine.parts(model, $0) { SceneLook.colour($0.hex(dark: gradesAreDark)) } } ?? []
-            band = try SceneSet.shape(shop, line.band(look.line, over: parts, on: model))
+            band = try SceneSet.shape(shop, line.band(look.line, lift: look.lift, over: parts, on: model))
         }
         if letters == nil {
             let corners = PaintedName.letters(worn.dressing.names, words: worn.words)
