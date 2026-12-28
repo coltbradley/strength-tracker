@@ -62,6 +62,16 @@ struct FilmJobTests {
         #expect(job.next(.init(isAway: true, isLifting: true, isHot: true)) == .join)
     }
 
+    @Test("joining that went wrong while away waits for the app, and is no failure")
+    func joinsOnceWhileAway() {
+        var job = FilmJob(spec(), now: now)
+        (0..<10).forEach { job.made($0) }
+        job.joinCutOff()
+        #expect(job.next(.init(isAway: true)) == .wait(.away))
+        #expect(job.next(.init()) == .join && job.next(.init(isLifting: true)) == .join)
+        #expect(job.end == nil)
+    }
+
     @Test("lifting and a hot phone come before the film")
     func waits() {
         let job = FilmJob(spec(), now: now)

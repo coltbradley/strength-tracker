@@ -530,6 +530,7 @@ final class SessionModel: FixableSession {
             (next.isTyped, next.source) = (true, nil)
         }
         if held.repsAreSet { next.setReps(held.reps) }
+        if held.secondsAreSet { next.setSeconds(held.durationSeconds) }
         next.rpe = held.rpe
         drafts[e.id] = next
     }

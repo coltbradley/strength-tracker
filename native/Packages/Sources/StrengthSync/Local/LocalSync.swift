@@ -60,6 +60,13 @@ public actor LocalSync {
     /// As the phone last said when a screen asked.
     private(set) var online = true
     private var drainedAt: Date?
+    /// When the last pass that got all of the training began, by this phone's clock.
+    private var caughtUpAt: Date?
+
+    /// Whether the sets here are what the server had a minute ago or less, which
+    /// is when a screen asks for a pull again. Fixing a set from older rows could
+    /// write a second fix of one already fixed on another device.
+    public var isCaughtUp: Bool { caughtUpAt.map { abs(now().timeIntervalSince($0)) < 60 } ?? false }
 
     /// Opens the account's file, or starts it again if it does not open: it
     /// holds nothing the server does not. `live`: a workout is open now.
@@ -102,7 +109,8 @@ public actor LocalSync {
         guard !closed else { return }
         guard gate.isOpen else { wanted = true; return }
         wanted = false
-        askedAt = now()
+        let began = now()
+        askedAt = began
         var acked: [String] = [], marks: [String: Int64] = [:]
         do {
             acked = try log.ackedIds()
@@ -114,6 +122,7 @@ public actor LocalSync {
         let result = await engine.pull()
         guard !closed else { return }
         note(result)
+        if result.finished.contains(SyncedPart.training.rawValue) { caughtUpAt = began }
         do {
             try store.finishPass(settled: result.isWhole ? acked : [], caughtUp: marks.filter { result.finished.contains($0.key) })
         } catch { report(error) }
