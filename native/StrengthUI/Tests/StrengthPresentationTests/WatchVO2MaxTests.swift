@@ -8,18 +8,26 @@ private let today = "2026-12-08"
 /// A reading every three days for a year, wobbling half a point.
 private func readings(from a: Double, to b: Double, every: Int = 3, days: Int = 360, wobble: Double = 0.5, ending: Int = 1) -> [VO2MaxReading] {
     let last = Dates.dayNumber(today)! - ending
-    return stride(from: 0, through: days, by: every).map { d in
-        let at = Double(d) / Double(days)
-        return VO2MaxReading(day: Dates.day(fromNumber: last - days + d), value: a + (b - a) * at + (d / every % 2 == 0 ? wobble : -wobble))
+    var out: [VO2MaxReading] = []
+    for d in stride(from: 0, through: days, by: every) {
+        let at: Double = Double(d) / Double(days), off: Double = (d / every) % 2 == 0 ? wobble : -wobble
+        out.append(VO2MaxReading(day: Dates.day(fromNumber: last - days + d), value: a + (b - a) * at + off))
     }
+    return out
 }
 
 /// Speed at the same heart rate, seconds to the kilometre, over the same year.
 private func speed(from a: Double, to b: Double, runs: Int = 40) -> Fitness.Trend {
-    let last = Dates.dayNumber(today)! - 1
-    let dots = (0..<runs).map { i in Fitness.Dot(id: "\(i)", day: last - 350 + i * 350 / max(1, runs - 1), value: a + (b - a) * Double(i) / Double(max(1, runs - 1)) + (i % 2 == 0 ? 2 : -2)) }
-    let c = MonthsChange.of(dots.map { .init(day: $0.day, value: $0.value) }, least: a * 0.02)
-    let levels = c.map { $0.isClear ? [$0.early, $0.late].map { Fitness.Level(from: $0.days.lowerBound, to: $0.days.upperBound, value: $0.mean) } : [] } ?? []
+    let last: Int = Dates.dayNumber(today)! - 1, gaps: Int = max(1, runs - 1)
+    var dots: [Fitness.Dot] = []
+    for i in 0..<runs {
+        let share: Double = Double(i) / Double(gaps), off: Double = i % 2 == 0 ? 2 : -2
+        dots.append(Fitness.Dot(id: "\(i)", day: last - 350 + i * 350 / gaps, value: a + (b - a) * share + off))
+    }
+    var levels: [Fitness.Level] = []
+    if let c = MonthsChange.of(dots.map { MonthsChange.Point(day: $0.day, value: $0.value) }, least: a * 0.02), c.isClear {
+        for p in [c.early, c.late] { levels.append(Fitness.Level(from: p.days.lowerBound, to: p.days.upperBound, value: p.mean)) }
+    }
     return Fitness.Trend(sentence: "", key: "", dots: dots, levels: levels, axis: MonthAxis(dots.map(\.day)), rows: [], spoken: "")
 }
 
@@ -126,7 +134,10 @@ struct WatchVO2MaxTests {
                 var x = normal(), r: [VO2MaxReading] = []
                 for d in 0..<days {
                     x = keep * x + (1 - keep * keep).squareRoot() * normal()
-                    if unit() < 3.0 / 7 { r.append(VO2MaxReading(day: Dates.day(fromNumber: end - days + 1 + d), value: ((50 + x + change * Double(d) / Double(days - 1)) * 10).rounded() / 10)) }
+                    if unit() < 3.0 / 7 {
+                        let v: Double = 50 + x + change * Double(d) / Double(days - 1)
+                        r.append(VO2MaxReading(day: Dates.day(fromNumber: end - days + 1 + d), value: (v * 10).rounded() / 10))
+                    }
                 }
                 if let s = WatchVO2Max.build(r, speed: nil, range: .year, today: today)?.sentence, !s.hasPrefix("No clear") { n += 1 }
             }

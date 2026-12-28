@@ -3,7 +3,8 @@
 // Three read-only requests to Garmin and nothing to our server. It prints field
 // NAMES and whether each was there, never a value, a date or a count, so its
 // output can be pasted anywhere. The names this sync reads are not in Garmin's
-// documentation (garmin.ts); this says whether they are right.
+// documentation (garmin.ts); this says whether they are right. All of them were
+// there on 2026-12-28; run it again if Garmin's answers change.
 import { GarminClient, GarminError, HEART_RATE_ZONES_PATH, parseThreshold, parseVo2Max, VO2MAX_PATH } from "../../supabase/functions/endurance-sync/garmin.ts";
 
 export interface FieldReport {

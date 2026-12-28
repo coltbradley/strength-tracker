@@ -10909,12 +10909,14 @@ The athlete asked for VO2 max and any other reading worth having, as signal and 
 - **The threshold arrives as a proposal** (`zone_sets`, `lthr`, method `watch_estimate`, low confidence, `propose_watch_threshold`), by
   the rules of the nightly engine, and never over a tested or hand-set value that is not stale. It is what Garmin uses for its zones, so it can also be
   a number someone typed; it has no date of measurement, and the note says both. Heart rate only: in one study it was 11 bpm out on
-  average and the threshold pace 26% (Lu et al. 2025), and Garmin's personal API gives no pace.
+  average and the threshold pace 26% (Lu et al. 2025), and Garmin's personal API gives no pace. The same answer also has the floors of the watch's five zones, its maximum and resting heart
+  rate and its method. None is used. An idea for the zones work: offer the floors beside the threshold as one proposal.
 - **The coach is not given either.** No tool reads `vo2max_running`, and `get_zone_sets` leaves out a waiting `watch_estimate`. Once the
   athlete confirms it, it is their anchor and is read like any other. This follows how `data_origin_policy` treats Garmin's readings.
-- **The names are not proven.** The paths are in Garmin's own client; the field names come from other people's code. So both are asked
+- **The names were confirmed on 2026-12-28** by `scripts/garmin-mac/run.sh fields` on the owner's Mac: every one was there, VO2 max to a
+  tenth. The sync itself has not yet run with this code. Garmin documents none of them, so they can change: both are asked
   last, on 10 seconds, only after a run Garmin otherwise answered. A refusal or an unreadable answer is remembered for a week, a
-  passing failure for a day, and neither is an error of the run. `scripts/garmin-mac/run.sh fields` prints which names are there, never a value.
+  passing failure for a day, and neither is an error of the run. The command prints which names are there, never a value.
 - **Left out:** training readiness, Body Battery and stress (composite scores); endurance and hill score, race predictions and
   threshold pace (not in the personal API; the predictions are VO2 max again, and this app has a race readiness of its own); fitness age
   (VO2 max again); heat and altitude acclimatisation (no evidence it can be acted on, and only sent with a new VO2 max); the activity

@@ -427,7 +427,7 @@ export interface Vo2MaxDay {
 /**
  * VO2 max: [{ generic: { calendarDate, vo2MaxPreciseValue, vo2MaxValue } }],
  * one entry for each day a run changed the estimate. Null when this is not
- * that: the names are not documented, so an answer that holds readings none of
+ * that: the names are not documented (seen on the owner's own key 2026-12-28), so an answer that holds readings none of
  * which can be read is "could not be read", never "no readings". An empty body
  * is an honest nothing.
  */
