@@ -141,5 +141,8 @@ public struct RecordChoice: Equatable, Hashable, Sendable {
         return all.compactMap { part, title in title.map { Chip(part: part, title: $0) } }
     }
 
+    /// Totals of every run stand over all of them, and not over a part.
+    public var hasEveryRun: Bool { side == .endurance && (kind == nil || kind == .runs) && ground == nil && span == nil }
+
     public var isNarrowed: Bool { kind != nil || ground != nil || lift != nil || workout != nil || span != nil }
 }

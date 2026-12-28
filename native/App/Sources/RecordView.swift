@@ -233,9 +233,6 @@ struct RecordView: View {
         return RecordFilters(choice: $model.recordChoice, shown: shown, today: made?.list.today ?? model.localDate) { isPickingLift = true }
     }
 
-    /// The totals are of every run, so they stand over all of them and not over a part.
-    private var runKinds: Bool { !choice.isNarrowed || choice == .init(side: .endurance, kind: .runs) }
-
     /// To what stands behind the list.
     private var ways: some View {
         let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
@@ -253,7 +250,7 @@ struct RecordView: View {
             }
             if choice.side == .endurance {
                 MapOffers()
-                if runKinds, let reads = runs.reads, let zone = runs.zone {
+                if choice.hasEveryRun, let reads = runs.reads, let zone = runs.zone {
                     RunTotalsCard(reads: reads, range: $runRange, timeZone: zone, today: AccountDay(TrendsTab.now, zone).today, reload: runs.reload)
                 }
             }
