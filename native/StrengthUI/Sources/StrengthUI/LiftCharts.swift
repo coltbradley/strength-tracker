@@ -113,6 +113,8 @@ public struct SetWeeksView: View {
             }
             .chartXAxis(.hidden)
             .chartYAxis(.hidden)
+            // Days are counted from 1970, and a scale left to itself starts at nought.
+            .chartXScale(domain: Double(weeks.bars.first?.id ?? 0)...Double((weeks.bars.last?.id ?? 0) + 7))
             .chartYScale(domain: 0...(top * 1.35))
             .frame(height: 84)
             .accessibilityElement(children: .ignore)

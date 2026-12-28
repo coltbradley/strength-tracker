@@ -10116,8 +10116,8 @@ or discarded. A planned day that is not done can be trained on any date and keep
   supports an all-clear, and a hold is never hidden or put away.
 - **The activity list** goes on by itself to 3,000, in pages of the server's 1,000, and can show one kind only. A track run
   without a route says its line falls in the part left off near the start.
-- **The bug button** floats on every tab and over the workout's body, never over its dock, as the PWA's did (hold, then
-  drag). A map carries it in the bar. UI tests show it only when they ask (`-bug-button`).
+- **The bug button** is in the bar of every tab, of a workout and of a map. It first floated over the page, as the PWA's
+  did, and lay on the set numbers and the coach's words.
 
 ## 2026-12-28: A track run is read as the workout it was
 
