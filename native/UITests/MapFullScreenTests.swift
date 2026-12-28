@@ -84,12 +84,12 @@ final class MapFullScreenTests: XCTestCase {
         for _ in 0..<6 where !(run.waitForExistence(timeout: 2) && run.isHittable) { app.swipeUp() }
         tapWhenReady(run)
         tapWhenReady(app.buttons["run-map"])
-        let full = app.buttons["map-full-screen"], done = app.buttons["Done"], turn = app.buttons["map-rotate"]
+        let full = app.buttons["map-full-screen"], done = app.buttons["Done"]
         XCTAssertTrue(full.waitForExistence(timeout: 10))
         // Put away by an earlier test that did not reach its end.
-        if app.buttons["playhead-show"].exists { app.buttons["playhead-show"].tap() }
+        if !playheadIsThere(app) { app.chooseOnMap("Show the playhead") }
         wait("the playhead is there", app) { playheadIsThere(app) }
-        let controls = ["map-2d", "map-3d", "map-full-screen", "map-rotate", "map-look", "map-tint", "map-locate", "playhead-play", "playhead-hide", "Done"]
+        let controls = ["map-2d", "map-3d", "map-full-screen", "map-more", "playhead-play", "playhead-best", "Done"]
         seeThatControlsFit(app, controls)
         shot(app, "map-upright")
 
@@ -134,7 +134,7 @@ final class MapFullScreenTests: XCTestCase {
         app.buttons["map-3d"].tap()
         let terrain = app.descendants(matching: .any)["run-terrain"].firstMatch
         XCTAssertTrue(terrain.waitForExistence(timeout: 60))
-        seeThatControlsFit(app, ["map-2d", "map-3d", "map-full-screen", "map-rotate", "terrain-whole", "terrain-film", "map-look", "map-tint", "playhead-play", "Done"])
+        seeThatControlsFit(app, controls)
         shot(app, "terrain-sideways")
         tapTheMap(app)
         wait("only the 3D view", app) { !full.exists }
@@ -145,14 +145,14 @@ final class MapFullScreenTests: XCTestCase {
         // The button turns it with the phone held as it is, there and back.
         XCUIDevice.shared.orientation = .portrait
         wait("upright with the phone", app) { !isSideways(app) }
-        turn.tap()
+        app.chooseOnMap("Turn the map sideways")
         wait("sideways by the button", app) { isSideways(app) }
-        turn.tap()
+        app.chooseOnMap("Turn the map upright")
         wait("upright by the button", app) { !isSideways(app) }
         shot(app, "terrain-upright")
 
         // The playhead alone, and that is remembered.
-        app.buttons["playhead-hide"].tap()
+        app.chooseOnMap("Hide the playhead")
         wait("the playhead is away", app) { !playheadIsThere(app) }
         XCTAssertTrue(full.exists, "the other controls stay")
         shot(app, "map-without-playhead")
@@ -169,7 +169,7 @@ final class MapFullScreenTests: XCTestCase {
 
         app.buttons["run-map"].tap()
         XCTAssertTrue(full.waitForExistence(timeout: 10), "a map opens with its controls")
-        tapWhenReady(app.buttons["playhead-show"])
+        app.chooseOnMap("Show the playhead")
         wait("the playhead is back", app) { playheadIsThere(app) }
         done.tap()
         app.terminate()

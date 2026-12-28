@@ -239,7 +239,7 @@ final class WalkthroughScreenshots: XCTestCase {
         Thread.sleep(forTimeInterval: 4) // the map draws after it appears
         shot(app, "18-run", mode)
         tapWhenReady(map)
-        XCTAssertTrue(app.buttons["map-look"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["map-more"].waitForExistence(timeout: 8))
         Thread.sleep(forTimeInterval: 4)
         shot(app, "18-run-map", mode)
         app.buttons["Done"].tap()

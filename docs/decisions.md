@@ -10582,3 +10582,18 @@ Rejected: averages with a percentage (they hide two odd days), a correlation fig
   words. An imported title keeps its 200.
 - **Not done:** renaming on the Mac, which has no queue, and session names in the PWA, which is frozen. Program and the
   widgets' coming days show the plan, so they keep the plan's name.
+
+## 2026-12-28: The open map keeps five controls in view
+
+The open map had up to fourteen buttons over it, and the person asked for fewer.
+In view now: Done, More, 2D and 3D, full screen, and the playhead with play and
+one button for the day's best moments. More holds the rest: colour, what the map
+shows, where I am, the whole run, the film, turning it (for a phone with its
+rotation lock on), the playhead, and reporting a problem. "Where I am" has a
+button on a run's map only while it is on, and always on the map of every run,
+which is what it is for. The page's own playhead keeps its row of best moments.
+
+The credit under every map is one short line, "© OpenStreetMap", with the other
+sources behind a tap. OpenStreetMap's attribution guidelines ask for its name to
+be read without one and accept this form; Protomaps, Mapterhorn and Overture
+ask for no place on the map itself.

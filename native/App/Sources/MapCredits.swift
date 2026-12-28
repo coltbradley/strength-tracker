@@ -33,50 +33,61 @@ struct AreaOffer: View {
     }
 }
 
-/// Always in sight: OpenStreetMap's licence asks for it. Where the map has
-/// lifts and ski runs it names their source too, and opens the whole of it.
+/// One short line, always in sight: OpenStreetMap's licence asks for its name
+/// to be read without a tap. A tap names every source.
 struct MapCredits: View {
     let folder: URL
     @State private var reading = false
 
     var body: some View {
-        if SkiGround.file(in: folder) == nil {
-            words("")
-        } else {
-            Button { reading = true } label: {
-                words(" · \(SkiCredit.short)")
-                    .frame(minHeight: Theme.minTarget, alignment: .bottom)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityHint("Says where the lifts and ski runs come from")
-            .accessibilityIdentifier("map-credits")
-            .sheet(isPresented: $reading) {
-                NavigationStack {
-                    ScrollView { SkiCreditView().frame(maxWidth: .infinity, alignment: .leading).padding(Theme.gutter) }
-                        .background(Theme.paper)
-                        .navigationTitle("Map credits")
-                        #if os(iOS)
-                        .navigationBarTitleDisplayMode(.inline)
-                        .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Close") { reading = false } } }
-                        #else
-                        .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { reading = false } } }
-                        #endif
+        Button { reading = true } label: {
+            Text("\(MapCredit.short) \(Image(systemName: "info.circle"))")
+                .font(.system(size: 11))
+                .foregroundStyle(Theme.text)
+                .padding(.horizontal, 6).padding(.vertical, 2)
+                .background(Theme.raised.opacity(0.75), ignoresSafeAreaEdges: [])
+                .frame(minHeight: Theme.minTarget, alignment: .bottom)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(MapCredit.short)
+        .accessibilityHint("Names everyone the map comes from")
+        .accessibilityIdentifier("map-credits")
+        .sheet(isPresented: $reading) {
+            NavigationStack {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: Tokens.s6) {
+                        MapCreditList()
+                        if SkiGround.file(in: folder) != nil { SkiCreditView() }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(Theme.gutter)
                 }
+                .background(Theme.paper)
+                .navigationTitle("Map credits")
                 #if os(iOS)
-                .presentationDetents([.medium])
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Close") { reading = false } } }
                 #else
-                .frame(width: 480, height: 420)
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { reading = false } } }
                 #endif
             }
+            #if os(iOS)
+            .presentationDetents([.medium])
+            #else
+            .frame(width: 480, height: 420)
+            #endif
         }
     }
+}
 
-    private func words(_ more: String) -> some View {
-        Text("© OpenStreetMap contributors · Protomaps · Mapterhorn" + more)
-            .font(.system(size: 11))
-            .foregroundStyle(Theme.text)
-            .padding(.horizontal, 6).padding(.vertical, 3)
-            .background(Theme.raised.opacity(0.85), ignoresSafeAreaEdges: [])
+private struct MapCreditList: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(MapCredit.words).font(Words.small).foregroundStyle(Theme.textDim).fixedSize(horizontal: false, vertical: true)
+            ForEach(MapCredit.links, id: \.url) { link in
+                Link(link.title, destination: link.url).font(Words.plain).frame(minHeight: Theme.minTarget)
+            }
+        }
     }
 }
