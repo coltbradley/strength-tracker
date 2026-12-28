@@ -131,6 +131,7 @@ final class SceneShop: @unchecked Sendable {
             "sky": try pipeline("whole_v", "sky_f", solid: true),
             "ground": try pipeline("ground_v", "ground_f", [3], solid: true),
             "tree": try pipeline("tree_v", "tree_f", strip, each: .perInstance, solid: true),
+            "lift": try pipeline("lift_v", "lift_f", [3, 3, 3], solid: true),
             "trailEdge": try pipeline("trail_edge_v", "trail_edge_f", strip, solid: true),
             "trail": try pipeline("trail_v", "trail_f", strip, solid: true),
             "touch": try pipeline("touch_v", "touch_f", strip, solid: true),
@@ -258,6 +259,7 @@ final class SceneSet: @unchecked Sendable {
     fileprivate let plantCount: Int
     fileprivate let plantCorners: Int
     fileprivate let trails: Shape
+    fileprivate let lifts: Shape?
     fileprivate let touch: Shape
 
     struct Shape {
@@ -280,6 +282,7 @@ final class SceneSet: @unchecked Sendable {
         plantCount = dressing.plants.count / 8
         plantCorners = dressing.plantCorners
         trails = try Self.shape(shop, dressing.trails)
+        lifts = dressing.lifts.triangles.isEmpty ? nil : try Self.shape(shop, dressing.lifts)
         touch = try Self.shape(shop, dressing.line.touch)
     }
 
@@ -392,6 +395,10 @@ enum SceneRenderer {
             e.setVertexBuffer(set.plants, offset: 0, index: SceneShop.vertices)
             e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: set.plantCorners, instanceCount: set.plantCount)
         }
+        if let lifts = set.lifts {
+            begin("lift", shop.writes)
+            fill(lifts)
+        }
         begin("trailEdge", shop.reads)
         fill(set.trails)
         begin("trail", shop.reads)
@@ -467,7 +474,7 @@ enum SceneType {
     static func advance(_ item: WordItem) -> Float { Float(CTLineGetTypographicBounds(line(item), nil, nil, nil)) }
 
     /// Letters as shapes, so their dark edge is drawn from the very same ones.
-    private static func path(_ item: WordItem, at origin: CGPoint) -> CGPath {
+    static func path(_ item: WordItem, at origin: CGPoint) -> CGPath {
         let out = CGMutablePath()
         guard let runs = CTLineGetGlyphRuns(line(item)) as? [CTRun] else { return out }
         for run in runs {

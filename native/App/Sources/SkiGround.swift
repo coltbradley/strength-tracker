@@ -14,6 +14,9 @@ enum SkiGround {
         return FileManager.default.fileExists(atPath: file.path) ? file : nil
     }
 
+    /// A ski day where the map has lifts or pistes is shown on the painted map.
+    static func isPainted(_ route: RouteDrawing, _ folder: URL) -> Bool { !route.legs.isEmpty && file(in: folder) != nil }
+
     /// The same for the map that holds a whole route, with its signs.
     @MainActor static func pack(for route: RouteDrawing) -> SkiPack? {
         let packs = MapPacks.shared

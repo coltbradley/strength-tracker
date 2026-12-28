@@ -7,14 +7,19 @@ import MetalKit
 import StrengthPresentation
 import SwiftUI
 
-/// "2D | 3D" on a run's open map.
+/// What an open map shows: the resort's painted trail map, the flat map or the 3D view.
+enum MapGround { case painted, flat, solid }
+
+/// "2D | 3D" on a run's open map, with "Trail map" before them on a ski day.
 struct MapDimension: View {
-    @Binding var solid: Bool
+    @Binding var ground: MapGround
+    let painted: Bool
 
     var body: some View {
         HStack(spacing: 0) {
-            choice("2D", "Flat map", on: !solid) { solid = false }
-            choice("3D", "3D view", on: solid) { solid = true }
+            if painted { choice("Trail map", "Trail map", on: ground == .painted) { ground = .painted } }
+            choice("2D", "Flat map", on: ground == .flat) { ground = .flat }
+            choice("3D", "3D view", on: ground == .solid) { ground = .solid }
         }
         .background(Theme.raised, in: Capsule())
         .overlay(Capsule().stroke(Theme.rule, lineWidth: 1))
@@ -26,6 +31,7 @@ struct MapDimension: View {
             Text(title)
                 .font(Typeface.sans(16, .bold))
                 .foregroundStyle(on ? Theme.onAccent : Theme.text)
+                .padding(.horizontal, 10)
                 .frame(minWidth: 52, minHeight: Theme.minTarget)
                 .background(on ? Theme.accent : Color.clear, in: Capsule())
                 .contentShape(Capsule())
@@ -33,7 +39,7 @@ struct MapDimension: View {
         .buttonStyle(.plain)
         .accessibilityLabel(name)
         .accessibilityAddTraits(on ? .isSelected : [])
-        .accessibilityIdentifier("map-\(title.lowercased())")
+        .accessibilityIdentifier("map-\(title.lowercased().replacingOccurrences(of: " ", with: "-"))")
     }
 }
 

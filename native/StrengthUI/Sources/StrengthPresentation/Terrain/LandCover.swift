@@ -96,6 +96,11 @@ public struct LandCover: Sendable {
         var line: [SIMD2<Float>]
     }
 
+    struct Lift: Sendable {
+        var kind: String
+        var line: [SIMD2<Float>]
+    }
+
     static let longSide = 768
 
     var wood: Mask
@@ -105,6 +110,8 @@ public struct LandCover: Sendable {
     var sand: Mask
     var scrub: Mask
     public var trails: [Trail]
+    /// A ski day's lifts, foot to top as the map has them.
+    var lifts: [Lift] = []
     let reach: SIMD2<Float>
     /// What the region's ground file says, if there is one.
     let ground: GroundData?
@@ -194,6 +201,7 @@ public struct LandCover: Sendable {
             }
         }
         for i in water.values.indices where water.values[i] > 0 { wood.values[i] = 0 }
+        lifts = try ski.map { try Self.lifts(model, $0) } ?? []
         let pistes = try ski.map { try Self.pistes(model, $0, wood: &wood, scrub: &scrub, reach) }
 
         var trails: [Trail] = []
@@ -232,6 +240,11 @@ public struct LandCover: Sendable {
             }
         }
         return out
+    }
+
+    static func lifts(_ model: TerrainModel, _ ski: PMTiles) throws -> [Lift] {
+        // One zoom has a lift in several tiles, each with a little of the next.
+        try PaintedGround.lifts(ski, model.box).map { lift in Lift(kind: lift.kind, line: lift.line.map { model.spot($0.x, $0.y) }) }
     }
 
     /// Where no slope for half a kilometre around is steeper than sand can lie.
