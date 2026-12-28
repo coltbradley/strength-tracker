@@ -186,7 +186,6 @@ private struct RunStoryMore: View {
             if !story.rows.isEmpty {
                 block("Early, middle, late") {
                     table
-                    if let form = story.form { NoteText(form) }
                 }
             }
             block("Time") {

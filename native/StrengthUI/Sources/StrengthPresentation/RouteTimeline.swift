@@ -207,7 +207,7 @@ public struct RouteTimeline: Equatable, Sendable {
     }
 
     /// For a file with distances and no speeds: how far in the ten seconds or so around each sample.
-    private static func speed(_ time: [Double], _ metres: [Double?]) -> [Double?] {
+    static func speed(_ time: [Double], _ metres: [Double?]) -> [Double?] {
         time.indices.map { i in
             var a = i, b = i
             while a > 0, time[i] - time[a] < 5 { a -= 1 }

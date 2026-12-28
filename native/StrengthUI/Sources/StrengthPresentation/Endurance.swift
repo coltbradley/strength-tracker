@@ -380,6 +380,7 @@ public struct ActivityDetailModel: Equatable, Sendable {
     public var isTrack = false
     /// What the Fuel card is about; nil when it is not a run.
     public var fuel: FuelSubject?
+    public var isRun = false
 
     /// nil when the activity no longer counts.
     public static func build(_ d: ActivityDetail, timeZone: TimeZone) -> ActivityDetailModel? {
@@ -416,6 +417,7 @@ public struct ActivityDetailModel: Equatable, Sendable {
         if !model.isTrack || model.reps == nil { model.splits = .build(d) }
         if model.splits != nil, RunSplits.replace(d.laps) { model.laps = [] }
         model.fuel = FuelSubject(a)
+        model.isRun = Sport.isRun(a.sport)
         if skis { model.ski = .build(a, d, route: route, charts: charts.charts) }
         if let route {
             model.track = RouteTrack.build(route, d.streams, distanceM: a.distanceM)

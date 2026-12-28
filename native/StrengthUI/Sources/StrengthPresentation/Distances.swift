@@ -118,6 +118,18 @@ extension DistanceUnit {
     /// "400 m", whatever is chosen: what a rep, a race or a step on a track is called.
     public static func track(_ metres: Double) -> String { "\(EnduranceText.whole(metres)) \(DistanceUnit.km.heightSymbol)" }
 
+    /// Millimetres of one step or of its bounce, in what they are drawn in: a
+    /// step in metres and a bounce in centimetres, or both in inches. A
+    /// difference is centimetres or inches in both.
+    func step(shown mm: Double) -> Double { self == .km ? mm / 1000 : mm / 25.4 }
+    func bounce(shown mm: Double) -> Double { self == .km ? mm / 10 : mm / 25.4 }
+    /// "1.12 m", "44.1 in".
+    func stepWord(shown: Double) -> String { self == .km ? String(format: "%.2f m", shown) : String(format: "%.1f in", shown) }
+    /// "8.4 cm", "3.3 in".
+    func bounceWord(shown: Double) -> String { String(format: "%.1f ", shown) + (self == .km ? "cm" : "in") }
+    /// "2 cm", "0.8 in": how much a step changed.
+    func stepChange(_ mm: Double) -> String { self == .km ? String(format: "%.0f cm", mm / 10) : String(format: "%.1f in", mm / 25.4) }
+
     /// The longest run a plan takes, 500 km, as a round number.
     var mostPlanned: String { self == .km ? "500 \(symbol)" : "310 \(symbol)" }
 

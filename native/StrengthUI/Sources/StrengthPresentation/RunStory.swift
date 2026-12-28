@@ -207,7 +207,6 @@ public struct RunStory: Equatable, Sendable {
 
     // Under "More".
     public var rows: [Row]
-    public var form: String?
     public var time: [Fact]
     public var stops: [Fact]
     public var beside: [Beside]
@@ -287,7 +286,6 @@ public struct RunStory: Equatable, Sendable {
         }
 
         rows = Self.rows(p, found, heart)
-        form = Self.form(p)
         (beside, runs) = Self.beside(RunStorySummary(run, p), past, heart.isStrap, zone)
 
         var said: [String] = []
@@ -523,20 +521,6 @@ public struct RunStory: Equatable, Sendable {
     }
 
     private static func paceNumber(_ secondsPerMetre: Double) -> String { DistanceUnit.current.paceNumber(1 / secondsPerMetre) ?? RouteTimeline.unknown }
-
-    /// One line; the running form page has the rest. Only what clearly moved.
-    private static func form(_ p: RunPieces) -> String? {
-        let steps = p.change(.cadence, .flat), ground = p.change(.contact, .flat), power = p.change(.power, .flat)
-        func moved(_ c: RunPieces.Change?, _ least: Double) -> RunPieces.Change? { c.flatMap { $0.isClear && abs($0.late - $0.early) >= least ? $0 : nil } }
-        let parts = [
-            moved(steps, 3).map { "\(EnduranceText.whole($0.early)) steps a minute became \(EnduranceText.whole($0.late))" },
-            moved(ground, 6).map { "\(EnduranceText.whole($0.early)) ms on the ground became \(EnduranceText.whole($0.late))" },
-            moved(power, max(5, (power?.early ?? 0) * 0.05)).map { "\(EnduranceText.whole($0.early)) W became \(EnduranceText.whole($0.late))" },
-        ].compactMap { $0 }
-        if !parts.isEmpty { return "Running on the flat, \(parts.joined(separator: ", ")), early to late." }
-        let held = [steps.map { _ in "steps" }, ground.map { _ in "ground contact" }, power.map { _ in "power" }].compactMap { $0 }
-        return held.isEmpty ? nil : "Running on the flat, \(held.joined(separator: ", ")) hardly changed from early to late."
-    }
 
     /// A plain difference, not a "should have".
     private static func lost(_ p: RunPieces) -> Fact? {
