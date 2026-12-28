@@ -10,7 +10,7 @@ import SwiftUI
 
 struct TrendsTab: View {
     enum Page: Hashable, Identifiable {
-        case lift(OpenLift), lifts, load, running, body, season, review, year
+        case lift(OpenLift), lifts, load, running, body, season, review, year, bothSides
         var id: Self { self }
     }
 
@@ -32,7 +32,8 @@ struct TrendsTab: View {
             TrainingTrendsScreen(reads: reads, timeZone: zone, unit: unit, today: day.today, reload: reload,
                                  openLift: { page = .lift(OpenLift(id: $0, name: $1)) }, openLifts: { page = .lifts },
                                  openLoad: { page = .load }, openRunning: { page = .running }, openBody: { page = .body },
-                                 openSeason: { page = .season }, openReview: { page = .review }, openYear: { page = .year })
+                                 openSeason: { page = .season }, openReview: { page = .review }, openYear: { page = .year },
+                                 openBothSides: { page = .bothSides })
                 .paperBar()
                 .navigationDestination(item: $page) { page in
                     Group {
@@ -48,6 +49,7 @@ struct TrendsTab: View {
                                          calendarFrom: day.adding(-14), calendarTo: day.adding(28), reload: reload)
                         case .review: WeekReviewPlace(reads: reads, zone: zone, reload: reload)
                         case .year: YearView()
+                        case .bothSides: BothSidesScreen(reads: reads, timeZone: zone, today: day.today, reload: reload)
                         }
                     }
                     .openedPage()

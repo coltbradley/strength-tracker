@@ -11,7 +11,7 @@ import SwiftUI
 
 /// Every read the Mac's panes use; the account's and the sample data both have them all.
 typealias MacReads = AnalysisReads & EnduranceReads & PlannedRunReads & RecordReads & RouteMapReads & RunningPlanReads & RunningZonesReads
-    & TrainingTrendsReads & TrainingWeekReads
+    & TrainingTrendsReads & TrainingWeekReads & BothSidesReads
 
 /// One window's state, reached by the menu bar through the focused scene.
 @MainActor @Observable

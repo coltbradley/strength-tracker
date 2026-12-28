@@ -78,7 +78,7 @@ struct PaneRoot: View {
                 reads: d.reads, timeZone: d.timeZone, unit: d.unit, today: day.today, reload: d.reload,
                 openLift: { id, name in desk.open(.lift(id: id, name: name)) }, openLifts: { desk.open(.allLifts) },
                 openLoad: { desk.open(.load) }, openRunning: { desk.open(.running) }, openBody: { desk.open(.body) },
-                openYear: { desk.open(.year) })
+                openYear: { desk.open(.year) }, openBothSides: { desk.open(.bothSides) })
         case .runs:
             EnduranceScreen(reads: d.reads, timeZone: d.timeZone, reload: d.reload)
         case .season:
@@ -110,6 +110,8 @@ struct PageView: View {
             TrainingLoadScreen(reads: d.reads, timeZone: d.timeZone, today: day.today, reload: d.reload)
         case .running:
             RunningTrendsScreen(reads: d.reads, timeZone: d.timeZone, today: day.today, reload: d.reload) { open(.zones) }
+        case .bothSides:
+            BothSidesScreen(reads: d.reads, timeZone: d.timeZone, today: day.today, reload: d.reload)
         case .zones:
             RunningZonesScreen(reads: d.reads, timeZone: d.timeZone, reload: d.reload)
         case .body:

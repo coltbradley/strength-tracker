@@ -27,6 +27,7 @@ public struct TrainingTrendsScreen: View {
     let openSeason: (() -> Void)?
     let openReview: (() -> Void)?
     let openYear: (() -> Void)?
+    let openBothSides: (() -> Void)?
 
     enum Noticed {
         case loading
@@ -48,7 +49,7 @@ public struct TrainingTrendsScreen: View {
     public init(reads: any TrainingTrendsReads, timeZone: TimeZone, unit: LoadUnit, today: String, reload: Int,
                 openLift: ((String, String) -> Void)? = nil, openLifts: @escaping () -> Void, openLoad: @escaping () -> Void,
                 openRunning: @escaping () -> Void, openBody: @escaping () -> Void, openSeason: (() -> Void)? = nil,
-                openReview: (() -> Void)? = nil, openYear: (() -> Void)? = nil) {
+                openReview: (() -> Void)? = nil, openYear: (() -> Void)? = nil, openBothSides: (() -> Void)? = nil) {
         self.reads = reads
         self.timeZone = timeZone
         self.unit = unit
@@ -62,6 +63,7 @@ public struct TrainingTrendsScreen: View {
         self.openSeason = openSeason
         self.openReview = openReview
         self.openYear = openYear
+        self.openBothSides = openBothSides
     }
 
     public var body: some View {
@@ -208,6 +210,10 @@ public struct TrainingTrendsScreen: View {
                 }
                 Divider()
                 CardLink("More about training load", action: openLoad).accessibilityIdentifier("open-load")
+                if let openBothSides {
+                    Divider()
+                    CardLink(BothSides.title, action: openBothSides).accessibilityIdentifier("open-both-sides")
+                }
             }
         }
     }
