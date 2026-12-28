@@ -68,8 +68,15 @@ struct TodayView: View {
             loadBeside()
             Task { await load() }
         }
-        .task(id: "\(model.account?.ownerId ?? "")|\(model.localDate)|run") { await running.load(model, verdict: true) }
-        .task(id: "\(model.account?.ownerId ?? "")|\(model.localDate)|done") { await done.load(model) }
+        .task(id: "\(model.account?.ownerId ?? "")|\(model.localDate)|run") {
+            await running.load(model, verdict: true)
+            keepGlance()
+        }
+        .task(id: "\(model.account?.ownerId ?? "")|\(model.localDate)|done") {
+            await done.load(model)
+            keepGlance()
+        }
+        .task(id: Asks.shared.start) { await startAsked() }
         // The overnight sweep: on open, and again when the day changes (it
         // stands down then while a live session is held; AppModel.reconcile).
         // Not on every start or finish: that is not what it is for.
@@ -287,7 +294,38 @@ struct TodayView: View {
         await loadPlan(refreshing: refreshing, mine)
         guard mine == latest else { return }
         loading = false
+        keepGlance()
         await loadFinished(mine)
+    }
+
+    /// What the widgets and Siri's answers say comes from what is read here (GlanceKeeper).
+    private func keepGlance() {
+        guard let account = model.account, let plan else { return }
+        model.glance.soon(model, GlanceKeeper.Shown(
+            owner: account.ownerId, day: model.localDate, week: week, unit: model.settings.unit,
+            weekStartsOn: model.settings[SettingKeys.weekStartsOn], plan: plan.value, lifts: rx, finished: finishedOnThisPhone,
+            runs: running.answer?.value, today: run, isHoldAsked: running.askedHold, recorded: done.zone == nil ? nil : done.days))
+    }
+
+    /// "Start today's workout", asked of Siri or a shortcut: the same start as
+    /// the button's, once it is known that no other session is open.
+    private func startAsked() async {
+        guard let asked = Asks.shared.start else { return }
+        var checked = false
+        if model.activeSession == nil {
+            if plan == nil || loading { await load() }
+            checked = await model.openSessionsChecked()
+        }
+        guard !Task.isCancelled else { return }
+        Asks.shared.start = nil
+        guard model.presentedSession == nil else { return }
+        let ready = todays.filter { !isDone($0) && $0.skippedAt == nil && ($0.exerciseCount ?? 1) > 0 }
+        switch GlanceStart.decide(asked: asked, now: Date(), hasOpen: model.activeSession != nil, hasOrphan: model.orphan != nil,
+                                  checked: checked, ready: ready.map(\.id)) {
+        case .resume: model.presentedSession = model.activeSession
+        case .start(let id): if let w = ready.first(where: { $0.id == id }) { model.startSession(w) }
+        case .leave: break
+        }
     }
 
     private func loadPlan(refreshing: Bool, _ mine: Int) async {
@@ -402,9 +440,11 @@ struct FinishedSessionSheet: View {
 }
 
 /// "3×3-5 @ 112.5 kg", read-only quote of the plan (StrengthCore.PlanWords).
-func schemeText(_ b: ResolvedPrescription, unit: LoadUnit) -> String {
-    PlanWords.line(PlannedLine(sets: b.sets, repsMin: b.repsMin, repsMax: b.repsMax, tracking: b.tracking, kg: b.resolvedLoadKg ?? b.loadKg,
-                               pctTm: b.loadPctTm, entry: b.loadEntry, enteredLoad: b.enteredLoad, enteredUnit: b.enteredUnit), unit)
+func schemeText(_ b: ResolvedPrescription, unit: LoadUnit) -> String { PlanWords.line(plannedLine(b), unit) }
+
+func plannedLine(_ b: ResolvedPrescription) -> PlannedLine {
+    PlannedLine(sets: b.sets, repsMin: b.repsMin, repsMax: b.repsMax, tracking: b.tracking, kg: b.resolvedLoadKg ?? b.loadKg,
+                pctTm: b.loadPctTm, entry: b.loadEntry, enteredLoad: b.enteredLoad, enteredUnit: b.enteredUnit)
 }
 
 /// "4 exercises · 12 sets + 1 warm-up".

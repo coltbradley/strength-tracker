@@ -679,6 +679,7 @@ final class SessionModel {
             return false
         }
         tapLock.hold(Date())
+        Haptics.setLogged()
         // The staged RPE clears after every log; load and reps carry forward.
         var next = d
         next.rpe = nil
@@ -704,7 +705,7 @@ final class SessionModel {
             let supersetDone = run.members.count > 1 && decision.next == nil
             rest.start(sessionId: session.id, seconds: restSeconds(e, bracket: bracket),
                        shown: settings[SettingKeys.autoStartRest] && !supersetDone && !nothingLeft, sound: settings[SettingKeys.restSound], exerciseName: e.name,
-                       next: upNext.map { "\($0.name), \(nextSetLabel($0))" })
+                       next: upNext.map { "\($0.name), \(nextSetLabel($0))" }, nextPlan: upNext.flatMap { nextSetPlan($0) })
         } else {
             // Mid-round: no rest, straight to the member who still owes it.
             rest.stop(cancelNotification: true)
@@ -931,6 +932,7 @@ final class SessionModel {
             return nil
         }
         rest.stop(cancelNotification: true)
+        Haptics.finished()
         account.flushSoon()
         return SessionSummary(id: session.id, plannedWorkoutId: session.plannedWorkoutId, startedAt: session.startedAt,
                               endedAt: ISOTime.string(endedAt), sessionRpe: sessionRpe)
@@ -986,7 +988,7 @@ extension SessionModel {
         rest.start(sessionId: session.id, seconds: restSeconds(last.entry, bracket: bracket),
                    shown: settings[SettingKeys.autoStartRest] && !nothingLeft, sound: settings[SettingKeys.restSound],
                    exerciseName: last.entry.name,
-                   next: firstOpen.map { "\($0.name), \(nextSetLabel($0))" }, startedAt: at)
+                   next: firstOpen.map { "\($0.name), \(nextSetLabel($0))" }, nextPlan: firstOpen.flatMap { nextSetPlan($0) }, startedAt: at)
     }
 
     private var firstOpen: Entry? { entries.first { $0.id == openEntryId && !isFinished($0) } ?? firstUnfinished() }

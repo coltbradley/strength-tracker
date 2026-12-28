@@ -112,6 +112,8 @@ final class AppModel {
     }
     /// This phone's own Garmin sync (GarminSync.swift).
     private(set) var garmin = GarminSync()
+    /// What the widgets and Siri's answers may say (GlanceKeeper.swift).
+    let glance = GlanceKeeper()
     /// The session screen, shown over everything while open.
     var presentedSession: ActiveSession?
     /// Open the presented session straight on its End screen (the orphan card's Finish).
@@ -141,6 +143,8 @@ final class AppModel {
             if Self.isFixture || Self.isSignInScreen { return }
             #endif
             settings.save()
+            // The widgets' words are written by Today, so it reads again.
+            if settings.unit != oldValue.unit || settings[SettingKeys.weekStartsOn] != oldValue[SettingKeys.weekStartsOn] { localRevision += 1 }
             if settings.localStoreOn != oldValue.localStoreOn {
                 keepLocalStore()
                 localRevision += 1 // Read again, from where the switch now says.
@@ -281,6 +285,7 @@ final class AppModel {
                         self.open(ownerId: session.user.id.uuidString.lowercased(), email: session.user.email)
                     } else if event == .initialSession {
                         self.phase = .signedOut
+                        self.glance.forget(self.reporter)
                         self.keepLocalStore() // What a sign-out cut short left.
                     }
                 case .signedOut:
@@ -307,6 +312,7 @@ final class AppModel {
             return
         }
         close()
+        glance.opened(ownerId, reporter)
         guard let client, let config else { return }
         do {
             let dir = AppModel.dataDirectory
@@ -480,6 +486,7 @@ final class AppModel {
     /// The routes, heart rate and sleep saved for offline reading go at sign-out.
     private func forgetRuns() {
         activityFiles.forgetEarly()
+        glance.forget(reporter)
         do { try RunReads.forget() } catch {
             // Another account's sign-in empties the folder again before using it.
             reporter.report(ErrorEvents.failedRead(read: "clear_saved_runs", status: nil, code: nil))
@@ -520,6 +527,31 @@ final class AppModel {
     /// so a 23:50 start is never auto-completed at midnight. Online only: a
     /// failure waits for the next run.
     func reconcileOpenSessions() async {
+        let key = "\(account?.ownerId ?? "")|\(localDate)"
+        // Asked twice at once, by Today and by a start from outside: one sweep answers both.
+        if let sweep, sweep.key == key { return await sweep.task.value }
+        let task = Task { await sweepOpenSessions() }
+        sweep = (key, task)
+        await task.value
+        if sweep?.key == key { sweep = nil }
+        sweeps += 1
+    }
+    @ObservationIgnored private var sweep: (key: String, task: Task<Void, Never>)?
+    @ObservationIgnored private var sweeps = 0
+
+    /// Whether another open session has been looked for, as well as this phone
+    /// can: false when nothing was heard in eight seconds.
+    func openSessionsChecked() async -> Bool {
+        let before = sweeps
+        Task { await reconcileOpenSessions() }
+        for _ in 0..<80 {
+            if sweeps != before { return true }
+            do { try await Task.sleep(for: .milliseconds(100)) } catch { return false }
+        }
+        return false
+    }
+
+    private func sweepOpenSessions() async {
         guard let account, let port = account.openSessions else { return }
         let held = activeSession
         guard sweepGate.shouldRun(holdingLiveSession: held != nil) else { return }
@@ -616,6 +648,7 @@ final class AppModel {
         // The session in hand is never also one to pick up or discard.
         if s != nil { orphan = nil }
         refreshLocal()
+        glance.session(self)
         activityFiles.send()
     }
 
