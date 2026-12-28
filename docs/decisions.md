@@ -10256,3 +10256,14 @@ It opens from Trends, and from one line on Today on Sunday from 17:00 and on Mon
   switched on in Settings. Sleep and heart rate come from Garmin.
 - Until the APNs secrets are set, a phone gets no server alerts. Rest and hold
   alerts are the phone's own and need none of this.
+
+## 2026-12-28: a film's pieces are copied together, not exported
+
+- The system's export session refused good pieces for as long as the app stayed
+  open, and the job then drew the whole film again, without end. That was the
+  progress that reached 100% and began again.
+- The encoded pictures are now read from each piece and written to one file. The
+  export is only the way round if that fails. Each piece is read under a fresh
+  name, because a piece made again keeps its old one.
+- Three failed joins end the film with a message, and the report names the step.
+  Why the export refused is not known.

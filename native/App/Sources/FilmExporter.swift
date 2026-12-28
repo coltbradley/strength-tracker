@@ -329,7 +329,8 @@ final class FilmExporter {
     }
 
     private func note(_ step: String, _ error: any Error) {
-        let error = error as NSError
+        let known = error as? FilmFault
+        let step = known?.step ?? step, error = (known?.error ?? error) as NSError
         // The domain's capitals tell Metal, AVFoundation and our own apart.
         let code = "\(error.domain.filter(\.isUppercase).lowercased().prefix(8))\(abs(error.code))"
         fault = "\(step) \(code)"
@@ -350,6 +351,12 @@ final class FilmExporter {
         guard let job, let data = try? JSONEncoder().encode(job.manifest) else { return }
         try? data.write(to: Self.note, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
+}
+
+/// What went wrong, and at which step.
+struct FilmFault: Error {
+    let step: String
+    let error: any Error
 }
 
 /// Raised once, read between two pictures.
@@ -570,11 +577,114 @@ final class FilmStudio: @unchecked Sendable {
 
     /// Puts the pieces end to end without drawing or encoding anything again.
     static func join(_ pieces: [(file: URL, frames: Int)], to film: URL) async throws {
+        do {
+            try await stitch(pieces, to: film)
+        } catch let why {
+            try Task.checkCancellation()
+            do {
+                try await compose(pieces, to: film)
+            } catch {
+                // The first reason is the one worth knowing.
+                throw why
+            }
+        }
+    }
+
+    /// The piece under a name never used before. A piece made again keeps its
+    /// name, and AVFoundation can go on answering for the file that had it first.
+    private static func opened<T>(_ piece: URL, _ act: (AVURLAsset) async throws -> T) async throws -> T {
+        let fresh = FilmExporter.folder.appendingPathComponent("read-\(UUID().uuidString).mp4")
+        try FileManager.default.linkItem(at: piece, to: fresh)
+        defer { try? FileManager.default.removeItem(at: fresh) }
+        return try await act(AVURLAsset(url: fresh))
+    }
+
+    /// Copies the encoded pictures from piece to film. The system's own export
+    /// works in another process, and has refused the same good pieces for as
+    /// long as the app stayed open.
+    private static func stitch(_ pieces: [(file: URL, frames: Int)], to film: URL) async throws {
+        let rate = CMTimeScale(FilmPlan.fps)
+        try? FileManager.default.removeItem(at: film)
+        let writer = try AVAssetWriter(outputURL: film, fileType: .mp4)
+        writer.shouldOptimizeForNetworkUse = true
+        var input: AVAssetWriterInput?, before = 0, step = "open"
+        do {
+            for piece in pieces {
+                step = "open"
+                try await opened(piece.file) { asset in
+                    guard let track = try await asset.loadTracks(withMediaType: .video).first else { throw JoinFailure.noTrack }
+                    step = "read"
+                    let reader = try AVAssetReader(asset: asset)
+                    let output = AVAssetReaderTrackOutput(track: track, outputSettings: nil)
+                    output.alwaysCopiesSampleData = false
+                    guard reader.canAdd(output) else { throw JoinFailure.unreadable }
+                    reader.add(output)
+                    guard reader.startReading() else { throw reader.error ?? JoinFailure.unreadable }
+                    let start = CMTime(value: CMTimeValue(before), timescale: rate)
+                    var copied = 0
+                    while let sample = output.copyNextSampleBuffer() {
+                        // An empty one only marks a place.
+                        guard sample.numSamples > 0 else { continue }
+                        step = "write"
+                        let into: AVAssetWriterInput
+                        if let input {
+                            into = input
+                        } else {
+                            into = AVAssetWriterInput(mediaType: .video, outputSettings: nil, sourceFormatHint: sample.formatDescription)
+                            into.expectsMediaDataInRealTime = false
+                            guard writer.canAdd(into) else { throw JoinFailure.unwritable }
+                            writer.add(into)
+                            guard writer.startWriting() else { throw writer.error ?? JoinFailure.unwritable }
+                            writer.startSession(atSourceTime: .zero)
+                            input = into
+                        }
+                        let times = try sample.sampleTimingInfos().map { own in
+                            CMSampleTimingInfo(duration: own.duration, presentationTimeStamp: CMTimeAdd(own.presentationTimeStamp, start),
+                                               decodeTimeStamp: own.decodeTimeStamp.isValid ? CMTimeAdd(own.decodeTimeStamp, start) : .invalid)
+                        }
+                        let moved = try CMSampleBuffer(copying: sample, withNewTiming: times)
+                        while !into.isReadyForMoreMediaData {
+                            guard writer.status == .writing else { throw writer.error ?? JoinFailure.unwritable }
+                            try await Task.sleep(for: .milliseconds(2))
+                        }
+                        guard into.append(moved) else { throw writer.error ?? JoinFailure.unwritable }
+                        copied += sample.numSamples
+                        step = "read"
+                    }
+                    guard reader.status == .completed else { throw reader.error ?? JoinFailure.unreadable }
+                    guard copied == piece.frames else { throw JoinFailure.short }
+                }
+                before += piece.frames
+            }
+            step = "close"
+            guard let input else { throw JoinFailure.noTrack }
+            input.markAsFinished()
+            writer.endSession(atSourceTime: CMTime(value: CMTimeValue(before), timescale: rate))
+            await writer.finishWriting()
+            guard writer.status == .completed else { throw writer.error ?? JoinFailure.unwritable }
+        } catch {
+            if writer.status == .writing { writer.cancelWriting() }
+            try? FileManager.default.removeItem(at: film)
+            throw FilmFault(step: "film_join_\(step)", error: error)
+        }
+    }
+
+    private enum JoinFailure: Int, Error {
+        case noTrack = 1, unreadable, unwritable, short
+    }
+
+    /// The system's export, where copying did not work.
+    private static func compose(_ pieces: [(file: URL, frames: Int)], to film: URL) async throws {
+        var fresh: [URL] = []
+        defer { for file in fresh { try? FileManager.default.removeItem(at: file) } }
         let whole = AVMutableComposition(), rate = CMTimeScale(FilmPlan.fps)
         guard let track = whole.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) else { throw SceneFailure.noMemory }
         var at = CMTime.zero
         for piece in pieces {
-            guard let own = try await AVURLAsset(url: piece.file).loadTracks(withMediaType: .video).first else { throw SceneFailure.stopped }
+            let file = FilmExporter.folder.appendingPathComponent("read-\(UUID().uuidString).mp4")
+            try FileManager.default.linkItem(at: piece.file, to: file)
+            fresh.append(file)
+            guard let own = try await AVURLAsset(url: file).loadTracks(withMediaType: .video).first else { throw SceneFailure.stopped }
             let length = CMTime(value: CMTimeValue(piece.frames), timescale: rate)
             try track.insertTimeRange(CMTimeRange(start: .zero, duration: length), of: own, at: at)
             at = CMTimeAdd(at, length)
@@ -597,8 +707,9 @@ final class FilmStudio: @unchecked Sendable {
 
     /// A piece that can be read, as long as it should be.
     static func isWhole(_ piece: URL, _ frames: Int) async -> Bool {
-        guard let track = try? await AVURLAsset(url: piece).loadTracks(withMediaType: .video).first,
-              let range = try? await track.load(.timeRange) else { return false }
-        return range.duration.seconds >= Double(frames - 1) / Double(FilmPlan.fps)
+        let seconds = try? await opened(piece) { asset in
+            try await asset.loadTracks(withMediaType: .video).first?.load(.timeRange).duration.seconds
+        }
+        return (seconds ?? 0) >= Double(frames - 1) / Double(FilmPlan.fps)
     }
 }
