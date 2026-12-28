@@ -100,6 +100,8 @@ struct FilmProgress: View {
                     .font(Typeface.sans(16, .bold))
                     .monospacedDigit()
                     .frame(minHeight: Theme.minTarget)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityValue(film.fault ?? "")
                     .accessibilityIdentifier("film-progress")
             }
             Button { film.clear() } label: {
@@ -108,7 +110,7 @@ struct FilmProgress: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(isReady ? FilmText.delete : "Cancel film")
+            .accessibilityLabel(isReady ? FilmText.delete : film.stage == .failed ? "Put away" : "Cancel film")
             .accessibilityIdentifier("film-cancel")
         }
         .foregroundStyle(Theme.text)
@@ -151,7 +153,7 @@ struct FilmChip: View {
     @State private var film = FilmExporter.shared
 
     var body: some View {
-        if film.stage != .none, film.stage != .failed {
+        if film.stage != .none {
             FilmProgress()
                 .padding(.leading, Tokens.s8)
                 .background(Theme.raised, in: Capsule())

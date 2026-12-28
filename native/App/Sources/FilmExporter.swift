@@ -26,6 +26,8 @@ final class FilmExporter {
     }
 
     private(set) var stage = Stage.none
+    /// Why it could not be made, for a report: never what was in it.
+    private(set) var fault: String?
     /// The run a film is of, to tell it from the one on the screen.
     private(set) var activity: String?
     /// Whether a finger is moving the 3D view: the film steps aside.
@@ -127,6 +129,7 @@ final class FilmExporter {
         job = nil
         studio = nil
         activity = nil
+        fault = nil
         stage = .none
         UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [Self.reminder])
         UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [Self.reminder])
@@ -284,7 +287,12 @@ final class FilmExporter {
                 } catch {
                     guard turn == mine else { return }
                     // Drawing that was cut off by leaving is no fault.
-                    if around.isAway { self.job?.dropped(i) } else { self.job?.failed() }
+                    if around.isAway {
+                        self.job?.dropped(i)
+                    } else {
+                        note("film_piece", error)
+                        self.job?.failed()
+                    }
                 }
                 self.stop = nil
                 save()
@@ -302,7 +310,7 @@ final class FilmExporter {
                 } catch {
                     guard turn == mine else { return }
                     if around.isAway { stage = .waiting(.away); return }
-                    model?.reporter.report(ErrorEvents.failedRead(read: "film_join", status: nil, code: "av\(abs((error as NSError).code))"))
+                    note("film_join", error)
                     var lost: Set<Int> = []
                     for i in 0..<job.pieces where await !FilmStudio.isWhole(Self.piece(i), job.frames(i).count) { lost.insert(i) }
                     guard turn == mine else { return }
@@ -314,8 +322,18 @@ final class FilmExporter {
     }
 
     private func fail() {
+        let why = fault
         clear()
+        fault = why
         stage = .failed
+    }
+
+    private func note(_ step: String, _ error: any Error) {
+        let error = error as NSError
+        // The domain's capitals tell Metal, AVFoundation and our own apart.
+        let code = "\(error.domain.filter(\.isUppercase).lowercased().prefix(8))\(abs(error.code))"
+        fault = "\(step) \(code)"
+        model?.reporter.report(ErrorEvents.failedRead(read: step, status: nil, code: code))
     }
 
     // MARK: on the disk

@@ -164,6 +164,8 @@ struct RecordView: View {
             .background(Theme.paper)
             .toolbar(.hidden, for: .navigationBar)
             .safeAreaInset(edge: .top, spacing: 0) { top }
+            // A stack does not hide its own page with it.
+            .accessibilityHidden(!tabIsShown)
             .navigationDestination(item: $open) { d in
                 switch d {
                 case .session(let s): SessionDetailView(id: s.id, summary: s, title: s.plannedWorkoutId.flatMap { labels[$0] })

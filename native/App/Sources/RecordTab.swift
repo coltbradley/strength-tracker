@@ -87,7 +87,7 @@ struct RecordTab: View {
         VStack(spacing: 0) {
             // Both stay, so going across and back keeps the place in each.
             ZStack {
-                side(.strength) { RecordView(top: AnyView(sides)) }
+                side(.strength) { RecordView(top: AnyView(sides(.strength))) }
                 if segment == .endurance || sawEndurance {
                     side(.endurance) { endurance.onAppear { sawEndurance = true } }
                 }
@@ -104,13 +104,13 @@ struct RecordTab: View {
 
     /// On each side's first page, inside its own stack: a page opened over it
     /// covers this too, and has the screen to itself.
-    private var sides: some View {
+    private func sides(_ it: Segment) -> some View {
         HStack(spacing: Tokens.s4) {
             Picker("Record", selection: $segment) {
                 ForEach(Segment.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
             }
             .pickerStyle(.segmented)
-            if segment == .endurance { AddActivityButton() }
+            if it == .endurance { AddActivityButton() }
         }
         .frame(minHeight: Theme.minTarget)
         .padding(.horizontal, Theme.gutter)
@@ -129,7 +129,7 @@ struct RecordTab: View {
     }
 
     private var endurance: some View {
-        RunReadsView(top: AnyView(sides)) { reads, zone, reload in
+        RunReadsView(top: AnyView(sides(.endurance))) { reads, zone, reload in
             EnduranceScreen(reads: reads, timeZone: zone, reload: reload + model.activityFiles.changes, opening: opening,
                             top: AnyView(MapRows(reads: reads, timeZone: zone)))
         }
@@ -177,6 +177,8 @@ struct RunReadsView<Content: View>: View {
             .scrollContentBackground(.hidden)
             .background(Theme.paper)
             .safeAreaInset(edge: .top, spacing: 0) { top }
+            // A stack does not hide its own page with it.
+            .accessibilityHidden(!tabIsShown)
             .toolbar(top == nil ? .automatic : .hidden, for: .navigationBar)
             .pageTitle(opened: isSheet)
             .refreshable { reload += 1 }
