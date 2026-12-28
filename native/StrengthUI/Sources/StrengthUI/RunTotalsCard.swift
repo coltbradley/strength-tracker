@@ -118,15 +118,8 @@ private struct RunTotalsPage: View {
                 RuleMark(x: .value("Week", bar.middle)).foregroundStyle(Theme.textDim)
             }
         }
-        .chartXScale(domain: Double(page.domain.lowerBound)...Double(page.domain.upperBound))
-        .chartXAxis {
-            AxisMarks(values: page.ticks.map(\.at)) { value in
-                if !page.isByDay { AxisGridLine() }
-                AxisValueLabel(anchor: page.isByDay ? .top : .topLeading) {
-                    if let at = value.as(Double.self), let tick = page.ticks.first(where: { $0.at == at }) { Text(tick.label).font(Words.note) }
-                }
-            }
-        }
+        .chartAxis(page.ticks.map { AxisName(at: $0.at, label: $0.label) }, in: Double(page.domain.lowerBound)...Double(page.domain.upperBound),
+                   mark: page.isByDay ? .none : .line, isCentred: page.isByDay)
         .chartYAxis { AxisMarks(values: .automatic(desiredCount: 3)) }
         .chartXSelection(value: $at)
         .frame(height: 120)

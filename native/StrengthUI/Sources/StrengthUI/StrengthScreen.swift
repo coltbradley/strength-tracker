@@ -218,7 +218,7 @@ private struct BlockReportPage: View {
             if model.rows.isEmpty {
                 NoteText("No lifting in this block.")
             } else {
-                NoteText("Estimated max at the start and at the end.")
+                NoteText(BlockReport.about)
                 ForEach(all ? model.rows : Array(model.rows.prefix(BlockReport.shown))) { row in
                     Divider()
                     Button { openLift(row.id, row.name) } label: {

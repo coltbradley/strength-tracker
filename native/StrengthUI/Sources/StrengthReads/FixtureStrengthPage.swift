@@ -60,29 +60,23 @@ extension FixtureReads: StrengthPageReads {
         case .days(let from, let to): (from, to, false)
         }
         let days = (0..<200).map { PostgRESTAnalysisReads.day(from, minus: -$0) }.prefix { $0 <= to }.count
-        // (lift, first estimate, kg a session, sets a session)
-        let lifts: [(id: String, name: String, kg: Double, step: Double, sets: Int)] = [
-            ("Barbell_Squat", "Barbell Squat", 138, 1.1, 4), ("Barbell_Deadlift", "Barbell Deadlift", 176, 0.5, 3), ("Romanian_Deadlift", "Romanian Deadlift", 116, 0.8, 3),
-            ("Barbell_Bench_Press", "Barbell Bench Press", 104, 0.05, 4),
+        let lifts: [(id: String, name: String, sets: Int)] = [
+            ("Barbell_Squat", "Barbell Squat", 4), ("Barbell_Deadlift", "Barbell Deadlift", 3), ("Romanian_Deadlift", "Romanian Deadlift", 3), ("Barbell_Bench_Press", "Barbell Bench Press", 4),
         ]
+        let early = PostgRESTAnalysisReads.day(from, minus: 56)
         var bests: [BestE1rmPoint] = [], sets: [LiftedSets] = [], levels: [BlockEvidence.Lift] = []
-        for (k, lift) in lifts.enumerated() {
-            var inside: [Double] = []
-            for (n, at) in stride(from: -56 + k, to: days, by: 4).enumerated() {
-                let kg = lift.kg + (at > 0 ? lift.step * Double(at) / 4 : 0) + [0, 1.5, -1, 0.5][n % 4], day = PostgRESTAnalysisReads.day(from, minus: -at), id = "block-\(k)-\(n)"
-                bests.append(BestE1rmPoint(exerciseId: lift.id, sessionId: id, performedAt: "\(day)T17:20:00+00:00", bestE1rmKg: kg))
-                if at >= 0 {
-                    inside.append(kg)
-                    sets.append(LiftedSets(sessionId: id, exerciseId: lift.id, sets: lift.sets))
-                }
-            }
+        for lift in lifts {
+            let all = Self.lifted.filter { $0.exerciseId == lift.id && $0.performedAt >= early && $0.performedAt.prefix(10) <= to }, during = all.filter { $0.performedAt >= from }
+            let inside = during.map(\.bestE1rmKg)
+            bests += all
+            sets += during.map { LiftedSets(sessionId: $0.sessionId, exerciseId: lift.id, sets: lift.sets) }
             let few = min(3, inside.count / 2)
             func level(_ v: ArraySlice<Double>) -> BlockEvidence.Level { .init(medianKg: v.sorted()[v.count / 2], n: v.count) }
             levels.append(.init(exerciseId: lift.id, name: lift.name, exposures: inside.count, start: inside.isEmpty ? nil : level(inside.prefix(max(1, few))), end: few == 0 ? nil : level(inside.suffix(few))))
         }
         levels.append(.init(exerciseId: "Split_Squat", name: "Dumbbell Split Squat", exposures: 5, start: nil, end: nil, benchmarks: [
             .init(kind: "unilateral", loadKg: 48, measure: "reps", sessions: 5, baseline: .init(on: from, value: 9), latest: .init(on: to, value: 12))]))
-        sets.append(LiftedSets(sessionId: "block-0-20", exerciseId: "Split_Squat", sets: 15))
+        sets.append(LiftedSets(sessionId: "block-split", exerciseId: "Split_Squat", sets: 15))
         let weeks = stride(from: 0, to: days, by: 7).map { BlockEvidence.Week(weekStart: PostgRESTAnalysisReads.day(from, minus: -$0), planned: 4, sessions: $0 == 21 ? 1 : 4) }
         return wrap(BlockReportData(
             evidence: BlockEvidence(window: .init(from: from, to: to, days: days, inProgress: isNow),
@@ -90,6 +84,15 @@ extension FixtureReads: StrengthPageReads {
                                     strength: .init(lifts: levels, moreLifts: 3)),
             sets: sets, bests: bests,
             weighIns: stride(from: 0, to: days, by: 3).map { WeighIn(measuredAt: "\(PostgRESTAnalysisReads.day(from, minus: -$0))T07:00:00+00:00", weightKg: 78 + Double($0) * 0.025 + Double($0 % 2) * 0.3, origin: "manual") }))
+    }
+
+    /// The best of the 28 days before the deload of 9 November and of the 7 after it, as the server measures one.
+    private static func deloaded(_ id: String) -> ChangeOutcome.Lift {
+        func best(_ from: String, _ to: String) -> Double? {
+            lifted.filter { $0.exerciseId == id && $0.performedAt >= from && $0.performedAt < to }.map(\.bestE1rmKg).max().map { ($0 * 10).rounded() / 10 }
+        }
+        let before = best("2026-10-12", "2026-11-09") ?? 0, after = best("2026-11-16", "2026-11-23") ?? 0
+        return .init(exerciseId: id, beforeKg: before, afterKg: after, vsBand: after > before * 1.05 ? "above" : after < before * 0.95 ? "below" : "inside")
     }
 
     public func strengthChanges() async -> Cached<StrengthChangesData>? {
@@ -104,7 +107,7 @@ extension FixtureReads: StrengthPageReads {
             outcomes: [
                 ChangeOutcome(proposalId: "ch-2", evaluatedOn: "2026-11-22", outcome: .init(windows: windows, measures: .init(
                     liftingSessions: .init(before: 15, during: 3, after: 4),
-                    e1rm: [.init(exerciseId: "Barbell_Squat", beforeKg: 143.5, afterKg: 151, vsBand: "above"), .init(exerciseId: "Barbell_Bench_Press", beforeKg: 105, afterKg: 104, vsBand: "inside")],
+                    e1rm: ["Barbell_Squat", "Barbell_Bench_Press"].map(Self.deloaded),
                     rpeAtLoad: [.init(exerciseId: "Barbell_Squat", loadKg: 122.5, before: .init(hardest: 9), since: .init(hardest: 8))]))),
                 ChangeOutcome(proposalId: "ch-1", evaluatedOn: "2026-10-25", outcome: .init(windows: windows, measures: .init(
                     liftingSessions: .init(before: 14, during: 7, after: 4), repFloor: .init(during: .init(reached: 14, sets: 16), after: .init(reached: 11, sets: 12))))),

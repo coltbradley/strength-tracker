@@ -33,12 +33,19 @@ struct RacesCard: View {
     @State private var found: Found?
     @State private var form: RaceForm?
     @State private var showsAll = false
+    @Environment(\.openRace) private var openRace
 
     var body: some View {
         VStack(spacing: 0) {
             if let desk = reads as? any RaceDesk {
                 Group {
-                    if let found { card(found) } else { Color.clear.frame(height: 0) }
+                    if let found {
+                        card(found)
+                        // With a race to come this is on its page, and one line leads there.
+                        if found.list?.ahead.isEmpty ?? true { OnTrackCard(reads: reads, timeZone: timeZone, today: today, reload: reload).padding(.horizontal, 16) }
+                    } else {
+                        Color.clear.frame(height: 0)
+                    }
                 }
                 .task(id: reload + RaceChanges.shared.count) { await read(desk) }
                 .sheet(item: $form) { RaceFormSheet(writes: desk, form: $0) }
@@ -72,6 +79,9 @@ struct RacesCard: View {
             }
             if let list = found.list {
                 if !list.ahead.isEmpty { RaceRows(rows: list.ahead) }
+                if let next = list.ahead.first, let openRace {
+                    CardLink("Your last 6 weeks, for \(next.title)") { openRace(next.id) }.accessibilityIdentifier("open-on-track")
+                }
                 if !list.past.isEmpty {
                     if !list.ahead.isEmpty { Text("Run").font(Words.noteStrong).foregroundStyle(Theme.textDim) }
                     RaceRows(rows: showsAll ? list.past : Array(list.past.prefix(RaceList.shown)))

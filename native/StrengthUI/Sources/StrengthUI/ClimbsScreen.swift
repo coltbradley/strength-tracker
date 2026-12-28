@@ -126,6 +126,7 @@ public struct ClimbsScreen: View {
                 }
             }
             .monthAxis(c.axis)
+            .sideLabelRoom()
             .frame(height: 130)
             .chartSpoken(c.spoken)
             NoteText("Each dot is one time up; the diamond is your best. Higher is quicker.")

@@ -438,8 +438,8 @@ struct FactView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(fact.label).font(Words.small).foregroundStyle(Theme.textDim)
-            Text(fact.value).font(prominent ? Words.heading : Words.body).monospacedDigit()
-            if let detail = fact.detail { Text(detail).font(Words.small).foregroundStyle(Theme.textDim) }
+            Text(kept: fact.value).font(prominent ? Words.heading : Words.body).monospacedDigit()
+            if let detail = fact.detail { Text(kept: detail).font(Words.small).foregroundStyle(Theme.textDim) }
         }
         .foregroundStyle(Theme.text)
         .accessibilityElement(children: .combine)
@@ -623,17 +623,9 @@ private struct ChannelPlot: View, Equatable {
                     .lineStyle(StrokeStyle(lineWidth: 1.5))
             }
         }
-        .chartXScale(domain: 0...end)
         .chartYScale(domain: .automatic(includesZero: false))
         .chartYAxis(.hidden)
-        .chartXAxis {
-            AxisMarks { value in
-                AxisGridLine()
-                AxisValueLabel {
-                    if let t = value.as(Double.self) { Text(EnduranceText.duration(t)) }
-                }
-            }
-        }
+        .durationAxis(to: end)
         .chartXSelection(value: $at)
     }
 }

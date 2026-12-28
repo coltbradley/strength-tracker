@@ -126,11 +126,11 @@ struct SeasonDetailTests {
     }
 
     @Test("a check that is loading, refused or about another phase is not checked, never failed",
-          arguments: [(GateCheck.loading, "Checking…"), (.unavailable, "These could not be checked just now."), (.loaded([]), "These could not be checked just now."),
+          arguments: [(GateCheck.loading, ""), (.unavailable, "These could not be checked just now."), (.loaded([]), "These could not be checked just now."),
                       (.loaded([PhaseGates(phaseId: "a", found: false, evaluatedOn: nil, all: [], any: [], proposal: nil)]), "These could not be checked just now.")])
     func unchecked(gates: GateCheck, note: String) throws {
         let p = try build(SeasonSnapshot(plan: plan(), phases: [phase("a")], state: [here("a")]), gates).phases[0]
-        #expect(p.conditions[0].rows.map(\.state) == [.notChecked] && p.conditions[0].rows[0].detail == nil)
+        #expect(p.conditions[0].rows.map(\.state) == [.notChecked] && p.conditions[0].rows[0].detail == nil && p.conditions[0].rows[0].state.label == nil)
         #expect(p.conditionsNote == note)
     }
 

@@ -15,14 +15,15 @@ public struct ConditionRow: Identifiable, Equatable, Sendable {
         /// A word this version does not know.
         case unknown
 
-        public var label: String {
+        /// nil where nothing is known of it: the condition stands alone.
+        public var label: String? {
             switch self {
             case .met: "Met"
             case .notMet: "Not met yet"
             case .waiting: "Waiting"
             case .blocked: "Blocked"
             case .notEvaluable: "Can't be checked"
-            case .notChecked: "Not checked"
+            case .notChecked: nil
             case .unknown: "Unknown"
             }
         }

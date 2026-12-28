@@ -1,5 +1,5 @@
 // "On track" in -demo mode: Today's line and the card behind it with an earlier
-// race to stand beside, the same card with a coach's plan on the season page,
+// race to stand beside, the way from the season page to it with a coach's plan,
 // and "Is this week big?". Light, dark and very large text; screenshots are attached.
 import XCTest
 
@@ -18,6 +18,14 @@ final class OnTrackTests: XCTestCase {
         let season = app.buttons["open-season"]
         reach(season, in: app)
         season.tap()
+        // One line on this page; the card is the race's.
+        let link = app.buttons["open-on-track"]
+        XCTAssertTrue(link.waitForExistence(timeout: 8))
+        XCTAssertTrue(link.label.contains("Pine Ridge 50"), link.label)
+        XCTAssertFalse(app.staticTexts["on-track-headline"].exists)
+        shot(app, "on-track-season", "line")
+        reach(link, in: app)
+        link.tap()
         XCTAssertTrue(app.staticTexts["on-track-headline"].waitForExistence(timeout: 8))
         shot(app, "on-track-season", "plan")
         app.terminate()
@@ -59,6 +67,7 @@ final class OnTrackTests: XCTestCase {
         reach(open, in: app)
         open.tap()
         XCTAssertTrue(app.navigationBars["Race"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Pine Ridge 50"].firstMatch.waitForExistence(timeout: 8), "the race has no page")
         shot(app, "on-track-race", name)
         app.terminate()
     }

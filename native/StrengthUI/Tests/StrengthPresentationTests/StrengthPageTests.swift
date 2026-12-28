@@ -312,12 +312,27 @@ struct BlockReportTests {
         #expect(none.result == early.done && !early.done.isEmpty)
     }
 
+    @Test("the sample's squat has one answer: the lift's page, Strength, its line and a block agree")
+    func oneHistory() async throws {
+        let reads = FixtureReads(), panel = try #require(await reads.strengthPanel(MainLifts.window(today))).value
+        let squat = try #require(MainLifts.build(panel, range: .quarter, unit: .kg).rows.first { $0.id == "Barbell_Squat" })
+        let page = try #require(await reads.lift(id: "Barbell_Squat", chartedFrom: "2026-06-08", weeksFrom: "2026-09-21")).value
+        #expect(squat.value == DisplayLoad.formatLoadWithUnit(try #require(page.recent.first).bestE1rmKg, .kg) && squat.best == "Your best")
+        let best = try #require(page.best).bestE1rmKg
+        for block in ["ph-0", "ph-1", "ph-2"] {
+            let d = try #require(await reads.blockReport(.run(phaseId: block, startedOn: ""))).value
+            #expect(d.bests.filter { $0.exerciseId == "Barbell_Squat" }.allSatisfy { p in p.bestE1rmKg <= best && page.recent.contains(p) }, "\(block)")
+        }
+        for lift in FixtureReads.madeUpBests where lift.exerciseId == "Barbell_Squat" { #expect((lift.e1rmKg ?? 0) <= best) }
+    }
+
     @Test("a change's facts are the frozen ones, with no verdict")
     func changes() async throws {
         let d = try #require(await FixtureReads().strengthChanges()).value, rows = ChangeRow.build(d, unit: .kg, today: today)
         #expect(rows.map(\.id) == ["ch-3", "ch-2", "ch-1"])
         #expect(rows[0].facts.isEmpty && rows[0].state == "To be measured on Sun 20 Dec.")
-        #expect(rows[1].facts == ["Barbell Squat: best estimate 143.5 kg before, 151 kg after, higher.", "Barbell Bench Press: best estimate 105 kg before, 104 kg after, about the same.",
+        #expect(rows[1].facts == ["Barbell Squat: best estimate 146.2 kg in the 28 days before, 150 kg in the 7 days after, about the same.",
+                                  "Barbell Bench Press: best estimate 104.2 kg in the 28 days before, 105.4 kg in the 7 days after, about the same.",
                                   "Barbell Squat at 122.5 kg: hardest set rated 9 before, 8 since."], "\(rows[1].facts)")
         #expect(rows[2].facts == ["Of 12 sets after it, 11 reached the planned reps."])
         #expect(ChangeRow.build(d, during: ("2026-10-12", "2026-11-29"), unit: .kg, today: today).map(\.id) == ["ch-2", "ch-1"])

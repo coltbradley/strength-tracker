@@ -146,6 +146,7 @@ private struct MonthsChart: View {
                 }
             }
             .monthAxis(trend.axis)
+            .sideLabelRoom()
             .frame(height: 170)
             .chartSpoken(trend.spoken)
             NoteText(trend.key + (trend.levels.isEmpty ? "" : " The lines are the averages of the first and the last third of this time."))
@@ -213,13 +214,15 @@ struct RunLine: View {
         Button(action: action) {
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(title).font(Words.noteStrong)
-                    Text(text).font(Words.note).foregroundStyle(Theme.textDim).monospacedDigit()
+                    Text(kept: title).font(Words.noteStrong)
+                    Text(kept: text).font(Words.note).foregroundStyle(Theme.textDim).monospacedDigit()
                 }
                 .multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right").font(Words.small).foregroundStyle(Theme.textDim).accessibilityHidden(true)
             }
+            // Two lines of text fill the 44 points: without this, one row runs into the next.
+            .padding(.vertical, 6)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .contentShape(Rectangle())
         }
@@ -229,17 +232,4 @@ struct RunLine: View {
     }
 }
 
-extension View {
-    func monthAxis(_ axis: MonthAxis) -> some View {
-        chartXScale(domain: axis.domain)
-            .chartXAxis {
-                AxisMarks(values: axis.ticks.map { Double($0.day) }) { value in
-                    AxisGridLine()
-                    AxisValueLabel(anchor: .topLeading) {
-                        if let day = value.as(Double.self), let tick = axis.ticks.first(where: { Double($0.day) == day }) { Text(tick.label).font(Words.note) }
-                    }
-                }
-            }
-    }
-}
 #endif

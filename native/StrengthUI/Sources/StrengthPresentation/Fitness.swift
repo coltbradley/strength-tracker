@@ -240,7 +240,7 @@ public struct Fitness: Equatable, Sendable {
     }
 }
 
-/// Months along the bottom of any span of days, few enough to be read.
+/// Every month of any span of days; which names have room is AxisLabels'.
 public struct MonthAxis: Equatable, Sendable {
     public var domain: ClosedRange<Double>
     public var ticks: [WeekAxis.Tick]
@@ -254,9 +254,7 @@ public struct MonthAxis: Equatable, Sendable {
             guard let n = Dates.dayNumber(String(format: "%04d-%02d-01", c.year, c.month)), Double(n) < domain.upperBound else { break }
             firsts.append(n)
         }
-        let step = [1, 2, 3, 6, 12, 24].first { firsts.count / $0 <= 6 } ?? 24
-        let room = domain.upperBound - Double(last - first) / 12
-        ticks = firsts.filter { let m = Dates.civil($0); return (m.month - 1 + 12 * (m.year % 2)) % step == 0 && Double($0) < room }.map {
+        ticks = firsts.map {
             let m = Dates.civil($0), name = String(Dates.shortDay(Dates.day(fromNumber: $0)).suffix(3))
             return WeekAxis.Tick(day: $0, label: m.month == 1 ? "\(m.year)" : name)
         }

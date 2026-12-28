@@ -162,7 +162,7 @@ public struct SeasonDetail: Equatable, Sendable {
             return (unchecked, draft ? "Checked once the season is confirmed and you are in this phase." : "Checked only while you are in this phase.")
         }
         switch gates {
-        case .loading: return (unchecked, "Checking…")
+        case .loading: return (unchecked, "")
         case .unavailable: return (unchecked, "These could not be checked just now.")
         case .loaded(let all):
             guard let result = all.first(where: { $0.phaseId == p.id && $0.found }) else {

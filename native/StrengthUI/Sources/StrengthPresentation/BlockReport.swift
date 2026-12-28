@@ -73,6 +73,7 @@ public struct BlockReport: Equatable, Sendable {
     public var result: String { lead ?? done }
 
     public static let shown = 5
+    public static let about = "Estimated max: the middle of the first three sessions, then of the last three. One session's own can be higher or lower."
     public static let counted = [
         "The first figure is the middle of the block's first sessions (up to three), the second of its last.",
         "“Up” or “down” takes more than 5% and more than that lift usually swings from one session to the next.",
@@ -189,7 +190,8 @@ public struct ChangeRow: Identifiable, Equatable, Sendable {
             guard let a = lift.beforeKg, let b = lift.afterKg, let name = names[lift.exerciseId] else { continue }
             // The band is the outcome's own, frozen with it.
             let where_ = switch lift.vsBand { case "above": "higher"; case "below": "lower"; default: "about the same" }
-            out.append("\(name): best estimate \(DisplayLoad.formatLoadWithUnit(a, unit)) before, \(DisplayLoad.formatLoadWithUnit(b, unit)) after, \(where_).")
+            out.append("\(name): best estimate \(DisplayLoad.formatLoadWithUnit(a, unit)) in the \(TrendsText.count(o.windows.before.days, "day")) before, "
+                + "\(DisplayLoad.formatLoadWithUnit(b, unit)) in the \(TrendsText.count(o.windows.after.days, "day")) after, \(where_).")
         }
         for lift in m.rpeAtLoad ?? [] {
             guard let kg = lift.loadKg, let a = lift.before?.hardest, let b = lift.since?.hardest, let name = names[lift.exerciseId] else { continue }

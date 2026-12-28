@@ -97,20 +97,17 @@ public struct WeekAxis: Equatable, Sendable {
     public init(_ window: TrendWindow) {
         let first = Dates.dayNumber(window.since) ?? 0
         mondays = (0..<max(1, window.weeks)).map { first + 7 * $0 }
-        // Over a year, not every month has room for its name.
-        let step = mondays.count <= 53 ? 1 : mondays.count <= 156 ? 3 : mondays.count <= 312 ? 6 : 12
+        // Over a year, January says which. Which names have room is AxisLabels'.
+        let isLong = mondays.count > 53
         var last = "", ticks: [Tick] = []
         for monday in mondays {
-            let day = Dates.day(fromNumber: monday), month = Int(day.dropFirst(5).prefix(2)) ?? 1
-            guard (month - 1) % step == 0 else { last = " "; continue }
-            let label = step > 1 && month == 1 ? String(day.prefix(4)) : String(Dates.shortDay(day).suffix(3))
+            let day = Dates.day(fromNumber: monday), month = day.dropFirst(5).prefix(2)
+            let label = isLong && month == "01" ? String(day.prefix(4)) : String(Dates.shortDay(day).suffix(3))
             // The first week may be the tail of a month: its label would crowd the next.
             if label != last, !last.isEmpty { ticks.append(Tick(day: monday, label: label)) }
             last = label
         }
-        // Nor has a month that has only just begun room for its name: it was cut to "D…".
-        let end = mondays.last! + 7, room = (end - mondays[0]) / 9
-        self.ticks = ticks.filter { end - $0.day > room }
+        self.ticks = ticks
     }
 
     /// First day to the day after the last.

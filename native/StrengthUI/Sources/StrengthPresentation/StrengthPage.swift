@@ -139,7 +139,9 @@ public struct MainLifts: Equatable, Sendable {
                 : LiftMove.words(move, from: a, to: b, since: since, unit: unit) ?? "Too few weeks to compare"
             let row = Row(id: lift.exerciseId, name: lift.exerciseName, value: DisplayLoad.formatLoadWithUnit(newest, unit), change: change, isSaid: move.isSaid,
                           best: newest >= top ? "Your best" : "Best \(DisplayLoad.formatLoadWithUnit(top, unit))", line: [])
-            let shown = known.filter { $0.day >= from }.map { (day: $0.day, value: $0.kg) }
+            var shown = known.filter { $0.day >= from }.map { (day: $0.day, value: $0.kg) }
+            // One week alone at the start, before a gap, is no line: it looked like a stray full stop.
+            if shown.count > 2, shown[1].day - shown[0].day > 7, zip(shown, shown.dropFirst()).contains(where: { $1.day - $0.day <= 7 }) { shown.removeFirst() }
             // The best goes last, only to share the scale.
             return Drawn(row: row, series: shown.count > 1 ? shown + [(day: now, value: top)] : [], move: move)
         }

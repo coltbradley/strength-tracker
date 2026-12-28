@@ -121,7 +121,7 @@ struct RunTotalsTests {
         #expect(said(p.time) == "110 min" && p.time.change == "60 min more" && p.against == "Compared with the same days of 2026.")
         #expect(p.time.bars.map(\.value) == [50, 60] && p.time.bars[0].to - p.time.bars[0].from == 3)
         #expect(p.time.texts[0].title == "From Fri 1 Jan" && p.domain.count == 366)
-        #expect(p.ticks.map(\.label) == ["Jan", "Mar", "May", "Jul", "Sep", "Nov"])
+        #expect(p.ticks.map(\.label) == ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"])
         #expect(try page(.week, "2027-01-05", runs).totals.runs == 1)
         let end = try page(.year, "2026-12-31", runs)
         #expect(end.span == "1 Jan to 31 Dec" && end.against == "Compared with 2025." && end.totals.runs == 4)

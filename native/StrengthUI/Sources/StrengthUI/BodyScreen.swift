@@ -355,9 +355,9 @@ private struct NightsChart: View {
                     RuleMark(x: .value("Day", picked.middle)).foregroundStyle(Theme.text).lineStyle(StrokeStyle(lineWidth: 1))
                 }
             }
-            .chartXScale(domain: Double(chart.days.lowerBound)...Double(chart.days.upperBound + 1))
             .chartYScale(domain: chart.values)
-            .chartXAxis { along }
+            .chartAxis(chart.along.map { AxisName(at: $0.at, label: $0.text) }, in: Double(chart.days.lowerBound)...Double(chart.days.upperBound + 1),
+                       mark: chart.days.count > 7 ? .tick : .none, isCentred: true, isSmall: true)
             .chartYAxis { up }
             .chartLegend(.hidden)
             .chartXSelection(value: $at)
@@ -423,17 +423,6 @@ private struct NightsChart: View {
             PointMark(x: .value("Day", Double(day) + 0.5), y: .value("Value", chart.values.lowerBound))
                 .symbolSize(0)
                 .annotation(position: .top, spacing: 2) { Text("none").font(Words.small).foregroundStyle(Theme.textDim) }
-        }
-    }
-
-    @AxisContentBuilder private var along: some AxisContent {
-        AxisMarks(values: chart.along.map(\.at)) { value in
-            if chart.days.count > 7 { AxisTick() }
-            AxisValueLabel {
-                if let x = value.as(Double.self), let tick = chart.along.first(where: { $0.at == x }) {
-                    Text(tick.text).font(Words.small).foregroundStyle(Theme.textDim)
-                }
-            }
         }
     }
 

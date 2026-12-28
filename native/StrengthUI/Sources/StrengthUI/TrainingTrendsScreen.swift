@@ -388,7 +388,7 @@ struct NoteText: View {
     let text: String
     init(_ text: String) { self.text = text }
     var body: some View {
-        Text(text).font(Words.note).foregroundStyle(Theme.textDim).fixedSize(horizontal: false, vertical: true)
+        Text(kept: text).font(Words.note).foregroundStyle(Theme.textDim).fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -401,8 +401,8 @@ struct Readout: View {
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            ForEach(WeekText.longest(weeks, or: headline), id: \.self) { Text($0).hidden() }
-            Text(picked?.line ?? headline)
+            ForEach(WeekText.longest(weeks, or: headline), id: \.self) { Text(kept: $0).hidden() }
+            Text(kept: picked?.line ?? headline)
         }
         .font(Words.plain).monospacedDigit().fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -422,8 +422,8 @@ struct TextList: View {
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(rows) { row in
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(row.title).font(Words.noteStrong)
-                        Text(row.text).font(Words.note).foregroundStyle(Theme.textDim).monospacedDigit()
+                        Text(kept: row.title).font(Words.noteStrong)
+                        Text(kept: row.text).font(Words.note).foregroundStyle(Theme.textDim).monospacedDigit()
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityElement(children: .combine)
@@ -445,21 +445,6 @@ struct KeyItem<Swatch: View>: View {
 }
 
 extension View {
-    /// Months along the bottom, on the athlete's calendar.
-    func weekAxis(_ axis: WeekAxis) -> some View {
-        chartXScale(domain: Double(axis.domain.lowerBound)...Double(axis.domain.upperBound))
-            .chartXAxis {
-                AxisMarks(values: axis.ticks.map { Double($0.day) }) { value in
-                    AxisGridLine()
-                    AxisValueLabel(anchor: .topLeading) {
-                        if let day = value.as(Double.self), let tick = axis.ticks.first(where: { Double($0.day) == day }) {
-                            Text(tick.label).font(Words.note)
-                        }
-                    }
-                }
-            }
-    }
-
     /// One element that says what the chart shows; its marks stay out of the way.
     func chartSpoken(_ text: String) -> some View {
         accessibilityElement(children: .ignore).accessibilityLabel(text)

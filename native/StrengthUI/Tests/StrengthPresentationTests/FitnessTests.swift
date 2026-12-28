@@ -159,11 +159,14 @@ struct FitnessTests {
         for w in ["score", "ready", "you should", "because", "ratio", "improv", "fitter"] { #expect(!all.contains(w), "\(w)") }
     }
 
-    @Test("months are few enough to read")
+    @Test("months are few enough to read, however long the time")
     func axis() {
         for days in [20, 90, 182, 365, 1_200, 4_000] {
             let a = MonthAxis([20_000, 20_000 + days])
-            #expect(a.ticks.count <= 7)
+            for letter in [8.4, 20] {
+                let shown = AxisLabels.fit(a.ticks.map { AxisName(at: Double($0.day), label: $0.label) }, in: a.domain, width: 280, letter: letter)
+                #expect(shown.count <= 7 && (days < 60 || !shown.isEmpty), "\(days) \(letter) \(shown)")
+            }
         }
         #expect(!MonthAxis([20_000, 20_090]).ticks.isEmpty)
     }

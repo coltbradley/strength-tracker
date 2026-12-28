@@ -179,22 +179,40 @@ final class TrainingScreensTests: XCTestCase {
     private func body(_ theme: String) {
         behind("open-body", "Body", theme) { app in
             for span in ["Today", "7 days", "30 days", "3 months", "Year"] {
-                app.buttons[span].tap()
+                choose(span, app)
                 XCTAssertTrue(app.staticTexts["body-reading"].waitForExistence(timeout: 5), "\(span) opens with no sentence")
                 shot(app, "open-body-\(span.replacingOccurrences(of: " ", with: ""))", theme)
                 // The switch stays while the page scrolls.
                 app.swipeUp()
                 shot(app, "open-body-\(span.replacingOccurrences(of: " ", with: ""))-more", theme)
-                XCTAssertTrue(app.buttons["Today"].isHittable, "the switch went away")
+                XCTAssertTrue(self.span(app).isHittable, "the switch went away")
                 app.swipeDown()
             }
             // The range chosen last is the one it opens on.
-            app.buttons["30 days"].tap()
+            choose("30 days", app)
             back(app)
             press(app.buttons["open-body"], app)
-            XCTAssertTrue(app.buttons["30 days"].waitForExistence(timeout: 8))
-            XCTAssertTrue(app.buttons["30 days"].isSelected)
+            let kept = app.buttons["30 days"].firstMatch
+            XCTAssertTrue(kept.waitForExistence(timeout: 8) || span(app).label.contains("30 days") || (span(app).value as? String)?.contains("30 days") == true)
+            // In a row of five the chosen one is marked; a menu names only that one.
+            if isRow(app) { XCTAssertTrue(kept.isSelected) }
         }
+    }
+
+    /// Five words in a row, or at the largest text one button that opens them as a menu.
+    private func isRow(_ app: XCUIApplication) -> Bool { app.segmentedControls["body-span"].exists || app.segmentedControls.firstMatch.exists }
+
+    private func span(_ app: XCUIApplication) -> XCUIElement {
+        isRow(app) ? app.buttons["Today"].firstMatch : app.descendants(matching: .any)["body-span"].firstMatch
+    }
+
+    private func choose(_ name: String, _ app: XCUIApplication) {
+        XCTAssertTrue(app.descendants(matching: .any)["body-span"].firstMatch.waitForExistence(timeout: 8) || app.segmentedControls.firstMatch.exists)
+        if !isRow(app) { span(app).tap() }
+        // In the open menu the item is the last of that name: the button has the chosen one's too.
+        let all = app.buttons.matching(NSPredicate(format: "label == %@", name))
+        XCTAssertTrue(all.firstMatch.waitForExistence(timeout: 5), "no \(name)")
+        all.element(boundBy: isRow(app) ? 0 : all.count - 1).tap()
     }
 
     /// A screen behind a card, and back.

@@ -61,11 +61,20 @@ struct PhaseDetailView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(phase.name).font(Words.strong)
-                if phase.isCurrent { TagText("Current") }
-                Spacer()
-                Text(phase.dates).foregroundStyle(Theme.textDim)
+            // On one line where all of it fits; else each on its own, so no word is broken.
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline) {
+                    name.lineLimit(1)
+                    Spacer(minLength: 8)
+                    dates.lineLimit(1)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    ViewThatFits(in: .horizontal) {
+                        name.lineLimit(1)
+                        VStack(alignment: .leading, spacing: 4) { names }
+                    }
+                    dates
+                }
             }
             Text("\(phase.side) · \(phase.lead)").font(Words.note)
             if let note = phase.leadNote { NoteText(note) }
@@ -74,7 +83,7 @@ struct PhaseDetailView: View {
             if let openBlock, let block = phase.block { CardLink("What this block did") { openBlock(block) }.accessibilityIdentifier("open-phase-report") }
             if phase.isCurrent {
                 Text("Before moving on").font(Words.noteStrong).padding(.top, 2)
-                NoteText(phase.conditionsNote)
+                if !phase.conditionsNote.isEmpty { NoteText(phase.conditionsNote) }
                 ConditionGroupsView(groups: phase.conditions)
             } else if phase.conditions.isEmpty {
                 NoteText(phase.conditionsNote)
@@ -88,6 +97,15 @@ struct PhaseDetailView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
+}
+
+extension PhaseDetailView {
+    private var name: some View { HStack(alignment: .firstTextBaseline) { names } }
+    @ViewBuilder private var names: some View {
+        Text(phase.name).font(Words.strong)
+        if phase.isCurrent { TagText("Current") }
+    }
+    private var dates: some View { Text(phase.dates).foregroundStyle(Theme.textDim) }
 }
 
 struct ConditionGroupsView: View {
@@ -104,8 +122,10 @@ struct ConditionGroupsView: View {
                             Text(row.title).fixedSize(horizontal: false, vertical: true)
                             if let detail = row.detail { NoteText(detail) }
                         }
-                        Spacer(minLength: 12)
-                        Text(row.state.label).font(Words.noteStrong)
+                        if let state = row.state.label {
+                            Spacer(minLength: 12)
+                            Text(state).font(Words.noteStrong)
+                        }
                     }
                     .font(Words.plain)
                     .monospacedDigit()
@@ -122,7 +142,9 @@ struct ConditionGroupsView: View {
         case .waiting: "hourglass"
         case .blocked: "hand.raised"
         case .notEvaluable: "minus.circle"
-        case .notChecked, .unknown: "questionmark.circle"
+        // One of the plan's conditions, and no more than that.
+        case .notChecked: "smallcircle.filled.circle"
+        case .unknown: "questionmark.circle"
         }
     }
 }
@@ -130,14 +152,21 @@ struct ConditionGroupsView: View {
 struct TransitionRowView: View {
     let row: TransitionRow
     let isProposal: Bool
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .firstTextBaseline) {
+            if typeSize.isAccessibilitySize {
                 if isProposal { TagText("Proposal") }
                 Text(row.title).font(Words.strong)
-                Spacer()
                 Text(row.when).foregroundStyle(Theme.textDim)
+            } else {
+                HStack(alignment: .firstTextBaseline) {
+                    if isProposal { TagText("Proposal") }
+                    Text(row.title).font(Words.strong)
+                    Spacer()
+                    Text(row.when).foregroundStyle(Theme.textDim)
+                }
             }
             Text(row.reason).font(Words.plain).fixedSize(horizontal: false, vertical: true)
             NoteText(row.byline)

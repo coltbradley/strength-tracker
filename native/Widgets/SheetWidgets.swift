@@ -403,9 +403,10 @@ private struct NightFace: View {
             ForEach(night.rows) { row in
                 Spacer(minLength: Tokens.s2)
                 HStack(alignment: .firstTextBaseline, spacing: Tokens.s2) {
-                    Text(verbatim: row.title).font(Words.smallStrong).foregroundStyle(Theme.text).oneLine()
+                    // Neither is ever cut; the figure, which is larger, gives way first.
+                    Text(verbatim: row.title).font(Words.smallStrong).foregroundStyle(Theme.text).oneLine(0.8).layoutPriority(1)
                     Spacer(minLength: 0)
-                    value(row, 20).layoutPriority(1)
+                    value(row, 20)
                 }
                 if let at = row.at { Ruler(at: at).padding(.vertical, 1) }
                 words(row, Words.small, Theme.textDim)
@@ -591,15 +592,33 @@ private struct RouteLines: View {
         GeometryReader { box in
             let fit = Fit(route: route, size: box.size, margin: width * 2)
             path(fit, isLift: true).stroke(Theme.textDim, style: StrokeStyle(lineWidth: width * 0.55, lineCap: .round, dash: [0.1, width * 1.6]))
-            path(fit, isLift: false).stroke(Theme.info, style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round)).widgetAccentable()
-            if !route.lines.contains(where: \.isLift), let from = route.lines.first?.points, let to = route.lines.last?.points, from.count > 1, to.count > 1 {
-                Circle().fill(Theme.paper).stroke(Theme.text, lineWidth: width * 0.7).frame(width: width * 3, height: width * 3)
-                    .position(fit.point(from[0], from[1]))
-                Circle().fill(Theme.text).stroke(Theme.paper, lineWidth: width * 0.5).frame(width: width * 3.2, height: width * 3.2)
-                    .position(fit.point(to[to.count - 2], to[to.count - 1]))
+            let marks = ends(fit)
+            // Holes in the line, not paper over it: a tinted widget has one ink, and paper would be drawn in it.
+            path(fit, isLift: false).stroke(Theme.info, style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round))
+                .mask { clear(marks, box.size) }
+                .widgetAccentable()
+            if let marks {
+                disc(marks.start, width * 3).subtracting(disc(marks.finish, width * 3.7)).stroke(Theme.text, lineWidth: width * 0.7)
+                disc(marks.finish, width * 2.7).fill(Theme.text)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func ends(_ fit: Fit) -> (start: CGPoint, finish: CGPoint)? {
+        guard !route.lines.contains(where: \.isLift), let from = route.lines.first?.points, let to = route.lines.last?.points, from.count > 1, to.count > 1 else { return nil }
+        return (fit.point(from[0], from[1]), fit.point(to[to.count - 2], to[to.count - 1]))
+    }
+
+    private func disc(_ at: CGPoint, _ wide: CGFloat) -> Path {
+        Path(ellipseIn: CGRect(x: at.x - wide / 2, y: at.y - wide / 2, width: wide, height: wide))
+    }
+
+    /// Everything but the start and a rim around the finish.
+    private func clear(_ ends: (start: CGPoint, finish: CGPoint)?, _ size: CGSize) -> Path {
+        let all = Path(CGRect(origin: .zero, size: size))
+        guard let ends else { return all }
+        return all.subtracting(disc(ends.start, width * 3)).subtracting(disc(ends.finish, width * 3.7))
     }
 
     private func path(_ fit: Fit, isLift: Bool) -> Path {

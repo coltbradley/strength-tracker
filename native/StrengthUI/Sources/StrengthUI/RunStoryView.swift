@@ -71,9 +71,7 @@ struct RunStoryCard: View {
                 NoteText("Reading your other long runs to compare.")
             }
             RunStoryPicture(story: story, picked: picked, at: $at)
-            key
-            Readout(picked: story.parts.first { $0.monday == picked?.id }, headline: story.timeLine, weeks: story.parts)
-                .accessibilityIdentifier("run-story-part")
+            reading
             if isSettled, let maybe = story.maybe { NoteText(maybe) }
             DisclosureGroup {
                 RunStoryMore(story: story).padding(.top, 8)
@@ -85,6 +83,26 @@ struct RunStoryCard: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("run-story")
+    }
+
+    /// The part under the finger stands in the place of the key and the time, so
+    /// the page neither moves nor keeps a gap for it.
+    private var reading: some View {
+        let part = story.parts.first { $0.monday == picked?.id }
+        return ZStack(alignment: .topLeading) {
+            ForEach(story.parts.map(\.line), id: \.self) { Text(kept: $0).hidden() }
+            VStack(alignment: .leading, spacing: 10) {
+                key
+                Text(kept: story.timeLine)
+            }
+            .opacity(part == nil ? 1 : 0)
+            .accessibilityHidden(part != nil)
+            if let part { Text(kept: part.line) }
+        }
+        .font(Words.plain).monospacedDigit().fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("run-story-part")
     }
 
     private var key: some View {
@@ -159,7 +177,6 @@ private struct RunStoryPicture: View {
                 PointMark(x: .value("Distance", stop.at), y: .value("Stop", foot)).symbolSize(24).foregroundStyle(Theme.text)
             }
         }
-        .chartXScale(domain: 0...story.end)
         .chartYScale(domain: -depth...(foot + hill + 2))
         .chartYAxis {
             AxisMarks(position: .leading, values: [0.0, -20.0]) { value in
@@ -169,15 +186,7 @@ private struct RunStoryPicture: View {
                 }
             }
         }
-        .chartXAxis {
-            AxisMarks(values: .automatic(desiredCount: 4)) { value in
-                AxisValueLabel {
-                    if let far = value.as(Double.self) {
-                        Text(far == 0 ? "0 \(DistanceUnit.current.symbol)" : "\(Int(far))").font(Typeface.fixed(11)).foregroundStyle(Theme.textDim)
-                    }
-                }
-            }
-        }
+        .chartAxis(steps: [1, 2, 5, 10, 20, 50], in: 0...max(story.end, 0.1), mark: .none) { $0 == 0 ? "0 \(DistanceUnit.current.symbol)" : "\(Int($0))" }
         .chartXSelection(value: $at)
         .frame(height: 230)
         .chartSpoken(story.spoken)

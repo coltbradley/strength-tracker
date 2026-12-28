@@ -94,7 +94,7 @@ struct OnTrackFace: View {
     var body: some View {
         CardFrame(title: model.title) {
             if let old { NoteText(old) }
-            Text(model.headline).font(Words.strong).fixedSize(horizontal: false, vertical: true)
+            Text(kept: model.headline).font(Words.strong).fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("on-track-headline")
             NoteText(model.context)
             if let offer = model.offer {
@@ -112,7 +112,7 @@ struct OnTrackFace: View {
             }
             if let same = model.same { NoteText(same) }
             if let key = model.key { Text(key).font(Words.small).foregroundStyle(Theme.textDim).accessibilityHidden(true) }
-            if let next = model.next { Text(next).font(Words.plain).fixedSize(horizontal: false, vertical: true) }
+            if let next = model.next { Text(kept: next).font(Words.plain).fixedSize(horizontal: false, vertical: true) }
             if let note = model.note { NoteText(note) }
             if !model.options.isEmpty { compare }
         }
@@ -158,10 +158,10 @@ private struct OnTrackLineView: View {
     private var words: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(line.title).font(Words.noteStrong).foregroundStyle(Theme.textDim)
-            Text(line.now).font(Words.strong)
-            if let beside = line.beside { Text(beside).font(Words.plain) }
-            if let ask = line.ask { Text(ask).font(Words.plain) }
-            if let detail = line.detail { Text(detail).font(Words.note).foregroundStyle(Theme.textDim) }
+            Text(kept: line.now).font(Words.strong)
+            if let beside = line.beside { Text(kept: beside).font(Words.plain) }
+            if let ask = line.ask { Text(kept: ask).font(Words.plain) }
+            if let detail = line.detail { Text(kept: detail).font(Words.note).foregroundStyle(Theme.textDim) }
         }
         .monospacedDigit()
         .fixedSize(horizontal: false, vertical: true)

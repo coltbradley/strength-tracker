@@ -345,10 +345,8 @@ public struct RunTotalsModel: Equatable, Sendable {
         case .month:
             return stride(from: first, to: end, by: 7).map { Tick(at: Double($0), label: Dates.shortDay(Dates.day(fromNumber: $0)).split(separator: " ").dropFirst().joined(separator: " ")) }
         case .quarter, .year:
-            // Only a month with room for its name, and every other one of a year.
-            let months = (first..<end).filter { Dates.day(fromNumber: $0).hasSuffix("-01") && end - $0 > (end - first) / 14 }
-            return stride(from: 0, to: months.count, by: range == .year ? 2 : 1).map {
-                Tick(at: Double(months[$0]), label: String(Dates.shortDay(Dates.day(fromNumber: months[$0])).suffix(3)))
+            return (first..<end).filter { Dates.day(fromNumber: $0).hasSuffix("-01") }.map {
+                Tick(at: Double($0), label: String(Dates.shortDay(Dates.day(fromNumber: $0)).suffix(3)))
             }
         }
     }

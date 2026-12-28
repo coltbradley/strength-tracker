@@ -478,16 +478,8 @@ private struct FormSpeedChart: View {
                     PointMark(x: .value("Speed", p.speed), y: .value(measure.title, p.value)).symbolSize(50).foregroundStyle(Theme.accent)
                 }
             }
-            .chartXScale(domain: chart.speeds)
             .chartYScale(domain: chart.values)
-            .chartXAxis {
-                AxisMarks(values: chart.ticks.map(\.speed)) { value in
-                    AxisGridLine()
-                    AxisValueLabel {
-                        if let v = value.as(Double.self), let tick = chart.ticks.first(where: { $0.speed == v }) { Text(tick.label).font(Words.small) }
-                    }
-                }
-            }
+            .chartAxis(chart.ticks.map { AxisName(at: $0.speed, label: $0.label) }, in: chart.speeds, isCentred: true, isSmall: true)
             .chartYAxis {
                 AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { value in
                     AxisGridLine()
