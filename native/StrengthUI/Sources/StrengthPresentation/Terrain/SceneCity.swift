@@ -39,7 +39,7 @@ public enum SceneCity {
     static func blocks(_ city: CityGround, _ model: TerrainModel, line: SceneLine) -> (corners: [Float], triangles: [UInt32]) {
         guard !city.buildings.isEmpty else { return ([], []) }
         let far = Distance(line, model), unit = model.unitsPerMetre
-        var plain = max(2.2 * unit, 0.0022), rings: [(ring: [SIMD2<Float>], metres: Float, away: Float, worth: Float)] = []
+        var plain = max(2.2 * unit, 0.0022), rings: [(ring: [SIMD2<Float>], metres: Float, away: Float, worth: Float, least: Float)] = []
         let tries = 6
         for attempt in 1...tries {
             rings = city.buildings.compactMap { b in
@@ -47,19 +47,19 @@ public enum SceneCity {
                 let ring = simple(b.ring, plain * (1 + min(1.2, from * 0.6))), area = abs(size(ring))
                 guard ring.count > 2, area > plain * plain * 4 else { return nil }
                 let away = ring.reduce(from) { min($0, far.at($1)) }
-                return (ring, b.metres, away, area * (b.metres + 4) / (0.4 + away))
+                return (ring, b.metres, away, area * (b.metres + 4) / (0.4 + away), b.isLone ? min(0.022, area.squareRoot() * 0.55) : 0)
             }
             if attempt == tries || rings.reduce(0, { $0 + $1.ring.count * 3 - 2 }) <= most { break }
             plain *= 1.2
         }
         rings.sort { $0.worth > $1.worth }
         var corners: [Float] = [], triangles: [UInt32] = [], dice = Dice(23)
-        for (ring, metres, away, _) in rings {
+        for (ring, metres, away, _, least) in rings {
             guard triangles.count / 3 + ring.count * 3 <= most else { break }
             let feet = ring.map { model.height(x: $0.x, z: $0.y) ?? .nan }
             guard !feet.contains(where: \.isNaN) else { continue }
             let mean = feet.reduce(0, +) / Float(feet.count)
-            let high = min(tall(metres) * unit * TerrainModel.exaggeration, low + max(0, away - free) * rise)
+            let high = min(max(least, tall(metres) * unit * TerrainModel.exaggeration), low + max(0, away - free) * rise)
             // A row of houses climbs its hill; a tower's roof is level.
             let level = min(1, max(0, (metres - 15) / 15))
             let tone = Float(Int(dice.next() * 8)) * 512

@@ -1,5 +1,6 @@
 // A town in the 3D view, on a made-up one: in every tile houses stand in the
-// west and a park with one lone shed lies in the east.
+// west and a park with one lone shed lies in the east. Then the landmarks, whose
+// places are public, with made-up runs.
 
 import Foundation
 import Testing
@@ -94,8 +95,11 @@ struct CityTests {
         let town = try Town(Tile.pack(Tile.town)), city = town.city
         let built = city.built.values.filter { $0 > 200 }.count, open = city.built.values.filter { $0 == 0 }.count
         #expect(built > city.built.values.count / 4 && open > city.built.values.count / 4)
-        // A tall part is inside its building; the shed alone in the open is no town.
-        #expect(!city.buildings.contains { $0.metres == 300 || $0.metres == 5 } && city.buildings.contains { $0.metres == 120 })
+        // A tall part is inside its building.
+        #expect(!city.buildings.contains { $0.metres == 300 } && city.buildings.contains { $0.metres == 120 && !$0.isLone })
+        // The shed alone in the open is drawn too, large enough to be seen, and makes no town.
+        let sheds = city.buildings.filter { $0.metres == 5 }
+        #expect(!sheds.isEmpty && sheds.allSatisfy { $0.isLone && abs(SceneCity.size($0.ring)).squareRoot() > 0.029 && city.built.values[town.cover.index(CityGround.middle($0.ring).x, CityGround.middle($0.ring).y)] < 100 })
         // Yards and footways are no streets, and the wide one is wider.
         #expect(Set(city.streets.map(\.wide)) == [25, 13])
         #expect(city.streets.allSatisfy { $0.line.count == $0.strength.count && $0.strength.allSatisfy { (0...1).contains($0) } })
@@ -113,6 +117,35 @@ struct CityTests {
         }
         let town = try Town(Tile.pack(Tile.town)).cover.withoutCity
         #expect(town.city.isEmpty && town.more.allSatisfy { $0 == 0 })
+    }
+
+    @Test("a hut in the hills is drawn, and nothing else of a town is")
+    func huts() throws {
+        // A farm: a barn, two sheds beside it, a road and a park.
+        let farm: [(tags: [(String, String)], points: Tile.Ring)] = [(1_000, 120), (1_130, 25), (1_170, 25)].map { ([("kind", "building"), ("height", "6")], Tile.box($0.0, 1_000, $0.1, $0.1)) }
+        let tile = Tile.layer("buildings", area: true, farm) + Tile.layer("landuse", area: true, [([("kind", "park")], Tile.box(0, 0, 900, 900))])
+            + Tile.layer("roads", area: false, [([("kind", "major_road")], [(0, 1_100), (4_096, 1_100)])])
+        let town = try Town(Tile.pack(tile)), city = town.city
+        #expect(!city.isEmpty && !city.isTown && city.buildings.allSatisfy(\.isLone))
+        #expect([city.built, city.near, city.lawn].allSatisfy { $0.values.allSatisfy { $0 == 0 } })
+        #expect(town.cover.more == town.cover.withoutCity.more && SceneCity.streets(city, town.model).triangles.isEmpty)
+        let at = city.buildings.map { CityGround.middle($0.ring) }
+        let close = at.enumerated().contains { i, p in at[..<i].contains { flatLength($0 - p) < 0.054 } }
+        #expect(!close)
+        // High enough to be seen, and no tree in front of it.
+        let (corners, _) = SceneCity.blocks(city, town.model, line: town.line), clear = SceneClearing(town.cover, line: town.line, names: [])
+        let high = stride(from: 0, to: corners.count, by: 4).filter { corners[$0 + 3] >= 4_096 }.map { corners[$0 + 1] - (town.model.height(x: corners[$0], z: corners[$0 + 2]) ?? 0) }
+        #expect(!high.isEmpty && high.allSatisfy { $0 > 0.008 })
+        let grown = at.contains { p in abs(p.x) < town.cover.reach.x * 0.9 && abs(p.y) < town.cover.reach.y * 0.9 && clear.mask.values[town.cover.index(p.x, p.y)] < 255 }
+        #expect(!grown)
+    }
+
+    @Test("a ski day has the village's houses, without its streets, and none where a lift ends")
+    func snow() throws {
+        let town = try Town(nil), pack = try Tile.pack(Tile.town), all = try CityGround(model: town.model, streets: pack, columns: 90, rows: 90, isSnowy: true)
+        #expect(!all.buildings.isEmpty && !all.isTown && all.built.values.allSatisfy { $0 == 0 } && all.lawn.values.allSatisfy { $0 == 0 })
+        let end = CityGround.middle(all.buildings[0].ring), some = try CityGround(model: town.model, streets: pack, columns: 90, rows: 90, isSnowy: true, stations: [end])
+        #expect(!some.isEmpty && some.buildings.count < all.buildings.count && !some.buildings.contains { flatLength(CityGround.middle($0.ring) - end) < 0.069 })
     }
 
     @Test("blocks stand on the ground, face outwards, and are low beside the run")
@@ -185,5 +218,96 @@ struct CityTests {
     func part() {
         #expect(!MapPart.offered(ski: false).contains(.buildings) && MapPart.offered(ski: false, solid: true).contains(.buildings))
         #expect(MapPart.read(MapPart.write([.buildings])) == [.buildings])
+    }
+}
+
+@Suite("Landmarks in 3D")
+struct LandmarkTests {
+    /// A straight run between two places, on ground 50 m high with the sea in the strait.
+    private static func model(_ a: (Double, Double), _ b: (Double, Double)) throws -> TerrainModel {
+        let line: [(Double, Double)] = (0...200).map { i in
+            let t = Double(i) / 200
+            return (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t)
+        }
+        let route = try #require(RouteDrawing(ActivityRoute(segments: [ActivityDetailTests.encode(line)], kmMarkers: [], trimRadiusM: 0)))
+        let (sw, ne) = route.corners, box = try #require(TerrainBox(south: sw.lat, west: sw.lon, north: ne.lat, east: ne.lon))
+        let sea = Mercator.y(37.8285)...Mercator.y(37.8105)
+        let heights = (0..<(box.rows * box.columns)).map { i -> Float in
+            let share = Double(i / box.columns) / Double(box.rows - 1)
+            return sea.contains(box.north + box.height * share) ? 0 : 50
+        }
+        return try #require(TerrainModel(route: route, grid: TerrainGrid(box: box, heights: heights)))
+    }
+
+    private static func over() throws -> TerrainModel { try model((37.8040, -122.4760), (37.8355, -122.4805)) }
+
+    @Test("a run over the bridge is on its road, from land to land")
+    func crossing() throws {
+        let m = try Self.over(), deck = try #require(m.decks.first), line = try #require(SceneLine(m)), up = m.unitsPerMetre * TerrainModel.exaggeration
+        #expect(m.decks.count == 1 && deck.isCrossed)
+        let above = m.line.joined().filter { m.isUp($0) }
+        #expect(above.count > 80 && above.allSatisfy { deck.near(SIMD2($0.x, $0.z)).off <= deck.half * 0.56 })
+        // In the middle of the strait it is about 80 m over the water, and no step in it is a jump.
+        let middle = m.spot(Mercator.x(-122.47856), Mercator.y(37.81976)), there = try #require(line.pieces.joined().min { TerrainModel.flat($0, SIMD3(middle.x, 0, middle.y)) < TerrainModel.flat($1, SIMD3(middle.x, 0, middle.y)) })
+        #expect(abs(there.y - 80 * up) < 6 * up)
+        let jumps = line.pieces.contains { piece in zip(piece, piece.dropFirst()).contains { abs($0.y - $1.y) > 0.05 } }
+        #expect(!jumps)
+        // Its ends lie on the ground.
+        for end in [deck.points[0], deck.points[deck.points.count - 1]] { #expect(abs(end.y - (m.height(x: end.x, z: end.z) ?? 9)) < 0.01) }
+        // The mark of where one is goes over it too.
+        let here = try #require(m.ground(at: .init(lat: 37.81976, lon: -122.47856)))
+        #expect(here.y > 60 * up)
+        #expect(!line.touch(on: m).triangles.isEmpty && line.touch(on: m).triangles.count < SceneStrip.build(line.pieces.map { ($0.map { SIMD2($0.x, $0.z) }, 0, $0.map { _ in Float(0) }) }).triangles.count)
+    }
+
+    @Test("a run that goes under the bridge stays below")
+    func under() throws {
+        let m = try Self.model((37.8060, -122.4640), (37.8100, -122.4900)), deck = try #require(m.decks.first)
+        #expect(!deck.isCrossed && !m.line.joined().contains { m.isUp($0) })
+        // The paths on the bridge are not drawn on the water below it.
+        let path = (0...20).map { i -> SIMD2<Float> in let p = deck.at(deck.along[deck.along.count - 1] * Float(i) / 20); return SIMD2(p.x, p.z) }
+        let left = m.clear(path)
+        #expect(!left.joined().contains { m.isUnderBridge($0) } && left.joined().count < path.count * 4)
+    }
+
+    @Test("landmarks stand where they are, as few triangles, and nowhere else")
+    func shapes() throws {
+        let look = SceneLook.of(.standard, dark: false), town = try Self.model((37.7850, -122.4100), (37.8060, -122.3960))
+        let names = Set(town.landmarks.map(\.landmark.name))
+        #expect(names.isSuperset(of: ["Transamerica Pyramid", "Salesforce Tower", "Coit Tower", "Ferry Building"]) && !names.contains("Sutro Tower"))
+        let (corners, triangles) = SceneLandmarks.build(town, look, all: true)
+        #expect(!triangles.isEmpty && triangles.count / 3 < 12_000 && triangles.allSatisfy { Int($0) < corners.count / 9 } && corners.allSatisfy(\.isFinite))
+        let bent = stride(from: 0, to: corners.count, by: 9).filter { i in
+            let n = SIMD3(corners[i + 3], corners[i + 4], corners[i + 5])
+            return abs((n * n).sum() - 1) > 0.01
+        }
+        #expect(bent.isEmpty)
+        #expect(SceneLandmarks.build(town, look, all: false).triangles.isEmpty)
+        // A bridge that is run over is there whatever is turned off.
+        let over = try Self.over()
+        #expect(!SceneLandmarks.build(over, look, all: false).triangles.isEmpty)
+        // Anywhere else there is nothing to build.
+        let far = try Self.model((46.0000, 7.0000), (46.0200, 7.0200))
+        #expect(far.landmarks.isEmpty && far.decks.isEmpty && SceneLandmarks.build(far, look, all: true).triangles.isEmpty)
+        #expect(!far.labels.contains { $0.kind == .landmark })
+    }
+
+    @Test("they are named with the hills, and go with the switch")
+    func names() throws {
+        let m = try Self.over(), camera = TerrainCamera(target: SIMD3(0, 0, 0), turn: 0, tilt: 1, distance: 7)
+        #expect(m.labels.contains { $0.kind == .landmark && $0.text == "Golden Gate Bridge" })
+        func shown(_ names: Bool, _ landmarks: Bool) -> Bool {
+            SceneSigns.standing(m, camera: camera, width: 400, height: 700, names: names, landmarks: landmarks, scale: 1) { Float($0.text.count) * $0.size * 0.6 }.contains { $0.lines.first?.text == "Golden Gate Bridge" }
+        }
+        #expect(shown(true, true) && !shown(true, false) && !shown(false, true))
+    }
+
+    @Test("every row of the table can be drawn")
+    func table() {
+        for l in Landmark.all { #expect(!l.parts.isEmpty && l.larger >= 1 && l.larger < 3 && l.tall > 0 && !l.name.isEmpty) }
+        for b in Bridge.all {
+            #expect(b.road.count > 2 && b.road.first?.metres == nil && b.road.last?.metres == nil && b.road.dropFirst().dropLast().allSatisfy { $0.metres != nil })
+            #expect(b.spans.allSatisfy { $0.ends.count == 2 && !$0.towers.isEmpty })
+        }
     }
 }

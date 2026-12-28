@@ -109,7 +109,7 @@ public struct FilmPlan: Sendable {
         /// The film's own time, however short it is made.
         let times = (0..<count).map { Float($0) / Float(count) * last }
         let path = Self.path(model, line, times)
-        let peaks = model.labels.filter { $0.kind == .summit }.map { ($0.at, WordItem($0.text.components(separatedBy: "\n")[0], size: 40, weight: 800, edge: 5)) }
+        let peaks = model.labels.filter { $0.kind == .landmark || $0.kind == .summit }.map { ($0.at, WordItem($0.text.components(separatedBy: "\n")[0], size: 40, weight: 800, edge: 5)) }
         var strength = [Float?](repeating: nil, count: peaks.count), frames: [FilmFrame] = []
         let quick = 1 - pow(1 - 0.16, 570 / Float(count))
         for (k, t) in times.enumerated() {

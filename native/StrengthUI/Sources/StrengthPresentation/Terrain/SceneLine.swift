@@ -60,6 +60,8 @@ public struct SceneLine: Sendable {
                 weight += w
             }
             let p = sum / weight
+            // On a bridge the line keeps the road's own height.
+            guard !model.isUp(line[i]) else { return p }
             return SIMD3(p.x, model.height(x: p.x, z: p.z) ?? p.y, p.z)
         }
     }
@@ -67,7 +69,7 @@ public struct SceneLine: Sendable {
     /// The points of a line where they are drawn, as calm as the line itself.
     static func drawn(_ line: [SIMD3<Float>], _ lanes: [TerrainModel.Lane], _ model: TerrainModel) -> [Drawn] {
         guard lanes.count == line.count else { return calm(line, model).map { Drawn(at: $0) } }
-        let on = calm(zip(line, lanes).map { SIMD3($1.at.x, model.height(x: $1.at.x, z: $1.at.y) ?? $0.y, $1.at.y) }, model)
+        let on = calm(zip(line, lanes).map { SIMD3($1.at.x, model.isUp($0) ? $0.y : model.height(x: $1.at.x, z: $1.at.y) ?? $0.y, $1.at.y) }, model)
         return zip(on, lanes).map { Drawn(at: $0, lane: $1.lane, wide: $1.wide) }
     }
 
@@ -148,7 +150,7 @@ public struct SceneLine: Sendable {
                 side = (side * side).sum() > 1e-6 ? TerrainModel.unit(side) : SIMD3(1, 0, 0)
                 // Tilted with the slope, so neither edge of it sinks in.
                 let reach: Float = 0.03, a = p + side * reach, b = p - side * reach
-                if let high = model.height(x: a.x, z: a.z), let low = model.height(x: b.x, z: b.z) {
+                if !model.isUp(p), let high = model.height(x: a.x, z: a.z), let low = model.height(x: b.x, z: b.z) {
                     side = TerrainModel.unit(SIMD3(side.x, (high - low) / (2 * reach), side.z))
                 }
                 let up = TerrainModel.unit(TerrainModel.cross(side, ahead))
@@ -185,9 +187,16 @@ public struct SceneLine: Sendable {
         var lines: [[Drawn]]
     }
 
-    /// The strip that darkens the ground beside the run.
-    public var touch: (corners: [Float], triangles: [UInt32]) {
-        SceneStrip.build(zip(drawn, along).map { piece, along in (piece.map { SIMD2($0.at.x, $0.at.z) }, 0, along) }, lanes: drawn.map { $0.map(\.lane) })
+    /// The strip that darkens the ground beside the run. High on a bridge there is none.
+    public func touch(on model: TerrainModel) -> (corners: [Float], triangles: [UInt32]) {
+        var parts: [(points: [SIMD2<Float>], wide: Float, along: [Float])] = [], lanes: [[Float]] = []
+        for (piece, along) in zip(drawn, along) {
+            for part in piece.indices.split(whereSeparator: { model.isUp(piece[$0].at) }) {
+                parts.append((part.map { SIMD2(piece[$0].at.x, piece[$0].at.z) }, 0, part.map { along[$0] }))
+                lanes.append(part.map { piece[$0].lane })
+            }
+        }
+        return SceneStrip.build(parts, lanes: lanes)
     }
 }
 
@@ -214,7 +223,7 @@ public enum SceneStrip {
         for t in cover.trails where t.isTrack ? tracks : paths {
             // Between houses a footway beside a street is one line too many.
             let points = spaced(t.line, 0.05), wide = t.isTrack ? track : path
-            guard !run.isEmpty || !cover.city.isEmpty else {
+            guard !run.isEmpty || cover.city.isTown else {
                 lines.append((points, wide, []))
                 continue
             }
@@ -232,7 +241,7 @@ public enum SceneStrip {
             lines.append((part, wide, []))
         }
         // A short piece between two touches of the run is a crumb too.
-        return build(lines.filter { run.isEmpty && cover.city.isEmpty || $0.points.count > 4 })
+        return build(lines.filter { run.isEmpty && !cover.city.isTown || $0.points.count > 4 })
     }
 
     /// Eight numbers a corner: the middle, the direction across, which side,

@@ -10164,11 +10164,23 @@ Sources: `docs/research/2026-12-28-hrv-body-insights.md`.
 The 3D view and the film read streets and buildings from the street tiles a map already has (`CityGround`), so nothing new
 is downloaded. How built-up it is is worked out place by place from the share of ground under roofs. A park inside a town
 stays green, a hill beside it stays a hill, and where there are no houses, or no tiles of zoom 13 or closer, the picture is
-what it was. A ski day has no town.
+what it was.
 
 - **Blocks, not a map.** Buildings are plain blocks and streets are soft strips under everything: no names, no road colours,
   no paths between houses. Beside the run a block may only be as high as half its distance from it, so none hides the line.
-- **Not to scale, and it says so.** A house is drawn about twice its height, or a street of them is a flat floor.
+- **Not to scale, and it says so.** A house is drawn about twice its height, or a street of them is a flat floor; a tower
+  less so, and beside the run less still. The note on the screen says only that buildings are larger than they are.
+- **A building anywhere.** A hut, a lighthouse or a ranch far from any town is drawn too, alone: streets, paving and lawns
+  keep to towns, so a trail run still looks like hills. It is never smaller than can be seen, of a farm's sheds the largest
+  few stand for all, and trees keep away from it. On a long run the closest tiles are read only along the run (48 at most).
+- **Ski days** have the village's houses under snow, without its streets, and none where a lift's own house stands.
+- **Landmarks** (`Landmarks.swift`) are a table of plain solids at true places: San Francisco's bridges, towers and a few
+  more. Places are OpenStreetMap's, heights Wikipedia's; no model or texture is anyone else's. Where none is in the picture
+  nothing is built. Another city is more rows. They go with the same switch, and are named after the run's ends and before
+  the hills.
+- **A run over a bridge is on its road.** The heights a map has are the water's. A run that goes along a bridge of the table
+  for 250 m, within 40 m of it, is lifted onto it, with its marks; one that passes below stays there. That bridge is drawn
+  even with the switch off. Bridges that are not in the table are as before.
 - **A limit.** At most 180,000 triangles for all blocks, made off the main thread once and never per picture.
 - **One switch**, Buildings and streets, in the 3D view only, kept with the others. The film shows them always.
 

@@ -109,7 +109,7 @@ final class TerrainPainter {
         if stale {
             // Up to where the names would cover the hills.
             let scale = min(1.55, type)
-            let shown = SceneSigns.standing(model, camera: camera, width: width, height: height, names: worn.showsNames, scale: Float(scale), advance: SceneType.advance)
+            let shown = SceneSigns.standing(model, camera: camera, width: width, height: height, names: worn.showsNames, landmarks: worn.base.hasCity, scale: Float(scale), advance: SceneType.advance)
             signs = SceneSigns.corners(shown, words: worn.words, look: look)
             standing = shown
         }

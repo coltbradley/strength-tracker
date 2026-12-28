@@ -51,13 +51,15 @@ public struct RunScene: Sendable {
     }
 
     /// Whether anyone built here, as far as it is drawn.
-    public var hasCity: Bool { !cover.city.isEmpty }
+    public var hasCity: Bool { !cover.city.isEmpty || !isPlain && (!model.landmarks.isEmpty || !model.decks.isEmpty) }
+    private var isPlain = false
 
     /// With streets and buildings turned off it is the ground alone.
     public func dressed(for off: Set<MapPart>) -> RunScene {
         guard off.contains(.buildings), hasCity else { return self }
         var out = self
         out.cover = cover.withoutCity
+        out.isPlain = true
         return out
     }
 
@@ -92,8 +94,8 @@ public struct SceneDressing: Sendable {
     /// The run's line, only as fine as names need it.
     let route: [SIMD3<Float>]
     public let trails: (corners: [Float], triangles: [UInt32])
-    /// The lifts, as solid things (`SceneLift`).
-    public let lifts: (corners: [Float], triangles: [UInt32])
+    /// The lifts, landmarks and bridges, as solid things (`SceneLift`, `SceneLandmarks`).
+    public let solids: (corners: [Float], triangles: [UInt32])
 
     /// Streets as strips and buildings as blocks (`SceneCity`).
     public let streets: (corners: [Float], triangles: [UInt32])
@@ -110,7 +112,11 @@ public struct SceneDressing: Sendable {
         let paths = !off.contains(.trails), tracks = !off.contains(.tracks)
         names = off.contains(.names) ? [] : PaintedName.choose(scene.cover, scene.model, followed: scene.followed, line: line, paths: paths, tracks: tracks, advance: advance)
         trails = SceneStrip.trails(scene.cover, paths: paths, tracks: tracks, without: hidesFollowed ? route : [])
-        lifts = off.contains(.ski) ? ([], []) : SceneLift.build(scene.cover.lifts, scene.model)
+        var solids: (corners: [Float], triangles: [UInt32]) = off.contains(.ski) ? ([], []) : SceneLift.build(scene.cover.lifts, scene.model)
+        let known = SceneLandmarks.build(scene.model, look, all: !off.contains(.buildings)), first = UInt32(solids.corners.count / 9)
+        solids.corners += known.corners
+        solids.triangles += known.triangles.map { $0 + first }
+        self.solids = solids
         streets = SceneCity.streets(scene.cover.city, scene.model)
         blocks = SceneCity.blocks(scene.cover.city, scene.model, line: line)
         plants = SceneGround.plants(scene.model, scene.cover, look, clear: SceneClearing(scene.cover, line: line, names: names), most: most)

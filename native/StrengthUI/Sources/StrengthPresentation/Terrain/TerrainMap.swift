@@ -117,19 +117,35 @@ enum VectorTile {
     /// From the finest zoom that covers the box with a few tiles. Nothing when
     /// even the coarsest zoom takes too many.
     static func features(_ layer: String, in box: TerrainBox, of pack: PMTiles, zooms: ClosedRange<Int>) throws -> [Feature] {
-        func range(_ from: Double, _ size: Double, _ zoom: Int) -> ClosedRange<Int> {
-            let n = Double(1 << zoom)
-            return Int(from * n)...Int((from + size) * n)
-        }
-        guard let zoom = zooms.reversed().first(where: {
-            $0 <= pack.maxZoom && range(box.west, box.width, $0).count * range(box.north, box.height, $0).count <= 20
-        }) else { return [] }
+        guard let zoom = zoom(in: box, of: pack, zooms: zooms) else { return [] }
         var out: [Feature] = []
         for y in range(box.north, box.height, zoom) {
             for x in range(box.west, box.width, zoom) {
                 guard let tile = try pack.tile(z: zoom, x: x, y: y) else { continue }
                 out += try read(tile, layer, z: zoom, x: x, y: y)
             }
+        }
+        return out
+    }
+
+    private static func range(_ from: Double, _ size: Double, _ zoom: Int) -> ClosedRange<Int> {
+        let n = Double(1 << zoom)
+        return Int(from * n)...Int((from + size) * n)
+    }
+
+    /// The zoom `features` reads.
+    static func zoom(in box: TerrainBox, of pack: PMTiles, zooms: ClosedRange<Int>) -> Int? {
+        zooms.reversed().first { $0 <= pack.maxZoom && range(box.west, box.width, $0).count * range(box.north, box.height, $0).count <= 20 }
+    }
+
+    /// From the tiles of one zoom that these lines go through, 48 at most.
+    static func features(_ layer: String, along lines: [[SIMD2<Float>]], in model: TerrainModel, of pack: PMTiles, zoom: Int) throws -> [Feature] {
+        let n = Double(1 << zoom), box = model.box, reach = model.reach
+        var seen: Set<SIMD2<Int>> = [], out: [Feature] = []
+        for p in lines.joined() {
+            let x = box.west + box.width * Double(p.x / reach.x + 1) / 2, y = box.north + box.height * Double(p.y / reach.z + 1) / 2, k = SIMD2(Int(x * n), Int(y * n))
+            guard seen.count < 48, seen.insert(k).inserted, let tile = try pack.tile(z: zoom, x: k.x, y: k.y) else { continue }
+            out += try read(tile, layer, z: zoom, x: k.x, y: k.y)
         }
         return out
     }
