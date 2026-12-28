@@ -59,7 +59,7 @@ struct SessionDetailView: View {
         .toolbar {
             if read, !namesFailed, summary?.endedAt != nil, picture(page) != nil {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { sharing = picture(page).map { SharedSession(picture: $0, bar: heaviestBar) } } label: {
+                    Button { sharing = shared(page) } label: {
                         Image(systemName: "square.and.arrow.up")
                     }
                     .accessibilityLabel("Share a picture")
@@ -67,7 +67,8 @@ struct SessionDetailView: View {
                 }
             }
         }
-        .sheet(item: $sharing) { SessionPictureSheet(shared: $0) }
+        // As it is now: a best read after the sheet opened is still drawn on it.
+        .sheet(item: $sharing) { SessionPictureSheet(shared: shared(page) ?? $0) }
         .task { await load() }
         .onChange(of: model.localRevision) { Task { await load() } }
         .onChange(of: model.logRevision) {
@@ -87,6 +88,8 @@ struct SessionDetailView: View {
             Text(note).font(Words.body).foregroundStyle(Theme.text)
         }
     }
+
+    func shared(_ page: SessionPage) -> SharedSession? { picture(page).map { SharedSession(picture: $0, bar: heaviestBar) } }
 
     func picture(_ page: SessionPage) -> SessionPicture? {
         let started = summary.flatMap { ISOTime.date($0.startedAt) }

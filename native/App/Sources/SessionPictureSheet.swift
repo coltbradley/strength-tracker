@@ -23,6 +23,13 @@ struct SessionPictureSheet: View {
 
     private var scheme: ColorScheme { chosen ?? phoneScheme }
 
+    /// What the picture is drawn from; it is drawn again when any of it changes.
+    private struct Source: Equatable {
+        var scheme: ColorScheme
+        var picture: SessionPicture
+        var bar: String?
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -53,7 +60,7 @@ struct SessionPictureSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() }.accessibilityIdentifier("picture-close") } }
         }
-        .task(id: scheme) { draw() }
+        .task(id: Source(scheme: scheme, picture: shared.picture, bar: shared.bar?.text)) { draw() }
         .sheet(item: $file, onDismiss: clear) { file in
             ShareSheet(items: [file.url]) { self.file = nil }
                 .presentationDetents([.medium, .large])
