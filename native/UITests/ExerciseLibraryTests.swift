@@ -49,8 +49,7 @@ final class ExerciseLibraryTests: XCTestCase {
         expectation(for: NSPredicate(format: "label == 'Dumbell Curls'"), evaluatedWith: title)
         waitForExpectations(timeout: 5)
 
-        tap(menu)
-        tap(app.buttons["Report a problem"])
+        tap(app.buttons["bug-button"])
         tap(app.descendants(matching: .any)["report-text"].firstMatch)
         app.typeText("The rest clock stopped")
         shot(app, "report-a-problem")
@@ -60,9 +59,9 @@ final class ExerciseLibraryTests: XCTestCase {
 
     func testBugButtonAsksOnTheScreenItIsOn() throws {
         let app = XCUIApplication()
-        app.launchArguments = ["-uitest", "-bug-button"]
+        app.launchArguments = ["-uitest"]
         app.launch()
-        tap(app.descendants(matching: .any)["bug-button"].firstMatch)
+        tap(app.buttons["bug-button"].firstMatch)
         XCTAssertTrue(app.descendants(matching: .any)["report-text"].firstMatch.waitForExistence(timeout: 5))
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Train'")).firstMatch.exists)
         tap(app.buttons["Close"])

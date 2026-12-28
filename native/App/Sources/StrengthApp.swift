@@ -130,14 +130,13 @@ struct MainShell: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            AppHeader(showSettings: $showSettings)
+            AppHeader(screen: tab.rawValue.capitalized, showSettings: $showSettings)
             ZStack {
                 ForEach(MainTab.allCases, id: \.self) { t in
                     if t == tab || visited.contains(t) { kept(t) }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .bugButton(tab.rawValue.capitalized)
             FilmChip()
             BottomTabs(tab: tab, choose: choose)
         }
@@ -207,6 +206,8 @@ struct MainShell: View {
 /// As in the system's own bars, the words here stop growing: wider than the
 /// screen they would push every page off its side (`Typeface.bar`).
 struct AppHeader: View {
+    /// The tab under it, for a report.
+    let screen: String
     @Binding var showSettings: Bool
     @State private var showCoach = false
 
@@ -215,6 +216,7 @@ struct AppHeader: View {
             Text("SET").font(Typeface.bar(16, .bold)).tracking(16 * Tokens.track2).foregroundStyle(Theme.text)
             Spacer()
             SyncChip()
+            BugBarButton(screen: screen).inBar
             Button { showCoach = true } label: {
                 Label("Coach", systemImage: "bubble.left").labelStyle(.titleAndIcon)
                     .font(Typeface.bar(14, .bold)).textCase(.uppercase).foregroundStyle(Theme.textDim)

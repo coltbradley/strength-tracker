@@ -23,7 +23,6 @@ struct SessionView: View {
     @State private var demo: ExerciseDemoSheet.Target?
     /// The lift whose own page is open (LiftSheet).
     @State private var history: ExerciseDemoSheet.Target?
-    @State private var reporting = false
     /// "Add a set" after everything is done: the editor is back until it is logged.
     @State private var addingSet = false
     /// The session just ended, shown before going back to Today.
@@ -68,7 +67,6 @@ struct SessionView: View {
                     if mode == .focus { focusBody } else { listBody }
                 }
                 .frame(maxHeight: .infinity)
-                .bugButton("Workout", startsLeft: true)
                 Dock(model: model, namesExercise: mode == .list, noting: $noting,
                      skipping: $skipping, addingSet: $addingSet, finish: { finishing = true })
             }
@@ -88,12 +86,6 @@ struct SessionView: View {
             .sheet(item: $swapping) { e in SwapSheet(model: model, entry: e) }
             .sheet(item: $demo) { ExerciseDemoSheet(account: model.account, target: $0) }
             .sheet(item: $history) { LiftSheet(exerciseId: $0.id, name: $0.name) }
-            .sheet(isPresented: $reporting) {
-                NavigationStack {
-                    ReportProblemView(screen: "Workout")
-                        .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { reporting = false } } }
-                }
-            }
             .sheet(item: $configuring) { e in ExercisePrefsSheet(model: model, entry: e) }
         }
         .task {
@@ -123,7 +115,6 @@ struct SessionView: View {
                     }
                     Button("\(e.name) settings") { configuring = e }
                 }
-                Button("Report a problem") { reporting = true }
                 Picker("Unit for this session", selection: Binding(get: { model.unit }, set: { model.setUnit($0) })) {
                     Text("kg").tag(LoadUnit.kg)
                     Text("lb").tag(LoadUnit.lb)
@@ -149,7 +140,8 @@ struct SessionView: View {
             .padding(2)
             .overlay(Capsule().stroke(Theme.text, lineWidth: 1.5))
 
-            Spacer()
+            Spacer(minLength: 0)
+            BugBarButton(screen: "Workout").inBar
             SyncChip()
         }
         .padding(.horizontal, Theme.gutter)
