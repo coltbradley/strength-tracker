@@ -23,8 +23,11 @@ const GROUNDS = {
   scrub: [[0, 0, 0, 0], [0, 255]], sand: [[0, 0, 0, 0], [255, 0]], gypsum: [[0, 0, 0, 0], [255, 0], [214, 208, 194, 255]], "red rock": [[0, 255, 0, 0], [0, 0], [142, 115, 97, 255]],
   "red ground": [[0, 0, 0, 0], [0, 0], [142, 115, 97, 255]], lava: [[0, 255, 0, 0], [0, 0], [56, 53, 51, 255]],
 };
-// In a town: the ground between its houses, and its lawns.
-const TOWN = { open: [[0, 0, 0, 0], [0, 0]], town: [[0, 0, 0, 0], [0, 0, 255, 0]], lawn: [[0, 0, 0, 0], [0, 0, 0, 255]] };
+// In a town: the ground between its houses, its lawns, and what the line may be seen over or run on.
+const TOWN = { open: [[0, 0, 0, 0], [0, 0]], town: [[0, 0, 0, 0], [0, 0, 255, 0]], lawn: [[0, 0, 0, 0], [0, 0, 0, 255]],
+  "light roofs": [[0, 0, 0, 0], [0, 0, 255, 0]], "dark roofs": [[0, 0, 0, 0], [0, 0, 255, 0]], bridge: [[0, 0, 255, 0], [0, 0]] };
+/** A flat top under the line there: a roof's shade, or the road of a bridge. */
+const TOPS = { "light roofs": 0, "dark roofs": 7, bridge: "road" };
 for (const ground of [...Object.values(GROUNDS), ...Object.values(TOWN)]) ground[1] = [...ground[1], 0, 0].slice(0, 4);
 
 async function browser() {
@@ -38,7 +41,7 @@ async function browser() {
 }
 
 /** Runs in the page: one picture of a flat block for each look, and how the line and the name stand out in it. */
-async function measure({ source, looks, grounds }) {
+async function measure({ source, looks, grounds, tops }) {
   const adapter = await navigator.gpu?.requestAdapter();
   if (!adapter) return null;
   const d = await adapter.requestDevice(), T = GPUTextureUsage, B = GPUBufferUsage, wrong = [];
@@ -88,6 +91,7 @@ async function measure({ source, looks, grounds }) {
   const both = ["rgba16float", "r16float"];
   const draws = {
     bake: pipeline("whole_v", "bake_f", [], ["rgba8unorm-srgb", "rg8unorm"]), ground: pipeline("ground_v", "ground_f", [3], both, "writes"),
+    block: pipeline("block_v", "block_f", [4], both, "writes"), lift: pipeline("lift_v", "lift_f", [3, 3, 3], both, "writes"),
     letter: pipeline("letter_v", "letter_f", [4, 2], both, "reads"), edge: pipeline("line_edge_v", "line_edge_f", [4, 4, 4, 4], both, "reads"),
     line: pipeline("line_v", "line_f", [4, 4, 4, 4], both, "writes"), air: pipeline("whole_v", "air_f", [], ["rgba16float"]), soft: pipeline("whole_v", "soft_f", [], ["rgba16float"]),
     rays: pipeline("whole_v", "rays_f", [], ["rgba16float"]), last: pipeline("whole_v", "last_f", [], ["rgba8unorm-srgb"]),
@@ -101,6 +105,11 @@ async function measure({ source, looks, grounds }) {
     const out = [], corner = (x, k) => out.push(x, 0, lineZ(i), 0, 0, 0, 1, 0, 0, 1, 0, turned(k), c[0], c[1], c[2], 1);
     for (let k = 0; k < around; k++) for (const [x, j] of [[-X, k], [X, k + 1], [-X, k + 1], [-X, k], [X, k], [X, k + 1]]) corner(x, j);
     return buffer(new Float32Array(out), B.VERTEX);
+  };
+  // Trails' names lie on the ground only.
+  const top = (kind, each) => {
+    const i = Object.keys(grounds).indexOf(kind) + rim, [x0, x1] = [i, i + 1].map((k) => (k / kinds.length * 2 - 1) * X), [z0, z1] = [lineZ(0) - 0.2, Z * 0.9];
+    return buffer(new Float32Array([[x0, z0], [x0, z1], [x1, z0], [x1, z0], [x0, z1], [x1, z1]].flatMap(([x, z]) => [x, 0.002, z, ...each])), B.VERTEX);
   };
   // One bar as tall as a small name's strokes are wide, with its edge on both sides.
   const bar = 0.05, letters = [], quad = (z0, z1, u) => { for (const [x, z] of [[-X, z0], [-X, z1], [X, z0], [X, z0], [-X, z1], [X, z1]]) letters.push(x, z, u, 0.5, 0.002, 0); };
@@ -134,7 +143,9 @@ async function measure({ source, looks, grounds }) {
     const r = q.beginRenderPass({ colorAttachments: [[t.many, t.solid], [t.nearMany, t.near]].map(([a, b]) => ({ view: a.createView(), resolveTarget: b.createView(), loadOp: "clear", storeOp: "discard" })),
       depthStencilAttachment: { view: t.depth.createView(), depthClearValue: 1, depthLoadOp: "clear", depthStoreOp: "discard" } });
     const lines = looks.lines[look].map(line);
-    for (const [p, corners, count, times] of [[draws.ground, ground, 6, 1], [draws.letter, name, 12, 1], ...lines.flatMap((l) => [[draws.edge, l, around * 6, 2], [draws.line, l, around * 6, 1]])]) {
+    const flat = Object.entries(tops).filter(([kind]) => grounds[kind]).map(([kind, of]) =>
+      of === "road" ? [draws.lift, top(kind, [0, 1, 0, ...field(look, "street").slice(0, 3)]), 6, 1] : [draws.block, top(kind, [256 + 512 * of + 4096]), 6, 1]);
+    for (const [p, corners, count, times] of [[draws.ground, ground, 6, 1], ...flat, [draws.letter, name, 12, 1], ...lines.flatMap((l) => [[draws.edge, l, around * 6, 2], [draws.line, l, around * 6, 1]])]) {
       run(r, p);
       r.setVertexBuffer(0, corners);
       r.draw(count, times);
@@ -186,7 +197,7 @@ for (const [where, grounds] of [["on every ground", GROUNDS], ["in a town", TOWN
     await new Promise((done) => server.once("listening", done));
     const page = await b.newPage();
     await page.goto(`http://127.0.0.1:${server.address().port}`);
-    const found = await page.evaluate(measure, { source, looks, grounds });
+    const found = await page.evaluate(measure, { source, looks, grounds, tops: TOPS });
     if (!found) return t.skip("no WebGPU here");
     assert.deepEqual(found.wrong, []);
     assert.equal(found.out.length, Object.keys(looks.looks).length * 2 * Object.keys(grounds).length * (looks.lines["forest golden"].length + 1));

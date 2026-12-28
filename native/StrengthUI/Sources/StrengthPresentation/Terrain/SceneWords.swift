@@ -324,16 +324,18 @@ public struct SceneSigns: Sendable {
         switch label.kind {
         case .end: return [WordItem(label.text, size: 40, weight: 700, edge: 5, plate: true)]
         case .kilometre, .north: return [WordItem(label.text, size: 40, weight: 700, edge: 5)]
+        // Quieter than a peak's: its shape already says most of it.
+        case .landmark: return [WordItem(label.text, size: 38, weight: 700, edge: 5)]
         case .summit: return parts.enumerated().map { WordItem($1, size: $0 == 0 ? 44 : 34, weight: $0 == 0 ? 800 : 600, edge: 5) }
         }
     }
 
     /// Which labels stand in this view, and how strongly. `scale` follows the
     /// phone's text size.
-    public static func standing(_ model: TerrainModel, camera: TerrainCamera, width: Float, height: Float, names: Bool, scale: Float,
+    public static func standing(_ model: TerrainModel, camera: TerrainCamera, width: Float, height: Float, names: Bool, landmarks: Bool = true, scale: Float,
                                 advance: (WordItem) -> Float) -> [Shown] {
-        let labels = model.labels.filter { names || $0.kind != .summit }, each = scale * 0.32
-        func post(_ l: TerrainLabel) -> Float { l.kind == .summit ? 22 : 9 }
+        let labels = model.labels.filter { l in l.kind == .summit ? names : l.kind == .landmark ? names && landmarks : true }, each = scale * 0.32
+        func post(_ l: TerrainLabel) -> Float { l.kind == .summit ? 22 : l.kind == .landmark ? 7 : 9 }
         let sizes = labels.map { l -> (width: Float, height: Float) in
             let lines = lines(l)
             let wide = (lines.map { advance($0) + $0.pad }.max() ?? 0) * each
@@ -343,7 +345,7 @@ public struct SceneSigns: Sendable {
         return zip(labels, places).compactMap { label, place in
             guard let place else { return nil }
             // Half a peak's name at the edge of the screen says nothing.
-            if label.kind == .summit, let x = camera.screen(label.at, width: width, height: height)?.x {
+            if label.kind == .summit || label.kind == .landmark, let x = camera.screen(label.at, width: width, height: height)?.x {
                 let half = (lines(label).map(advance).max() ?? 0) * each / 2
                 if x < half || x > width - half { return nil }
             }

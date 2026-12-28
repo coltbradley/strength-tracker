@@ -212,16 +212,17 @@ public struct LandCover: Sendable {
         } else if let pack {
             for f in try VectorTile.features("trail", in: model.box, of: pack, zooms: 0...14) where !f.isArea && f.tags["closed"]?.number != 1 {
                 for line in f.lines where line.count > 1 {
-                    trails.append(Trail(isTrack: f.tags["kind"]?.text == "track", name: f.name, line: line.map { model.spot($0.x, $0.y) }))
+                    for part in model.clear(line.map({ model.spot($0.x, $0.y) })) { trails.append(Trail(isTrack: f.tags["kind"]?.text == "track", name: f.name, line: part)) }
                 }
             }
         }
         (self.wood, self.bare, self.water, self.snow, self.trails) = (wood.softened(2), bare.softened(2), water.softened(1), snow.softened(2), trails)
         (self.sand, self.scrub, self.ground) = (sand.softened(2), scrub.softened(2), ground)
         tint = ground.map(Self.tint) ?? Tint()
-        // On a ski day a village stays under its snow, as the resort's own map has it.
+        // On a ski day streets and lawns stay under the snow; what stands on it is drawn.
         // Tiles that cannot be read as a town are no reason to show nothing.
-        let town = try? ski == nil ? streets.map { try CityGround(model: model, streets: $0, columns: columns, rows: rows) } : nil
+        let stations = lifts.flatMap { [$0.line.first, $0.line.last].compactMap { $0 } }, isSnowy = ski != nil
+        let town = try? streets.map { try CityGround(model: model, streets: $0, columns: columns, rows: rows, isSnowy: isSnowy, stations: stations) }
         city = town ?? CityGround(columns, rows)
     }
 

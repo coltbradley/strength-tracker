@@ -270,7 +270,7 @@ final class SceneSet: @unchecked Sendable {
     fileprivate let plantCount: Int
     fileprivate let plantCorners: Int
     fileprivate let trails: Shape
-    fileprivate let lifts: Shape?
+    fileprivate let solids: Shape?
     fileprivate let streets: Shape?
     fileprivate let blocks: Shape?
     fileprivate let touch: Shape
@@ -295,10 +295,10 @@ final class SceneSet: @unchecked Sendable {
         plantCount = dressing.plants.count / 8
         plantCorners = dressing.plantCorners
         trails = try Self.shape(shop, dressing.trails)
-        lifts = dressing.lifts.triangles.isEmpty ? nil : try Self.shape(shop, dressing.lifts)
+        solids = dressing.solids.triangles.isEmpty ? nil : try Self.shape(shop, dressing.solids)
         streets = dressing.streets.triangles.isEmpty ? nil : try Self.shape(shop, dressing.streets)
         blocks = dressing.blocks.triangles.isEmpty ? nil : try Self.shape(shop, dressing.blocks)
-        touch = try Self.shape(shop, dressing.line.touch)
+        touch = try Self.shape(shop, dressing.line.touch(on: base.scene.model))
     }
 
     static func shape(_ shop: SceneShop, _ s: (corners: [Float], triangles: [UInt32])) throws -> Shape {
@@ -421,9 +421,9 @@ enum SceneRenderer {
             e.setVertexBuffer(set.plants, offset: 0, index: SceneShop.vertices)
             e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: set.plantCorners, instanceCount: set.plantCount)
         }
-        if let lifts = set.lifts {
+        if let solids = set.solids {
             begin("lift", shop.writes)
-            fill(lifts)
+            fill(solids)
         }
         begin("trailEdge", shop.reads)
         fill(set.trails)

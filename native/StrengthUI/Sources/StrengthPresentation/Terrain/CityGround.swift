@@ -19,6 +19,8 @@ struct CityGround: Sendable {
         /// Its outline, without the last corner repeated.
         var ring: [SIMD2<Float>]
         var metres: Float
+        /// Away from any town: it is drawn no smaller than can be seen.
+        var isLone = false
     }
 
     var streets: [Street] = []
@@ -30,6 +32,12 @@ struct CityGround: Sendable {
     /// Lawns of the parks in a town.
     var lawn: Mask
 
+    /// Where a tree may not stand so that a house in the woods is seen.
+    var lone: [SIMD2<Float>] { buildings.lazy.filter(\.isLone).map { Self.middle($0.ring) } }
+    static let clearing: Float = 0.045
+
+    /// Whether houses stand side by side anywhere, with streets between them.
+    var isTown: Bool { !streets.isEmpty }
     var isEmpty: Bool { buildings.isEmpty && streets.isEmpty }
 
     /// Nothing built: the ground as it is without people.
@@ -40,30 +48,34 @@ struct CityGround: Sendable {
     }
 
     /// Further than this from any place with houses it is country, with its
-    /// roads and single roofs left out as before.
+    /// roads left out as before.
     static let nearM: Float = 160
     /// Of the ground around, how much is under roofs before it counts at all,
     /// and where it counts fully. A farm or a trailhead is under the first.
     static let sparse: Float = 0.10, dense: Float = 0.30
 
-    init(model: TerrainModel, streets pack: PMTiles, columns: Int, rows: Int) throws {
+    init(model: TerrainModel, streets pack: PMTiles, columns: Int, rows: Int, isSnowy: Bool = false, stations: [SIMD2<Float>] = []) throws {
         self.init(columns, rows)
         let reach = SIMD2(model.reach.x, model.reach.z), pixelM = 2 * reach.x / Float(columns) / model.unitsPerMetre
         let still = Mask(columns, rows)
         func pixels(_ ring: [SIMD2<Float>]) -> [SIMD2<Float>] { ring.map { LandCover.pixel($0, reach, still) } }
 
-        // Closer tiles than these have no more in them; further ones have no houses.
-        var roofs = still, all: [Building] = []
-        for f in try VectorTile.features("buildings", in: model.box, of: pack, zooms: 13...14) where f.isArea && f.tags["kind"]?.text == "building" {
-            let metres = Float(f.tags["height"]?.number ?? 8)
-            for line in f.lines {
-                // Tiles overlap a little; cut at their edge, no wall is there twice.
-                let ring = Self.cut(line, f).map { model.spot($0.x, $0.y) }
-                guard ring.count > 2, !LandCover.isHole(ring) else { continue }
-                all.append(Building(ring: ring, metres: min(400, max(4, metres))))
+        func buildings(_ found: [VectorTile.Feature]) -> [Building] {
+            found.filter { $0.isArea && $0.tags["kind"]?.text == "building" }.flatMap { f in
+                f.lines.compactMap { line in
+                    // Tiles overlap a little; cut at their edge, no wall is there twice.
+                    let ring = Self.cut(line, f).map { model.spot($0.x, $0.y) }
+                    guard ring.count > 2, !LandCover.isHole(ring) else { return nil }
+                    return Building(ring: ring, metres: min(400, max(4, Float(f.tags["height"]?.number ?? 8))))
+                }
             }
         }
-        guard !all.isEmpty else { return }
+        // Closer tiles than these have no more in them; further ones have no houses.
+        let finest = VectorTile.zoom(in: model.box, of: pack, zooms: 13...14)
+        var roofs = still, all = buildings(try VectorTile.features("buildings", in: model.box, of: pack, zooms: 13...14))
+        // On a long run only the closest tiles have a hut in them, and only
+        // those the run goes through are read.
+        let huts = finest == 14 || pack.maxZoom < 14 ? [] : buildings(try VectorTile.features("buildings", along: model.line.map { $0.map { SIMD2($0.x, $0.z) } }, in: model, of: pack, zoom: 14))
         for b in all { roofs.fill([pixels(b.ring)], 255) }
         let dense = roofs.softened(max(1, Int(35 / pixelM)))
         for i in dense.values.indices {
@@ -71,12 +83,24 @@ struct CityGround: Sendable {
             built.values[i] = UInt8(255 * min(1, max(0, share)))
         }
         near = built.softened(max(1, Int(Self.nearM / pixelM)))
-        guard near.values.contains(where: { $0 > 40 }) else { return }
         func at(_ p: SIMD2<Float>) -> Int {
             let q = LandCover.pixel(p, reach, still)
             return min(rows - 1, max(0, Int(q.y))) * columns + min(columns - 1, max(0, Int(q.x)))
         }
-        buildings = all.filter { near.values[at(Self.middle($0.ring))] > 40 }
+        /// What is a landmark or a lift's house is not drawn again as a block.
+        func isElse(_ p: SIMD2<Float>) -> Bool {
+            model.landmarks.contains { flatLength(SIMD2($0.at.x, $0.at.z) - p) < $0.landmark.clears * model.unitsPerMetre }
+                || stations.contains { flatLength($0 - p) < 0.07 }
+        }
+        /// At the block's rim the ground goes into cloud, and a house by itself would hang in it.
+        func isInside(_ p: SIMD2<Float>) -> Bool { abs(p.x) < model.reach.x * 0.86 && abs(p.y) < model.reach.z * 0.86 }
+        func isNear(_ b: Building) -> Bool { near.values[at(Self.middle(b.ring))] > 40 }
+        self.buildings = all.filter { isNear($0) && !isElse(Self.middle($0.ring)) } + Self.apart((all + huts).filter { !isNear($0) && isInside(Self.middle($0.ring)) && !isElse(Self.middle($0.ring)) })
+        if isSnowy || !near.values.contains(where: { $0 > 40 }) {
+            // No street, lawn or paving; and among the hills none was before.
+            (built, near) = (still, still)
+            return
+        }
 
         for f in try VectorTile.features("landuse", in: model.box, of: pack, zooms: 0...14) where f.isArea {
             guard let kind = f.tags["kind"]?.text, Self.lawns.contains(kind) else { continue }
@@ -89,14 +113,14 @@ struct CityGround: Sendable {
 
         for f in try VectorTile.features("roads", in: model.box, of: pack, zooms: 12...14) where !f.isArea {
             guard f.tags["is_tunnel"] == nil, let wide = Self.width(f.tags["kind"]?.text, f.tags["kind_detail"]?.text) else { continue }
-            for line in f.lines where line.count > 1 {
+            for line in f.lines.flatMap({ $0.count > 1 ? model.clear($0.map { model.spot($0.x, $0.y) }) : [] }) {
                 // In the country a road is not drawn, as it never was.
                 var part: [SIMD2<Float>] = [], strength: [Float] = []
                 func end() {
                     if part.count > 1 { streets.append(Street(wide: wide, line: part, strength: strength)) }
                     (part, strength) = ([], [])
                 }
-                for p in SceneStrip.spaced(line.map { model.spot($0.x, $0.y) }, 0.06) {
+                for p in SceneStrip.spaced(line, 0.06) {
                     let i = at(p)
                     guard near.values[i] > 24 else {
                         end()
@@ -108,6 +132,23 @@ struct CityGround: Sendable {
                 end()
             }
         }
+    }
+
+    /// Houses in the country, each large enough to be seen: of a farm's many
+    /// sheds the largest few stand for all of them.
+    static func apart(_ all: [Building]) -> [Building] {
+        let least: Float = 0.030, room: Float = 0.055
+        var taken: [SIMD2<Int32>: [SIMD2<Float>]] = [:], out: [Building] = []
+        for b in all.map({ ($0, abs(SceneCity.size($0.ring))) }).sorted(by: { $0.1 > $1.1 }) {
+            let p = middle(b.0.ring), k = SIMD2(Int32((p.x / room).rounded(.down)), Int32((p.y / room).rounded(.down)))
+            let side = b.1.squareRoot(), larger = side < least ? min(6, least / max(side, 1e-6)) : 1
+            var isFree = true
+            for x in Int32(-1)...1 { for y in Int32(-1)...1 where taken[SIMD2(k.x &+ x, k.y &+ y)]?.contains(where: { flatLength($0 - p) < room }) == true { isFree = false } }
+            guard isFree else { continue }
+            taken[k, default: []].append(p)
+            out.append(Building(ring: b.0.ring.map { p + ($0 - p) * larger }, metres: b.0.metres, isLone: true))
+        }
+        return out
     }
 
     private static let lawns: Set = ["park", "garden", "grass", "golf_course", "pitch", "playground", "recreation_ground", "cemetery", "meadow", "village_green"]

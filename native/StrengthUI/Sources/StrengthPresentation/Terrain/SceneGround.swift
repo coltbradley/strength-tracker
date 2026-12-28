@@ -210,6 +210,7 @@ public struct SceneClearing: Sendable {
             }
         }
         for b in cover.city.buildings { mask.fill([b.ring.map(pixels)], 255) }
+        for one in cover.city.lone { mask.stroke([pixels(one), pixels(one + SIMD2(0.001, 0))], CityGround.clearing * 2 * wide, 255) }
         for street in cover.city.streets { mask.stroke(street.line.map(pixels), 0.02 * wide, 255) }
         // Larger ones are read from where trees are small beside them.
         for name in names where name.size < 0.2 { mask.stroke(name.spine.map(pixels), name.size * 2 * wide, 255) }

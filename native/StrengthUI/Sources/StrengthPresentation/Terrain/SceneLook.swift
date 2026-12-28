@@ -47,6 +47,8 @@ public struct SceneLook: Equatable, Sendable {
     var roof = colour("#e0c4a2")
     /// How brightly some of its windows are lit.
     var lamps: Float = 0
+    /// How far a landmark's own colours go towards the walls around it.
+    var landmarkCalm: Float = 0.12
     var lawn = colour("#6f8a3c")
     public var line = colour("#ff5a1f")
     /// Beside the line, and beside that. No one edge keeps 3 to 1 on every
@@ -118,6 +120,7 @@ public struct SceneLook: Equatable, Sendable {
         l.roof = colour("#b09c86")
         l.lawn = colour("#4c6a3c")
         l.lamps = 0.85
+        l.landmarkCalm = 0.35
         l.line = colour("#ffa42e")
         l.lineEdge = colour("#1c1008")
         return l
@@ -141,6 +144,7 @@ public struct SceneLook: Equatable, Sendable {
         l.street = SIMD4(colour("#8a5a4a"), 1)
         l.walls = [colour("#f0d4a4"), colour("#c96f47")]
         l.roof = colour("#f2dcb0")
+        l.landmarkCalm = 0.3
         l.lawn = colour("#6f9a6a")
         l.trailEdge = SIMD4(colour("#7a3a1c"), 0.5)
         l.line = colour("#ffffff")
@@ -167,6 +171,7 @@ public struct SceneLook: Equatable, Sendable {
         l.street = SIMD4(colour("#a59f92"), 1)
         l.walls = [colour("#efe9da"), colour("#cfc8b8")]
         l.roof = colour("#faf6ea")
+        l.landmarkCalm = 0.7
         l.lawn = colour("#cfd3b8")
         l.trailEdge = SIMD4(colour("#f8f3e6"), 0.55)
         l.nameInk = colour("#060505")
