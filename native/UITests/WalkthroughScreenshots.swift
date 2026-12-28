@@ -178,6 +178,18 @@ final class WalkthroughScreenshots: XCTestCase {
         sleep(1)
         shot(app, "14-record", mode)
 
+        // The library: the lifter's own first, and one exercise's page.
+        app.buttons["Lifts"].tap()
+        tapWhenReady(app.buttons["open-library"])
+        tapWhenReady(app.buttons["library-own-ex-squat"])
+        XCTAssertTrue(app.buttons["exercise-own"].waitForExistence(timeout: 5))
+        shot(app, "14a-exercise", mode)
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.textFields["library-search"].waitForExistence(timeout: 5))
+        shot(app, "14b-library", mode)
+        app.navigationBars.buttons.firstMatch.tap()
+        tapWhenReady(app.buttons["Sessions"])
+
         // A lift: its records, and a goal moved, unpinned and put back (ST-155).
         tapWhenReady(app.buttons["lift-ex-squat"])
         XCTAssertTrue(app.staticTexts["Barbell Squat"].waitForExistence(timeout: 5))

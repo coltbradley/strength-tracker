@@ -10088,3 +10088,8 @@ tools and the database still enforce every rule, and no prompt counts as approva
 nothing it needs may live only there. Answers are compact JSON. `get_program` takes optional `from` and `to`, and a
 partial answer says so. Reads that do not need each other's answer run together, each still scoped to `db.ownerId`
 (`lib/roundTrips.test.ts`). The tools and the coach's allowlist are unchanged. Not done: merging tools, output schemas.
+
+## 2026-12-28: The exercise library is browsed from Record, and its demo moves
+
+One in-memory index per account serves the library and the picker, with the existing matcher and the swap feature's
+ranking. The start and end photos play as a loop that can be paused, and stand still side by side under Reduce Motion.

@@ -141,12 +141,14 @@ struct RecordView: View {
                     header
                     searchField
                     problems
+                    if page == .lifts, !isSearching { ExerciseLibraryLink() }
                     goals(lists.pinned)
                     if isSearching {
                         let found = self.found
                         if !lists.recent.isEmpty { lifts(lists.recent, hasGoals: !lists.pinned.isEmpty) }
                         else if lists.pinned.isEmpty, found.isEmpty, read { note(nothing) }
                         results(found)
+                        ExerciseLibraryLink(query: search)
                     } else {
                         switch page {
                         case .sessions: past
