@@ -119,23 +119,32 @@ struct RecordView: View {
     enum Page: String, CaseIterable { case sessions, lifts }
 
     var unit: LoadUnit { model.settings.unit }
+    /// One search over both pages: its answers take the place of either.
+    var isSearching: Bool { search.contains { $0.isLetter || $0.isNumber } }
 
     var body: some View {
         // Read here so a change to this phone's log redraws the overlay.
         let _ = model.logRevision
         let log = (try? model.account?.log.all()) ?? []
         let entries = local == nil ? Records.overlay(index?.value.entries ?? [], log: log, readAt: index?.fetchedAt) : index?.value.entries ?? []
-        let lists = Records.lists(entries, goals: board.goals, names: names, search: page == .lifts ? search : "")
+        let lists = Records.lists(entries, goals: board.goals, names: names, search: search)
         NavigationStack {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: Tokens.s6) {
                     header
-                    if page == .lifts { searchField }
+                    searchField
                     problems
                     goals(lists.pinned)
-                    switch page {
-                    case .sessions: past(weeks(entries, log))
-                    case .lifts: lifts(lists.recent, hasGoals: !lists.pinned.isEmpty)
+                    if isSearching {
+                        let sessions = FindSessions.matching(search, in: weeks(entries, log))
+                        if !lists.recent.isEmpty { lifts(lists.recent, hasGoals: !lists.pinned.isEmpty) }
+                        else if lists.pinned.isEmpty, sessions.isEmpty, read { note("Nothing here matches “\(search)”.") }
+                        found(sessions)
+                    } else {
+                        switch page {
+                        case .sessions: past(weeks(entries, log))
+                        case .lifts: lifts(lists.recent, hasGoals: !lists.pinned.isEmpty)
+                        }
                     }
                 }
                 .padding(.horizontal, Theme.gutter)
@@ -191,12 +200,16 @@ struct RecordView: View {
         }
         .pickerStyle(.segmented)
         .frame(minHeight: Theme.minTarget)
+        // Its place is kept, so the field does not move under the first letter typed.
+        .opacity(isSearching ? 0 : 1)
+        .disabled(isSearching)
+        .accessibilityHidden(isSearching)
     }
 
     var searchField: some View {
         HStack(spacing: Tokens.s4) {
             Image(systemName: "magnifyingglass").foregroundStyle(Theme.textDim).accessibilityHidden(true)
-            TextField("Search your lifts", text: $search, prompt: Text("Search your lifts").foregroundStyle(Theme.placeholder))
+            TextField("Find a lift, a session or a day", text: $search, prompt: Text("Lift, session or day").foregroundStyle(Theme.placeholder))
                 .font(Words.body).foregroundStyle(Theme.text)
                 .autocorrectionDisabled().textInputAutocapitalization(.never)
                 .submitLabel(.search)
@@ -219,9 +232,9 @@ struct RecordView: View {
     @ViewBuilder var problems: some View {
         if let index, let stale = index.stale { StaleNote(stale: stale, asOf: index.fetchedAt) }
         else if let goals = board.stale, let stale = goals.stale { StaleNote(stale: stale, asOf: goals.fetchedAt) }
-        else if page == .sessions, let newest, let stale = newest.stale { StaleNote(stale: stale, asOf: newest.fetchedAt) }
+        else if page == .sessions || isSearching, let newest, let stale = newest.stale { StaleNote(stale: stale, asOf: newest.fetchedAt) }
         if read, index == nil { note("Couldn’t load your lifts. Pull down to try again.") }
-        if read, page == .lifts, local != nil, e1rms == nil { note("Couldn’t load your estimated maxes. Pull down to try again.") }
+        if read, page == .lifts || isSearching, local != nil, e1rms == nil { note("Couldn’t load your estimated maxes. Pull down to try again.") }
         if namesFailed { note("Couldn’t load names. Pull down to try again.") }
         if board.failed { note("Couldn’t load your goals. Pull down to try again.") }
         if let m = board.message { note(m).accessibilityIdentifier("goal-message") }
@@ -250,7 +263,7 @@ struct RecordView: View {
             Text(hasGoals ? "Other lifts" : "Lifts").eyebrow(weight: .bold).padding(.top, Tokens.s4)
             ForEach(rows.map { SectionRow(section: "lift", row: $0) }) { r in liftRow(r.row) }
         } else if !hasGoals, index != nil {
-            note(search.isEmpty ? "No lifts logged yet." : "No lift you have logged matches “\(search)”.")
+            note("No lifts logged yet.")
         }
         if index?.value.truncated == true { note("This is a long log: the lifts you did longest ago may be missing here.") }
     }
@@ -333,6 +346,21 @@ struct RecordView: View {
     func past(_ weeks: [PastWeek]) -> some View {
         if read, newest == nil { note("Couldn’t load your sessions. Pull down to try again.") }
         else if read, weeks.isEmpty { note("No sessions yet.") }
+        weekCards(weeks)
+        older
+    }
+
+    /// The sessions a search found. Those not loaded yet were not searched, and it says so.
+    @ViewBuilder
+    func found(_ weeks: [PastWeek]) -> some View {
+        if read, newest == nil { note("Couldn’t load your sessions. Pull down to try again.") }
+        weekCards(weeks)
+        if index?.value.truncated == true, weeks.isEmpty { note("This is a long log: the lifts you did longest ago may be missing here.") }
+        if newest != nil, !history.complete { note("Older sessions are not searched until they are shown.") }
+        older
+    }
+
+    func weekCards(_ weeks: [PastWeek]) -> some View {
         ForEach(weeks) { week in
             Text(week.title).eyebrow(weight: .bold).padding(.top, Tokens.s4)
             VStack(spacing: 0) {
@@ -344,6 +372,9 @@ struct RecordView: View {
             .padding(.horizontal, Tokens.s8)
             .cardStyle(padding: 0, radius: Tokens.radiusCard)
         }
+    }
+
+    @ViewBuilder var older: some View {
         if let olderStale, let stale = olderStale.stale { StaleNote(stale: stale, asOf: olderStale.fetchedAt) }
         if olderFailed { note("Couldn’t load older sessions.") }
         if newest != nil, !history.complete {

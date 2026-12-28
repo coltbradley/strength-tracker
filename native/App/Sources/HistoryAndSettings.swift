@@ -57,7 +57,7 @@ struct SessionDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(item: $openLift) { LiftView(exerciseId: $0, name: names[$0]) }
         .toolbar {
-            if read, summary?.endedAt != nil, picture(page) != nil {
+            if read, !namesFailed, summary?.endedAt != nil, picture(page) != nil {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { sharing = picture(page).map { SharedSession(picture: $0, bar: heaviestBar) } } label: {
                         Image(systemName: "square.and.arrow.up")

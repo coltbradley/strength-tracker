@@ -48,9 +48,9 @@ final class LogASetSmokeTests: XCTestCase {
         XCTAssertTrue(finish.waitForExistence(timeout: 5))
         finish.tap()
         // The finished session's own page, then back to Today.
-        let done = app.buttons["session-done"]
-        XCTAssertTrue(done.waitForExistence(timeout: 5))
-        done.tap()
+        let close = app.buttons["session-done"]
+        XCTAssertTrue(close.waitForExistence(timeout: 5))
+        close.tap()
         XCTAssertTrue(app.buttons["tab-train"].waitForExistence(timeout: 5))
 
         // Today says it is done, claims no more than this phone knows, and opens the session.
@@ -68,6 +68,7 @@ final class LogASetSmokeTests: XCTestCase {
         XCTAssertTrue(search.waitForExistence(timeout: 5))
         search.tap()
         search.typeText("Squat\n")
+        XCTAssertTrue(app.buttons["lift-ex-squat"].waitForExistence(timeout: 5), "one search, whichever page is up")
         app.buttons["tab-train"].tap()
         XCTAssertFalse(search.exists, "a tab out of sight is out of reach")
         app.buttons["tab-record"].tap()
