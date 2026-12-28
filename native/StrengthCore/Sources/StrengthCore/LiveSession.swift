@@ -13,3 +13,21 @@ public enum RpeKey {
     /// `last`: "Barbell Squat · Set 2 · 112.5 kg × 5", when that set is what is rated.
     public static func question(last: String?) -> String { last.map { "How hard was \($0)?" } ?? "How hard is the next set?" }
 }
+
+/// Which run a lift's next set belongs to (docs/decisions.md, "Live session
+/// adaptation": the lifter decides what a set is, not the slot it filled).
+public enum NextKind {
+    /// The lifter's own choice, else the plan's warm-ups first. Once the work
+    /// has begun, a warm-up still owed is not what comes next.
+    public static func of(chosen: BracketKind?, warmupsPlanned: Int, warmupsDone: Int, workPlanned: Int, workDone: Int,
+                          warmupsSkipped: Bool) -> BracketKind {
+        if let chosen { return chosen }
+        let hasBegun = workPlanned > 0 && workDone > 0
+        return !warmupsSkipped && !hasBegun && warmupsDone < warmupsPlanned ? .warmup : .working
+    }
+}
+
+extension SessionWords {
+    /// The one big key.
+    public static func logLabel(isTick: Bool, isWarmup: Bool) -> String { isTick ? "Done" : isWarmup ? "Log warm-up" : "Log set" }
+}

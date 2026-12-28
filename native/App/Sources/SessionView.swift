@@ -720,7 +720,8 @@ struct Dock: View {
             if let rating { rpeRow(rating, d) }
             keys(e, d)
         }
-        Button("Log set") {
+        if e.warmupSets > 0 { kindChoice(e) }
+        Button(SessionWords.logLabel(isTick: e.isTick, isWarmup: model.nextKind(e) == .warmup)) {
             loadFocused = false
             if model.log(e, draft: d.wrappedValue) {
                 rating = nil
@@ -746,6 +747,22 @@ struct Dock: View {
         }
     }
 
+    /// What the set about to be logged is. The plan suggests, one tap decides.
+    func kindChoice(_ e: Entry) -> some View {
+        let kind = model.nextKind(e)
+        return HStack(spacing: Tokens.s4) {
+            kindKey("Warm-up", .warmup, e, kind)
+            kindKey("Working", .working, e, kind)
+        }
+    }
+
+    func kindKey(_ title: String, _ kind: BracketKind, _ e: Entry, _ now: BracketKind) -> some View {
+        Button(title) { model.setKind(e, kind) }
+            .buttonStyle(KeyButtonStyle(selected: kind == now, height: Theme.minTarget))
+            .accessibilityAddTraits(kind == now ? .isSelected : [])
+            .accessibilityIdentifier("kind-\(kind.rawValue)")
+    }
+
     func keys(_ e: Entry, _ d: Binding<Draft>) -> some View {
         HStack(spacing: Tokens.s4) {
             rpeKey(model.ratedSet(e), d)
@@ -766,7 +783,7 @@ struct Dock: View {
     func rpeKey(_ last: SetRow?, _ d: Binding<Draft>) -> some View {
         let rpe = last == nil ? d.wrappedValue.rpe : last?.rpe
         return Button(rpe.map { "RPE \(jsNumberText($0))" } ?? "RPE") {
-            rating = rating == nil ? last.map { .logged($0) } ?? .next : nil
+            if rating != nil { rating = nil } else if let last { rating = .logged(last) } else { rating = .next }
         }
         .buttonStyle(KeyButtonStyle(selected: rpe != nil))
         .accessibilityHint(last == nil ? "Rates the next set" : "Rates the set just logged")
@@ -779,7 +796,7 @@ struct Dock: View {
         if case let .logged(s) = rating { last = s }
         let rpe = last == nil ? d.wrappedValue.rpe : last?.rpe
         return VStack(alignment: .leading, spacing: Tokens.s4) {
-            Text(RpeKey.question(last: last.map(model.describe))).font(Words.noteStrong).foregroundStyle(Theme.text)
+            Text(RpeKey.question(last: last.map { model.describe($0) })).font(Words.noteStrong).foregroundStyle(Theme.text)
                 .accessibilityIdentifier("rpe-question")
             KeyGrid(values: Rpe.choices) { v in
                 Button(jsNumberText(v)) { rate(rating, rpe == v ? nil : v, d) }

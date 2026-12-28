@@ -111,6 +111,8 @@ struct Draft: Equatable {
     var loadEntry: LoadEntryMode
     /// Where a staged number came from, quoted beside it ("plan 100 kg").
     var source: String?
+    /// The number on screen is the lifter's own, not yet logged.
+    var isTyped = false
     /// A typed pair this draft came from (a logged set, a plan, a unit
     /// switch). While the field still shows `carriedText`, THIS pair is what
     /// gets written, so a quoted conversion never becomes the stored number.
@@ -121,6 +123,7 @@ struct Draft: Equatable {
     mutating func type(_ text: String) {
         guard text != load else { return }
         load = text
+        isTyped = true
         source = nil
         carried = nil
         carriedText = nil
@@ -207,6 +210,8 @@ final class SessionModel {
     private var serverNotes: [String: String] = [:]
     private var knowsServerNotes = false
     private var tapLock = TapLock()
+    /// What the lifter said the next set of an entry is.
+    private var chosenKinds: [String: BracketKind] = [:]
 
     init(session: ActiveSession, account: Account, rest: RestController, deviceUnit: LoadUnit) {
         self.session = session
@@ -383,10 +388,24 @@ final class SessionModel {
 
     func warmupsSkipped(_ e: Entry) -> Bool { skips[e.id]?.scope == .warmups }
 
-    /// The kind of `e`'s next set (Session.tsx suggestedKind): its prescribed
-    /// warmups first, unless skipped, then working sets.
+    /// The kind of `e`'s next set: the lifter's choice, else what the plan asks for next.
     func nextKind(_ e: Entry) -> BracketKind {
-        !warmupsSkipped(e) && count(e, .warmup) < e.warmupSets ? .warmup : .working
+        NextKind.of(chosen: chosenKinds[e.id], warmupsPlanned: e.warmupSets, warmupsDone: count(e, .warmup),
+                    workPlanned: Int(Entries.workingSets(e.core)), workDone: count(e, .working), warmupsSkipped: warmupsSkipped(e))
+    }
+
+    /// The next set of `e` is a `kind`, until it is logged. It opens with that
+    /// kind's own plan, unless the lifter has typed a load.
+    func setKind(_ e: Entry, _ kind: BracketKind) {
+        guard nextKind(e) != kind else { return }
+        let held = drafts[e.id]
+        chosenKinds[e.id] = kind
+        drafts[e.id] = nil
+        guard let held, held.isTyped else { return }
+        var next = draft(for: e)
+        next.type(held.load)
+        next.rpe = held.rpe
+        drafts[e.id] = next
     }
 
     /// How far along `e` is, counted as its target is (Entries.progressSets).
@@ -405,7 +424,8 @@ final class SessionModel {
     func upcoming(_ e: Entry) -> [ResolvedPrescription] {
         let warmups = count(e, .warmup)
         let working = count(e, .working)
-        let owedWarmups = warmupsSkipped(e) ? 0 : max(0, e.warmupSets - warmups)
+        let isWarmingUp = nextKind(e) == .warmup
+        let owedWarmups = warmupsSkipped(e) || !isWarmingUp ? 0 : max(0, e.warmupSets - warmups)
         let owedWorking = max(0, Int(Entries.workingSets(e.core)) - working)
         return (0..<owedWarmups).compactMap { e.bracket(.warmup, after: warmups + $0) }
             + (0..<owedWorking).compactMap { e.bracket(.working, after: working + $0) }
@@ -739,6 +759,8 @@ final class SessionModel {
         var next = d
         next.rpe = nil
         next.source = nil
+        next.isTyped = false
+        chosenKinds[e.id] = nil
         // A set logged on a skipped exercise means it happened after all
         // (Session.tsx); the decision above already counted it as unskipped.
         if skips[e.id]?.scope == .exercise { unskip(e) }
@@ -1236,6 +1258,7 @@ extension SessionModel {
         persistSkips()
         // What was staged was the skipped kind's.
         drafts[e.id] = nil
+        chosenKinds[e.id] = nil
         // Skipping the open member moves to whoever is NOW in its superset
         // (SessionFocus, through SupersetRounds), else the first unfinished entry.
         if scope == .exercise, openEntryId == e.id {
