@@ -5,9 +5,17 @@
 import Foundation
 
 public enum Dates {
+    /// Made once and never changed after, so any thread may read with it (as `ISOTime` does).
+    nonisolated(unsafe) private static let internet: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime]
+        return f
+    }()
+
     /// Parses a Postgres/PostgREST timestamptz ("2026-12-03T17:02:00.123456+00:00",
     /// "...Z", with or without fractional seconds). nil when unreadable.
     public static func instant(_ text: String) -> Date? {
+        if let at = plain(text) { return at }
         var s = text.replacingOccurrences(of: " ", with: "T")
         var fraction = 0.0
         if let dot = s.firstIndex(of: ".") {
@@ -16,10 +24,47 @@ public enum Dates {
             fraction = Double("0" + s[dot..<end]) ?? 0
             s.removeSubrange(dot..<end)
         }
-        let f = ISO8601DateFormatter()
-        f.formatOptions = [.withInternetDateTime]
-        guard let base = f.date(from: s) else { return nil }
-        return base.addingTimeInterval(fraction)
+        return internet.date(from: s)?.addingTimeInterval(fraction)
+    }
+
+    /// The one shape the server writes, by arithmetic: a list reads thousands,
+    /// and the formatter is many times slower. nil for any other shape and
+    /// any impossible time, which are the formatter's to judge.
+    static func plain(_ text: String) -> Date? {
+        let b = Array(text.utf8)
+        func number(_ from: Int, _ count: Int) -> Int? {
+            guard from + count <= b.count else { return nil }
+            var n = 0
+            for c in b[from..<from + count] {
+                guard c >= 48, c <= 57 else { return nil }
+                n = n * 10 + Int(c - 48)
+            }
+            return n
+        }
+        guard b.count >= 20, b[4] == 45, b[7] == 45, b[10] == 84 || b[10] == 32, b[13] == 58, b[16] == 58,
+              let year = number(0, 4), let month = number(5, 2), let day = number(8, 2),
+              let hour = number(11, 2), let minute = number(14, 2), let second = number(17, 2),
+              // A 29 February is the formatter's to judge too.
+              year >= 1900, (1...12).contains(month), day >= 1, day <= (month == 2 ? 28 : [4, 6, 9, 11].contains(month) ? 30 : 31),
+              hour < 24, minute < 60, second < 60 else { return nil }
+        var end = 19, fraction = 0.0
+        if b[end] == 46 {
+            end += 1
+            while end < b.count, b[end] >= 48, b[end] <= 57 { end += 1 }
+            guard end > 20, let part = Double("0" + String(decoding: b[19..<end], as: UTF8.self)) else { return nil }
+            fraction = part
+        }
+        var offset = 0
+        if end == b.count - 1, b[end] == 90 {
+            // Z
+        } else if end == b.count - 6, b[end] == 43 || b[end] == 45, b[end + 3] == 58,
+                  let hours = number(end + 1, 2), let minutes = number(end + 4, 2), hours < 15, minutes < 60 {
+            offset = (hours * 3_600 + minutes * 60) * (b[end] == 45 ? -1 : 1)
+        } else { return nil }
+        // Days since 1970, counting years from March so that a leap day is a year's last.
+        let y = month > 2 ? year : year - 1, m = month > 2 ? month - 3 : month + 9
+        let days = y * 365 + y / 4 - y / 100 + y / 400 + (m * 153 + 2) / 5 + day - 1 - 719_468
+        return Date(timeIntervalSince1970: Double(days * 86_400 + hour * 3_600 + minute * 60 + second - offset)).addingTimeInterval(fraction)
     }
 
     static func gregorian(_ tz: TimeZone) -> Calendar {
