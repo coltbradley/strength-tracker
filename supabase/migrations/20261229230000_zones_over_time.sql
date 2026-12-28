@@ -26,15 +26,15 @@ alter table public.zone_sets
   add constraint zone_sets_method check (
        (anchor = 'critical_speed' and method in ('time_trials', 'training_bests', 'race', 'by_hand'))
     or (anchor = 'aet_hr' and method in ('lab', 'dfa_a1', 'hr_drift', 'maf', 'by_hand', 'max_hr'))
-    or (anchor = 'lthr' and method in ('tt_30min', 'race_effort', 'by_hand', 'max_hr'))
-    or (anchor = 'critical_power' and method in ('cp_efforts', 'cp_bests', 'by_hand'))),
+    or (anchor = 'lthr' and method in ('tt_30min', 'race_effort', 'watch_estimate', 'by_hand', 'max_hr'))
+    or (anchor = 'critical_power' and method in ('cp_efforts', 'cp_bests', 'cp_floor', 'by_hand'))),
   add constraint zone_sets_zone_floor check (
     zone_floor is null or (anchor in ('aet_hr', 'lthr') and zone_floor >= 60 and zone_floor < value)),
   add constraint zone_sets_starts_on check (starts_on is null or (confirmed_at is not null and starts_on >= date '2000-01-01')),
   -- The engine measures; only a person gives a number.
   add constraint zone_sets_person_gave check (method not in ('by_hand', 'max_hr') or proposed_by <> 'engine');
 comment on column public.zone_sets.starts_on is
-  'The first day it counts for. Set with the confirmation, then fixed. NULL on rows confirmed before 20261229210000: the day of confirming.';
+  'The first day it counts for. Set with the confirmation, then fixed. NULL on rows confirmed before 20261229230000: the day of confirming.';
 comment on column public.zone_sets.zone_floor is
   'Heart rate only: where the zone that ends at this threshold starts, when the athlete set it by hand. NULL: the usual share.';
 
@@ -185,7 +185,9 @@ $function$;
 revoke all on function public.guard_zone_set() from public, anon, authenticated;
 
 -- 2. VALUES AND EDGES ------------------------------------------------------------------
--- The live body (20261208161000) with by_hand and max_hr.
+-- The live body (20261208161000) with by_hand and max_hr, and cp_floor exactly as 20261229020000
+-- (running power) has it: this file runs after that one, so it must not take it away. Likewise the
+-- words watch_estimate (20261229220000, the watch) and cp_floor in the constraint above.
 create or replace function public.zone_set_resolve(p_anchor text, p_method text, p_input jsonb)
 returns jsonb
 language plpgsql
@@ -289,7 +291,7 @@ begin
         return public.gr_verdict(v_rule, 'block', 'MAF needs the athlete''s age (14-90).');
       end if;
       v_value := 180 - round(v_x);
-    -- 20261229210000: the athlete's own number, and shares of a maximum heart
+    -- 20261229230000: the athlete's own number, and shares of a maximum heart
     -- rate (the Norwegian federation's scale: 72, 82, 87 and 92%). A guide, not a test.
     when 'aet_hr/by_hand', 'lthr/by_hand' then
       v_value := round((p_input ->> 'bpm')::numeric);
@@ -311,6 +313,21 @@ begin
       v_value := round((p_input ->> 'speed_mps')::numeric, 3);
       if v_value is null or v_value not between 1 and 8 then
         return public.gr_verdict(v_rule, 'block', 'Give a pace between 2:05 and 16:40 a kilometre.');
+      end if;
+    when 'critical_power/cp_floor' then
+      -- What a firm but not all-out 12 to 15 minutes proves at the least: its watts less the share
+      -- a modest reserve above CP (10 kJ) could have paid for.
+      v_list := p_input -> 'efforts';
+      if jsonb_typeof(v_list) is distinct from 'array' or jsonb_array_length(v_list) < 1
+         or exists (select 1 from jsonb_array_elements(v_list) e
+                     where (e ->> 'watts')::numeric is null or (e ->> 'seconds')::numeric is null
+                        or (e ->> 'seconds')::numeric not between 720 and 900) then
+        return public.gr_verdict(v_rule, 'block', 'A lower bound of critical power needs the average watts of 12 to 15 minutes.');
+      end if;
+      select round(max((e ->> 'watts')::numeric - 10000 / (e ->> 'seconds')::numeric), 1) into v_value
+        from jsonb_array_elements(v_list) e;
+      if v_value not between 50 and 800 then
+        return public.gr_verdict(v_rule, 'block', 'That is outside 50-800 W; check the efforts.');
       end if;
     when 'critical_power/by_hand' then
       v_value := round((p_input ->> 'watts')::numeric);
@@ -358,7 +375,7 @@ begin
       'w_prime_j', v_w_prime,
       'confidence', case p_method
         when 'time_trials' then 'high' when 'lab' then 'high' when 'tt_30min' then 'high' when 'cp_efforts' then 'high'
-        when 'race' then 'low' when 'maf' then 'low' when 'by_hand' then 'low' when 'max_hr' then 'low'
+        when 'race' then 'low' when 'maf' then 'low' when 'cp_floor' then 'low' when 'by_hand' then 'low' when 'max_hr' then 'low'
         else 'medium' end,
       'inputs', p_input)
     || case when v_floor is null then '{}'::jsonb else jsonb_build_object('zone_floor', v_floor) end);

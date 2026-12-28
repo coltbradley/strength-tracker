@@ -439,7 +439,7 @@ about, never refused, edited or moved.
   (`v_run_domain_time`'s limit; the stride when that is longer), or without a
   30-250 bpm reading, is `uncovered_s`, never the previous zone; the zones and it add up to the elapsed time. No service-role
   grant: it is not a coach or MCP read.
-- **Zones over time** (20261229210000). A set counts from `zone_set_from`: its
+- **Zones over time** (20261229230000). A set counts from `zone_set_from`: its
   `starts_on`, else the day it was confirmed; the first of its kind counts for
   all runs before it too. `zone_set_on(user, anchor, source, day)` is the one
   place that picks the set of a day, and every time in zone goes through it,

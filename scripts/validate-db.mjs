@@ -11936,7 +11936,7 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     assertEq(f, { prosecdef: false, provolatile: "s", authed: true, anon: false, svc: true }, "invoker, stable; the coach's status reads it for a run already found for its owner");
   });
 
-  // ---- zones over time (20261229210000).
+  // ---- zones over time (20261229230000).
   const ZT1 = "00000000-0000-4000-8000-0000000b2901", ZT2 = "00000000-0000-4000-8000-0000000b2902";
   await db.exec(`insert into auth.users (id, email) values ('${ZT1}', 'zh@example.test'), ('${ZT2}', 'zi@example.test');
                  insert into user_config (user_id, tz) values ('${ZT1}', 'UTC'), ('${ZT2}', 'UTC');`);

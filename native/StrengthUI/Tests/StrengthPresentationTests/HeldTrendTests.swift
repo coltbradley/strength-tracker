@@ -4,7 +4,6 @@ import Testing
 @testable import StrengthPresentation
 @testable import StrengthReads
 
-private let utc = TimeZone(identifier: "UTC")!
 private let today = "2026-12-08"
 
 /// A made-up year of someone whose fitness is known.
@@ -203,7 +202,8 @@ struct HeldRates {
             ("five a week", Athlete(perWeek: 5, strap: 0.9), 0.02), ("two a week", Athlete(perWeek: 2, strap: 0.6), 0.02),
             ("heat costs nothing", Athlete(heat: 0), 0.02), ("heat costs double, hot summers", Athlete(heat: 0.006, summer: 13), 0.05),
             ("no thermometer", Athlete(hasAir: false), 0.05), ("harder in summer", Athlete(shift: 5), 0.02),
-            ("spells of 1%", Athlete(spells: 0.01), 0.04), ("spells of 1.5%", Athlete(spells: 0.015), 0.12),
+            ("spells of 1%", Athlete(spells: 0.01), 0.02), ("spells of 1.5%", Athlete(spells: 0.015), 0.02), ("spells of 2%", Athlete(spells: 0.02), 0.03),
+            ("spells of 2%, five a week", Athlete(perWeek: 5, strap: 0.9, spells: 0.02), 0.03),
         ]
         for (name, a, most) in all {
             let r = await Self.told(a)
@@ -215,9 +215,9 @@ struct HeldRates {
     @Test("a real change is found, and never the wrong way round")
     func real() async {
         let all: [(String, Athlete, Int, Double)] = [
-            ("3% in 6 months", Athlete(gain: 0.03), 2, 0), ("5% in 6 months", Athlete(gain: 0.05), 2, 0.3), ("8% in 6 months", Athlete(gain: 0.08), 2, 0.85),
-            ("5% in 3 months", Athlete(gain: 0.05, over: 91), 1, 0), ("5% in a year", Athlete(gain: 0.05, over: 365), 3, 0.5),
-            ("8% in 6 months, two a week", Athlete(gain: 0.08, perWeek: 2, strap: 0.6), 2, 0.7), ("8% lost in 6 months", Athlete(gain: -0.08), 2, 0.85),
+            ("3% in 6 months", Athlete(gain: 0.03), 2, 0), ("5% in 6 months", Athlete(gain: 0.05), 2, 0.1), ("8% in 6 months", Athlete(gain: 0.08), 2, 0.75),
+            ("5% in 3 months", Athlete(gain: 0.05, over: 91), 1, 0), ("5% in a year", Athlete(gain: 0.05, over: 365), 3, 0.35), ("8% in 6 months, spells of 1.5%", Athlete(gain: 0.08, spells: 0.015), 2, 0.6),
+            ("8% in 6 months, two a week", Athlete(gain: 0.08, perWeek: 2, strap: 0.6), 2, 0.6), ("8% lost in 6 months", Athlete(gain: -0.08), 2, 0.75),
         ]
         for (name, a, at, least) in all {
             let r = await Self.told(a)

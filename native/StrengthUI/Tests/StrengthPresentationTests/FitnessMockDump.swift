@@ -19,7 +19,7 @@ import Testing
         ["title": h.title, "sentence": h.sentence, "note": h.note ?? "", "key": h.key, "dots": h.dots.map { [Double($0.day), $0.value] }, "axis": axis(h.axis), "runs": h.rows.count,
          "steps": h.steps.map { [$0.when, $0.pace, $0.change, $0.isClear ? "1" : ""] }, "lines": h.lines.map { $0.levels.map { [Double($0.day), $0.value, $0.quick, $0.slow] } }]
     }
-    let own = FixtureReads.zones, model = RunningZonesModel.build(own), history = try #require(ZoneHistory.build(FixtureReads.zoneTimeline, today: today))
+    let own = FixtureReads.zones, model = RunningZonesModel.build(own, timeZone: utc), history = try #require(ZoneHistory.build(FixtureReads.zoneTimeline, today: today))
     var draft = ZoneDraft(own, today: today)
     draft.move(2, to: 149)
     let zones: [String: Any] = [

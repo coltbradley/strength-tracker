@@ -15,7 +15,7 @@
 // Claude Desktop) can confirm an anchor: spec 4.3's "confirm_zone_set is OFF
 // for the in-app coach" holds in the database, not just at the connector.
 //
-// 20261229210000 added by_hand and max_hr: a number the athlete names ("make
+// 20261229230000 added by_hand and max_hr: a number the athlete names ("make
 // my zone 2 end at 146") lands as a proposal like any other. The app has its
 // own editor (set_zone_sets), which no tool can call.
 //

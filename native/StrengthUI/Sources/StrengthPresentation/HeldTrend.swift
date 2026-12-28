@@ -5,7 +5,10 @@
 // Each run gives one speed at the heart rate. What a run was run in is taken off
 // (warm air, how far into the run, how far from the heart rate it was), and what
 // is left is a level that drifts, a spell of good or bad form that passes, and
-// the run's own scatter. Only the level is spoken of.
+// the run's own scatter. Only the level is spoken of. How large the spells and
+// the scatter are is the athlete's own: every size is tried on these runs, and
+// each counts for as much as they bear it out, so someone whose form swings gets
+// a wider band and a later sentence.
 
 import Foundation
 
@@ -61,14 +64,14 @@ struct HeldTrend: Equatable, Sendable {
     static let asked = [30, 91, 182, 365]
     /// Runs within six weeks of both ends.
     static let near = 42, fewest = 3
-    /// Nothing under this is said, however sure; and twice the error at least.
-    static let least = 0.015, sure = 2.0
+    /// Nothing under this is said, however sure; and this many times the error at least.
+    static let least = 0.015, sure = 2.3
 
     // What is known before any run, as shares of the speed.
     /// The level drifts this much in 91 days.
-    private static let drift = 0.025
-    /// A spell of form, and the days it lasts.
-    private static let form = 0.012, spell = 21.0
+    private static let drift = 0.02
+    /// Spells of form: how large they may be, what is likely before any run, and the days one lasts.
+    private static let forms = [0.006, 0.012, 0.018, 0.025, 0.035], form = 0.015, spell = 21.0
     /// Each degree over 18 on the watch, which reads about 3 high on the wrist.
     private static let warm = 18.0, heat = 0.003, heatSure = 0.0015
     /// Each beat left over after `slope`, and each minute from the thirtieth.
@@ -76,7 +79,7 @@ struct HeldTrend: Equatable, Sendable {
     /// Summer against winter, where the air is not known.
     private static let season = 0.012
     private static let broad = 0.3
-    private static let scatters = [0.015, 0.02, 0.025, 0.03, 0.04, 0.055, 0.075]
+    private static let scatters = [0.015, 0.022, 0.03, 0.042, 0.06], scatter = 0.03
 
     /// A week of runs.
     private struct Week {
@@ -125,32 +128,40 @@ struct HeldTrend: Equatable, Sendable {
         var shared = [[Double]](repeating: [Double](repeating: 0, count: n), count: n)
         for i in 0..<n {
             for j in 0...i {
-                var v = level(weeks[i].day, weeks[j].day) + Self.form * Self.form * exp(-abs(weeks[i].day - weeks[j].day) / Self.spell)
+                var v = level(weeks[i].day, weeks[j].day)
                 for k in sure.indices { v += sure[k] * sure[k] * weeks[i].x[k] * weeks[j].x[k] }
                 (shared[i][j], shared[j][i]) = (v, v)
             }
         }
-        func root(_ s: Double) -> Root? {
-            var a = shared
-            for i in 0..<n { a[i][i] += s * s / weeks[i].weight }
-            return Root(a)
+        // How much form swings, and how much one run differs from the next, as these runs tell it.
+        var tried: [(root: Root, pull: [Double], log: Double)] = []
+        for f in Self.forms {
+            for s in Self.scatters {
+                var a = shared
+                for i in 0..<n {
+                    for j in 0..<n { a[i][j] += f * f * exp(-abs(weeks[i].day - weeks[j].day) / Self.spell) }
+                    a[i][i] += s * s / weeks[i].weight
+                }
+                guard let r = Root(a) else { continue }
+                let z = r.forward(left), leans = 2 * (Foundation.log(f / Self.form) * Foundation.log(f / Self.form) + Foundation.log(s / Self.scatter) * Foundation.log(s / Self.scatter))
+                tried.append((r, r.back(z), -0.5 * dot(z, z) - r.logDiagonal - within / (2 * s * s) - spare * Foundation.log(s) - leans))
+            }
         }
-        // How much one run differs from the next, from these runs.
-        var told: [(s: Double, log: Double)] = []
-        for s in Self.scatters {
-            guard let r = root(s) else { continue }
-            let z = r.forward(left), lean = Foundation.log(s / 0.03) / 0.5
-            told.append((s, -0.5 * dot(z, z) - r.logDiagonal - within / (2 * s * s) - spare * Foundation.log(s) - 0.5 * lean * lean))
-        }
-        guard let top = told.map(\.log).max() else { return nil }
-        let shares = told.map { exp($0.log - top) }, scatter = zip(told, shares).reduce(0) { $0 + $1.0.s * $1.1 } / shares.reduce(0, +)
-        guard let solved = root(scatter) else { return nil }
-        let pull = solved.solve(left)
+        guard let top = tried.map(\.log).max() else { return nil }
+        let likely = tried.filter { $0.log > top - 7 }.map { (root: $0.root, pull: $0.pull, share: exp($0.log - top)) }, shares = likely.reduce(0) { $0 + $1.share }
 
-        /// The level's own mean and spread for `of`, a covariance with each week.
+        /// The mean and the variance of something that goes with the weeks as `k` and is `own` before any run.
+        func told(_ k: [Double], own: Double) -> (mean: Double, spread: Double) {
+            var mean = 0.0, square = 0.0
+            for l in likely {
+                let m = dot(k, l.pull), z = l.root.forward(k), w = l.share / shares
+                mean += w * m
+                square += w * (max(0, own - dot(z, z)) + m * m)
+            }
+            return (mean, max(1e-9, square - mean * mean))
+        }
         func at(_ day: Double) -> At {
-            let k = weeks.map { level(day, $0.day) }, m = middle + dot(k, pull), z = solved.forward(k)
-            let e = 1.645 * max(0, level(day, day) - dot(z, z)).squareRoot()
+            let t = told(weeks.map { level(day, $0.day) }, own: level(day, day)), m = middle + t.mean, e = 1.645 * t.spread.squareRoot()
             return At(day: Int(day), speed: exp(m), low: exp(m - e), high: exp(m + e))
         }
         func runs(near day: Int) -> Int { points.reduce(0) { $0 + (abs($1.day - day) <= Self.near ? 1 : 0) } }
@@ -160,12 +171,12 @@ struct HeldTrend: Equatable, Sendable {
         changes = Self.asked.map { ago in
             let then = max(today - ago, first)
             guard isNow, today - ago >= first - 14, then < last, runs(near: today - ago) >= Self.fewest else { return nil }
-            let a = weeks.map { level(Double(last), $0.day) - level(Double(then), $0.day) }, z = solved.forward(a)
-            let by = dot(a, pull), error = max(1e-9, rate * Double(last - then) - dot(z, z)).squareRoot(), needed = max(Self.least, Self.sure * error)
-            return Change(ago: ago, then: at(Double(then)), by: exp(by) - 1, isClear: abs(by) >= needed, least: needed)
+            let a = weeks.map { level(Double(last), $0.day) - level(Double(then), $0.day) }
+            let by = told(a, own: rate * Double(last - then)), needed = max(Self.least, Self.sure * by.spread.squareRoot())
+            return Change(ago: ago, then: at(Double(then)), by: exp(by.mean) - 1, isClear: abs(by.mean) >= needed, least: needed)
         }
         // What of the air and the minutes these runs bear out.
-        let borne = sure.indices.map { k in usual[k] + sure[k] * sure[k] * dot(weeks.map { $0.x[k] }, pull) }
+        let borne = sure.indices.map { k in usual[k] + sure[k] * sure[k] * likely.reduce(0) { $0 + $1.share * dot(weeks.map { $0.x[k] }, $1.pull) } / shares }
         dots = points.map { ($0.id, $0.day, $0.speed * exp(-dot(parts($0), borne))) }
         var stretches: [ClosedRange<Int>] = []
         for d in points.map(\.day) {
@@ -214,8 +225,9 @@ struct HeldTrend: Equatable, Sendable {
             }
             return x
         }
-        func solve(_ b: [Double]) -> [Double] {
-            var x = forward(b)
+        /// What is left to do after `forward`.
+        func back(_ z: [Double]) -> [Double] {
+            var x = z
             for i in x.indices.reversed() {
                 for k in (i + 1)..<max(i + 1, x.count) { x[i] -= l[k][i] * x[k] }
                 x[i] /= l[i][i]

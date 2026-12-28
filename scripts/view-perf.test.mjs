@@ -693,7 +693,7 @@ test("20261209020000: the eligibility readers return the same rows as before the
   const compared = {};
   for (const [v, old] of Object.entries(noStats.old)) {
     for (const u of [...MAIN_USERS, ...NOISE_USERS]) {
-      // 20261229210000 counts each run in the zones of its own day; the body before read today's.
+      // 20261229230000 counts each run in the zones of its own day; the body before read today's.
       const now = v === "v_run_domain_time" ? "(select to_jsonb(z) - 'zones_of' as r from public.v_run_domain_time_zones z where z.zones_of = 'now') x" : null;
       const d = await diffAs(u.id, now ?? `public.${v}`, now ? `(select to_jsonb(o) as r from ${old} o) x` : old);
       assert.deepEqual([d.onlyNew, d.onlyOld], [0, 0], `${v}, ${u.id}: ${JSON.stringify(d)}`);
