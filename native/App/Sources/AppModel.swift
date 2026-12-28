@@ -154,12 +154,14 @@ final class AppModel {
     var settings = DeviceSettings.load() {
         didSet {
             guard settings != oldValue else { return }
+            // Before any page is drawn again: MainShell makes every kept tab anew for it.
+            DistanceUnit.current = settings.distance
             #if DEBUG
             if Self.isFixture || Self.isSignInScreen { return }
             #endif
             settings.save()
             // The widgets' words are written by Today, so it reads again.
-            if settings.unit != oldValue.unit || settings[SettingKeys.weekStartsOn] != oldValue[SettingKeys.weekStartsOn] { localRevision += 1 }
+            if settings.unit != oldValue.unit || settings.distance != oldValue.distance || settings[SettingKeys.weekStartsOn] != oldValue[SettingKeys.weekStartsOn] { localRevision += 1 }
             if settings.localStoreOn != oldValue.localStoreOn {
                 keepLocalStore()
                 localRevision += 1 // Read again, from where the switch now says.
@@ -210,6 +212,8 @@ final class AppModel {
     #endif
 
     init() {
+        // A first value does not reach `didSet`.
+        DistanceUnit.current = DeviceSettings.load().distance
         let info = Bundle.main.infoDictionary ?? [:]
         #if DEBUG
         errors = RecentErrors(AppModel.isFixture ? NoErrorReporter() : CrashReporting.start(dsn: info["SentryDSN"] as? String))
@@ -219,7 +223,10 @@ final class AppModel {
         let host = (info["SupabaseHost"] as? String) ?? ""
         let key = (info["SupabaseAnonKey"] as? String) ?? ""
         #if DEBUG
-        if AppModel.isFixture || AppModel.isSignInScreen { settings = AppModel.fixtureSettings }
+        if AppModel.isFixture || AppModel.isSignInScreen {
+            settings = AppModel.fixtureSettings
+            DistanceUnit.current = AppModel.fixtureSettings.distance
+        }
         if AppModel.isSignInScreen {
             client = nil
             config = nil

@@ -219,7 +219,8 @@ struct MainShell: View {
     private func kept(_ t: MainTab) -> some View {
         let isShown = t == tab
         return screen(t)
-            .id(roots[t, default: 0])
+            // Kilometres and miles are in the words a page has made: another choice makes every page again.
+            .id("\(roots[t, default: 0]) \(model.settings.distance.rawValue)")
             .environment(\.tabIsShown, isShown)
             .opacity(isShown ? 1 : 0)
             .allowsHitTesting(isShown)

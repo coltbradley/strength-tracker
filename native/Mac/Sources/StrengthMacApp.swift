@@ -17,6 +17,8 @@ struct StrengthMacApp: App {
     @State private var account: MacAccount
 
     init() {
+        // Before the first window draws.
+        DistanceUnit.current = MacDistance.stored
         // Crash and error reporting (ST-159): Sentry when the build carries a
         // DSN, nothing otherwise. Refused reads report through it.
         let reporter = CrashReporting.start(dsn: Bundle.main.object(forInfoDictionaryKey: "SentryDSN") as? String)
@@ -84,7 +86,14 @@ struct DeskCommands: Commands {
     }
 }
 
+/// Kilometres or miles, kept on this Mac beside the unit for loads.
+enum MacDistance {
+    static let key = "distanceUnit"
+    static var stored: DistanceUnit { UserDefaults.standard.string(forKey: key).flatMap(DistanceUnit.init) ?? .km }
+}
+
 struct MacSettingsView: View {
+    @AppStorage(MacDistance.key) private var distance = DistanceUnit.km
     @AppStorage("loadUnit") private var unitRaw = LoadUnit.kg.rawValue
     /// The planning board's weeks; every count by week elsewhere is from Monday, as the server keeps it.
     @AppStorage(PlanBoard.weekStartKey) private var weekStartsOn = PlanBoard.monday
@@ -94,6 +103,14 @@ struct MacSettingsView: View {
             Picker("Show loads in", selection: $unitRaw) {
                 ForEach(LoadUnit.allCases, id: \.rawValue) { Text($0.rawValue).tag($0.rawValue) }
             }
+            Picker("Show distances in", selection: Binding(get: { distance }, set: { unit in
+                // First: storing it makes the windows draw again.
+                DistanceUnit.current = unit
+                distance = unit
+            })) {
+                ForEach(DistanceUnit.allCases, id: \.self) { Text($0.label).tag($0) }
+            }
+            .accessibilityIdentifier("settings-distance")
             Picker("Program weeks start on", selection: $weekStartsOn) {
                 ForEach(PlanBoard.weekStarts, id: \.self) { Text(Calendar.current.weekdaySymbols[$0]).tag($0) }
             }
