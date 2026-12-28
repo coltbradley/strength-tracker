@@ -36,6 +36,7 @@ declare
   v_ref_to date;
   v_ref_from date;
   v_finishes boolean;
+  v_first timestamptz;  -- their first recorded run
   v_rows jsonb := '[]';
   v_goal_speed numeric;
   n record;
@@ -76,14 +77,15 @@ begin
   v_from := v_to - c_days + 1;
   -- THEIR OWN REFERENCE: the same weeks before their last race of half this
   -- distance or more, where runs were recorded by then, else the 6 weeks before these.
+  select min(r.started_at) into v_first from v_live_activities r where r.user_id = p_user and public.is_run_sport(r.sport);
   if v_race.event_on - v_today <= c_reach then
     select e.* into v_ref from events e
-      left join v_live_activities a on a.user_id = e.user_id and a.id in (select activity_copies(p_user, e.activity_id))
      where e.user_id = p_user and e.kind = 'race' and e.discarded_at is null and e.event_on < v_today and e.event_on <= v_race.event_on - c_days
-       and coalesce(coalesce(e.distance_km, a.distance_m / 1000.0) >= 0.5 * v_race.distance_km, true)
-       and exists (select 1 from v_live_activities r
-                    where r.user_id = p_user and public.is_run_sport(r.sport)
-                      and r.started_at < ((v_from - (v_race.event_on - e.event_on) + 1)::timestamp at time zone app_tz(p_user)))
+       -- A length nobody typed is the counted run's, looked up for such a race alone.
+       and coalesce(coalesce(e.distance_km, (select a.distance_m / 1000.0 from activities a
+                                              where a.id = any (array(select activity_copies(p_user, e.activity_id))) and a.user_id = p_user
+                                              order by a.duplicate_of is not null limit 1)) >= 0.5 * v_race.distance_km, true)
+       and v_first < ((v_from - (v_race.event_on - e.event_on) + 1)::timestamp at time zone app_tz(p_user))
      order by e.event_on desc, e.id limit 1;
   end if;
   v_ref_to := v_to - case when v_ref.id is not null then v_race.event_on - v_ref.event_on else c_days end;
@@ -93,9 +95,7 @@ begin
                      else 'the 6 weeks before these' end;
 
   select array_agg(f order by f.started_at desc) into v_now from public.run_facts(p_user, v_from, v_to) f;
-  if exists (select 1 from v_live_activities r
-              where r.user_id = p_user and public.is_run_sport(r.sport)
-                and r.started_at < ((v_ref_from + 1)::timestamp at time zone app_tz(p_user))) then
+  if v_first < ((v_ref_from + 1)::timestamp at time zone app_tz(p_user)) then
     select array_agg(f order by f.started_at desc) into v_own from public.run_facts(p_user, v_ref_from, v_ref_to) f;
   else
     v_own_from := 'no run recorded that far back';
