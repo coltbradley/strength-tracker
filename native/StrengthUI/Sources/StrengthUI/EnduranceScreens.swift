@@ -268,47 +268,49 @@ struct ActivityDetailView: View {
     @State private var at: Double?
     @State private var part: Part?
     @State private var repState = RepSessionState()
+    @State private var choice = SplitsChoice()
     @Environment(\.routeMap) private var routeMap
     @Environment(\.screenColors) private var colors
 
+    private static let top = "activity-top"
+
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                ActivityHeader(model: model)
-                switch showing {
-                case .overview:
-                    line
-                    if let ground { SameGroundView(ground: ground, racing: $racing) }
-                    FactGrid(facts: model.facts)
-                    ActivityNotes(notes: model.notes)
-                case .workout:
-                    if let reps = model.reps { RepSessionView(session: reps, isTrack: model.isTrack, id: id, reads: reads, timeZone: timeZone, state: repState) }
-                case .charts:
-                    // The place under the finger, where there is one to show.
-                    if model.route != nil { line }
-                    if !model.charts.isEmpty { ActivityChartsView(model: model, at: $at) }
-                    ZoneTimeView(model: model.zoneTime)
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Time by intensity").font(Words.strong)
-                        if !model.intensity.isEmpty { FactGrid(facts: model.intensity) }
-                        Text(model.intensityBasis).font(Words.plain).foregroundStyle(Theme.textDim)
-                    }
-                case .splits:
-                    if !model.climbs.isEmpty {
+        ScrollViewReader { page in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    ActivityHeader(model: model).id(Self.top)
+                    switch showing {
+                    case .overview:
+                        line
+                        if let ground { SameGroundView(ground: ground, racing: $racing) }
+                        FactGrid(facts: model.facts)
+                        ActivityNotes(notes: model.notes)
+                    case .workout:
+                        if let reps = model.reps { RepSessionView(session: reps, isTrack: model.isTrack, id: id, reads: reads, timeZone: timeZone, state: repState) }
+                    case .charts:
+                        // The place under the finger, where there is one to show.
+                        if model.route != nil { line }
+                        if !model.charts.isEmpty { ActivityChartsView(model: model, at: $at) }
+                        ZoneTimeView(model: model.zoneTime)
                         VStack(alignment: .leading, spacing: 8) {
-                            Text("Biggest climbs").font(Words.strong)
-                            ForEach(model.climbs) { FactView(fact: $0, prominent: false) }
+                            Text("Time by intensity").font(Words.strong)
+                            if !model.intensity.isEmpty { FactGrid(facts: model.intensity) }
+                            Text(model.intensityBasis).font(Words.plain).foregroundStyle(Theme.textDim)
+                        }
+                    case .splits:
+                        SplitsOrLaps(splits: model.splits, laps: model.laps, choice: $choice, go: goer(page))
+                        if !model.climbs.isEmpty {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text("Biggest climbs").font(Words.strong)
+                                ForEach(model.climbs) { FactView(fact: $0, prominent: false) }
+                            }
                         }
                     }
-                    if !model.laps.isEmpty {
-                        // Seven columns: a phone scrolls them, never squeezes them.
-                        ScrollView(.horizontal, showsIndicators: false) { LapTable(laps: model.laps) }
-                    }
                 }
+                .padding(16)
+                .frame(maxWidth: 1000, alignment: .leading)
+                .textSelection(.enabled)
             }
-            .padding(16)
-            .frame(maxWidth: 1000, alignment: .leading)
-            .textSelection(.enabled)
         }
         .background { colors?.page.ignoresSafeArea() }
         .safeAreaInset(edge: .top, spacing: 0) { partPicker }
@@ -317,6 +319,16 @@ struct ActivityDetailView: View {
             guard ground == nil, let timeline = model.timeline, let routes = reads as? (any EnduranceReads & RouteMapReads) else { return }
             let found = await SameGroundLoad.load(id, timeline, routes, timeZone)
             if !Task.isCancelled { ground = found }
+        }
+    }
+
+    /// From a split to the map, its playhead at the split's start.
+    private func goer(_ page: ScrollViewProxy) -> ((Double) -> Void)? {
+        guard model.timeline != nil else { return nil }
+        return { t in
+            at = t
+            part = .overview
+            page.scrollTo(Self.top, anchor: .top)
         }
     }
 
@@ -354,7 +366,7 @@ struct ActivityDetailView: View {
 
     /// Only those with something in them, always in this order. A track run opens on its workout.
     private var parts: [Part] {
-        [model.reps == nil ? nil : .workout, .overview, .charts, model.climbs.isEmpty && model.laps.isEmpty ? nil : .splits].compactMap { $0 }
+        [model.reps == nil ? nil : .workout, .overview, .charts, model.climbs.isEmpty && model.laps.isEmpty && model.splits == nil ? nil : .splits].compactMap { $0 }
     }
     private var showing: Part { part.flatMap { parts.contains($0) ? $0 : nil } ?? (model.isTrack ? parts[0] : .overview) }
 
@@ -616,9 +628,11 @@ private struct ChannelPlot: View, Equatable {
 
 struct LapTable: View {
     let laps: [LapRow]
+    /// Without a name where the switch above it says it.
+    var isNamed = true
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Laps").font(Words.strong)
+            if isNamed { Text("Laps").font(Words.strong) }
             Grid(alignment: .trailing, horizontalSpacing: 18, verticalSpacing: 5) {
                 GridRow {
                     ForEach(LapRow.heads, id: \.self) { Text($0).foregroundStyle(Theme.textDim) }

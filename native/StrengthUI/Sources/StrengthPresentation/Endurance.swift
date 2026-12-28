@@ -354,7 +354,10 @@ public struct ActivityDetailModel: Equatable, Sendable {
     public var climbs: [Fact] = []
     /// Seconds the shared time axis runs to.
     public var chartEnd: Double
+    /// The watch's own; empty where the splits say the same.
     public var laps: [LapRow]
+    /// By the kilometre or mile; nil when they cannot be told, or the run is read as a track session.
+    public var splits: RunSplits?
     public var zoneTime: ZoneTimeModel
     public var intensity: [Fact]
     public var intensityBasis: String
@@ -404,6 +407,8 @@ public struct ActivityDetailModel: Equatable, Sendable {
         model.climbs = profile.biggestClimbs()
         model.reps = RepSession.build(d)
         model.isTrack = a.sport == "track"
+        if !model.isTrack || model.reps == nil { model.splits = .build(d) }
+        if model.splits != nil, RunSplits.replace(d.laps) { model.laps = [] }
         if skis { model.ski = .build(a, d, route: route, charts: charts.charts) }
         if let route {
             model.track = RouteTrack.build(route, d.streams, distanceM: a.distanceM)

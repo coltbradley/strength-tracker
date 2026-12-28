@@ -75,7 +75,28 @@ final class TrailMapTests: XCTestCase {
         XCTAssertFalse(app.buttons["Strength"].exists)
         tapWhenReady(app.buttons["Splits"])
         XCTAssertTrue(app.staticTexts["Biggest climbs"].waitForExistence(timeout: 5))
-        tapWhenReady(app.buttons["Overview"])
+        // The watch's own laps first; a switch shows the splits, ten and then all of them.
+        let tables = app.descendants(matching: .any)["laps-or-splits"].firstMatch
+        XCTAssertTrue(tables.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["split-1"].exists)
+        tapWhenReady(tables.buttons["Splits"])
+        XCTAssertTrue(app.buttons["split-1"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["split-1"].label.hasPrefix("Km 1, "), app.buttons["split-1"].label)
+        shot(app, "run-splits", theme)
+        XCTAssertFalse(app.buttons["split-25"].exists)
+        let all = app.buttons["splits-all"]
+        for _ in 0..<4 where !all.isHittable { app.swipeUp() }
+        tapWhenReady(all)
+        XCTAssertTrue(app.buttons["split-25"].waitForExistence(timeout: 5))
+        // One of them on the map: the playhead stands where it began.
+        let one = app.buttons["split-8"]
+        for _ in 0..<4 where !one.isHittable { app.swipeDown() }
+        tapWhenReady(one)
+        let began = app.descendants(matching: .any).matching(identifier: "playhead").matching(NSPredicate(format: "value CONTAINS 'Pace'")).firstMatch
+        XCTAssertTrue(began.waitForExistence(timeout: 5))
+        XCTAssertTrue(map.waitForExistence(timeout: 5) && map.isHittable, "the page is back at its map")
+        shot(app, "run-split-on-map", theme)
+        tapWhenReady(app.buttons["playhead-clear"].firstMatch)
         tapWhenReady(map)
         let colour = app.buttons["map-tint"], legend = app.descendants(matching: .any)["tint-legend"].firstMatch
         XCTAssertTrue(colour.waitForExistence(timeout: 8))
