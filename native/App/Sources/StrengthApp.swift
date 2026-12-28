@@ -77,6 +77,12 @@ final class PushDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
         NotificationCenter.default.post(name: Self.tokenArrived, object: deviceToken)
     }
+
+    /// Upright, but for an open map.
+    func application(_ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
+        MapRotation.shared.mask
+    }
+
     // A failure (offline, or a build without the push entitlement) has nothing
     // to do: the next launch asks again, and the rest alert is local.
 }
@@ -112,7 +118,10 @@ struct RootView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .staysUpright()
         .background(Theme.paper.ignoresSafeArea())
+        // Opened from outside the app, both can come over an open map.
+        .onChange(of: model.presentedSession != nil || Asks.shared.place == .checkIn, initial: true) { _, isOver in MapRotation.shared.block(isOver) }
         .onAppear { model.settings[SettingKeys.appearance].apply() }
         .onChange(of: model.settings[SettingKeys.appearance]) { _, a in a.apply() }
         // A rest belongs to the account that was lifting: its alert goes with it.

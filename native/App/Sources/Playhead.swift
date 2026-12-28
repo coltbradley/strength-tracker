@@ -10,6 +10,12 @@ struct PlayheadBar: View {
     @Binding var at: Double?
     /// The ski run brought out of the list.
     var picked: Int?
+    /// Under an open map, whose words stop growing before they cover it.
+    var isOnMap = false
+    /// A sideways map leaves it two short rows.
+    var isSlim = false
+    /// The open map's playhead can be put away; the page's cannot.
+    var putAway: (() -> Void)?
 
     @State private var isPlaying = false
     /// The handle was taken while it played, so it plays on from where it is let go.
@@ -22,12 +28,16 @@ struct PlayheadBar: View {
         // The figures keep their places before the first touch, so nothing moves under the finger.
         let moment = timeline.moment(at: at ?? 0)
         VStack(alignment: .leading, spacing: Tokens.s4) {
-            head(moment)
-            facts(moment)
-                .opacity(at == nil ? 0 : 1)
-                .overlay { if at == nil { hint } }
+            if isSlim {
+                slim(moment)
+            } else {
+                head(moment)
+                facts(moment)
+                    .opacity(at == nil ? 0 : 1)
+                    .overlay { if at == nil { hint } }
+            }
             HeightTrack(timeline: timeline, at: at, picked: picked)
-                .frame(height: 64)
+                .frame(height: isSlim ? Theme.minTarget : 64)
                 .contentShape(Rectangle())
                 .overlay {
                     GeometryReader { box in
@@ -49,7 +59,7 @@ struct PlayheadBar: View {
                     at = min(timeline.end, max(0, way == .increment ? now + step : now - step))
                 }
                 .accessibilityIdentifier("playhead")
-            if !timeline.highlights.isEmpty { highlights }
+            if !isSlim, !timeline.highlights.isEmpty { ScrollView(.horizontal, showsIndicators: false) { highlights } }
         }
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .sensoryFeedback(.detent, trigger: at.flatMap { timeline.leg(at: $0)?.id })
@@ -99,33 +109,70 @@ struct PlayheadBar: View {
 
     // MARK: the words
 
+    private func sans(_ size: CGFloat, _ weight: Font.Weight = .regular, relativeTo style: Font.TextStyle) -> Font {
+        isOnMap ? Typeface.map(size, weight) : Typeface.sans(size, weight, relativeTo: style)
+    }
+
+    private func mono(_ size: CGFloat, relativeTo style: Font.TextStyle) -> Font {
+        isOnMap ? Typeface.map(size, .bold, isMono: true) : Typeface.mono(size, .bold, relativeTo: style)
+    }
+
     private func head(_ moment: RouteMoment) -> some View {
         HStack(spacing: Tokens.s4) {
-            // Held while it plays, it still says Pause.
-            let plays = isPlaying || playsOn
-            round(plays ? "pause.fill" : "play.fill", plays ? "Pause" : "Play the day along the map", "playhead-play") {
-                isPlaying = !plays
-                playsOn = false
-            }
-            VStack(alignment: .leading, spacing: 1) {
-                Text(at == nil ? "Any moment" : moment.elapsed + (moment.clock.map { " · \($0)" } ?? ""))
-                    .font(Typeface.mono(16, .bold, relativeTo: .body))
-                if at != nil, let title = moment.title {
-                    Text(title).font(Typeface.sans(14, relativeTo: .callout)).foregroundStyle(Theme.textDim).lineLimit(1)
-                }
-            }
-            .foregroundStyle(Theme.text)
-            .accessibilityElement(children: .combine)
-            .accessibilityIdentifier("playhead-time")
+            playButton
+            time(moment)
             Spacer(minLength: 0)
-            if at != nil {
-                round("xmark", "Put the playhead away", "playhead-clear") {
-                    isPlaying = false
-                    at = nil
-                }
-            }
+            ends
         }
         .frame(minHeight: Theme.minTarget)
+    }
+
+    /// One row: the facts and the day's best moments side by side, to be swiped.
+    private func slim(_ moment: RouteMoment) -> some View {
+        HStack(spacing: Tokens.s4) {
+            playButton
+            time(moment).fixedSize().frame(minWidth: 104, alignment: .leading)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: Tokens.s6) {
+                    if at != nil { ForEach(moment.facts) { fact($0).fixedSize() } }
+                    highlights
+                }
+            }
+            ends
+        }
+        .frame(minHeight: Theme.minTarget)
+    }
+
+    private var playButton: some View {
+        // Held while it plays, it still says Pause.
+        let plays = isPlaying || playsOn
+        return round(plays ? "pause.fill" : "play.fill", plays ? "Pause" : "Play the day along the map", "playhead-play") {
+            isPlaying = !plays
+            playsOn = false
+        }
+    }
+
+    private func time(_ moment: RouteMoment) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(at == nil ? "Any moment" : moment.elapsed + (moment.clock.map { " · \($0)" } ?? ""))
+                .font(mono(16, relativeTo: .body))
+            if at != nil, let title = moment.title {
+                Text(title).font(sans(14, relativeTo: .callout)).foregroundStyle(Theme.textDim).lineLimit(1)
+            }
+        }
+        .foregroundStyle(Theme.text)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("playhead-time")
+    }
+
+    @ViewBuilder private var ends: some View {
+        if at != nil {
+            round("xmark", "Take the marker off the map", "playhead-clear") {
+                isPlaying = false
+                at = nil
+            }
+        }
+        if let putAway { round("chevron.down", "Put the playhead away", "playhead-hide", putAway) }
     }
 
     private func round(_ symbol: String, _ name: String, _ id: String, _ act: @escaping () -> Void) -> some View {
@@ -144,60 +191,60 @@ struct PlayheadBar: View {
 
     /// The day's best moments; one tap and the playhead stands there.
     private var highlights: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: Tokens.s4) {
-                ForEach(timeline.highlights) { h in
-                    let isHere = at == h.at
-                    Button {
-                        isPlaying = false
-                        at = h.at
-                    } label: {
-                        HStack(spacing: Tokens.s4) {
-                            Image(systemName: h.symbol).font(.system(size: 14, weight: .semibold))
-                            VStack(alignment: .leading, spacing: 0) {
-                                Text(h.label).font(Typeface.sans(12, relativeTo: .caption))
-                                Text(h.value).font(Typeface.mono(14, .bold, relativeTo: .callout))
-                            }
+        HStack(spacing: Tokens.s4) {
+            ForEach(timeline.highlights) { h in
+                let isHere = at == h.at
+                Button {
+                    isPlaying = false
+                    at = h.at
+                } label: {
+                    HStack(spacing: Tokens.s4) {
+                        Image(systemName: h.symbol).font(.system(size: 14, weight: .semibold))
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text(h.label).font(sans(12, relativeTo: .caption))
+                            Text(h.value).font(mono(14, relativeTo: .callout))
                         }
-                        .foregroundStyle(isHere ? Theme.onAccent : Theme.text)
-                        .padding(.horizontal, Tokens.s8)
-                        .frame(minHeight: Theme.minTarget)
-                        .background(isHere ? Theme.accent : Theme.raised, in: Capsule())
-                        .overlay(Capsule().stroke(Theme.rule, lineWidth: 1))
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityHint("Shows where that was")
-                    .accessibilityAddTraits(isHere ? .isSelected : [])
-                    .accessibilityIdentifier("highlight-\(h.label)")
+                    .foregroundStyle(isHere ? Theme.onAccent : Theme.text)
+                    .padding(.horizontal, Tokens.s8)
+                    .frame(minHeight: Theme.minTarget)
+                    .background(isHere ? Theme.accent : Theme.raised, in: Capsule())
+                    .overlay(Capsule().stroke(Theme.rule, lineWidth: 1))
                 }
+                .buttonStyle(.plain)
+                .accessibilityHint("Shows where that was")
+                .accessibilityAddTraits(isHere ? .isSelected : [])
+                .accessibilityIdentifier("highlight-\(h.label)")
             }
-            .padding(.vertical, 1)
         }
+        .padding(.vertical, 1)
     }
 
     private var hint: some View {
         Text("Drag the handle to see where you were and what your watch read there.")
-            .font(Typeface.sans(14, relativeTo: .callout))
+            .font(sans(14, relativeTo: .callout))
             .foregroundStyle(Theme.textDim)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             .minimumScaleFactor(0.7)
     }
 
     private func facts(_ moment: RouteMoment) -> some View {
-        let columns = Array(repeating: GridItem(.flexible(), spacing: Tokens.s4, alignment: .topLeading), count: type.isAccessibilitySize ? 2 : 3)
+        let columns = Array(repeating: GridItem(.flexible(), spacing: Tokens.s4, alignment: .topLeading), count: type.isAccessibilitySize && !isOnMap ? 2 : 3)
         return LazyVGrid(columns: columns, alignment: .leading, spacing: Tokens.s4) {
-            ForEach(moment.facts) { fact in
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(fact.label).font(Typeface.sans(12, relativeTo: .caption)).foregroundStyle(Theme.textDim)
-                    Text(fact.value).font(Typeface.mono(17, .bold, relativeTo: .body)).foregroundStyle(Theme.text)
-                }
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("playhead-\(fact.label)")
-            }
+            ForEach(moment.facts) { fact($0) }
         }
         .accessibilityHidden(at == nil)
+    }
+
+    private func fact(_ fact: Fact) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(fact.label).font(sans(12, relativeTo: .caption)).foregroundStyle(Theme.textDim)
+            Text(fact.value).font(mono(17, relativeTo: .body)).foregroundStyle(Theme.text)
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.7)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("playhead-\(fact.label)")
     }
 }
 

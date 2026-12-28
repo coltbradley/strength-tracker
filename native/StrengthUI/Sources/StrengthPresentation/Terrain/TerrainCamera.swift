@@ -67,6 +67,16 @@ public struct TerrainCamera: Equatable, Sendable {
         if let ground = model.height(x: target.x, z: target.z) { target.y = ground }
     }
 
+    /// The view became taller or lower: the same ground at the same size, moved
+    /// by this many points of the screen.
+    public func resized(from old: Float, to new: Float, movedX x: Float = 0, y: Float = 0) -> TerrainCamera {
+        guard old > 0, new > 0 else { return self }
+        var out = self
+        out.distance = max(Self.closest, distance * new / old)
+        out.target += (up * y - right * x) * Self.pointSize(at: out.distance, height: new)
+        return out
+    }
+
     /// Tilted up until it clears the ground beneath it.
     public func above(_ model: TerrainModel) -> TerrainCamera {
         var out = self

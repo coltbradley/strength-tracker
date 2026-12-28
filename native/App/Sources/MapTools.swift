@@ -20,6 +20,10 @@ final class MapTools {
     /// What the route is coloured by, remembered on this phone; ski days keep their own.
     var tint: TintKind? { didSet { UserDefaults.standard.set(tint?.rawValue, forKey: tintKey) } }
     private let tintKey: String
+    /// The playhead put away, the other controls not; remembered on this phone.
+    var playheadIsAway = UserDefaults.standard.bool(forKey: MapChoice.playheadIsAway) {
+        didSet { UserDefaults.standard.set(playheadIsAway, forKey: MapChoice.playheadIsAway) }
+    }
     private(set) var locating = Locating.off
     private(set) var note: Note?
 
@@ -141,6 +145,10 @@ struct MapControls: View {
     let tints: [RouteTint]
     let skis: Bool
     var ground = MapGround.flat
+    /// Beside the map's middle, not across all of a sideways one.
+    var isSideways = false
+    /// Brings the playhead back; none while it is there.
+    var bringPlayhead: (() -> Void)?
 
     /// Only the flat map has a dot for the phone.
     private var locates: Bool { ground == .flat }
@@ -151,12 +159,29 @@ struct MapControls: View {
             if locates, let note = tools.note { MapNote(note: note) }
             HStack(alignment: .bottom) {
                 if !tints.isEmpty { colour }
+                if let bringPlayhead { playhead(bringPlayhead) }
                 Spacer(minLength: 0)
                 if locates { locate }
             }
-            if let shown { TintLegend(tint: shown, ground: ground) }
+            if let shown { TintLegend(tint: shown, ground: ground, font: Typeface.map(12)).frame(maxWidth: isSideways ? 420 : .infinity) }
         }
         .padding(Theme.gutter)
+    }
+
+    private func playhead(_ bring: @escaping () -> Void) -> some View {
+        Button(action: bring) {
+            Label("Playhead", systemImage: "chevron.up")
+                .font(Typeface.map(16, .bold))
+                .lineLimit(1).minimumScaleFactor(0.7)
+                .padding(.horizontal, Tokens.s8)
+                .frame(minHeight: Theme.minTarget)
+                .foregroundStyle(Theme.text)
+                .background(Theme.raised, in: Capsule())
+                .overlay(Capsule().stroke(Theme.rule, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Show the playhead")
+        .accessibilityIdentifier("playhead-show")
     }
 
     private var colour: some View {
@@ -168,7 +193,8 @@ struct MapControls: View {
             }
         } label: {
             Label(shown?.kind.label(skis: skis) ?? "Colour", systemImage: "paintpalette")
-                .font(Typeface.sans(16, .bold))
+                .font(Typeface.map(16, .bold))
+                .lineLimit(1).minimumScaleFactor(0.7)
                 .padding(.horizontal, Tokens.s8)
                 .frame(minHeight: Theme.minTarget)
                 .foregroundStyle(shown == nil ? Theme.text : Theme.onAccent)
@@ -186,7 +212,7 @@ struct MapControls: View {
                 if tools.locating == .finding {
                     ProgressView()
                 } else {
-                    Image(systemName: tools.locating == .following ? "location.fill" : "location")
+                    Image(systemName: tools.locating == .following ? "location.fill" : "location").font(.system(size: 17))
                 }
             }
             .frame(width: Theme.minTarget, height: Theme.minTarget)
@@ -227,9 +253,9 @@ struct MapNote: View {
                 Text("You are outside this map, so there is nothing here to show around you.")
             }
         }
-        .font(Typeface.sans(15))
+        .font(Typeface.map(15))
         .foregroundStyle(Theme.text)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: 420, alignment: .leading)
         .cardStyle()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("map-note")

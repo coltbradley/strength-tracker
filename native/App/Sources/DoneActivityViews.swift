@@ -89,6 +89,7 @@ struct DoneActivityRows: View {
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { open = nil } } }
             }
+            .staysUpright()
             .routeMaps()
         }
     }
