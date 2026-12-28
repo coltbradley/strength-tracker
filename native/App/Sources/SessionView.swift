@@ -17,6 +17,7 @@ struct SessionView: View {
     @State private var showRpe = false
     @State private var noting: SetRow?
     @State private var skipping: Entry?
+    @State private var swapping: Entry?
     /// The exercise whose own settings are open (ExercisePrefsSheet).
     @State private var configuring: Entry?
     @State private var demo: ExerciseDemoSheet.Target?
@@ -78,6 +79,7 @@ struct SessionView: View {
             .sheet(isPresented: $adding) { AddExerciseSheet(model: model) }
             .sheet(item: $noting) { s in NoteSheet(model: model, target: s) }
             .sheet(item: $skipping) { e in SkipSheet(model: model, entry: e) }
+            .sheet(item: $swapping) { e in SwapSheet(model: model, entry: e) }
             .sheet(item: $demo) { ExerciseDemoSheet(account: model.account, target: $0) }
             .sheet(isPresented: $reporting) {
                 NavigationStack {
@@ -109,6 +111,9 @@ struct SessionView: View {
                 Button("Finish session") { finishing = true }
                 Button("Add exercise") { adding = true }
                 if let e = focus {
+                    if model.skips[e.id]?.scope != .exercise {
+                        Button("Do something else") { swapping = e }.disabled(!model.ready)
+                    }
                     Button("\(e.name) settings") { configuring = e }
                 }
                 Button("Report a problem") { reporting = true }
@@ -178,6 +183,7 @@ struct SessionView: View {
                         .accessibilityLabel("How to do \(e.name)")
                         .accessibilityIdentifier("show-demo")
                     }
+                    if let from = model.replaced(by: e) { standingIn(e, for: from) }
                     progress(e)
                     if let skip = model.skips[e.id], skip.scope == .exercise {
                         skippedBlock(e, skip)
@@ -187,6 +193,7 @@ struct SessionView: View {
                             if rest.isOver { RestOverLine(startedAt: r.startedAt) } else { RestBlock(rest: r) }
                         }
                         facts(e)
+                        if !isDone { WarmUpHelp(model: model, entry: e).id(e.id) }
                         if !isDone { LoadPicture(model: model, entry: e, compact: resting != nil && !rest.isOver, openSettings: { configuring = e }) }
                     }
                     if let last = model.lastSet { LastSetCard(model: model, last: last, fixing: $fixing) }
@@ -235,10 +242,27 @@ struct SessionView: View {
         }
     }
 
+    /// Which lift this one is done in place of, and the way back while nothing is logged on it.
+    func standingIn(_ e: Entry, for from: Entry) -> some View {
+        HStack(spacing: Tokens.s4) {
+            Text("In place of \(from.name)").font(Words.body).foregroundStyle(Theme.textDim)
+                .accessibilityIdentifier("swapped-from")
+            Spacer(minLength: 0)
+            if model.canUndoSwap(from) {
+                Button("Undo") { model.unskip(from) }.buttonStyle(LinkButtonStyle())
+                    .accessibilityLabel("Go back to \(from.name)")
+                    .accessibilityIdentifier("swap-undo")
+            }
+        }
+    }
+
     func skippedBlock(_ e: Entry, _ skip: SkipRecord) -> some View {
         VStack(alignment: .leading, spacing: Tokens.s4) {
             Text("Skipped").eyebrow(Theme.danger, weight: .bold)
-            if let r = skip.reason { Text(r).font(Typeface.sans(16)).foregroundStyle(Theme.text) }
+            if let r = model.skipReason(e.id) { Text(r).font(Typeface.sans(16)).foregroundStyle(Theme.text) }
+            if model.canUndoSwap(e), let x = model.standIn(for: e) {
+                Text("\(x.name) is in its place.").font(Typeface.sans(16)).foregroundStyle(Theme.text)
+            }
             Text("Recorded when you finish, so the coach knows why.").font(Typeface.sans(14)).foregroundStyle(Theme.textDim)
             Button("Unskip") { model.unskip(e) }.buttonStyle(KeyButtonStyle()).fixedSize()
                 .accessibilityIdentifier("unskip")
@@ -420,6 +444,10 @@ struct LastSetCard: View {
                 Text(line)
                     .font(Typeface.sans(17, .bold)).foregroundStyle(Theme.text)
                     .accessibilityIdentifier("last-set-line")
+                if let best = model.bestText(last.row) {
+                    Text(best).font(Words.noteStrong).foregroundStyle(Theme.accent)
+                        .accessibilityIdentifier("last-set-best")
+                }
                 if let note = model.notes[last.row.id] {
                     Text("Note · \(note)").font(Typeface.sans(14)).foregroundStyle(Theme.text)
                         .accessibilityIdentifier("last-set-note")
@@ -1065,6 +1093,7 @@ struct FinishedLiftRow: View {
             Text(lift.name).font(Words.strong).foregroundStyle(Theme.text)
             Text(lift.done(unit)).font(Words.body)
                 .foregroundStyle(lift.sets.isEmpty ? Theme.textDim : Theme.text)
+            if let best = Bests.words(lift.bests) { Text(best).font(Words.noteStrong).foregroundStyle(Theme.accent) }
             if let rest = lift.skippedRest { Text(rest).font(Words.note).foregroundStyle(Theme.textDim) }
             if let last = lift.lastTime(unit) { Text(last).font(Words.note).foregroundStyle(Theme.textDim) }
         }
@@ -1144,6 +1173,8 @@ struct SkipSheet: View {
     let entry: Entry
     @Environment(\.dismiss) private var dismiss
     @State private var reason = ""
+    @State private var isSwapping = false
+    @State private var detent = PresentationDetent.medium
 
     var hasUnloggedWarmups: Bool {
         entry.brackets.contains { $0.setType == .warmup } && !model.setsFor(entry).contains { $0.row.setType == .warmup }
@@ -1151,41 +1182,57 @@ struct SkipSheet: View {
 
     var body: some View {
         NavigationStack {
-            VStack(alignment: .leading, spacing: Tokens.s8) {
-                Text("Skip \(entry.name)?").font(Typeface.sans(24, .heavy)).foregroundStyle(Theme.text)
-                VStack(alignment: .leading, spacing: Tokens.s4) {
-                    Text("Why (optional)").eyebrow(weight: .bold)
-                    TextField("Sore shoulder, no rack free…", text: $reason)
-                        .font(Typeface.sans(18))
-                        .padding(.horizontal, Tokens.s8).frame(minHeight: Tokens.tap)
-                        .background(Theme.input, in: RoundedRectangle(cornerRadius: Tokens.rCard))
-                        .overlay(RoundedRectangle(cornerRadius: Tokens.rCard).stroke(Theme.controlOutline, lineWidth: 1.5))
-                        .accessibilityIdentifier("skip-reason")
-                    Text("\(reason.count)/200").font(Typeface.mono(12)).foregroundStyle(reason.count > 200 ? Theme.danger : Theme.textDim)
-                }
-                Button("Skip exercise") {
-                    model.skip(entry, scope: .exercise, reason: reason)
-                    dismiss()
-                }
-                .buttonStyle(PrimaryButtonStyle(height: Tokens.tap, size: 20, enabled: reason.count <= 200))
-                .disabled(reason.count > 200)
-                .accessibilityIdentifier("skip-confirm")
-                if hasUnloggedWarmups {
-                    Button("Already warm · skip warm-ups only") {
-                        model.skip(entry, scope: .warmups, reason: reason)
-                        dismiss()
-                    }
-                    .buttonStyle(KeyButtonStyle(height: Tokens.tap))
-                }
-                Text("Skips are saved when you finish the session, so the coach can plan around them.")
-                    .font(Typeface.sans(14)).foregroundStyle(Theme.textDim)
-                Spacer()
+            ScrollView {
+                content.padding(Theme.gutter)
             }
-            .padding(Theme.gutter)
+            .scrollDismissesKeyboard(.interactively)
             .background(Theme.paper.ignoresSafeArea())
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+            .navigationDestination(isPresented: $isSwapping) {
+                SwapList(model: model, entry: entry, reason: reason) { dismiss() }
+            }
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.medium, .large], selection: $detent)
+    }
+
+    var content: some View {
+        VStack(alignment: .leading, spacing: Tokens.s8) {
+            Text("Skip \(entry.name)?").font(Typeface.sans(24, .heavy)).foregroundStyle(Theme.text)
+            VStack(alignment: .leading, spacing: Tokens.s4) {
+                Text("Why (optional)").eyebrow(weight: .bold)
+                TextField("Sore shoulder, no rack free…", text: $reason)
+                    .font(Typeface.sans(18))
+                    .padding(.horizontal, Tokens.s8).frame(minHeight: Tokens.tap)
+                    .background(Theme.input, in: RoundedRectangle(cornerRadius: Tokens.rCard))
+                    .overlay(RoundedRectangle(cornerRadius: Tokens.rCard).stroke(Theme.controlOutline, lineWidth: 1.5))
+                    .accessibilityIdentifier("skip-reason")
+                Text("\(reason.count)/200").font(Typeface.mono(12)).foregroundStyle(reason.count > 200 ? Theme.danger : Theme.textDim)
+            }
+            Button("Skip exercise") {
+                model.skip(entry, scope: .exercise, reason: reason)
+                dismiss()
+            }
+            .buttonStyle(PrimaryButtonStyle(height: Tokens.tap, size: 20, enabled: reason.count <= 200))
+            .disabled(reason.count > 200)
+            .accessibilityIdentifier("skip-confirm")
+            Button("Do something else") {
+                detent = .large
+                isSwapping = true
+            }
+            .buttonStyle(KeyButtonStyle(height: Tokens.tap))
+            .disabled(reason.count > 200 || !model.ready)
+            .accessibilityIdentifier("swap-open")
+            if hasUnloggedWarmups {
+                Button("Already warm · skip warm-ups only") {
+                    model.skip(entry, scope: .warmups, reason: reason)
+                    dismiss()
+                }
+                .buttonStyle(KeyButtonStyle(height: Tokens.tap))
+            }
+            Text("Skips are saved when you finish the session, so the coach can plan around them.")
+                .font(Typeface.sans(14)).foregroundStyle(Theme.textDim)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

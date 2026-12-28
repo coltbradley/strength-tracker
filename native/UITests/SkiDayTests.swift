@@ -22,6 +22,12 @@ final class SkiDayTests: XCTestCase {
         e.tap()
     }
 
+    /// The page under an open map has a playhead of its own.
+    private func topmost(_ all: XCUIElementQuery) -> XCUIElement {
+        XCTAssertTrue(all.firstMatch.waitForExistence(timeout: 8))
+        return all.element(boundBy: all.count - 1)
+    }
+
     private func reach(_ e: XCUIElement, in app: XCUIApplication) {
         for _ in 0..<8 where !(e.exists && e.isHittable) { app.swipeUp() }
         XCTAssertTrue(e.exists && e.isHittable, "\(e) out of reach")
@@ -136,12 +142,14 @@ final class SkiDayTests: XCTestCase {
         tapWhenReady(whole)
         XCTAssertTrue(whole.waitForNonExistence(timeout: 5))
 
-        // The whole day on the painted map, by speed.
+        // The whole day on the painted map, by speed. That tap can scroll the
+        // page, and the middle of a half-hidden map is not the map.
+        for _ in 0..<3 { app.swipeDown() }
         tapWhenReady(app.buttons["run-map"])
         tapWhenReady(app.buttons["map-tint"])
         tapWhenReady(app.buttons["Speed"].firstMatch)
         XCTAssertTrue(app.descendants(matching: .any)["tint-legend"].firstMatch.waitForExistence(timeout: 5))
-        tapWhenReady(app.buttons["highlight-Fastest"])
+        tapWhenReady(topmost(app.buttons.matching(identifier: "highlight-Fastest")))
         shot(app, "ski-trail-map-speed", theme, after: 2)
         app.buttons["map-tint"].tap()
         tapWhenReady(app.buttons["One colour"].firstMatch)

@@ -102,6 +102,12 @@ final class WalkthroughScreenshots: XCTestCase {
 
         XCTAssertTrue(app.staticTexts["plate-text"].exists, "the plate picture is drawn for a barbell")
         XCTAssertTrue(app.staticTexts["last-time"].waitForExistence(timeout: 5), "Last time is shown")
+        // The rack is taken: what would do instead, and back without choosing.
+        tapWhenReady(app.buttons["session-menu"])
+        tapWhenReady(app.buttons["Do something else"])
+        XCTAssertTrue(app.buttons["swap-ex-legpress"].waitForExistence(timeout: 8))
+        shot(app, "03b-something-else", mode)
+        app.buttons["Cancel"].firstMatch.tap()
         app.buttons["log-set"].tap()
         sleep(2) // the demo transport acknowledges after a moment: On this phone -> Saved
         shot(app, "04-rest-last-set", mode)
@@ -222,6 +228,10 @@ final class WalkthroughScreenshots: XCTestCase {
         XCTAssertTrue(app.staticTexts["Left knee felt fine, stopped a rep early."].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Face Pull · Cable station busy"].exists)
         shot(app, "16-past-session", mode)
+        tapWhenReady(app.buttons["session-share"])
+        XCTAssertTrue(app.descendants(matching: .any)["session-picture"].firstMatch.waitForExistence(timeout: 5))
+        shot(app, "16b-share-picture", mode)
+        app.buttons["picture-close"].tap()
         // A lift's name leads to its page.
         for _ in 0..<3 where !app.buttons["session-lift-ex-squat"].isHittable { app.swipeUp() }
         app.buttons["session-lift-ex-squat"].tap()

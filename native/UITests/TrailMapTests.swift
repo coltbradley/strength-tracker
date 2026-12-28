@@ -83,8 +83,12 @@ final class TrailMapTests: XCTestCase {
             shot(app, "trail-map-\(kind.lowercased().replacingOccurrences(of: " ", with: "-"))", theme)
         }
         // One tap and the playhead is at the day's best.
-        tapWhenReady(app.buttons["highlight-Fastest minute"])
-        XCTAssertTrue((app.descendants(matching: .any)["playhead"].firstMatch.value as? String ?? "").contains("Pace"))
+        // The page under the map has a playhead of its own.
+        let best = app.buttons.matching(identifier: "highlight-Fastest minute")
+        XCTAssertTrue(best.firstMatch.waitForExistence(timeout: 8))
+        best.element(boundBy: best.count - 1).tap()
+        let playheads = app.descendants(matching: .any).matching(identifier: "playhead")
+        XCTAssertTrue((playheads.element(boundBy: playheads.count - 1).value as? String ?? "").contains("Pace"))
         shot(app, "trail-map-highlight", theme)
         // Remembered, until it is one colour again.
         app.buttons["Done"].tap()

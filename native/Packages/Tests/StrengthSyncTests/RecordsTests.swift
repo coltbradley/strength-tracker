@@ -284,6 +284,42 @@ private func setRow(_ id: String, _ ex: String, _ s: String, _ at: String) -> Se
     }
 }
 
+/// What a best is read against: all of a lift's past, or nothing.
+@Suite struct LiftHistoryTests {
+    private func rows(_ n: Int) -> String {
+        "[" + (0..<n).map { i in
+            #"{"id":"s\#(i)","session_id":"A","exercise_id":"squat","set_index":\#(i),"set_type":"working","load_kg":100,"reps":5,"performed_at":"2026-12-07T10:00:00+00:00","load_entry":"total","entered_load":null,"rpe":null}"#
+        }.joined(separator: ",") + "]"
+    }
+    private func source(_ answers: [(Int, String)]) throws -> RecordService { RecordService(reads: try reads(Script(answers)), ownerId: "o") }
+
+    @Test func oneReadIsAllOfAShortLogWithThisPhonesOverIt() async throws {
+        let log = try MutationLog.inMemory(ownerId: "o")
+        try SessionWrites.logSet(log, setRow("new", "squat", "D", "2026-12-08T09:00:00.000Z"))
+        let h = try #require(await try source([(200, rows(2))]).history(of: "squat", besides: "D", log: try log.all()))
+        #expect(h.sets.map(\.id) == ["s0", "s1", "new"] && h.older.isEmpty)
+        #expect(h.sets[0].set.kg == 100 && h.sets[0].set.entry == "total")
+    }
+
+    @Test func aLongLogAddsTheRecordsItsSetsDoNotHold() async throws {
+        func point(_ kg: Int, _ reps: Int, _ session: String) -> String {
+            #"{"kind":"rep_capacity","load_kg":\#(kg),"measure":"reps","session_id":"\#(session)","performed_at":"2026-01-01T00:00:00+00:00","best_value":\#(reps)}"#
+        }
+        let points = "[\(point(120, 3, "old")),\(point(100, 5, "A")),\(point(130, 1, "now"))]"
+        let h = try #require(await try source([(200, rows(400)), (200, "[]"), (200, "[]"), (200, points)]).history(of: "squat", besides: "now", log: []))
+        #expect(h.sets.count == 400 && h.older == [.init(kg: 120, reps: 3)])
+    }
+
+    @Test func halfAPastIsNone() async throws {
+        #expect(await try source([(-1, "")]).history(of: "squat", besides: "D", log: []) == nil)
+        #expect(await try source([(200, rows(400)), (-1, "")]).history(of: "squat", besides: "D", log: []) == nil)
+        // A saved copy may lack what another device has logged since.
+        let s = try source([(200, rows(1)), (-1, "")])
+        #expect(await s.history(of: "squat", besides: "D", log: []) != nil)
+        #expect(await s.history(of: "squat", besides: "D", log: []) == nil)
+    }
+}
+
 @Suite struct GoalTests {
     @Test func targetsStepInTheUnitTheLifterReads() {
         #expect(Records.stepGoalKg(140, up: true, unit: .kg) == 142.5)

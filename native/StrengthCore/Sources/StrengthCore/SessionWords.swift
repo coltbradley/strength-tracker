@@ -69,6 +69,15 @@ public enum SessionWords {
         return out
     }
 
+    /// Why a lift was skipped, as the coach reads it: what was done in its
+    /// place, once something was, then the lifter's own words. The column
+    /// holds 200 characters, and it is the lifter's words that give way.
+    public static func skipReason(did instead: String?, _ reason: String?) -> String? {
+        let words = reason?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let all = [instead.map { "Did \($0) instead" }, words.isEmpty ? nil : words].compactMap { $0 }.joined(separator: ". ")
+        return all.isEmpty ? nil : String(all.prefix(200))
+    }
+
     /// Nothing left to do: every exercise is met or skipped. An exercise with
     /// no plan is "met" after one set, so while one is open only the lifter
     /// knows whether more is coming, and the editor stays.
@@ -87,9 +96,11 @@ public struct FinishedLift: Equatable, Sendable {
     public var last: [WrittenSet]
     public var isSkipped: Bool
     public var reason: String?
+    /// The reps this session has the lifter's heaviest set for (`Bests`).
+    public var bests: [Int]
 
     public init(exerciseId: String, name: String, sets: [WrittenSet], warmups: [WrittenSet], last: [WrittenSet],
-                isSkipped: Bool = false, reason: String? = nil) {
+                isSkipped: Bool = false, reason: String? = nil, bests: [Int] = []) {
         self.exerciseId = exerciseId
         self.name = name
         self.sets = sets
@@ -97,6 +108,7 @@ public struct FinishedLift: Equatable, Sendable {
         self.last = last
         self.isSkipped = isSkipped
         self.reason = reason
+        self.bests = bests
     }
 
     /// What was done: "112.5 kg × 5, 5, 4", "Warm-up only · 60 kg × 15",

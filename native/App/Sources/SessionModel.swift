@@ -187,6 +187,9 @@ final class SessionModel {
     var settings = DeviceSettings()
     /// "Last time" per exercise (the previous session's run).
     var lastActuals: [String: LastActual] = [:]
+    /// What each lift's bests are read against; none for one that could not be read.
+    private var histories: [String: LiftHistory] = [:]
+    private var readingHistory: Set<String> = []
     /// Entries skipped in THIS session (written as session_skips at Finish).
     var skips: [String: SkipRecord] = [:]
     /// The newest note on each set this phone wrote.
@@ -278,6 +281,7 @@ final class SessionModel {
         // The sets can say the first exercise is already done, unless the lifter has moved on.
         if openEntryId == opening { openEntryId = firstUnfinished()?.id ?? openEntryId ?? entries.first?.id }
         ready = true
+        readHistories()
         await readServerNotes()
     }
 
@@ -317,13 +321,36 @@ final class SessionModel {
     /// sets have no home, so every logged set is visible somewhere.
     private func rebuildEntries() {
         guard planLoaded else { return }
+        // What a stand-in took over from the lift it replaced (this phone's, never the plan's).
+        let takenOver = Dictionary(extras.map { ("extra:\($0.id)", $0.scheme ?? []) }, uniquingKeysWith: { a, _ in a })
         let core = Entries.buildEntries(rxRows, extras.map { SessionExtra(exerciseId: $0.id, name: $0.name) }, sets,
                                         exerciseInfo.values.map { (id: $0.id, name: $0.name) })
-        entries = core.map { c in
-            Entry(id: c.key, exerciseId: c.exerciseId, name: c.name, brackets: c.brackets.compactMap { rxById[$0.id] },
-                  supersetGroup: c.brackets.first?.supersetGroup, section: c.brackets.first?.section,
-                  equipment: exerciseInfo[c.exerciseId]?.equipment)
+        let built = core.map { c in
+            let rows = takenOver[c.key] ?? c.brackets.compactMap { rxById[$0.id] }
+            return Entry(id: c.key, exerciseId: c.exerciseId, name: c.name, brackets: rows,
+                         supersetGroup: rows.first?.supersetGroup, section: rows.first?.section,
+                         equipment: exerciseInfo[c.exerciseId]?.equipment)
         }
+        entries = Self.placed(built, extras)
+    }
+
+    /// A stand-in goes right after the lift it replaced, taking its turn in the
+    /// round. One done on its own goes after the superset, which it would split.
+    private static func placed(_ built: [Entry], _ extras: [ExtraExercise]) -> [Entry] {
+        var out = built
+        for x in extras where !(x.scheme ?? []).isEmpty {
+            guard let from = out.firstIndex(where: { $0.id == "extra:\(x.id)" }) else { continue }
+            let mine = out.remove(at: from)
+            guard var at = out.firstIndex(where: { $0.id == x.insteadOf }) else {
+                out.insert(mine, at: from)
+                continue
+            }
+            if let group = out[at].supersetGroup, group != mine.supersetGroup {
+                while at + 1 < out.count, out[at + 1].supersetGroup == group { at += 1 }
+            }
+            out.insert(mine, at: at + 1)
+        }
+        return out
     }
 
     // MARK: per-entry reads
@@ -337,7 +364,9 @@ final class SessionModel {
     /// Done (Entries.entryMet: the target met, one set for an unprescribed
     /// entry), or skipped for today.
     func isFinished(_ e: Entry) -> Bool {
-        skips[e.id]?.scope == .exercise || Entries.entryMet(e.core, setsFor(e))
+        if skips[e.id]?.scope == .exercise { return true }
+        // Warming up for an added lift is not doing it.
+        return e.brackets.isEmpty ? count(e, .working) > 0 : Entries.entryMet(e.core, setsFor(e))
     }
 
     static func kind(of s: LoggedSet) -> BracketKind { s.row.setType == .warmup ? .warmup : .working }
@@ -357,7 +386,9 @@ final class SessionModel {
     }
 
     /// How far along `e` is, counted as its target is (Entries.progressSets).
-    func progress(_ e: Entry) -> Int { Entries.progressSets(e.core, setsFor(e)) }
+    func progress(_ e: Entry) -> Int {
+        e.brackets.isEmpty ? count(e, .working) : Entries.progressSets(e.core, setsFor(e))
+    }
 
     /// The prescription `e`'s next set stamps.
     func nextBracket(_ e: Entry) -> ResolvedPrescription? {
@@ -403,7 +434,7 @@ final class SessionModel {
                                skipped: skipped || warmupsSkipped(e), rule: owed == 0 ? .noneOwed : .byTarget)
         case .working:
             if e.brackets.isEmpty {
-                return RoundMember(id: e.id, progress: setsFor(e).count, target: 0, skipped: skipped, rule: .oneSet)
+                return RoundMember(id: e.id, progress: count(e, .working), target: 0, skipped: skipped, rule: .oneSet)
             }
             let work = Int(Entries.workingSets(e.core))
             return RoundMember(id: e.id, progress: count(e, .working), target: work, skipped: skipped,
@@ -541,7 +572,9 @@ final class SessionModel {
     /// A label only: which member closes a round depends on what is skipped
     /// and logged, and is decided by SupersetRounds.logDecision, never by position.
     func supersetLabel(_ e: Entry) -> String? {
-        Entries.supersetInfo(entries.map(\.core)).first { $0.key == e.id }?.tag.tag
+        // A stand-in takes the turn of the lift it replaced, and its label.
+        let turns = entries.filter { $0.supersetGroup == nil || standIn(for: $0)?.supersetGroup != $0.supersetGroup }
+        return Entries.supersetInfo(turns.map(\.core)).first { $0.key == e.id }?.tag.tag
     }
 
     // MARK: drafts
@@ -561,7 +594,10 @@ final class SessionModel {
         var carried: TypedValue?
         // The last set carries forward only within its own bracket: a ramp's
         // next bracket stages its own plan (the warmup's 60 is not the top set).
-        let sameBracket = logged.last.map { bracket == nil || $0.row.prescriptionId == bracket?.id } ?? false
+        // A stand-in's brackets are this phone's own, so its sets name none of them.
+        let sameBracket = logged.last.map {
+            bracket == nil || (Self.link(bracket) == nil ? e.bracket(kind, after: logged.count - 1)?.id : $0.row.prescriptionId) == bracket?.id
+        } ?? false
         let carryFrom = sameBracket ? logged.last?.row : nil
         if let last = carryFrom, !e.isTick {
             if let el = last.enteredLoad, let eu = last.enteredUnit.flatMap(LoadUnit.init(rawValue:)),
@@ -584,7 +620,8 @@ final class SessionModel {
         }
         // Neither carried nor planned: this exercise's last set here, then last
         // session's, then the lifter's fallback (prefill.ts).
-        let last = setsFor(e).last?.row ?? lastActuals[e.exerciseId]?.top
+        // A warm-up says nothing about the work after it.
+        let last = setsFor(e).last { kind == .warmup || Self.kind(of: $0) == .working }?.row ?? lastActuals[e.exerciseId]?.top
         let planned = bracket.map { $0.resolvedLoadKg != nil || $0.loadKg != nil || $0.enteredLoad != nil } ?? false
         if carryFrom == nil, !planned, !e.isTick {
             let staged = Prefill.field(
@@ -663,11 +700,12 @@ final class SessionModel {
             : SupersetRounds.logDecision(members: run.members, mine: run.mine)
         // The in-round gap is not a rest: a set logged while another member is
         // already ahead this round records null (AGENTS superset rule).
+        let isOwnWarmUp = kind == .warmup && e.warmupSets == 0
         let restBefore: Int? = decision.recordsRest ? rest.elapsed(sessionId: session.id) : nil
         let nextIndex = (sets.filter { $0.row.exerciseId == e.exerciseId }.map(\.row.setIndex).max() ?? -1) + 1
         let row = SetRow(
             id: UUID().uuidString.lowercased(), sessionId: session.id, exerciseId: e.exerciseId,
-            prescriptionId: bracket?.id, setIndex: nextIndex, setType: d.setType, loadKg: built.loadKg,
+            prescriptionId: Self.link(bracket), setIndex: nextIndex, setType: d.setType, loadKg: built.loadKg,
             reps: (e.isTick || e.isTimed) ? 0 : d.reps, performedAt: ISOTime.string(Date()),
             restSecondsActual: restBefore, loadEntry: built.loadEntry.rawValue, enteredLoad: built.enteredLoad,
             enteredUnit: built.enteredUnit?.rawValue, rpe: e.isTick ? nil : d.rpe,
@@ -693,8 +731,17 @@ final class SessionModel {
         let nk = nextKind(e)
         drafts[e.id] = nk == kind && e.bracket(nk, after: count(e, nk))?.id == bracket?.id ? next : nil
         account.flushSoon()
+        readHistories()
 
         if isFinished(e) { drafts[e.id] = nil }
+        // Warming up keeps the lifter where they are, with no countdown: the
+        // plan asked for no such set, and the plates are what the time goes on.
+        if isOwnWarmUp {
+            openEntryId = e.id
+            rest.start(sessionId: session.id, seconds: restSeconds(e, bracket: bracket), shown: false, sound: false,
+                       exerciseName: e.name, next: nil)
+            return true
+        }
         // Next: the member still owing this round, else the next round's
         // first; once the whole run is finished, the first unfinished entry.
         let upNext = decision.next.flatMap { id in entries.first { $0.id == id } } ?? firstUnfinished()
@@ -819,15 +866,198 @@ final class SessionModel {
     }
 
     func addExtra(_ x: ExerciseInfo) {
+        addExtra(ExtraExercise(id: x.id, name: x.name, equipment: x.equipment))
+        openEntryId = entries.first { $0.exerciseId == x.id }?.id
+    }
+
+    private func addExtra(_ x: ExtraExercise) {
         var stored = (try? account.log.value([ExtraExercise].self, for: "session_extras:\(session.id)")) ?? extras
         if !stored.contains(where: { $0.id == x.id }) {
-            stored.append(ExtraExercise(id: x.id, name: x.name, equipment: x.equipment))
+            stored.append(x)
             try? account.log.setValue(stored, for: "session_extras:\(session.id)")
         }
         extras = stored
-        if exerciseInfo[x.id] == nil { exerciseInfo[x.id] = x }
+        if exerciseInfo[x.id] == nil { exerciseInfo[x.id] = ExerciseInfo(id: x.id, name: x.name, equipment: x.equipment) }
         rebuildEntries()
+        readLastTime(x.id)
+        readHistories()
+    }
+
+    /// An added lift says what was done last time too, once that is read.
+    private func readLastTime(_ id: String) {
+        guard lastActuals[id] == nil else { return }
+        let reads = account.reads, sessionId = session.id
+        Task {
+            let last = await Self.lastActuals([id], reads, excluding: sessionId)
+            lastActuals.merge(last) { held, _ in held }
+        }
+    }
+
+    // MARK: doing something else (the rack is taken)
+
+    /// The bracket a set may name: the plan's own row, never one made here.
+    static func link(_ b: ResolvedPrescription?) -> String? { Entries.isLocalBracket(b?.id) ? nil : b?.id }
+
+    /// Do `x` in place of `e`: `e` is skipped, `x` is an added exercise, and the
+    /// plan is not touched. `x` takes over the sets and reps `e` still owed.
+    /// Taken back by `unskip(e)` until a set of `x` is logged.
+    @discardableResult
+    func swap(_ e: Entry, for x: ExerciseInfo, reason: String?) -> Bool {
+        guard ready, x.id != e.exerciseId else { return false }
+        // Changing one's mind about a stand-in replaces it, and leaves no trace of it.
+        if let origin = replaced(by: e), setsFor(e).isEmpty {
+            let words = (reason ?? "").isEmpty ? skips[origin.id]?.reason : reason
+            unskip(origin)
+            openEntryId = origin.id
+            return x.id == origin.exerciseId || swap(origin, for: x, reason: words)
+        }
+        let isHere = entries.contains { $0.exerciseId == x.id }
+        if !isHere {
+            addExtra(ExtraExercise(id: x.id, name: x.name, equipment: x.equipment, insteadOf: e.id, scheme: owed(e, by: x)))
+        }
+        skip(e, scope: .exercise, reason: reason)
+        if !isHere {
+            skips[e.id]?.instead = x.id
+            persistSkips()
+        }
         openEntryId = entries.first { $0.exerciseId == x.id }?.id
+        return true
+    }
+
+    /// What `x` takes over from `e`: the working sets still to do, their reps
+    /// and rest, and no load, which was the other lift's.
+    private func owed(_ e: Entry, by x: ExerciseInfo) -> [ResolvedPrescription] {
+        guard !e.isTick else { return [] }
+        var gone = count(e, .working)
+        let isFresh = gone == 0
+        return e.brackets.filter { $0.setType != .warmup }.enumerated().compactMap { i, b in
+            let left = b.sets - min(gone, b.sets)
+            gone -= b.sets - left
+            guard left > 0 else { return nil }
+            var r = b
+            r.id = "\(Entries.localBracket)\(x.id):\(i)"
+            r.exerciseId = x.id
+            r.exerciseName = x.name
+            r.sets = left
+            (r.notes, r.loadKg, r.loadPctTm, r.resolvedLoadKg) = (nil, nil, nil, nil)
+            (r.loadEntry, r.enteredLoad, r.enteredUnit) = (nil, nil, nil)
+            // Part way through a round it cannot catch up with, it is done on its own.
+            if !isFresh { r.supersetGroup = nil }
+            return r
+        }
+    }
+
+    /// The exercise done in place of a skipped one.
+    func standIn(for e: Entry) -> Entry? {
+        skips[e.id]?.instead.flatMap { id in entries.first { $0.exerciseId == id } }
+    }
+
+    /// The skipped exercise `e` stands in for.
+    func replaced(by e: Entry) -> Entry? {
+        entries.first { skips[$0.id]?.instead == e.exerciseId }
+    }
+
+    /// Nothing was logged on what `e` was swapped for, so the swap can be taken back.
+    func canUndoSwap(_ e: Entry) -> Bool { standIn(for: e).map { setsFor($0).isEmpty } ?? false }
+
+    /// Why the entry `id` was skipped, with what was really done in its place.
+    func skipReason(_ id: String) -> String? {
+        guard let skip = skips[id] else { return nil }
+        let done = skip.instead.flatMap { x in entries.first { $0.exerciseId == x } }.flatMap { setsFor($0).isEmpty ? nil : $0.name }
+        return SessionWords.skipReason(did: done, skip.reason)
+    }
+
+    /// What else trains what `e` does, what was done before first, each with
+    /// its last sets. The past is waited for only a moment: the rack is taken now.
+    func alternatives(to e: Entry, in library: [ExerciseInfo]) async -> [Alternative] {
+        let target = replaced(by: e) ?? e
+        guard let planned = library.first(where: { $0.id == target.exerciseId })?.libraryLift else { return [] }
+        let here = Set(entries.map(\.exerciseId)), all = library.map(\.libraryLift)
+        let near = Alternatives.suggest(for: planned, from: all, excluding: here, limit: 60)
+        guard !near.isEmpty else { return [] }
+        let reads = account.reads, sessionId = session.id, ids = near.map(\.id)
+        let asked = Task { await Self.lastActuals(ids, reads, excluding: sessionId) }
+        let patience = Task {
+            // Cancelled, the read answers with what this phone holds.
+            if (try? await Task.sleep(for: .seconds(2))) != nil { asked.cancel() }
+        }
+        let last = await asked.value
+        patience.cancel()
+        lastActuals.merge(last) { held, _ in held }
+        let done = last.sorted { $0.value.top.performedAt > $1.value.top.performedAt }.map(\.key)
+        let byId = Dictionary(library.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        return Alternatives.suggest(for: planned, from: near, done: done, limit: 5).compactMap { x in
+            byId[x.id].map { Alternative(exercise: $0, last: last[x.id].flatMap(lastTimeText)) }
+        }
+    }
+
+    // MARK: bests
+
+    /// One lift at a time, the open one first, behind everything else. One
+    /// that could not be read is asked for again when the next set is logged.
+    private func readHistories() {
+        let ids = [openEntryId.flatMap { id in entries.first { $0.id == id }?.exerciseId }].compactMap { $0 } + entries.map(\.exerciseId)
+        var seen: Set<String> = []
+        let wanted = ids.filter { histories[$0] == nil && !readingHistory.contains($0) && seen.insert($0).inserted }
+        guard !wanted.isEmpty else { return }
+        readingHistory.formUnion(wanted)
+        let records = account.records, sessionId = session.id
+        Task {
+            let log = (try? account.log.all()) ?? []
+            for id in wanted {
+                if let h = await records.history(of: id, besides: sessionId, log: log) { histories[id] = h }
+                readingHistory.remove(id)
+            }
+        }
+    }
+
+    private func session(of exerciseId: String) -> [PastSet] {
+        sets.map(\.row).filter { $0.exerciseId == exerciseId }.compactMap { PastSet($0) }
+    }
+
+    private func isHandHeld(_ exerciseId: String) -> Bool {
+        Bests.isHandHeld(equipment: exerciseInfo[exerciseId]?.equipment, name: exerciseInfo[exerciseId]?.name ?? "")
+    }
+
+    /// "Most you have done for 5", when `s` was.
+    func bestText(_ s: SetRow) -> String? {
+        guard let set = PastSet(s) else { return nil }
+        return Bests.reps(of: set, session: session(of: s.exerciseId), history: histories[s.exerciseId], isHandHeld: isHandHeld(s.exerciseId))
+            .flatMap { Bests.words([$0]) }
+    }
+
+    /// The bests of this session that still stand.
+    func bests(_ exerciseId: String) -> [Int] {
+        Bests.standing(session: session(of: exerciseId), history: histories[exerciseId], isHandHeld: isHandHeld(exerciseId))
+    }
+
+    // MARK: warming up
+
+    /// The way up to `e`'s first working set, where the plan names none, on
+    /// this gym's bar and plates. Gone once the work has begun.
+    func warmUpSteps(_ e: Entry) -> [WarmUpStep] {
+        let p = presentation(e)
+        guard e.warmupSets == 0, !e.isTick, !e.isTimed, skips[e.id] == nil, count(e, .working) == 0, !p.perSide,
+              let total = stagedTotalKg(e) else { return [] }
+        switch p.picture {
+        case .plates where p.baseKnown:
+            return WarmUp.steps(workingKg: total, kit: .plates(baseKg: p.baseKg, inventoryKg: plateInventory), unit: unit)
+        case .stack:
+            return WarmUp.steps(workingKg: total, kit: .stack(stepKg: p.stepKg), unit: unit)
+        default: return []
+        }
+    }
+
+    func isLogged(_ step: WarmUpStep, for e: Entry) -> Bool {
+        setsFor(e).contains { Self.kind(of: $0) == .warmup && abs($0.row.loadKg - step.kg) < 0.02 }
+    }
+
+    /// One tap logs the step as an ordinary warm-up set. What is staged for the work stays staged.
+    func logWarmUp(_ step: WarmUpStep, for e: Entry) {
+        let staged = drafts[e.id]
+        log(e, draft: Draft(load: jsNumberText(step.value), reps: step.reps, rpe: nil, durationSeconds: 0, setType: .warmup,
+                            loadEntry: .total, source: nil, carried: nil, carriedText: nil))
+        drafts[e.id] = staged
     }
 
     // MARK: discard (ST-148)
@@ -894,13 +1124,14 @@ final class SessionModel {
     var finishedLifts: [FinishedLift] {
         var seen: Set<String> = []
         return entries.map { e in
-            let own = setsFor(e).map(\.row), skip = skips[e.id]
+            let own = setsFor(e).map(\.row)
             let isFirst = seen.insert(e.exerciseId).inserted
             let last = isFirst ? (lastActuals[e.exerciseId]?.run ?? []) : []
             return FinishedLift(exerciseId: e.exerciseId, name: e.name,
                                 sets: own.filter { $0.setType != .warmup }.map(writtenSet),
                                 warmups: own.filter { $0.setType == .warmup }.map(writtenSet),
-                                last: last.map(writtenSet), isSkipped: skip?.scope == .exercise, reason: skip?.reason)
+                                last: last.map(writtenSet), isSkipped: skips[e.id]?.scope == .exercise, reason: skipReason(e.id),
+                                bests: isFirst ? bests(e.exerciseId) : [])
         }
     }
 
@@ -921,9 +1152,9 @@ final class SessionModel {
         let endedAt = Date()
         do {
             // One row per entry STILL skipped when Finish is tapped (End.tsx).
-            let rows = skips.values.sorted { $0.exerciseId < $1.exerciseId }.map {
-                SessionSkipInsert(sessionId: session.id, prescriptionId: $0.prescriptionId, exerciseId: $0.exerciseId,
-                                  scope: $0.scope, reason: $0.reason)
+            let rows = skips.sorted { $0.value.exerciseId < $1.value.exerciseId }.map { id, skip in
+                SessionSkipInsert(sessionId: session.id, prescriptionId: skip.prescriptionId, exerciseId: skip.exerciseId,
+                                  scope: skip.scope, reason: skipReason(id))
             }
             try SessionWrites.finish(account.log, sessionId: session.id, endedAt: endedAt, sessionRpe: sessionRpe,
                                      bodyweightKg: bodyweightKg, note: note, skips: rows)
@@ -945,6 +1176,15 @@ struct SkipRecord: Codable, Equatable {
     var prescriptionId: String?
     var scope: SessionSkipInsert.Scope
     var reason: String?
+    /// The exercise added in its place, if one was.
+    var instead: String?
+}
+
+/// Something to do instead, and what was done of it last.
+struct Alternative: Identifiable, Equatable {
+    var exercise: ExerciseInfo
+    var last: String?
+    var id: String { exercise.id }
 }
 
 extension SessionModel {
@@ -952,7 +1192,7 @@ extension SessionModel {
         let kind = nextKind(e)
         let closesRound = scope == .exercise && closesRoundBySkipping(e, kind)
         let trimmed = reason?.trimmingCharacters(in: .whitespacesAndNewlines)
-        skips[e.id] = SkipRecord(exerciseId: e.exerciseId, prescriptionId: e.brackets.first?.id, scope: scope,
+        skips[e.id] = SkipRecord(exerciseId: e.exerciseId, prescriptionId: Self.link(e.brackets.first), scope: scope,
                                  reason: (trimmed?.isEmpty ?? true) ? nil : String(trimmed!.prefix(200)))
         persistSkips()
         // What was staged was the skipped kind's.
@@ -993,10 +1233,18 @@ extension SessionModel {
 
     private var firstOpen: Entry? { entries.first { $0.id == openEntryId && !isFinished($0) } ?? firstUnfinished() }
 
+    /// Back to `e`. What was put in its place goes too, unless it was done.
     func unskip(_ e: Entry) {
+        let unused = standIn(for: e).flatMap { setsFor($0).isEmpty ? $0 : nil }
         skips[e.id] = nil
         drafts[e.id] = nil
         persistSkips()
+        guard let unused else { return }
+        extras.removeAll { $0.id == unused.exerciseId }
+        try? account.log.setValue(extras, for: "session_extras:\(session.id)")
+        drafts[unused.id] = nil
+        rebuildEntries()
+        if openEntryId == unused.id { openEntryId = e.id }
     }
 
     private func persistSkips() {
@@ -1025,8 +1273,11 @@ extension SessionModel {
 
     /// "Last time 110 kg × 5, 5, 4".
     func lastTimeText(_ e: Entry) -> String? {
-        guard !e.isTick, let a = lastActuals[e.exerciseId] else { return nil }
-        return FinishedLift.lastTime((a.run.isEmpty ? [a.top] : a.run).map(writtenSet), unit)
+        e.isTick ? nil : lastActuals[e.exerciseId].flatMap(lastTimeText)
+    }
+
+    private func lastTimeText(_ a: LastActual) -> String? {
+        FinishedLift.lastTime((a.run.isEmpty ? [a.top] : a.run).map(writtenSet), unit)
     }
 
     /// The staged total in kg, for the load picture (presentation only).
@@ -1046,4 +1297,7 @@ struct ExtraExercise: Codable, Equatable {
     var id: String
     var name: String
     var equipment: String?
+    /// The entry it was put in place of, and what it took over from it.
+    var insteadOf: String?
+    var scheme: [ResolvedPrescription]?
 }

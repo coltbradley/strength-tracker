@@ -12,6 +12,10 @@ struct ExercisePicker: View {
     let account: Account
     var fieldId = "exercise-search"
     var allowsNew = true
+    /// Nothing is listed until something is typed, where a shorter list leads.
+    var isQuiet = false
+    /// The list, once it is here: what this phone holds first, then the server's.
+    var onLoad: (([ExerciseInfo]) -> Void)?
     let pick: (ExerciseInfo) -> Void
 
     @State private var query = ""
@@ -24,7 +28,7 @@ struct ExercisePicker: View {
     var typed: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
-        let results = ExerciseLibrary.search(library, query)
+        let results = isQuiet && typed.isEmpty ? [] : ExerciseLibrary.search(library, query)
         Section {
             TextField("Search exercises", text: $query)
                 .autocorrectionDisabled()
@@ -44,7 +48,7 @@ struct ExercisePicker: View {
             if library.isEmpty {
                 Text(failed ? "The exercise list isn’t on this phone yet. It needs a connection the first time." : "Loading exercises…")
                     .foregroundStyle(Theme.textDim)
-            } else if results.isEmpty {
+            } else if results.isEmpty, !typed.isEmpty {
                 Text("No exercise matches “\(typed)”.").foregroundStyle(Theme.textDim)
             }
             if allowsNew, !typed.isEmpty {
@@ -55,9 +59,15 @@ struct ExercisePicker: View {
     }
 
     func load() async {
+        if library.isEmpty, let held = account.reads.heldLibrary() { show(held) }
         let read = await account.reads.exerciseLibrary()
-        if let read { library = read.value }
+        if let read { show(read.value) }
         failed = read == nil
+    }
+
+    func show(_ rows: [ExerciseInfo]) {
+        library = rows
+        onLoad?(rows)
     }
 
     func deliver() {

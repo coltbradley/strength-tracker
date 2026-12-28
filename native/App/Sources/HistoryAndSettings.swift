@@ -24,6 +24,11 @@ struct SessionDetailView: View {
     @State private var names: [String: String] = [:]
     @State private var namesFailed = false
     @State private var openLift: String?
+    /// The reps each lift was the most ever for, where it was.
+    @State private var bests: [String: [Int]] = [:]
+    /// What each lift uses, to draw its bar.
+    @State private var kits: [String: ExerciseInfo] = [:]
+    @State private var sharing: SharedSession?
 
     init(id: String, summary: SessionSummary? = nil, title: String? = nil) {
         self.id = id
@@ -45,7 +50,8 @@ struct SessionDetailView: View {
                 problems
                 if read {
                     ForEach(page.lifts) { lift in
-                        SessionLiftCard(lift: lift, name: names[lift.id], review: SetReceipt.needsReview("").label) { openLift = lift.id }
+                        SessionLiftCard(lift: lift, name: names[lift.id], review: SetReceipt.needsReview("").label,
+                                        best: Bests.words(bests[lift.id] ?? [])) { openLift = lift.id }
                     }
                 }
                 if !skips.isEmpty { SessionSkipsCard(skips: skipped) }
@@ -56,6 +62,19 @@ struct SessionDetailView: View {
         .background(Theme.paper)
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(item: $openLift) { LiftView(exerciseId: $0, name: names[$0]) }
+        .toolbar {
+            if read, !namesFailed, summary?.endedAt != nil, picture(page) != nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { sharing = shared(page) } label: {
+                        Image(systemName: "square.and.arrow.up")
+                    }
+                    .accessibilityLabel("Share a picture")
+                    .accessibilityIdentifier("session-share")
+                }
+            }
+        }
+        // As it is now: a best read after the sheet opened is still drawn on it.
+        .sheet(item: $sharing) { SessionPictureSheet(shared: shared(page) ?? $0) }
         .task { await load() }
         .onChange(of: model.localRevision) { Task { await load() } }
         .onChange(of: model.logRevision) {
@@ -74,6 +93,27 @@ struct SessionDetailView: View {
         if let note = summary?.notes, !note.isEmpty {
             Text(note).font(Words.body).foregroundStyle(Theme.text)
         }
+    }
+
+    func shared(_ page: SessionPage) -> SharedSession? { picture(page).map { SharedSession(picture: $0, bar: heaviestBar) } }
+
+    func picture(_ page: SessionPage) -> SessionPicture? {
+        let started = summary.flatMap { ISOTime.date($0.startedAt) }
+        return SessionPicture.build(page: page, title: SessionPage.title(label: title, lifts: page.lifts.compactMap { names[$0.id] }),
+                                    names: names, bests: bests, day: started.map { Dates.localDate($0, .current) } ?? model.localDate,
+                                    started: started, ended: summary?.endedAt.flatMap(ISOTime.date))
+    }
+
+    /// The heaviest bar of the session as this gym loads it, when there was one.
+    var heaviestBar: PlateLoadout? {
+        let prefs = model.account?.prefs.state().prefs ?? [:], gym = GymInventory(model.settings, unit)
+        let bars = sets.map(\.row).filter { $0.setType != .warmup && kits[$0.exerciseId]?.equipment == "barbell" }
+        guard let top = bars.max(by: { $0.loadKg < $1.loadKg }), let kit = kits[top.exerciseId] else { return nil }
+        let p = LoadPresentation.resolve(equipment: kit.equipment, name: kit.name, prescribed: nil,
+                                         overrides: LoadOverrides(barKg: prefs[top.exerciseId]?.barKg), unit: unit, gym: gym)
+        guard let split = p.plateSplit(totalKg: top.loadKg, inventoryKg: gym.platesKg, unit: unit), split.exact, !split.plates.isEmpty
+        else { return nil }
+        return PlateLoadout(split: split, baseKg: p.baseKg, unit: unit, baseName: p.baseName)
     }
 
     var line: String? {
@@ -110,6 +150,20 @@ struct SessionDetailView: View {
         await nameDay(account)
         // Only said when it is known: a session without it is still whole.
         if let answer = await account.records.planned(sessionId: id) { planned = answer.value }
+        await findBests(account)
+    }
+
+    /// Each lift's bests as they stood that day, from the reads its own page is made of.
+    private func findBests(_ account: Account) async {
+        let ids = page.lifts.map(\.id), log = (try? account.log.all()) ?? []
+        guard !ids.isEmpty else { return }
+        for x in await account.reads.exercises(ids: ids.sorted())?.value ?? [] { kits[x.id] = x }
+        for lift in ids {
+            let done = sets.map(\.row).filter { $0.exerciseId == lift }.compactMap { PastSet($0) }
+            let history = await account.records.history(of: lift, besides: id, log: log)
+            let kit = kits[lift]
+            bests[lift] = Bests.standing(session: done, history: history, isHandHeld: Bests.isHandHeld(equipment: kit?.equipment, name: kit?.name ?? ""))
+        }
     }
 
     /// The session's own row, for a page opened by its id alone.

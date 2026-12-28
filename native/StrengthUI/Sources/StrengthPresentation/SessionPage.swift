@@ -82,6 +82,7 @@ public struct SessionPage: Equatable, Sendable {
     }
 
     public var lifts: [Lift]
+    static let warmUp = "Warm-up"
 
     /// `sets` in the order they were done.
     public static func build(sets: [RecordSet], notes: [String: String], planned: [AskedLift], unit: LoadUnit) -> SessionPage {
@@ -107,7 +108,7 @@ public struct SessionPage: Equatable, Sendable {
         }
         return runs.enumerated().map { i, run in
             let label: String? = switch run[0].type {
-            case .warmup: "Warm-up"
+            case .warmup: warmUp
             case .backoff: "Back-off"
             case .working: nil
             }

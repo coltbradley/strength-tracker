@@ -119,13 +119,18 @@ public extension SupabaseReads {
             var rows: [ExerciseInfo] = []
             for n in 0..<10 {
                 let got = try decode([ExerciseInfo].self, try await get("exercises", [
-                    ("select", "id,name,equipment"), ("order", "name.asc,id.asc"), ("limit", "\(page)"), ("offset", "\(n * page)"),
+                    ("select", "id,name,equipment,primary_muscles,mechanic,force,category,level"), ("order", "name.asc,id.asc"), ("limit", "\(page)"), ("offset", "\(n * page)"),
                 ]))
                 rows += got
                 if got.count < page { break }
             }
             return rows
         }
+    }
+
+    func heldLibrary() -> [ExerciseInfo]? {
+        guard let (data, _) = try? cache.get(Self.libraryKey) else { return nil }
+        return try? JSONDecoder().decode([ExerciseInfo].self, from: data)
     }
 
     /// Read one at a time and kept, so the steps survive a basement.
@@ -166,7 +171,8 @@ public extension SupabaseReads {
                 throw status >= 500 && e.code == nil ? NewExerciseError.noAnswer : NewExerciseError.refused(e.message)
             }
             guard let id = try? JSONDecoder().decode(String.self, from: data), !id.isEmpty else { throw NewExerciseError.noAnswer }
-            let made = ExerciseInfo(id: id, name: new.trimmedName, equipment: new.storedEquipment)
+            let made = ExerciseInfo(id: id, name: new.trimmedName, equipment: new.storedEquipment, primaryMuscles: [muscle],
+                                    mechanic: new.compound ? "compound" : "isolation", category: "strength", level: "intermediate")
             remember(made)
             return made
         }
