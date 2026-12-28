@@ -10037,3 +10037,28 @@ The owner asked for the app to feel like one design, with strength and analytics
 - **Record opens on past sessions**, with lifts behind a switch. Every lift and every session has one page, opened by its id from anywhere. What was planned stands beside what was done, never as a score. Body signals live only under Trends.
 - **Trends is six short blocks**, each a question, one sentence, one picture and one way in: worth noticing, lifts, muscles, week, running, body. This replaces the "Load first" order of frames R1 to R3; with an endurance lead, running follows the first block. Flags are separate facts, never combined, and the block is absent when there are none. Lifts show two server values side by side, with no difference worked out on the phone. Load lines, medians and estimates moved to a page of their own.
 - **Muscles are a heatmap** of eight weeks (`v_weekly_fractional_sets`): bars with a minimum tick were compared, and showed only one week. The running week is never outlined as too little.
+
+## 2026-12-28: The Mac plans, and wears the phone's look
+
+The Mac has the phone's type, colours and cards, and four panes: Today, Program, Record and Trends. Lift and session
+pages, run maps and ski maps share source with the phone. This supersedes "The Mac keeps the system's type and card".
+The Garmin pane is gone, because its delivery did nothing.
+
+Program edits plans; sets are still logged only on the phone. The Mac does not link StrengthPackages, which would bring
+GRDB, supabase-swift and macOS 15, so the payload builder moved to StrengthCore and both apps use it. Edits, trades and
+new days go through the registered mutations; added rows (guarded by the lock trigger) and draft answers (guarded by the
+revision) are direct writes, as on the phone. Moving a day to an empty date waits for a locking function, so the Mac
+offers a copy. Copying or saving a day now carries its target RPE, which the phone used to drop.
+
+## 2026-12-28: Widgets, Siri and the coming days
+
+The iPhone app keeps one versioned snapshot of the coming days for widgets and Siri: names, plans and done marks, with
+no notes, health or location. It is deleted at sign-out and on an account change. The widgets stay off until the
+extension holds the app group. A start asked for from outside goes through Today's own start.
+
+## 2026-12-28: Swaps, warm-ups, bests and the share picture
+
+A swap in a session is a skip plus an added lift: the plan is never edited and there is no new kind of write. The
+stand-in's sets carry no prescription id. Suggested warm-ups are computed, never stored, and logged as warm-up sets. A
+best is a fact read from live sets and the record views, and is not shown if any of that was not read afresh. The share
+picture leaves out notes, ratings and skips. Record's search covers only what the phone holds.

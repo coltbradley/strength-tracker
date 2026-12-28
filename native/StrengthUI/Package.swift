@@ -4,7 +4,8 @@
 //
 //   StrengthReads         the read contract (`AnalysisReads`, `Cached`,
 //                         `StaleReason`), its row types, a PostgREST
-//                         implementation and fixtures. Foundation only.
+//                         implementation and fixtures, and the plan writes the
+//                         Mac sends (payloads from StrengthCore).
 //   StrengthAuth          email-code sign-in, the kept session, its refresh and
 //                         sign-out, over raw HTTP. Foundation only; the
 //                         Keychain store compiles where Security exists.
@@ -43,7 +44,7 @@ let package = Package(
         // What an error report may carry off the device (ST-159). Foundation
         // only: the apps bind it to Sentry (native/CrashReporting).
         .target(name: "ErrorReports"),
-        .target(name: "StrengthReads", dependencies: ["ErrorReports"]),
+        .target(name: "StrengthReads", dependencies: ["ErrorReports", .product(name: "StrengthCore", package: "StrengthCore")]),
         .target(name: "StrengthAuth", dependencies: ["StrengthReads", "ErrorReports"]),
         .target(
             name: "StrengthPresentation",

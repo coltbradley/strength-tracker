@@ -103,7 +103,7 @@ private func service(_ rec: Recorder, log: MutationLog? = nil) -> PlanEditServic
         #expect(rows.map(\.position) == [5, 6])
         #expect(rows.map(\.id) == ["n1", "n2"])
         let a = try json(rows[0]), b = try json(rows[1])
-        #expect(a.keys.count == 19 && Set(a.keys) == Set(b.keys), "every row has every key")
+        #expect(a.keys.count == 20 && Set(a.keys) == Set(b.keys), "every row has every key")
         #expect(b["load_kg"] is NSNull && b["role"] is NSNull)
         #expect(a["entered_unit"] as? String == "lb")
         #expect(a["load_kg"] as? Double == load.loadKg)

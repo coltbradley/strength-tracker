@@ -2,6 +2,9 @@
 // trail map on the Mac. The picture never leaves the window empty beside it
 // when it could fill it, and stands in the middle when it cannot.
 
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 import Foundation
 
 public struct PictureWindow: Equatable, Sendable {
