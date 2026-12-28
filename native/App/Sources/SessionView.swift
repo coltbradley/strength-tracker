@@ -655,6 +655,9 @@ struct Dock: View {
     /// What the open RPE row is for. Fixed when it opens: the rest may end under the thumb.
     @State private var rating: Rating?
 
+    /// Bodyweight lifts whose load field was asked for.
+    @State private var addingLoad: Set<String> = []
+
     enum Rating: Equatable { case next, logged(SetRow) }
 
     var entry: Entry? { model.entries.first { $0.id == model.openEntryId } }
@@ -720,27 +723,14 @@ struct Dock: View {
         let d = Binding(get: { model.draft(for: e) }, set: { model.drafts[e.id] = $0 })
         if !e.isTick {
             HStack(spacing: Tokens.s6) {
-                NumberCard(
-                    minus: { bump(d, -model.stepValue(e)) }, plus: { bump(d, model.stepValue(e)) },
-                    caption: caption(d.wrappedValue), minusLabel: "Less weight", plusLabel: "More weight"
-                ) {
-                    TextField("0", text: Binding(get: { d.wrappedValue.load }, set: { d.wrappedValue.type($0) }))
-                        .keyboardType(.decimalPad)
-                        .multilineTextAlignment(.center)
-                        .font(Typeface.sans(44, .heavy, relativeTo: .largeTitle).monospacedDigit())
-                        .foregroundStyle(Theme.text)
-                        .minimumScaleFactor(0.5)
-                        .focused($loadFocused)
-                        .accessibilityIdentifier("load-field")
-                }
-                .frame(maxWidth: .infinity)
+                if showsLoad(e, d.wrappedValue) { loadCard(e, d) }
                 if e.isTimed {
                     NumberCard(minus: { d.wrappedValue.durationSeconds = max(5, d.wrappedValue.durationSeconds - 5) },
                                plus: { d.wrappedValue.durationSeconds = min(7200, d.wrappedValue.durationSeconds + 5) },
                                caption: "sec", minusLabel: "Shorter", plusLabel: "Longer") {
                         CountField(value: d.durationSeconds, least: 1, most: 7200, unit: "seconds").id(e.id)
                     }
-                    .frame(width: 150)
+                    .frame(maxWidth: showsLoad(e, d.wrappedValue) ? 150 : .infinity)
                 } else {
                     NumberCard(minus: { d.wrappedValue.reps = max(0, d.wrappedValue.reps - 1) },
                                plus: { d.wrappedValue.reps = min(100, d.wrappedValue.reps + 1) },
@@ -748,10 +738,11 @@ struct Dock: View {
                         CountField(value: d.reps, most: 100, unit: "reps").id(e.id)
                             .accessibilityIdentifier("reps-value")
                     }
-                    .frame(width: 150)
+                    .frame(maxWidth: showsLoad(e, d.wrappedValue) ? 150 : .infinity)
                 }
             }
         }
+        if e.isBodyweight, !e.isTick { addedLoadKey(e, d) }
         if e.isTimed { holdKey(e) }
         if let rating { rpeRow(rating, d) }
         keys(e, d)
@@ -773,15 +764,60 @@ struct Dock: View {
             ToolbarItemGroup(placement: .keyboard) {
                 if loadFocused, let fine = model.fineStepValue(e) {
                     let step = jsNumberText(fine)
-                    Button("− \(step)") { bump(d, -fine) }
+                    Button("− \(step)") { bump(e, d, -fine) }
                         .accessibilityLabel("Decrease load by \(step) \(model.unit.rawValue)")
-                    Button("+ \(step)") { bump(d, fine) }
+                    Button("+ \(step)") { bump(e, d, fine) }
                         .accessibilityLabel("Increase load by \(step) \(model.unit.rawValue)")
                 }
                 Spacer()
                 Button("Done") { Keyboard.hide() }
             }
         }
+    }
+
+    func showsLoad(_ e: Entry, _ d: Draft) -> Bool {
+        AddedLoad.isShown(isBodyweight: e.isBodyweight, isAsked: addingLoad.contains(e.id), typed: d.typedForWrite(model.unit)?.value)
+    }
+
+    func loadCard(_ e: Entry, _ d: Binding<Draft>) -> some View {
+        NumberCard(
+            minus: { bump(e, d, -model.stepValue(e)) }, plus: { bump(e, d, model.stepValue(e)) },
+            caption: caption(e, d.wrappedValue), minusLabel: "Less weight", plusLabel: "More weight"
+        ) {
+            TextField("0", text: Binding(get: { d.wrappedValue.load }, set: { typeLoad(e, d, $0) }))
+                .keyboardType(.decimalPad)
+                .multilineTextAlignment(.center)
+                .font(Typeface.sans(44, .heavy, relativeTo: .largeTitle).monospacedDigit())
+                .foregroundStyle(Theme.text)
+                .minimumScaleFactor(0.5)
+                .focused($loadFocused)
+                .accessibilityIdentifier("load-field")
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    func addedLoadKey(_ e: Entry, _ d: Binding<Draft>) -> some View {
+        let isOn = showsLoad(e, d.wrappedValue)
+        return Button(isOn ? "Remove load" : "+ Add load") {
+            if isOn {
+                Keyboard.hide()
+                d.wrappedValue.type("0")
+                addingLoad.remove(e.id)
+            } else {
+                d.wrappedValue.type("")
+                addingLoad.insert(e.id)
+                loadFocused = true
+            }
+        }
+        .buttonStyle(LinkButtonStyle())
+        .accessibilityHint(isOn ? "Back to bodyweight alone" : "A belt or a vest")
+        .accessibilityIdentifier("added-load")
+    }
+
+    /// The lifter's own number. Its field stays while it is typed, zero or blank too.
+    func typeLoad(_ e: Entry, _ d: Binding<Draft>, _ text: String) {
+        if e.isBodyweight, text != d.wrappedValue.load { addingLoad.insert(e.id) }
+        d.wrappedValue.type(text)
     }
 
     /// Starts and stops the clock of a timed hold.
@@ -876,16 +912,17 @@ struct Dock: View {
         self.rating = nil
     }
 
-    func caption(_ d: Draft) -> String {
+    func caption(_ e: Entry, _ d: Draft) -> String {
         var s = d.loadEntry == .perSide ? "\(model.unit.rawValue) per hand" : model.unit.rawValue
+        if e.isBodyweight { s += " added" }
         if let source = d.source { s += " · \(source)" }
         return s
     }
 
-    func bump(_ d: Binding<Draft>, _ delta: Double) {
+    func bump(_ e: Entry, _ d: Binding<Draft>, _ delta: Double) {
         let current = Double(d.wrappedValue.load.replacingOccurrences(of: ",", with: ".")) ?? 0
         let next = max(0, ((current + delta) * 1000).rounded() / 1000)
-        d.wrappedValue.type(jsNumberText(next))
+        typeLoad(e, d, jsNumberText(next))
     }
 }
 

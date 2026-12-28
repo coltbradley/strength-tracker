@@ -62,3 +62,11 @@ public enum Hold {
         Int(min(Double(most), max(Double(least), now.timeIntervalSince(start).rounded(.down))))
     }
 }
+
+/// Pull-ups and dips lead with the reps. A load is a belt or a vest, asked for.
+public enum AddedLoad {
+    /// Whether the load is on screen. One that would be logged always is.
+    public static func isShown(isBodyweight: Bool, isAsked: Bool, typed: Double?) -> Bool {
+        !isBodyweight || isAsked || typed != 0
+    }
+}

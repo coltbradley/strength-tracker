@@ -39,4 +39,12 @@ import Testing
         #expect(Hold.seconds(from: t, to: t) == 1 && Hold.seconds(from: t, to: t.addingTimeInterval(-60)) == 1, "a clock set back")
         #expect(Hold.seconds(from: t, to: t.addingTimeInterval(1e12)) == 7200)
     }
+
+    @Test("a bodyweight lift hides its load only while that is zero") func addedLoad() {
+        #expect(!AddedLoad.isShown(isBodyweight: true, isAsked: false, typed: 0))
+        #expect(AddedLoad.isShown(isBodyweight: true, isAsked: true, typed: 0))
+        #expect(AddedLoad.isShown(isBodyweight: true, isAsked: false, typed: 10), "planned, or carried from the last set")
+        #expect(AddedLoad.isShown(isBodyweight: true, isAsked: false, typed: nil), "what cannot be read is refused, so it has to be seen")
+        #expect(AddedLoad.isShown(isBodyweight: false, isAsked: false, typed: 0))
+    }
 }

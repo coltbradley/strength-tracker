@@ -25,6 +25,7 @@ struct Entry: Identifiable, Equatable {
     var tracking: String { brackets.first?.tracking ?? "reps" }
     var isTick: Bool { tracking == "done" }
     var isTimed: Bool { tracking == "time" }
+    var isBodyweight: Bool { LoadEntry.isBodyweightEquipment(equipment) }
 
     /// StrengthCore's view of this entry.
     var core: ExerciseEntry<RxRow> {
