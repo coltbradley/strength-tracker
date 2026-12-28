@@ -49,6 +49,9 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   canonical row (20261222400000). It cannot see an athlete agreeing with the
   source, and changing `canonical_sport` would make mapped rows look corrected,
   so such a migration has to re-map them.
+  `name` is the owner's by the same rule: a rename is `name is distinct from
+  source_name`, and `source_name` is what the source called it, set at import
+  (20261228090000).
   Measurements that contradict each other (moving time above elapsed, average
   heart rate above maximum, distance in zero moving time) are WITHHELD as NULL
   by a trigger, never refused: a bad optional field must not cost the import.

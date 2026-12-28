@@ -67,7 +67,7 @@ struct DoneActivityRows: View {
             HStack(spacing: Tokens.s5) {
                 Image(systemName: item.symbol).foregroundStyle(Theme.textDim).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: Tokens.s1) {
-                    Text(verbatim: item.title).font(Typeface.sans(16, .bold)).foregroundStyle(Theme.text)
+                    Text(verbatim: GivenNames.current.title(ofActivity: item.id, item.title)).font(Typeface.sans(16, .bold)).foregroundStyle(Theme.text)
                     if let facts = item.facts { Text(facts).font(Typeface.sans(15)).foregroundStyle(Theme.textDim) }
                 }
                 Spacer(minLength: 0)
@@ -101,6 +101,7 @@ extension View {
     /// navigation stack: a pushed page does not see what is set inside it.
     func routeMaps() -> some View {
         environment(\.routeMap) { AnyView(RunMap(asked: $0)) }
+            .environment(\.renameActivity) { AnyView(RenameSheet(.activity, id: $0, title: $1)) }
             .environment(\.skiMap) { SkiGround.pack(for: $0) }
             .environment(\.screenColors, ScreenColors(page: Theme.paper, card: Theme.card))
             .modifier(FuelDeskModifier())

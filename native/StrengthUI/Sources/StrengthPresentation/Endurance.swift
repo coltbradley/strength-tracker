@@ -189,9 +189,12 @@ public enum ActivityListModel {
         )
     }
 
-    static func title(_ a: Activity) -> String {
-        let name = a.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return name.isEmpty ? Sport.label(a.sport) : name
+    static func title(_ a: Activity) -> String { title(id: a.id, name: a.name, sport: a.sport) }
+
+    /// What an activity is called wherever it is shown.
+    static func title(id: String, name: String?, sport: String) -> String {
+        let name = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return GivenNames.current.title(ofActivity: id, name.isEmpty ? Sport.label(sport) : name)
     }
 
     static func elevation(_ a: Activity) -> String {
@@ -342,6 +345,7 @@ public struct ZoneTimeModel: Equatable, Sendable {
 }
 
 public struct ActivityDetailModel: Equatable, Sendable {
+    public var id: String
     public var title: String
     /// "Sat 5 Dec · 07:12 to 09:52 · fenix 7 Pro Solar".
     public var subtitle: String
@@ -399,7 +403,7 @@ public struct ActivityDetailModel: Equatable, Sendable {
                                   metres: a.distanceM, climbed: a.ascentM)
         }
         var model = ActivityDetailModel(
-            title: ActivityListModel.title(a), subtitle: subtitle(a, timeZone),
+            id: a.id, title: ActivityListModel.title(a), subtitle: subtitle(a, timeZone),
             origin: "From \(Origin.line(a, d.copies))", rating: rating(a, timeZone),
             facts: facts(a, d), charts: charts.charts, chartEnd: charts.end, laps: d.laps.map(lap),
             zoneTime: .build(d.hrZones, isRun: Sport.isRun(a.sport)),

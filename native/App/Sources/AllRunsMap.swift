@@ -255,7 +255,7 @@ private struct PickedRunsSheet: View {
                 Button { open = run.id } label: {
                     HStack {
                         VStack(alignment: .leading, spacing: Tokens.s1) {
-                            Text(verbatim: run.title).font(Typeface.sans(17, .bold)).foregroundStyle(Theme.text)
+                            Text(verbatim: GivenNames.current.title(ofActivity: run.id, run.title)).font(Typeface.sans(17, .bold)).foregroundStyle(Theme.text)
                             Text(run.facts).font(Typeface.sans(15)).foregroundStyle(Theme.textDim)
                         }
                         Spacer()

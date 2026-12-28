@@ -66,14 +66,22 @@ public enum MutationName: String, Codable, Sendable, CaseIterable {
     case retireFuelPreset = "retire_fuel_preset"
     /// `report_prompts` upsert on id, ignore duplicates: do not ask about this run's fuel.
     case skipFuelPrompt = "skip_fuel_prompt"
+    /// A person's own name for an activity or a workout (Renames.swift).
+    case renameActivity = "rename_activity"
+    case renameSession = "rename_session"
+    /// A planned day's name: an online plan edit, as the three above.
+    case renamePlannedWorkout = "rename_planned_workout"
 
     /// An online plan edit, which has no direct-write path at all.
     public var isPlanEdit: Bool {
         switch self {
-        case .applyPlanEdit, .swapDayOrder, .createPlannedWorkout: true
+        case .applyPlanEdit, .swapDayOrder, .createPlannedWorkout, .renamePlannedWorkout: true
         default: false
         }
     }
+
+    /// Sent as a mutation or not at all, whatever the Settings toggle says.
+    public var isMutationOnly: Bool { isPlanEdit || self == .renameActivity || self == .renameSession }
 }
 
 public enum MutationState: String, Codable, Sendable {

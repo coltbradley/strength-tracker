@@ -33,7 +33,7 @@
 // Writes with no mutation at all (check-ins, symptom episodes), and every
 // write while this phone's Settings toggle has mutations off, go direct as
 // they always have: that is the path, not a fallback from an answer. A plan
-// edit never goes direct.
+// edit or a rename never goes direct.
 
 import Foundation
 #if canImport(FoundationNetworking)
@@ -57,13 +57,13 @@ public final class MutationContractTransport: MutationTransport, @unchecked Send
     public func refreshAuth() async throws -> Bool { try await direct.refreshAuth() }
 
     public func send(_ m: Mutation) async -> TransportError? {
-        // A plan edit is sent only as a mutation, whatever the toggle says.
-        guard enabled() || m.name.isPlanEdit,
+        // A plan edit or a rename is sent only as a mutation, whatever the toggle says.
+        guard enabled() || m.name.isMutationOnly,
               let envelope = MutationEnvelopes.envelope(for: m, replacementSetId: MutationEnvelopes.replacementSetId(for: m, in: log),
                                                         client: client),
               let body = try? JSONSerialization.data(withJSONObject: ["p_envelope": envelope], options: [.sortedKeys])
         else {
-            if m.name.isPlanEdit {
+            if m.name.isMutationOnly {
                 return TransportError(message: "This change could not be read back to send.", code: "invalid_args", status: 422)
             }
             return await direct.send(m)

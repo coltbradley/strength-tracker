@@ -127,6 +127,8 @@ public struct LiveActivity: Codable, Equatable, Sendable {
     public var raw_sha256: String?
     public var details_written_at: String?
     public var measurement_conflicts: JSONValue?
+    /// What the watch or file called it. `name` differs once the owner renamed it.
+    public var source_name: String?
 }
 
 /// `v_activity_annotations`: what the athlete confirmed about a run.

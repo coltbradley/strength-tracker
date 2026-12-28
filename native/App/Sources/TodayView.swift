@@ -156,7 +156,7 @@ struct TodayView: View {
     func resumeCard(_ s: ActiveSession) -> some View {
         VStack(alignment: .leading, spacing: Tokens.s6) {
             Text("In progress").eyebrow(Theme.current, weight: .bold)
-            title(SessionPage.title(label: s.label, lifts: []))
+            title(SessionPage.title(session: s.id, label: s.label, lifts: []))
             Button("Resume") { model.presentedSession = s }
                 .buttonStyle(PrimaryButtonStyle(height: Tokens.tap, size: 20))
                 .accessibilityIdentifier("resume")
@@ -277,7 +277,7 @@ struct TodayView: View {
         VStack(alignment: .leading, spacing: Tokens.s6) {
             VStack(alignment: .leading, spacing: Tokens.s2) {
                 if let program = plan?.value.programNames[w.programId] { Text(program).eyebrow(weight: .bold) }
-                title(DayTitle.of(w.label, index: w.dayIndex))
+                title(finished[w.id]?.title ?? DayTitle.of(w.label, index: w.dayIndex))
             }
             if isDone(w) {
                 doneRow(w)
@@ -529,7 +529,7 @@ struct TodayView: View {
         var found: [String: FinishedDay] = [:]
         for w in days {
             guard let s = SessionHistory.finished(w.id, in: sessions) else { continue }
-            found[w.id] = FinishedDay(summary: s, title: DayTitle.of(w.label, index: w.dayIndex), sets: await setCount(s.id, account, rows))
+            found[w.id] = FinishedDay(summary: s, label: DayTitle.of(w.label, index: w.dayIndex), sets: await setCount(s.id, account, rows))
         }
         guard mine == latest else { return }
         finished = found
@@ -603,9 +603,11 @@ extension Account {
 /// A finished planned day: its session, and what Today says of it.
 struct FinishedDay: Identifiable {
     let summary: SessionSummary
-    let title: String?
+    /// The planned day's name; nil for a workout that was not planned.
+    let label: String?
     let sets: SetTally?
     var id: String { summary.id }
+    var title: String { SessionPage.title(session: id, label: label, lifts: []) }
 }
 
 /// The finished session, opened over Today.
@@ -615,7 +617,7 @@ struct FinishedSessionSheet: View {
 
     var body: some View {
         NavigationStack {
-            SessionDetailView(id: day.summary.id, summary: day.summary, title: day.title)
+            SessionDetailView(id: day.summary.id, summary: day.summary, title: day.label)
                 .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
         }
     }

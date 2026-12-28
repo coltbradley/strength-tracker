@@ -212,7 +212,7 @@ struct ProgramView: View {
             return
         }
         planError = nil
-        opened = FinishedDay(summary: s, title: DayTitle.of(w.label, index: w.dayIndex), sets: nil)
+        opened = FinishedDay(summary: s, label: DayTitle.of(w.label, index: w.dayIndex), sets: nil)
     }
 
     private func reloadWeek() {
@@ -415,7 +415,7 @@ struct ProgramView: View {
         }
         if isMonth, let day = monthRuns { PlannedDayRow(day: day, today: running.day(device: model.localDate)) }
         DoneLiftingRows(sessions: besidePlan[selected] ?? []) { id in
-            if let s = lifted.summaries[id] { opened = FinishedDay(summary: s, title: lifted.title(s), sets: nil) }
+            if let s = lifted.summaries[id] { opened = FinishedDay(summary: s, label: lifted.title(s), sets: nil) }
         }
         if lifted.isFailed {
             Text("Couldn’t read your finished sessions. Pull down to try again.").font(Words.note).foregroundStyle(Theme.textDim)

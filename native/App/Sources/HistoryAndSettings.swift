@@ -34,6 +34,7 @@ struct SessionDetailView: View {
     @AppStorage(Folds.key) private var folds = ""
     /// Lifts opened or closed by hand on this visit, against the choice kept for all of them.
     @State private var turned: Set<String> = []
+    @State private var renaming = false
 
     /// The unit the session was logged in, when it has just ended; else the account's.
     private let loggedIn: LoadUnit?
@@ -107,9 +108,21 @@ struct SessionDetailView: View {
 
     @ViewBuilder
     func header(_ page: SessionPage) -> some View {
-        Text(SessionPage.title(label: title, lifts: page.lifts.compactMap { names[$0.id] }))
-            .font(Typeface.sans(28, .heavy, relativeTo: .title)).foregroundStyle(Theme.text)
-            .accessibilityAddTraits(.isHeader)
+        let lifts = page.lifts.compactMap { names[$0.id] }, name = SessionPage.title(session: id, label: title, lifts: lifts)
+        HStack(alignment: .firstTextBaseline, spacing: Tokens.s3) {
+            Text(name)
+                .font(Typeface.sans(28, .heavy, relativeTo: .title)).foregroundStyle(Theme.text)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("session-title")
+            // Once its own name is known: an open one is still the plan's day.
+            if read, summary?.endedAt != nil {
+                RenamePencil { renaming = true }
+                    .accessibilityIdentifier("session-rename")
+                    .sheet(isPresented: $renaming) {
+                        RenameSheet(.session, id: id, title: name, original: SessionPage.original(label: title, lifts: lifts))
+                    }
+            }
+        }
         if let line { Text(line).font(Words.body).foregroundStyle(Theme.textDim).accessibilityIdentifier("session-line") }
         if let note = summary?.notes, !note.isEmpty {
             Text(note).font(Words.body).foregroundStyle(Theme.text)
@@ -142,7 +155,7 @@ struct SessionDetailView: View {
 
     func picture(_ page: SessionPage) -> SessionPicture? {
         let started = summary.flatMap { ISOTime.date($0.startedAt) }
-        return SessionPicture.build(page: page, title: SessionPage.title(label: title, lifts: page.lifts.compactMap { names[$0.id] }),
+        return SessionPicture.build(page: page, title: SessionPage.title(session: id, label: title, lifts: page.lifts.compactMap { names[$0.id] }),
                                     names: names, bests: bests, day: started.map { Dates.localDate($0, .current) } ?? model.localDate,
                                     started: started, ended: summary?.endedAt.flatMap(ISOTime.date))
     }
@@ -450,6 +463,7 @@ struct QueueView: View {
         case .addFuelPreset: "New fuel product"
         case .retireFuelPreset: "Fuel product removed"
         case .skipFuelPrompt: "Fuel question put away"
+        case .renameActivity, .renameSession, .renamePlannedWorkout: "New name"
         }
     }
 

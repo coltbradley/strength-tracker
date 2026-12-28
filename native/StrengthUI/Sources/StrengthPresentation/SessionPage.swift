@@ -180,8 +180,13 @@ public struct SessionPage: Equatable, Sendable {
 
     // MARK: Its name and its line
 
+    /// The person's own name for this session, else what it is called without one.
+    public static func title(session: String, label: String?, lifts: [String]) -> String {
+        GivenNames.current.sessions[session] ?? original(label: label, lifts: lifts)
+    }
+
     /// The day's name, else its first two lifts.
-    public static func title(label: String?, lifts: [String]) -> String {
+    public static func original(label: String?, lifts: [String]) -> String {
         if let label, !label.isEmpty { return label }
         return lifts.isEmpty ? "Session" : lifts.prefix(2).joined(separator: ", ")
     }

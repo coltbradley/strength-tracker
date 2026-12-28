@@ -118,13 +118,13 @@ public struct EnduranceScreen: View {
 
 /// The list's weeks, made again only for another answer or another kind.
 @MainActor private final class MadeWeeks {
-    private var last: (page: ActivityPage, kind: ActivityKind, zone: TimeZone, unit: DistanceUnit, weeks: [ActivityWeek])?
+    private var last: (page: ActivityPage, kind: ActivityKind, zone: TimeZone, unit: DistanceUnit, names: Int, weeks: [ActivityWeek])?
 
     func weeks(_ page: ActivityPage, _ kind: ActivityKind, _ zone: TimeZone) -> [ActivityWeek] {
-        let unit = DistanceUnit.current
-        if let last, last.kind == kind, last.zone == zone, last.unit == unit, last.page == page { return last.weeks }
+        let unit = DistanceUnit.current, names = GivenNames.revision
+        if let last, last.kind == kind, last.zone == zone, last.unit == unit, last.names == names, last.page == page { return last.weeks }
         let weeks = ActivityListModel.weeks(page, only: kind, timeZone: zone)
-        last = (page, kind, zone, unit, weeks)
+        last = (page, kind, zone, unit, names, weeks)
         return weeks
     }
 }
@@ -341,7 +341,7 @@ struct ActivityHeader: View {
     let model: ActivityDetailModel
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(model.title).font(Words.title)
+            RenamableTitle(id: model.id, title: model.title)
             Text(model.subtitle).foregroundStyle(Theme.textDim)
             Text(model.origin).foregroundStyle(Theme.textDim)
             Text(model.rating).font(Words.strong).padding(.top, 4)

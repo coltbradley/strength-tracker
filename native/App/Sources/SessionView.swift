@@ -353,7 +353,7 @@ struct SessionView: View {
                 if let stale = model.stale, let asOf = model.asOf { StaleNote(stale: stale, asOf: asOf) }
                 HStack {
                     VStack(alignment: .leading, spacing: Tokens.s2) {
-                        Text(SessionPage.title(label: model.session.label, lifts: [])).eyebrow(weight: .bold)
+                        Text(SessionPage.title(session: model.session.id, label: model.session.label, lifts: [])).eyebrow(weight: .bold)
                         Text("\(model.entries.filter(model.isFinished).count) of \(model.entries.count) done").eyebrow()
                     }
                     Spacer(minLength: Tokens.s4)
@@ -1263,7 +1263,7 @@ struct EndView: View {
 
     var lead: some View {
         VStack(alignment: .leading, spacing: Tokens.s3) {
-            Text(SessionPage.title(label: model.session.label, lifts: [])).eyebrow(weight: .bold)
+            Text(SessionPage.title(session: model.session.id, label: model.session.label, lifts: [])).eyebrow(weight: .bold)
             TimelineView(.periodic(from: .now, by: 30)) { ctx in
                 Text(model.finishLead(now: ctx.date)).font(Words.title).foregroundStyle(Theme.text)
                     .accessibilityIdentifier("finish-lead")

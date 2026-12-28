@@ -25,6 +25,7 @@ const SESSION = "00000000-0000-4000-8000-0000000000b1";
 const WORKOUT = "00000000-0000-4000-8000-0000000000c1";
 const PROGRAM = "00000000-0000-4000-8000-0000000000d1";
 const RX = "00000000-0000-4000-8000-0000000000e1";
+const RUN = "00000000-0000-4000-8000-000000000601";
 
 const TABLE = {
   insert_session: ["sessions", "id", false],
@@ -55,6 +56,8 @@ const SEED = `
       values ('${WORKOUT}', '${OWNER}', '${PROGRAM}', 0, 'A', current_date);
     insert into prescriptions (id, user_id, planned_workout_id, exercise_id, position, sets, reps_min, reps_max, set_type, tracking)
       values ('${RX}', '${OWNER}', '${WORKOUT}', 'Barbell_Squat', 0, 1, 8, 15, 'warmup', 'reps');
+    insert into activities (id, user_id, source, external_id, sport, started_at, elapsed_s, name)
+      values ('${RUN}', '${OWNER}', 'garmin', 'run-1', 'run', '2026-12-05T08:00:00Z', 1800, 'Morning Run');
   `;
 
 /** A whole migration chain in PGlite with the lifter, the exercises and today's planned day. */
@@ -75,6 +78,8 @@ after(async () => {
 
 /** One write, as the signed-in owner, the way PostgREST performs it. */
 async function apply(m, d = db) {
+  // A name has no table path: it goes through the contract, below, or waits.
+  if (m.name === "rename_session" || m.name === "rename_activity") return true;
   await d.exec(`set app.user_id = '${OWNER}'; set role authenticated;`);
   try {
     if (m.name === "patch_session") {
@@ -395,6 +400,9 @@ test("every native write with a mutation lands through apply_mutation, with the 
       assert.equal(r.status, "accepted");
       assert.equal(r.replayed, true, `${step.body.name} replays from the ledger`);
     }
+    const names = await asOwner(d, async () => (await d.query(`select (select name from sessions where id = $1) as workout,
+        name as run, source_name from v_live_activities where id = $2`, [SESSION, RUN])).rows[0]);
+    assert.deepEqual(names, { workout: "Heavy day", run: "Morning Run", source_name: "Morning Run" }, "the later rename stands after a replay");
     // The direct-path run of the same queue (the tests above) and this one agree.
     assert.deepEqual(await outcome(d), await outcome(db));
     const ledger = await asOwner(d, async () => (await d.query(

@@ -122,8 +122,8 @@ private func set(_ id: String, _ session: String, _ day: String, _ kg: Double, _
             == "Tue 22 Dec · 1 h 10 min · 12 sets + 1 warm-up", "as the finish said it")
         #expect(SessionPage.line(day: "2025-12-22", started: start, ended: nil, sets: 1, rpe: nil, today: today) == "Mon 22 Dec 2025 · open · 1 set")
         #expect(SessionPage.line(day: "2026-12-22", started: start, ended: end, sets: nil, rpe: 6.5, today: today) == "Tue 22 Dec · 1 h 10 min · RPE 6.5")
-        #expect(SessionPage.title(label: "Upper A", lifts: ["Row"]) == "Upper A")
-        #expect(SessionPage.title(label: nil, lifts: ["Row", "Press", "Curl"]) == "Row, Press" && SessionPage.title(label: "", lifts: []) == "Session")
+        #expect(SessionPage.title(session: "s", label: "Upper A", lifts: ["Row"]) == "Upper A")
+        #expect(SessionPage.title(session: "s", label: nil, lifts: ["Row", "Press", "Curl"]) == "Row, Press" && SessionPage.title(session: "s", label: "", lifts: []) == "Session")
     }
 
     @Test("sets together by kind, ratings only where given, a mark only for what is not saved") func lifts() throws {

@@ -176,6 +176,29 @@ private func answer(_ m: Mutation, _ status: String, code: String? = nil, data: 
         #expect(e["args"] as? [String: String] == ["first_id": "d1", "second_id": "d2"])
     }
 
+    @Test func aRenameIsSentOnlyAsAMutationAndKeepsWhatIsThisPhonesOwn() async throws {
+        let log = try MutationLog.inMemory(ownerId: owner)
+        try SessionWrites.startSession(log, SessionInsert(id: session, plannedWorkoutId: nil, startedAt: "2026-12-06T09:00:00.000Z"))
+        try SessionWrites.renameSession(log, Rename(id: session, name: nil, shows: nil, was: "Mine"))
+        try SessionWrites.renameActivity(log, Rename(id: "a1", name: "Canyon loop", shows: "Canyon loop", was: "Morning Run"))
+        let start = try log.all()[0], workout = try log.all()[1], run = try log.all()[2]
+        #expect(workout.dependencies == [start.mutationId], "behind the workout's own start")
+
+        // The Settings toggle is off: still never a table.
+        let s = Script([answer(run, "accepted"), answer(workout, "accepted"), (404, "")])
+        let transport = contract(s, log, enabled: false)
+        #expect(await transport.send(run) == nil)
+        var e = try envelope(s)
+        #expect(e["name"] as? String == "rename_activity" && e["mutation_id"] as? String == run.envelopeId)
+        #expect(e["args"] as? [String: String] == ["activity_id": "a1", "name": "Canyon loop"], "nothing but the id and the name")
+        #expect(await transport.send(workout) == nil)
+        e = try envelope(s)
+        let args = try #require(e["args"] as? [String: Any])
+        #expect(args["session_id"] as? String == session && args["name"] is NSNull && args.count == 2, "back to the plan's name is said, not left out")
+        // A server without it yet: held, and asked again.
+        #expect(await transport.send(run) == .held(HeldAnswer(code: "no_contract")))
+    }
+
     @Test func offOrUnmappedGoesDirect() async throws {
         let (log, m) = try logWithSet()
         let s = Script([(201, "")])

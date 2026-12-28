@@ -92,7 +92,7 @@ public struct RecordList: Equatable, Sendable {
             guard seen.insert(id).inserted else { return }
             all.append(Entry(what: what, at: at, day: Dates.localDay(at, timeZone), key: FindSessions.key(words), id: id, source: source))
         }
-        for s in sessions { add(.session(s), s.started, "session", s.id, [s.label ?? ""] + s.lifts + ["workout"]) }
+        for s in sessions { add(.session(s), s.started, "session", s.id, [GivenNames.current.sessions[s.id] ?? "", s.label ?? ""] + s.lifts + ["workout"]) }
         // The watch's own copy of a lifting session is that session again.
         for a in activities where a.sport != "strength" {
             guard let at = Dates.instant(a.startedAt) else { continue }
@@ -226,7 +226,7 @@ extension Activity {
 extension RecordList.Entry {
     public var title: String {
         switch what {
-        case .session(let s): SessionPage.title(label: s.label, lifts: s.lifts)
+        case .session(let s): SessionPage.title(session: s.id, label: s.label, lifts: s.lifts)
         case .activity(let a): ActivityListModel.title(a)
         }
     }
@@ -256,7 +256,8 @@ extension RecordList.Entry {
     /// "18 sets · Barbell Squat, Bench Press".
     private static func facts(_ s: PastSession) -> String {
         // The title of a workout without a name is its first two lifts.
-        let lifts = s.label?.isEmpty == false ? s.lifts : Array(s.lifts.dropFirst(2))
+        let isNamed = s.label?.isEmpty == false || GivenNames.current.sessions[s.id] != nil
+        let lifts = isNamed ? s.lifts : Array(s.lifts.dropFirst(2))
         let length = s.ended.map { SessionWords.duration($0.timeIntervalSince(s.started)) }
         return [
             s.isUnsent ? "Not sent yet" : nil, s.ended == nil ? "Open" : nil,

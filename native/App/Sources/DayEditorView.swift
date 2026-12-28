@@ -2,6 +2,7 @@ import CoreBridge
 import StrengthPresentation
 import StrengthStore
 import StrengthSync
+import StrengthUI
 import SwiftUI
 
 /// The plan editor for one day (pwa/src/screens/Plan.tsx). It renders BLOCKS
@@ -26,7 +27,12 @@ struct DayEditorView: View {
     @State private var savingTemplate = false
     @State private var templateName = ""
     @State private var removing: ResolvedPrescription?
+    /// The day's name once changed here; `workout` is as it was when opened.
+    @State private var renamed: String??
+    @State private var namingDay = false
+    @State private var dayName = ""
 
+    var label: String? { renamed ?? workout.label }
     var unit: LoadUnit { model.settings.unit }
     var blocks: [PlanBlock<ResolvedPrescription>] { Sections.planBlocks(rows) }
     var named: Bool { blocks.contains { $0.section != nil } }
@@ -37,9 +43,17 @@ struct DayEditorView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Tokens.s6) {
                     Text(workout.scheduledDate.map(ProgramView.short) ?? "Saved workout").eyebrow(Theme.accent, weight: .bold)
-                    Text(DayTitle.of(workout.label, index: workout.dayIndex)).font(Typeface.sans(24, .heavy)).foregroundStyle(Theme.text)
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(DayTitle.of(label, index: workout.dayIndex)).font(Typeface.sans(24, .heavy)).foregroundStyle(Theme.text)
+                        // Not until it is known that no session holds the day: it would be refused.
+                        if locked == false {
+                            RenamePencil { dayName = label ?? ""; namingDay = true }
+                                .disabled(busy)
+                                .accessibilityIdentifier("plan-rename")
+                        }
+                    }
                     if locked == true {
-                        Label("A session refers to this day, so its exercises are locked. Keep the history intact and edit a future day instead.",
+                        Label("A session refers to this day, so its name and exercises are locked. Keep the history intact and edit a future day instead. The workout you did can have its own name, on its page in Record.",
                               systemImage: "lock")
                             .font(Typeface.sans(15)).foregroundStyle(Theme.text)
                             .padding(Tokens.s6)
@@ -65,7 +79,7 @@ struct DayEditorView: View {
                             .accessibilityIdentifier("plan-add")
                     }
                     if !rows.isEmpty {
-                        Button("Save as a workout to reuse") { templateName = workout.label ?? ""; savingTemplate = true }
+                        Button("Save as a workout to reuse") { templateName = label ?? ""; savingTemplate = true }
                             .buttonStyle(LinkButtonStyle())
                             .disabled(busy)
                             .accessibilityIdentifier("plan-save-template")
@@ -100,6 +114,11 @@ struct DayEditorView: View {
                 }
                 Button("Cancel", role: .cancel) {}
             } message: { Text("Removing a section keeps its exercises as main work.") }
+            .alert("Rename this day", isPresented: $namingDay) {
+                TextField("Name", text: $dayName)
+                Button("Rename") { Task { await renameDay() } }
+                Button("Cancel", role: .cancel) {}
+            } message: { Text("With no name it is called by its place in the program.") }
             .alert("Save as a workout", isPresented: $savingTemplate) {
                 TextField("Name", text: $templateName)
                 Button("Save") { Task { await saveTemplate() } }
@@ -248,9 +267,25 @@ struct DayEditorView: View {
         return nil
     }
 
+    func renameDay() async {
+        guard let account = model.account else { return }
+        let typed = GivenNames.clean(dayName), name = typed.isEmpty ? nil : typed
+        guard name != label else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            try await account.plans.rename(workout.id, to: name)
+            renamed = .some(name)
+            message = nil
+        } catch {
+            message = error.localizedDescription
+        }
+        await onChange()
+    }
+
     func saveTemplate() async {
         guard let account = model.account else { return }
-        let name = templateName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? (workout.label ?? "Workout") : templateName
+        let name = templateName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? (label ?? "Workout") : templateName
         let intent = "save-template:\(workout.id):\(name)"
         let op = PlanOperations.id(owner: account.ownerId, intent: intent)
         busy = true

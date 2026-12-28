@@ -437,6 +437,8 @@ struct RecordView: View {
         var endurance: RecordList.Reach
         var labels: [String: String]
         var names: [String: String]
+        /// The names the person gave (`GivenNames`): the search finds them.
+        var given: Int
         var today: String
         var zone: TimeZone
         var startsOn: Int
@@ -468,7 +470,7 @@ struct RecordView: View {
         return Basis(owner: model.account?.ownerId, log: model.logRevision, isLocal: local != nil, index: index?.value, indexAt: index?.fetchedAt,
                      isStale: index?.stale != nil || isIndexSaved, history: history, newestAt: newest?.fetchedAt,
                      strength: newest == nil ? (read ? .failed : .reading) : .back(history.complete ? nil : history.cursor.flatMap { Records.at($0.startedAt) }),
-                     runs: runs.revision, endurance: runs.reach, labels: labels, names: names,
+                     runs: runs.revision, endurance: runs.reach, labels: labels, names: names, given: GivenNames.revision,
                      today: zone.map { AccountDay(Date(), $0).today } ?? model.localDate, zone: zone ?? .current, startsOn: model.settings[SettingKeys.weekStartsOn])
     }
 

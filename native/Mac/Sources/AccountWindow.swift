@@ -8,7 +8,7 @@ import StrengthReads
 import SwiftUI
 
 struct AccountWindow<Content: View>: View {
-    let reads: any AccountReads
+    let reads: any AccountReads & NameReads
     @ViewBuilder let content: (TimeZone) -> Content
 
     @State private var zone: TimeZone?
@@ -39,6 +39,8 @@ struct AccountWindow<Content: View>: View {
             if let answer { zone = answer }
             asked = true
         }
+        // What the phone named: every title asks for it (GivenNames).
+        .task(id: reload) { if let names = await reads.sessionNames() { GivenNames.current = GivenNames(sessions: names.value) } }
         .task(id: zone?.identifier) {
             // A window left open overnight: a new day reads everything again.
             guard let zone else { return }
