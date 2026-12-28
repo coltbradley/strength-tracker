@@ -22,7 +22,7 @@ struct ActivityListTests {
     @Test("rows say unknown, unrated and indoor in words, never as zero")
     func rows() async throws {
         let weeks = try await fixture()
-        #expect(weeks.map(\.id) == ["2026-12-07", "2026-11-30", "2026-11-23"])
+        #expect(weeks.map(\.id) == ["2026-12-07", "2026-11-30", "2026-11-23", "2026-11-09"])
         #expect(weeks[0].rows[0].title == "Treadmill run")
         #expect(weeks[0].rows[0].facts == "40:00 · 7.1 km · no elevation (indoor)")
         #expect(weeks[1].rows[2].facts == "1:02:15 · 10.3 km · ↑35 ↓ unknown")

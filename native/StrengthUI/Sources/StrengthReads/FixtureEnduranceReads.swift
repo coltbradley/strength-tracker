@@ -14,6 +14,7 @@ extension FixtureReads: EnduranceReads {
         if id == skiEffort.id { return wrap(skiDetail) }
         if let day = skiSeason.first(where: { $0.activity.id == id }) { return wrap(ActivityDetail(activity: day.activity)) }
         guard let a = (Self.efforts + Self.routeEfforts + Self.yearEfforts).first(where: { $0.id == id }) else { return wrap(ActivityDetail(activity: nil)) }
+        if id == Self.longDay.id { return wrap(ActivityDetail(activity: a, streams: Self.dressed(Self.longDay).streams)) }
         if a.sport == "track" { return wrap(Self.trackDetail(a)) }
         if id == "r-1" {
             return wrap(ActivityDetail(activity: a, streams: Self.streams(5_400, hilly: true, metres: 13_100),
@@ -177,6 +178,7 @@ extension FixtureReads: EnduranceReads {
         EnduranceWeek(weekStart: "2026-12-07", activities: 1, runs: 1, movingS: 2_400, distanceM: 7_100, ascentM: nil, descentM: nil),
         EnduranceWeek(weekStart: "2026-11-30", activities: 3, runs: 3, movingS: 15_448, distanceM: 43_200, ascentM: 1_365, descentM: 1_350, withoutAscent: 1, withoutDescent: 2),
         EnduranceWeek(weekStart: "2026-11-23", activities: 2, runs: 1, movingS: 7_700, distanceM: 13_100, ascentM: 410, descentM: 405, withoutAscent: 1, withoutDescent: 1),
+        EnduranceWeek(weekStart: "2026-11-09", activities: 1, runs: 1, movingS: 16_400, distanceM: 34_400, ascentM: 1_600, descentM: 1_600),
     ]
 
     static let effortLaps = [

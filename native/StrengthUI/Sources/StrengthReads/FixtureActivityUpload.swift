@@ -45,5 +45,5 @@ public final class FixtureActivityUpload: @unchecked Sendable {
 }
 
 extension FixtureReads {
-    static var efforts: [Activity] { madeUp + FixtureActivityUpload.added }
+    static var efforts: [Activity] { madeUp + FixtureActivityUpload.added + [longEffort] }
 }
