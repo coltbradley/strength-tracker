@@ -10815,3 +10815,27 @@ with its heights and distances in this phone's unit: the one exception to "text 
   block's edge and rises further off. `scripts/scene-air.test.mjs` measures that along a film's way and from low and high.
 - **The painted ski map** has the same: shade in gullies and beside the pistes, darker feet of trees, mist only far from the
   pistes. Shade there is cooler than light, because grey shade made the snow look dirty.
+
+## 2026-12-28: Fewer pages behind Trends, one answer to each question (iPhone and Mac)
+
+- **Trends** has open: Stronger, Running (one line), Body, Races and season. "How big was the week?" and the muscles start closed,
+  with their sentence. The page is shown when its first two cards are read; nothing further down is waited for.
+- **One rule for "stronger".** Trends used the server's four weeks and 5%, the Strength page the weeks chosen and the lift's own
+  swing, so a lift could be steady on one and up on the other. Both now use the second (`MainLifts`) over one choice, 3 months at
+  first, and the time stands beside the word. The week in review still says the server's, with "against 4 or more weeks ago".
+- **A lift's current max is its newest session's** on every page. The main lifts had the best of the newest week. The panel now
+  reads `v_session_best_e1rm` from the oldest of the lifts' newest weeks on; there is no migration.
+- **One Running page** in place of Running and Fitness: getting fitter, how far, how hard, then the zones and the climbs. Critical
+  speed is on it once; the other thresholds are on the zones page. The totals by week, month and year are in Record only.
+- **A changed time reads every card again.** "How hard the runs were" was not asked for again, because the weeks were not in its key.
+  Every key is now `LookBack.key`. The server keeps eight weeks for that card, whatever is chosen, and the card says so.
+- **One set of times:** 4 weeks, 3 months, 1 year, all; each page offers what its data can answer and keeps the choice on the device.
+  Strength has the first two (balance and rest are read for no longer). Running starts at a year, because under some months no
+  change can be told from chance; 6 months, 8 and 12 weeks are gone. Body keeps its days, and the run totals their calendar year.
+- **One page of all lifts on the iPhone,** Record's, which now ends with "At one weight". The Mac's Record has no such page, so its
+  "All lifts" stays.
+- **Blocks** say from when to when and one result, which reads each shown block's report. A phase on the Season page leads to its
+  report. A block without changes has no card about them.
+- **An open injury** stands at the top of Body. A failed read is not "none": the line that was there stays.
+- **Words.** "Your heart worked about 4% harder for the same speed late on" is the same share as before (metres to a heartbeat, on
+  like slopes). A threshold from training bests is "Probably a little low": such runs are seldom all out.

@@ -43,7 +43,7 @@ public struct Pacing: Equatable, Sendable {
     /// Rests needed, over how many sessions.
     static let fewest = (rests: 8, sessions: 3)
 
-    public static func window(_ today: String) -> TrendWindow { .ending(today, weeks: 13) }
+    public static func window(_ today: String) -> TrendWindow { .ending(today, weeks: 14) }
 
     /// Consecutive working sets of one lift in one session.
     private struct Bout {

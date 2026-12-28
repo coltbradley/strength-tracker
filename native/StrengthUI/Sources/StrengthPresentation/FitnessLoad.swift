@@ -23,7 +23,7 @@ public enum FitnessLoad {
     /// "Reading your runs, 12 of 140".
     public static func progress(_ done: Int, _ all: Int) -> String { "Reading your runs, \(done) of \(all). Each is only read once." }
 
-    public static func fitness(_ reads: any FitnessReads, range: FitnessRange, today: String, timeZone: TimeZone, progress: @escaping @Sendable (Int, Int) -> Void = { _, _ in }) async -> Cached<FitnessPage<Fitness>>? {
+    public static func fitness(_ reads: any FitnessReads, range: LookBack, today: String, timeZone: TimeZone, progress: @escaping @Sendable (Int, Int) -> Void = { _, _ in }) async -> Cached<FitnessPage<Fitness>>? {
         async let anchors = reads.fitnessAnchors()
         guard let runs = await reads.fitnessRuns(since: range.since(today)) else { return nil }
         let wanted = within(runs.value, range, today)
@@ -32,7 +32,7 @@ public enum FitnessLoad {
         return Cached(value: FitnessPage(model: model, missing: found.missing, runs: wanted.count), fetchedAt: runs.fetchedAt, stale: runs.stale)
     }
 
-    public static func climbs(_ reads: any FitnessReads, range: FitnessRange, today: String, timeZone: TimeZone, progress: @escaping @Sendable (Int, Int) -> Void = { _, _ in }) async -> Cached<FitnessPage<Climbs>>? {
+    public static func climbs(_ reads: any FitnessReads, range: LookBack, today: String, timeZone: TimeZone, progress: @escaping @Sendable (Int, Int) -> Void = { _, _ in }) async -> Cached<FitnessPage<Climbs>>? {
         async let lines = reads.fitnessRoutes()
         guard let runs = await reads.fitnessRuns(since: range.since(today)), let routes = await lines else { return nil }
         let has = Set(routes.value.map(\.id)), wanted = within(runs.value, range, today).filter { has.contains($0.id) }
@@ -42,7 +42,7 @@ public enum FitnessLoad {
     }
 
     /// A saved list can hold more than was asked for; a day early in UTC is every zone's.
-    private static func within(_ runs: [LongRun], _ range: FitnessRange, _ today: String) -> [LongRun] {
+    private static func within(_ runs: [LongRun], _ range: LookBack, _ today: String) -> [LongRun] {
         guard let first = range.since(today).flatMap(Dates.dayNumber) else { return runs }
         let since = Dates.day(fromNumber: first - 1)
         return runs.filter { $0.startedAt.prefix(10) >= since }

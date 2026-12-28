@@ -92,7 +92,7 @@ struct RunFitnessTests {
 
 @Suite("Fitness: the page")
 struct FitnessTests {
-    private func page(_ change: (inout [LongRun], inout [FitnessDigest]) -> Void = { _, _ in }, range: FitnessRange = .half) async -> Fitness {
+    private func page(_ change: (inout [LongRun], inout [FitnessDigest]) -> Void = { _, _ in }, range: LookBack = .year) async -> Fitness {
         var (runs, digests, _) = await Made.one.get()
         change(&runs, &digests)
         return Fitness.build(digests, runs: runs, range: range, today: today, timeZone: utc)
@@ -103,9 +103,16 @@ struct FitnessTests {
         let f = await page(), s = try #require(f.speed), d = try #require(f.drift)
         #expect(s.sentence.contains("quicker than at the start of this time"))
         #expect(s.levels.count == 2 && s.levels[0].value > s.levels[1].value)
-        #expect(d.sentence.contains("less far than early in it"))
+        #expect(d.sentence.contains("Your heart worked about") || d.sentence.contains("your heart worked about"))
         #expect(f.distances.map(\.id).contains("5 km") && f.times.map(\.id).contains("30 min"))
         #expect(f.hearts.contains("with a chest strap"))
+    }
+
+    @Test("long runs say it as effort for the same speed, never as metres to a beat")
+    func drift() async throws {
+        let d = try #require(await page().drift)
+        #expect(d.sentence.contains("for the same speed late on") && d.rows.allSatisfy { $0.text.contains("hard") } && !(d.sentence + d.key).contains("heartbeat"), "\(d.sentence)")
+        #expect(Fitness.harder(0.04) == "4% harder" && Fitness.harder(-0.02) == "2% less hard" && Fitness.harder(0.001) == "as hard")
     }
 
     @Test("heart rate only from runs with evidence of a strap")
@@ -133,7 +140,7 @@ struct FitnessTests {
 
     @Test("a shorter time leaves out what was before it")
     func range() async throws {
-        let f = await page(range: .quarter), since = try #require(Dates.dayNumber(FitnessRange.quarter.since(today)!))
+        let f = await page(range: .quarter), since = try #require(Dates.dayNumber(LookBack.quarter.since(today)!))
         #expect(try #require(f.speed).dots.allSatisfy { $0.day >= since })
     }
 
@@ -162,7 +169,7 @@ struct FitnessTests {
     }
 }
 
-@Suite("Your climbs")
+@Suite("Climbs")
 struct ClimbsTests {
     private func climbs(_ change: (inout [LongRun], inout [FitnessDigest], inout [RecordedRoute]) -> Void = { _, _, _ in }) async -> Climbs {
         var (runs, digests, routes) = await Made.one.get()
@@ -293,7 +300,7 @@ struct FitnessRates {
                 r.hrSource = "chest_strap"
                 runs.append(r)
             }
-            let f = Fitness.build(runs.map { RunFitness.digest($0, nil) }, runs: runs, range: .half, today: "2026-09-15", timeZone: utc)
+            let f = Fitness.build(runs.map { RunFitness.digest($0, nil) }, runs: runs, range: .year, today: "2026-09-15", timeZone: utc)
             if f.speed != nil { told += 1 }
             if f.speed?.levels.isEmpty == false { speed += 1 }
             if f.drift?.levels.isEmpty == false { drift += 1 }

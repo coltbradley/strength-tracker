@@ -1,7 +1,7 @@
 // "How big was the week?": the last full week in words, twelve weeks of bars
 // over the athlete's usual range, and what was lifted. The range is the
 // server's and is only used where the view says the week's coverage is met.
-// Lines, medians and estimates are on the detail page (LoadTrend).
+// Lines, medians and estimates are in the longer view under it (LoadTrend).
 
 import Foundation
 import StrengthCore
@@ -77,7 +77,7 @@ public struct WeekSizeModel: Equatable, Sendable {
                                 text: row.map { words($0, segments.filter { $0.monday == monday }) } ?? "nothing logged")
             },
             sentence: said,
-            spoken: "Training load of the last \(d.window.weeks) weeks, lifting and running, over your usual range. \(said) Each week is listed under More about training load."
+            spoken: "Training load of the last \(d.window.weeks) weeks, lifting and running, over your usual range. \(said) Each week is listed under The longer view."
         )
     }
 

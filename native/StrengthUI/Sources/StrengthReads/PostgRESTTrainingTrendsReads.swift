@@ -73,8 +73,18 @@ extension PostgRESTAnalysisReads: TrainingTrendsReads {
             let names = try await getByIds(Array(Set(try await benchmarks.map(\.exerciseId))).sorted()) { ids in
                 try await self.get([ExerciseName].self, "exercises", [("select", "id,name"), ("id", ids)])
             }
+            let estimated = Set(lifts.filter { $0.chart == "e1rm" }.map(\.exerciseId))
+            let lastWeeks = Dictionary(grouping: try await weeks.filter { estimated.contains($0.exerciseId) }, by: \.exerciseId).compactMapValues { $0.map(\.weekStart).max() }
+            // A day early in UTC is every zone's.
+            let since = lastWeeks.values.min().map { Self.day($0, minus: 1) } ?? window.today
+            let newest = try await getByIds(lastWeeks.keys.sorted()) { ids in
+                try await self.pages([BestE1rmPoint].self, "v_session_best_e1rm", [
+                    ("select", "exercise_id,session_id,performed_at,best_e1rm_kg"), ("exercise_id", ids), ("performed_at", "gte.\(since)T00:00:00Z"),
+                    ("order", "performed_at.asc,session_id.asc,exercise_id.asc"),
+                ])
+            }
             return try await StrengthPanelData(window: window, lifts: lifts, weeks: weeks, fixed: fixed,
-                                               benchmarks: benchmarks, names: names)
+                                               benchmarks: benchmarks, names: names, newest: newest)
         }
     }
 

@@ -22,8 +22,11 @@ public struct Fold: Equatable, Sendable {
     public static let phaseMoves = Fold("phase-moves", startsOpen: false)
     public static let loadFormula = Fold("load-formula", startsOpen: false)
 
-    /// A block of Trends. What is worth noticing has none: it is never folded away.
-    public static func trends(_ block: TrendsBlock) -> Fold { Fold("trends-\(block.rawValue)", startsOpen: true) }
+    /// A block of Trends. The detail starts closed, with its sentence. What is
+    /// worth noticing, running and the season have none: they are a line or two.
+    public static func trends(_ block: TrendsBlock) -> Fold { Fold("trends-\(block.rawValue)", startsOpen: block != .week && block != .muscles) }
+    /// The longer view under "How big was the week?".
+    public static let longerLoad = Fold("load-longer", startsOpen: false)
 
     /// The list under one chart ("distance").
     public static func list(_ chart: String) -> Fold { Fold("list-\(chart)", startsOpen: false) }
@@ -80,18 +83,6 @@ public enum Folds {
 
     /// The newest move: "Moved from A to B · Mon 2 Nov".
     public static func newest(_ moves: [TransitionRow]) -> String? { moves.first.map { "\($0.title) · \($0.when)" } }
-}
-
-extension StrengthPanelModel {
-    /// "Up: Back Squat. Steady: Bench Press and Deadlift."
-    public var line: String {
-        let said = ["Up", "Steady", "Down"].compactMap { status -> String? in
-            let names = lifts.filter { $0.status == status }.map(\.name)
-            return names.isEmpty ? nil : "\(status): \(TrendsText.list(names))."
-        }
-        if !said.isEmpty { return said.joined(separator: " ") }
-        return lifts.isEmpty ? Self.empty : lifts.map { "\($0.name) \($0.value)" }.joined(separator: " · ")
-    }
 }
 
 extension BodyModel {

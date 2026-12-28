@@ -1,4 +1,4 @@
-// What the Fitness page and "Your climbs" are made from (docs/decisions.md,
+// What the Running page and Climbs are made from (docs/decisions.md,
 // 2026-12-28, "Fitness"). An hour of samples is about 200 KB, so each run is
 // read once, worked down on this device to a few kilobytes (`FitnessDigest`)
 // and kept in the account's own cache.
