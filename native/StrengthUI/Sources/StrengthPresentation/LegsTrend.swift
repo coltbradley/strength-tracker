@@ -88,7 +88,7 @@ public struct LegsTrendModel: Equatable, Sendable {
                   caption: "The dashed tick is the longest the spike cap allowed on the day of that run. Races are left out of both."),
             chart("volume", "Running time, minutes", value: \.runMovingMin, applies: ran, text: volume, nothing: "no runs"),
             chart("distance", "Distance, \(unit.symbol)", value: { $0.runKm.map { unit.far($0 * 1000) } }, floor: { $0.runsWithoutDistance > 0 }, applies: ran,
-                  text: { total($0.runKm.map { unit.trimmedDistance($0 * 1000, 1) }, $0.runsWithoutDistance, $0.runs) }, nothing: "no runs"),
+                  text: { total(RunTotals($0).distance, $0.runsWithoutDistance, $0.runs) }, nothing: "no runs"),
             chart("descent", "Descent, \(unit.heightWord)", value: { $0.descentM.map(unit.high) }, floor: { $0.runsWithoutDescent > 0 }, applies: ran,
                   text: { climb("↓", $0.descentM, $0.runsWithoutDescent, $0.runs, $0.descentUsualMin, $0.descentUsualMax, $0.descentUsualWeeks) },
                   nothing: "no runs", band: { w in w.descentUsualMin.flatMap { l in w.descentUsualMax.map { (unit.high(l), unit.high($0)) } } },
@@ -108,7 +108,7 @@ public struct LegsTrendModel: Equatable, Sendable {
     }
 
     static func volume(_ w: LegsWeek) -> String {
-        "\(TrendsText.count(w.runs, "run")) · \(w.runMovingMin.map { "\(EnduranceText.whole($0)) min" } ?? "time unknown")"
+        "\(TrendsText.count(w.runs, "run")) · \(RunTotals(w).time ?? "time unknown")"
     }
 
     static func total(_ value: String?, _ missing: Int, _ runs: Int) -> String {

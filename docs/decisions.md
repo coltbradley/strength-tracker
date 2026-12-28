@@ -10400,3 +10400,19 @@ page, off the main thread. Nothing is stored, and no server, coach or MCP change
   sets, 50 workouts a request. A view of totals a day would make a year one request; worth it if the first opening is slow.
 - **A finished year's copy answers alone for a day,** then again only behind the saved copy: a set corrected or a file added
   can still change it. Pulling down always asks.
+
+## 2026-12-28: Time run and distance run are running's first two numbers (iPhone and Mac)
+
+- **One card, `RunTotalsCard`:** this week, 4 weeks, 3 months or the year, kept on the device. Time and distance are large, each
+  beside the range before it; a tap on one draws it. Climb and the number of runs are smaller. It takes the place of the
+  minutes chart in Trends; the longest run is still behind "More about running".
+- **One function, `RunTotals`,** adds runs up and words them, also for a week the server added up (`v_legs_weekly`), with that
+  view's rounding. Moving time, else the whole time; road, trail, treadmill and track runs only; weeks from Monday, days the account's.
+- **From the runs, not the weekly views:** those cannot give "the same days of last week" or a year that begins in midweek. One
+  read of `v_live_activities` from last year's 1 January serves every range. No migration.
+- **An unfinished range is compared with the same days of the one before,** never with a whole one. A distance that is unknown in
+  either is said and not compared.
+- **3 months is 13 whole weeks,** so its bars are weeks. The year is the calendar year. A week is in minutes; a longer range
+  from ten hours on is in hours and minutes, from a hundred in whole hours.
+- **Not on Today.** Nothing there sums up a week, of lifting either. The training week and "Your week" do, and their
+  running line now begins with minutes and distance.

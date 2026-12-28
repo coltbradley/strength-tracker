@@ -14,6 +14,8 @@ final class TrainingScreensTests: XCTestCase {
     func testLiftsDark() { lifts("dark") }
     func testZonesLight() { zones("light") }
     func testZonesDark() { zones("dark") }
+    func testRunTotalsLight() { runTotals("light") }
+    func testRunTotalsDark() { runTotals("dark") }
     func testBodyLight() { body("light") }
     func testBodyDark() { body("dark") }
 
@@ -120,6 +122,36 @@ final class TrainingScreensTests: XCTestCase {
             XCTAssertTrue(app.navigationBars["Running"].waitForExistence(timeout: 5))
         }
     }
+    /// Time and distance run lead the running card. Each range changes both, and
+    /// a tap on a number draws it.
+    private func runTotals(_ theme: String) {
+        let app = trends(theme)
+        let time = app.buttons["run-time"], distance = app.buttons["run-distance"]
+        reveal(distance, app)
+        app.buttons["This week"].firstMatch.tap()
+        XCTAssertTrue(time.label.contains("72 min"), time.label)
+        XCTAssertTrue(time.label.contains("so far"), time.label)
+        XCTAssertTrue(distance.label.contains("12.3 km"), distance.label)
+        fits(time, app)
+        fits(distance, app)
+        press(time, app)
+        XCTAssertTrue(time.isSelected)
+        shot(app, "run-totals-week", theme)
+        press(distance, app)
+        XCTAssertTrue(distance.isSelected && !time.isSelected)
+        for range in ["4 weeks", "3 months", "Year"] {
+            let before = time.label
+            app.buttons[range].firstMatch.tap()
+            XCTAssertTrue(time.waitForExistence(timeout: 5))
+            XCTAssertNotEqual(time.label, before)
+            XCTAssertTrue(distance.isSelected, "the chart keeps to the number that was tapped")
+            shot(app, "run-totals-\(range.replacingOccurrences(of: " ", with: "-").lowercased())", theme)
+        }
+        // Left as the other tests find it.
+        app.buttons["This week"].firstMatch.tap()
+        time.tap()
+    }
+
     private func body(_ theme: String) {
         behind("open-body", "Body", theme) { app in
             for span in ["7 days", "30 days"] {

@@ -40,6 +40,7 @@ public struct TrainingTrendsScreen: View {
     @State private var notices = NoticePlace()
     @State private var settled: Set<TrendsBlock> = []
     @State private var hasWaited = false
+    @AppStorage(RunRange.key) private var runRange = RunRange.week
 
     /// `today` is the athlete's local date. `openLift` gets an exercise's id
     /// and name; without it a lift is not a button. An app with no sidebar
@@ -212,16 +213,9 @@ public struct TrainingTrendsScreen: View {
     }
 
     var running: some View {
-        let reads = reads, window = TrendWindow.ending(today, weeks: RunWeeksModel.span)
-        return FoldCard(title: TrendsBlock.running.title, fold: .trends(.running)) { isOpen in
-            BlockRead(reload: reload, timeZone: timeZone, holds: holds(210, isOpen), settled: { settled.insert(.running) },
-                      load: { await reads.legsTrend(window) }) { data in
-                if let model = RunWeeksModel.build(data) {
-                    if isOpen { RunWeeksBlock(model: model) } else { FoldLine(model.sentence) }
-                } else {
-                    NoteText(RunWeeksModel.empty)
-                }
-            }
+        FoldCard(title: TrendsBlock.running.title, fold: .trends(.running)) { isOpen in
+            RunTotalsView(reads: reads, range: $runRange, timeZone: timeZone, today: today, reload: reload, isOpen: isOpen,
+                          holds: holds(360, isOpen), settled: { settled.insert(.running) })
             if isOpen {
                 Divider()
                 CardLink("More about running", action: openRunning).accessibilityIdentifier("open-running")

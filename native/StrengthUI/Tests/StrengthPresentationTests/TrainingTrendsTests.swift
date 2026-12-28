@@ -513,28 +513,8 @@ struct RunIntensityTests {
     }
 }
 
-@Suite("Running weeks, body and fixtures")
+@Suite("Body and fixtures")
 struct BodyRowsTests {
-    @Test("last week's runs in one sentence, races and unknowns said")
-    func running() {
-        func w(_ runs: Int, events: Int = 0, min: Double? = 265, long: Double? = 95) -> LegsWeek {
-            LegsWeek(weekStart: "2026-11-30", inProgress: false, runs: runs, eventRuns: events, runMovingMin: min, runKm: nil, runsWithoutDistance: 0, longRunMin: long,
-                     longRunMinCap: nil, ascentM: nil, runsWithoutAscent: 0, ascentUsualMin: nil, ascentUsualMax: nil, ascentUsualWeeks: 0, descentM: nil,
-                     runsWithoutDescent: 0, descentUsualMin: nil, descentUsualMax: nil, descentUsualWeeks: 0, quadricepsSets: 0, glutesSets: 0, hamstringsSets: 0,
-                     calvesSets: 0, adductorsSets: 0, minDoseSets: 4)
-        }
-        #expect(RunWeeksModel.sentence(w(4)) == "Last week: 4 runs, 265 min, the longest 95 min.")
-        #expect(RunWeeksModel.sentence(w(1)) == "Last week: 1 run, 265 min.")
-        #expect(RunWeeksModel.sentence(w(2, events: 1)).hasSuffix("apart from the race."))
-        #expect(RunWeeksModel.sentence(w(2, min: nil, long: nil)) == "Last week: 2 runs, time unknown.")
-        #expect(RunWeeksModel.sentence(nil) == "No runs last week.")
-        #expect(RunWeeksModel.build(LegsTrendData(window: window, weeks: [w(0)])) == nil)
-        let m = RunWeeksModel.build(LegsTrendData(window: window, weeks: [w(2, min: nil)]))
-        #expect(m?.unknown == [day("2026-11-30")] && m?.bars.isEmpty == true)
-        #expect(m?.weeks.first { $0.monday == day("2026-11-30") }?.line == "Week of Mon 30 Nov: 2 runs, time unknown, the longest 95 min")
-        #expect(m?.weeks.first?.text == "no runs")
-    }
-
     @Test("each signal has its own row and count, and the server's place for it")
     func body() async throws {
         var data = try #require(await FixtureReads().body(window)).value
@@ -563,7 +543,6 @@ struct BodyRowsTests {
         #expect(MuscleSetsModel.build(try #require(await reads.muscleSets(.ending("2026-12-08", weeks: 8))).value)?.others.isEmpty == false)
         let twelve = TrendWindow.ending("2026-12-08", weeks: 12)
         #expect(WeekSizeModel.build(try #require(await reads.loadTrend(twelve)).value)?.parts == [.lift, .run])
-        #expect(RunWeeksModel.build(try #require(await reads.legsTrend(twelve)).value)?.bars.count == 10)
         #expect(LegsTrendModel.build(try #require(await reads.legsTrend(window)).value).running.count == 5)
         #expect(RunIntensityModel.build(try #require(await reads.runIntensity(window)).value, timeZone: utc).runs.count == 12)
     }
