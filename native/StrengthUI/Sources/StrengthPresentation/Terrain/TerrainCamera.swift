@@ -183,19 +183,20 @@ public struct TerrainLabels: Sendable {
     public static func layout(_ labels: [TerrainLabel], sizes: [(width: Float, height: Float)], camera: TerrainCamera,
                               model: TerrainModel, width: Float, height: Float) -> [Shown?] {
         var taken: [(x: ClosedRange<Float>, y: ClosedRange<Float>)] = []
-        // A hill's name is not written across a tower that stands before it.
-        let towers = labels.compactMap { l -> (x: ClosedRange<Float>, y: ClosedRange<Float>)? in
+        // A hill's name is not written across a tower, nor a landmark's across the middle of a nearer one.
+        let towers = labels.compactMap { l -> (x: ClosedRange<Float>, y: ClosedRange<Float>, middle: Float, depth: Float)? in
             guard let foot = l.foot, let top = camera.screen(l.at, width: width, height: height),
                   let low = camera.screen(SIMD3(l.at.x, foot, l.at.z), width: width, height: height) else { return nil }
             let half = l.half / TerrainCamera.pointSize(at: top.depth, height: height)
-            return (min(top.x, low.x) - half ... max(top.x, low.x) + half, min(top.y, low.y)...max(top.y, low.y))
+            return (min(top.x, low.x) - half ... max(top.x, low.x) + half, min(top.y, low.y)...max(top.y, low.y), top.x, top.depth)
         }
         return zip(labels, sizes).map { label, size in
             guard let at = camera.screen(label.at, width: width, height: height) else { return nil }
             let x = (at.x - size.width / 2)...(at.x + size.width / 2), y = (at.y - size.height)...at.y
             guard x.upperBound > 0, x.lowerBound < width, y.upperBound > 0, y.lowerBound < height,
                   !taken.contains(where: { $0.x.overlaps(x) && $0.y.overlaps(y) }),
-                  label.kind != .summit || !towers.contains(where: { $0.x.overlaps(x) && $0.y.overlaps(y) }) else { return nil }
+                  label.kind != .summit || !towers.contains(where: { $0.x.overlaps(x) && $0.y.overlaps(y) }),
+                  label.kind != .landmark || !towers.contains(where: { $0.depth < at.depth - 1e-3 && x.contains($0.middle) && $0.y.overlaps(y) }) else { return nil }
             taken.append((x, y))
             return Shown(depth: at.depth, hidden: camera.hides(label.at, model))
         }

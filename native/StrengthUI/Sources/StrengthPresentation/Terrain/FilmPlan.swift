@@ -122,11 +122,12 @@ public struct FilmPlan: Sendable {
             // Never over the title or the numbers, and never two over each other.
             var taken: [(SIMD2<Float>, SIMD2<Float>)] = t > 1.6 ? [(SIMD2(0, 520), SIMD2(540, 760))] : [(SIMD2(0, 100), SIMD2(540, 215)), (SIMD2(0, 520), SIMD2(540, 760))]
             let fixed = taken.count, few = t < Self.opening || t > last - Self.closing + 0.2
-            // A hill's name is not written across a tower that stands before it.
-            let towers = standing.compactMap { l -> (SIMD2<Float>, SIMD2<Float>)? in
+            // A hill's name is not written across a tower, nor a landmark's across the middle of a nearer one.
+            let towers = standing.compactMap { l -> (SIMD2<Float>, SIMD2<Float>, far: Float)? in
                 guard let foot = l.foot, let a = view.place(l.at, Self.width / Self.height), let b = view.place(SIMD3(l.at.x, foot, l.at.z), Self.width / Self.height) else { return nil }
                 let half = l.half * abs(a.y - b.y) / max(1e-5, l.at.y - foot) * Self.height
-                return (SIMD2(min(a.x, b.x) * Self.width - half, min(a.y, b.y) * Self.height), SIMD2(max(a.x, b.x) * Self.width + half, max(a.y, b.y) * Self.height))
+                let d = l.at - view.eye
+                return (SIMD2(min(a.x, b.x) * Self.width - half, min(a.y, b.y) * Self.height), SIMD2(max(a.x, b.x) * Self.width + half, max(a.y, b.y) * Self.height), (d * d).sum().squareRoot())
             }
             for (i, peak) in peaks.enumerated() {
                 let d = peak.0 - view.eye, distance = (d * d).sum().squareRoot()
@@ -134,7 +135,11 @@ public struct FilmPlan: Sendable {
                 var fits = false
                 if let at = view.place(peak.0, Self.width / Self.height) {
                     let foot = SIMD2(at.x * Self.width, at.y * Self.height - post), low = SIMD2(foot.x - wide / 2, foot.y - high), top = SIMD2(foot.x + wide / 2, foot.y)
-                    let isAcross = standing[i].kind == .summit && towers.contains { low.x < $0.1.x && top.x > $0.0.x && low.y < $0.1.y && top.y > $0.0.y }
+                    let isHill = standing[i].kind == .summit
+                    let isAcross = towers.contains { t in
+                        let middle = (t.0.x + t.1.x) / 2
+                        return low.y < t.1.y && top.y > t.0.y && (isHill ? low.x < t.1.x && top.x > t.0.x : t.far < distance - 1e-3 && low.x < middle && top.x > middle)
+                    }
                     fits = !isAcross && low.x > 8 && top.x < Self.width - 8 && low.y > 60 && far > distance && !(few && taken.count > fixed)
                         && !taken.contains { low.x < $0.1.x + 4 && top.x > $0.0.x - 4 && low.y < $0.1.y + 2 && top.y > $0.0.y - 2 }
                     if fits { taken.append((low, top)) }

@@ -193,7 +193,8 @@ public enum SceneGround {
 public struct SceneClearing: Sendable {
     var mask: Mask
 
-    public init(_ cover: LandCover, line: SceneLine, names: [PaintedName], tracks: Bool = true) {
+    /// `around` has the landmarks that no tree may grow through; none where they are not drawn.
+    public init(_ cover: LandCover, line: SceneLine, names: [PaintedName], tracks: Bool = true, around model: TerrainModel? = nil) {
         var mask = Mask(cover.wood.columns, cover.wood.rows)
         let wide = Float(mask.columns) / (2 * cover.reach.x)
         func pixels(_ p: SIMD2<Float>) -> SIMD2<Float> { LandCover.pixel(p, cover.reach, mask) }
@@ -211,6 +212,12 @@ public struct SceneClearing: Sendable {
         }
         for b in cover.city.buildings { mask.fill([b.ring.map(pixels)], 255) }
         for one in cover.city.lone { mask.stroke([pixels(one), pixels(one + SIMD2(0.001, 0))], CityGround.clearing * 2 * wide, 255) }
+        if let model {
+            for l in model.landmarks where l.landmark.clears > 0 {
+                let p = SIMD2(l.at.x, l.at.z)
+                mask.stroke([pixels(p), pixels(p + SIMD2(0.001, 0))], l.landmark.clears * 2.3 * model.unitsPerMetre * wide, 255)
+            }
+        }
         for street in cover.city.streets { mask.stroke(street.line.map(pixels), 0.02 * wide, 255) }
         // Larger ones are read from where trees are small beside them.
         for name in names where name.size < 0.2 { mask.stroke(name.spine.map(pixels), name.size * 2 * wide, 255) }

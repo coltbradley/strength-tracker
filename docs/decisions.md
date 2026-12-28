@@ -10294,3 +10294,28 @@ It opens from Trends, and from one line on Today on Sunday from 17:00 and on Mon
   whole feet, not round ones. A trail's length is there to a tenth of a kilometre, and is turned into miles from that.
 - **Typed miles** are saved to a hundredth of a kilometre, all the plan's column holds. That is finer than a hundredth of a
   mile, so what was typed comes back as typed.
+
+## 2026-12-28: More of San Francisco stands in the 3D view, and the first ones read as themselves
+
+- **Added:** the Painted Ladies, City Hall, Oracle Park, Grace Cathedral, the de Young, the Legion of Honor, Fort Point,
+  Mission Dolores and Saints Peter and Paul. The Palace of Fine Arts has its arches, its two curved colonnades and the hall
+  behind them; the lagoon is the map's own water. The Pyramid and Salesforce Tower have their floors, Coit Tower its flutes,
+  the Ferry Building its clocks and arcade.
+- **From the map's outlines.** Place, footprint and bearing are the street tiles' building outlines, simplified by hand in
+  `SanFrancisco.swift`. Heights are the tiles' or published ones; those of Grace Cathedral's spire, the de Young's tower and
+  Saints Peter and Paul were not checked against a source. The Painted Ladies' colours are not each house's own. No model is
+  anyone else's. Two new shapes do it: a solid between two outlines, and a wall over a round arch.
+- **Low buildings are drawn taller** (`taller`), as every house around them is; otherwise City Hall's wings would be lower than its
+  neighbours.
+- **Named:** what a visitor looks for. Grace Cathedral, Fort Point, the mission and the church have a shape only: Nob Hill and the
+  bridge keep their names, and downtown has four already. Where names meet, the earlier row still wins, and a name is no
+  longer written across the middle of a nearer landmark.
+- **Quieter than the run.** Brick, copper and roof tiles are greyer than they are, because the low sun turns them into the
+  line's orange.
+- **No tree grows through a landmark,** as none does through a house.
+- **Known:** a path close behind a landmark shows through it (seen at the Legion of Honor). The shader draws every path nearer
+  than it is so that trees do not cut it; that is as it was.
+- **Left out:** the Lombard Street bends (a run down them would lie under them, and the street is drawn), Ghirardelli's sign
+  (letters no one could read) and the Lands End labyrinth (too small to see).
+- **Cost:** 11,600 triangles for every building in the table; a downtown run has about 9,700 with the Bay Bridge. They are built
+  once. No shader changed. Films are made again.
