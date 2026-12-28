@@ -25,6 +25,7 @@ public struct TrainingTrendsScreen: View {
     let openRunning: () -> Void
     let openBody: () -> Void
     let openSeason: (() -> Void)?
+    let openReview: (() -> Void)?
 
     enum Noticed {
         case loading
@@ -41,10 +42,11 @@ public struct TrainingTrendsScreen: View {
 
     /// `today` is the athlete's local date. `openLift` gets an exercise's id
     /// and name; without it a lift is not a button. An app with no sidebar
-    /// passes `openSeason` too.
+    /// passes `openSeason` too, and one with the page of a week `openReview`.
     public init(reads: any TrainingTrendsReads, timeZone: TimeZone, unit: LoadUnit, today: String, reload: Int,
                 openLift: ((String, String) -> Void)? = nil, openLifts: @escaping () -> Void, openLoad: @escaping () -> Void,
-                openRunning: @escaping () -> Void, openBody: @escaping () -> Void, openSeason: (() -> Void)? = nil) {
+                openRunning: @escaping () -> Void, openBody: @escaping () -> Void, openSeason: (() -> Void)? = nil,
+                openReview: (() -> Void)? = nil) {
         self.reads = reads
         self.timeZone = timeZone
         self.unit = unit
@@ -56,6 +58,7 @@ public struct TrainingTrendsScreen: View {
         self.openRunning = openRunning
         self.openBody = openBody
         self.openSeason = openSeason
+        self.openReview = openReview
     }
 
     public var body: some View {
@@ -166,6 +169,10 @@ public struct TrainingTrendsScreen: View {
             }
             BlockRead(reload: reload, timeZone: timeZone, holds: 22, load: { await reads.lifting(window) }) { data in
                 Text(LiftedText.lastWeek(data, unit: unit)).font(Words.plainStrong).monospacedDigit().fixedSize(horizontal: false, vertical: true)
+            }
+            if let openReview {
+                Divider()
+                CardLink("Your week in review", action: openReview).accessibilityIdentifier("open-week-review")
             }
             Divider()
             CardLink("More about training load", action: openLoad).accessibilityIdentifier("open-load")

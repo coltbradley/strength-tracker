@@ -179,6 +179,9 @@ struct TrainingDays {
 
     // MARK: Runs
 
+    /// A lift the watch recorded beside the logged one.
+    static let watchCopy = "Watch copy, not counted"
+
     /// Everything a watch or file recorded that day. Walks, hikes
     /// and ski days sit on the running side by name and are never counted as runs.
     func runs(on day: String) -> [TrainingItem] {
@@ -189,7 +192,7 @@ struct TrainingDays {
             let hr = a.avgHr.map { "\(EnduranceText.whole($0)) bpm avg" } ?? "no heart rate"
             return TrainingItem(
                 id: a.id, modality: .run, noun: watchLift ? nil : Sport.noun(a.sport), state: .done, stateText: "Done \(EnduranceText.clock(started, zone))", title: row.title,
-                tag: watchLift ? "Watch copy, not counted" : nil,
+                tag: watchLift ? Self.watchCopy : nil,
                 facts: [row.facts.isEmpty ? nil : row.facts, hr, row.rating, row.source == "entered by you" ? row.source : "from \(row.source)"].compactMap { $0 }.joined(separator: " · "),
                 load: watchLift ? nil : Self.load(loads[a.id]), page: .activity(a.id)
             )

@@ -10,7 +10,7 @@ import SwiftUI
 
 struct TrendsTab: View {
     enum Page: Hashable, Identifiable {
-        case lift(OpenLift), lifts, load, running, body, season
+        case lift(OpenLift), lifts, load, running, body, season, review
         var id: Self { self }
     }
 
@@ -18,7 +18,7 @@ struct TrendsTab: View {
     @State private var page: Page?
 
     /// The made-up season has its own today, or its planned days are all past.
-    private static var now: Date {
+    static var now: Date {
         #if DEBUG
         if AppModel.isFixture { return FixtureReads.now }
         #endif
@@ -32,7 +32,7 @@ struct TrendsTab: View {
             TrainingTrendsScreen(reads: reads, timeZone: zone, unit: unit, today: day.today, reload: reload,
                                  openLift: { page = .lift(OpenLift(id: $0, name: $1)) }, openLifts: { page = .lifts },
                                  openLoad: { page = .load }, openRunning: { page = .running }, openBody: { page = .body },
-                                 openSeason: { page = .season })
+                                 openSeason: { page = .season }, openReview: { page = .review })
                 .paperBar()
                 .navigationDestination(item: $page) { page in
                     Group {
@@ -46,6 +46,7 @@ struct TrendsTab: View {
                         case .season:
                             SeasonScreen(reads: reads, timeZone: zone, unit: unit, today: day.today,
                                          calendarFrom: day.adding(-14), calendarTo: day.adding(28), reload: reload)
+                        case .review: WeekReviewPlace(reads: reads, zone: zone, reload: reload)
                         }
                     }
                     .openedPage()
@@ -60,7 +61,7 @@ struct OpenLift: Hashable, Identifiable {
     let name: String
 }
 
-/// These two open a page of their own, so each holds what it opened: a second
+/// These open a page of their own, so each holds what it opened: a second
 /// one set on the tab would replace the first instead of going on top.
 private struct AllLiftsPage: View {
     let reads: RunReads.Source
@@ -73,6 +74,21 @@ private struct AllLiftsPage: View {
     var body: some View {
         TrendsScreen(reads: reads, timeZone: zone, unit: unit, today: today, weeks: 26, reload: reload,
                      openLift: { lift = OpenLift(id: $0, name: $1) })
+            .navigationDestination(item: $lift) { LiftView(exerciseId: $0.id, name: $0.name).openedPage() }
+    }
+}
+
+private struct WeekReviewPlace: View {
+    let reads: RunReads.Source
+    let zone: TimeZone
+    let reload: Int
+    @Environment(AppModel.self) private var model
+    @State private var lift: OpenLift?
+
+    var body: some View {
+        WeekReviewScreen(reads: reads, timeZone: zone, unit: model.settings.unit, today: AccountDay(TrendsTab.now, zone).today,
+                         hasUnsent: model.counts.pending + model.counts.dead + model.counts.held > 0, reload: reload,
+                         openLift: { lift = OpenLift(id: $0, name: $1) })
             .navigationDestination(item: $lift) { LiftView(exerciseId: $0.id, name: $0.name).openedPage() }
     }
 }
@@ -132,5 +148,59 @@ struct TrainingWeekSheet: View {
         }
         .background(Theme.paper)
         .environment(\.screenColors, ScreenColors(page: Theme.paper, card: Theme.card))
+    }
+}
+
+/// The week that ends, from Today.
+struct WeekReviewSheet: View {
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        RunReadsView(isSheet: true) { reads, zone, reload in
+            WeekReviewPlace(reads: reads, zone: zone, reload: reload)
+                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+        .background(Theme.paper)
+        .environment(\.screenColors, ScreenColors(page: Theme.paper, card: Theme.card))
+    }
+}
+
+/// Today's one quiet line about the week, on Sunday evening and Monday. Put
+/// away, it stays away for that week, on this phone.
+struct WeekReviewRow: View {
+    /// The account's zone; without it the week is not known, and nothing is said.
+    let zone: TimeZone?
+    @Environment(AppModel.self) private var model
+    @AppStorage("week-review-dismissed") private var dismissed = ""
+    @State private var isOpen = false
+
+    private static let mark = "week"
+
+    var body: some View {
+        if let zone, let owner = model.account?.ownerId, let monday = WeekReview.offered(Date(), zone),
+           !TodayIgnored.ids(dismissed, owner: owner, day: monday).contains(Self.mark) {
+            HStack(spacing: Tokens.s4) {
+                Button { isOpen = true } label: {
+                    HStack(spacing: Tokens.s4) {
+                        Text("Your week, \(WeekReview.range(monday))").font(Words.plainStrong).foregroundStyle(Theme.text)
+                            .multilineTextAlignment(.leading)
+                        Image(systemName: "chevron.right").foregroundStyle(Theme.textDim).accessibilityHidden(true)
+                        Spacer(minLength: 0)
+                    }
+                    .frame(minHeight: Theme.minTarget)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("week-review-line")
+                Button { dismissed = TodayIgnored.adding(Self.mark, to: dismissed, owner: owner, day: monday) } label: {
+                    Image(systemName: "xmark").foregroundStyle(Theme.textDim)
+                        .frame(width: Theme.minTarget, height: Theme.minTarget).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Put away for this week")
+                .accessibilityIdentifier("week-review-dismiss")
+            }
+            .sheet(isPresented: $isOpen) { WeekReviewSheet() }
+        }
     }
 }

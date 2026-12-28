@@ -10203,3 +10203,17 @@ a short list with drag handles and arrows.
 - **The lift on screen** gives way to the one now first only if nothing was logged or entered on it. The web app never
   changes it. A rest goes on, and its alert and the lock screen name the lift that comes next now.
 - Nothing is logged while the order is being changed: the dock is away until Done.
+
+## 2026-12-28: "Your week" closes one week and opens the next
+
+One page: what was done, which lifts went up or set a best, the body against its own usual range, and what is planned next.
+It opens from Trends, and from one line on Today on Sunday from 17:00 and on Monday, which can be put away for that week.
+
+- **Nothing new is calculated.** Every sum, status, range and flag is a read or model another screen has. The lifts that moved
+  are the server's `up` and its rep records for that week. Planned and done are two counts, never a ratio; there is no score.
+- **At most one thing to notice:** today's safety sentence (rows 1 to 4, or a hold on running), only on its own day, else the
+  newest of the server's flags about a set of that week. An injury otherwise stays on the screens that have it.
+- **Missing is not zero.** Each part may fail alone and is then named. The body is only known for the last seven days, so an
+  older week has no such section rather than today's numbers under an old name.
+- **Saved weeks** are kept by their distance from the current week. A copy whose Monday is not the one asked for is never
+  shown; the right one is looked for under its old distance and said to be old.

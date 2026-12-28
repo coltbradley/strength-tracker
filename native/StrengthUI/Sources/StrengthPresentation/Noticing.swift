@@ -42,7 +42,7 @@ public struct NoticingModel: Equatable, Sendable {
         let week = Dates.weekStart(d.window.today)
         let records = d.records.filter { $0.weekStart == week && $0.repPrs > 0 }.map { r in
             Notice(id: "\(r.exerciseId)-record", exerciseId: r.exerciseId, name: names[r.exerciseId] ?? "Unknown exercise",
-                   text: r.repPrs == 1 ? "New rep record this week" : "\(r.repPrs) new rep records this week")
+                   text: "\(recordWords(r.repPrs)) this week")
         }.sorted { ($0.name, $0.id) < ($1.name, $1.id) }
         // A record keeps a line even when the flags alone would fill all three.
         let first = flags.prefix(records.isEmpty ? 3 : 2)
@@ -50,6 +50,8 @@ public struct NoticingModel: Equatable, Sendable {
         let all = lines + (flags + records).filter { n in !lines.contains { $0.id == n.id } }
         return all.isEmpty ? nil : NoticingModel(lines: Array(all.prefix(3)), more: Array(all.dropFirst(3)))
     }
+
+    static func recordWords(_ n: Int) -> String { n == 1 ? "New rep record" : "\(n) new rep records" }
 
     /// Said only when it is not of the last seven days.
     static func when(_ instant: String, _ today: String, _ zone: TimeZone) -> String {

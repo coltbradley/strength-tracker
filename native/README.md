@@ -393,6 +393,7 @@ StrengthUI/
     AccountDay.swift                today and the windows around it, in the account's zone
     TrainingDays.swift Today.swift Week.swift
                                     lifts and runs per day, in the lead's order
+    WeekReview.swift                "Your week": one page over the reads above
     PlanWeek.swift PlanImport.swift the plan on Program and Today, and its import
     TrendsPage.swift LoadTrend.swift LegsTrend.swift StrengthPanel.swift
     RunIntensityTrend.swift FeelTrend.swift

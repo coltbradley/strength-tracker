@@ -10,6 +10,7 @@ extension FixtureReads: TrainingWeekReads {
     public func today() async -> Cached<TrainingWeek>? { wrap(Self.trainingWeek) }
 
     public func week(offset: Int) async -> Cached<TrainingWeek>? {
+        if offset == -1 { return wrap(Self.closedWeek) }
         guard offset == 0 else {
             let monday = PostgRESTAnalysisReads.day("2026-12-07", plus: 7 * offset) ?? "2026-12-07"
             return wrap(TrainingWeek(picture: Self.picture, seasonConfirmed: true, weekStart: monday, totals: WeekTotals()))
@@ -38,6 +39,29 @@ extension FixtureReads: TrainingWeekReads {
             feel: FeelLine(bucket: "morning", energy: EnergyMean(mean: 3.6, n: 5))
         ),
         unknown: ["planned_runs", "deliveries"], runningHold: .clear
+    )
+
+    /// The week before: two lifts of three planned, a run, a ski day and a walk.
+    static let closedWeek = TrainingWeek(
+        picture: picture, seasonConfirmed: true, weekStart: "2026-11-30",
+        days: [
+            PlannedDay(id: "cw-1", programId: "prog-1", dayIndex: 0, label: "Upper A", scheduledDate: "2026-11-30", skippedAt: nil, exerciseCount: 6),
+            PlannedDay(id: "cw-2", programId: "prog-1", dayIndex: 1, label: "Lower A", scheduledDate: "2026-12-01", skippedAt: nil, exerciseCount: 5),
+            PlannedDay(id: "cw-3", programId: "prog-1", dayIndex: 2, label: "Upper B", scheduledDate: "2026-12-03", skippedAt: nil, exerciseCount: 6),
+        ],
+        sessions: [
+            HistorySession(id: "cs-1", plannedWorkoutId: "cw-1", startedAt: "2026-11-30T17:00:00+00:00", endedAt: "2026-11-30T18:00:00+00:00", sessionRpe: 7),
+            HistorySession(id: "cs-2", plannedWorkoutId: "cw-2", startedAt: "2026-12-02T17:00:00+00:00", endedAt: "2026-12-02T18:05:00+00:00", sessionRpe: 8),
+        ],
+        activities: [
+            Activity(id: "cr-1", sport: "run", startedAt: "2026-12-02T06:40:00+00:00", elapsedS: 3_100, movingS: 3_000, distanceM: 8_400, ascentM: 60, descentM: 58),
+            Activity(id: "cr-2", sport: "ski", startedAt: "2026-12-05T09:00:00+00:00", elapsedS: 18_000, movingS: 9_000, descentM: 3_214,
+                     ski: SkiTotals(activityId: "cr-2", descentM: 3_214, runs: 9, lifts: 8)),
+            Activity(id: "cr-3", sport: "walk", startedAt: "2026-12-06T14:00:00+00:00", elapsedS: 2_400, movingS: 2_300, distanceM: 3_100),
+        ],
+        counts: WeekCounts(lifts: 2, runs: 1, walksHikes: 1),
+        totals: WeekTotals(legs: WeekLegs(runs: 1, runMovingMin: 50, runKm: 8.4, ascentM: 60, descentM: 58),
+                           plan: WeekPlan(plannedDays: 3, plannedDaysDone: 2, sessions: 2, workingSets: 31, tonnageKg: 9_800))
     )
 
     static let trainingWeek = TrainingWeek(

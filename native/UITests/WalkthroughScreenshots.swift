@@ -283,6 +283,16 @@ final class WalkthroughScreenshots: XCTestCase {
         for _ in 0..<3 where !app.buttons["session-lift-ex-squat"].isHittable { app.swipeUp() }
         app.buttons["session-lift-ex-squat"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["lift-lead"].firstMatch.waitForExistence(timeout: 5))
+
+        // The week as one page, from Trends.
+        tapWhenReady(app.buttons["tab-trends"])
+        let review = app.buttons["open-week-review"]
+        for _ in 0..<12 where !(review.waitForExistence(timeout: 1) && review.isHittable) { app.swipeUp() }
+        review.tap()
+        XCTAssertTrue(app.staticTexts["What you did"].waitForExistence(timeout: 8))
+        shot(app, "20-week-review", mode)
+        app.swipeUp()
+        shot(app, "20a-week-review-coming", mode)
         app.terminate()
     }
 }
