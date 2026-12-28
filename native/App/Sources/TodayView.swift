@@ -61,6 +61,7 @@ struct TodayView: View {
         .sheet(item: $filling) { w in DayEditorView(workout: w) { await load() } }
         .task(id: "\(model.localDate)|\(model.activeSession?.id ?? "")") { await load() }
         .onChange(of: model.localRevision) { Task { await load() } }
+        .onChange(of: finishedOnThisPhone) { Task { await loadFinished(latest) } }
         // Shown again: another tab may have changed the plan.
         .onChange(of: tabIsShown) { _, isShown in
             guard isShown else { return }

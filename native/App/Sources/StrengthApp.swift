@@ -90,10 +90,17 @@ struct RootView: View {
 
 enum MainTab: String, CaseIterable { case train, program, record, trends }
 
+private struct TabIsShownKey: EnvironmentKey {
+    static let defaultValue = true
+}
+
 extension EnvironmentValues {
     /// False inside a tab that is kept but not on screen. A tab is built once,
     /// so what must be fresh when it is shown again reads this.
-    @Entry var tabIsShown = true
+    var tabIsShown: Bool {
+        get { self[TabIsShownKey.self] }
+        set { self[TabIsShownKey.self] = newValue }
+    }
 }
 
 /// The PWA's shell: a header with the wordmark and the sync mark, the screen,

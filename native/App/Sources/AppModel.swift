@@ -615,6 +615,7 @@ final class AppModel {
         activeSession = s
         // The session in hand is never also one to pick up or discard.
         if s != nil { orphan = nil }
+        refreshLocal()
         activityFiles.send()
     }
 
