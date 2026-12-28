@@ -46,6 +46,13 @@ final class TrainingScreensTests: XCTestCase {
     /// Down the page until `e` can be pressed; it must be a finger's height.
     private func press(_ e: XCUIElement, _ app: XCUIApplication, swipes: Int = 25) {
         reveal(e, app, swipes: swipes)
+        // A read that ends now moves the page, and the tap lands beside it.
+        for _ in 0..<20 {
+            let before = e.exists ? e.frame : .null
+            Thread.sleep(forTimeInterval: 0.3)
+            if e.exists, e.frame == before { break }
+        }
+        reveal(e, app, swipes: swipes)
         XCTAssertTrue(clear(e, app), "\(e) out of reach")
         XCTAssertGreaterThanOrEqual(e.frame.height, 43.9, "\(e)")
         e.tap()
