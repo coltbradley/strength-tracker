@@ -5,6 +5,7 @@
 import Foundation
 import Observation
 import CoreBridge
+import StrengthPresentation
 import StrengthStore
 import StrengthSync
 
@@ -211,9 +212,14 @@ final class SessionModel: FixableSession {
     var settings = DeviceSettings()
     /// "Last time" per exercise (the previous session's run).
     var lastActuals: [String: LastActual] = [:]
-    /// What each lift's bests are read against; none for one that could not be read.
-    private var histories: [String: LiftHistory] = [:]
+    /// What each lift is read against; none for one that could not be read.
+    private var past = WorkoutPast()
     private var readingHistory: Set<String> = []
+    /// Lifts whose past was asked for and answered, with something or with nothing.
+    private var askedHistory: Set<String> = []
+    /// The other sessions of this day of the plan have been asked for.
+    private var knowsSameWorkout = false
+    private let isOnline: @MainActor () -> Bool
     /// Entries skipped in THIS session (written as session_skips at Finish).
     var skips: [String: SkipRecord] = [:]
     /// The newest note on each set this phone wrote.
@@ -236,8 +242,9 @@ final class SessionModel: FixableSession {
     /// What the lifter said the next set of an entry is.
     private var chosenKinds: [String: BracketKind] = [:]
 
-    init(session: ActiveSession, account: Account, rest: RestController, deviceUnit: LoadUnit) {
+    init(session: ActiveSession, account: Account, rest: RestController, deviceUnit: LoadUnit, isOnline: @escaping @MainActor () -> Bool) {
         self.session = session
+        self.isOnline = isOnline
         self.account = account
         self.rest = rest
         // The unit for THIS session lives with the session, never in a pref.
@@ -1188,24 +1195,46 @@ final class SessionModel: FixableSession {
         }
     }
 
-    // MARK: bests
+    // MARK: bests, and against last time
 
     /// One lift at a time, the open one first, behind everything else. One
-    /// that could not be read is asked for again when the next set is logged.
-    private func readHistories() {
+    /// that could not be read is asked for again when the next set is logged,
+    /// and at the finish.
+    func readHistories() {
         let ids = [openEntryId.flatMap { id in entries.first { $0.id == id }?.exerciseId }].compactMap { $0 } + entries.map(\.exerciseId)
         var seen: Set<String> = []
-        let wanted = ids.filter { histories[$0] == nil && !readingHistory.contains($0) && seen.insert($0).inserted }
+        let wanted = ids.filter { past.histories[$0] == nil && !readingHistory.contains($0) && seen.insert($0).inserted }
         guard !wanted.isEmpty else { return }
         readingHistory.formUnion(wanted)
         let records = account.records, sessionId = session.id
         Task {
             let log = (try? account.log.all()) ?? []
             for id in wanted {
-                if let h = await records.history(of: id, besides: sessionId, log: log) { histories[id] = h }
+                if let got = await WorkoutPast.read(id, besides: sessionId, records: records, log: log) {
+                    past.lifts[id] = got.0
+                    past.histories[id] = got.1
+                }
                 readingHistory.remove(id)
+                askedHistory.insert(id)
             }
+            guard readingHistory.isEmpty else { return }
+            let did = Set(past.lifts.values.flatMap(\.sets).map(\.sessionId))
+            past.sameWorkout = await WorkoutPast.others(account, online: isOnline(), of: session.plannedWorkoutId, session: sessionId,
+                                                        startedAt: session.startedAt, among: did)
+            knowsSameWorkout = true
         }
+    }
+
+    /// Each lift against its last time; empty until all of their pasts have been
+    /// asked for. Asked again at the finish, it stands as it was meanwhile.
+    var against: [String: LastTime.Answer] {
+        guard knowsSameWorkout, askedHistory.isSuperset(of: sets.map(\.row.exerciseId)) else { return [:] }
+        return past.against(sets.map(\.row), unit: unit, today: AppModel.today(), isHandHeld: isHandHeld)
+    }
+
+    /// The workout in a line, as its page in the Record will say it.
+    func summary(_ against: [String: LastTime.Answer]) -> String? {
+        against.isEmpty ? nil : LastTime.summary(against, bests: past.bests(sets.map(\.row), isHandHeld: isHandHeld))
     }
 
     private func session(of exerciseId: String) -> [PastSet] {
@@ -1219,13 +1248,13 @@ final class SessionModel: FixableSession {
     /// "Most you have done for 5", when `s` was.
     func bestText(_ s: SetRow) -> String? {
         guard let set = PastSet(s) else { return nil }
-        return Bests.reps(of: set, session: session(of: s.exerciseId), history: histories[s.exerciseId], isHandHeld: isHandHeld(s.exerciseId))
+        return Bests.reps(of: set, session: session(of: s.exerciseId), history: past.histories[s.exerciseId], isHandHeld: isHandHeld(s.exerciseId))
             .flatMap { Bests.words([$0]) }
     }
 
     /// The bests of this session that still stand.
     func bests(_ exerciseId: String) -> [Int] {
-        Bests.standing(session: session(of: exerciseId), history: histories[exerciseId], isHandHeld: isHandHeld(exerciseId))
+        Bests.standing(session: session(of: exerciseId), history: past.histories[exerciseId], isHandHeld: isHandHeld(exerciseId))
     }
 
     // MARK: warming up

@@ -51,6 +51,7 @@ final class FitnessTests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["injury-weeks-demo-calf"].firstMatch.waitForExistence(timeout: 8))
         shot(app, "injuries", theme)
         reach(calf, in: app)
+        reach(app.staticTexts["injury-pain-scale"], in: app)
         reach(app.descendants(matching: .any)["injury-flags"].firstMatch, in: app)
         shot(app, "injuries-flags", theme)
         app.terminate()

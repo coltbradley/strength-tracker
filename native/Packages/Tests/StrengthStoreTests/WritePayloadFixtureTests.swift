@@ -54,9 +54,9 @@ func fixtureLog() throws -> MutationLog {
                                                  recordedAt: "2026-12-06T08:00:00.000Z", note: "  Legs heavy  ",
                                                  energy: 3, tags: ["slept_badly", "unusually_sore"]))
     // Pain: a new left-knee episode, then a second report that threads onto it
-    // (found through the still-queued insert), then "cleared up".
+    // (found through the still-queued insert) and says how much it hurts, then "cleared up".
     var ids = ["00000000-0000-4000-8000-000000000301", "00000000-0000-4000-8000-000000000302",
-               "00000000-0000-4000-8000-000000000303"].makeIterator()
+               "00000000-0000-4000-8000-000000000303", "00000000-0000-4000-8000-000000000304"].makeIterator()
     let owner = "00000000-0000-4000-8000-0000000000a1"
     let first = Injuries.checkinWrites(ownerId: owner, now: "2026-12-06T08:30:00.000Z", today: "2026-12-06", note: nil,
                                        tags: ["pain"], energy: nil, pain: PainAnswer(region: "Knee", side: .left, impact: .modified),
@@ -64,9 +64,9 @@ func fixtureLog() throws -> MutationLog {
     try SessionWrites.checkIn(log, episode: first.episode, checkin: first.checkin)
     let second = Injuries.checkinWrites(ownerId: owner, now: "2026-12-06T09:30:00.000Z", today: "2026-12-06", note: "Sharp on stairs",
                                         tags: ["pain", "slept_badly"], energy: 2,
-                                        pain: PainAnswer(region: "Knee", side: .left, impact: .stopped),
+                                        pain: PainAnswer(region: "Knee", side: .left, impact: .stopped, number: 4),
                                         injuries: Injuries.withPending([], log: log), newId: { ids.next()! })
-    try SessionWrites.checkIn(log, episode: second.episode, checkin: second.checkin)
+    try SessionWrites.checkIn(log, episode: second.episode, checkin: second.checkin, painCheck: second.painCheck)
     try SessionWrites.closeEpisode(log, id: "00000000-0000-4000-8000-000000000301", on: "2026-12-06")
     // Exercise prefs (ST-153): a base weight, a convention and a rest, then
     // the base weight cleared again (a tombstone: every value null).

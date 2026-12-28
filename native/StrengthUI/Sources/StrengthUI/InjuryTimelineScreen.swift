@@ -34,10 +34,11 @@ public struct InjuryTimelineScreen: View {
                     } else {
                         timeline(model)
                         ForEach(model.episodes) { episode($0) }
+                        if let scale = model.painScale { NoteText(scale).accessibilityIdentifier("injury-pain-scale") }
                     }
                     if !model.flags.isEmpty { flags(model.flags) }
                     if !model.earlier.isEmpty { TextList(label: "Before that", one: "injury", chart: "injuries-earlier", rows: model.earlier) }
-                    if !data.episodes.isEmpty { MeaningFold(lines: InjuryTimeline.meaning) }
+                    if !data.episodes.isEmpty { MeaningFold(lines: model.meaning) }
                 }
                 .padding(16)
                 .frame(maxWidth: 760, alignment: .leading)

@@ -70,6 +70,17 @@ final class WalkthroughScreenshots: XCTestCase {
         tapWhenReady(app.buttons["check-in"])
         tapWhenReady(app.buttons["Still there"])   // the open left-knee episode
         XCTAssertTrue(app.staticTexts["pain-match"].waitForExistence(timeout: 5))
+        // How much it hurts: optional, all eleven answers as large as a finger, and taken back by a second tap.
+        XCTAssertTrue(app.staticTexts["0 is no pain, 10 is the worst pain. Optional."].exists)
+        for n in ["pain-0", "pain-10", "pain-3"] {
+            tapWhenReady(app.buttons[n])
+            XCTAssertTrue(app.buttons[n].isSelected, n)
+            XCTAssertGreaterThanOrEqual(min(app.buttons[n].frame.width, app.buttons[n].frame.height), 43.5, n)
+        }
+        XCTAssertFalse(app.buttons["pain-0"].isSelected)
+        app.buttons["pain-3"].tap()
+        XCTAssertFalse(app.buttons["pain-3"].isSelected)
+        app.buttons["pain-3"].tap()
         tapWhenReady(app.buttons["impact-modified"])
         tapWhenReady(app.buttons["tag-slept_badly"])
         shot(app, "02b-check-in-pain", mode)
@@ -196,9 +207,15 @@ final class WalkthroughScreenshots: XCTestCase {
         tapWhenReady(app.buttons["session-menu"])
         tapWhenReady(app.buttons["Finish session"])
         XCTAssertTrue(app.buttons["finish"].waitForExistence(timeout: 5))
+        let summary = app.staticTexts["workout-summary"]
+        XCTAssertTrue(summary.waitForExistence(timeout: 8), "the finish says how it went against last time")
+        let said = summary.label
+        XCTAssertTrue(said.contains("last time") && !said.contains("%"), said)
         shot(app, "13-finish", mode)
         app.buttons["finish"].tap()
         XCTAssertTrue(app.buttons["session-done"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "identifier == 'workout-summary' AND label == %@", said)).firstMatch
+            .waitForExistence(timeout: 8), "the workout's own page says the same: \(said)")
         shot(app, "13a-finished", mode)
         app.buttons["session-done"].tap()
 

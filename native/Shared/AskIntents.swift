@@ -12,6 +12,8 @@ final class Asks {
     static let shared = Asks()
     /// Where a widget, the rest's Live Activity or an intent wants to go.
     var place: GlancePlace?
+    /// The check-in is asked for by "How does it feel this morning?" (PushAlert), until it has been told so.
+    var isMorningPain = false
     /// When "Start today's workout" was asked.
     var start: Date?
 }

@@ -11,7 +11,7 @@ extension GlanceWeek {
     public static var sample: GlanceSheet<GlanceWeek> {
         let all: [(String, Double, Double)] = [("14", 40, 6), ("16", 44, 6.5), ("17", 40, 5.7), ("19", 95, 14), ("21", 35, 5.4), ("23", 48, 7), ("24", 59, 9)]
         let runs = all.map { RunRecord(id: $0.0, startedAt: "2026-12-\($0.0)T07:00:00Z", movingS: $0.1 * 60, distanceM: $0.2 * 1000) }
-        let week = build(RunHistory(today: sampleDay, runs: runs), workouts: 2, ski: nil, timeZone: zone)
+        let week = build(RunHistory(today: sampleDay, runs: runs), workouts: 2, ski: nil, timeZone: zone, startsOn: 1)
         return GlanceSheet(owner: "", readOn: sampleDay, zone: zone, part: week ?? GlanceWeek(monday: 0, figures: [], counts: "", workouts: nil, days: [], ski: nil, spoken: ""))
     }
 }

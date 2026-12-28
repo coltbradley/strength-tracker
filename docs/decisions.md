@@ -10868,3 +10868,23 @@ page: Program has them, and there they can be opened.
 - **An open injury** stands at the top of Body. A failed read is not "none": the line that was there stays.
 - **Words.** "Your heart worked about 4% harder for the same speed late on" is the same share as before (metres to a heartbeat, on
   like slopes). A threshold from training bests is "Probably a little low": such runs are seldom all out.
+
+## 2026-12-28: The finish says how it went, and a pain can be given a number (iPhone)
+
+- **One line of counts** stands at the top of the finish and of the workout's page in the Record: "3 lifts up on last time, 1 the
+  same · 1 new best". Both take it from `LastTime.summary` over the same reads (`WorkoutPast`). It is no score, ratio or praise, and
+  it is absent where nothing was compared. A new best is said apart, since that lift is mostly one of those already counted.
+- **A lift is counted once,** by its best set against last time's, as its own card reads it. More load for fewer reps is "heavier
+  for fewer reps", neither up nor lower. Fewer sets with the same best set are "the same": the plan often asks for fewer. A lighter
+  week reads "4 lifts lower than last time", and nothing more. First times are named only beside a lift that was compared. Lifts
+  that cannot be compared, or whose past could not be read, are left out, and the second is said.
+- **Pain, 0 to 10,** is asked at a check-in about a pain that has a place, and it is optional. It goes through the queue as
+  `record_pain_check` into `pain_checks`, which was there already: no migration. It is `post`, "pain now", except when the check-in
+  was opened by the alert "How does it feel this morning?", when it is `next_morning`; otherwise that alert would ask again the
+  next day. Nothing given writes nothing; a 0 given is a 0. The running verdict already reads these: over 3 holds running.
+- **An alert that asks how something feels opens the check-in** when tapped (`next_morning_pain`, `ostrc_weekly`). The weekly
+  injury questions themselves are still not built (their wording is
+  still to be checked, see 2026-12-24); the injuries page speaks of them only where a score is shown.
+- **The "This week" widget opens the whole Record,** unfiltered, with this week at its top. It used to leave the Record on Endurance.
+- **Run totals begin the week on the chosen day,** as the Record does, and so does that widget. They are added up on the device from
+  single runs. Weeks that the server adds up (`v_legs_weekly`, `v_weekly_summary`) still begin on Monday.

@@ -160,7 +160,7 @@ public struct GlanceWeek: GlancePart {
         public var line: String { "\(count) · \(height)" }
     }
 
-    /// The Monday it is about.
+    /// The first day of the week it is about, a Monday unless the settings say another.
     var monday: Int
     /// Time, then distance. Empty when neither week has a run.
     public var figures: [Figure]
@@ -183,27 +183,29 @@ public struct GlanceWeek: GlancePart {
     static let skiDays = 30
 
     /// `workouts`: finished this week. nil: not known, and then not said.
-    public static func build(_ history: RunHistory, workouts: Int?, ski records: [SkiDayRecord]?, timeZone: TimeZone) -> GlanceWeek? {
-        guard let today = Dates.dayNumber(history.today), let start = Dates.weekStart(history.today), let monday = Dates.dayNumber(start) else { return nil }
+    /// `startsOn`: the first day of a week, 0 for Sunday, the one the workouts were counted from.
+    public static func build(_ history: RunHistory, workouts: Int?, ski records: [SkiDayRecord]?, timeZone: TimeZone, startsOn: Int) -> GlanceWeek? {
+        guard let today = Dates.dayNumber(history.today) else { return nil }
+        let first = ProgramWeek.start(today, startsOn)
         let runs = Dictionary(grouping: history.runs.compactMap { r in Dates.instant(r.startedAt).map { (day: Dates.localDay($0, timeZone), run: r) } }, by: \.day)
             .mapValues { RunTotals($0.map(\.run)) }
-        let page = RunTotalsModel.build(history, timeZone: timeZone)?.page(.week)
-        let hasRuns = (monday - 7...today).contains { (runs[$0]?.runs ?? 0) > 0 }
+        let page = RunTotalsModel.build(history, timeZone: timeZone, startsOn: startsOn)?.page(.week)
+        let hasRuns = (first - 7...today).contains { (runs[$0]?.runs ?? 0) > 0 }
         let count = page?.totals.runs ?? 0
-        let isWhole = today == monday + 6
+        let isWhole = today == first + 6
         let day = String(Dates.shortDay(history.today).prefix(3))
         let words = [TrendsText.count(count, "run"), workouts.map { TrendsText.count($0, "workout") }].compactMap { $0 }.joined(separator: " · ")
-        let most = max(1, (monday - 7...today).compactMap { runs[$0]?.minutes }.max() ?? 0)
+        let most = max(1, (first - 7...today).compactMap { runs[$0]?.minutes }.max() ?? 0)
         let days = (0..<7).map { i in
-            Day(id: i, letter: ["M", "T", "W", "T", "F", "S", "S"][i], now: monday + i > today ? nil : (runs[monday + i]?.minutes ?? 0) / most,
-                before: (runs[monday - 7 + i]?.minutes ?? 0) / most, isLast: monday + i == today)
+            Day(id: i, letter: RunTotalsModel.letter(first + i), now: first + i > today ? nil : (runs[first + i]?.minutes ?? 0) / most,
+                before: (runs[first - 7 + i]?.minutes ?? 0) / most, isLast: first + i == today)
         }
         let season = records.flatMap { under($0, today, timeZone) }
         let measures = hasRuns ? page.map { [$0.time, $0.distance] } ?? [] : []
         let skiing = season.map { "\($0.season): \($0.count), \($0.height). \($0.last)." }
         let lifted = workouts.map { "\(TrendsText.count($0, "workout")) finished." }
         return GlanceWeek(
-            monday: monday, figures: measures.map { m in
+            monday: first, figures: measures.map { m in
                 let isBare = isWhole || m.missing != nil || m.change == "Not compared"
                 return Figure(pieces: m.pieces, note: m.missing ?? m.change, noteByDay: isBare ? m.missing ?? m.change : "\(m.change) by \(day)")
             },
