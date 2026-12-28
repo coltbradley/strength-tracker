@@ -59,6 +59,30 @@ import Testing
         #expect(PlanWords.finished(minutes: 0, sets: 0, onPhone: false) == "Done · 0 sets")
     }
 
+    @Test("what the plan said, beside the number staged from it") func source() {
+        func plan(_ kg: Double?, _ entry: String?, _ typed: Double? = nil, _ unit: String? = nil, pct: Double? = nil) -> PlannedLine {
+            PlannedLine(sets: 3, repsMin: 5, repsMax: 5, kg: kg, pctTm: pct, entry: entry, enteredLoad: typed, enteredUnit: unit)
+        }
+        // A whole load from the other unit: the coach's own number.
+        #expect(PlanWords.source(plan(100, "total", 100, "kg"), beside: 220, .total, .lb) == "plan 100 kg")
+        #expect(PlanWords.source(plan(102.06, "total", 225, "lb"), beside: 102.5, .total, .kg) == "plan 225 lb")
+        // One hand's, beside one hand's, and beside the whole when the lifter holds one.
+        #expect(PlanWords.source(plan(58.97, "per_side", 65, "lb"), beside: 29, .perSide, .kg) == "plan 65 lb each")
+        #expect(PlanWords.source(plan(58.97, "per_side", 65, "lb"), beside: 130, .total, .lb) == "plan 65 lb each")
+        // The whole beside one hand's: written so, unknown (never read as one hand's), or a percentage.
+        #expect(PlanWords.source(plan(60, "total", 60, "kg"), beside: 30, .perSide, .kg) == "plan 60 kg in all")
+        #expect(PlanWords.source(plan(60, nil), beside: 30, .perSide, .kg) == "plan 60 kg in all")
+        #expect(PlanWords.source(plan(60, "per_side", pct: 75), beside: 30, .perSide, .kg) == "plan 60 kg in all")
+        // Nobody typed these: the stored kg, a percentage in the workout's unit.
+        #expect(PlanWords.source(plan(100, nil), beside: 220, .total, .lb) == "plan 100 kg")
+        #expect(PlanWords.source(plan(84.38, nil, pct: 75), beside: 185, .total, .lb) == "plan 186 lb")
+        #expect(PlanWords.source(plan(84.38, nil, pct: 75), beside: 85, .total, .kg) == "plan 84.4 kg")
+        // Nothing to explain.
+        #expect(PlanWords.source(plan(60, nil), beside: 60, .total, .kg) == nil)
+        #expect(PlanWords.source(plan(60, "per_side"), beside: 30, .perSide, .kg) == nil)
+        #expect(PlanWords.source(plan(nil, nil, pct: 75), beside: 0, .total, .kg) == nil && PlanWords.source(plan(0, "total"), beside: 0, .total, .kg) == nil)
+    }
+
     @Test("a day's counts, the same words on every device") func dayCounts() {
         #expect(PlanWords.day(exercises: 4, working: 12, warmups: 1) == "4 exercises · 12 sets + 1 warm-up")
         #expect(PlanWords.day(exercises: 1, working: 1, warmups: 0) == "1 exercise · 1 set")

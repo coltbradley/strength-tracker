@@ -25,6 +25,7 @@ struct Entry: Identifiable, Equatable {
     var tracking: String { brackets.first?.tracking ?? "reps" }
     var isTick: Bool { tracking == "done" }
     var isTimed: Bool { tracking == "time" }
+    var isBodyweight: Bool { LoadEntry.isBodyweightEquipment(equipment) }
 
     /// StrengthCore's view of this entry.
     var core: ExerciseEntry<RxRow> {
@@ -111,6 +112,8 @@ struct Draft: Equatable {
     var loadEntry: LoadEntryMode
     /// Where a staged number came from, quoted beside it ("plan 100 kg").
     var source: String?
+    /// The number on screen is the lifter's own, not yet logged.
+    var isTyped = false
     /// A typed pair this draft came from (a logged set, a plan, a unit
     /// switch). While the field still shows `carriedText`, THIS pair is what
     /// gets written, so a quoted conversion never becomes the stored number.
@@ -121,6 +124,7 @@ struct Draft: Equatable {
     mutating func type(_ text: String) {
         guard text != load else { return }
         load = text
+        isTyped = true
         source = nil
         carried = nil
         carriedText = nil
@@ -135,10 +139,10 @@ struct Draft: Equatable {
     }
 }
 
-/// What the lifter has entered on the finish, kept across a "Back".
-struct EndDraft: Equatable {
+/// What the lifter has entered on the finish, kept across a "Back" and on this phone until it is saved.
+struct EndDraft: Codable, Equatable {
     var rpe: Double?
-    var bodyweight = ""
+    var bodyweight = TypedWeighIn()
     var note = ""
 }
 
@@ -207,6 +211,10 @@ final class SessionModel {
     private var serverNotes: [String: String] = [:]
     private var knowsServerNotes = false
     private var tapLock = TapLock()
+    /// The hold being timed now.
+    private var hold: (entryId: String, start: Date)?
+    /// What the lifter said the next set of an entry is.
+    private var chosenKinds: [String: BracketKind] = [:]
 
     init(session: ActiveSession, account: Account, rest: RestController, deviceUnit: LoadUnit) {
         self.session = session
@@ -215,6 +223,7 @@ final class SessionModel {
         // The unit for THIS session lives with the session, never in a pref.
         let stored = try? account.log.value(String.self, for: "session_unit:\(session.id)")
         unit = stored.flatMap(LoadUnit.init(rawValue:)) ?? deviceUnit
+        if let kept = try? account.log.value(EndDraft.self, for: "session_end:\(session.id)") { end = kept }
     }
 
     var identityMatches: Bool { account.worker.identityMatches() }
@@ -228,6 +237,8 @@ final class SessionModel {
     /// Exercises added mid-session (session-local until they have sets).
     private var extras: [ExtraExercise] = []
     private var planLoaded = false
+    /// The day's plan could be read neither from the server nor from this phone.
+    private(set) var isPlanMissing = false
 
     /// The reads go together, and the plan shows as soon as it is here: in
     /// turn, each with its own time limit, they held the screen blank for a
@@ -243,19 +254,24 @@ final class SessionModel {
         async let setsRead = reads.sessionSets(sessionId: sessionId)
 
         var rx: [ResolvedPrescription] = []
-        if let pw = session.plannedWorkoutId, let r = await reads.prescriptions(plannedWorkoutId: pw) {
-            rx = r.value
-            asOf = r.fetchedAt
-            stale = r.stale
+        /// The entry opened here, and not by the lifter.
+        var opening: String?
+        if let pw = session.plannedWorkoutId {
+            // What this phone has is shown at once; the read replaces it.
+            if !planLoaded, let saved = reads.savedPrescriptions(plannedWorkoutId: pw) {
+                show(saved.value)
+                opening = openFirst()
+            }
+            let r = await reads.prescriptions(plannedWorkoutId: pw)
+            rx = r?.value ?? []
+            asOf = r?.fetchedAt
+            stale = r?.stale
+            isPlanMissing = r == nil
         }
-        let sorted = rx.sorted { $0.position < $1.position }
-        rxRows = sorted.map(RxRow.init)
-        rxById = Dictionary(sorted.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        knownRxIds = Set(rxRows.map(\.id))
-        planLoaded = true
-        refreshSets()
-        let opening = openEntryId == nil ? firstUnfinished()?.id ?? entries.first?.id : nil
-        if let opening { openEntryId = opening }
+        show(rx)
+        // The plan read may not hold what was opened from the saved one.
+        if let id = openEntryId, id == opening || !entries.contains(where: { $0.id == id }) { openEntryId = nil }
+        opening = openFirst()
 
         let planned = Array(Set(rx.map(\.exerciseId) + extras.map(\.id)))
         async let infoRead = Self.exercises(planned, reads)
@@ -283,6 +299,23 @@ final class SessionModel {
         ready = true
         readHistories()
         await readServerNotes()
+    }
+
+    /// Put the day's plan on screen.
+    private func show(_ rx: [ResolvedPrescription]) {
+        let sorted = rx.sorted { $0.position < $1.position }
+        rxRows = sorted.map(RxRow.init)
+        rxById = Dictionary(sorted.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        knownRxIds = Set(rxRows.map(\.id))
+        planLoaded = true
+        refreshSets()
+    }
+
+    /// Open the first entry with work left, if none is open: which one it was.
+    private func openFirst() -> String? {
+        guard openEntryId == nil else { return nil }
+        openEntryId = firstUnfinished()?.id ?? entries.first?.id
+        return openEntryId
     }
 
     private static func exercises(_ ids: [String], _ reads: StrengthSync) async -> [ExerciseInfo] {
@@ -379,10 +412,24 @@ final class SessionModel {
 
     func warmupsSkipped(_ e: Entry) -> Bool { skips[e.id]?.scope == .warmups }
 
-    /// The kind of `e`'s next set (Session.tsx suggestedKind): its prescribed
-    /// warmups first, unless skipped, then working sets.
+    /// The kind of `e`'s next set: the lifter's choice, else what the plan asks for next.
     func nextKind(_ e: Entry) -> BracketKind {
-        !warmupsSkipped(e) && count(e, .warmup) < e.warmupSets ? .warmup : .working
+        NextKind.of(chosen: chosenKinds[e.id], warmupsPlanned: e.warmupSets, warmupsDone: count(e, .warmup),
+                    workPlanned: Int(Entries.workingSets(e.core)), workDone: count(e, .working), warmupsSkipped: warmupsSkipped(e))
+    }
+
+    /// The next set of `e` is a `kind`, until it is logged. It opens with that
+    /// kind's own plan, unless the lifter has typed a load.
+    func setKind(_ e: Entry, _ kind: BracketKind) {
+        guard nextKind(e) != kind else { return }
+        let held = drafts[e.id]
+        chosenKinds[e.id] = kind
+        drafts[e.id] = nil
+        guard let held, held.isTyped else { return }
+        var next = draft(for: e)
+        next.type(held.load)
+        next.rpe = held.rpe
+        drafts[e.id] = next
     }
 
     /// How far along `e` is, counted as its target is (Entries.progressSets).
@@ -401,7 +448,8 @@ final class SessionModel {
     func upcoming(_ e: Entry) -> [ResolvedPrescription] {
         let warmups = count(e, .warmup)
         let working = count(e, .working)
-        let owedWarmups = warmupsSkipped(e) ? 0 : max(0, e.warmupSets - warmups)
+        let isWarmingUp = nextKind(e) == .warmup
+        let owedWarmups = warmupsSkipped(e) || !isWarmingUp ? 0 : max(0, e.warmupSets - warmups)
         let owedWorking = max(0, Int(Entries.workingSets(e.core)) - working)
         return (0..<owedWarmups).compactMap { e.bracket(.warmup, after: warmups + $0) }
             + (0..<owedWorking).compactMap { e.bracket(.working, after: working + $0) }
@@ -577,6 +625,12 @@ final class SessionModel {
         return Entries.supersetInfo(turns.map(\.core)).first { $0.key == e.id }?.tag.tag
     }
 
+    /// "A1 · superset with Face Pull", for the lift on screen.
+    func supersetLine(_ e: Entry) -> String? {
+        let members = Set(round(of: e, .working).members.filter { !$0.skipped && $0.id != e.id }.map(\.id))
+        return supersetLabel(e).map { SessionWords.superset($0, with: entries.filter { members.contains($0.id) }.map(\.name)) }
+    }
+
     // MARK: drafts
 
     func draft(for e: Entry) -> Draft {
@@ -610,16 +664,13 @@ final class SessionModel {
             }
         } else if let b = bracket, !e.isTick {
             if let entered = b.enteredLoad, let eu = b.enteredUnit.flatMap(LoadUnit.init(rawValue:)), eu == unit,
-               (b.loadEntry ?? "total") == mode.rawValue, b.loadPctTm == nil {
+               b.loadEntry == mode.rawValue, b.loadPctTm == nil {
                 load = jsNumberText(entered)
             } else if let kg = b.resolvedLoadKg ?? b.loadKg {
                 let side = mode == .perSide ? kg / 2 : kg
-                load = jsNumberText(stagedPlanValue(sideKg: side, unit: unit, stepKg: presentation(e).stepKg))
-                // Beside one hand's number, the plan says whether it is one hand's too.
-                let asWritten = WrittenSet(kg: kg, entry: b.loadPctTm == nil ? b.loadEntry : nil, enteredLoad: b.enteredLoad, enteredUnit: b.enteredUnit,
-                                           reps: 0, seconds: nil)
-                let isWhole = mode == .perSide && (b.loadPctTm != nil || b.loadEntry != LoadEntryMode.perSide.rawValue)
-                source = "plan \(SetWords.load(asWritten, unit))\(isWhole ? " in all" : "")"
+                let staged = stagedPlanValue(sideKg: side, unit: unit, stepKg: presentation(e).stepKg)
+                load = jsNumberText(staged)
+                source = PlanWords.source(plannedLine(b), beside: staged, mode, unit)
             }
         }
         // Neither carried nor planned: this exercise's last set here, then last
@@ -641,15 +692,35 @@ final class SessionModel {
         let reps = carryFrom?.reps ?? bracket.map { $0.repsMax > 0 ? $0.repsMax : $0.repsMin } ?? last?.reps
             ?? settings[SettingKeys.fallbackReps]
         return Draft(load: load, reps: e.isTimed ? 0 : max(reps, 0), rpe: nil,
-                     durationSeconds: logged.last?.row.durationSeconds ?? setsFor(e).last?.row.durationSeconds ?? 60,
+                     durationSeconds: Hold.start(here: logged.last?.row.durationSeconds ?? setsFor(e).last?.row.durationSeconds,
+                                                 lastTime: lastActuals[e.exerciseId]?.top.durationSeconds),
                      setType: kind == .warmup ? .warmup : (bracket?.setType == .backoff ? .backoff : .working),
                      loadEntry: mode, source: source,
                      carried: carried, carriedText: carried == nil ? nil : load)
     }
 
+    /// When the hold being timed on `e` began.
+    func holdStart(_ e: Entry) -> Date? { hold.flatMap { $0.entryId == e.id ? $0.start : nil } }
+
+    func startHold(_ e: Entry) { hold = (e.id, Date()) }
+
+    /// Stop the clock: what it says becomes the seconds of the next set.
+    func stopHold(_ e: Entry) {
+        guard let start = holdStart(e) else { return }
+        hold = nil
+        var d = draft(for: e)
+        d.durationSeconds = Hold.seconds(from: start, to: Date())
+        drafts[e.id] = d
+    }
+
     func setUnit(_ u: LoadUnit) {
-        // A staged number keeps the pair it was typed as; the new unit only quotes it.
-        for (k, d) in drafts {
+        guard u != unit else { return }
+        end.bodyweight.change(from: unit, to: u)
+        // A number still the plan's or last time's is staged afresh in the new
+        // unit, with what it quotes. Any other keeps the pair it was typed as;
+        // the new unit only quotes it.
+        let untouched = drafts.filter { $0.value.source != nil }
+        for (k, d) in drafts where d.source == nil {
             guard let t = d.typedForWrite(unit), t.value > 0 else { continue }
             var next = d
             next.carried = TypedValue(value: t.value, unit: t.unit)
@@ -658,7 +729,15 @@ final class SessionModel {
             drafts[k] = next
         }
         unit = u
+        for (k, d) in untouched {
+            drafts[k] = nil
+            guard let e = entries.first(where: { $0.id == k }) else { continue }
+            var next = draft(for: e)
+            (next.reps, next.rpe, next.durationSeconds) = (d.reps, d.rpe, d.durationSeconds)
+            drafts[k] = next
+        }
         try? account.log.setValue(u.rawValue, for: "session_unit:\(session.id)")
+        keepEnd() // the weigh-in is read in this unit
     }
 
     // MARK: writes
@@ -726,6 +805,8 @@ final class SessionModel {
         var next = d
         next.rpe = nil
         next.source = nil
+        next.isTyped = false
+        chosenKinds[e.id] = nil
         // A set logged on a skipped exercise means it happened after all
         // (Session.tsx); the decision above already counted it as unskipped.
         if skips[e.id]?.scope == .exercise { unskip(e) }
@@ -748,7 +829,10 @@ final class SessionModel {
         }
         // Next: the member still owing this round, else the next round's
         // first; once the whole run is finished, the first unfinished entry.
-        let upNext = decision.next.flatMap { id in entries.first { $0.id == id } } ?? firstUnfinished()
+        // A lift with no plan is "met" after one set, but only the lifter knows
+        // whether more is coming: it stays open, with "Up next" under it.
+        let upNext = decision.next.flatMap { id in entries.first { $0.id == id } }
+            ?? (e.brackets.isEmpty ? entries.first { $0.id == e.id } : firstUnfinished())
         openEntryId = upNext?.id ?? openEntryId
         if decision.startsRest {
             // After a superset's own last set, and when nothing is left, the
@@ -846,6 +930,24 @@ final class SessionModel {
         return true
     }
 
+    /// The set RPE is for just now, when it is the one just logged (Session.tsx restedSet).
+    func ratedSet(_ e: Entry) -> SetRow? {
+        guard let last = lastSet?.row else { return nil }
+        let isResting = rest.rest?.sessionId == session.id && !rest.isOver
+        let run = round(of: e, nextKind(e))
+        let isMidRound = run.members.count > 1 && !SupersetRounds.logDecision(members: run.members, mine: run.mine).recordsRest
+        let isTicked = last.loadKg == 0 && last.reps == 0 && last.durationSeconds == nil
+        return RpeKey.ratesLastSet(isResting: isResting, isMidRound: isMidRound, canRateLast: !isTicked) ? last : nil
+    }
+
+    /// Rate a logged set, and nothing else about it: a correction, as every change to one is.
+    @discardableResult
+    func rate(_ s: SetRow, _ rpe: Double?) -> Bool {
+        // Fixed or removed since the question was asked.
+        guard sets.contains(where: { $0.row.id == s.id }) else { return false }
+        return correct(s, load: correctionPrefill(s).text, reps: s.reps, seconds: s.durationSeconds, rpe: rpe, setType: s.setType)
+    }
+
     /// Take a set back (Session.tsx voidSet): a void, never a delete.
     func remove(_ s: SetRow) -> Bool {
         error = nil
@@ -887,6 +989,26 @@ final class SessionModel {
         readHistories()
     }
 
+    /// Added today by the lifter, not as a stand-in, and nothing logged on it.
+    func canRemove(_ e: Entry) -> Bool {
+        extras.contains { $0.id == e.exerciseId && $0.insteadOf == nil } && e.id == "extra:\(e.exerciseId)" && setsFor(e).isEmpty
+    }
+
+    /// Take back an exercise added by mistake. The plan and the record never knew of it.
+    func removeExtra(_ e: Entry) {
+        guard canRemove(e) else { return }
+        extras.removeAll { $0.id == e.exerciseId }
+        try? account.log.setValue(extras, for: "session_extras:\(session.id)")
+        drafts[e.id] = nil
+        // Added again, it must not arrive skipped.
+        if skips[e.id] != nil {
+            skips[e.id] = nil
+            try? account.log.setValue(skips, for: "session_skips:\(session.id)")
+        }
+        rebuildEntries()
+        if openEntryId == e.id { openEntryId = firstUnfinished()?.id ?? entries.first?.id }
+    }
+
     /// An added lift says what was done last time too, once that is read.
     private func readLastTime(_ id: String) {
         guard lastActuals[id] == nil else { return }
@@ -902,12 +1024,18 @@ final class SessionModel {
     /// The bracket a set may name: the plan's own row, never one made here.
     static func link(_ b: ResolvedPrescription?) -> String? { Entries.isLocalBracket(b?.id) ? nil : b?.id }
 
+    /// Whether the exercise `id` can be done in place of `e`.
+    func swapChoice(_ e: Entry, _ id: String) -> SwapChoice {
+        SwapChoice.of(id, replacing: e.exerciseId, goingBackTo: setsFor(e).isEmpty ? replaced(by: e)?.exerciseId : nil,
+                      workout: Set(entries.map(\.exerciseId)))
+    }
+
     /// Do `x` in place of `e`: `e` is skipped, `x` is an added exercise, and the
     /// plan is not touched. `x` takes over the sets and reps `e` still owed.
     /// Taken back by `unskip(e)` until a set of `x` is logged.
     @discardableResult
     func swap(_ e: Entry, for x: ExerciseInfo, reason: String?) -> Bool {
-        guard ready, x.id != e.exerciseId else { return false }
+        guard ready, swapChoice(e, x.id) == .open else { return false }
         // Changing one's mind about a stand-in replaces it, and leaves no trace of it.
         if let origin = replaced(by: e), setsFor(e).isEmpty {
             let words = (reason ?? "").isEmpty ? skips[origin.id]?.reason : reason
@@ -915,15 +1043,10 @@ final class SessionModel {
             openEntryId = origin.id
             return x.id == origin.exerciseId || swap(origin, for: x, reason: words)
         }
-        let isHere = entries.contains { $0.exerciseId == x.id }
-        if !isHere {
-            addExtra(ExtraExercise(id: x.id, name: x.name, equipment: x.equipment, insteadOf: e.id, scheme: owed(e, by: x)))
-        }
+        addExtra(ExtraExercise(id: x.id, name: x.name, equipment: x.equipment, insteadOf: e.id, scheme: owed(e, by: x)))
         skip(e, scope: .exercise, reason: reason)
-        if !isHere {
-            skips[e.id]?.instead = x.id
-            persistSkips()
-        }
+        skips[e.id]?.instead = x.id
+        persistSkips()
         openEntryId = entries.first { $0.exerciseId == x.id }?.id
         return true
     }
@@ -1108,6 +1231,7 @@ final class SessionModel {
         else { return nil }
         switch outcome {
         case .discarded:
+            end = EndDraft()
             discardAttempt = nil
             discardNotice = nil
             rest.stop(cancelNotification: true)
@@ -1118,7 +1242,7 @@ final class SessionModel {
             // No longer an empty session (or not one we can discard): End only.
             endCount = nil
             discardNotice = hasSets
-                ? "A set from another device reached this session first. The workout is staying in your history, so end the session instead."
+                ? "A set from another device reached this session first. The workout is staying in your history, so finish it instead."
                 : "The server refused this discard. The session is still open; check Sync status for details."
         }
         return outcome
@@ -1137,6 +1261,11 @@ final class SessionModel {
                                 last: last.map(writtenSet), isSkipped: skips[e.id]?.scope == .exercise, reason: skipReason(e.id),
                                 bests: isFirst ? bests(e.exerciseId) : [])
         }
+    }
+
+    /// Keep what the finish page holds, or nothing once it is blank.
+    func keepEnd() {
+        try? account.log.setValue(end == EndDraft() ? nil : end, for: "session_end:\(session.id)")
     }
 
     func finishLead(now: Date) -> String {
@@ -1166,6 +1295,8 @@ final class SessionModel {
             self.error = error.localizedDescription
             return nil
         }
+        end = EndDraft()
+        keepEnd()
         rest.stop(cancelNotification: true)
         Haptics.finished()
         account.flushSoon()
@@ -1199,8 +1330,10 @@ extension SessionModel {
         skips[e.id] = SkipRecord(exerciseId: e.exerciseId, prescriptionId: Self.link(e.brackets.first), scope: scope,
                                  reason: (trimmed?.isEmpty ?? true) ? nil : String(trimmed!.prefix(200)))
         persistSkips()
+        if holdStart(e) != nil { hold = nil }
         // What was staged was the skipped kind's.
         drafts[e.id] = nil
+        chosenKinds[e.id] = nil
         // Skipping the open member moves to whoever is NOW in its superset
         // (SessionFocus, through SupersetRounds), else the first unfinished entry.
         if scope == .exercise, openEntryId == e.id {

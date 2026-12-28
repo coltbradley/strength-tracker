@@ -51,4 +51,15 @@ import Testing
         #expect(SessionWords.skipReason(did: nil, nil) == nil)
         #expect(SessionWords.skipReason(did: "Leg Press", String(repeating: "x", count: 200))?.count == 200)
     }
+
+    @Test("a lift already in the workout cannot stand in, but a swap can be taken back") func swapChoice() {
+        let workout: Set = ["squat", "row", "legpress"]
+        #expect(SwapChoice.of("squat", replacing: "squat", goingBackTo: nil, workout: workout) == .current)
+        #expect(SwapChoice.of("row", replacing: "squat", goingBackTo: nil, workout: workout) == .inWorkout)
+        #expect(SwapChoice.of("lunge", replacing: "squat", goingBackTo: nil, workout: workout) == .open)
+        // The leg press stands in for the squat.
+        #expect(SwapChoice.of("squat", replacing: "legpress", goingBackTo: "squat", workout: workout) == .open)
+        #expect(SwapChoice.of("squat", replacing: "legpress", goingBackTo: nil, workout: workout) == .inWorkout, "once it has sets")
+        #expect(SwapChoice.inWorkout.refusal("Row") == "Row is already in this workout." && SwapChoice.open.refusal("Row") == nil)
+    }
 }

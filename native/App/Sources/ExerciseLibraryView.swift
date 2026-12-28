@@ -14,6 +14,8 @@ struct ExercisePicker: View {
     var allowsNew = true
     /// Nothing is listed until something is typed, where a shorter list leads.
     var isQuiet = false
+    /// Where one lift takes another's place: which are left out, and which are listed but not to be picked.
+    var choice: (String) -> SwapChoice = { _ in .open }
     /// The list, once it is here: what this phone holds first, then the server's.
     var onLoad: (([ExerciseInfo]) -> Void)?
     let pick: (ExerciseInfo) -> Void
@@ -37,20 +39,21 @@ struct ExercisePicker: View {
     }
 
     var body: some View {
-        let results = self.results
+        let matches = self.results
+        let results = matches.filter { choice($0.id) != .current }
         Section {
             field
             ForEach(results) { x in
-                PickerRow(account: account, lift: x) { if let info = shelf.info(x.id) { pick(info) } }
+                PickerRow(account: account, lift: x, isHere: choice(x.id) == .inWorkout) { if let info = shelf.info(x.id) { pick(info) } }
             }
             if shelf.index == nil {
                 Text(shelf.failed ? "The exercise list isn’t on this phone yet. It needs a connection the first time." : "Loading exercises…")
                     .foregroundStyle(Theme.textDim)
             } else if results.isEmpty, !typed.isEmpty, answered == typed {
-                Text(ExerciseWords.nothing(.init(query: typed))).foregroundStyle(Theme.textDim)
+                Text(matches.isEmpty ? ExerciseWords.nothing(.init(query: typed)) : "Nothing else matches “\(typed)”.").foregroundStyle(Theme.textDim)
             }
             if allowsNew, !typed.isEmpty {
-                Button(results.isEmpty ? "Add “\(typed)” as a new exercise" : "Not here? Add “\(typed)”") { adding = true }
+                Button(matches.isEmpty ? "Add “\(typed)” as a new exercise" : "Not here? Add “\(typed)”") { adding = true }
                     .accessibilityIdentifier("new-exercise")
             }
         }
@@ -113,14 +116,17 @@ struct ExerciseRow: View {
 private struct PickerRow: View {
     let account: Account
     let lift: LibraryLift
+    /// Already in the workout, so there is nothing to choose.
+    let isHere: Bool
     let choose: () -> Void
     /// On the row, which is on screen when it is tapped; the search field may not be.
     @State private var demo: ExerciseDemoSheet.Target?
 
     var body: some View {
         HStack(spacing: Tokens.s4) {
-            Button(action: choose) { ExerciseRow(lift: lift) }
+            Button(action: choose) { ExerciseRow(lift: lift, note: isHere ? SwapChoice.hereAlready : nil) }
                 .buttonStyle(.plain)
+                .disabled(isHere)
                 .accessibilityIdentifier("add-pick-\(lift.id)")
             Button { demo = .init(id: lift.id, name: lift.name) } label: {
                 Image(systemName: "info.circle").font(Words.heading).foregroundStyle(Theme.textDim)

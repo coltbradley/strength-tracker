@@ -2,6 +2,7 @@
 // place for today. The planned lift is skipped and the new one added, both as
 // they always are (SessionModel.swap); the plan is never edited.
 
+import CoreBridge
 import StrengthSync
 import SwiftUI
 
@@ -15,11 +16,15 @@ struct SwapList: View {
     let done: () -> Void
     /// nil while it is being worked out.
     @State private var found: [Alternative]?
+    /// Why the last pick was not taken (the new-exercise sheet lists every lift).
+    @State private var refusal: String?
 
     var body: some View {
         FormPage {
+            if let refusal { Text(refusal).foregroundStyle(Theme.danger).accessibilityIdentifier("swap-refused") }
             suggestions
-            ExercisePicker(account: model.account, fieldId: "swap-search", isQuiet: true, onLoad: suggest) { choose($0) }
+            ExercisePicker(account: model.account, fieldId: "swap-search", isQuiet: true,
+                           choice: { model.swapChoice(entry, $0) }, onLoad: suggest) { choose($0) }
         }
         .navigationTitle("Do something else")
         .navigationBarTitleDisplayMode(.inline)
@@ -49,7 +54,8 @@ struct SwapList: View {
     }
 
     func choose(_ x: ExerciseInfo) {
-        if model.swap(entry, for: x, reason: reason) { done() }
+        refusal = model.swapChoice(entry, x.id).refusal(x.name)
+        if refusal == nil, model.swap(entry, for: x, reason: reason) { done() }
     }
 }
 

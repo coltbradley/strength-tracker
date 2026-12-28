@@ -30,6 +30,33 @@ public struct LibraryLift: Equatable, Sendable, Identifiable {
     }
 }
 
+/// Whether a lift can take another's place in today's workout.
+public enum SwapChoice: Equatable, Sendable {
+    case open
+    /// Already its own exercise today: it cannot also be the stand-in.
+    case inWorkout
+    /// The lift being replaced.
+    case current
+
+    /// - goingBackTo: the planned lift, while its stand-in has no sets: picking it takes the swap back.
+    public static func of(_ id: String, replacing current: String, goingBackTo planned: String?, workout: Set<String>) -> SwapChoice {
+        if id == current { return .current }
+        return id != planned && workout.contains(id) ? .inWorkout : .open
+    }
+
+    /// Beside a lift that cannot be picked.
+    public static let hereAlready = "Already in this workout"
+
+    /// Why `name` was not swapped in; nil when it can be.
+    public func refusal(_ name: String) -> String? {
+        switch self {
+        case .open: nil
+        case .inWorkout: "\(name) is already in this workout."
+        case .current: "\(name) is the exercise you are replacing."
+        }
+    }
+}
+
 public enum Alternatives {
     /// - done: the lifts this person has logged, newest first.
     /// - excluding: what the session already holds.

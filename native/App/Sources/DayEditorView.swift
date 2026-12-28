@@ -174,17 +174,20 @@ struct DayEditorView: View {
 
     func arrows(up: PlanEdit?, down: PlanEdit?, label: String) -> some View {
         HStack(spacing: Tokens.s2) {
-            Button { if let up { Task { await run { up } } } } label: { Image(systemName: "arrow.up") }
-                .frame(width: Theme.minTarget, height: Theme.minTarget)
+            Button { if let up { Task { await run { up } } } } label: { arrow("arrow.up") }
                 .disabled(!canEdit || up == nil)
                 .accessibilityLabel("Move \(label) up")
-            Button { if let down { Task { await run { down } } } } label: { Image(systemName: "arrow.down") }
-                .frame(width: Theme.minTarget, height: Theme.minTarget)
+            Button { if let down { Task { await run { down } } } } label: { arrow("arrow.down") }
                 .disabled(!canEdit || down == nil)
                 .accessibilityLabel("Move \(label) down")
         }
         .foregroundStyle(Theme.accent)
         .opacity(locked == true ? 0 : 1)
+    }
+
+    /// The frame is the label's, so all of it takes the tap.
+    func arrow(_ name: String) -> some View {
+        Image(systemName: name).frame(width: Theme.minTarget, height: Theme.minTarget).contentShape(Rectangle())
     }
 
     // MARK: writes
@@ -415,6 +418,8 @@ struct PlanAddExerciseSheet: View {
     @State private var section = ""
     @State private var group: Int?
     @State private var error: String?
+    /// A second tap while the first is on its way would add it twice.
+    @State private var isSaving = false
 
     var openGroups: [Int] { Array(Set(existing.compactMap(\.supersetGroup))).sorted() }
 
@@ -428,11 +433,9 @@ struct PlanAddExerciseSheet: View {
                     Section(titled: picked.name) {
                         Stepper("Sets: \(sets)", value: $sets, in: 1...20)
                         Stepper("Reps: \(reps)", value: $reps, in: 1...100)
-                        HStack {
-                            TextField("Load in \(unit.rawValue) (blank = by feel)", text: $load).keyboardType(.decimalPad)
-                                .accessibilityIdentifier("add-load")
-                            Toggle("Per side", isOn: $perSide).labelsHidden()
-                        }
+                        TextField("Load in \(unit.rawValue) (blank = by feel)", text: $load).keyboardType(.decimalPad)
+                            .accessibilityIdentifier("add-load")
+                        Toggle("Per hand / per side", isOn: $perSide)
                         Toggle("Warm-up", isOn: $warmup)
                         if held == nil {
                             TextField("Section (blank = main work)", text: $section)
@@ -447,6 +450,7 @@ struct PlanAddExerciseSheet: View {
                         if let error { Text(error).foregroundStyle(Theme.danger) }
                         Button(held != nil ? "Add both" : (group != nil && !openGroups.contains(group!)) ? "Next: its partner" : "Add")
                             { Task { await add() } }
+                            .disabled(isSaving)
                             .accessibilityIdentifier("add-save")
                     }
                 } else {
@@ -483,7 +487,9 @@ struct PlanAddExerciseSheet: View {
     }
 
     func add() async {
-        guard let picked else { return }
+        guard let picked, !isSaving else { return }
+        isSaving = true
+        defer { isSaving = false }
         do {
             let gs = try groups()
             if let (first, firstGroups) = held {

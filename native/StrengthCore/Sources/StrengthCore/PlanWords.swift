@@ -47,6 +47,22 @@ public enum PlanWords {
         return p.tracking == "done" || p.tracking == "time" ? nil : words == "1" ? "1 rep" : "\(words) reps"
     }
 
+    /// "plan 100 kg", beside a number staged from it (docs/rules/loads.md): the
+    /// coach's own number in the coach's own unit, a percentage's in `unit`,
+    /// and kg where only the stored total is known. Beside one hand's number a
+    /// whole load says "in all". nil when the staged number is the plan's own.
+    public static func source(_ p: PlannedLine, beside staged: Double, _ mode: LoadEntryMode, _ unit: LoadUnit) -> String? {
+        guard let kg = p.kg, kg > 0 else { return nil }
+        // A percentage comes to a whole load, however the row says it is held.
+        let entry = p.pctTm == nil ? p.entry : nil
+        let typedIn = p.enteredLoad == nil ? nil : p.enteredUnit.flatMap(LoadUnit.init(rawValue:))
+        let quoteUnit = p.pctTm == nil ? typedIn ?? .kg : unit
+        let isEach = entry == LoadEntryMode.perSide.rawValue
+        let words = SetWords.load(WrittenSet(kg: kg, entry: entry, enteredLoad: p.enteredLoad, enteredUnit: p.enteredUnit, reps: 0), quoteUnit)
+        if isEach == (mode == .perSide), words == DisplayLoad.formatTyped(staged, unit) + (isEach ? " each" : "") { return nil }
+        return "plan \(words)" + (mode == .perSide && !isEach ? " in all" : "")
+    }
+
     private static func reps(_ p: PlannedLine) -> String {
         switch p.tracking {
         case "done": "done"
