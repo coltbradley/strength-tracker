@@ -10734,3 +10734,21 @@ owner, so a caller passes only a run it already found for its owner.
 
 **On the phone** the line is above a run's facts and, for the latest run, on Today until the day after. It is the server's text
 with its heights and distances in this phone's unit: the one exception to "text the server wrote is shown as written".
+
+## 2026-12-28: four more widgets and two controls, each with its own small file
+
+- **What earned a place:** This week, Next race, Last night and Last route, and two controls, Workout and Check in. The ski season
+  is a line of This week while it is on (a ski day in the last 30 days), and leads it only when nobody ran for two weeks. "What did
+  you take on your long run?" is a line of Next workout for as long as Today asks it, never a widget of its own.
+- **One file each** in the app group (`GlanceSheet`), written by `ShelfKeeper` after Today's reads, after a Garmin sync and after
+  a race changed, from fresh answers only. `glance.json` keeps the rule of the entry above: no notes, health or location. Last
+  night and the last route are in files of their own. All go at sign-out and on a change of account.
+- **The app's own numbers and words:** This week is the run totals' week, Last night is the Body page's day with its "no usual
+  range yet", Next race leads with the race the season page does. The race's line is the headline of "On track", nothing new.
+- **"18 min more by Thu"** beside the outlines: they are all of last week, the comparison is not, so the day is said.
+- **The route's file holds a shape in a box of 1,000 by 1,000**, at most about 500 points, with no coordinates and no place name.
+  The widget is for the Home Screen's sizes and, like Last night, `privacySensitive`: hidden while the phone is locked.
+- **Age is always said.** Numbers read on an earlier day say "As of 24 Dec"; a new week asks for the app; an older night stands
+  under its date for two days; a race's days count down by the account's calendar, and "On track" goes after a week unread.
+- **Never:** a readiness score, a share of the plan, a made-up race, or a red or green for a night. Above and below are words.
+- **The controls use an `OpenIntent`,** Apple's way for a control to open its app, compiled into the app and the extension.

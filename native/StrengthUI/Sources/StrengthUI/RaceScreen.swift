@@ -22,6 +22,11 @@ final class RaceChanges {
     var count = 0
 }
 
+/// Goes up when a race is added, changed or taken away, for what is outside these pages.
+public enum RaceNews {
+    @MainActor public static var count: Int { RaceChanges.shared.count }
+}
+
 private struct OpenRaceKey: EnvironmentKey {
     static let defaultValue: (@MainActor @Sendable (String?) -> Void)? = nil
 }

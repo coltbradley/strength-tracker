@@ -138,7 +138,7 @@ struct RecordView: View {
     @State private var search = ""
     @State private var open: Destination?
     /// An activity to open from outside, on a stack of its own: whatever page was open is gone.
-    @State private var arriving: String?
+    @State private var arriving: Destination?
     @State private var stack = 0
     @State private var isPickingLift = false
     @State private var scroll = ScrollPosition(edge: .top)
@@ -156,13 +156,20 @@ struct RecordView: View {
     private var hasStrength: Bool { choice.side != .endurance }
     private var hasEndurance: Bool { choice.side != .strength }
 
+    /// On a stack of its own; nil is the page itself.
+    private func arrive(at place: Destination?) {
+        open = nil
+        arriving = place
+        stack += 1
+    }
+
     var body: some View {
         NavigationStack {
             page
                 .navigationDestination(item: $open) { destination($0).id($0) }
-                .onChange(of: arriving, initial: true) { _, id in
-                    guard let id else { return }
-                    open = .activity(id: id)
+                .onChange(of: arriving, initial: true) { _, place in
+                    guard let place else { return }
+                    open = place
                     arriving = nil
                 }
         }
@@ -187,9 +194,23 @@ struct RecordView: View {
             model.activityFiles.opening = nil
             // Back from it leads to a list that has it.
             if !hasEndurance { model.recordChoice.show(.all) }
-            open = nil
-            arriving = id
-            stack += 1
+            arrive(at: .activity(id: id))
+        }
+        // From a widget.
+        .onChange(of: tabIsShown ? Asks.shared.place : nil, initial: true) { _, place in
+            switch place {
+            case .runs?:
+                model.recordChoice.show(.all)
+                model.recordChoice.show(.endurance) // Every run, so the totals stand there.
+                runRange = .week
+                arrive(at: nil)
+            case .skiSeason?: arrive(at: .skiSeason)
+            case .activity(let id)?:
+                if !hasEndurance { model.recordChoice.show(.all) }
+                arrive(at: .activity(id: id))
+            default: return
+            }
+            Asks.shared.place = nil
         }
         .sheet(isPresented: $isPickingLift) {
             RecordLiftPicker(lifts: Records.lists(entries, goals: [], names: names, search: "").recent) { model.recordChoice.choose($0) }

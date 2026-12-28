@@ -1,45 +1,12 @@
 // What Siri, Spotlight and the Shortcuts app can ask for. An intent opens a
 // screen or reads the snapshot aloud. It writes nothing itself: a workout is
 // started by Today, the way its own button does it (TodayView.startAsked).
+// What the controls ask for too is in Shared/AskIntents.swift.
 
 import AppIntents
 import StrengthPresentation
 import StrengthStyle
 import SwiftUI
-
-/// What was asked for from outside the app, until a screen has taken it.
-@MainActor @Observable
-final class Asks {
-    static let shared = Asks()
-    /// Where a widget, the rest's Live Activity or an intent wants to go.
-    var place: GlancePlace?
-    /// When "Start today's workout" was asked.
-    var start: Date?
-}
-
-struct StartWorkoutIntent: AppIntent {
-    static let title: LocalizedStringResource = "Start today’s workout"
-    static let description = IntentDescription("Opens today’s workout. One that is already open is picked up, not started again.")
-    static let openAppWhenRun: Bool = true
-
-    @MainActor
-    func perform() async throws -> some IntentResult {
-        Asks.shared.start = Date()
-        return .result()
-    }
-}
-
-struct CheckInIntent: AppIntent {
-    static let title: LocalizedStringResource = "Check in"
-    static let description = IntentDescription("Opens the check in: how you feel today.")
-    static let openAppWhenRun: Bool = true
-
-    @MainActor
-    func perform() async throws -> some IntentResult {
-        Asks.shared.place = .checkIn
-        return .result()
-    }
-}
 
 struct NextWorkoutIntent: AppIntent {
     static let title: LocalizedStringResource = "What’s my next workout?"
@@ -47,7 +14,9 @@ struct NextWorkoutIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog & ShowsSnippetView {
-        let face = GlanceFace.build(GlanceKeeper.file.read(), on: Dates.localDate(Date(), .current))
+        var known = GlanceKeeper.file.read()
+        known?.fuel = nil // A question, and this is an answer.
+        let face = GlanceFace.build(known, on: Dates.localDate(Date(), .current))
         return .result(dialog: "\(face.spoken)", view: NextWorkoutAnswer(face: face))
     }
 }

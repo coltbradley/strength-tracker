@@ -56,7 +56,7 @@ public struct RunTotals: Equatable, Sendable {
     public var distance: String? { metres.map { Self.words(Self.distance($0)) } }
 
     /// A figure in pieces, so that a number can stand larger than its unit.
-    public struct Piece: Equatable, Sendable {
+    public struct Piece: Codable, Equatable, Sendable {
         public var number: String
         public var unit: String
     }

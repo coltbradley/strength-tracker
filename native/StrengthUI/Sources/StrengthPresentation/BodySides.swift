@@ -210,7 +210,8 @@ struct Nights {
         let usual = r.map { "Usual for one night: \(I.span($0, item))." }
         return BodyPart(id: "\(item):\(s.origin)", title: title, about: Self.about(item), figure: nil,
                         drawing: v == nil && r == nil ? .none : .ruler(ruler), words: v == nil && r == nil ? "\(value). \(words)" : words,
-                        spoken: ["\(title).", "\(value).", usual, words].compactMap { $0 }.joined(separator: " "))
+                        spoken: ["\(title).", "\(value).", usual, words].compactMap { $0 }.joined(separator: " "),
+                        reading: v.map { WellnessModel.text($0, item) }, place: place(item))
     }
 
     static func capital(_ s: String) -> String { s.prefix(1).uppercased() + s.dropFirst() }
