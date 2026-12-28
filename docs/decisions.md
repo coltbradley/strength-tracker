@@ -10294,3 +10294,44 @@ It opens from Trends, and from one line on Today on Sunday from 17:00 and on Mon
   whole feet, not round ones. A trail's length is there to a tenth of a kilometre, and is turned into miles from that.
 - **Typed miles** are saved to a hundredth of a kilometre, all the plan's column holds. That is finer than a hundredth of a
   mile, so what was typed comes back as typed.
+
+## 2026-12-28: A pack says what OpenStreetMap says about each trail
+
+Step 8 of the landscapes plan, the build side: surface, difficulty and fords, for a runner choosing a route. The app does not
+read them yet, and an app that never does draws the same map.
+
+- **They come from the region's own cut of OpenStreetMap, made by SliceOSM** (`slice.openstreetmap.us`, a free service of
+  OpenStreetMap US with a documented API): one request a build, holding nothing but the region's box. Checked on real rows for
+  Tahoe and the Bay Area first:
+  - The Protomaps build drops all of it.
+  - **Overture Maps does not have it.** Its transportation segments carry no source tags, so no difficulty, visibility or
+    ford, and fold the surface into a few words (ground, earth and dirt are one). Its base theme keeps tags but holds only the
+    few trails that are bridges or the like: 14 with a difficulty at Tahoe, one ford in the Bay Area.
+  - Layercake, also of OpenStreetMap US, keeps the surface and drops the rest. The French extracts refuse automated clients.
+- **The facts are on the lines of `trails.pmtiles`,** layer `trail`, zoom 12 to 14: `surface`, `sac_scale` and
+  `trail_visibility`, OpenStreetMap's own keys and values from a closed list (`FACTS`). A line is cut where they change. A
+  missing key is **unknown**, never easy, paved or clear, and so is a value off the list or two values at once.
+- **Fords are a layer of points, `ford`,** zoom 12 to 14, on the pack's trails only, with `kind` `yes`, `stepping_stones`,
+  `seasonal` or `intermittent`, or none where the map says something else. No ford there does not mean a bridge. Most are
+  small: 182 of 190 around Mount Tamalpais lie on a mapped stream, many of them dry in summer.
+- **Joined by place, because the tiles hold no way number.** Each 5 m of a trail takes the nearest way within 2 m that runs
+  the same way and is the same kind. Tested with the kind left out, so that kind and name could catch a wrong match:
+
+  | | trails | matched | other kind | other name, of the named |
+  | --- | --- | --- | --- | --- |
+  | Tahoe | 6,316 km | 99.86% | 0.005% | 0.02% |
+  | Bay Area | 22,427 km | 99.94% | 0.003% | 0.05% |
+
+  What was missed lay past the box, in the tiles' own margin, so the build now asks for the box out to its tiles' edges, and
+  the two demo regions match 99.99% or more. Under 95% fails the build. In the finished file the Tahoe Rim Trail and the
+  Pacific Crest Trail hold the same kilometres of each value as the source, to 50 m.
+- **Little is mapped, and the manifest says how much:** `trail_facts.share`, by length of trails and fire roads. Surface is on
+  65% at Tahoe and 30% in the Bay Area; difficulty on 6% and 2%; visibility on 7% and 1%. Fords: 232 and 1,809.
+- **Mountain-bike grades are left out.** More of Tahoe's paths have one (831 of 4,634, against 367 with a hiking grade), but
+  it rates riding, and beside the hiking grade it would read as the same thing.
+- **No new credit:** it is OpenStreetMap's data under the same licence, and `trails.pmtiles` was already listed. The manifest's
+  sources give the minute it was cut, and the release notes name SliceOSM.
+- **Cost for the Bay Area:** 0.9 MB (`trails.pmtiles` goes from 17.9 to 18.8 MB) and about 35 s of work. SliceOSM took
+  11 minutes to cut it, asked for first and collected last so that the other steps run meanwhile. The build waits 20 at most.
+- **A source that refuses, is late or sends something else fails the build.** Only `--facts none`, a choice in the workflow,
+  leaves the facts out, and then the file is as before.

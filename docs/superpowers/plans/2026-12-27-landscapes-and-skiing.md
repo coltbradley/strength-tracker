@@ -41,6 +41,8 @@ how ski data is treated. Follows `2026-12-27-run-film.md`.
 6. [ ] Sunlight map; brown, black and blue contours by ground in Standard.
 7. [ ] Ice, before the first Alps pack.
 8. [ ] Trail surface, difficulty and fords, "mapped as", from a second OSM source.
+   - [x] In the pack (`scripts/map-pack/facts.mjs`, `feat/map-trail-facts`).
+   - [ ] On the phone, in its own words.
 9. [ ] Autumn, moor, lush, lava, surf, Relief, as regions need them.
 10. [ ] Snow by date, a whole region at a time so no request reveals a run.
 
