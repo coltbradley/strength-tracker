@@ -103,7 +103,9 @@ public struct WeekAxis: Equatable, Sendable {
             if label != last, !last.isEmpty { ticks.append(Tick(day: monday, label: label)) }
             last = label
         }
-        self.ticks = ticks
+        // Nor has a month that has only just begun room for its name: it was cut to "D…".
+        let end = mondays.last! + 7, room = (end - mondays[0]) / 9
+        self.ticks = ticks.filter { end - $0.day > room }
     }
 
     /// First day to the day after the last.

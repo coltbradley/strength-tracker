@@ -350,13 +350,14 @@ struct CardLink: View {
         #else
         Button(action: action) {
             HStack {
-                Text(title)
+                Text(title).font(Words.plainStrong).foregroundStyle(Theme.accent).multilineTextAlignment(.leading)
                 Spacer()
-                Image(systemName: "chevron.right").font(Words.small).accessibilityHidden(true)
+                Image(systemName: "chevron.right").foregroundStyle(Theme.textDim).accessibilityHidden(true)
             }
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
+        .buttonStyle(RowButtonStyle())
         #endif
     }
 }
@@ -383,6 +384,8 @@ struct CardFrame<Content: View>: View {
             Text(title).font(Words.heading).accessibilityAddTraits(.isHeader)
             content
         }
+        // The app's own ink. The system's black beside it makes a card look like another app's.
+        .foregroundStyle(Theme.text)
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .screenCard()
     }
@@ -431,7 +434,7 @@ struct TextList: View {
             }
             .padding(.top, 4)
         } label: {
-            Text(label).fingerHeight()
+            Text(label).foregroundStyle(Theme.accent).fingerHeight()
         }
         .font(Words.note)
     }
@@ -505,7 +508,7 @@ struct LoadCard: View {
             DisclosureGroup {
                 NoteText(LoadTrendModel.formula).frame(maxWidth: .infinity, alignment: .leading)
             } label: {
-                Text("What the number is").fingerHeight()
+                Text("What the number is").foregroundStyle(Theme.accent).fingerHeight()
             }
             .font(Words.note)
             TextList(label: "Week by week", rows: model.weeks)

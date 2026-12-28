@@ -13,9 +13,11 @@ import UIKit
 
 private func platform(_ c: RGBA) -> UIColor { UIColor(red: c.r, green: c.g, blue: c.b, alpha: c.a) }
 
-private func role(_ pair: (light: RGBA, dark: RGBA)) -> Color {
-    Color(UIColor { $0.userInterfaceStyle == .dark ? platform(pair.dark) : platform(pair.light) })
+private func uiRole(_ pair: (light: RGBA, dark: RGBA)) -> UIColor {
+    UIColor { $0.userInterfaceStyle == .dark ? platform(pair.dark) : platform(pair.light) }
 }
+
+private func role(_ pair: (light: RGBA, dark: RGBA)) -> Color { Color(uiRole(pair)) }
 #else
 import AppKit
 
@@ -202,12 +204,14 @@ public enum Words {
 /// The parts UIKit draws itself: a bar's title and a segmented control. Once, at launch.
 public enum SystemParts {
     @MainActor public static func dress() {
-        let bar = UINavigationBar.appearance()
-        bar.titleTextAttributes = [.font: Typeface.uiFont("Chivo-Medium", 17, .bold, .headline)]
-        bar.largeTitleTextAttributes = [.font: Typeface.uiFont("Chivo-Medium", 30, .black, .largeTitle)]
+        let bar = UINavigationBar.appearance(), ink = uiRole(Tokens.text)
+        bar.titleTextAttributes = [.font: Typeface.uiFont("Chivo-Medium", 17, .bold, .headline), .foregroundColor: ink]
+        // The same as the names Program and Record draw for themselves.
+        bar.largeTitleTextAttributes = [.font: Typeface.uiFont("Chivo-Medium", 30, .heavy, .largeTitle), .foregroundColor: ink,
+                                        .kern: 30 * Tokens.trackTight]
         let segments = UISegmentedControl.appearance()
-        segments.setTitleTextAttributes([.font: Typeface.uiFont("Chivo-Medium", 14, .medium, .subheadline)], for: .normal)
-        segments.setTitleTextAttributes([.font: Typeface.uiFont("Chivo-Medium", 14, .bold, .subheadline)], for: .selected)
+        segments.setTitleTextAttributes([.font: Typeface.uiFont("Chivo-Medium", 14, .medium, .subheadline), .foregroundColor: ink], for: .normal)
+        segments.setTitleTextAttributes([.font: Typeface.uiFont("Chivo-Medium", 14, .bold, .subheadline), .foregroundColor: ink], for: .selected)
     }
 }
 #endif

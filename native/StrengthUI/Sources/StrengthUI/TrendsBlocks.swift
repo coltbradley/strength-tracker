@@ -139,7 +139,7 @@ struct NoticeRow: View {
                 HStack {
                     words
                     Spacer(minLength: 12)
-                    Image(systemName: "chevron.right").font(Words.small).foregroundStyle(Theme.textDim).accessibilityHidden(true)
+                    Image(systemName: "chevron.right").foregroundStyle(Theme.textDim).accessibilityHidden(true)
                 }
                 .contentShape(Rectangle())
             }
@@ -171,9 +171,9 @@ struct MoreButton: View {
     var body: some View {
         Button { isOpen.toggle() } label: {
             HStack {
-                Text(isOpen ? open : closed)
+                Text(isOpen ? open : closed).font(Words.plainStrong).foregroundStyle(Theme.accent)
                 Spacer()
-                Image(systemName: isOpen ? "chevron.up" : "chevron.down").font(Words.small).accessibilityHidden(true)
+                Image(systemName: isOpen ? "chevron.up" : "chevron.down").foregroundStyle(Theme.textDim).accessibilityHidden(true)
             }
             .fingerHeight()
             .contentShape(Rectangle())
@@ -287,10 +287,15 @@ struct MusclesBlock: View {
     }
 }
 
+/// A row a muscle: its name, eight weeks of squares, and this week's sets. Three
+/// columns side by side, not a `Grid`: that gave its squares more room than the
+/// card has, and pushed the card and this week's numbers off the screen.
 struct MuscleGrid: View {
     let from: String
     let rows: [MuscleSetsModel.Row]
     @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .callout) private var line: CGFloat = 26
+    @ScaledMetric(relativeTo: .caption) private var top: CGFloat = 16
 
     var body: some View {
         if typeSize.isAccessibilitySize {
@@ -299,7 +304,7 @@ struct MuscleGrid: View {
                 ForEach(rows) { row in
                     VStack(alignment: .leading, spacing: 4) {
                         PairLine { Text(row.name) } right: { Text(row.now).monospacedDigit() }
-                        HStack(spacing: 3) { ForEach(row.cells) { MuscleCell(cell: $0) } }
+                        cells(row)
                     }
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(row.spoken)
@@ -307,30 +312,44 @@ struct MuscleGrid: View {
             }
             .font(Words.plain)
         } else {
-            grid
+            columns
         }
     }
 
-    func heading(_ text: String, _ side: Alignment) -> some View {
-        Text(text).font(Words.small).foregroundStyle(Theme.textDim).frame(maxWidth: .infinity, alignment: side).accessibilityHidden(true)
+    func cells(_ row: MuscleSetsModel.Row) -> some View {
+        HStack(spacing: 3) { ForEach(row.cells) { MuscleCell(cell: $0) } }
     }
 
-    var grid: some View {
-        Grid(alignment: .leading, horizontalSpacing: 3, verticalSpacing: 3) {
-            GridRow {
-                Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
-                heading(from, .leading).gridCellColumns(4)
-                heading("This week", .trailing).gridCellColumns(5)
-            }
-            ForEach(rows) { row in
-                GridRow {
-                    Text(row.name).font(Words.plain).fixedSize().padding(.trailing, 6).accessibilityLabel(row.spoken)
-                    ForEach(row.cells) { MuscleCell(cell: $0).accessibilityHidden(true) }
-                    Text(row.now).font(Words.plainStrong).monospacedDigit().fixedSize().frame(minWidth: 28, alignment: .trailing)
-                        .accessibilityHidden(true)
+    var columns: some View {
+        HStack(alignment: .top, spacing: 8) {
+            VStack(alignment: .leading, spacing: 3) {
+                Color.clear.frame(width: 1, height: top)
+                ForEach(rows) { row in
+                    Text(row.name).font(Words.plain).lineLimit(1).frame(height: line).accessibilityLabel(row.spoken)
                 }
             }
+            .fixedSize()
+            VStack(alignment: .leading, spacing: 3) {
+                heading(from).frame(maxWidth: .infinity, minHeight: top, maxHeight: top, alignment: .leading)
+                ForEach(rows) { row in cells(row).frame(height: line) }
+            }
+            .frame(maxWidth: .infinity)
+            .accessibilityHidden(true)
+            VStack(alignment: .trailing, spacing: 3) {
+                // Wider than the numbers under it, so it reaches back over the squares.
+                Color.clear.frame(width: 28, height: top)
+                    .overlay(alignment: .trailing) { heading("This week") }
+                ForEach(rows) { row in
+                    Text(row.now).font(Words.plainStrong).monospacedDigit().lineLimit(1).frame(height: line)
+                }
+            }
+            .fixedSize()
+            .accessibilityHidden(true)
         }
+    }
+
+    func heading(_ text: String) -> some View {
+        Text(text).font(Words.small).foregroundStyle(Theme.textDim).lineLimit(1).fixedSize()
     }
 }
 

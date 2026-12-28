@@ -697,7 +697,7 @@ struct WeekStrip: View {
     let today: String
     let plan: TodayPlan?
     let finishedHere: Set<String>
-    /// What a coach's plan says on a day with no lifting ("RUN", "UNREAD"), so it is not called rest.
+    /// What a coach's plan says on a day with no lifting ("Run", "Unread"), so it is not called rest.
     var runs: [String: String] = [:]
     /// The runs and ski days recorded, which leave the lifting's own state alone.
     var done: DoneActivitySide.Days = [:]
@@ -713,43 +713,35 @@ struct WeekStrip: View {
     var body: some View {
         HStack(spacing: 0) {
             ForEach(dates, id: \.self) { d in
-                let st = state(d)
+                let mark = state(d), items = done[d] ?? []
+                let face = StripFace.of(mark, isToday: d == today, done: items, planned: runs[d])
                 VStack(spacing: Tokens.s2) {
-                    Text(Self.letter(d)).font(Typeface.mono(13)).foregroundStyle(Theme.textDim)
-                    DayMarkView(mark: st).frame(height: 20)
-                    Text(word(d, st)).font(Typeface.mono(11, .bold)).foregroundStyle(color(d, st))
-                    recorded(d)
+                    Text(Self.letter(d)).font(Typeface.bar(13)).foregroundStyle(Theme.textDim)
+                    signs(face, items).frame(height: 22)
+                    Text(face.word).font(Typeface.bar(12, .bold)).foregroundStyle(color(d, mark))
+                        .lineLimit(1).minimumScaleFactor(0.8)
                 }
                 .frame(maxWidth: .infinity, minHeight: 52)
-                .padding(.vertical, Tokens.s2)
-                .background(d == today ? Theme.key : .clear, in: RoundedRectangle(cornerRadius: 4))
+                .padding(.vertical, Tokens.s3)
+                .background(d == today ? Theme.key : .clear, in: RoundedRectangle(cornerRadius: 8))
                 .accessibilityElement(children: .combine)
             }
         }
     }
 
-    /// The sport's symbols, one of each. The line is kept on every day once any
-    /// day has one, so the days stay level.
-    @ViewBuilder
-    func recorded(_ date: String) -> some View {
-        if dates.contains(where: { done[$0] != nil }) {
-            let items = done[date] ?? []
-            HStack(spacing: Tokens.s1) {
-                ForEach(Array(Set(items.map(\.symbol))).sorted().prefix(2), id: \.self) {
-                    Image(systemName: $0).font(.system(size: 12)).foregroundStyle(Theme.textDim)
+    /// On one line: the lifting, then what was recorded.
+    func signs(_ face: StripFace, _ items: [DoneActivity]) -> some View {
+        HStack(spacing: Tokens.s1) {
+            if let mark = face.mark { DayMarkView(mark: mark) }
+            if face.isRunPlanned { Circle().fill(Theme.textDim).frame(width: 7, height: 7).accessibilityHidden(true) }
+            if !face.symbols.isEmpty {
+                HStack(spacing: Tokens.s1) {
+                    ForEach(face.symbols, id: \.self) { Image(systemName: $0).font(.system(size: 14)).foregroundStyle(Theme.textDim) }
                 }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(items.map(\.spoken).joined(separator: ", "))
             }
-            .frame(height: 14)
-            .accessibilityElement()
-            .accessibilityLabel(items.map(\.spoken).joined(separator: ", "))
-            .accessibilityHidden(items.isEmpty)
         }
-    }
-
-    /// A day with no lifting says what was done, else what was planned.
-    func word(_ date: String, _ mark: PlanDayMark) -> String {
-        let own = mark.label(isToday: date == today)
-        return mark == .rest && date != today ? done[date]?.last?.word ?? runs[date] ?? own : own
     }
 
     func color(_ date: String, _ mark: PlanDayMark) -> Color {

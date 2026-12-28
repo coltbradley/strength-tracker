@@ -50,8 +50,13 @@ struct CheckInSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: Tokens.s9) {
-                    if saved == nil { form } else { answer }
-                    strip
+                    // What was said before is shown after answering, not while answering.
+                    if saved == nil {
+                        form
+                    } else {
+                        answer
+                        strip
+                    }
                 }
                 .padding(Theme.gutter)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -416,33 +421,38 @@ struct PastCheckins {
     }
 }
 
-/// The last 14 days, each check-in a mark by its time of day: its energy, or a
-/// dot when none was given. Today's are written out below.
+/// The energy of the last 14 days: a dot a check-in, higher for more, today at
+/// the right. Today's check-ins are written out below.
 struct CheckinStrip: View {
     let history: CheckinHistory
-    private static let height: CGFloat = 104
-    private static let mark: CGFloat = 14
+    private static let height: CGFloat = 112
+    private static let dot: CGFloat = 9
 
     var body: some View {
         VStack(alignment: .leading, spacing: Tokens.s4) {
-            Text("Energy, last 14 days").eyebrow(weight: .bold)
-            HStack(alignment: .top, spacing: Tokens.s4) {
-                VStack(alignment: .leading) {
-                    Text("Early")
-                    Spacer(minLength: 0)
-                    Text("Late")
-                }
-                .frame(height: Self.height)
-                GeometryReader { g in picture(g.size.width) }
+            if history.hasChart {
+                Text("Energy, last 14 days").eyebrow(weight: .bold)
+                HStack(alignment: .top, spacing: Tokens.s4) {
+                    VStack(alignment: .leading) {
+                        Text("Full of it")
+                        Spacer(minLength: 0)
+                        Text("Drained")
+                    }
+                    .font(Typeface.fixed(12)).foregroundStyle(Theme.textDim)
+                    .fixedSize(horizontal: true, vertical: false)
                     .frame(height: Self.height)
+                    VStack(spacing: Tokens.s2) {
+                        GeometryReader { g in picture(g.size.width) }
+                            .frame(height: Self.height)
+                        HStack {
+                            Text(history.firstDay)
+                            Spacer()
+                            Text("Today")
+                        }
+                        .font(Words.small).foregroundStyle(Theme.textDim)
+                    }
+                }
             }
-            .font(Typeface.fixed(12)).foregroundStyle(Theme.textDim)
-            HStack {
-                Text(history.firstDay)
-                Spacer()
-                Text("Today")
-            }
-            .font(Words.small).foregroundStyle(Theme.textDim)
             if let today = history.todayLine {
                 Text(today).font(Words.note).foregroundStyle(Theme.text)
                     .fixedSize(horizontal: false, vertical: true)
@@ -453,28 +463,22 @@ struct CheckinStrip: View {
         .accessibilityIdentifier("checkin-strip")
     }
 
+    /// A line for each energy from 5 down to 1, under the dots.
     private func picture(_ width: CGFloat) -> some View {
         let column = width / CGFloat(CheckinHistory.days)
-        let room = Self.height - Self.mark
+        let edge: CGFloat = 8, room = Self.height - 2 * edge
         return ZStack(alignment: .topLeading) {
             RoundedRectangle(cornerRadius: Tokens.rSeg).fill(Theme.surfaceCurrent)
                 .frame(width: column, height: Self.height)
                 .offset(x: width - column)
-            ForEach(history.marks(gap: Double(Self.mark / room))) { m in
-                face(m)
-                    .frame(width: column, height: Self.mark)
-                    .offset(x: CGFloat(m.column) * column, y: CGFloat(m.y) * room)
+            ForEach(0..<5, id: \.self) { i in
+                Rectangle().fill(Theme.ruleHair).frame(width: width, height: 1)
+                    .offset(y: edge + CGFloat(i) / 4 * room)
             }
-        }
-    }
-
-    @ViewBuilder
-    private func face(_ m: CheckinHistory.Mark) -> some View {
-        let color = m.isToday ? Theme.text : Theme.textDim
-        if let energy = m.energy {
-            Text("\(energy)").font(Typeface.fixed(13, .bold, isMono: true)).foregroundStyle(color)
-        } else {
-            Circle().fill(color).frame(width: 6, height: 6)
+            ForEach(history.dots) { d in
+                Circle().fill(Theme.accent).frame(width: Self.dot, height: Self.dot)
+                    .position(x: CGFloat(d.x) * width, y: edge + CGFloat(1 - d.y) * room)
+            }
         }
     }
 }

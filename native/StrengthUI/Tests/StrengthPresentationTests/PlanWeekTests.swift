@@ -50,7 +50,7 @@ struct PlanWeekModelTests {
         #expect(m.days.flatMap(\.runs).allSatisfy { $0.source == "From Hollis Running" })
         #expect(m.days.map(\.isToday) == [false, true, false, false])
         #expect(m.days.map(\.unread) == [nil, nil, "not read from the plan", nil])
-        #expect(m.strip == ["2026-12-07": "RUN", "2026-12-08": "RUN", "2026-12-12": "UNREAD", "2026-12-13": "RUN"])
+        #expect(m.strip == ["2026-12-07": "Run", "2026-12-08": "Run", "2026-12-12": "Unread", "2026-12-13": "Run"])
         #expect(!m.days.flatMap(\.runs).contains { $0.detail.contains("missed") || $0.detail.contains("%") })
     }
 

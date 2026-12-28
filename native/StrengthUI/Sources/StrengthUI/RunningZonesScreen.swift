@@ -83,6 +83,7 @@ struct RunningZonesView: View {
                     }
                 }
             }
+            .foregroundStyle(Theme.text)
             .padding(16)
         }
     }

@@ -245,26 +245,33 @@ struct SessionView: View {
     /// What is asked for, what was done last time, and what the coach says.
     @ViewBuilder
     func facts(_ e: Entry) -> some View {
-        if !isDone, let b = model.nextBracket(e) {
-            Text(schemeText(b, unit: model.unit)).font(Typeface.sans(18, .bold)).foregroundStyle(Theme.text)
-                .accessibilityIdentifier("plan-line")
-        }
-        if let last = model.lastTimeText(e) {
-            HStack(alignment: .firstTextBaseline, spacing: Tokens.s4) {
-                Text(last).font(Typeface.sans(16)).foregroundStyle(Theme.textDim)
-                    .accessibilityIdentifier("last-time")
+        let plan = isDone ? nil : model.nextBracket(e), last = model.lastTimeText(e)
+        if plan != nil || last != nil {
+            HStack(spacing: Tokens.s4) {
+                VStack(alignment: .leading, spacing: Tokens.s1) {
+                    if let plan {
+                        Text(schemeText(plan, unit: model.unit)).font(Typeface.sans(18, .bold)).foregroundStyle(Theme.text)
+                            .accessibilityIdentifier("plan-line")
+                    }
+                    if let last {
+                        Text(last).font(Typeface.sans(16)).foregroundStyle(Theme.textDim)
+                            .accessibilityIdentifier("last-time")
+                    }
+                }
                 Spacer(minLength: 0)
-                Button("History") { history = .init(id: e.exerciseId, name: e.name) }.buttonStyle(LinkButtonStyle())
-                    .accessibilityLabel("History of \(e.name)")
-                    .accessibilityIdentifier("lift-history")
+                if last != nil {
+                    Button("History") { history = .init(id: e.exerciseId, name: e.name) }.buttonStyle(LinkButtonStyle())
+                        .accessibilityLabel("History of \(e.name)")
+                        .accessibilityIdentifier("lift-history")
+                }
             }
         }
-        if !isDone {
-            ForEach(model.coachNotes(e), id: \.self) { note in
-                (Text("Coach ").font(Typeface.sans(16, .bold)) + Text(note).font(Typeface.sans(16)))
-                    .foregroundStyle(Theme.text)
-                    .accessibilityIdentifier("coach-note")
-            }
+        // "Coach" once, however many notes: the load to put on comes right under them.
+        let notes = isDone ? [] : model.coachNotes(e)
+        if !notes.isEmpty {
+            (Text("Coach ").font(Typeface.sans(16, .bold)) + Text(verbatim: notes.joined(separator: "\n")).font(Typeface.sans(16)))
+                .foregroundStyle(Theme.text)
+                .accessibilityIdentifier("coach-note")
         }
     }
 

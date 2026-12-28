@@ -62,12 +62,12 @@ public enum PlanDayMark: Equatable, Sendable {
     /// Under the strip's day.
     public func label(isToday: Bool) -> String {
         switch self {
-        case .done: "DONE"
-        case .missed: "MISSED"
-        case .skipped: "SKIP"
-        case .draft: "DRAFT"
-        case .planned: isToday ? "TODAY" : "PLAN"
-        case .rest: isToday ? "TODAY" : "REST"
+        case .done: "Done"
+        case .missed: "Missed"
+        case .skipped: "Skip"
+        case .draft: "Draft"
+        case .planned: isToday ? "Today" : "Plan"
+        case .rest: isToday ? "Today" : "Rest"
         }
     }
 
@@ -113,7 +113,7 @@ public struct ShownRuns: Equatable, Sendable {
 
     /// The label under a day of the week strip that has no lifting.
     public var strip: [String: String] {
-        Dictionary(days.map { ($0.id, $0.runs.isEmpty ? "UNREAD" : "RUN") }, uniquingKeysWith: { a, _ in a })
+        Dictionary(days.map { ($0.id, $0.runs.isEmpty ? "Unread" : "Run") }, uniquingKeysWith: { a, _ in a })
     }
 
     /// What is said besides the days: a week without runs, or one that could not be read.
@@ -124,5 +124,25 @@ public struct ShownRuns: Equatable, Sendable {
                 : "Couldn’t read the runs for \(PlanWeekText.range(first, last)). Pull down to try again."
         }
         return days.isEmpty ? "The plan has no runs \(which) week." : nil
+    }
+}
+
+/// A day of Today's week strip: the lifting's mark, what was recorded, one word.
+public struct StripFace: Equatable, Sendable {
+    /// nil on a day with no lifting that has something else to show.
+    public var mark: PlanDayMark?
+    /// The sports recorded, one symbol each.
+    public var symbols: [String]
+    /// A coach's run, still to do, where there is no lifting.
+    public var isRunPlanned: Bool
+    public var word: String
+
+    /// `planned`: what a coach's plan says of the day ("Run", "Unread"), if anything.
+    public static func of(_ mark: PlanDayMark, isToday: Bool, done: [DoneActivity], planned: String?) -> StripFace {
+        let isFree = mark == .rest, symbols = Array(Set(done.map(\.symbol))).sorted().prefix(2)
+        let isRunPlanned = isFree && done.isEmpty && planned == "Run"
+        let own = mark.label(isToday: isToday)
+        return StripFace(mark: isFree && (isRunPlanned || !done.isEmpty) ? nil : mark, symbols: Array(symbols), isRunPlanned: isRunPlanned,
+                         word: isFree && !isToday ? done.last?.word ?? planned ?? own : own)
     }
 }

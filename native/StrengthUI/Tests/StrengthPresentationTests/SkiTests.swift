@@ -138,7 +138,7 @@ struct DoneActivitiesTests {
         ], copies: [], weeks: [])
         let days = DoneActivities.byDay(page, timeZone: utc)
         #expect(days["2026-12-08"]?.map(\.id) == ["run", "late"])
-        #expect(days["2026-12-08"]?.map(\.word) == ["RUN", "SKI"] && days["2026-12-08"]?.last?.spoken == "ski done")
+        #expect(days["2026-12-08"]?.map(\.word) == ["Run", "Ski"] && days["2026-12-08"]?.last?.spoken == "ski done")
         #expect(days["2026-12-08"]?.map(\.facts) == ["40:00 · 7.1 km", "5:12:00 · ↓3,214 m"])
         #expect(days["2026-12-07"]?.first?.facts == nil && days["2026-12-07"]?.first?.title == "Other")
         #expect(DoneActivities.byDay(page, timeZone: TimeZone(identifier: "Pacific/Auckland")!)["2026-12-09"]?.map(\.id) == ["late"])
