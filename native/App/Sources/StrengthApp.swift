@@ -130,7 +130,9 @@ struct MainShell: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            AppHeader(showSettings: $showSettings)
+            // As the system's own bars, these two stop growing: wider than the
+            // screen they would push every page off its side.
+            AppHeader(showSettings: $showSettings).dynamicTypeSize(...DynamicTypeSize.xxLarge)
             ZStack {
                 ForEach(MainTab.allCases, id: \.self) { t in
                     if t == tab || visited.contains(t) { kept(t) }
@@ -139,7 +141,7 @@ struct MainShell: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .bugButton(tab.rawValue.capitalized)
             FilmChip()
-            BottomTabs(tab: tab, choose: choose)
+            BottomTabs(tab: tab, choose: choose).dynamicTypeSize(...DynamicTypeSize.xxLarge)
         }
         .onChange(of: tab) { _, t in visited.insert(t) }
         // A film goes on whatever screen is open, but never while lifting.

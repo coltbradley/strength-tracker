@@ -4,7 +4,8 @@
 # cannot be taken does not.
 # Usage: screenshots.sh <path to StrengthMac.app> <folder>
 set -euo pipefail
-binary=$(find "$1/Contents/MacOS" -type f -perm -u+x | head -1)
+# By its name: a debug build has runnable libraries beside it.
+binary="$1/Contents/MacOS/$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$1/Contents/Info.plist")"
 mkdir -p "$2"
 for pane in today program record trends runs season; do
   "$binary" -sample-data YES -pane "$pane" -ApplePersistenceIgnoreState YES >"$2/$pane.log" 2>&1 &

@@ -57,7 +57,7 @@ final class LogASetSmokeTests: XCTestCase {
         // Today says it is done, claims no more than this phone knows, and opens the session.
         let done = app.buttons["done-pw-fixture-1"]
         XCTAssertTrue(done.waitForExistence(timeout: 8))
-        XCTAssertTrue(done.label.contains("Done on this phone") && done.label.contains("1 set"), done.label)
+        XCTAssertTrue(done.label.contains("Done on this phone") && done.label.contains("1 warm-up"), done.label)
         XCTAssertFalse(app.buttons["start-pw-fixture-1"].exists)
         done.tap()
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS '62.5 kg × 15'")).firstMatch.waitForExistence(timeout: 5))
