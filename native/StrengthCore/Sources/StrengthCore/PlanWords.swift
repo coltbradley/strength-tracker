@@ -74,6 +74,12 @@ public enum PlanWords {
         return count(working, "set") + (warmups == 0 ? "" : " + " + count(warmups, "warm-up"))
     }
 
+    /// "4 exercises · 12 sets + 1 warm-up", on every device. "" for a day with none.
+    public static func day(exercises: Int, working: Int, warmups: Int) -> String {
+        guard exercises > 0 else { return "" }
+        return [count(exercises, "exercise"), sets(working: working, warmups: warmups)].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
     public static func count(_ n: Int, _ thing: String) -> String { "\(n) \(thing)\(n == 1 ? "" : "s")" }
 
     /// Each different note once, in the order the plan holds them.

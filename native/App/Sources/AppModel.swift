@@ -18,6 +18,7 @@ struct ActiveSession: Codable, Equatable, Hashable, Identifiable {
     var id: String
     var plannedWorkoutId: String?
     var startedAt: String
+    /// The planned day's name (`DayTitle`); nil with no plan, and then `SessionPage.title` names it.
     var label: String?
 }
 
@@ -508,7 +509,7 @@ final class AppModel {
     func startSession(_ w: PlannedWorkout?) -> Bool {
         guard let log = account?.log, activeSession == nil else { return true }
         let s = ActiveSession(id: UUID().uuidString.lowercased(), plannedWorkoutId: w?.id, startedAt: ISOTime.string(Date()),
-                              label: w.map { DayTitle.of($0.label, index: $0.dayIndex) } ?? "Workout")
+                              label: w.map { DayTitle.of($0.label, index: $0.dayIndex) })
         do {
             try SessionWrites.startSession(log, SessionInsert(id: s.id, plannedWorkoutId: s.plannedWorkoutId, startedAt: s.startedAt))
         } catch {
@@ -614,10 +615,9 @@ final class AppModel {
         guard let account else { return }
         var label: String?
         if let pw = o.plannedWorkoutId, let days = await account.reads.plannedWorkouts(ids: [pw]) {
-            label = days.value.first?.label
+            label = days.value.first.map { DayTitle.of($0.label, index: $0.dayIndex) }
         }
-        let s = ActiveSession(id: o.id, plannedWorkoutId: o.plannedWorkoutId, startedAt: o.startedAt,
-                              label: label ?? "Workout")
+        let s = ActiveSession(id: o.id, plannedWorkoutId: o.plannedWorkoutId, startedAt: o.startedAt, label: label)
         setActive(s)
         orphan = nil
         presentedSessionOpensAtEnd = finish
