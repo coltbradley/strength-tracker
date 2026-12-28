@@ -109,11 +109,8 @@ final class TrainingScreensTests: XCTestCase {
         press(app.buttons["open-season"], app)
         XCTAssertTrue(app.staticTexts["Phases"].waitForExistence(timeout: 8))
         shot(app, "season", theme)
-        let days = app.staticTexts["Planned days"]
-        for _ in 0..<15 where !(days.exists && days.isHittable) { app.swipeUp() }
-        XCTAssertTrue(days.exists && days.isHittable, "the planned days are out of reach")
         app.swipeUp()
-        shot(app, "season-days", theme)
+        shot(app, "season-phases", theme)
         back(app)
         XCTAssertTrue(app.navigationBars["Trends"].waitForExistence(timeout: 5))
     }

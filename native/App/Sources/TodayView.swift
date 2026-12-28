@@ -62,10 +62,9 @@ struct TodayView: View {
                 }
                 if canStart && plan != nil { startElse }
                 if let run { RunningTodayCard(today: run) }
-                DoneActivityRows(items: done.days[model.localDate] ?? [], source: done.source, zone: done.zone)
-                // Under the runs it is about, and not beside a session under way.
-                if model.activeSession == nil, let reads = done.source {
-                    RunStatusView(reads: reads, today: model.localDate, reload: done.newest, above: Tokens.s8).id(done.owner)
+                DoneActivityRows(items: done.days[model.localDate] ?? [], source: done.source, zone: done.zone, status: done.status)
+                if model.activeSession == nil, let last = done.yesterday(model.localDate) {
+                    DoneActivityRows(items: [last], source: done.source, zone: done.zone, title: "Recorded yesterday", status: done.status)
                 }
                 if model.activeSession == nil { WeekReviewRow(zone: done.zone) }
                 OnTrackToday(zone: done.zone)
@@ -105,6 +104,7 @@ struct TodayView: View {
             await done.load(model)
             keepGlance()
         }
+        .task(id: "\(done.owner ?? "")|\(model.localDate)|\(done.newest ?? "")|status") { await done.loadStatus() }
         .task(id: "\(model.account?.ownerId ?? "")|\(model.localDate)|line") { await side.load(model) }
         // The question is on a widget too, until it is answered.
         .onChange(of: facts.fuelRun) { keepGlance() }

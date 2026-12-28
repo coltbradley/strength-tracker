@@ -173,7 +173,7 @@ struct OnTrackTests {
     @Test("a year before: own weeks only, and nothing on Today")
     func aYear() throws {
         let m = try #require(build(BuildUpData(runs: weeks(-100, -2, long: 120, km: 16, down: 300), races: [race(365)])))
-        #expect(m.title == "Your last 6 weeks" && !m.isForToday && m.raceId == nil && m.invite == nil)
+        #expect(m.title == "Your last 6 weeks" && !m.isForToday && m.raceId == nil)
         #expect(m.lines.isEmpty && m.headline == "About the same as your 6 weeks before.")
         #expect(m.note?.hasPrefix("Pine 50 is 52 weeks away.") == true)
     }
@@ -288,13 +288,13 @@ struct OnTrackTests {
 
     // MARK: neither
 
-    @Test("no race and no plan: own weeks, and one line to add a race")
+    @Test("no race and no plan: own weeks")
     func neither() throws {
         let d = BuildUpData(runs: weeks(-100, -44, long: 100, km: 14, down: 300) + weeks(-37, -2, long: 150, km: 20, down: 320))
         let m = try #require(build(d))
         #expect(m.title == "Your last 6 weeks" && m.headline == "Ahead of your 6 weeks before on long run and running time.")
         #expect(line(m, .longRun)?.beside == "Ahead of your 6 weeks before: 1 h 40 min, 14.0 km." && line(m, .longRun)?.ask == nil)
-        #expect(m.invite != nil && m.note == nil && m.options.isEmpty && m.chosen.isEmpty && !m.isForToday)
+        #expect(m.note == nil && m.options.isEmpty && m.chosen.isEmpty && !m.isForToday)
     }
 
     @Test("a first month has nothing to stand beside, and no run at all has no card")
@@ -402,7 +402,7 @@ struct OnTrackTests {
         #expect(raced.title == "8 weeks to Pine Ridge 50" && raced.context.contains("Old Mill 50") && !raced.lines.isEmpty)
         let plan = try #require(build(FixtureReads.buildUp(today: today, race: true, plan: true)))
         #expect(plan.context.contains("beside the plan") && plan.next != nil)
-        #expect(build(FixtureReads.buildUp(today: today, race: false, plan: false))?.invite != nil)
+        #expect(build(FixtureReads.buildUp(today: today, race: false, plan: false))?.raceId == nil)
     }
 }
 

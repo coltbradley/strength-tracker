@@ -238,6 +238,7 @@ struct ActivityDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 ActivityHeader(model: model)
+                LeadFacts(facts: model.lead)
                 if let status { RunStatusText(status: status) }
                 switch showing {
                 case .overview:
@@ -250,17 +251,22 @@ struct ActivityDetailView: View {
                     if model.isRun { RunFormCard(id: id, reads: reads, timeZone: timeZone, at: $at) }
                     ActivityNotes(notes: model.notes)
                     RaceRunEntry(reads: reads, id: id, timeZone: timeZone).racePages(reads, timeZone)
+                    if model.isRun { FitnessDoorLink(door: .fitness) }
                 case .workout:
                     if let reps = model.reps { RepSessionView(session: reps, isTrack: model.isTrack, id: id, reads: reads, timeZone: timeZone, state: repState) }
                 case .charts:
                     // The place under the finger, where there is one to show.
                     if model.route != nil { line }
                     if !model.charts.isEmpty { ActivityChartsView(model: model, at: $at) }
-                    ZoneTimeView(model: model.zoneTime)
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Time by intensity").font(Words.strong)
-                        if !model.intensity.isEmpty { FactGrid(facts: model.intensity) }
-                        Text(model.intensityBasis).font(Words.plain).foregroundStyle(Theme.textDim)
+                    // One answer to one question: by intensity only where there are no zones to say it by.
+                    if model.zoneTime.rows.isEmpty, !model.intensity.isEmpty {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Time by intensity").font(Words.strong)
+                            FactGrid(facts: model.intensity)
+                            Text(model.intensityBasis).font(Words.plain).foregroundStyle(Theme.textDim)
+                        }
+                    } else {
+                        ZoneTimeView(model: model.zoneTime)
                     }
                 case .splits:
                     SplitsOrLaps(splits: model.splits, laps: model.laps, choice: $choice, go: goer)
@@ -268,6 +274,7 @@ struct ActivityDetailView: View {
                         VStack(alignment: .leading, spacing: 8) {
                             Text("Biggest climbs").font(Words.strong)
                             ForEach(model.climbs) { FactView(fact: $0, prominent: false) }
+                            if model.isRun { FitnessDoorLink(door: .climbs) }
                         }
                     }
                 }
@@ -278,6 +285,7 @@ struct ActivityDetailView: View {
         }
         // Each part starts at its top: kept, the place in a long part is past the end of a short one, and the page is empty.
         .id(showing)
+        .fitnessPages(reads, timeZone)
         .background { colors?.page.ignoresSafeArea() }
         .safeAreaInset(edge: .top, spacing: 0) { partPicker }
         .task(id: id) {
@@ -344,6 +352,20 @@ struct ActivityDetailView: View {
 
     private var timeline: RouteTimeline? {
         model.timeline?.racing(ground?.rivals.first { $0.id == racing })
+    }
+}
+
+/// The three figures under a title, side by side while there is room.
+struct LeadFacts: View {
+    let facts: [Fact]
+    @ScaledMetric(relativeTo: .title3) private var least: CGFloat = 100
+
+    var body: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: least), spacing: 12, alignment: .topLeading)], alignment: .leading, spacing: 12) {
+            ForEach(facts) { FactView(fact: $0, prominent: true) }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("activity-lead")
     }
 }
 

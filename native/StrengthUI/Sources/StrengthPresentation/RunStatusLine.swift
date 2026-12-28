@@ -44,30 +44,19 @@ public struct RunStatusLeft: Equatable, Sendable {
 }
 
 public struct RunStatusLine: Equatable, Sendable {
-    /// On Today: "Your run yesterday". nil for today's, which stands under its own row, and on a run's own page.
-    public let when: String?
     public let headline: String
     public let support: String?
 
-    /// `today` (YYYY-MM-DD) is Today's page, where a run older than yesterday is
-    /// not said any more.
-    public init?(_ status: RunStatus, today: String? = nil) {
-        if let today {
-            guard let ran = Dates.dayNumber(status.on), let now = Dates.dayNumber(today) else { return nil }
-            switch now - ran {
-            case 0: when = nil
-            case 1: when = "Your run yesterday"
-            default: return nil
-            }
-        } else {
-            when = nil
-        }
+    public init(_ status: RunStatus) {
         headline = Self.words(status.headline)
         support = status.support.map(Self.words)
     }
 
-    /// Today has only what was found: the run's own row there already says that it was run, how far and how long.
-    public static func isForToday(_ status: RunStatus) -> Bool { !["quiet", "race"].contains(status.code) }
+    /// For the run's row on Today: only what was found. The row itself says that it was run, how far and how long.
+    public static func finding(_ status: RunStatus?) -> String? {
+        guard let status, !["quiet", "race"].contains(status.code) else { return nil }
+        return words(status.headline)
+    }
 
     /// `{m:1240}` is a height and `{km:28.1}` a distance, in this phone's unit.
     static func words(_ text: String) -> String {

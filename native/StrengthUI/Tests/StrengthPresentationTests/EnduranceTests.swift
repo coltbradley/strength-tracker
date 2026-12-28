@@ -76,13 +76,15 @@ struct ActivityDetailTests {
         return try #require(ActivityDetailModel.build(detail.value, timeZone: utc))
     }
 
-    func fact(_ m: ActivityDetailModel, _ label: String) -> Fact? { m.facts.first { $0.label == label } }
+    func fact(_ m: ActivityDetailModel, _ label: String) -> Fact? { (m.lead + m.facts).first { $0.label == label } }
 
     @Test("the source's descent and the smoothed one sit side by side")
     func full() async throws {
         let m = try await model("a-trail")
         #expect(m.title == "Long trail run")
         #expect(m.subtitle == "Trail run · Sat 5 Dec · 07:12 to 09:52 · fenix 7 Pro Solar")
+        #expect(m.lead.map(\.label) == ["Time", "Distance", "Ascent"] && m.lead[0].detail?.hasPrefix("moving ") == true)
+        #expect(fact(m, "Ascent, smoothed") != nil && Set(m.lead.map(\.label)).isDisjoint(with: m.facts.map(\.label)))
         #expect(m.rating == "RPE 5 · recorded Sat 5 Dec 10:21, 29 min after")
         #expect(fact(m, "Descent") == Fact(label: "Descent", value: "↓1,350 m", detail: "from altitude, smoothed: 1,365 m"))
         #expect(fact(m, "Heart rate")?.detail == "max 168 · chest strap")
@@ -99,7 +101,7 @@ struct ActivityDetailTests {
     func treadmill() async throws {
         let m = try await model("a-tread")
         #expect(m.route == nil && m.routeCaption == "No route: indoors, no GPS.")
-        #expect(fact(m, "Ascent")?.value == "not recorded")
+        #expect(m.lead.map(\.label) == ["Time", "Distance"] && fact(m, "Ascent")?.value == "not recorded")
         #expect(m.charts.first { $0.kind == .elevation }?.caption == "No elevation indoors")
     }
 

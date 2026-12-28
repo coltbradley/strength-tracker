@@ -114,7 +114,6 @@ struct OnTrackFace: View {
             if let key = model.key { Text(key).font(Words.small).foregroundStyle(Theme.textDim).accessibilityHidden(true) }
             if let next = model.next { Text(next).font(Words.plain).fixedSize(horizontal: false, vertical: true) }
             if let note = model.note { NoteText(note) }
-            if let invite = model.invite { Text(invite).font(Words.plain).fixedSize(horizontal: false, vertical: true) }
             if !model.options.isEmpty { compare }
         }
     }
@@ -203,6 +202,16 @@ private struct OnTrackPicture: View {
 
 // MARK: Today
 
+/// From the card to the race it is about: its goal, its plan and "Edit race".
+private struct OpenRaceLink: View {
+    let race: String
+    @Environment(\.openRace) private var openRace
+
+    var body: some View {
+        if let openRace { Button("Open race") { openRace(race) }.buttonStyle(KeyButtonStyle()).accessibilityIdentifier("on-track-open-race") }
+    }
+}
+
 /// One line when a race is within reach, and the card behind it.
 public struct OnTrackRow: View {
     let reads: (any Sendable)?
@@ -244,7 +253,14 @@ public struct OnTrackRow: View {
                 .accessibilityIdentifier("on-track-row")
                 .sheet(isPresented: $isOpen) {
                     NavigationStack {
-                        ScrollView { OnTrackCard(reads: reads, timeZone: timeZone, today: today, reload: reload).padding(16) }
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 16) {
+                                OnTrackCard(reads: reads, timeZone: timeZone, today: today, reload: reload)
+                                if let race = model.raceId { OpenRaceLink(race: race) }
+                            }
+                            .padding(16)
+                        }
+                            .racePages(reads, timeZone, today: today)
                             .background(Theme.paper)
                             .screenTitle("On track")
                             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { isOpen = false } } }

@@ -142,8 +142,6 @@ public struct OnTrack: Equatable, Sendable {
     public var brief: String?
     /// "Next: Wed 9 Dec, Long run, 2:20."
     public var next: String?
-    /// One line, when there is no race to look at.
-    public var invite: String?
     /// Shown as a question until one is chosen.
     public var offer: Option?
     public var options: [Option]

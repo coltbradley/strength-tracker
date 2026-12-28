@@ -224,7 +224,6 @@ struct OnTrackWork {
             headline: headline(all, shown), context: context + ".", lines: shown.map(\.line),
             same: same.isEmpty || shown.isEmpty ? nil : "About the same: \(same.joined(separator: ", ")).",
             note: note, brief: brief(shown), next: next,
-            invite: race == nil ? "Add your next race to see these weeks beside what it asks." : nil,
             offer: isNear && f.choice.isEmpty && beside?.earlier == nil ? offers.first : nil, options: offers,
             chosen: offers.isEmpty ? "" : beside?.earlier?.id ?? OnTrack.ownWeeks, key: key(shown, beside), isForToday: isNear)
     }

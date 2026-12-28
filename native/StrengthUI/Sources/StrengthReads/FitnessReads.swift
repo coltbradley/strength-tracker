@@ -192,7 +192,7 @@ extension PostgRESTAnalysisReads: FitnessReads {
                 var run = LongRun(id: r.id, sport: r.sport, name: r.name, startedAt: r.startedAt, elapsedS: r.elapsedS, movingS: r.movingS, distanceM: r.distanceM)
                 run.hrSource = source[r.id] ?? nil
                 run.beats = has.first { $0.channel == "rr" }?.sampleCount
-                run.hasBalance = has.contains { $0.channel == "gct_balance" }
+                run.hasBalance = has.contains { $0.channel == "gct_balance" && $0.sampleCount > 0 }
                 return run
             }
         }

@@ -10751,9 +10751,17 @@ told to lead with that line. `activity_hr_zone_time` is now executable by the se
 owner, so a caller passes only a run it already found for its owner.
 
 **On the phone** the line is above a run's facts and, for the latest run, on Today until the day after. It is the server's text
-with its heights and distances in this phone's unit: the one exception to "text the server wrote is shown as written". Today shows
-findings only: a quiet run and a race are already a row there, with distance and time. On track's line on Today says the days
-to the race and the one largest gap, if any; the rest is behind it. Neither shows beside a session under way.
+with its heights and distances in this phone's unit: the one exception to "text the server wrote is shown as written". On Today
+the first line stands on the run's own row, which opens the run, and only when something was found; such a run keeps its row for
+the next day too. On track's line there says the days to the race and the one largest gap, if any; the rest is behind it.
+
+**The run's page** has time, distance and climb under the title, and says none of them again below. The charts say the time in
+zones, and by intensity only where no zones can be set: one answer to one question. "Biggest climbs" leads to "Your climbs", and
+the page ends with "Are you getting fitter?", the way to Fitness.
+
+**Races are found by their name.** The page is "Races and season", races first, with a full-size "Add a race" while none is coming
+(On track no longer asks for one in plain text). On track's sheet on Today has "Open race". The planned days are gone from the
+page: Program has them, and there they can be opened.
 
 ## 2026-12-28: four more widgets and two controls, each with its own small file
 
