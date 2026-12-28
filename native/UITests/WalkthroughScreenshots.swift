@@ -117,7 +117,7 @@ final class WalkthroughScreenshots: XCTestCase {
         XCTAssertTrue(app.staticTexts["last-time"].waitForExistence(timeout: 5), "Last time is shown")
         // The rack is taken: what would do instead, and back without choosing.
         tapWhenReady(app.buttons["session-menu"])
-        tapWhenReady(app.buttons["Do something else"])
+        tapWhenReady(app.buttons["Swap this lift"])
         XCTAssertTrue(app.buttons["swap-ex-legpress"].waitForExistence(timeout: 8))
         shot(app, "03b-something-else", mode)
         app.buttons["Cancel"].firstMatch.tap()

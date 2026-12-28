@@ -9,8 +9,8 @@ struct BugButton: ViewModifier {
     /// Where they are, in the app's own words. Goes with the report.
     let screen: String
 
-    @AppStorage("bug-button-left") private var isLeft = false
-    @AppStorage("bug-button-height") private var height = 0.66
+    @AppStorage private var isLeft: Bool
+    @AppStorage private var height: Double
     @State private var isReporting = false
     /// Ends by itself, also when the system takes the finger away.
     @GestureState(resetTransaction: Transaction(animation: .snappy)) private var drag: CGSize?
@@ -18,6 +18,15 @@ struct BugButton: ViewModifier {
     private static let size = Tokens.tapMin
     /// UI tests tap what lies beneath it, so there it shows only when asked for.
     private static let isShown = !AppModel.isUITest || ProcessInfo.processInfo.arguments.contains("-bug-button")
+
+    /// A workout has its keys on the right, so there it starts on the left and
+    /// keeps a place of its own.
+    init(screen: String, startsLeft: Bool) {
+        self.screen = screen
+        let place = startsLeft ? "-workout" : ""
+        _isLeft = AppStorage(wrappedValue: startsLeft, "bug-button-left\(place)")
+        _height = AppStorage(wrappedValue: 0.66, "bug-button-height\(place)")
+    }
 
     func body(content: Content) -> some View {
         content
@@ -94,5 +103,7 @@ struct BugBarButton: View {
 }
 
 extension View {
-    func bugButton(_ screen: String) -> some View { modifier(BugButton(screen: screen)) }
+    func bugButton(_ screen: String, startsLeft: Bool = false) -> some View {
+        modifier(BugButton(screen: screen, startsLeft: startsLeft))
+    }
 }

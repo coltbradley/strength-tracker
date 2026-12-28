@@ -1,4 +1,4 @@
-// "Do something else": the rack is taken, so another lift takes this one's
+// "Swap this lift": the rack is taken, so another lift takes this one's
 // place for today. The planned lift is skipped and the new one added, both as
 // they always are (SessionModel.swap); the plan is never edited.
 
@@ -26,7 +26,7 @@ struct SwapList: View {
             ExercisePicker(account: model.account, fieldId: "swap-search", isQuiet: true,
                            choice: { model.swapChoice(entry, $0) }, onLoad: suggest) { choose($0) }
         }
-        .navigationTitle("Do something else")
+        .navigationTitle("Swap this lift")
         .navigationBarTitleDisplayMode(.inline)
     }
 

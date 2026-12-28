@@ -68,7 +68,7 @@ struct SessionView: View {
                     if mode == .focus { focusBody } else { listBody }
                 }
                 .frame(maxHeight: .infinity)
-                .bugButton("Workout")
+                .bugButton("Workout", startsLeft: true)
                 Dock(model: model, namesExercise: mode == .list, noting: $noting,
                      skipping: $skipping, addingSet: $addingSet, finish: { finishing = true })
             }
@@ -119,7 +119,7 @@ struct SessionView: View {
                 Button("Add exercise") { adding = true }
                 if let e = focus {
                     if model.skips[e.id]?.scope != .exercise {
-                        Button("Do something else") { swapping = e }.disabled(!model.ready)
+                        Button("Swap this lift") { swapping = e }.disabled(!model.ready)
                     }
                     Button("\(e.name) settings") { configuring = e }
                 }
@@ -667,6 +667,7 @@ struct Dock: View {
 
     /// Bodyweight lifts whose load field was asked for.
     @State private var addingLoad: Set<String> = []
+    @State private var keyboardIsUp = false
 
     enum Rating: Equatable { case next, logged(SetRow) }
 
@@ -700,6 +701,8 @@ struct Dock: View {
             }
         }
         .onChange(of: model.openEntryId) { _, _ in rating = nil }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardIsUp = true }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardIsUp = false }
         .padding(.horizontal, Tokens.s6)
         .padding(.top, Tokens.s8)
         .padding(.bottom, Tokens.s4)
@@ -735,28 +738,32 @@ struct Dock: View {
             HStack(spacing: Tokens.s6) {
                 if showsLoad(e, d.wrappedValue) { loadCard(e, d) }
                 if e.isTimed {
-                    NumberCard(minus: { d.wrappedValue.durationSeconds = max(5, d.wrappedValue.durationSeconds - 5) },
-                               plus: { d.wrappedValue.durationSeconds = min(7200, d.wrappedValue.durationSeconds + 5) },
+                    NumberCard(minus: { setSeconds(e, d, max(5, d.wrappedValue.durationSeconds - 5)) },
+                               plus: { setSeconds(e, d, min(7200, d.wrappedValue.durationSeconds + 5)) },
                                caption: "sec", minusLabel: "Shorter", plusLabel: "Longer") {
-                        CountField(value: d.durationSeconds, least: 1, most: 7200, unit: "seconds").id(e.id)
+                        CountField(value: Binding(get: { d.wrappedValue.durationSeconds }, set: { setSeconds(e, d, $0) }),
+                                   least: 1, most: 7200, unit: "seconds").id(e.id)
                     }
                     .frame(maxWidth: showsLoad(e, d.wrappedValue) ? 150 : .infinity)
                 } else {
-                    NumberCard(minus: { d.wrappedValue.reps = max(0, d.wrappedValue.reps - 1) },
-                               plus: { d.wrappedValue.reps = min(100, d.wrappedValue.reps + 1) },
+                    NumberCard(minus: { d.wrappedValue.setReps(max(0, d.wrappedValue.reps - 1)) },
+                               plus: { d.wrappedValue.setReps(min(100, d.wrappedValue.reps + 1)) },
                                caption: "reps", minusLabel: "Fewer reps", plusLabel: "More reps") {
-                        CountField(value: d.reps, most: 100, unit: "reps").id(e.id)
+                        CountField(value: Binding(get: { d.wrappedValue.reps }, set: { d.wrappedValue.setReps($0) }), most: 100, unit: "reps").id(e.id)
                             .accessibilityIdentifier("reps-value")
                     }
                     .frame(maxWidth: showsLoad(e, d.wrappedValue) ? 150 : .infinity)
                 }
             }
         }
-        if e.isBodyweight, !e.isTick { addedLoadKey(e, d) }
-        if e.isTimed { holdKey(e) }
-        if let rating { rpeRow(rating, d) }
-        keys(e, d)
-        if e.warmupSets > 0 { kindChoice(e) }
+        // While a number is typed the keyboard has their place.
+        if !keyboardIsUp {
+            if e.isBodyweight, !e.isTick { addedLoadKey(e, d) }
+            if e.isTimed { holdKey(e) }
+            if let rating { rpeRow(rating, d) }
+            keys(e, d)
+            if e.warmupSets > 0, rating == nil { kindChoice(e) }
+        }
         Button(SessionWords.logLabel(isTick: e.isTick, isWarmup: model.nextKind(e) == .warmup)) {
             Keyboard.hide()
             // Logged with the clock running: the hold ends here.
@@ -783,6 +790,12 @@ struct Dock: View {
                 Button("Done") { Keyboard.hide() }
             }
         }
+    }
+
+    /// Seconds set by hand. A clock still running would write over them at Log.
+    func setSeconds(_ e: Entry, _ d: Binding<Draft>, _ seconds: Int) {
+        model.dropHold(e)
+        d.wrappedValue.durationSeconds = seconds
     }
 
     func showsLoad(_ e: Entry, _ d: Draft) -> Bool {
@@ -879,7 +892,7 @@ struct Dock: View {
                 .disabled(model.lastSet == nil)
                 .opacity(model.lastSet == nil ? 0.5 : 1)
                 .accessibilityIdentifier("note")
-            Button(model.skips[e.id] == nil ? "Skip" : "Unskip") {
+            Button(model.skips[e.id] == nil ? "Skip" : model.warmupsSkipped(e) ? "Undo warm-up skip" : "Unskip") {
                 if model.skips[e.id] == nil { skipping = e } else { model.unskip(e) }
             }
             .buttonStyle(KeyButtonStyle())
@@ -1026,6 +1039,8 @@ struct CountField: View {
                 .focused($isFocused)
                 .onAppear { isFocused = true }
                 .onChange(of: isFocused) { _, isIn in if !isIn { isTyping = false } }
+                // − and + beside it, while it is typed: the field shows what will be logged.
+                .onChange(of: value) { _, now in if Int(text) != now { text = "\(now)" } }
                 .accessibilityLabel(unit)
         } else {
             Button {
@@ -1471,7 +1486,7 @@ struct SkipSheet: View {
             .buttonStyle(PrimaryButtonStyle(height: Tokens.tap, size: 20, enabled: reason.count <= 200))
             .disabled(reason.count > 200)
             .accessibilityIdentifier("skip-confirm")
-            Button("Do something else") {
+            Button("Swap this lift") {
                 detent = .large
                 isSwapping = true
             }

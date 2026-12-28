@@ -114,6 +114,8 @@ struct Draft: Equatable {
     var source: String?
     /// The number on screen is the lifter's own, not yet logged.
     var isTyped = false
+    /// So are the reps.
+    var repsAreSet = false
     /// A typed pair this draft came from (a logged set, a plan, a unit
     /// switch). While the field still shows `carriedText`, THIS pair is what
     /// gets written, so a quoted conversion never becomes the stored number.
@@ -128,6 +130,11 @@ struct Draft: Equatable {
         source = nil
         carried = nil
         carriedText = nil
+    }
+
+    mutating func setReps(_ n: Int) {
+        reps = n
+        repsAreSet = true
     }
 
     /// What to write: the carried pair while untouched, else the field in `unit`.
@@ -425,9 +432,15 @@ final class SessionModel {
         let held = drafts[e.id]
         chosenKinds[e.id] = kind
         drafts[e.id] = nil
-        guard let held, held.isTyped else { return }
+        guard let held else { return }
         var next = draft(for: e)
-        next.type(held.load)
+        if held.isTyped {
+            // The pair it was typed as goes with it: a number only quoted in
+            // another unit is never the one stored.
+            (next.load, next.carried, next.carriedText) = (held.load, held.carried, held.carriedText)
+            (next.isTyped, next.source) = (true, nil)
+        }
+        if held.repsAreSet { next.setReps(held.reps) }
         next.rpe = held.rpe
         drafts[e.id] = next
     }
@@ -704,6 +717,9 @@ final class SessionModel {
 
     func startHold(_ e: Entry) { hold = (e.id, Date()) }
 
+    /// The seconds were set by hand: the clock has no more to say.
+    func dropHold(_ e: Entry) { if holdStart(e) != nil { hold = nil } }
+
     /// Stop the clock: what it says becomes the seconds of the next set.
     func stopHold(_ e: Entry) {
         guard let start = holdStart(e) else { return }
@@ -733,7 +749,7 @@ final class SessionModel {
             drafts[k] = nil
             guard let e = entries.first(where: { $0.id == k }) else { continue }
             var next = draft(for: e)
-            (next.reps, next.rpe, next.durationSeconds) = (d.reps, d.rpe, d.durationSeconds)
+            (next.reps, next.repsAreSet, next.rpe, next.durationSeconds) = (d.reps, d.repsAreSet, d.rpe, d.durationSeconds)
             drafts[k] = next
         }
         try? account.log.setValue(u.rawValue, for: "session_unit:\(session.id)")
@@ -806,10 +822,11 @@ final class SessionModel {
         next.rpe = nil
         next.source = nil
         next.isTyped = false
+        next.repsAreSet = false
         chosenKinds[e.id] = nil
         // A set logged on a skipped exercise means it happened after all
         // (Session.tsx); the decision above already counted it as unskipped.
-        if skips[e.id]?.scope == .exercise { unskip(e) }
+        if skips[e.id]?.scope == .exercise || (kind == .warmup && warmupsSkipped(e)) { unskip(e) }
         refreshSets()
         // Carry the staged numbers forward within a kind and bracket; a new
         // bracket, or the first working set after the warmups, stages its own.

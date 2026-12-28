@@ -53,6 +53,8 @@ public struct TodayFacts: Sendable {
     public var lifts: [Lift] = []
     /// A workout was already done today.
     public var hasLifted = false
+    /// Today holds a day of the plan: to do, done, skipped or still empty.
+    public var hasDay = false
     /// This week's days before today that were not done or skipped.
     public var missed: [Lift] = []
     public var run: PlanToday?
@@ -100,7 +102,7 @@ public struct TodayLine: Identifiable, Equatable, Sendable {
     /// The strongest reason first. `ignored` are the ids put away today.
     public static func decide(_ f: TodayFacts, ignored: Set<String> = []) -> TodayLine? {
         // The picture of another day says nothing about this one.
-        let read = f.picture.flatMap { $0.value.asOf == f.today ? $0 : nil }
+        let read = ofToday(f)
         if let line = safety(f, read) { return line }
         // The hold is above this line already, and nothing is put beside it.
         if f.run?.hold != nil { return nil }
@@ -119,6 +121,13 @@ public struct TodayLine: Identifiable, Equatable, Sendable {
         return said.isEmpty ? clear(f, picture) : said.first { !ignored.contains($0.id) }
     }
 
+    /// The safety line alone. It waits for nothing but the picture itself.
+    public static func safety(_ f: TodayFacts) -> TodayLine? { safety(f, ofToday(f)) }
+
+    private static func ofToday(_ f: TodayFacts) -> Cached<TrainingPicture>? {
+        f.picture.flatMap { $0.value.asOf == f.today ? $0 : nil }
+    }
+
     // MARK: Reasons, strongest first
 
     /// Rows 1 to 4, in the server's own words.
@@ -126,7 +135,16 @@ public struct TodayLine: Identifiable, Equatable, Sendable {
         guard let read, (1...4).contains(read.value.verdict.row) else { return nil }
         let v = read.value.verdict
         // Said already, with the planned run it is about.
-        if let hold = f.run?.hold, hold.sentence.hasPrefix(v.sentence) { return nil }
+        let hasOthers = (v.rows ?? []).contains { (1...4).contains($0) && $0 != v.row }
+        if let hold = f.run?.hold, hold.sentence.hasPrefix(v.sentence) {
+            // That speaks for one flag. The others must not go unsaid.
+            guard v.also > 0 || hasOthers else { return nil }
+            return TodayLine(id: "safety", what: "More than one safety flag is open today",
+                             why: f.lifts.isEmpty ? "The hold on your run is only one of them."
+                                 : "The hold on your run is only one of them. \(names(f)) \(are(f)) still in today’s plan.",
+                             isSafety: true, details: ["Check in to see what you recorded, or ask Coach what is open."],
+                             actions: [.checkIn] + f.lifts.map(open))
+        }
         var line = TodayLine(id: "safety", what: v.sentence, why: "", isSafety: true)
         if !f.lifts.isEmpty {
             let plan = "\(names(f)) \(are(f)) still in today’s plan. Only you can change that."
@@ -138,6 +156,7 @@ public struct TodayLine: Identifiable, Equatable, Sendable {
             line.why = "\(hold.sentence) \(line.why)".trimmingCharacters(in: .whitespaces)
         }
         if v.also > 0 { line.details.append("\(v.also) more like it.") }
+        if hasOthers { line.details.append("Another safety flag is open as well.") }
         if read.stale != nil { line.details.append("This is what this phone saved earlier today.") }
         return line
     }
@@ -234,7 +253,7 @@ public struct TodayLine: Identifiable, Equatable, Sendable {
     /// Only on a day with nothing else to do, and only the latest.
     static func missed(_ f: TodayFacts) -> TodayLine? {
         // A running plan that was not read may hold a run for today.
-        guard f.isPlanFresh, f.isRunRead, f.run == nil, !f.hasLifted, let day = f.missed.max(by: { $0.date < $1.date }) else { return nil }
+        guard f.isPlanFresh, f.isRunRead, f.run == nil, !f.hasLifted, !f.hasDay, let day = f.missed.max(by: { $0.date < $1.date }) else { return nil }
         return TodayLine(id: "missed:\(day.id)", what: "\(day.title) can still be done",
                          why: "It was planned for \(Dates.day(day.date, today: f.today)). Nothing is planned today.",
                          details: ["You do not have to make it up. If you leave it, the rest of the plan stays as it is."],

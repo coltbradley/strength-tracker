@@ -92,6 +92,12 @@ struct TodayLineTests {
         let v = Verdict(row: 4, sentence: "Hold running: left shin 4/10 today.", side: "running", rows: [4])
         let p = picture(v, hold: .held(v))
         #expect(TodayLine.decide(facts { $0.picture = fresh(p); $0.run = runToday(p); $0.adaptations = fresh([deload]) }) == nil)
+        // A second flag, of the same row or another, is not lost behind the hold.
+        for more in [Verdict(row: 4, sentence: v.sentence, also: 1, side: "running", rows: [4]), Verdict(row: 4, sentence: v.sentence, side: "running", rows: [4, 3])] {
+            let q = picture(more, hold: .held(more))
+            let line = TodayLine.safety(facts { $0.picture = fresh(q); $0.run = runToday(q); $0.adaptations = nil })
+            #expect(line?.what == "More than one safety flag is open today" && line?.canIgnore == false)
+        }
         // Without a run planned, the line is where it is said.
         #expect(TodayLine.decide(facts { $0.picture = fresh(p) })?.what == v.sentence)
         // A row above the hold does not hide it.

@@ -44,11 +44,10 @@ struct TodayView: View {
             VStack(alignment: .leading, spacing: Tokens.s8) {
                 top
                 said
-                if model.activeSession == nil && model.orphan == nil && plan != nil {
-                    let line = self.line
-                    // A hold above says it all: no place is kept under it.
-                    if line != nil || run?.hold == nil { TodayLineSlot(line: line) { openLine = $0 } }
-                }
+                // A safety flag is said whatever else is on the page or still being read.
+                let line = isPlanning ? self.line : TodayLine.safety(facts)
+                // A hold above says it all: no place is kept under it.
+                if line != nil || (isPlanning && run?.hold == nil) { TodayLineSlot(line: line) { openLine = $0 } }
                 if let active = model.activeSession {
                     resumeCard(active)
                 } else if loading && plan == nil {
@@ -337,8 +336,10 @@ struct TodayView: View {
 
     /// Read together, so it is not said and then changed: the running side
     /// brings the server's word on today.
+    var isPlanning: Bool { model.activeSession == nil && model.orphan == nil && plan != nil }
+
     var line: TodayLine? {
-        guard let account = model.account, running.askedHold, side.asked else { return nil }
+        guard let account = model.account, running.askedHold, side.asked else { return TodayLine.safety(facts) }
         return TodayLine.decide(facts, ignored: TodayIgnored.ids(ignored, owner: account.ownerId, day: model.localDate))
     }
 
@@ -348,6 +349,7 @@ struct TodayView: View {
         let before = week.last { $0 < model.localDate }
         var f = TodayFacts(today: model.localDate, isPlanFresh: plan != nil && plan?.stale == nil && !isPlanSaved)
         f.lifts = open.filter { $0.scheduledDate == model.localDate }.map(lift)
+        f.hasDay = !todays.isEmpty
         f.hasLifted = todays.contains(where: isDone)
         f.missed = open.filter { ($0.scheduledDate ?? model.localDate) < model.localDate }.map(lift)
         f.run = run
