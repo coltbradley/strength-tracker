@@ -138,7 +138,7 @@ struct Draft: Equatable {
 /// What the lifter has entered on the finish, kept across a "Back".
 struct EndDraft: Equatable {
     var rpe: Double?
-    var bodyweight = WeighIn()
+    var bodyweight = TypedWeighIn()
     var note = ""
 }
 

@@ -4,7 +4,7 @@
 
 import Foundation
 
-public struct WeighIn: Equatable, Sendable {
+public struct TypedWeighIn: Equatable, Sendable {
     /// What the field shows, in the workout's unit.
     public private(set) var text = ""
     /// The pair behind a quoted `text`.

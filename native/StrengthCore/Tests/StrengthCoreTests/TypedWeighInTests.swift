@@ -3,9 +3,9 @@ import Testing
 
 @testable import StrengthCore
 
-@Suite("The weigh-in on the finish") struct WeighInTests {
+@Suite("The weigh-in on the finish") struct TypedWeighInTests {
     @Test("a change of unit never changes what was typed") func keepsItsUnit() {
-        var w = WeighIn()
+        var w = TypedWeighIn()
         w.type("180")
         #expect(w.kg(in: .lb) == 81.65)
         w.change(from: .lb, to: .kg)
@@ -20,7 +20,7 @@ import Testing
     }
 
     @Test("blank is no answer, and what cannot be stored says so in the unit on screen") func problems() {
-        var w = WeighIn()
+        var w = TypedWeighIn()
         #expect(w.kg(in: .kg) == nil && w.problem(in: .kg) == nil)
         w.change(from: .kg, to: .lb)
         #expect(w.text == "")
