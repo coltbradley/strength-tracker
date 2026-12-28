@@ -130,9 +130,7 @@ struct MainShell: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // As the system's own bars, these two stop growing: wider than the
-            // screen they would push every page off its side.
-            AppHeader(showSettings: $showSettings).dynamicTypeSize(...DynamicTypeSize.xxLarge)
+            AppHeader(showSettings: $showSettings)
             ZStack {
                 ForEach(MainTab.allCases, id: \.self) { t in
                     if t == tab || visited.contains(t) { kept(t) }
@@ -206,6 +204,9 @@ struct MainShell: View {
     }
 }
 
+/// As in the system's own bars, the words here stop growing: wider than the
+/// screen they would push every page off its side. On the words alone, not on
+/// the bar, whose sheets keep the reader's size.
 struct AppHeader: View {
     @Binding var showSettings: Bool
     @State private var showCoach = false
@@ -213,12 +214,14 @@ struct AppHeader: View {
     var body: some View {
         HStack(spacing: Tokens.s4) {
             Text("SET").font(Typeface.mono(16, .bold)).tracking(16 * Tokens.track2).foregroundStyle(Theme.text)
+                .dynamicTypeSize(...DynamicTypeSize.xxLarge)
             Spacer()
             SyncChip()
             Button { showCoach = true } label: {
                 Label("Coach", systemImage: "bubble.left").labelStyle(.titleAndIcon)
                     .font(Typeface.mono(14, .bold)).textCase(.uppercase).foregroundStyle(Theme.textDim)
                     .frame(minHeight: Theme.minTarget)
+                    .dynamicTypeSize(...DynamicTypeSize.xxLarge)
             }
             .accessibilityIdentifier("open-coach")
             .sheet(isPresented: $showCoach) { CoachView() }
@@ -272,6 +275,7 @@ struct SyncChip: View {
         Button { showQueue = true } label: {
             Text(mark)
                 .font(Typeface.mono(model.counts.pending > 0 ? 13 : 17, .bold)).lineLimit(1).minimumScaleFactor(0.8)
+                .dynamicTypeSize(...DynamicTypeSize.xxLarge)
                 .foregroundStyle(model.counts.dead > 0 ? Theme.danger : isWaiting ? Theme.text : Theme.textDim)
                 .frame(width: 30, height: 30)
                 // Ringed only while something waits or is wrong.
