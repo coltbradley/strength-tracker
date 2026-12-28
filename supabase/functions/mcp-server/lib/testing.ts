@@ -52,6 +52,29 @@ export interface HarnessOptions {
    * fixture rows: `[]` is a conditional update that matched nothing.
    */
   updates?: Record<string, unknown[]>;
+  /**
+   * Counts database round trips: queries that wait at the same time are one.
+   * Every waiting query is answered together, as if each took equally long.
+   */
+  rounds?: RoundTrips;
+}
+
+export class RoundTrips {
+  count = 0;
+  private batch: Promise<void> | null = null;
+  /** Join the batch being waited for, or open the next one. */
+  wait(): Promise<void> {
+    if (this.batch === null) {
+      this.count += 1;
+      this.batch = new Promise((resolve) =>
+        setTimeout(() => {
+          this.batch = null;
+          resolve();
+        }, 0)
+      );
+    }
+    return this.batch;
+  }
 }
 
 /**
@@ -112,6 +135,7 @@ class FakeQuery {
     private readonly rows: unknown[],
     private readonly error: FakeError | null = null,
     private readonly updateRows: unknown[] | null = null,
+    private readonly rounds: RoundTrips | null = null,
   ) {}
   upsert(row: unknown, _opts?: unknown) {
     this.rec.insert = row;
@@ -209,6 +233,10 @@ class FakeQuery {
   private one = false;
   private inFilters: [string, unknown[]][] = [];
   then<R>(resolve: (r: { data: unknown; error: FakeError | null }) => R) {
+    if (this.rounds) return this.rounds.wait().then(() => this.answer(resolve));
+    return this.answer(resolve);
+  }
+  private answer<R>(resolve: (r: { data: unknown; error: FakeError | null }) => R) {
     if (this.error) {
       return Promise.resolve({ data: null, error: this.error }).then(resolve);
     }
@@ -264,6 +292,7 @@ export function toolHarness(
         fixtures[table] ?? [],
         opts.errors?.[table] ?? null,
         opts.updates?.[table] ?? null,
+        opts.rounds ?? null,
       );
     },
   };

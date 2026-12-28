@@ -179,6 +179,9 @@ public protocol StrengthSync: Sendable {
     /// Planned days from `from` to `to` (local dates, inclusive): the week strip and today.
     func week(from: String, to: String) async -> Cached<TodayPlan>?
     func prescriptions(plannedWorkoutId: String) async -> Cached<[ResolvedPrescription]>?
+    /// What the last of these reads saved on this phone: shown first, while the read itself is made.
+    func savedWeek(from: String, to: String) -> Cached<TodayPlan>?
+    func savedPrescriptions(plannedWorkoutId: String) -> Cached<[ResolvedPrescription]>?
     func exercises(ids: [String]) async -> Cached<[ExerciseInfo]>?
     /// Every exercise this account can see, for search (ExerciseLibrary.swift).
     func exerciseLibrary() async -> Cached<[ExerciseInfo]>?
@@ -189,6 +192,8 @@ public protocol StrengthSync: Sendable {
     func addExercise(_ new: NewExercise, ownerId: String) async throws -> ExerciseInfo
     func sessionSets(sessionId: String) async -> Cached<[SetRow]>?
     func recentSessions() async -> Cached<[SessionSummary]>?
+    /// Every session of one planned day, however old, newest first.
+    func sessions(plannedWorkoutId: String) async -> Cached<[SessionSummary]>?
     func plannedWorkouts(ids: [String]) async -> Cached<[PlannedWorkout]>?
     /// "Last time" for these exercises, from sessions other than `excludingSession`.
     func lastActuals(exerciseIds: [String], excludingSession: String?) async -> Cached<[String: LastActual]>?
@@ -202,6 +207,14 @@ public extension StrengthSync {
     /// A read source with no bodyweight series (fixtures) answers nothing.
     func bodyweight(ownerId: String) async -> Cached<[BodyweightPoint]>? { nil }
     func heldLibrary() -> [ExerciseInfo]? { nil }
+    /// One whose recent sessions are all it has.
+    func sessions(plannedWorkoutId: String) async -> Cached<[SessionSummary]>? { nil }
+}
+
+/// Reads made up for a demo or a test have saved nothing.
+public extension StrengthSync {
+    func savedWeek(from: String, to: String) -> Cached<TodayPlan>? { nil }
+    func savedPrescriptions(plannedWorkoutId: String) -> Cached<[ResolvedPrescription]>? { nil }
 }
 
 public final class SupabaseReads: StrengthSync, @unchecked Sendable {
@@ -284,6 +297,18 @@ public final class SupabaseReads: StrengthSync, @unchecked Sendable {
             }
             return Cached(value: value, fetchedAt: at, stale: reason)
         }
+    }
+
+    /// The copy an earlier read saved, without asking the server. It says how
+    /// old it is, and no more: a real read follows and says why, if it fails.
+    func saved<T: Codable & Sendable>(_ key: String) -> Cached<T>? {
+        guard let (data, at) = try? cache.get(key), let value = try? JSONDecoder().decode(T.self, from: data) else { return nil }
+        return Cached(value: value, fetchedAt: at, stale: nil)
+    }
+
+    public func savedWeek(from: String, to: String) -> Cached<TodayPlan>? { saved(Self.weekKey(from, to)) }
+    public func savedPrescriptions(plannedWorkoutId: String) -> Cached<[ResolvedPrescription]>? {
+        saved(Self.prescriptionsKey(plannedWorkoutId))
     }
 
     func decode<T: Decodable>(_ t: T.Type, _ data: Data) throws -> T { try JSONDecoder().decode(t, from: data) }
@@ -383,6 +408,15 @@ public final class SupabaseReads: StrengthSync, @unchecked Sendable {
             try decode([SessionSummary].self, try await get("sessions", [
                 ("select", "id,planned_workout_id,started_at,ended_at,session_rpe,notes"), ("discarded_at", "is.null"),
                 ("order", "started_at.desc,id.desc"), ("limit", "\(SessionHistory.pageSize)"),
+            ]))
+        }
+    }
+
+    public func sessions(plannedWorkoutId: String) async -> Cached<[SessionSummary]>? {
+        await cached("day_sessions", "day-sessions:\(plannedWorkoutId)") {
+            try decode([SessionSummary].self, try await get("sessions", [
+                ("select", "id,planned_workout_id,started_at,ended_at,session_rpe,notes"), ("planned_workout_id", "eq.\(plannedWorkoutId)"),
+                ("discarded_at", "is.null"), ("order", "started_at.desc,id.desc"),
             ]))
         }
     }

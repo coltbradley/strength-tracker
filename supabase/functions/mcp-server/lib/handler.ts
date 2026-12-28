@@ -24,6 +24,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { type Caller, resolveCaller } from "./auth.ts";
 import { dbFor } from "./db.ts";
+import { registerPrompts, SERVER_INSTRUCTIONS } from "./guidance.ts";
 import {
   HEALTH_DOWN,
   HEALTH_OK,
@@ -104,7 +105,10 @@ import { registerFindSimilarDays } from "../tools/find_similar_days.ts";
 import { registerRepeatPlannedWorkout } from "../tools/repeat_planned_workout.ts";
 
 function buildServer(ctx: RequestContext, userId: string): McpServer {
-  const server = new McpServer({ name: "strength-tracker", version: "1.0.0" });
+  const server = new McpServer(
+    { name: "strength-tracker", version: "1.0.0" },
+    { instructions: SERVER_INSTRUCTIONS },
+  );
   // Built per request from the token's user. Never hoist this out of here:
   // isolates are reused across callers and every tool trusts db.ownerId.
   const db = dbFor(userId);
@@ -224,6 +228,8 @@ function buildServer(ctx: RequestContext, userId: string): McpServer {
   // A running coach's plan: read, and drafts only. Protected in the database.
   registerGetExternalPlan(server, db, ctx);
   registerProposeExternalPlan(server, db, ctx);
+  // Fixed text the person picks by hand; no prompt reads the database.
+  registerPrompts(server);
   return server;
 }
 

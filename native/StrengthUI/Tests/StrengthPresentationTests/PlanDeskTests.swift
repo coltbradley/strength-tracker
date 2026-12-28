@@ -24,6 +24,17 @@ private let upper = "plan-4-2", nextLower = "plan-5-0"
     return cell
 }
 
+/// Everything but the exercise list.
+private struct HalfRead: PlanBoardReads, PlanBoardWrites {
+    let board: FixturePlanBoard
+    func planBoard(from: String, to: String) async -> Cached<PlanBoardData>? { await board.planBoard(from: from, to: to) }
+    func planDay(_ id: String) async throws -> PlanBoardDay? { try await board.planDay(id) }
+    func planTemplates() async throws -> [PlanBoardDay] { try await board.planTemplates() }
+    func planDrafts(today: String) async throws -> PlanDrafts { try await board.planDrafts(today: today) }
+    func planExercises() async throws -> [PlanExercise] { throw PlanWriteError.noAnswer }
+    func send(_ request: PlanRequest) async throws { try await board.send(request) }
+}
+
 @MainActor @Suite struct PlanDeskTests {
     @Test func theSampleBoardIsFull() async throws {
         let (desk, _) = await opened()
@@ -65,6 +76,107 @@ private let upper = "plan-4-2", nextLower = "plan-5-0"
         await desk.commit(cell)
         #expect(desk.typed[cell] == nil && desk.problems[cell] == nil)
         #expect(try await source.planDay(upper)?.rows[0].loadKg == 82.5)
+    }
+
+    @Test func aCellNobodyAnsweredCanBeSentAgainAsItIs() async throws {
+        let (desk, source) = await opened()
+        await source.failNext(.noAnswer, lands: true)
+        let cell = await type("82.5", "\(upper)-r0", .load, desk)
+        #expect(desk.canRetry(cell) && desk.canTryAgain && !desk.isWaiting)
+        await desk.tryAgain()
+        #expect(desk.saving == .saved("Saved") && !desk.canTryAgain && !desk.hasUnsaved)
+        // A no is not sent again, and neither is text that says nothing.
+        await source.failNext(.refused("No."))
+        let no = await type("5", "\(upper)-r0", .sets, desk)
+        #expect(!desk.canRetry(no) && !desk.canTryAgain && desk.typed[no] == "5")
+        #expect(!desk.canRetry(await type("lots", "\(upper)-r1", .sets, desk)))
+    }
+
+    @Test func aNewerEditWaitsBehindAnUndoNobodyAnswered() async throws {
+        let (desk, source) = await opened()
+        _ = await type("82.5", "\(upper)-r0", .load, desk)
+        await source.failNext(.noAnswer)
+        await desk.undo()
+        #expect(desk.isWaiting)
+        let cell = await type("90", "\(upper)-r0", .load, desk)
+        #expect(desk.typed[cell] == "90" && desk.problems[cell] != nil && !desk.canRetry(cell))
+        #expect(try await source.planDay(upper)?.rows[0].loadKg == 82.5)
+        await desk.tryAgain()
+        // The undo landed, then the edit made after it.
+        #expect(try await source.planDay(upper)?.rows[0].loadKg == 90)
+        #expect(!desk.hasUnsaved && desk.undoTitle == "Undo load of Bench Press")
+        await desk.undo()
+        #expect(try await source.planDay(upper)?.rows[0].loadKg == 87.5 && desk.undoTitle == nil)
+    }
+
+    @Test func lettingGoOfAnUndoStillSavesWhatWasTypedAfterIt() async throws {
+        let (desk, source) = await opened()
+        _ = await type("82.5", "\(upper)-r0", .load, desk)
+        await source.failNext(.noAnswer)
+        await desk.undo()
+        _ = await type("5", "\(upper)-r1", .sets, desk)
+        await desk.readPlanAgain()
+        let saved = try await source.planDay(upper)
+        #expect(saved?.rows[0].loadKg == 82.5 && saved?.rows[1].sets == 5 && !desk.hasUnsaved)
+        #expect(desk.undoTitle?.hasPrefix("Undo sets of") == true)
+    }
+
+    @Test func aRefusedRetryIsNotHiddenByTheCellsBehindIt() async throws {
+        let (desk, source) = await opened()
+        _ = await type("82.5", "\(upper)-r0", .load, desk)
+        await source.failNext(.noAnswer)
+        await desk.undo()
+        let cell = await type("5", "\(upper)-r1", .sets, desk)
+        await source.failNext(.refused("No."))
+        await desk.tryAgain()
+        #expect(desk.saving == .failed("Not undone. No.") && desk.canRetry(cell) && desk.typed[cell] == "5")
+    }
+
+    @Test func closingWithoutSavingLetsGoOfEverything() async {
+        let (desk, source) = await opened()
+        await source.failNext(.noAnswer)
+        await desk.moveSelected(by: 2)
+        _ = await type("5", "\(upper)-r0", .sets, desk)
+        #expect(desk.hasUnsaved)
+        desk.letGo()
+        #expect(!desk.hasUnsaved && !desk.isWaiting && desk.problems.isEmpty && !desk.canTryAgain)
+    }
+
+    @Test func textForARowThatLeftThePlanIsLetGo() async {
+        let (desk, source) = await opened()
+        let cell = await type("lots", "\(upper)-r4", .sets, desk)
+        #expect(desk.hasUnsaved)
+        await source.change(upper) { $0.rows.removeLast() }
+        await desk.load()
+        #expect(!desk.hasUnsaved && desk.problems[cell] == nil)
+    }
+
+    @Test func aLoadNotSavedKeepsTheUnitItWasTypedIn() async throws {
+        let (desk, source) = await opened()
+        await source.failNext(.noAnswer)
+        let cell = await type("82.5", "\(upper)-r0", .load, desk)
+        desk.show(today: today, unit: .lb)
+        #expect(desk.typed[cell] == "82.5 kg")
+        await desk.tryAgain()
+        #expect(try await source.planDay(upper)?.rows[0].loadKg == 82.5)
+        #expect(["30 each", "80%", "225 lb", "", "heavy"].map { PlanCells.inUnit($0, .kg) } == ["30 kg each", "80%", "225 lb", "", "heavy"])
+    }
+
+    @Test func aDraftIsPrintedAgainInTheOtherUnit() async {
+        let (desk, _) = await opened()
+        let kg = desk.drafts
+        desk.show(today: today, unit: .lb)
+        #expect(desk.drafts.count == 1 && desk.drafts != kg && desk.drafts[0].revision == kg[0].revision)
+        desk.show(today: today, unit: .kg)
+        #expect(desk.drafts == kg)
+    }
+
+    @Test func eachListThatCannotBeReadSaysItsOwnName() async {
+        let source = HalfRead(board: FixturePlanBoard(today: today))
+        let desk = PlanDesk(source: source, today: today, unit: .kg)
+        await desk.load()
+        #expect(desk.drafts.count == 1 && desk.draftsProblem == nil)
+        #expect(desk.listProblems == ["The exercise list could not be read, so no lift can be added yet. The server did not answer."])
     }
 
     @Test func aBadValueIsNeverSent() async throws {
@@ -202,7 +314,10 @@ private let upper = "plan-4-2", nextLower = "plan-5-0"
 
     @Test func anEmptyDayIsPlannedAndOpened() async {
         let (desk, _) = await opened()
-        await desk.plan(on: "2027-01-02")
+        desk.askToPlan(on: "2027-01-02")
+        #expect(desk.ask?.title == "Plan a day on Sat 2 Jan?" && desk.ask?.message.contains("cannot be undone here") == true)
+        #expect(desk.data?.days.contains { $0.scheduledDate == "2027-01-02" } == false)
+        if let ask = desk.ask { await desk.perform(ask) }
         #expect(desk.day?.scheduledDate == "2027-01-02" && desk.page?.empty == PlanDayPage.nothing)
     }
 

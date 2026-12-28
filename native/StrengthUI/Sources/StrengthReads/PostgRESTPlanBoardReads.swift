@@ -270,8 +270,8 @@ extension PostgRESTAnalysisReads: PlanBoardWrites {
         let f = ISO8601DateFormatter()
         f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         let stamp = f.string(from: request.at)
-        let filters = CoachDrafts.decisionFilters(programId: draft, revision: revision) + [("select", "id")]
-        let data = try await write("programs", filters, method: "PATCH", body: try PlanRequest.json([column: stamp]), prefer: "return=representation")
+        let filters = CoachDrafts.decisionFilters(programId: draft, revision: revision)
+        let data = try await write("programs", [("select", "id")] + filters, method: "PATCH", body: try PlanRequest.json([column: stamp]), prefer: "return=representation")
         if let rows = (try? JSONSerialization.jsonObject(with: data)) as? [Any], !rows.isEmpty { return }
         // Refused, or done by an earlier send nobody heard the answer to. Reading
         // it back only tells those apart; the decision was the update's.

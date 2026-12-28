@@ -39,6 +39,19 @@ private func board(_ days: [PlanBoardDay], runs: [PlannedRun] = [], phases: [Pla
     #expect(PlanBoard.window(today: today, before: 1, from: 2)! == ("2026-12-21", "2027-01-10"))
 }
 
+@Test func aWeekStartsOnTheDayTheSettingSays() {
+    func first(_ startsOn: Int, _ today: String = today) -> [String] {
+        PlanBoard.weeks(PlanBoardData(days: [], runs: [], phases: []), today: today, before: 0, from: 1, startsOn: startsOn, unit: .kg).flatMap(\.days).map(\.id)
+    }
+    #expect(first(0).first == "2026-12-27" && first(6).first == "2026-12-26" && first(1).first == "2026-12-28")
+    #expect(first(0, "2026-12-27").first == "2026-12-27" && first(1, "2026-12-27").first == "2026-12-21")
+    #expect(first(0).count == 7 && first(0).last == "2027-01-02")
+    #expect(PlanBoard.weekdays(startsOn: 1) == ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"])
+    #expect(PlanBoard.weekdays(startsOn: 6).first == "Sat" && PlanBoard.weekdays(startsOn: 0).first == "Sun")
+    #expect(PlanBoard.window(today: today, before: 1, from: 2, startsOn: 0)! == ("2026-12-20", "2027-01-09"))
+    #expect(PlanBoard.weekStartKey == "weekStartsOn")
+}
+
 @Test func aDayIsMarkedInTheIPhonesWords() {
     func word(_ d: PlanBoardDay) -> String { PlanMark.of(d, today: today).word }
     #expect(word(day("a", "2026-12-28")) == "Missed")
@@ -107,7 +120,7 @@ private func board(_ days: [PlanBoardDay], runs: [PlannedRun] = [], phases: [Pla
     #expect(page.parts[0].items.map(\.superset) == [nil, "Superset A"])
     #expect(page.parts[0].items[0].rows.map(\.id) == ["1", "2"])
     #expect(page.parts[0].items[1].name == "Bench and Row")
-    #expect(page.facts == "4 lifts · 12 sets + 3 warm-ups")
+    #expect(page.facts == "4 exercises · 12 sets + 3 warm-ups")
     #expect(page.coachNotes == "Squat first." && page.ownNote == "Gym closes at eight." && page.lock == nil)
     #expect(page.parts[0].items[0].canMoveDown && !page.parts[0].items[0].canMoveUp)
     #expect(PlanDayPage.of(day("a", "2026-12-30", locked: true), today: today).lock == PlanDayPage.locked)
@@ -207,6 +220,11 @@ private let a = day("Lower A", "2026-12-30"), b = day("Upper A", "2027-01-01", i
     #expect(why(a, "2027-01-01", [b, day("Y", "2027-01-01")])?.contains("2 workouts") == true)
     // A missed day would push the other one into the past.
     #expect(why(day("M", "2026-12-28"), "2027-01-01", [b])?.contains("Upper A on Mon 28 Dec, which has passed") == true)
+}
+
+@Test func aSkippedDayIsNamedBeforeItIsCopied() {
+    let ask = PlanMoves.copyWeek(from: "2026-12-28", to: "2027-01-04", days: [a, day("Lower B", "2026-12-28", skipped: true)], today: today)
+    #expect(ask?.message.hasPrefix("Skipped, and copied too: Lower B on Mon 28 Dec. Loads stay") == true)
 }
 
 @Test func aWeekIsCopiedOnTheSameWeekdays() {

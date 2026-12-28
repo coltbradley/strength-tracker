@@ -23,6 +23,8 @@ final class Desk {
     var reload = 0
     /// Goes up when the record's search is asked for.
     private(set) var searches = 0
+    /// Program's desk, once it was opened.
+    var plan: PlanDesk?
 
     init(_ pane: DeskPane = .today) { places = DeskPlaces(pane) }
 
@@ -125,6 +127,7 @@ struct MacRootView: View {
         .toolbar { DeskToolbar(desk: desk) }
         .focusedSceneValue(\.desk, desk)
         .onReceive(NotificationCenter.default.publisher(for: .strengthRefresh)) { _ in desk.reload += 1 }
+        .modifier(AsksBeforeClosing(plan: desk.plan))
         .onAppear { if let pane = DeskPane(rawValue: savedPane) { desk.restore(pane) } }
         .onChange(of: desk.places.pane) { _, pane in savedPane = pane.rawValue }
     }

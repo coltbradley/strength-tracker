@@ -80,6 +80,16 @@ private func setRow(_ id: String, _ ex: String, _ s: String, _ at: String) -> Se
         #expect(!r.url!.absoluteString.contains("+"))
     }
 
+    @Test func aDaysOwnSessionsAreAskedForByTheDay() async throws {
+        let row = #"[{"id":"s1","planned_workout_id":"day","started_at":"2025-03-02T08:00:00+00:00","ended_at":"2025-03-02T09:00:00+00:00","session_rpe":null,"notes":null}]"#
+        let s = Script([(200, row)])
+        let got = await try reads(s).sessions(plannedWorkoutId: "day")
+        #expect(SessionHistory.finished("day", in: got?.value ?? [])?.id == "s1")
+        let q = query(try #require(s.requests.last))
+        #expect(q["planned_workout_id"] == "eq.day" && q["discarded_at"] == "is.null" && q["order"] == "started_at.desc,id.desc")
+        #expect(await try reads(Script([(-1, "")])).sessions(plannedWorkoutId: "day") == nil, "no answer is not none")
+    }
+
     @Test func mergesUnsentSessionsAndDropsDiscardedOnes() throws {
         let log = try MutationLog.inMemory(ownerId: "o")
         try SessionWrites.startSession(log, SessionInsert(id: "mine", plannedWorkoutId: nil, startedAt: "2026-03-02T10:00:00.000Z"))

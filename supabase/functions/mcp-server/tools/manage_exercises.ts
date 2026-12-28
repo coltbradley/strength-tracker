@@ -232,8 +232,8 @@ export function registerManageExercises(
         "nothing changes. Editing a seeded row ('free-exercise-db' or " +
         "'curated') re-tags it source='edited' so re-seeds never revert the " +
         "edit; it stays a shared library row. The id " +
-        "itself cannot change (history references it), and exercises cannot " +
-        "be deleted (logged sets reference them) — rename or repurpose instead. " +
+        "itself cannot change (history references it), and an exercise " +
+        "that sets, plans or goals name cannot be deleted — rename it here instead. " +
         "instructions is refused on anything but a custom exercise you own " +
         "(see its own description) — use set_exercise_note for a private cue " +
         "on a shared row instead.",

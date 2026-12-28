@@ -30,7 +30,7 @@ struct PlanBoardTop: View {
     var body: some View {
         VStack(spacing: Tokens.s4) {
             ForEach(desk.drafts) { draft in PlanDraftStrip(draft: draft) { review(draft.id) } }
-            if let problem = desk.listProblem {
+            ForEach(desk.listProblems, id: \.self) { problem in
                 Text(problem).font(Words.note).foregroundStyle(Theme.danger).frame(maxWidth: .infinity, alignment: .leading)
             }
             HStack(spacing: Tokens.s8) {
@@ -40,7 +40,7 @@ struct PlanBoardTop: View {
             }
             HStack(spacing: 0) {
                 Color.clear.frame(width: PlanBoardSize.gutter, height: 1)
-                ForEach(PlanBoard.weekdays, id: \.self) { name in
+                ForEach(PlanBoard.weekdays(startsOn: desk.weekStartsOn), id: \.self) { name in
                     Text(name).font(Words.noteStrong).foregroundStyle(Theme.textDim).frame(maxWidth: .infinity, alignment: .leading).padding(.leading, Tokens.s4)
                 }
             }
@@ -209,7 +209,7 @@ struct PlanCellView: View {
 
     /// Quiet until the pointer is on the day; VoiceOver always has it.
     private var plan: some View {
-        Button("Plan a day") { Task { await desk.plan(on: cell.id) } }
+        Button("Plan a day") { desk.askToPlan(on: cell.id) }
             .buttonStyle(LinkButtonStyle())
             .opacity(isOver ? 1 : 0.001)
             .accessibilityLabel("Plan a day on \(cell.spoken)")

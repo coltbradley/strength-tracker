@@ -36,15 +36,39 @@ final class GlanceKeeper {
 
     private var work: Task<Void, Never>?
     private var last: (shown: Shown, at: Date)?
+    /// What Today last showed, to start from when a plan is changed elsewhere.
+    private var asked: Shown?
 
     /// Today was read. The days after it are read here, and nothing on screen waits for them.
     func soon(_ model: AppModel, _ shown: Shown) {
+        asked = shown
         if let last, last.shown == shown, Date().timeIntervalSince(last.at) < 600 { return }
         work?.cancel()
         work = Task { [weak self, weak model] in
             // The lifting, the runs and the watch's record arrive one after the other.
             try? await Task.sleep(for: .seconds(1))
             guard !Task.isCancelled, let self, let model else { return }
+            await self.keep(model, shown)
+        }
+    }
+
+    /// A plan was changed here, on any day: read again now, whatever Today showed.
+    func planChanged(_ model: AppModel) {
+        last = nil
+        work?.cancel()
+        guard let before = asked, before.owner == model.account?.ownerId, before.day == model.localDate else { return }
+        work = Task { [weak self, weak model] in
+            // An edit is often one of several.
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled, let self, let model else { return }
+            var shown = before
+            shown.lifts = [] // From before the change.
+            if shown.runs != nil, let now = await RunReads.source(for: model)?.runningPlan(week: 0)?.value, now != shown.runs {
+                shown.runs = now
+                shown.today = PlanToday.build(now, day: shown.day, picture: nil)
+                shown.isHoldAsked = false
+            }
+            guard !Task.isCancelled else { return }
             await self.keep(model, shown)
         }
     }
@@ -64,6 +88,7 @@ final class GlanceKeeper {
     func forget(_ reporter: ErrorReporter) {
         work?.cancel()
         last = nil
+        asked = nil
         do { try Self.file.delete() } catch {
             reporter.report(ErrorEvents.failedRead(read: "clear_glance", status: nil, code: nil))
         }
@@ -76,9 +101,13 @@ final class GlanceKeeper {
         guard let account = model.account, account.ownerId == shown.owner,
               let from = shown.week.first, let end = shown.week.last.flatMap(Dates.dayNumber) else { return }
         var through = end + 7
-        var nextRuns: RunningPlanState?
+        var runWeeks: [RunningPlanState] = []
         if let runs = shown.runs {
-            nextRuns = await RunReads.source(for: model)?.runningPlan(week: 1)?.value
+            let source = RunReads.source(for: model)
+            runWeeks = [runs]
+            if let next = await source?.runningPlan(week: 1)?.value { runWeeks.append(next) }
+            // A week that starts before Monday begins in the plan's week before.
+            if from < runs.weekStart, let before = await source?.runningPlan(week: -1)?.value { runWeeks.append(before) }
             // Two weeks of runs are read, so nothing is said past them.
             if let monday = Dates.dayNumber(runs.weekStart) { through = min(through, monday + 13) }
         }
@@ -95,8 +124,9 @@ final class GlanceKeeper {
             var d = GlanceDay(day: day, runs: old?.runs ?? [], recorded: old?.recorded ?? [], isRunUnread: old?.isRunUnread ?? false)
             d.lifting = ahead.plan.workouts.filter { $0.scheduledDate == day }
                 .map { workout($0, ahead, finished, shown.unit) }
-            if let runs = shown.runs {
-                let state = nextRuns.flatMap { day >= $0.weekStart ? $0 : nil } ?? runs
+            if shown.runs?.live == nil, shown.runs != nil { d.runs = [] }
+            // A week that gave no answer keeps what was known of it.
+            if let state = runWeeks.first(where: { $0.covers(day) }) {
                 let isToday = day == shown.day
                 let said = isToday ? shown.today : PlanToday.build(state, day: day, picture: nil)
                 d.runs = (said.map(GlanceRun.today) ?? []).map { planned -> GlanceRun in
@@ -128,7 +158,10 @@ final class GlanceKeeper {
         }
         guard let read = await account.reads.week(from: from, to: to) else { return nil }
         var lifts = Dictionary(grouping: shown.lifts, by: \.plannedWorkoutId)
-        let coming = read.value.workouts.filter { ($0.scheduledDate ?? "") > shown.day && $0.skippedAt == nil && ($0.exerciseCount ?? 1) > 0 }
+        let coming = read.value.workouts.filter { w in
+            guard let day = w.scheduledDate, day >= shown.day, w.skippedAt == nil, lifts[w.id] == nil else { return false }
+            return (w.exerciseCount ?? 1) > 0
+        }
         // Read ahead for the next four; a later one is named without its lifts.
         for w in coming.prefix(4) {
             guard !Task.isCancelled else { return nil }
@@ -149,7 +182,7 @@ final class GlanceKeeper {
     }
 
     private func open(_ model: AppModel) -> GlanceOpen? {
-        model.activeSession.map { GlanceOpen(title: $0.label ?? "Workout", day: OpenSessions.localDay(of: $0.startedAt) ?? model.localDate) }
+        model.activeSession.map { GlanceOpen(title: SessionPage.title(label: $0.label, lifts: []), day: OpenSessions.localDay(of: $0.startedAt) ?? model.localDate) }
     }
 
     private func save(_ s: GlanceSnapshot, _ model: AppModel) {

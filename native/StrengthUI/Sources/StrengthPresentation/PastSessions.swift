@@ -36,31 +36,70 @@ public struct PastWeek: Equatable, Sendable, Identifiable {
         }
     }
 
-    /// Its Monday, in days since 1970.
+    /// Its first day, in days since 1970.
     public var id: Int
     public var title: String
     public var rows: [Row]
 
-    /// `sessions` newest first, and they stay in that order.
-    public static func list(_ sessions: [PastSession], today: String, timeZone: TimeZone) -> [PastWeek] {
-        let now = Dates.dayNumber(today).map(monday)
+    /// `sessions` newest first, and they stay in that order. `startsOn`: 0 is Sunday.
+    public static func list(_ sessions: [PastSession], today: String, timeZone: TimeZone, startsOn: Int = 1) -> [PastWeek] {
+        let now = Dates.dayNumber(today).map { start($0, startsOn) }
         var weeks: [PastWeek] = []
         for s in sessions {
             // Arithmetic, not a calendar: a long history is grouped on every redraw.
             let day = Int(((s.started.timeIntervalSince1970 + Double(timeZone.secondsFromGMT(for: s.started))) / 86_400).rounded(.down))
-            let week = monday(day)
+            let week = start(day, startsOn)
             if weeks.last?.id != week { weeks.append(PastWeek(id: week, title: title(week, now, today), rows: [])) }
             weeks[weeks.count - 1].rows.append(Row(session: s, day: day))
         }
         return weeks
     }
 
-    /// 1970-01-01 was a Thursday.
-    static func monday(_ day: Int) -> Int { day - ((day + 3) % 7 + 7) % 7 }
+    /// The first day of the week `day` is in. 1970-01-01 was a Thursday.
+    static func start(_ day: Int, _ startsOn: Int) -> Int { day - ((day + 4 - startsOn) % 7 + 7) % 7 }
+    /// For what the server counts by week, which is always from Monday.
+    static func monday(_ day: Int) -> Int { start(day, 1) }
 
     static func title(_ week: Int, _ now: Int?, _ today: String) -> String {
         if week == now { return "This week" }
         if week + 7 == now { return "Last week" }
         return "Week of \(Dates.day(Dates.day(fromNumber: week), today: today))"
+    }
+}
+
+/// A week of what a search found: past sessions beside runs, ski days and the rest, newest first.
+public struct FoundWeek: Equatable, Sendable, Identifiable {
+    public enum Row: Equatable, Sendable, Identifiable {
+        case session(PastWeek.Row)
+        case activity(RecordTimeline.Row)
+        public var id: String {
+            switch self {
+            case .session(let s): "session:\(s.id)"
+            case .activity(let a): a.id
+            }
+        }
+        var at: Date {
+            switch self {
+            case .session(let s): s.session.started
+            case .activity(let a): a.at
+            }
+        }
+    }
+
+    /// Its first day, in days since 1970.
+    public var id: Int
+    public var title: String
+    public var rows: [Row]
+
+    /// Both by weeks that start on the same day.
+    public static func list(_ sessions: [PastWeek], _ activities: [RecordTimeline.Week]) -> [FoundWeek] {
+        var by: [Int: FoundWeek] = [:]
+        for w in sessions { by[w.id] = FoundWeek(id: w.id, title: w.title, rows: w.rows.map(Row.session)) }
+        for w in activities { by[w.id, default: FoundWeek(id: w.id, title: w.title, rows: [])].rows += w.rows.map(Row.activity) }
+        return by.values.sorted { $0.id > $1.id }.map { week in
+            var week = week
+            week.rows.sort { $0.at != $1.at ? $0.at > $1.at : $0.id > $1.id }
+            return week
+        }
     }
 }

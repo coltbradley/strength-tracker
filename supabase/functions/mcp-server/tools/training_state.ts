@@ -43,8 +43,12 @@ export function registerGetTrainingState(server: McpServer, db: Db, ctx: Request
         "the last three measured outcomes " +
         "of past adaptations (frozen as the check-back stored them), allowed_today (per modality, " +
         "the closed list of actions the rules allow, with ranges and the rule ids that bound them) and " +
-        "evidence for every rule it names. Read it before proposing a change. " +
-        TRAINING_STATE_READING,
+        "evidence for every rule it names. Read it before proposing a change; as_of is their own today. " +
+        // The full reading rules travel with the answer (metadata.note), where
+        // they are used, rather than in every client's context twice.
+        "Numbers come from the engine, never from you: choose among allowed_today, never a number " +
+        "outside an action's range, and cite evidence ids. A missing answer is unknown, never fine. " +
+        "metadata.note in the answer says how to read each field.",
       annotations: RO,
       inputSchema: {},
     },

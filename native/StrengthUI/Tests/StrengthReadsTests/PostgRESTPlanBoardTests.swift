@@ -109,7 +109,7 @@ private func failure(_ status: Int, _ body: String, _ request: PlanRequest = edi
     try await server.reads.send(PlanRequest(write: .confirm(draft: "p", revision: 4)))
     let r = try #require(server.requests.first)
     #expect(server.requests.count == 1 && r.httpMethod == "PATCH" && path(r) == "programs")
-    #expect(query(r) == "id=eq.p&confirmed_at=is.null&discarded_at=is.null&revision=eq.4&select=id")
+    #expect(query(r) == "select=id&id=eq.p&confirmed_at=is.null&discarded_at=is.null&revision=eq.4")
     #expect(Array((try JSONSerialization.jsonObject(with: r.httpBody!) as! [String: Any]).keys) == ["confirmed_at"])
 }
 

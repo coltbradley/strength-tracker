@@ -15,6 +15,12 @@ public enum SearchWords {
     public static func matches(_ key: String, _ search: String) -> Bool {
         Self.key(search).split(separator: " ").allSatisfy { key.contains($0) }
     }
+
+    /// "tuesday december", so a day is found by its whole name as well as "Tue 22 Dec".
+    static func names(ofDay day: String) -> String {
+        guard let n = Dates.dayNumber(day), let month = Int(day.dropFirst(5).prefix(2)), (1...12).contains(month) else { return "" }
+        return FindSessions.weekdays[((n + 3) % 7 + 7) % 7] + " " + FindSessions.months[month - 1]
+    }
 }
 
 public enum RecordFilter: String, CaseIterable, Identifiable, Sendable {
@@ -66,7 +72,7 @@ public struct RecordTimeline: Equatable, Sendable {
     }
 
     public struct Week: Equatable, Sendable, Identifiable {
-        /// Its Monday, in days since 1970.
+        /// Its first day, in days since 1970.
         public var id: Int
         public var title: String
         public var rows: [Row]
@@ -88,12 +94,12 @@ public struct RecordTimeline: Equatable, Sendable {
             oldestActivity: activities?.activities.compactMap { Dates.instant($0.startedAt) }.min(), today: today)
     }
 
-    /// The weeks that match, newest first.
-    public func weeks(_ filter: RecordFilter, search: String = "") -> [Week] {
-        let now = Dates.dayNumber(today).map(PastWeek.monday)
+    /// The weeks that match, newest first. `startsOn`: 0 is Sunday.
+    public func weeks(_ filter: RecordFilter, search: String = "", startsOn: Int = 1) -> [Week] {
+        let now = Dates.dayNumber(today).map { PastWeek.start($0, startsOn) }
         var out: [Week] = []
         for row in rows where holds(row, filter) && SearchWords.matches(row.key, search) {
-            let week = PastWeek.monday(row.day)
+            let week = PastWeek.start(row.day, startsOn)
             if out.last?.id != week { out.append(Week(id: week, title: PastWeek.title(week, now, today), rows: [])) }
             out[out.count - 1].rows.append(row)
         }
@@ -130,7 +136,7 @@ public struct RecordTimeline: Equatable, Sendable {
             let line = SessionPage.line(day: day, started: started, ended: s.endedAt.flatMap(Dates.instant), sets: counts[s.id] ?? 0, rpe: s.sessionRpe, today: today)
             return Row(id: "session:\(s.id)", source: s.id, kind: .lifting, title: title, line: line,
                        detail: done.isEmpty || (label == nil && done.count <= 2) ? nil : done.joined(separator: ", "),
-                       symbol: Sport.symbol("strength"), key: SearchWords.key(([title, line] + done).joined(separator: " ")), at: started,
+                       symbol: Sport.symbol("strength"), key: SearchWords.key(([title, line, SearchWords.names(ofDay: day)] + done).joined(separator: " ")), at: started,
                        day: Dates.dayNumber(day) ?? 0)
         }
     }
@@ -143,7 +149,7 @@ public struct RecordTimeline: Equatable, Sendable {
             let line = [Dates.day(day, today: today), row.facts, a.perceivedRpe.map { "RPE \($0)" } ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
             return Row(id: "activity:\(a.id)", source: a.id, kind: a.sport == "ski" ? .skiing : Sport.isRun(a.sport) ? .running : .other,
                        title: row.title, line: line, detail: nil, symbol: row.symbol,
-                       key: SearchWords.key("\(row.title) \(Sport.label(a.sport)) \(line)"), at: started, day: Dates.dayNumber(day) ?? 0)
+                       key: SearchWords.key("\(row.title) \(Sport.label(a.sport)) \(line) \(SearchWords.names(ofDay: day))"), at: started, day: Dates.dayNumber(day) ?? 0)
         }
     }
 }

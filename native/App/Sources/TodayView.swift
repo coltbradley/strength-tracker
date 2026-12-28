@@ -26,6 +26,8 @@ struct TodayView: View {
     @State private var finished: [String: FinishedDay] = [:]
     @State private var opened: FinishedDay?
     @State private var filling: PlannedWorkout?
+    /// Next week's workouts, read when nothing is left in this one.
+    @State private var later: [PlannedWorkout] = []
 
     var week: [String] { Self.weekDates(model.localDate, startsOn: model.settings[SettingKeys.weekStartsOn]) }
 
@@ -58,7 +60,7 @@ struct TodayView: View {
         }
         .sheet(isPresented: $checkingIn) { CheckInSheet() }
         .sheet(item: $opened) { FinishedSessionSheet(day: $0) }
-        .sheet(item: $filling) { w in DayEditorView(workout: w) { await load() } }
+        .sheet(item: $filling) { w in DayEditorView(workout: w) { await planChanged() } }
         .task(id: "\(model.localDate)|\(model.activeSession?.id ?? "")") { await load() }
         .onChange(of: model.localRevision) { Task { await load() } }
         .onChange(of: finishedOnThisPhone) { Task { await loadFinished(latest) } }
@@ -69,7 +71,7 @@ struct TodayView: View {
             Task { await load() }
         }
         .task(id: "\(model.account?.ownerId ?? "")|\(model.localDate)|run") {
-            await running.load(model, verdict: true)
+            await running.load(model, days: week, verdict: true)
             keepGlance()
         }
         .task(id: "\(model.account?.ownerId ?? "")|\(model.localDate)|done") {
@@ -106,7 +108,7 @@ struct TodayView: View {
         }
         .padding(.top, Tokens.s4)
         WeekStrip(dates: week, today: model.localDate, plan: plan?.value,
-                  finishedHere: finishedOnThisPhone, runs: running.strip(device: model.localDate), done: done.days)
+                  finishedHere: finishedOnThisPhone, runs: running.strip(week, device: model.localDate), done: done.days)
     }
 
     /// What has to be read before starting: safety first, then what is wrong.
@@ -131,7 +133,7 @@ struct TodayView: View {
     func resumeCard(_ s: ActiveSession) -> some View {
         VStack(alignment: .leading, spacing: Tokens.s6) {
             Text("In progress").eyebrow(Theme.current, weight: .bold)
-            title(s.label ?? "Workout")
+            title(SessionPage.title(label: s.label, lifts: []))
             Button("Resume") { model.presentedSession = s }
                 .buttonStyle(PrimaryButtonStyle(height: Tokens.tap, size: 20))
                 .accessibilityIdentifier("resume")
@@ -195,12 +197,18 @@ struct TodayView: View {
         }
     }
 
-    /// The next workout this week, when there is one.
-    var next: String? {
-        let ahead = (plan?.value.workouts ?? []).filter {
-            ($0.scheduledDate ?? "") > model.localDate && $0.skippedAt == nil && ($0.exerciseCount ?? 1) > 0
+    /// The first workout still to do after today.
+    func upcoming(_ workouts: [PlannedWorkout]) -> PlannedWorkout? {
+        let toDo = workouts.filter { w in
+            guard let day = w.scheduledDate, day > model.localDate, w.skippedAt == nil, !isDone(w) else { return false }
+            return (w.exerciseCount ?? 1) > 0
         }
-        guard let w = ahead.min(by: { ($0.scheduledDate ?? "") < ($1.scheduledDate ?? "") }), let day = w.scheduledDate else { return nil }
+        return toDo.min { ($0.scheduledDate ?? "") < ($1.scheduledDate ?? "") }
+    }
+
+    /// The next workout, this week or next, when there is one.
+    var next: String? {
+        guard let w = upcoming(plan?.value.workouts ?? []) ?? upcoming(later), let day = w.scheduledDate else { return nil }
         return "Next: \(DayTitle.of(w.label, index: w.dayIndex)), \(ProgramView.short(day))"
     }
 
@@ -283,7 +291,7 @@ struct TodayView: View {
 
     /// The running side and the watch's record, each in a task of its own.
     func loadBeside() {
-        Task { await running.load(model, verdict: true) }
+        Task { await running.load(model, days: week, verdict: true) }
         Task { await done.load(model) }
     }
 
@@ -296,6 +304,29 @@ struct TodayView: View {
         loading = false
         keepGlance()
         await loadFinished(mine)
+        await loadLater(mine)
+    }
+
+    /// Today's draft was filled in here. The widgets and Siri are to say it too.
+    private func planChanged() async {
+        model.glance.planChanged(model)
+        await load()
+    }
+
+    /// Next week's plan, when this week has no more to say.
+    private func loadLater(_ mine: Int) async {
+        guard let account = model.account, let plan else { return }
+        guard todays.isEmpty, upcoming(plan.value.workouts) == nil else {
+            later = []
+            return
+        }
+        let days = ProgramWeek.dates(model.localDate, startsOn: model.settings[SettingKeys.weekStartsOn], away: 1)
+        guard let from = days.first, let to = days.last else { return }
+        let rows = await account.localRows(refreshing: false, online: model.isOnline)
+        var found = await rows?.week(from: from, to: to)?.value.plan
+        if found == nil { found = await account.reads.week(from: from, to: to)?.value }
+        guard mine == latest else { return }
+        later = found?.workouts ?? []
     }
 
     /// What the widgets and Siri's answers say comes from what is read here (GlanceKeeper).
@@ -397,11 +428,7 @@ struct TodayView: View {
 
     /// The seven days around `date`, from the lifter's week start (0 = Sunday).
     static func weekDates(_ date: String, startsOn: Int) -> [String] {
-        guard let d = iso.date(from: date) else { return [date] }
-        var cal = Calendar(identifier: .gregorian)
-        cal.firstWeekday = startsOn + 1
-        let start = cal.dateInterval(of: .weekOfYear, for: d)?.start ?? d
-        return (0..<7).map { iso.string(from: cal.date(byAdding: .day, value: $0, to: start)!) }
+        ProgramWeek.dates(date, startsOn: startsOn)
     }
 
     static func longDate(_ date: String) -> String {
@@ -429,6 +456,13 @@ extension Account {
         if let record = await rows?.record() { return record.value.sessions }
         let page = await reads.recentSessions()
         return SessionHistory.merged(page?.value ?? [], log: (try? log.all()) ?? [], readAt: page?.fetchedAt)
+    }
+
+    /// The finished session of a planned day, however long ago it was.
+    @MainActor func finishedSession(_ plannedWorkoutId: String, _ rows: LocalSync?) async -> SessionSummary? {
+        if let recent = SessionHistory.finished(plannedWorkoutId, in: await sessions(rows)) { return recent }
+        guard let own = await reads.sessions(plannedWorkoutId: plannedWorkoutId) else { return nil }
+        return SessionHistory.finished(plannedWorkoutId, in: SessionHistory.merged(own.value, log: (try? log.all()) ?? [], readAt: own.fetchedAt))
     }
 }
 
@@ -480,8 +514,7 @@ func planCounts(_ entries: [Entry]) -> String {
     let rows = entries.flatMap(\.brackets)
     let warmups = rows.reduce(0) { $0 + ($1.setType == .warmup ? $1.sets : 0) }
     let working = rows.reduce(0) { $0 + ($1.setType == .warmup ? 0 : $1.sets) }
-    return [PlanWords.count(Set(entries.map(\.exerciseId)).count, "exercise"), PlanWords.sets(working: working, warmups: warmups)]
-        .filter { !$0.isEmpty }.joined(separator: " · ")
+    return PlanWords.day(exercises: Set(entries.map(\.exerciseId)).count, working: working, warmups: warmups)
 }
 
 /// One lift of a planned day: its superset letter, its name, its plan. On one
@@ -550,16 +583,12 @@ struct WeekStrip: View {
     /// The runs and ski days recorded, which leave the lifting's own state alone.
     var done: DoneActivitySide.Days = [:]
 
-    enum DayState { case done, missed, skip, rest, today, draft, planned }
-
-    func state(_ date: String) -> DayState {
-        let days = (plan?.workouts ?? []).filter { $0.scheduledDate == date }
-        guard !days.isEmpty else { return date == today ? .today : .rest }
-        if days.contains(where: { plan!.doneWorkoutIds.contains($0.id) || finishedHere.contains($0.id) }) { return .done }
-        if days.allSatisfy({ $0.skippedAt != nil }) { return .skip }
-        if days.allSatisfy({ ($0.exerciseCount ?? 1) == 0 }) { return .draft }
-        if date == today { return .today }
-        return date < today ? .missed : .planned
+    func state(_ date: String) -> PlanDayMark {
+        let work = (plan?.workouts ?? []).filter { $0.scheduledDate == date }.map { w in
+            PlanDayMark.Work(isDone: plan?.doneWorkoutIds.contains(w.id) == true || finishedHere.contains(w.id),
+                             isSkipped: w.skippedAt != nil, isDraft: (w.exerciseCount ?? 1) == 0)
+        }
+        return PlanDayMark.of(work, on: date, today: today)
     }
 
     var body: some View {
@@ -568,9 +597,8 @@ struct WeekStrip: View {
                 let st = state(d)
                 VStack(spacing: Tokens.s2) {
                     Text(Self.letter(d)).font(Typeface.mono(13)).foregroundStyle(Theme.textDim)
-                    mark(st).frame(height: 20)
-                    // A day with no lifting says what was done, else what was planned.
-                    Text(st == .rest ? done[d]?.last?.word ?? runs[d] ?? label(st) : label(st)).font(Typeface.mono(11, .bold)).foregroundStyle(color(st))
+                    DayMarkView(mark: st).frame(height: 20)
+                    Text(word(d, st)).font(Typeface.mono(11, .bold)).foregroundStyle(color(d, st))
                     recorded(d)
                 }
                 .frame(maxWidth: .infinity, minHeight: 52)
@@ -599,36 +627,15 @@ struct WeekStrip: View {
         }
     }
 
-    @ViewBuilder
-    func mark(_ s: DayState) -> some View {
-        switch s {
-        case .done: Text("✓").font(Typeface.sans(20)).foregroundStyle(Theme.text)
-        case .missed: Text("!").font(Typeface.sans(20, .bold)).foregroundStyle(Theme.danger)
-        case .skip: Text("—").font(Typeface.sans(16)).foregroundStyle(Theme.textDim)
-        case .today, .planned: Circle().fill(Theme.accent).frame(width: 14, height: 14)
-        case .draft: Circle().stroke(Theme.controlOutline, lineWidth: 1.5).frame(width: 12, height: 12)
-        case .rest: Text("·").font(Typeface.sans(16)).foregroundStyle(Theme.textDim)
-        }
+    /// A day with no lifting says what was done, else what was planned.
+    func word(_ date: String, _ mark: PlanDayMark) -> String {
+        let own = mark.label(isToday: date == today)
+        return mark == .rest && date != today ? done[date]?.last?.word ?? runs[date] ?? own : own
     }
 
-    func label(_ s: DayState) -> String {
-        switch s {
-        case .done: "DONE"
-        case .missed: "MISSED"
-        case .skip: "SKIP"
-        case .rest: "REST"
-        case .today: "TODAY"
-        case .draft: "DRAFT"
-        case .planned: "PLAN"
-        }
-    }
-
-    func color(_ s: DayState) -> Color {
-        switch s {
-        case .missed: Theme.danger
-        case .today: Theme.accent
-        default: Theme.textDim
-        }
+    func color(_ date: String, _ mark: PlanDayMark) -> Color {
+        if mark == .missed { return Theme.danger }
+        return date == today && (mark == .planned || mark == .rest) ? Theme.accent : Theme.textDim
     }
 
     static func letter(_ date: String) -> String {
@@ -636,6 +643,22 @@ struct WeekStrip: View {
         let f = DateFormatter()
         f.dateFormat = "EEEEE"
         return f.string(from: d)
+    }
+}
+
+/// A planned day's mark, the same on Today's strip and Program's days.
+struct DayMarkView: View {
+    let mark: PlanDayMark
+
+    var body: some View {
+        switch mark {
+        case .done: Text("✓").font(Typeface.sans(20)).foregroundStyle(Theme.text)
+        case .missed: Text("!").font(Typeface.sans(20, .bold)).foregroundStyle(Theme.danger)
+        case .skipped: Text("—").font(Typeface.sans(16)).foregroundStyle(Theme.textDim)
+        case .planned: Circle().fill(Theme.accent).frame(width: 14, height: 14)
+        case .draft: Circle().stroke(Theme.controlOutline, lineWidth: 1.5).frame(width: 12, height: 12)
+        case .rest: Text("·").font(Typeface.sans(16)).foregroundStyle(Theme.textDim)
+        }
     }
 }
 

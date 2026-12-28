@@ -21,7 +21,7 @@ struct PlanDrawer: View {
             Text(templates.isEmpty ? "None yet. The iPhone saves a planned day as a workout to reuse." : "Drag one onto a date.")
                 .font(Words.plain).foregroundStyle(Theme.textDim)
             ForEach(templates) { PlanTemplateCard(desk: desk, day: $0) }
-        } else if desk.listProblem == nil {
+        } else if desk.templatesProblem == nil {
             ProgressView()
         }
     }

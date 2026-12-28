@@ -111,6 +111,17 @@ struct RecordView: View {
     /// The last load or look to start, so an earlier one's answer is not shown over it.
     @State private var latest = 0
 
+    /// What the lists are made of, worked out when `Basis` changes and never in `body`.
+    @State private var entries: [RecordIndexEntry] = []
+    @State private var weeks: [PastWeek] = []
+
+    /// The runs, ski days and the rest a search also looks through; read when one begins.
+    @State private var activities: RecordTimeline?
+    @State private var activitiesRead: Cached<ActivityPage>?
+    @State private var activitiesFailed = false
+    @FocusState private var isTyping: Bool
+    static let activitiesSearched = 200
+
     enum Destination: Hashable {
         case session(SessionSummary)
         case lift(id: String)
@@ -123,10 +134,6 @@ struct RecordView: View {
     var isSearching: Bool { search.contains { $0.isLetter || $0.isNumber } }
 
     var body: some View {
-        // Read here so a change to this phone's log redraws the overlay.
-        let _ = model.logRevision
-        let log = (try? model.account?.log.all()) ?? []
-        let entries = local == nil ? Records.overlay(index?.value.entries ?? [], log: log, readAt: index?.fetchedAt) : index?.value.entries ?? []
         let lists = Records.lists(entries, goals: board.goals, names: names, search: search)
         NavigationStack {
             ScrollView {
@@ -136,13 +143,13 @@ struct RecordView: View {
                     problems
                     goals(lists.pinned)
                     if isSearching {
-                        let sessions = FindSessions.matching(search, in: weeks(entries, log))
+                        let found = self.found
                         if !lists.recent.isEmpty { lifts(lists.recent, hasGoals: !lists.pinned.isEmpty) }
-                        else if lists.pinned.isEmpty, sessions.isEmpty, read { note("Nothing here matches “\(search)”.") }
-                        found(sessions)
+                        else if lists.pinned.isEmpty, found.isEmpty, read { note(nothing) }
+                        results(found)
                     } else {
                         switch page {
-                        case .sessions: past(weeks(entries, log))
+                        case .sessions: past
                         case .lifts: lifts(lists.recent, hasGoals: !lists.pinned.isEmpty)
                         }
                     }
@@ -159,6 +166,8 @@ struct RecordView: View {
                 }
             }
             .refreshable { await load(refreshing: true) }
+            .onChange(of: basis, initial: true) { _, now in if let now { arrange(now) } }
+            .task(id: lookingFor) { await findActivities() }
             .task { await load() }
             .onChange(of: model.localRevision) { Task { await load() } }
             // The tab is kept: read again when it is shown again.
@@ -209,10 +218,11 @@ struct RecordView: View {
     var searchField: some View {
         HStack(spacing: Tokens.s4) {
             Image(systemName: "magnifyingglass").foregroundStyle(Theme.textDim).accessibilityHidden(true)
-            TextField("Find a lift, a session or a day", text: $search, prompt: Text("Lift, session or day").foregroundStyle(Theme.placeholder))
+            TextField("Find a lift, a session, a run or a day", text: $search, prompt: Text("Lift, session, run or day").foregroundStyle(Theme.placeholder))
                 .font(Words.body).foregroundStyle(Theme.text)
                 .autocorrectionDisabled().textInputAutocapitalization(.never)
                 .submitLabel(.search)
+                .focused($isTyping)
                 .accessibilityIdentifier("record-search")
             if !search.isEmpty {
                 Button { search = "" } label: {
@@ -327,46 +337,124 @@ struct RecordView: View {
 
     // MARK: past sessions
 
+    /// Everything `entries` and `weeks` are made from: a change to any of it makes them again.
+    struct Basis: Equatable {
+        var owner: String?
+        var log: Int
+        var isLocal: Bool
+        var index: RecordIndex?
+        var indexAt: Date?
+        var isStale: Bool
+        var history: SessionHistory
+        var newestAt: Date?
+        var labels: [String: String]
+        var names: [String: String]
+        var today: String
+        var startsOn: Int
+    }
+
+    /// nil out of sight, where nothing is worked out; coming back always is a change.
+    var basis: Basis? {
+        guard tabIsShown else { return nil }
+        return Basis(owner: model.account?.ownerId, log: model.logRevision, isLocal: local != nil, index: index?.value, indexAt: index?.fetchedAt,
+                     isStale: index?.stale != nil, history: history, newestAt: newest?.fetchedAt, labels: labels, names: names,
+                     today: model.localDate, startsOn: model.settings[SettingKeys.weekStartsOn])
+    }
+
+    /// The log is read here, once a change, and laid over what was not local.
+    private func arrange(_ b: Basis) {
+        let log = b.isLocal ? [] : (try? model.account?.log.all()) ?? []
+        let held = b.index?.entries ?? []
+        let laid = b.isLocal ? held : Records.overlay(held, log: log, readAt: b.indexAt)
+        entries = laid
+        weeks = byWeek(b, laid, log)
+    }
+
     /// The sessions with what is known of each: a count only where the lifts'
     /// lists are as new as the sessions, so "no sets" is never a guess.
-    func weeks(_ entries: [RecordIndexEntry], _ log: [Mutation]) -> [PastWeek] {
-        let all = local == nil ? SessionHistory.merged(history.sessions, log: log, readAt: newest?.fetchedAt) : history.sessions
+    private func byWeek(_ b: Basis, _ entries: [RecordIndexEntry], _ log: [Mutation]) -> [PastWeek] {
+        let all = b.isLocal ? b.history.sessions : SessionHistory.merged(b.history.sessions, log: log, readAt: b.newestAt)
         let contents = Records.contents(entries)
-        let isWhole = index != nil && index?.stale == nil && index?.value.truncated == false
+        let isWhole = b.index?.truncated == false && !b.isStale
         let past = all.compactMap { s -> PastSession? in
             guard let started = ISOTime.date(s.startedAt) else { return nil }
             let held = contents[s.id]
-            return PastSession(id: s.id, started: started, ended: s.endedAt.flatMap(ISOTime.date), label: s.plannedWorkoutId.flatMap { labels[$0] },
-                               lifts: (held?.lifts ?? []).compactMap { names[$0] }, sets: held?.sets ?? (isWhole ? 0 : nil))
+            return PastSession(id: s.id, started: started, ended: s.endedAt.flatMap(ISOTime.date), label: s.plannedWorkoutId.flatMap { b.labels[$0] },
+                               lifts: (held?.lifts ?? []).compactMap { b.names[$0] }, sets: held?.sets ?? (isWhole ? 0 : nil))
         }
-        return PastWeek.list(past, today: model.localDate, timeZone: .current)
+        return PastWeek.list(past, today: b.today, timeZone: .current, startsOn: b.startsOn)
     }
 
-    @ViewBuilder
-    func past(_ weeks: [PastWeek]) -> some View {
+    @ViewBuilder var past: some View {
         if read, newest == nil { note("Couldn’t load your sessions. Pull down to try again.") }
         else if read, weeks.isEmpty { note("No sessions yet.") }
-        weekCards(weeks)
+        weekCards(FoundWeek.list(weeks, []), marked: false)
         older
     }
 
-    /// The sessions a search found. Those not loaded yet were not searched, and it says so.
+    // MARK: a search
+
+    /// Past sessions, runs, ski days and the rest that match, in one list.
+    var found: [FoundWeek] {
+        let done = activities?.weeks(.all, search: search, startsOn: model.settings[SettingKeys.weekStartsOn]) ?? []
+        return FoundWeek.list(FindSessions.matching(search, in: weeks), done)
+    }
+
+    var nothing: String {
+        activities == nil && !activitiesFailed ? "Looking through your runs and ski days…" : "Nothing here matches “\(search)”."
+    }
+
+    /// Read again when a search begins, a file was added, or it is another day.
+    var lookingFor: String? {
+        guard isSearching, tabIsShown else { return nil }
+        return "\(model.account?.ownerId ?? "")|\(model.localDate)|\(model.activityFiles.changes)"
+    }
+
+    /// The Endurance page's own list, from the same reads and in the account's
+    /// time zone. The lifts and sessions never wait for it.
+    private func findActivities() async {
+        guard lookingFor != nil, let reads = RunReads.source(for: model) else {
+            activitiesFailed = lookingFor != nil
+            return
+        }
+        async let answer = reads.activities(limit: Self.activitiesSearched)
+        async let named = reads.accountTimeZone()
+        let (page, zone) = await (answer, AccountDay.zone(named))
+        guard !Task.isCancelled else { return }
+        if let page, let zone {
+            activitiesRead = page
+            activities = RecordTimeline.build(history: nil, activities: page.value, lifts: nil, today: AccountDay(Date(), zone).today, timeZone: zone)
+        }
+        activitiesFailed = page == nil || zone == nil
+    }
+
+    /// What a search found. What was not searched, it says.
     @ViewBuilder
-    func found(_ weeks: [PastWeek]) -> some View {
+    func results(_ weeks: [FoundWeek]) -> some View {
         if read, newest == nil { note("Couldn’t load your sessions. Pull down to try again.") }
-        weekCards(weeks)
+        weekCards(weeks, marked: true)
+        if activitiesFailed {
+            note(activities == nil ? "Couldn’t load your runs and ski days, so they were not searched." : "Couldn’t load your newest runs and ski days.")
+        } else if newest?.stale == nil, let activitiesRead, let stale = activitiesRead.stale {
+            StaleNote(stale: stale, asOf: activitiesRead.fetchedAt)
+        }
+        if activities?.hasOlderActivities == true { note("Only the newest \(Self.activitiesSearched) runs and ski days are searched.") }
         if index?.value.truncated == true, weeks.isEmpty { note("This is a long log: the lifts you did longest ago may be missing here.") }
         if newest != nil, !history.complete { note("Older sessions are not searched until they are shown.") }
         older
     }
 
-    func weekCards(_ weeks: [PastWeek]) -> some View {
+    /// `marked`: with a sign and a colour for what each row is, where there is more than one kind.
+    func weekCards(_ weeks: [FoundWeek], marked: Bool) -> some View {
         ForEach(weeks) { week in
             Text(week.title).eyebrow(weight: .bold).padding(.top, Tokens.s4)
             VStack(spacing: 0) {
                 ForEach(week.rows) { row in
                     if row.id != week.rows.first?.id { Rectangle().fill(Theme.ruleHair).frame(height: 1) }
-                    sessionRow(row)
+                    switch row {
+                    case .session(let s): sessionRow(s, marked: marked)
+                    case .activity(let a): activityRow(a)
+                    }
                 }
             }
             .padding(.horizontal, Tokens.s8)
@@ -384,23 +472,41 @@ struct RecordView: View {
         }
     }
 
-    func sessionRow(_ row: PastWeek.Row) -> some View {
+    func sessionRow(_ row: PastWeek.Row, marked: Bool) -> some View {
         Button { openSession(row.session) } label: {
-            HStack {
-                VStack(alignment: .leading, spacing: Tokens.s1) {
-                    Text(row.title).font(Words.strong).foregroundStyle(Theme.text)
-                    Text(row.line(today: model.localDate)).font(Words.note).foregroundStyle(Theme.textDim)
-                }
-                .multilineTextAlignment(.leading)
-                Spacer()
-                chevron
-            }
-            .padding(.vertical, Tokens.s6)
-            .frame(minHeight: Theme.minTarget)
-            .contentShape(Rectangle())
+            words(row.title, row.line(today: model.localDate), symbol: marked ? "dumbbell" : nil, Theme.accent)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("history-row")
+    }
+
+    /// Opens on the Endurance side, where its page is.
+    func activityRow(_ row: RecordTimeline.Row) -> some View {
+        Button {
+            isTyping = false
+            model.activityFiles.opening = row.source
+        } label: {
+            words(row.title, row.line, symbol: row.symbol, Theme.info)
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Opens it under Endurance")
+        .accessibilityIdentifier("found-\(row.source)")
+    }
+
+    func words(_ title: String, _ line: String, symbol: String?, _ tint: Color) -> some View {
+        HStack(spacing: Tokens.s6) {
+            if let symbol { Image(systemName: symbol).foregroundStyle(tint).frame(width: 24).accessibilityHidden(true) }
+            VStack(alignment: .leading, spacing: Tokens.s1) {
+                Text(title).font(Words.strong).foregroundStyle(Theme.text)
+                Text(line).font(Words.note).foregroundStyle(Theme.textDim)
+            }
+            .multilineTextAlignment(.leading)
+            Spacer(minLength: 0)
+            chevron
+        }
+        .padding(.vertical, Tokens.s6)
+        .frame(minHeight: Theme.minTarget)
+        .contentShape(Rectangle())
     }
 
     /// With the row's own facts, so the page has its first line at once.

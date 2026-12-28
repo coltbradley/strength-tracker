@@ -182,6 +182,7 @@ func makeSet(_ id: String = UUID().uuidString.lowercased(), session: String = "s
         #expect(held.state == .held && held.envelopeId == m.envelopeId && held.minVersion == 1 && held.maxVersion == 1)
         #expect(try log.unsent().isEmpty, "not sent while held")
         #expect(try log.counts() == MutationLog.Counts(pending: 0, dead: 0, acked: 0, held: 1))
+        #expect(try log.named([.logSet]).map(\.mutationId) == [m.mutationId] && log.named([.insertSession]).isEmpty)
         try log.requeue([m.mutationId])
         #expect(try log.mutation(m.mutationId)?.state == .held, "requeue is for dead rows only")
         #expect(try log.releaseHeld() == 1)

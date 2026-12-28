@@ -58,3 +58,19 @@ public struct NoticingModel: Equatable, Sendable {
         return ", last on \(Dates.day(day, today: today))"
     }
 }
+
+/// Where the notices stand. First, unless they come when the page is already
+/// being read: then last, so they push nothing, until it is opened again.
+public struct NoticePlace: Equatable, Sendable {
+    public private(set) var isThere = false
+    public private(set) var isFirst = true
+    public init() {}
+
+    /// The page is opened, or read again.
+    public mutating func opened() { isFirst = true }
+
+    public mutating func heard(_ hasNotices: Bool, isPageShown: Bool) {
+        if hasNotices, !isThere, isPageShown { isFirst = false }
+        isThere = hasNotices
+    }
+}

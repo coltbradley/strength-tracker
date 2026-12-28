@@ -82,4 +82,10 @@ import Testing
         #expect(PlanWords.source(plan(60, "per_side"), beside: 30, .perSide, .kg) == nil)
         #expect(PlanWords.source(plan(nil, nil, pct: 75), beside: 0, .total, .kg) == nil && PlanWords.source(plan(0, "total"), beside: 0, .total, .kg) == nil)
     }
+
+    @Test("a day's counts, the same words on every device") func dayCounts() {
+        #expect(PlanWords.day(exercises: 4, working: 12, warmups: 1) == "4 exercises · 12 sets + 1 warm-up")
+        #expect(PlanWords.day(exercises: 1, working: 1, warmups: 0) == "1 exercise · 1 set")
+        #expect(PlanWords.day(exercises: 1, working: 0, warmups: 0) == "1 exercise" && PlanWords.day(exercises: 0, working: 0, warmups: 0) == "")
+    }
 }

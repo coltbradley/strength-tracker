@@ -31,7 +31,7 @@ public struct PlanDayPage: Equatable, Sendable, Identifiable {
     /// "Today", "Mon 21 Dec", "Saved workout".
     public var when: String
     public var mark: PlanMark
-    /// "5 lifts · 16 sets + 2 warm-ups".
+    /// "5 exercises · 16 sets + 2 warm-ups".
     public var facts: String
     public var coachNotes: String?
     public var ownNote: String?
@@ -68,7 +68,7 @@ public struct PlanDayPage: Equatable, Sendable, Identifiable {
         return PlanDayPage(
             id: day.id, title: DayTitle.of(day.label, index: day.dayIndex), when: day.scheduledDate.map { Dates.day($0, today: today) } ?? "Saved workout",
             mark: .of(day, today: today),
-            facts: day.rows.isEmpty ? "" : [PlanWords.count(lifts, "lift"), PlanWords.sets(working: working, warmups: warmups)].joined(separator: " · "),
+            facts: PlanWords.day(exercises: lifts, working: working, warmups: warmups),
             coachNotes: PlanWords.notes([day.notes]).first, ownNote: PlanWords.notes([day.planNote]).first, lock: day.isLocked ? locked : nil,
             empty: day.rows.isEmpty ? nothing : nil, parts: parts, problems: Sections.supersetRunIssues(day.rows))
     }

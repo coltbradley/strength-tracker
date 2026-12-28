@@ -32,6 +32,7 @@ final class RunTerrainTests: XCTestCase {
         let cancel = app.buttons["film-cancel"].firstMatch
         XCTAssertTrue(cancel.waitForExistence(timeout: 8), "no chip: \(app.debugDescription)")
         XCTAssertGreaterThanOrEqual(cancel.frame.height, 44)
+        XCTAssertGreaterThanOrEqual(cancel.frame.minY, terrain.frame.maxY - 1, "the chip lies on the map")
         shot(app, "film-chip", "light")
 
         XCUIDevice.shared.press(.home)

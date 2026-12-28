@@ -115,12 +115,12 @@ final class TerrainStage: NSView, MTKViewDelegate {
     func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) { painter.resized() }
 
     func draw(in view: MTKView) {
-        guard canDraw, let camera = camera?.above(model) else { return }
+        guard isWorthDrawing, let camera = camera?.above(model) else { return }
         painter.draw(camera, width: width, height: height, type: 1.1) { _ in }
     }
 
     /// Nothing is drawn for a window that is covered, or for a pane behind another.
-    private var canDraw: Bool { isShown && window?.occlusionState.contains(.visible) == true }
+    private var isWorthDrawing: Bool { isShown && window?.occlusionState.contains(.visible) == true }
 
     // MARK: the playhead
 
@@ -216,7 +216,7 @@ final class TerrainStage: NSView, MTKViewDelegate {
     }
 
     private func runClock() {
-        guard clock == nil, canDraw else { return }
+        guard clock == nil, isWorthDrawing else { return }
         let link = displayLink(target: self, selector: #selector(tick))
         link.add(to: .main, forMode: .common)
         clock = link
@@ -254,7 +254,7 @@ final class TerrainStage: NSView, MTKViewDelegate {
     @objc private func circumstancesChanged(_ note: Notification) {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
-            if self.canDraw { self.show() } else { self.stopClock() }
+            if self.isWorthDrawing { self.show() } else { self.stopClock() }
         }
     }
 

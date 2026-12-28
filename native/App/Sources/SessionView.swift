@@ -1,4 +1,5 @@
 import CoreBridge
+import StrengthPresentation
 import StrengthStore
 import StrengthSync
 import SwiftUI
@@ -300,7 +301,7 @@ struct SessionView: View {
             LazyVStack(alignment: .leading, spacing: Tokens.s6) {
                 if let stale = model.stale, let asOf = model.asOf { StaleNote(stale: stale, asOf: asOf) }
                 HStack {
-                    Text(model.session.label ?? "Workout").eyebrow(weight: .bold)
+                    Text(SessionPage.title(label: model.session.label, lifts: [])).eyebrow(weight: .bold)
                     Spacer()
                     Text("\(model.entries.filter(model.isFinished).count) of \(model.entries.count) done").eyebrow()
                 }
@@ -998,7 +999,7 @@ struct EndView: View {
 
     var lead: some View {
         VStack(alignment: .leading, spacing: Tokens.s3) {
-            Text(model.session.label ?? "Workout").eyebrow(weight: .bold)
+            Text(SessionPage.title(label: model.session.label, lifts: [])).eyebrow(weight: .bold)
             TimelineView(.periodic(from: .now, by: 30)) { ctx in
                 Text(model.finishLead(now: ctx.date)).font(Words.title).foregroundStyle(Theme.text)
                     .accessibilityIdentifier("finish-lead")

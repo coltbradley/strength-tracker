@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { Db } from "../lib/db.ts";
 import { inChunksPaged } from "../lib/chunk.ts";
 import { must, visibleExerciseIds } from "../lib/db.ts";
+import { assertIsoDate } from "../lib/dates.ts";
 import {
   guard,
   jsonResult,
@@ -103,9 +104,12 @@ export function registerGetProgram(
       title: "Get program",
       description:
         "The user's current training program: every planned day with its " +
-        "prescriptions, in order. Read this BEFORE editing a plan with " +
-        "upsert_program — that tool replaces a program wholesale, so writing " +
-        "one from memory silently drops whatever you did not remember. " +
+        "prescriptions, in order. For 'what is on today' or 'this week', pass " +
+        "from and to: a whole program can run to months. Read a day here " +
+        "before changing it with update_planned_workout, which replaces that " +
+        "day's exercises, and read the whole program (no from or to) before " +
+        "rewriting an unconfirmed draft with upsert_program: what you leave " +
+        "out is dropped. " +
         "Prescriptions carry set_type ('warmup' | 'working' | 'backoff'); " +
         "consecutive rows naming the same exercise are one ramp (e.g. a warmup " +
         "build-up into a top set) and the app renders them as a single entry. " +
@@ -142,11 +146,31 @@ export function registerGetProgram(
               "awaiting the user's approval (confirmed_at IS NULL). Default " +
               "false: an unconfirmed program is a proposal, not the plan.",
           ),
+        from: z
+          .string()
+          .optional()
+          .describe(
+            "Only days scheduled on or after this date (YYYY-MM-DD, the " +
+              "user's calendar). Days with no date are left out.",
+          ),
+        to: z
+          .string()
+          .optional()
+          .describe(
+            "Only days scheduled on or before this date. The same date as " +
+              "from reads one day.",
+          ),
       },
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     },
     (args) =>
       guard(ctx, "get_program", async () => {
+        const from = args.from === undefined ? null : assertIsoDate(args.from, "from");
+        const to = args.to === undefined ? null : assertIsoDate(args.to, "to");
+        if (from !== null && to !== null && from > to) {
+          throw new ToolError("from must be on or before to.");
+        }
+        const windowed = from !== null || to !== null;
         // Scoped by owner and to LIVE programs in both branches. The service
         // role bypasses RLS; nothing below is doing this for us.
         let q = db.client
@@ -195,16 +219,18 @@ export function registerGetProgram(
         const workouts = await inChunksPaged<WorkoutRow>(
           [program.id],
           "v_plan_workouts",
-          (ids, from, to) =>
-            db.client
+          (ids, first, last) => {
+            let days = db.client
               // v_plan_workouts excludes saved templates, which are dateless
               // planned days and are not part of the plan.
               .from("v_plan_workouts")
               .select("id, day_index, label, scheduled_date, notes, plan_note")
               .eq("user_id", db.ownerId)
-              .in("program_id", ids)
-              .order("day_index", { ascending: true })
-              .range(from, to),
+              .in("program_id", ids);
+            if (from !== null) days = days.gte("scheduled_date", from);
+            if (to !== null) days = days.lte("scheduled_date", to);
+            return days.order("day_index", { ascending: true }).range(first, last);
+          },
         );
 
         // A program the app keeps appending days to can pass PostgREST's
@@ -277,6 +303,18 @@ export function registerGetProgram(
           metadata: {
             workout_count: workouts.length,
             prescription_count: rx.length,
+            // Said in the answer, not only in the description: a part read as
+            // the whole would drop every other day on a rewrite.
+            ...(windowed
+              ? {
+                window: { from, to },
+                window_note: workouts.length === 0
+                  ? "No day of THIS program is scheduled in the window. Other live programs may " +
+                    "have one: list_programs shows the dates each covers."
+                  : "Only this program's days in the window, not the whole program. Never pass " +
+                    "this to upsert_program as the full program.",
+              }
+              : {}),
             note:
               "load_kg is always the TOTAL load moved in one rep; load_entry " +
               "records total vs per-side expression. entered_load and " +
