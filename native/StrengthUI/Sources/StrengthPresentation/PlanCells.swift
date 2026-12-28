@@ -175,15 +175,19 @@ public enum PlanCells {
         // A row with a load and no entry on record holds a total: that is all anyone knows of it.
         let known = r.loadEntry.flatMap(LoadEntryMode.init(rawValue:)) ?? (r.loadKg == nil ? nil : .total)
         let entry = said ?? LoadEntry.resolveLoadEntry(LoadEntryInput(prescribed: known, equipment: equipment, name: r.exerciseName))
-        let built: BuiltLoad
-        do {
-            built = try SetLoad.buildSetLoad(typedValue: value, typedUnit: typedUnit, loadEntry: entry)
-        } catch let e as LoadIntegrityError {
-            throw no(e.message)
-        }
+        let built = try build(value, typedUnit, entry)
         if built.enteredLoad == r.enteredLoad, built.enteredUnit?.rawValue == r.enteredUnit, built.loadEntry.rawValue == r.loadEntry { return [:] }
         return try PlanEditor.rowPatch(sets: r.sets, repsMin: r.repsMin, repsMax: r.repsMax, restSeconds: r.restSeconds, load: built)
             .filter { loadKeys.contains($0.key) }
+    }
+
+    /// Not a `catch let e as` in `load`: that crashed the compiler (Swift 6.3.3, 2026-12-28).
+    private static func build(_ value: Double, _ unit: LoadUnit, _ entry: LoadEntryMode) throws -> BuiltLoad {
+        let made = Result { try SetLoad.buildSetLoad(typedValue: value, typedUnit: unit, loadEntry: entry) }
+        return try made.mapError { error -> any Error in
+            guard let refused = error as? LoadIntegrityError else { return error }
+            return no(refused.message)
+        }.get()
     }
 
     static let loadKeys: Set<String> = ["load_kg", "load_entry", "entered_load", "entered_unit", "load_pct_tm"]
