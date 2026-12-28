@@ -10,12 +10,17 @@ import SwiftUI
 
 struct TrendsTab: View {
     enum Page: Hashable, Identifiable {
-        case lift(OpenLift), lifts, load, running, body, season, review, year, bothSides
+        case lift(OpenLift), lifts, load, running, body, season, review, year, bothSides, race(String)
         var id: Self { self }
     }
 
     @Environment(AppModel.self) private var model
+    @Environment(\.tabIsShown) private var tabIsShown
+    @AppStorage("body-span") private var bodySpan = BodySpan.today
     @State private var page: Page?
+    /// Asked for by a widget, on a stack of its own.
+    @State private var arriving: Page?
+    @State private var stack = 0
 
     /// The made-up season has its own today, or its planned days are all past.
     static var now: Date {
@@ -49,11 +54,32 @@ struct TrendsTab: View {
                                          calendarFrom: day.adding(-14), calendarTo: day.adding(28), reload: reload)
                         case .review: WeekReviewPlace(reads: reads, zone: zone, reload: reload)
                         case .year: YearView()
+                        case .race(let id):
+                            if let desk = reads as? any RaceDesk { RaceScreen(reads: desk, id: id, timeZone: zone, today: day.today, reload: reload) }
                         case .bothSides: BothSidesScreen(reads: reads, timeZone: zone, today: day.today, reload: reload)
                         }
                     }
                     .openedPage()
                 }
+                .onChange(of: arriving, initial: true) { _, place in
+                    guard let place else { return }
+                    page = place
+                    arriving = nil
+                }
+        }
+        .id(stack)
+        .onChange(of: tabIsShown ? Asks.shared.place : nil, initial: true) { _, place in
+            switch place {
+            case .race(let id)?: arriving = .race(id)
+            case .races?: arriving = .season // Its first card is the races, with "Add a race".
+            case .body?:
+                bodySpan = .today
+                arriving = .body
+            default: return
+            }
+            page = nil
+            stack += 1
+            Asks.shared.place = nil
         }
         // A race's page, under Season, has its run's map.
         .routeMaps()

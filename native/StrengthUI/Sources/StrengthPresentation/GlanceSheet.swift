@@ -13,6 +13,8 @@ import StrengthReads
 
 public protocol GlancePart: Codable, Equatable, Sendable {
     static var file: String { get }
+    /// Made up, for the widget gallery.
+    static var sample: GlanceSheet<Self> { get }
 }
 
 public struct GlanceSheet<Part: GlancePart>: Codable, Equatable, Sendable {
@@ -33,6 +35,9 @@ public struct GlanceSheet<Part: GlancePart>: Codable, Equatable, Sendable {
         self.zone = zone.identifier
         self.part = part
     }
+
+    /// "As of 24 Dec": short enough for the smallest widget.
+    var age: String { "As of \(Dates.shortDay(readOn).split(separator: " ").dropFirst().joined(separator: " "))" }
 
     public var timeZone: TimeZone { TimeZone(identifier: zone) ?? .current }
 }
@@ -66,17 +71,21 @@ public struct GlanceShelf: Sendable {
         return true
     }
 
+    public func delete<Part: GlancePart>(_: Part.Type) throws { try GlanceFile.delete(url(Part.file)) }
+
     /// Sign-out and a change of account. All are tried, whichever fails.
     public func deleteAll() throws {
         let tried = Self.all.map { name in Result { try GlanceFile.delete(url(name)) } }
         for one in tried { try one.get() }
     }
 
-    /// Another account's files go before this one's are made.
-    public func keepOnly(owner: String) throws {
+    /// Another account's files go before this one's are made. True when there were any.
+    @discardableResult public func keepOnly(owner: String) throws -> Bool {
         struct Whose: Decodable { var owner: String }
         let owners = Self.all.compactMap { try? Data(contentsOf: url($0)) }.map { try? JSONDecoder().decode(Whose.self, from: $0).owner }
-        if owners.contains(where: { $0 != owner }) { try deleteAll() }
+        guard owners.contains(where: { $0 != owner }) else { return false }
+        try deleteAll()
+        return true
     }
 }
 
@@ -123,6 +132,9 @@ public struct GlanceWeek: GlancePart {
         public var pieces: [RunTotals.Piece]
         /// "18 min more", or what the number leaves out.
         public var note: String
+        /// The same, with the day it is counted to: "18 min more by Thu". Last week's
+        /// outline is the whole week, so beside it the day has to be said.
+        public var noteByDay: String
         public var words: String { RunTotals.words(pieces) }
     }
 
@@ -152,15 +164,13 @@ public struct GlanceWeek: GlancePart {
     var monday: Int
     /// Time, then distance. Empty when neither week has a run.
     public var figures: [Figure]
-    /// "vs last week by Thu".
-    public var against: String
     /// "3 runs · 2 workouts".
     public var counts: String
     var workouts: Int?
     public var days: [Day]
     /// While the season is on.
     public var ski: Ski?
-    /// Set where it was read on an earlier day: "As of Thu 24 Dec".
+    /// Set where it was read on an earlier day: "As of 24 Dec".
     public var age: String?
     public var spoken: String
 
@@ -193,8 +203,11 @@ public struct GlanceWeek: GlancePart {
         let skiing = season.map { "\($0.season): \($0.count), \($0.height). \($0.last)." }
         let lifted = workouts.map { "\(TrendsText.count($0, "workout")) finished." }
         return GlanceWeek(
-            monday: monday, figures: measures.map { Figure(pieces: $0.pieces, note: $0.missing ?? $0.change) },
-            against: isWhole ? "vs last week" : "vs last week by \(day)", counts: words, workouts: workouts, days: days, ski: season,
+            monday: monday, figures: measures.map { m in
+                let isBare = isWhole || m.missing != nil || m.change == "Not compared"
+                return Figure(pieces: m.pieces, note: m.missing ?? m.change, noteByDay: isBare ? m.missing ?? m.change : "\(m.change) by \(day)")
+            },
+            counts: words, workouts: workouts, days: days, ski: season,
             spoken: (measures.map(\.spoken) + [hasRuns ? "\(TrendsText.count(count, "run")). Bars: minutes run each day; the outline behind them is last week." : nil, lifted, skiing].compactMap { $0 }).joined(separator: " "))
     }
 
@@ -215,7 +228,7 @@ public struct GlanceWeek: GlancePart {
         // The season outlives the week; the week's own numbers do not.
         if now >= week.monday + 7, !(week.isSkiOnly && now < week.monday + 7 + skiDays) { return note("Open the app", "This week has not been read yet.") }
         if sheet.readOn < day {
-            week.age = "As of \(Dates.shortDay(sheet.readOn))"
+            week.age = sheet.age
             week.spoken = "\(week.age ?? ""). \(week.spoken)"
         }
         if week.figures.isEmpty, week.ski == nil { 
@@ -230,8 +243,8 @@ public struct GlanceWeek: GlancePart {
 
     /// "142 min · 21.4 km".
     public var short: String { isSkiOnly ? ski?.line ?? "" : figures.map(\.words).joined(separator: " · ") }
-    /// "18 min more · vs last week by Thu".
-    public var shortNote: String { isSkiOnly ? ski?.last ?? "" : [figures.first?.note, against].compactMap { $0 }.joined(separator: " ") }
+    /// "18 min more by Thu".
+    public var shortNote: String { isSkiOnly ? ski?.last ?? "" : figures.first?.noteByDay ?? "" }
 }
 
 // MARK: The next race
@@ -301,7 +314,7 @@ public struct GlanceRaces: GlancePart {
         let old = (Dates.dayNumber(day) ?? 0) - (Dates.dayNumber(sheet.readOn) ?? 0) > fresh
         let when = Dates.day(race.day, today: day)
         return .face(Face(
-            eyebrow: old ? "As of \(Dates.shortDay(sheet.readOn))" : race.isMain ? "Main race" : "Next race",
+            eyebrow: old ? sheet.age : race.isMain ? "Main race" : "Next race",
             figure: isCount ? String(parts[0]) : wait, unit: isCount ? "days to go" : nil, name: race.name, day: when, facts: race.facts, goal: race.goal,
             onTrack: old ? nil : race.onTrack, inline: "\(wait): \(race.name)",
             spoken: [race.name, isCount ? "in \(wait)" : wait.lowercased(), when, race.facts?.replacingOccurrences(of: "↑", with: "climb"), old ? nil : race.onTrack].compactMap { $0 }.joined(separator: ", ") + ".",

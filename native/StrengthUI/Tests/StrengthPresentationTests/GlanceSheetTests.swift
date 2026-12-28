@@ -35,8 +35,8 @@ struct GlanceWeekTests {
         let f = try #require(GlanceWeek.face(week(), on: today).shown)
         let page = try #require(RunTotalsModel.build(RunHistory(today: today, runs: twoWeeks), timeZone: zone)?.page(.week))
         #expect(f.figures.map(\.pieces) == [page.time.pieces, page.distance.pieces] && f.figures.map(\.note) == [page.time.change, page.distance.change])
-        #expect(f.figures[0].words == "142 min" && f.figures[0].note == "18 min more" && f.figures[1].note == "3.2 km more")
-        #expect(f.against == "vs last week by Thu" && f.counts == "3 runs · 2 workouts" && f.eyebrow == "This week" && f.place == .runs)
+        #expect(f.figures[0].words == "142 min" && f.figures[0].note == "18 min more" && f.figures[1].note == "3.2 km more" && f.figures[1].noteByDay == "3.2 km more by Thu")
+        #expect(f.shortNote == "18 min more by Thu" && f.counts == "3 runs · 2 workouts" && f.eyebrow == "This week" && f.place == .runs)
         #expect(f.days.map { $0.now == nil } == [false, false, false, false, true, true, true] && f.days[3].isLast)
         #expect(f.days[5].before == 1 && f.days[3].now == 59.0 / 95)
         #expect(f.spoken.hasPrefix(page.time.spoken) && f.spoken.contains("the outline behind them is last week. 2 workouts finished."))
@@ -52,17 +52,17 @@ struct GlanceWeekTests {
     @Test("a run without a distance is said, not left out in silence")
     func missing() throws {
         let f = try #require(GlanceWeek.face(week(twoWeeks + [run("2026-12-22", 30, nil)]), on: today).shown)
-        #expect(f.figures[1].note == "+ 1 run without distance")
+        #expect(f.figures[1].note == "+ 1 run without distance" && f.figures[1].noteByDay == f.figures[1].note)
     }
 
     @Test("read on an earlier day it says so and keeps its comparison; in a new week it asks for the app")
     func stale() throws {
         let f = try #require(GlanceWeek.face(week(), on: "2026-12-26").shown)
-        #expect(f.eyebrow == "As of Thu 24 Dec" && f.against == "vs last week by Thu" && f.spoken.hasPrefix("As of Thu 24 Dec."))
+        #expect(f.eyebrow == "As of 24 Dec" && f.shortNote == "18 min more by Thu" && f.spoken.hasPrefix("As of 24 Dec."))
         #expect(GlanceWeek.face(week(), on: "2026-12-27").shown != nil)
         #expect(GlanceWeek.face(week(), on: "2026-12-28").said?.detail == "This week has not been read yet.")
         #expect(GlanceWeek.face(nil, on: today).said?.title == "Open the app")
-        #expect(try #require(GlanceWeek.face(week(on: "2026-12-27"), on: "2026-12-27").shown).against == "vs last week")
+        #expect(try #require(GlanceWeek.face(week(on: "2026-12-27"), on: "2026-12-27").shown).figures[0].noteByDay.hasSuffix("by Sun") == false)
     }
 
     @Test("without runs: the workouts, or nothing yet; unknown workouts are not called none")
@@ -81,7 +81,7 @@ struct GlanceWeekTests {
         #expect(both.ski?.line == "2 ski days · 7,120 m down" && !both.isSkiOnly)
         let only = try #require(GlanceWeek.face(week([], ski: days), on: today).shown)
         #expect(only.isSkiOnly && only.eyebrow == "Ski season" && only.place == .skiSeason && only.ski?.last == "Last: Sun 20 Dec")
-        #expect(GlanceWeek.face(week([], ski: days), on: "2027-01-06").shown?.eyebrow == "As of Thu 24 Dec", "a season is longer than a week")
+        #expect(GlanceWeek.face(week([], ski: days), on: "2027-01-06").shown?.eyebrow == "As of 24 Dec", "a season is longer than a week")
         #expect(GlanceWeek.face(week([], ski: days), on: "2027-02-20").said != nil)
         #expect(week(ski: [skied("2026-03-01", 900)]).part.ski == nil)
         #expect(week(ski: days + [skied("2026-12-21", nil)]).part.ski?.height == "7,120 m down+", "an unknown day is never a zero")
@@ -127,7 +127,7 @@ struct GlanceRaceTests {
         let s = sheet([race("a", "2027-02-27", "A")], onTrack: ["a": "Behind your last build on long run."])
         #expect(GlanceRaces.face(s, on: today).shown?.onTrack == "Behind your last build on long run.")
         let old = GlanceRaces.face(s, on: "2027-01-05").shown
-        #expect(old?.eyebrow == "As of Thu 24 Dec" && old?.onTrack == nil && old?.figure == "53")
+        #expect(old?.eyebrow == "As of 24 Dec" && old?.onTrack == nil && old?.figure == "53")
     }
 }
 
@@ -190,7 +190,8 @@ struct GlanceRouteTests {
     func ski() async throws {
         let page = try #require(await FixtureReads().activities(limit: 30)?.value)
         let day = try #require(page.activities.first { $0.sport == "ski" })
-        let r = try #require(GlanceRoute.build(try #require(await FixtureReads().activity(id: day.id)?.value), today: today, timeZone: zone))
+        let detail = try #require(await FixtureReads().activity(id: day.id)?.value)
+        let r = try #require(GlanceRoute.build(detail, today: today, timeZone: zone))
         #expect(r.figures.first?.label == "Descent" && r.lines.contains(where: \.isLift) && r.lines.contains { !$0.isLift })
     }
 
@@ -224,6 +225,14 @@ struct GlanceShelfTests {
         #expect(try shelf.write(GlanceSheet(owner: "a", readOn: today, zone: zone, part: GlanceRaces(races: []))))
         try shelf.deleteAll()
         #expect(try FileManager.default.contentsOfDirectory(atPath: shelf.directory.path).isEmpty)
+    }
+
+    @Test("the gallery's made-up ones all have a face")
+    func samples() {
+        #expect(GlanceWeek.face(.some(GlanceWeek.sample), on: GlanceWeek.sample.readOn).shown?.short == "142 min · 21.4 km")
+        #expect(GlanceRaces.face(GlanceRaces.sample, on: GlanceRaces.sample.readOn).shown?.goal == "9:30:00")
+        #expect(GlanceNight.face(GlanceNight.sample, on: GlanceNight.sample.readOn).shown?.rows.count == 2)
+        #expect(GlanceRoute.sample.part.lines[0].points.allSatisfy { (1...999).contains($0) })
     }
 
     @Test("a broken file belongs to nobody and is cleared")

@@ -196,6 +196,7 @@ struct MainShell: View {
         .modifier(ActivityFilesHandoff { tab = .record })
         .modifier(AskedCheckIn(isOnTop: model.presentedSession == nil && !showSettings))
         .onChange(of: Asks.shared.place, initial: true) { _, place in if let place { go(place) } }
+        .onChange(of: RaceNews.count) { model.glance.shelf.soon(model) }
         .onChange(of: Asks.shared.start, initial: true) { _, asked in if asked != nil { go(.today) } }
     }
 
@@ -211,10 +212,15 @@ struct MainShell: View {
             return
         }
         showSettings = false
-        if case .program = place {
-            tab = .program // It takes the day itself.
-            return
+        switch place { // These tabs take the place themselves.
+        case .program: tab = .program
+        case .runs, .skiSeason, .activity: tab = .record
+        case .race, .races, .body: tab = .trends
+        case .today, .session, .checkIn: goToday(place)
         }
+    }
+
+    private func goToday(_ place: GlancePlace) {
         tab = .train
         Asks.shared.place = nil
         if place == .session { model.presentedSession = model.activeSession }
