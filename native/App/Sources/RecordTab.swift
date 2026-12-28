@@ -106,10 +106,15 @@ struct RecordTab: View {
     /// covers this too, and has the screen to itself.
     private func sides(_ it: Segment) -> some View {
         HStack(spacing: Tokens.s4) {
-            Picker("Record", selection: $segment) {
-                ForEach(Segment.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
+            // Only on the side in sight: hidden, the system's control still answers to VoiceOver.
+            if it == segment {
+                Picker("Record", selection: $segment) {
+                    ForEach(Segment.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
+                }
+                .pickerStyle(.segmented)
+            } else {
+                Color.clear.frame(height: 1)
             }
-            .pickerStyle(.segmented)
             if it == .endurance { AddActivityButton() }
         }
         .frame(minHeight: Theme.minTarget)
