@@ -38,13 +38,24 @@ public struct PlannedLine: Equatable, Sendable {
 }
 
 public enum PlanWords {
-    public static func line(_ p: PlannedLine, _ unit: LoadUnit) -> String {
-        let reps = switch p.tracking {
+    public static func line(_ p: PlannedLine, _ unit: LoadUnit) -> String { written("\(p.sets)×\(reps(p))", p, unit) }
+
+    /// The next one of its sets: "3-5 @ 112.5 kg", "10 reps". nil when the plan asks for neither.
+    public static func oneSet(_ p: PlannedLine, _ unit: LoadUnit) -> String? {
+        let count = reps(p), words = written(count, p, unit)
+        guard words == count else { return p.tracking == "done" ? nil : words }
+        return p.tracking == "done" || p.tracking == "time" ? nil : words == "1" ? "1 rep" : "\(words) reps"
+    }
+
+    private static func reps(_ p: PlannedLine) -> String {
+        switch p.tracking {
         case "done": "done"
         case "time": "timed"
         default: p.repsMin == p.repsMax ? "\(p.repsMin)" : "\(p.repsMin)-\(p.repsMax)"
         }
-        let scheme = "\(p.sets)×\(reps)"
+    }
+
+    private static func written(_ scheme: String, _ p: PlannedLine, _ unit: LoadUnit) -> String {
         if let kg = p.kg {
             // No load to add is no load to write.
             guard kg != 0 else { return scheme }

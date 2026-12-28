@@ -24,6 +24,14 @@ import Testing
         #expect(PlanWords.line(PlannedLine(sets: 3, repsMin: 30, repsMax: 30, tracking: "time"), .kg) == "3×timed")
     }
 
+    @Test("the next set alone, without how many there are") func oneSet() {
+        func one(_ p: PlannedLine) -> String? { PlanWords.oneSet(p, .kg) }
+        #expect(one(PlannedLine(sets: 3, repsMin: 3, repsMax: 5, kg: 112.5)) == "3-5 @ 112.5 kg")
+        #expect(one(PlannedLine(sets: 3, repsMin: 10, repsMax: 10)) == "10 reps" && one(PlannedLine(sets: 3, repsMin: 1, repsMax: 1)) == "1 rep")
+        #expect(one(PlannedLine(sets: 3, repsMin: 30, repsMax: 30, tracking: "time", kg: 60)) == "timed @ 60 kg")
+        #expect(one(PlannedLine(sets: 3, repsMin: 30, repsMax: 30, tracking: "time")) == nil && one(PlannedLine(sets: 2, repsMin: 1, repsMax: 1, tracking: "done")) == nil)
+    }
+
     @Test("warm-ups are counted apart") func counts() {
         #expect(PlanWords.sets(working: 12, warmups: 1) == "12 sets + 1 warm-up")
         #expect(PlanWords.sets(working: 1, warmups: 2) == "1 set + 2 warm-ups")
