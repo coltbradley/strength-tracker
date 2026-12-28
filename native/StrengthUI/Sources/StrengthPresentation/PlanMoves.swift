@@ -13,9 +13,11 @@ import StrengthReads
 public struct PlanAsk: Equatable, Sendable, Identifiable {
     public enum Action: Equatable, Sendable {
         case copyDay(String, to: String)
-        /// Mondays.
+        /// The first days of two weeks.
         case copyWeek(from: String, to: String)
         case useTemplate(String, on: String)
+        /// An empty day.
+        case planDay(on: String)
         case remove(row: String, day: String)
         case discardDraft(String)
     }
@@ -73,6 +75,11 @@ public enum PlanMoves {
                 message: already(days, on: [date]) + stays, yes: "Copy", isDestructive: false, action: .copyDay(day.id, to: date))
     }
 
+    public static func plan(on date: String) -> PlanAsk {
+        PlanAsk(title: "Plan a day on \(Dates.shortDay(date))?", message: "It starts empty, for you to add lifts to. It cannot be undone here. The web app can remove a day.",
+                yes: "Plan a day", isDestructive: false, action: .planDay(on: date))
+    }
+
     public static func use(_ template: PlanBoardDay, on date: String, days: [PlanBoardDay], today: String) -> PlanDrop {
         let when = Dates.shortDay(date)
         guard date >= today else { return .refuse("\(when) has passed. Drop it on today or later.") }
@@ -83,22 +90,28 @@ public enum PlanMoves {
     }
 
     /// nil when the week has nothing to copy, or the next one has passed.
-    public static func copyWeek(from monday: String, to target: String, days: [PlanBoardDay], today: String) -> PlanAsk? {
-        let pairs = weekCopies(from: monday, to: target, days: days)
+    public static func copyWeek(from start: String, to target: String, days: [PlanBoardDay], today: String) -> PlanAsk? {
+        let pairs = weekCopies(from: start, to: target, days: days)
         guard !pairs.isEmpty, pairs.allSatisfy({ $0.date >= today }), let last = Dates.dayNumber(target) else { return nil }
         let dates = pairs.map(\.date)
         return PlanAsk(title: "Copy \(PlanWords.count(pairs.count, "day")) to \(PlanWeekText.range(target, Dates.day(fromNumber: last + 6)))?",
-                       message: already(days, on: dates) + "Loads stay as they are. " + stays, yes: "Copy", isDestructive: false,
-                       action: .copyWeek(from: monday, to: target))
+                       message: already(days, on: dates) + skipped(pairs.map(\.day)) + "Loads stay as they are. " + stays, yes: "Copy", isDestructive: false,
+                       action: .copyWeek(from: start, to: target))
     }
 
     /// Each day with something in it, on the same weekday.
-    static func weekCopies(from monday: String, to target: String, days: [PlanBoardDay]) -> [(day: PlanBoardDay, date: String)] {
-        guard let a = Dates.dayNumber(monday), let b = Dates.dayNumber(target) else { return [] }
+    static func weekCopies(from start: String, to target: String, days: [PlanBoardDay]) -> [(day: PlanBoardDay, date: String)] {
+        guard let a = Dates.dayNumber(start), let b = Dates.dayNumber(target) else { return [] }
         return days.compactMap { d in
             guard !d.rows.isEmpty, let n = d.scheduledDate.flatMap(Dates.dayNumber), (a..<a + 7).contains(n) else { return nil }
             return (d, Dates.day(fromNumber: n - a + b))
         }.sorted { ($0.date, $0.day.dayIndex) < ($1.date, $1.day.dayIndex) }
+    }
+
+    /// Copied like the rest, so it is said: skipping it may have been the point.
+    static func skipped(_ days: [PlanBoardDay]) -> String {
+        let said = days.filter { $0.skippedAt != nil && !$0.isDone }.map { "\(DayTitle.of($0.label, index: $0.dayIndex)) on \(Dates.shortDay($0.scheduledDate ?? ""))" }
+        return said.isEmpty ? "" : "Skipped, and copied too: \(said.joined(separator: ", ")). "
     }
 
     /// "Lower A is already on Mon 4 Jan and stays. "

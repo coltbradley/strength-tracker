@@ -132,7 +132,8 @@ private func seen(_ days: [PlanBoardDay]) throws -> Any { try JSONSerialization.
     try await yes("copy a day") { await desk.drop(dayB, on: "2027-01-02") }
     // The locked day copies too: a copy only reads it.
     try await yes("copy a week") { desk.askToCopyWeek(monday) }
-    try await did("plan a day") { await desk.plan(on: "2027-01-20") }
+    try await did("plan a day") { desk.askToPlan(on: "2027-01-20")
+        if let ask = desk.ask { await desk.perform(ask) } }
     await desk.loadTemplates()
     try await yes("use a saved workout") { await desk.drop(template, on: "2027-01-21") }
     let first = try #require(desk.drafts.first { $0.id == draftA })

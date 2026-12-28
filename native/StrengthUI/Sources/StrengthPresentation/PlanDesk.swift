@@ -39,8 +39,11 @@ public enum PlanSaving: Equatable, Sendable {
 
     public private(set) var drafts: [PlanDraftPage] = []
     public private(set) var templates: [PlanBoardDay]?
-    /// Why the drafts, saved workouts or exercises are not here.
-    public private(set) var listProblem: String?
+    /// Why the drafts, the exercises or the saved workouts are not here.
+    public private(set) var draftsProblem: String?
+    public private(set) var exercisesProblem: String?
+    public private(set) var templatesProblem: String?
+    public var listProblems: [String] { [draftsProblem, exercisesProblem, templatesProblem].compactMap { $0 } }
     public private(set) var exercises: [PlanExercise] = []
 
     /// A cell has the keyboard, so Undo is the text's own.
@@ -48,6 +51,8 @@ public enum PlanSaving: Equatable, Sendable {
 
     public private(set) var unit: LoadUnit
     public private(set) var today: String
+    /// 0 = Sunday ... 6 = Saturday, as the settings keep it.
+    public private(set) var weekStartsOn: Int
 
     private var source: any PlanBoardSource
     private var last: Task<Void, Never>?
@@ -56,24 +61,38 @@ public enum PlanSaving: Equatable, Sendable {
     private var steps: [Step] = []
     private var unsent: Unsent?
     private var attested: [String: Int] = [:]
+    /// The drafts as they were read, so another unit can print them again.
+    private var rawDrafts: PlanDrafts?
+    /// Cells whose text may be sent again as it is.
+    private var retries: Set<PlanCell> = []
+    /// Of those, the ones left while an unsettled change stood in front.
+    private var held: Set<PlanCell> = []
     private let now: () -> Date
     private let newId: () -> String
 
-    public init(source: any PlanBoardSource, today: String, unit: LoadUnit, now: @escaping () -> Date = Date.init,
+    public init(source: any PlanBoardSource, today: String, unit: LoadUnit, weekStartsOn: Int = 1, now: @escaping () -> Date = Date.init,
                 newId: @escaping () -> String = { UUID().uuidString.lowercased() }) {
         self.source = source
         self.today = today
         self.unit = unit
+        self.weekStartsOn = weekStartsOn
         self.now = now
         self.newId = newId
     }
 
-    /// The day turned, or the unit was changed.
-    public func show(today: String, unit: LoadUnit) {
-        guard today != self.today || unit != self.unit else { return }
+    /// The day turned, or a setting was changed. Weeks that start on another
+    /// day reach further, so they want a `load` after this.
+    public func show(today: String, unit: LoadUnit, weekStartsOn: Int = 1) {
+        guard today != self.today || unit != self.unit || weekStartsOn != self.weekStartsOn else { return }
+        if unit != self.unit {
+            // A load typed in the old unit and not saved stays in it.
+            for (cell, text) in typed where cell.field == .load { typed[cell] = PlanCells.inUnit(text, self.unit) }
+        }
         self.today = today
         self.unit = unit
+        self.weekStartsOn = weekStartsOn
         draw()
+        drawDrafts()
     }
 
     public var day: PlanBoardDay? { selected.flatMap(find) }
@@ -95,15 +114,21 @@ public enum PlanSaving: Equatable, Sendable {
     private func find(_ id: String) -> PlanBoardDay? { data?.days.first { $0.id == id } }
 
     private func draw() {
-        weeks = data.map { PlanBoard.weeks($0, today: today, before: weeksBefore, unit: unit) } ?? []
+        weeks = data.map { PlanBoard.weeks($0, today: today, before: weeksBefore, startsOn: weekStartsOn, unit: unit) } ?? []
+        // Text for a row that has left the plan has nowhere to go.
+        guard !typed.isEmpty, let data else { return }
+        let rows = Set(data.days.flatMap(\.rows).map(\.id))
+        for cell in typed.keys where !rows.contains(cell.row) { forget(cell) }
     }
+
+    private func drawDrafts() { drafts = rawDrafts?.pages(today: today, unit: unit) ?? [] }
 
     // MARK: Reading
 
     public func load() async {
         loads += 1
         let mine = loads
-        guard let window = PlanBoard.window(today: today, before: weeksBefore) else { return }
+        guard let window = PlanBoard.window(today: today, before: weeksBefore, startsOn: weekStartsOn) else { return }
         let wrote = writes
         let answer = await source.planBoard(from: window.from, to: window.to)
         guard mine == loads, !Task.isCancelled else { return }
@@ -129,20 +154,28 @@ public enum PlanSaving: Equatable, Sendable {
     }
 
     private func loadLists() async {
-        listProblem = nil
         do {
-            drafts = try await source.planDrafts(today: today).pages(today: today, unit: unit)
-            if exercises.isEmpty { exercises = try await source.planExercises() }
+            rawDrafts = try await source.planDrafts(today: today)
+            draftsProblem = nil
+            drawDrafts()
         } catch {
-            listProblem = "Your coach’s drafts could not be read. " + Self.why(error)
+            draftsProblem = "Your coach’s drafts could not be read. " + Self.whyUnread(error)
+        }
+        guard exercises.isEmpty else { return }
+        do {
+            exercises = try await source.planExercises()
+            exercisesProblem = nil
+        } catch {
+            exercisesProblem = "The exercise list could not be read, so no lift can be added yet. " + Self.whyUnread(error)
         }
     }
 
     public func loadTemplates() async {
         do {
             templates = try await source.planTemplates()
+            templatesProblem = nil
         } catch {
-            listProblem = "Your saved workouts could not be read. " + Self.why(error)
+            templatesProblem = "Your saved workouts could not be read. " + Self.whyUnread(error)
         }
     }
 
@@ -171,7 +204,7 @@ public enum PlanSaving: Equatable, Sendable {
     }
 
     public func type(_ text: String, in cell: PlanCell) {
-        problems[cell] = nil
+        settled(cell)
         let row = data?.days.lazy.flatMap(\.rows).first { $0.id == cell.row }
         typed[cell] = row.map { PlanCells.editing($0, cell.field, unit: unit) } == text ? nil : text
     }
@@ -179,11 +212,26 @@ public enum PlanSaving: Equatable, Sendable {
     /// Escape: back to what the plan says.
     public func forget(_ cell: PlanCell) {
         typed[cell] = nil
-        problems[cell] = nil
+        settled(cell)
     }
+
+    private func settled(_ cell: PlanCell) {
+        problems[cell] = nil
+        retries.remove(cell)
+        held.remove(cell)
+    }
+
+    /// The same text may get through if it is sent again.
+    public func canRetry(_ cell: PlanCell) -> Bool { canChange && unsent == nil && retries.contains(cell) }
 
     /// Typed text that never reached the plan.
     public var hasUnsaved: Bool { !typed.isEmpty || unsent != nil }
+
+    /// "Close without saving" was chosen, so a quit does not ask it over again.
+    public func letGo() {
+        unsent = nil
+        for cell in typed.keys { forget(cell) }
+    }
 
     /// The cell was left. Nothing typed, or the same said again, writes nothing.
     public func commit(_ cell: PlanCell) async {
@@ -205,12 +253,14 @@ public enum PlanSaving: Equatable, Sendable {
     private func save(_ cell: PlanCell) async {
         // Read here, not when it was asked: an earlier save may have changed the row.
         guard let text = typed[cell] else { return }
+        settled(cell)
         guard let day = data?.days.first(where: { $0.rows.contains { $0.id == cell.row } }), let row = day.rows.first(where: { $0.id == cell.row }) else {
             typed[cell] = nil
             return
         }
         guard canEdit(day) else {
             problems[cell] = readOnly ?? PlanDayPage.locked
+            if !day.isLocked { retries.insert(cell) }
             return
         }
         let edit: PlanEdit, patch: [String: PlanValue]
@@ -222,7 +272,13 @@ public enum PlanSaving: Equatable, Sendable {
             problems[cell] = Self.why(error)
             return
         }
-        problems[cell] = nil
+        // An undo or a move that may yet land would write over this one.
+        guard nothingWaits() else {
+            problems[cell] = "Not saved yet. The change before it is not settled."
+            retries.insert(cell)
+            held.insert(cell)
+            return
+        }
         saving = .saving
         do {
             // Setting the same value twice is harmless, so a save nobody
@@ -231,6 +287,7 @@ public enum PlanSaving: Equatable, Sendable {
         } catch {
             problems[cell] = Self.why(error)
             saving = .failed("\(cell.field.title) of \(row.exerciseName) not saved. \(Self.why(error))")
+            if case PlanWriteError.refused = error {} else { retries.insert(cell) }
             if case PlanWriteError.changed = error { await load() } else if case PlanWriteError.refused = error { await readAgain(day.id) }
             return
         }
@@ -371,26 +428,26 @@ public enum PlanSaving: Equatable, Sendable {
     }
 
     /// One week on.
-    public func askToCopyWeek(_ monday: String) {
-        guard canChange, let n = Dates.dayNumber(monday) else { return }
+    public func askToCopyWeek(_ start: String) {
+        guard canChange, let n = Dates.dayNumber(start) else { return }
         let next = Dates.day(fromNumber: n + 7)
-        if let ask = PlanMoves.copyWeek(from: monday, to: next, days: data?.days ?? [], today: today) { self.ask = ask } else {
-            saving = .failed(PlanMoves.weekCopies(from: monday, to: next, days: data?.days ?? []).isEmpty
+        if let ask = PlanMoves.copyWeek(from: start, to: next, days: data?.days ?? [], today: today) { self.ask = ask } else {
+            saving = .failed(PlanMoves.weekCopies(from: start, to: next, days: data?.days ?? []).isEmpty
                 ? "There is nothing in that week to copy." : "Some of those dates have passed. Copy a later week, or copy day by day.")
         }
     }
 
-    /// An empty day in the newest confirmed program, as the iPhone plans one.
-    public func plan(on date: String) async {
+    public func askToPlan(on date: String) {
         guard canChange else { return saving = .failed(readOnly ?? "") }
-        await inLine {
-            guard self.nothingWaits() else { return }
-            let id = self.newId()
-            let new = PlanNewDay(programId: nil, label: nil, scheduledDate: date, prescriptions: [])
-            await self.run([PlanRequest(id: id, at: self.now(), write: .create(new))], saved: "Day added on \(Dates.shortDay(date))") {
-                await self.load()
-                self.selected = self.data?.days.last { $0.scheduledDate == date && $0.rows.isEmpty }?.id ?? self.selected
-            }
+        ask = PlanMoves.plan(on: date)
+    }
+
+    /// An empty day in the newest confirmed program, as the iPhone plans one.
+    private func addDay(on date: String) async {
+        let new = PlanNewDay(programId: nil, label: nil, scheduledDate: date, prescriptions: [])
+        await run([PlanRequest(id: newId(), at: now(), write: .create(new))], saved: "Day added on \(Dates.shortDay(date))") {
+            await self.load()
+            self.selected = self.data?.days.last { $0.scheduledDate == date && $0.rows.isEmpty }?.id ?? self.selected
         }
     }
 
@@ -401,6 +458,7 @@ public enum PlanSaving: Equatable, Sendable {
             guard self.nothingWaits() else { return }
             let days = self.data?.days ?? []
             switch ask.action {
+            case .planDay(let date): await self.addDay(on: date)
             case .copyDay(let id, let date):
                 guard let d = self.find(id) else { return }
                 await self.copy([(d, date)])
@@ -456,6 +514,7 @@ public enum PlanSaving: Equatable, Sendable {
     // MARK: Undo
 
     private struct Step {
+        let id = UUID()
         enum Change {
             case patch(day: String, row: String, before: [String: PlanValue], after: [String: PlanValue])
             case order(day: String, before: [String], after: [String])
@@ -492,19 +551,22 @@ public enum PlanSaving: Equatable, Sendable {
                 return
             }
             guard let write else {
-                self.steps.removeLast()
+                self.drop(step)
                 self.saving = .failed("Not undone: \(step.name) changed since, here or on another device.")
                 await self.load()
                 return
             }
             await self.run([PlanRequest(id: self.newId(), at: self.now(), write: write)], saved: "Undone: \(step.name)", failed: "Not undone. ") {
-                self.steps.removeLast()
+                self.drop(step)
                 if let day = step.day { await self.settle(day) } else { await self.load() }
             }
             // A no is final, so it must not stand in the way of the step before it.
-            if case .failed = self.saving, self.unsent == nil { self.steps.removeLast() }
+            if case .failed = self.saving, self.unsent == nil { self.drop(step) }
         }
     }
+
+    /// By name, not by place: when a lost answer is asked for again, another may be last.
+    private func drop(_ step: Step) { steps.removeAll { $0.id == step.id } }
 
     /// What puts it back, from the plan as it is NOW; nil when it no longer
     /// holds what this desk wrote.
@@ -589,13 +651,23 @@ public enum PlanSaving: Equatable, Sendable {
         if case .saving = saving { saving = .saved(saved) }
     }
 
-    /// The very same change again, never a second one.
+    /// Something did not get through and can be sent again as it is.
+    public var canTryAgain: Bool { unsent != nil || (canChange && !retries.isEmpty) }
+
+    /// The very same change again, never a second one; or the cells that did not get through.
     public func tryAgain() async {
         await inLine {
-            guard let u = self.unsent else { return }
+            guard let u = self.unsent else { return await self.save(self.retries) }
             self.unsent = nil
             await self.run(u.requests, saved: u.saved, failed: u.failed, finish: u.finish)
+            guard self.unsent == nil else { return }
+            // A no stays on the screen; the cells keep their own way to try again.
+            if case .failed = self.saving { self.held = [] } else { await self.save(self.held) }
         }
+    }
+
+    private func save(_ cells: Set<PlanCell>) async {
+        for cell in cells.sorted(by: { ($0.row, $0.field.rawValue) < ($1.row, $1.field.rawValue) }) { await save(cell) }
     }
 
     /// Lets go of a change that did not get through, and shows what the plan holds.
@@ -604,12 +676,17 @@ public enum PlanSaving: Equatable, Sendable {
             self.unsent = nil
             self.saving = .idle
             await self.load()
+            await self.save(self.held)
         }
     }
 
     /// After a change to one day; the whole board when that day cannot be read.
     private func settle(_ day: String) async {
         if !(await readAgain(day)) { await load() }
+    }
+
+    private static func whyUnread(_ error: any Error) -> String {
+        if case PlanWriteError.noAnswer = error { "The server did not answer." } else { why(error) }
     }
 
     static func why(_ error: any Error) -> String {
@@ -621,6 +698,16 @@ public enum PlanSaving: Equatable, Sendable {
         default: "Something went wrong. Try again."
         }
     }
+}
+
+/// Asked before a window or the app goes with typed text in it.
+public enum PlanLeaving {
+    public static let close = "Close without saving?"
+    public static let quit = "Quit without saving?"
+    public static let message = "Something you changed on your plan is not saved. This Mac does not keep it for later."
+    public static let stay = "Keep working"
+    public static let closeYes = "Close without saving"
+    public static let quitYes = "Quit without saving"
 }
 
 extension PlanDrafts {

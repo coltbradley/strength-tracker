@@ -19,12 +19,16 @@ struct ProgramPane: View {
     /// The account's local date.
     let today: String
     let reload: Int
+    /// The window keeps hold of it, to ask before typed text is lost.
+    let opened: @MainActor (PlanDesk) -> Void
 
     @State private var desk: PlanDesk?
+    @AppStorage(PlanBoard.weekStartKey) private var weekStartsOn = PlanBoard.monday
 
     private struct Load: Equatable {
         var today: String
         var reload: Int
+        var weekStartsOn: Int
     }
 
     var body: some View {
@@ -36,14 +40,19 @@ struct ProgramPane: View {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .task(id: Load(today: today, reload: reload)) { await read() }
-        .onChange(of: unit) { _, unit in desk?.show(today: today, unit: unit) }
+        .task(id: Load(today: today, reload: reload, weekStartsOn: weekStartsOn)) { await read() }
+        .onChange(of: unit) { _, unit in desk?.show(today: today, unit: unit, weekStartsOn: weekStartsOn) }
     }
 
     private func read() async {
-        if desk == nil, let source = reads.planBoardSource(today: today) { desk = PlanDesk(source: source, today: today, unit: unit) }
+        if desk == nil, let source = reads.planBoardSource(today: today) {
+            let made = PlanDesk(source: source, today: today, unit: unit, weekStartsOn: weekStartsOn)
+            desk = made
+            OpenPlans.shared.add(made)
+            opened(made)
+        }
         guard let desk else { return }
-        desk.show(today: today, unit: unit)
+        desk.show(today: today, unit: unit, weekStartsOn: weekStartsOn)
         await desk.load()
     }
 }
@@ -194,8 +203,8 @@ struct PlanStatusBar: View {
         HStack(spacing: Tokens.s6) {
             words
             Spacer(minLength: Tokens.s6)
+            if desk.canTryAgain { Button("Try again") { Task { await desk.tryAgain() } }.buttonStyle(LinkButtonStyle()) }
             if desk.isWaiting {
-                Button("Try again") { Task { await desk.tryAgain() } }.buttonStyle(LinkButtonStyle())
                 Button("Read the plan again") { Task { await desk.readPlanAgain() } }.buttonStyle(LinkButtonStyle())
             }
             undo
