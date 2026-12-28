@@ -25,10 +25,13 @@ final class SkiDayTests: XCTestCase {
     /// The page under an open map has a playhead of its own.
     private func topmost(_ all: XCUIElementQuery) -> XCUIElement {
         XCTAssertTrue(all.firstMatch.waitForExistence(timeout: 8))
-        // The map's own comes a moment after the map: until then the last is the page's.
-        let both = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in all.count > 1 }, object: nil)
-        _ = XCTWaiter().wait(for: [both], timeout: 10)
-        return all.element(boundBy: all.count - 1)
+        // The map's own comes a moment after the map, before or after the page's.
+        // The page's is covered, so it cannot be tapped.
+        for _ in 0..<20 {
+            if let own = all.allElementsBoundByIndex.first(where: \.isHittable) { return own }
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+        return all.firstMatch
     }
 
     private func reach(_ e: XCUIElement, in app: XCUIApplication) {

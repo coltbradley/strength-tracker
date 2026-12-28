@@ -90,12 +90,17 @@ final class TrailMapTests: XCTestCase {
         // The page under the map has a playhead of its own.
         let best = app.buttons.matching(identifier: "highlight-Fastest minute")
         XCTAssertTrue(best.firstMatch.waitForExistence(timeout: 8))
-        // The map's own comes a moment after the map: until then the last is the page's.
-        let both = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in best.count > 1 }, object: nil)
-        XCTAssertEqual(XCTWaiter().wait(for: [both], timeout: 10), .completed)
-        best.element(boundBy: best.count - 1).tap()
-        let playheads = app.descendants(matching: .any).matching(identifier: "playhead")
-        XCTAssertTrue((playheads.element(boundBy: playheads.count - 1).value as? String ?? "").contains("Pace"))
+        // The map's own comes a moment after the map, before or after the page's.
+        // The page's is covered, so it cannot be tapped.
+        var own: XCUIElement?
+        for _ in 0..<20 where own == nil {
+            own = best.allElementsBoundByIndex.first(where: \.isHittable)
+            if own == nil { Thread.sleep(forTimeInterval: 0.5) }
+        }
+        XCTAssertNotNil(own, "the map has no best minute to tap")
+        own?.tap()
+        let moved = app.descendants(matching: .any).matching(identifier: "playhead").matching(NSPredicate(format: "value CONTAINS 'Pace'")).firstMatch
+        XCTAssertTrue(moved.waitForExistence(timeout: 5))
         shot(app, "trail-map-highlight", theme)
         // Remembered, until it is one colour again.
         app.buttons["Done"].tap()
