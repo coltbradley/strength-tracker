@@ -84,6 +84,19 @@ public enum Typeface {
         font("ChivoMono-Medium", size, weight, style)
     }
 
+    /// For the bars round every page: as in the system's own, their words stop
+    /// growing, or they would push the page off the screen's side. A capped
+    /// `dynamicTypeSize` does nothing to these fonts, which are sized here.
+    public static func bar(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
+        #if canImport(UIKit)
+        let metrics = UIFontMetrics(forTextStyle: .caption1), base = max(size, 11)
+        let most = metrics.scaledValue(for: base, compatibleWith: UITraitCollection(preferredContentSizeCategory: .extraExtraLarge))
+        return Font(metrics.scaledFont(for: plain("ChivoMono-Medium", base, weight), maximumPointSize: most))
+        #else
+        return mono(size, weight)
+        #endif
+    }
+
     /// For a picture, which is the same size whatever the device's text size is.
     public static func fixed(_ size: CGFloat, _ weight: Font.Weight = .regular, isMono: Bool = false) -> Font {
         let name = isMono ? "ChivoMono-Medium" : "Chivo-Medium"

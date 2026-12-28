@@ -185,6 +185,8 @@ struct RunReadsView<Content: View>: View {
             .scrollContentBackground(.hidden)
             .background(Theme.paper)
             .pageTitle(opened: isSheet)
+            // A stack does not hide its own page with it.
+            .accessibilityHidden(!tabIsShown)
             .refreshable { reload += 1 }
         }
         // Another day, or the app coming back on one: read again.
