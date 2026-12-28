@@ -11,6 +11,7 @@ import SwiftUI
 
 struct LiftView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.tabIsShown) private var tabIsShown
     let exerciseId: String
     /// nil while not known; looked up here.
     @State private var name: String?
@@ -21,6 +22,8 @@ struct LiftView: View {
     @State private var sets: Cached<LiftSets>?
     @State private var weeks: Cached<[String: Int]>?
     @State private var read = false
+    /// The page as last built, in `body` only read.
+    @State private var built: Built?
 
     @State private var openSession: String?
 
@@ -33,28 +36,44 @@ struct LiftView: View {
 
     var unit: LoadUnit { model.settings.unit }
 
+    struct Built {
+        var page: LiftPage
+        /// Its reads had answered, so what it lacks is not there.
+        var read: Bool
+    }
+
+    /// Everything the page is made from: a change to any of it builds it again.
+    struct Basis: Equatable {
+        var log: Int
+        var read: Bool
+        var records: LiftRecords?
+        var sets: LiftSets?
+        var setsAt: Date?
+        var weeks: [String: Int]?
+        var goalKg: Double?
+        var unit: LoadUnit
+        var today: String
+    }
+
+    /// nil out of sight; coming back always is a change.
+    var basis: Basis? {
+        guard tabIsShown else { return nil }
+        return Basis(log: model.logRevision, read: read, records: records?.value, sets: sets?.value, setsAt: sets?.fetchedAt, weeks: weeks?.value,
+                     goalKg: board.goal(exerciseId)?.targetE1rmKg, unit: unit, today: model.localDate)
+    }
+
     /// This phone's log is laid over the sets, so one just logged is here too.
-    var page: LiftPage {
-        _ = model.logRevision
+    private func build(_ b: Basis) {
         let log = (try? model.account?.log.all()) ?? []
-        let facts = LiftFacts(records: records?.value, sets: sets, weeks: weeks?.value, goalKg: board.goal(exerciseId)?.targetE1rmKg,
-                              exerciseId: exerciseId, log: log)
-        return LiftPage.build(facts, unit: unit, today: model.localDate, timeZone: .current)
+        let facts = LiftFacts(records: b.records, sets: sets, weeks: b.weeks, goalKg: b.goalKg, exerciseId: exerciseId, log: log)
+        built = Built(page: LiftPage.build(facts, unit: b.unit, today: b.today, timeZone: .current), read: b.read)
     }
 
     var body: some View {
-        let page = self.page
         ScrollView {
             VStack(alignment: .leading, spacing: Tokens.s8) {
-                header(page)
-                if let chart = page.chart { LiftChartView(chart: chart).cardStyle(radius: Tokens.radiusCard) }
-                if read, let source = model.account?.records {
-                    LiftGoalRow(exerciseId: exerciseId, latestKg: records?.value.recentE1rms.first?.bestE1rmKg, board: board, unit: unit, source: source)
-                }
-                LiftSessionsCard(sessions: page.sessions, shown: 5) { openSession = $0 }
-                if let weeks = page.weeks { SetWeeksView(weeks: weeks).cardStyle(radius: Tokens.radiusCard) }
-                LiftRecordsCard(page: page)
-                if records?.value.truncated == true { dim(RecordWords.longLog) }
+                header
+                if let page = built?.page { cards(page) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(Theme.gutter)
@@ -63,29 +82,41 @@ struct LiftView: View {
         .navigationTitle("Lift")
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(item: $openSession) { SessionDetailView(id: $0) }
+        .onChange(of: basis, initial: true) { _, now in if let now { build(now) } }
         .task { await load() }
         .onChange(of: model.localRevision) { Task { await load() } }
         .refreshable { await load() }
     }
 
+    @ViewBuilder
+    func cards(_ page: LiftPage) -> some View {
+        if let chart = page.chart { LiftChartView(chart: chart).cardStyle(radius: Tokens.radiusCard) }
+        if read, let source = model.account?.records {
+            LiftGoalRow(exerciseId: exerciseId, latestKg: records?.value.recentE1rms.first?.bestE1rmKg, board: board, unit: unit, source: source)
+        }
+        LiftSessionsCard(sessions: page.sessions, shown: 5) { openSession = $0 }
+        if let weeks = page.weeks { SetWeeksView(weeks: weeks).cardStyle(radius: Tokens.radiusCard) }
+        LiftRecordsCard(page: page)
+        if records?.value.truncated == true { dim(RecordWords.longLog) }
+    }
+
     // MARK: The number
 
-    @ViewBuilder
-    func header(_ page: LiftPage) -> some View {
+    @ViewBuilder var header: some View {
         Text(name ?? (nameFailed ? Records.unnamed : " ")).font(Typeface.sans(28, .heavy, relativeTo: .title)).foregroundStyle(Theme.text)
             .accessibilityAddTraits(.isHeader)
         if name == nil, nameFailed { dim("Couldn’t load this lift’s name.") }
         if let records, let stale = records.stale { StaleNote(stale: stale, asOf: records.fetchedAt) }
         else if let sets, let stale = sets.stale { StaleNote(stale: stale, asOf: sets.fetchedAt) }
-        if let lead = page.lead {
+        if let lead = built?.page.lead {
             LiftLeadView(lead: lead)
         }
-        if !read {
+        if !read || built?.read != true {
             ProgressView().frame(maxWidth: .infinity, minHeight: 120)
         } else if records == nil || sets == nil {
             dim(records == nil ? "Couldn’t load this lift’s records." : "Couldn’t load this lift’s sessions.")
             Button("Try again") { Task { await load() } }.buttonStyle(LinkButtonStyle())
-        } else if page.lead == nil, page.sessions.isEmpty, page.allRecords.isEmpty {
+        } else if let page = built?.page, page.lead == nil, page.sessions.isEmpty, page.allRecords.isEmpty {
             dim(RecordWords.noSetsForLift)
         }
     }
