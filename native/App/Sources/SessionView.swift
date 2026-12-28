@@ -1230,12 +1230,13 @@ struct EndView: View {
     var isEmpty: Bool { model.endCount?.confirmedEmpty == true }
 
     var body: some View {
+        let against = model.against
         VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: Tokens.s9) {
                     Button("‹ Back") { dismiss() }.buttonStyle(LinkButtonStyle())
-                    lead
-                    if !model.sets.isEmpty || !model.skips.isEmpty { lifts }
+                    lead(against)
+                    if !model.sets.isEmpty || !model.skips.isEmpty { lifts(against) }
                     effort
                     bodyweight
                     note
@@ -1251,6 +1252,7 @@ struct EndView: View {
         .toolbar(.hidden, for: .navigationBar)
         .task {
             model.error = nil // an earlier refusal is not about finishing
+            model.readHistories()
             await model.confirmEmptiness()
         }
         .onChange(of: phase) { _, now in if now != .active { model.keepEnd() } }
@@ -1261,12 +1263,19 @@ struct EndView: View {
         }
     }
 
-    var lead: some View {
+    func lead(_ against: [String: LastTime.Answer]) -> some View {
         VStack(alignment: .leading, spacing: Tokens.s3) {
             Text(SessionPage.title(session: model.session.id, label: model.session.label, lifts: [])).eyebrow(weight: .bold)
             TimelineView(.periodic(from: .now, by: 30)) { ctx in
                 Text(model.finishLead(now: ctx.date)).font(Words.title).foregroundStyle(Theme.text)
                     .accessibilityIdentifier("finish-lead")
+            }
+            if let line = model.summary(against) {
+                WorkoutSummaryLine(text: line)
+                // Counts of some of the lifts are not left to look like all of them.
+                if let unread = LastTime.unknown(against.values.count { $0 == .unknown }, of: against.count) {
+                    Text(unread).font(Words.note).foregroundStyle(Theme.textDim)
+                }
             }
             if let line = model.receiptLine {
                 Text(line).font(Words.note).foregroundStyle(model.needReview > 0 ? Theme.danger : Theme.textDim)
@@ -1275,10 +1284,11 @@ struct EndView: View {
         }
     }
 
-    var lifts: some View {
+    func lifts(_ against: [String: LastTime.Answer]) -> some View {
         VStack(alignment: .leading, spacing: Tokens.s8) {
             ForEach(Array(model.finishedLifts.enumerated()), id: \.offset) { _, lift in
-                FinishedLiftRow(lift: lift, unit: model.unit)
+                // The sets the line above counted it against, with their day.
+                FinishedLiftRow(lift: lift, unit: model.unit, last: lift.last.isEmpty ? nil : against[lift.exerciseId]?.lastTime?.detail)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1374,6 +1384,7 @@ struct EndView: View {
 struct FinishedLiftRow: View {
     let lift: FinishedLift
     let unit: LoadUnit
+    var last: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: Tokens.s1) {
@@ -1382,7 +1393,7 @@ struct FinishedLiftRow: View {
                 .foregroundStyle(lift.sets.isEmpty ? Theme.textDim : Theme.text)
             if let best = Bests.words(lift.bests) { Text(best).font(Words.noteStrong).foregroundStyle(Theme.accent) }
             if let rest = lift.skippedRest { Text(rest).font(Words.note).foregroundStyle(Theme.textDim) }
-            if let last = lift.lastTime(unit) { Text(last).font(Words.note).foregroundStyle(Theme.textDim) }
+            if let last = lift.sets.isEmpty ? nil : last ?? lift.lastTime(unit) { Text(last).font(Words.note).foregroundStyle(Theme.textDim) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)

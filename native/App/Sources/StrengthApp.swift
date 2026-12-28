@@ -87,7 +87,8 @@ final class PushDelegate: NSObject, UIApplicationDelegate {
     // to do: the next launch asks again, and the rest alert is local.
 }
 
-/// The end-of-rest notification also shows while the app is open (once).
+/// The end-of-rest notification also shows while the app is open (once), and
+/// an alert that asks how something feels opens the check-in when tapped.
 final class ForegroundNotifications: NSObject, UNUserNotificationCenterDelegate {
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
                                 withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
@@ -95,6 +96,21 @@ final class ForegroundNotifications: NSObject, UNUserNotificationCenterDelegate 
         let pushed = notification.request.trigger is UNPushNotificationTrigger
         let quiet = pushed && !PushAlert.showsWhileOpen(kind: content.userInfo["kind"] as? String)
         completionHandler(quiet ? [] : [.banner, .sound])
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                withCompletionHandler completionHandler: @escaping () -> Void) {
+        let request = response.notification.request, kind = request.content.userInfo["kind"] as? String
+        // Swiped away is not opened, and only the server's alerts have these kinds.
+        if response.actionIdentifier == UNNotificationDefaultActionIdentifier, request.trigger is UNPushNotificationTrigger,
+           PushAlert.opensCheckIn(kind: kind) {
+            let isMorning = PushAlert.asksOfTheMorning(kind: kind)
+            Task { @MainActor in
+                Asks.shared.isMorningPain = isMorning
+                Asks.shared.place = .checkIn
+            }
+        }
+        completionHandler()
     }
 }
 
@@ -132,7 +148,7 @@ struct RootView: View {
         .fullScreenCover(item: $model.presentedSession) { s in
             if let account = model.account {
                 SessionView(model: SessionModel(session: s, account: account, rest: rest,
-                                                deviceUnit: model.settings.unit))
+                                                deviceUnit: model.settings.unit, isOnline: { model.isOnline }))
                     .modifier(AskedCheckIn())
             }
         }

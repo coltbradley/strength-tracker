@@ -46,14 +46,15 @@ struct RunTotalsView: View {
     var isOpen = true
     var holds: CGFloat = 360
     var settled: () -> Void = {}
+    @Environment(\.trackWeekStart) private var weekStart
 
     var body: some View {
-        let reads = reads, zone = timeZone, today = today
+        let reads = reads, zone = timeZone, today = today, weekStart = weekStart
         if isOpen { RunRangePicker(range: $range) }
         // Every range is made here, away from the main thread and once for each answer.
         BlockRead(reload: reload, timeZone: timeZone, holds: holds, settled: settled, load: {
             await reads.runHistory(today: today).map {
-                Cached(value: RunTotalsModel.build($0.value, timeZone: zone), fetchedAt: $0.fetchedAt, stale: $0.stale)
+                Cached(value: RunTotalsModel.build($0.value, timeZone: zone, startsOn: weekStart), fetchedAt: $0.fetchedAt, stale: $0.stale)
             }
         }) { model in
             if let page = model?.page(range) {
@@ -62,6 +63,8 @@ struct RunTotalsView: View {
                 NoteText(RunTotalsModel.empty)
             }
         }
+        // Another first day of the week makes every range again.
+        .id(weekStart)
     }
 }
 

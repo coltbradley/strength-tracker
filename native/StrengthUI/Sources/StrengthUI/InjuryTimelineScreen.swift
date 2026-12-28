@@ -34,10 +34,11 @@ public struct InjuryTimelineScreen: View {
                     } else {
                         timeline(model)
                         ForEach(model.episodes) { episode($0) }
+                        if let scale = model.painScale { NoteText(scale).accessibilityIdentifier("injury-pain-scale") }
                     }
                     if !model.flags.isEmpty { flags(model.flags) }
                     if !model.earlier.isEmpty { TextList(label: "Before that", one: "injury", chart: "injuries-earlier", rows: model.earlier) }
-                    if !data.episodes.isEmpty { FoldSection("How this is made", line: nil, fold: .list("injuries-meaning")) { VStack(alignment: .leading, spacing: 8) { ForEach(InjuryTimeline.meaning, id: \.self) { NoteText($0) } } } }
+                    if !data.episodes.isEmpty { FoldSection("How this is made", line: nil, fold: .list("injuries-meaning")) { VStack(alignment: .leading, spacing: 8) { ForEach(model.meaning, id: \.self) { NoteText($0) } } } }
                 }
                 .padding(16)
                 .frame(maxWidth: 760, alignment: .leading)

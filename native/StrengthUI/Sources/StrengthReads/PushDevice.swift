@@ -113,4 +113,11 @@ public enum PushAlert {
     /// Whether an alert that arrives while the app is open shows. A rest's does
     /// not: the open app has its own timer, and one rest is one alert.
     public static func showsWhileOpen(kind: String?) -> Bool { kind != "rest" }
+
+    /// Whether tapping it opens the check-in: it asks how a pain feels, or
+    /// whether anything bothers you, and that is where the answer goes.
+    public static func opensCheckIn(kind: String?) -> Bool { asksOfTheMorning(kind: kind) || kind == "ostrc_weekly" }
+
+    /// "How does it feel this morning?": a pain rated then is the morning's, so it is not asked again.
+    public static func asksOfTheMorning(kind: String?) -> Bool { kind == "next_morning_pain" }
 }

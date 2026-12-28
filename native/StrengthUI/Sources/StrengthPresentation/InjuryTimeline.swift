@@ -78,6 +78,10 @@ public struct InjuryTimeline: Equatable, Sendable {
     /// The kinds of week that are drawn.
     public var impacts: [Impact]
     public var hasEstimates: Bool
+    /// "How this is made". The weekly questions are only told of where an answer to them is shown.
+    public var meaning: [String]
+    /// Which way a pain number goes, where one is shown.
+    public var painScale: String?
 
     public static let title = "Injuries, week by week"
     public static let empty = "No injuries saved. One you name at a check-in is kept here, week by week."
@@ -85,12 +89,12 @@ public struct InjuryTimeline: Equatable, Sendable {
     public static let loadTitle = "Training load each week, this one so far"
     public static let flagsTitle = "Red flags you reported"
     public static let beside = "Load is here so you can look back. Side by side does not say one caused the other."
-    public static let meaning = [
+    static func meaning(hasScores: Bool) -> [String] { [
         "Each injury has a mark for every week it was open. A week with several check-ins shows the most serious answer.",
         LoadTrendModel.formula + " A week without a bar had none to show.",
-        "Pain is from 0 to 10, as you gave it. The weekly questions make a score from 0 to 100, counted by the rules of the version you answered. Scores of two versions are not compared.",
+        hasScores ? "The weekly questions make a score from 0 to 100, and more is worse. It is counted by the rules of the version you answered, and scores of two versions are not compared." : nil,
         "An injury your coach suggested is only here once you have said it is one.",
-    ]
+    ].compactMap { $0 } }
 
     /// `all` is what the page's own range asks for.
     public static func build(_ d: InjuryTimelineData, timeZone: TimeZone) -> InjuryTimeline {
@@ -106,6 +110,9 @@ public struct InjuryTimeline: Equatable, Sendable {
         let (inside, before) = d.episodes.reduce(into: ([InjuryEpisode](), [InjuryEpisode]())) { all, e in
             if (e.closedOn.flatMap(Dates.dayNumber) ?? today) >= first { all.0.append(e) } else { all.1.append(e) }
         }
+        let shown = Set(inside.map(\.id))
+        let hasScores = d.scores.contains { s in shown.contains(s.episodeId) && (monday(s.recallEnd).map(axis.mondays.contains) ?? false) }
+        let hasPain = d.pains.contains { p in shown.contains(p.episodeId) && (when(p.capturedAt).flatMap(monday).map(axis.mondays.contains) ?? false) }
         let episodes = inside.map { e -> Episode in
             let from = monday(e.openedOn) ?? first, to = e.closedOn.flatMap(monday) ?? axis.mondays.last ?? first
             let said = Dictionary(grouping: d.checkins.filter { $0.episodeId == e.id }) { monday($0.localDate) ?? 0 }
@@ -146,7 +153,8 @@ public struct InjuryTimeline: Equatable, Sendable {
         let drawn = Set(episodes.flatMap(\.weeks).map(\.impact))
         return InjuryTimeline(axis: axis, bars: bars, loadTop: max(1, bars.map { $0.rated + $0.estimated }.max() ?? 1), episodes: episodes,
                               earlier: before.enumerated().map { WeekText(monday: $0, title: name($1), text: dates($1)) },
-                              flags: flags, impacts: Impact.allCases.filter(drawn.contains), hasEstimates: bars.contains { $0.estimated > 0 })
+                              flags: flags, impacts: Impact.allCases.filter(drawn.contains), hasEstimates: bars.contains { $0.estimated > 0 }, meaning: meaning(hasScores: hasScores),
+                              painScale: hasPain ? "Pain is as you gave it: 0 is no pain, 10 is the worst pain." : nil)
     }
 
     static func name(_ e: InjuryEpisode) -> String {
