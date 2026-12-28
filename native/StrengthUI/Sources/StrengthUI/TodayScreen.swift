@@ -257,28 +257,4 @@ struct TodayNotices: View {
         }
     }
 }
-
-struct WeekStrip: View {
-    let days: [StripDay]
-
-    var body: some View {
-        HStack(spacing: 4) {
-            ForEach(days) { day in
-                VStack(spacing: 4) {
-                    Text(day.letter).font(Words.smallStrong)
-                    HStack(spacing: 3) {
-                        ForEach(Array(day.marks.enumerated()), id: \.offset) { ModalityMark(modality: $1.modality, filled: $1.filled) }
-                    }
-                    .frame(height: 10)
-                    Text(day.number).font(Words.small).monospacedDigit()
-                }
-                .frame(maxWidth: 64)
-                .padding(.vertical, 6)
-                .background(day.isToday ? AnyShapeStyle(Theme.key) : AnyShapeStyle(.clear), in: RoundedRectangle(cornerRadius: 8))
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(day.spoken)
-            }
-        }
-    }
-}
 #endif
