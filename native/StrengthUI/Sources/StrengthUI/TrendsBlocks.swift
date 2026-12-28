@@ -44,6 +44,11 @@ struct BlockRead<T: Sendable, Content: View>: View {
             }
         }
         .task(id: reload) {
+            // What was read earlier today is on screen at once; the answer replaces it.
+            if case .loading = phase, let saved = await SavedCopy.ofToday(timeZone, load), !Task.isCancelled {
+                phase = .loaded(saved)
+                settled()
+            }
             let answer = await load()
             // A newer refresh may have finished first.
             guard !Task.isCancelled else { return }

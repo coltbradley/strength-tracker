@@ -84,6 +84,11 @@ public struct TrainingTrendsScreen: View {
             hasWaited = true
         }
         .task(id: reload) {
+            let reads = reads
+            // The blocks are only asked for once their order is known.
+            if page == nil, let saved = await SavedCopy.ofToday(timeZone, { await reads.trendsLead() }), !Task.isCancelled {
+                page = TrendsPage.build(saved.value)
+            }
             let lead = await reads.trendsLead()
             guard !Task.isCancelled else { return }
             page = TrendsPage.build(lead?.value)
@@ -92,15 +97,23 @@ public struct TrainingTrendsScreen: View {
         // Read here, not in its block: with nothing to say there is no block.
         .task(id: reload) {
             notices.opened()
-            let answer = await reads.noticing(TrendWindow.ending(today, weeks: 8))
+            let reads = reads, window = TrendWindow.ending(today, weeks: 8)
+            if case .loading = noticed, let saved = await SavedCopy.ofToday(timeZone, { await reads.noticing(window) }), !Task.isCancelled {
+                hear(saved)
+            }
+            let answer = await reads.noticing(window)
             guard !Task.isCancelled else { return }
-            let wasShown = isShown
-            let heard = answer.map {
-                Noticed.loaded(NoticingModel.build($0.value, timeZone: timeZone), TrendsText.age($0.stale, $0.fetchedAt, timeZone))
-            } ?? .failed
-            notices.heard(Self.has(heard), isPageShown: wasShown)
-            noticed = heard
+            hear(answer)
         }
+    }
+
+    private func hear(_ answer: Cached<NoticingData>?) {
+        let wasShown = isShown
+        let heard = answer.map {
+            Noticed.loaded(NoticingModel.build($0.value, timeZone: timeZone), TrendsText.age($0.stale, $0.fetchedAt, timeZone))
+        } ?? .failed
+        notices.heard(Self.has(heard), isPageShown: wasShown)
+        noticed = heard
     }
 
     var isShown: Bool {

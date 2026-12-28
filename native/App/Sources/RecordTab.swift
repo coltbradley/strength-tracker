@@ -154,6 +154,8 @@ struct RunReadsView<Content: View>: View {
     @Environment(\.tabIsShown) private var tabIsShown
     @State private var reads: RunReads.Source?
     @State private var zone: TimeZone?
+    /// `zone` is this visit's answer, not only the saved copy of one.
+    @State private var isZoneRead = false
     @State private var asked = false
     @State private var reload = 0
 
@@ -188,11 +190,23 @@ struct RunReadsView<Content: View>: View {
         .onChange(of: tabIsShown) { _, isShown in if isShown { reload += 1 } }
         .task(id: reload) {
             if reads == nil { reads = RunReads.source(for: model) }
-            guard zone == nil else { return }
-            let answer = AccountDay.zone(await reads?.accountTimeZone())
+            guard !isZoneRead else { return }
+            let source = reads
+            // The account's calendar as last read, so that the page need not wait for it.
+            if zone == nil {
+                let saved = AccountDay.zone(await SavedCopy.of { await source?.accountTimeZone() })
+                guard !Task.isCancelled else { return }
+                zone = saved
+            }
+            let answer = AccountDay.zone(await source?.accountTimeZone())
             guard !Task.isCancelled else { return }
-            zone = answer
             asked = true
+            guard let answer else { return }
+            isZoneRead = true
+            let before = zone
+            zone = answer
+            // Drawn on another calendar: everything is read again on the right one.
+            if let before, before != answer { reload += 1 }
         }
     }
 }
