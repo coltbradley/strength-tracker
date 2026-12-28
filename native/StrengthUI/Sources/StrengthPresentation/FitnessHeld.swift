@@ -31,6 +31,8 @@ extension Fitness {
             public var pace: String
             public var change: String
             public var isClear: Bool
+            /// Seconds from then to now; fewer is faster.
+            public var by: Int
         }
 
         public var kind: Kind
@@ -53,6 +55,7 @@ extension Fitness {
         /// Whether the heart rate is the zone's own edge, not the one run at most.
         public var isAtEdge: Bool
         public var bpm: Double
+        public var isTrail: Bool
     }
 
     /// The pace run lately at the top of a zone: the only pace ever said of a heart-rate zone.
@@ -210,7 +213,7 @@ extension Fitness {
             if ago == 30, !isClear { continue }
             far = c
             steps.append(.init(id: ago, when: ago == 365 ? "A year ago" : ago == 30 ? "A month ago" : "\(ago == 91 ? 3 : 6) months ago", pace: pace(c.then.speed),
-                               change: isClear ? "\(words(by)) now" : "no clear change", isClear: isClear))
+                               change: isClear ? "\(words(by)) now" : "no clear change", isClear: isClear, by: by))
         }
         func when(_ c: HeldTrend.Change) -> String {
             switch c.ago {
@@ -250,7 +253,7 @@ extension Fitness {
         return Held(kind: kind, title: title, sentence: sentence, note: more.isEmpty ? nil : more.joined(separator: " "), steps: steps, dots: dots, lines: lines,
                     axis: MonthAxis(dots.map(\.day)), rows: rows,
                     key: "Each dot is one \(found.isTrail ? "trail run" : "road run") at \(heart), evened out for warm air. The band is where your pace most likely was. Higher is faster.",
-                    spoken: "\(title), \(TrendsText.count(dots.count, "run")). \(sentence)", saysChange: !clear.isEmpty, isAtEdge: isAtEdge, bpm: found.bpm)
+                    spoken: "\(title), \(TrendsText.count(dots.count, "run")). \(sentence)", saysChange: !clear.isEmpty, isAtEdge: isAtEdge, bpm: found.bpm, isTrail: found.isTrail)
     }
 
     /// "June".

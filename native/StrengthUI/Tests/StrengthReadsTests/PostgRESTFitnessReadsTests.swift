@@ -44,6 +44,33 @@ struct PostgRESTFitnessReadsTests {
         #expect(offline.digests.count == 1 && samples() == 2)
     }
 
+    @Test("VO2 max: only days with one, and a server without the column answers none")
+    func vo2Max() async throws {
+        let s = StubServer()
+        s.route("wellness_daily", 200, #"[{"day":"2026-12-01","vo2max_running":51.2},{"day":"2026-12-04","vo2max_running":"51.6"}]"#)
+        let got = try #require(await makeReads(s).fitnessVO2Max(since: "2026-09-08")).value
+        #expect(got == [VO2MaxReading(day: "2026-12-01", value: 51.2), VO2MaxReading(day: "2026-12-04", value: 51.6)])
+        let q = s.query("wellness_daily")
+        #expect(q["day"] == ["gte.2026-09-08"] && q["vo2max_running"] == ["not.is.null"] && q["source"] == ["eq.garmin"])
+        s.route("wellness_daily", 400, #"{"code":"42703","message":"column wellness_daily.vo2max_running does not exist"}"#)
+        #expect(try #require(await makeReads(s).fitnessVO2Max(since: nil)).value == [])
+        s.route("wellness_daily", 500, "{}")
+        #expect(await makeReads(s).fitnessVO2Max(since: nil) == nil)
+    }
+
+    @Test("the two heart rates: nights at rest, and the highest of runs with how each was measured")
+    func heart() async throws {
+        let s = StubServer()
+        s.route("wellness_daily", 200, #"[{"resting_hr":48},{"resting_hr":50}]"#)
+        s.route("v_live_activities", 200, #"[{"id":"a1","sport":"run","started_at":"2026-10-01T06:00:00Z","max_hr":188},{"id":"a2","sport":"run","started_at":"2026-10-02T06:00:00Z","max_hr":186}]"#)
+        s.route("activity_streams", 200, #"[{"activity_id":"a2","channel":"rr","sample_count":900}]"#)
+        s.route("v_activity_annotations", 200, #"[{"activity_id":"a1","hr_source":"wrist"}]"#)
+        let got = try #require(await makeReads(s).fitnessHeart(today: "2026-12-08")).value
+        #expect(got.resting == [48, 50] && got.peaks.map(\.maxHr) == [188, 186] && got.peaks[0].hrSource == "wrist" && got.peaks[1].beats == 900)
+        #expect(s.query("wellness_daily")["day"] == ["gte.2026-09-09"] && s.query("v_live_activities")["started_at"] == ["gte.2024-12-08T00:00:00Z"])
+        #expect(!s.requests.contains { $0.url!.absoluteString.contains("samples") })
+    }
+
     @Test("a run that does not come is counted as missing")
     func missing() async throws {
         let s = server(), reads = makeReads(s), runs = try #require(await reads.fitnessRuns(since: nil)).value

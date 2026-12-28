@@ -6737,6 +6737,23 @@ await db.exec("reset role;");
     assertEq(cols.filter((c) => /score|readiness|battery|composite|stress/.test(c)), [], "no composite column");
   });
 
+  await check("watch fitness: a VO2 max is one more reading of the day, moves no other, and is in no wellness signal", async () => {
+    // As the sync's upsert sends it: only its own columns.
+    const put = (user, d, v) => asService(`insert into wellness_daily (user_id, day, source, origin, vo2max_running)
+      values ($1, $2, 'garmin', 'garmin_api', $3)
+      on conflict (user_id, day, source) do update set origin = excluded.origin, vo2max_running = excluded.vo2max_running`, [user, d, v]);
+    await put(GA, "2026-11-01", 51.2);
+    await put(GA, "2026-11-04", 51.6);
+    await put(GB, "2026-11-01", 44);
+    const mine = (await asUser(GA, `select day::text, resting_hr, vo2max_running::float8 as v from wellness_daily where vo2max_running is not null order by day`)).rows;
+    assertEq(mine, [{ day: "2026-11-01", resting_hr: 48, v: 51.2 }, { day: "2026-11-04", resting_hr: null, v: 51.6 }], "own rows, the night's readings untouched");
+    assertEq((await asUser(GA, `select distinct item from v_wellness_signals order by 1`)).rows.map((r) => r.item).filter((i) => /vo2/.test(i)), [], "not a nightly signal");
+    for (const v of [0, 9.9, 120]) assertEq(await attemptCode(() => put(GA, "2026-11-05", v)), "23514", `${v} is no VO2 max`);
+    const typed = await attemptCode(() => asUser(GA, `update wellness_daily set vo2max_running = 70 returning day`));
+    const after = (await db.query(`select max(vo2max_running)::float8 as v from wellness_daily where user_id = $1`, [GA])).rows[0].v;
+    assertEq(after, 51.6, `the athlete cannot write one (${typed})`);
+  });
+
   await check("EB-15: scale bodyweight lands through bodyweight_log with provenance and reads in v_bodyweight", async () => {
     await asService(`insert into bodyweight_log (id, user_id, measured_at, weight_kg, origin, source_device, external_id)
       values (gen_random_uuid(), $1, '2026-11-10T06:30:00Z', 74.8, 'garmin_api', 'INDEX_SCALE', '1700000000123')`, [GA]);
@@ -11809,8 +11826,9 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
   const ZF = "00000000-0000-4000-8000-0000000f6006"; // LTHR 172, then an AeT too
   const ZG = "00000000-0000-4000-8000-0000000f6007"; // AeT only
   const ZH = "00000000-0000-4000-8000-0000000f6008"; // no anchor, then a pair the rule blocks
+  const ZW = "00000000-0000-4000-8000-0000000f6009"; // the watch's threshold, and nothing else at first
   await db.exec(`insert into auth.users (id, email) values ('${ZF}', 'zf@example.test'), ('${ZG}', 'zg@example.test'),
-    ('${ZH}', 'zh@example.test');`);
+    ('${ZH}', 'zh@example.test'), ('${ZW}', 'zw@example.test');`);
   // An activity with exactly these samples; channels absent from `o` are not recorded.
   const sampled = async (user, elapsed, time, hr, o = {}) => {
     const id = (await db.query(
@@ -11891,6 +11909,37 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     // Every 20 s: 20 s intervals hold, 21 s does not, a 19 s tail holds.
     const [c] = await zoneTime(ZF, await sampled(ZF, 100, [0, 20, 40, 60, 81], [130, 130, 150, 150, 175], { stride: 20 }));
     assertEq([inZone(c), c.uncovered_s, c.total_s], [[0, 40, 20, 0, 19], 21, 100], "greatest(15, stride)");
+  });
+
+  await check("watch fitness: the watch's threshold is a proposal, never an anchor, and never over a test", async () => {
+    const ask = async (bpm) => (await asService(`select propose_watch_threshold($1, $2) as ok`, [ZW, bpm])).rows[0].ok;
+    const noise = num((await db.query(`select guardrail_param($1, 'zones.change_threshold', 'hr_bpm') as n`, [ZW])).rows[0].n);
+    assertEq(await ask(168), true, "nothing on record: proposed");
+    assertEq(await ask(175), false, "one waits: nothing more");
+    const [p] = (await asUser(ZW, `select * from v_zone_set_proposals`)).rows;
+    assertEq([p.anchor, p.method, num(p.value), p.confidence, p.proposed_by], ["lthr", "watch_estimate", 168, "low", "engine"], "what it is, and how far to trust it");
+    assertEq([p.inputs.origin, p.inputs.current_value], ["garmin_api", null], "where it came from");
+    const [prov] = (await db.query(`select state_doc_sha256, state_version, prompt_version, model_id from zone_sets where id = $1`, [p.zone_set_id])).rows;
+    assert(prov.state_doc_sha256 && prov.state_version && prov.prompt_version === null && prov.model_id === null, "fingerprinted, and no model's");
+    assertEq((await asUser(ZW, `select * from v_zone_sets`)).rows, [], "not an anchor");
+    assertEq((await asUser(ZW, `select zone_set_zones($1) as z`, [ZW])).rows[0].z.hr ?? null, null, "and sets no zones");
+    assertEq(await attemptCode(() => asService(`update zone_sets set confirmed_at = now() where id = $1`, [p.zone_set_id])), "42501", "only the athlete confirms");
+    assertEq(await attemptCode(() => asUser(ZW, `select propose_watch_threshold('${ZW}', 170)`)), "42501", "a signed-in session cannot call it");
+    assertEq(await attemptCode(() => asService(`select propose_watch_threshold('${ZW}', 60)`)), "22023", "60 bpm is no threshold");
+
+    await asUser(ZW, `update zone_sets set dismissed_at = now() where id = $1`, [p.zone_set_id]);
+    assertEq(await ask(168 + noise), false, "dismissed: the same again, within the noise, is not brought back");
+    assertEq(await ask(168 + noise + 1), true, "a real change is");
+    await asUser(ZW, `update zone_sets set confirmed_at = now() where user_id = $1 and dismissed_at is null`, [ZW]);
+    assertEq((await asUser(ZW, `select method, confidence from v_zone_sets`)).rows, [{ method: "watch_estimate", confidence: "low" }], "confirmed by them, it is their anchor");
+    assertEq(await ask(168 + noise + 1), false, "nothing new");
+    assertEq(await ask(168 + 3 * noise + 2), true, "it moved: proposed over the watch's own earlier one");
+    await asUser(ZW, `update zone_sets set dismissed_at = now() where user_id = $1 and confirmed_at is null and dismissed_at is null`, [ZW]);
+    await anchor(ZW, "lthr", "tt_30min", 171);
+    assertEq(await ask(200), false, "a time trial outranks the watch");
+    await anchor(ZW, "lthr", "tt_30min", 171, { on: day(-120) });
+    assertEq(await ask(200), true, "until it is stale");
+    assertEq(await attemptCode(() => anchor(ZW, "aet_hr", "watch_estimate", 150)), "23514", "for the lactate threshold alone");
   });
 
   await check("ST-101: HR zone time: no heart rate, no anchor and a blocked pair are outcomes with no zones, never zeros", async () => {

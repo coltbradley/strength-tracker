@@ -59,7 +59,7 @@ const ANCHOR_READING =
   "designated source counts, in_use). confidence follows the method " +
   "(spec: lab, 2-3 time trials, a 30-min TT, CP efforts are high; training " +
   "bests, DFA-alpha1, a drift test, race efforts are medium; a race plus " +
-  "one effort, MAF, a number set by hand and shares of a maximum HR are low). stale: measured more than 12 weeks ago or " +
+  "one effort, MAF, a number set by hand, shares of a maximum HR and watch_estimate, the watch's own figure, are low). stale: measured more than 12 weeks ago or " +
   "a 14+ day running gap since; say so before using it. Without a confirmed " +
   "AeT the Z2/Z3 boundary is 0.90 x LTHR, an ESTIMATE: say that too.";
 
@@ -123,7 +123,9 @@ export function registerGetZoneSets(server: McpServer, db: Db, ctx: RequestConte
           db.client.from("v_zone_set_proposals").select(
             "zone_set_id, anchor, method, confidence, value, d_prime_m, w_prime_j, power_source, measured_on, " +
               "proposed_by, proposed_at, current_value",
-          ).eq("user_id", db.ownerId).order("proposed_at", { ascending: true }),
+            // The watch's own figure is a third party's reading (data_origin_policy): the model
+            // sees it once the athlete has made it their threshold, not while it only waits.
+          ).eq("user_id", db.ownerId).neq("method", "watch_estimate").order("proposed_at", { ascending: true }),
           db.client.rpc("zone_set_zones", { p_user: db.ownerId }),
           db.client.from("athlete_training_prefs").select("power_source")
             .eq("user_id", db.ownerId).maybeSingle(),

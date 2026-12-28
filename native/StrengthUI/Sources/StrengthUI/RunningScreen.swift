@@ -88,6 +88,7 @@ public struct RunningScreen: View {
                 }
             }
         }
+        if let watch = f.watch { WatchVO2MaxCard(model: watch) }
         CardFrame(title: Fitness.driftTitle) {
             if let t = f.drift { MonthsChart(trend: t, id: "fitness-drift", open: openRun) } else { NoteText(f.driftMissing) }
         }

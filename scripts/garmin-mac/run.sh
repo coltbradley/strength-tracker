@@ -8,6 +8,7 @@
 #                                             rejected or before its Retry-After
 #   scripts/garmin-mac/run.sh backfill        all the history Garmin lists
 #   scripts/garmin-mac/run.sh routes          GPS routes for held activities (ST-178)
+#   scripts/garmin-mac/run.sh fields          which fitness fields Garmin gives this key (names, never values)
 #
 # Prints JSON lines only (counts and errors), never a secret. Under launchd
 # they go to ~/Library/Logs/strength-tracker/garmin-pull.log; by hand, to the

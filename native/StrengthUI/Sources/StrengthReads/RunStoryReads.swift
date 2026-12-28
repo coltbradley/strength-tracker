@@ -35,6 +35,8 @@ public struct LongRun: Codable, Sendable, Equatable, Identifiable {
     public var beats: Int?
     /// Left against right on the ground was measured, which a strap or a pod does and a watch does not.
     public var hasBalance = false
+    /// The highest heart rate the file recorded, where it was read.
+    public var maxHr: Double?
     /// Empty for a run that is too short, or that only has laps.
     public var streams: [ActivityStream] = []
 

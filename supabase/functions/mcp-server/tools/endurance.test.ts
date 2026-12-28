@@ -141,6 +141,14 @@ Deno.test("get_wellness: per-origin policy, 7-day means with counts, no composit
   assertEquals(policyCalls.length > 0 && policyCalls.every((c) => (c.args as { p_user: string }).p_user === TEST_USER), true);
 });
 
+Deno.test("get_wellness: a day with nothing but the watch's VO2 max is no night, shown or withheld", async () => {
+  const none = { source: "garmin", origin: "garmin_api", resting_hr: null, hrv_overnight_ms: null, sleep_s: null };
+  const t = toolHarness(registerGetWellness, "get_wellness", { wellness_daily: [{ day: "2026-09-10", ...none }] }, undefined, undefined, eligible((o) => o === "manual"));
+  const body = payload(await t.run({ to: "2026-09-10" }));
+  assertEquals([body.data.days, body.metadata.withheld], [[], 0]);
+  assertEquals(t.calls[0].columns.includes("vo2max"), false, "and it is not read");
+});
+
 Deno.test("endurance tools are read-only", () => {
   for (const [reg, name] of [
     [registerGetActivities, "get_activities"],

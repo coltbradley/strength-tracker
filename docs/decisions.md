@@ -10941,3 +10941,64 @@ page: Program has them, and there they can be opened.
 - **The coach** can propose a number the athlete names and read the history. There is still no tool that confirms.
 - **Planned runs** marked easy or recovery, or called threshold, show the range from the current zones unless the coach gave a figure.
   Afterwards the page says how long that was held, by the zones of that day and only with a chest strap.
+
+## 2026-12-28: VO2 max and threshold heart rate from the watch (feat/vo2max)
+
+The athlete asked for VO2 max and any other reading worth having, as signal and not as more data. Two came in. Migration
+`20261229220000_watch_fitness.sql`; rules in `docs/rules/endurance-and-wellbeing.md`, "What the watch works out".
+
+- **VO2 max is kept because its change can be used, not its level.** Against a laboratory a Garmin was 4 to 10% off on average and too
+  low in the highly trained, but gave nearly the same answer twice (ICC 0.99; Forerunner 245, 35 athletes, PMC12881131). Heat, hills
+  and a wrist sensor move it for a while. No study was found that follows its change beside a laboratory's over months, or on trails.
+- **One answer on the page.** "Speed at the same heart rate" stays the answer to "are you getting fitter"; VO2 max stands under it and
+  says in one sentence whether it agrees. Where they differ it says to go by the speed; why is under "How this is worked out". It gives
+  one thing to do, and only when it applies: up, agreeing and no threshold tested since, test it again.
+- **When a change is said:** the first and last third differ by 2 points or more (3 when the readings span under nine months), by twice the
+  usual scatter, and by what `MonthsChange` asks. Simulated for an estimate that wanders by 1 point over three weeks and is read three
+  times a week, with no real change: said in about 1 of 100 years, 2 of 100 spans of nine months and 1 of 100 quarters (with 2 points a
+  quarter was wrong 6 times in 100). A true change of 4 points is said about 3 times in 4 over a year and 1 in 3 over a quarter. An
+  estimate that wanders wider or slower is said to have moved more often (up to about 1 in 15), and it has:
+  the sentence is about the estimate, and the line under it says what the speed shows. The band is the usual scatter, at least a point.
+- **The threshold arrives as a proposal** (`zone_sets`, `lthr`, method `watch_estimate`, low confidence, `propose_watch_threshold`), by
+  the rules of the nightly engine, and never over a tested or hand-set value that is not stale. It is what Garmin uses for its zones, so it can also be
+  a number someone typed; it has no date of measurement, and the note says both. Heart rate only: in one study it was 11 bpm out on
+  average and the threshold pace 26% (Lu et al. 2025), and Garmin's personal API gives no pace. The same answer also has the floors of the watch's five zones, its maximum and resting heart
+  rate and its method. None is used. An idea for the zones work: offer the floors beside the threshold as one proposal.
+- **The coach is not given either.** No tool reads `vo2max_running`, and `get_zone_sets` leaves out a waiting `watch_estimate`. Once the
+  athlete confirms it, it is their anchor and is read like any other. This follows how `data_origin_policy` treats Garmin's readings.
+- **The names were confirmed on 2026-12-28** by `scripts/garmin-mac/run.sh fields` on the owner's Mac: every one was there, VO2 max to a
+  tenth. The sync itself has not yet run with this code. Garmin documents none of them, so they can change: both are asked
+  last, on 10 seconds, only after a run Garmin otherwise answered. A refusal or an unreadable answer is remembered for a week, a
+  passing failure for a day, and neither is an error of the run. The command prints which names are there, never a value.
+- **Left out:** training readiness, Body Battery and stress (composite scores); endurance and hill score, race predictions and
+  threshold pace (not in the personal API; the predictions are VO2 max again, and this app has a race readiness of its own); fitness age
+  (VO2 max again); heat and altitude acclimatisation (no evidence it can be acted on, and only sent with a new VO2 max); the activity
+  list's VO2 max (whole numbers, a second series); cycling VO2 max; Apple Health's (the app reads nothing from Health, and Garmin does not
+  write it there). A second source would be a line of its own, never mixed in.
+
+## 2026-12-28: Our own VO2 max, beside the watch's (feat/vo2max)
+
+- **Since the merge with "Zones over time"** the page's own answer is the pace at the top of zone 2 (`Fitness.Held`). The card agrees with
+  or differs from that sentence, only over the time its own readings are from, and our VO2 max is made of the same evened runs.
+  `scripts/vo2max-noise.mjs` was measured before that and not again.
+The owner asked for calculations that do not rest on Garmin's. One of the two routes earned its place. Figures: `scripts/vo2max-noise.mjs`,
+4,000 made-up runners whose true value is known, with economy 6% apart, their own heart-rate line, noise and summer heat.
+
+- **Kept: the speed held at one heart rate** (level road, chest strap, after the warm-up and within 70 minutes), the oxygen it costs
+  (Léger and Mercier 1984), and the share of VO2 max at that share of heart rate reserve (treadmill running, PMC9779181, Table 3). It needs
+  a resting heart rate (14 nights) and the highest that two strap runs reached. Both are measurements; neither is guessed from age. No
+  Garmin VO2 max, threshold, zone or training effect goes in. Level ground instead of a correction for grade; trail runs are left out.
+- **It is shown as a range, 0.93 to 1.2 times the estimate,** which held the truth for 8 in 10. The estimate read 5% low on average, 10% apart
+  (one standard deviation); a highest heart rate 10 beats too low makes it 10% low. The width is mostly economy, which no run shows.
+- **It is not a second opinion on fitness.** With both heart rates fixed, it is speed at the same heart rate in other units, so it takes
+  that card's verdict and never makes one. The sentence therefore names one side to go by, ours, because it counts only level ground with a strap.
+- **Heat is the weak point, and it is the speed card's too.** `MonthsChange` says a change that is not there in 1 of 100 years without
+  heat, but in 24 of 100 when summer adds 5 beats and one end of the year is warm (19 of 100 quarters). `HeldTrend`
+  (feat/zones-over-time) evens out warm air. When both are merged ours must be fed from it.
+- **Dropped: best efforts** (Daniels and Gilbert). An all-out race gave a good level (7% apart), but a run does not say whether it was all out:
+  a mean heart rate over 90% of the highest seen let through 57 of 100 hard runs that were not, and over 94% still 27 while losing 30
+  of 100 races. Two all-out races with no change between them lay over 4% apart 43 times in 100, so it has no trend either. With their
+  own cost of running it read 12% low, as others found against a laboratory (Scudamore 2018).
+- **On this device, not in a view.** The digests already hold the level running of every run and are read through
+  `v_live_activities` under RLS. Going over a year of samples in SQL again would cost more and say the same. Nothing is stored on the server.
+- **Threshold:** `threshold_from_runs` and `threshold_opinions` (feat/zones-over-time) already set ours beside `watch_estimate`. No second one was made.

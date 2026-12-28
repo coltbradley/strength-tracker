@@ -6,6 +6,7 @@
 //   scripts/garmin-mac/run.sh backfill --since 2019-01-01
 //   scripts/garmin-mac/run.sh routes               route geometry for every held activity (ST-178)
 //   scripts/garmin-mac/run.sh routes --after <id>  resume from a logged cursor
+//   scripts/garmin-mac/run.sh fields               which fitness fields Garmin gives this key: names, never values
 //
 // It runs endurance-sync's own runGarmin (ingest.ts) against remoteTarget: the
 // Garmin key and the cached 24-hour bearer come from this Mac's Keychain, and
@@ -21,7 +22,7 @@
 // One run at a time (lock.ts, ST-142): a run that finds a live holder logs one
 // `skipped` line naming it and exits 0; a dead holder's lock is taken over and
 // logged as `lock_taken_over`.
-import { GarminClient, mintToken } from "../../supabase/functions/endurance-sync/garmin.ts";
+import { GarminClient, keyFingerprint, mintToken, tokenUsable } from "../../supabase/functions/endurance-sync/garmin.ts";
 import {
   type GarminDeps,
   type GarminRunResult,
@@ -32,6 +33,7 @@ import {
 } from "../../supabase/functions/endurance-sync/ingest.ts";
 import { EARLIEST_DAY, INGEST_TOKEN_RE } from "../../supabase/functions/endurance-sync/mac.ts";
 import { type RouteBackfillTarget, remoteTarget } from "../../supabase/functions/endurance-sync/remote_target.ts";
+import { fieldReport } from "./fields.ts";
 import { INGEST_TOKEN_SERVICE, keychainSecrets, readItem } from "./keychain.ts";
 import { withLock } from "./lock.ts";
 
@@ -79,7 +81,7 @@ function lockPath(): string {
 }
 
 interface Args {
-  mode: "pull" | "backfill" | "routes";
+  mode: "pull" | "backfill" | "routes" | "fields";
   since: string | null;
   maxPasses: number;
   /** routes: resume after this activity id (a page's logged `next`). */
@@ -99,7 +101,7 @@ export function parseArgs(argv: string[], now = new Date()): Args {
   const a: Args = { mode: "pull", since: null, maxPasses: 40, after: null, force: false };
   for (let i = 0; i < argv.length; i++) {
     const x = argv[i];
-    if (x === "pull" || x === "backfill" || x === "routes") a.mode = x;
+    if (x === "pull" || x === "backfill" || x === "routes" || x === "fields") a.mode = x;
     else if (x === "--force") a.force = true;
     else if (x === "--after") {
       const v = argv[++i];
@@ -286,8 +288,26 @@ export async function hourlyPull(target: GarminTarget, deps: GarminDeps, force: 
   return await runGarmin(target, deps, { limits: PULL_LIMITS });
 }
 
+/** Asks Garmin only, so it needs no ingest token and no lock. A bearer still good is used again. */
+async function fields(): Promise<number> {
+  const key = await keychainSecrets.garminKey();
+  if (!key) {
+    log({ event: "fields", error: "No Garmin key in the Keychain." });
+    return 2;
+  }
+  let bearer = await keychainSecrets.readBearer();
+  if (!tokenUsable(bearer, await keyFingerprint(key), Date.now() / 1000)) {
+    bearer = await mintToken(key, fetch);
+    await keychainSecrets.saveBearer(bearer);
+  }
+  const reports = await fieldReport(new GarminClient(bearer!.token, (i, init) => fetch(i, init)));
+  for (const r of reports) log({ event: "fields", ...r });
+  return reports.every((r) => r.answer === "ok") ? 0 : 1;
+}
+
 export async function main(argv: string[]): Promise<number> {
   const args = parseArgs(argv);
+  if (args.mode === "fields") return await fields();
   const functionUrl = Deno.env.get("STRENGTH_FUNCTION_URL") ?? DEFAULT_FUNCTION_URL;
   const ingestToken = await readItem(INGEST_TOKEN_SERVICE);
   if (!ingestToken || !INGEST_TOKEN_RE.test(ingestToken)) {

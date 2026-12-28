@@ -26,14 +26,17 @@ public enum FitnessLoad {
     public static func fitness(_ reads: any FitnessReads, range: LookBack, today: String, timeZone: TimeZone, progress: @escaping @Sendable (Int, Int) -> Void = { _, _ in }) async -> Cached<FitnessPage<Fitness>>? {
         async let anchors = reads.fitnessAnchors()
         async let zones = reads.fitnessZones()
+        async let heart = reads.fitnessHeart(today: today)
+        async let watch = reads.fitnessVO2Max(since: range.since(today))
         // What changed since a year ago is said whatever the range, so those runs are always read.
         let year = Dates.dayNumber(today).map { Dates.day(fromNumber: $0 - Fitness.heldDays) }, since = range.since(today).flatMap { s in year.map { min(s, $0) } }
         guard let runs = await reads.fitnessRuns(since: since) else { return nil }
         let wanted = within(runs.value, since)
         let found = await reads.fitnessDigests(of: wanted, digest: RunFitness.digest, progress: progress)
-        let own = await zones?.value
-        var model = Fitness.build(found.digests, runs: wanted, anchors: await anchors?.value ?? [], zones: own?.zones, range: range, today: today, timeZone: timeZone)
+        let own = await zones?.value, known = await anchors?.value ?? []
+        var model = Fitness.build(found.digests, runs: wanted, anchors: known, zones: own?.zones, range: range, today: today, timeZone: timeZone)
         model.suggestion = own.flatMap(RunningZonesModel.suggestion)
+        model.watch = WatchVO2Max.build(await watch?.value ?? [], pace: model.held.first, steady: model.steady, heart: await heart?.value, anchors: known, range: range, today: today)
         return Cached(value: FitnessPage(model: model, missing: found.missing, runs: within(runs.value, range.since(today)).count), fetchedAt: runs.fetchedAt, stale: runs.stale)
     }
 

@@ -65,6 +65,10 @@ public struct Fitness: Equatable, Sendable {
     /// Which runs heart rate was taken from.
     public var hearts: String
     public var criticalSpeed: Fact?
+    /// What `speed` is made of, for our own VO2 max.
+    var steady: OwnVO2Max.Steady?
+    /// VO2 max two ways, held against `speed`.
+    public var watch: WatchVO2Max?
     public var runs: Int
 
     static let fewest = 3
@@ -82,8 +86,7 @@ public struct Fitness: Equatable, Sendable {
         "Tired legs, coffee and rough ground move it too, so single dots say little. How much your form comes and goes is learned from your own runs, and the band is as wide as that asks. A change is only said when it is at least 1.5% and more than twice what your runs leave open. In made-up years of runs, someone who does not change heard of one at most 1 or 2 times in 100. A gain of 8% over six months was found in about 9 of 10, one of 5% in half by the end of a year. With less than a year of runs it takes longer, and the size said is on the small side.",
         "Over long runs, the last third is held against the first on slopes that are alike, as on a run's own page. A long run is an hour and a half or more.",
         "Over long runs, a change is only said when the first and last third of this time differ by more than your runs usually differ from each other, and by more than chance would give 1 time in 100.",
-        "Your watch's VO2 max is not here: it is not among what is saved from it.",
-    ]
+    ] + WatchVO2Max.meaning
 
     /// `runs` are those of the range, `digests` what is known of them.
     public static func build(_ digests: [FitnessDigest], runs: [LongRun], anchors: [RunAnchor] = [], zones: AthleteZones? = nil, range: LookBack, today: String, timeZone: TimeZone) -> Fitness {
@@ -95,6 +98,11 @@ public struct Fitness: Equatable, Sendable {
                           heldMissing: straps.isEmpty ? hearts : "It takes \(fewest) runs with a chest strap and a few minutes on level ground near one heart rate.",
                           driftMissing: straps.isEmpty ? hearts : "It takes \(fewest) runs of an hour and a half or more with a chest strap, on ground that is alike early and late.",
                           distances: [], times: [], hearts: hearts, runs: all.count)
+        // On a trail the ground, and not the lungs, decides how fast one runs.
+        if let h = out.held.first, !h.isTrail {
+            let metres = DistanceUnit.current.metres
+            out.steady = .init(bpm: h.bpm, runs: h.dots.map { .init(day: $0.day, speed: metres / $0.value) })
+        }
         let long = straps.compactMap { r in r.digest.perBeat.map { (r, $0) } }
         if long.count >= fewest { out.drift = drift(long, today, timeZone) }
         (out.distances, out.times) = bests(all, today)

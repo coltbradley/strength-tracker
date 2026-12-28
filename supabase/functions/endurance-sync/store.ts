@@ -137,6 +137,24 @@ export function supabaseStore(db: SupabaseClient): Store {
       if (error) fail("upsert wellness", error);
     },
 
+    async upsertVo2Max(userId, rows) {
+      // Only these columns are in the statement, so a day's other readings stay as they are.
+      const { error } = await db.from("wellness_daily").upsert(
+        rows.map((r) => ({
+          user_id: userId, day: r.day, source: "garmin", origin: "garmin_api", vo2max_running: r.vo2max_running,
+          fetched_at: new Date().toISOString(),
+        })),
+        { onConflict: "user_id,day,source" },
+      );
+      if (error) fail("upsert vo2max", error);
+    },
+
+    async proposeThreshold(userId, bpm) {
+      const { data, error } = await db.rpc("propose_watch_threshold", { p_user: userId, p_bpm: bpm });
+      if (error) fail("propose threshold", error);
+      return data === true;
+    },
+
     async insertBodyweight(userId, rows: WeightSample[]) {
       const { data, error } = await db.from("bodyweight_log").upsert(
         rows.map((w) => ({
@@ -277,7 +295,7 @@ export function supabaseStore(db: SupabaseClient): Store {
     },
 
     async readProgress(userId, provider) {
-      const { data, error } = await db.from("integration_status").select("wellness_through, weight_through, wellness_backfill_next, wellness_backfill_from, activities_pending_from, weight_pending_from, activity_gaps")
+      const { data, error } = await db.from("integration_status").select("wellness_through, weight_through, wellness_backfill_next, wellness_backfill_from, activities_pending_from, weight_pending_from, activity_gaps, vo2max_through, vo2max_ask_after, threshold_ask_after")
         .eq("user_id", userId).eq("provider", provider).maybeSingle();
       if (error) fail("progress", error);
       return {
@@ -288,6 +306,9 @@ export function supabaseStore(db: SupabaseClient): Store {
         activities_pending_from: (data?.activities_pending_from as string | null | undefined) ?? null,
         weight_pending_from: (data?.weight_pending_from as string | null | undefined) ?? null,
         activity_gaps: (data?.activity_gaps as Record<string, string> | null | undefined) ?? {},
+        vo2max_through: (data?.vo2max_through as string | null | undefined) ?? null,
+        vo2max_ask_after: (data?.vo2max_ask_after as string | null | undefined) ?? null,
+        threshold_ask_after: (data?.threshold_ask_after as string | null | undefined) ?? null,
       };
     },
 

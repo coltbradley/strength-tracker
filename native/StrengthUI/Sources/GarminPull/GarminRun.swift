@@ -65,6 +65,8 @@ struct RunResult: Equatable, Sendable {
     var activities = Activities()
     var wellnessDays = 0
     var weights = 0
+    /// What came of asking for VO2 max and the threshold; empty when neither was due. Never a failure of the run.
+    var fitness: [String: JSON] = [:]
     var failures: [GarminFailure] = []
     /// Something is queued that another run would get to now.
     var workLeft = false
@@ -83,6 +85,10 @@ final class GarminRun {
     private static let wellnessChunk = 7
     private static let maxGaps = 100
     private static let weightBatch = 2000
+    /// Garmin refuses a VO2 max range over 367 days.
+    private static let vo2MaxRange = 366
+    /// The first time, a year back: one request.
+    private static let fitnessFirstDays = 365
 
     private let garmin: GarminClient
     private let server: IngestServer
@@ -147,6 +153,7 @@ final class GarminRun {
         try await activities(progress)
         try await wellness(progress)
         try await weight(progress)
+        try await fitness(progress)
         try Task.checkCancellation()
 
         let failed = !result.failures.isEmpty
@@ -176,6 +183,7 @@ final class GarminRun {
             out["weights_skipped"] = .object(["count": .int(skippedWeights), "reason": .string(
                 "Garmin sent no UTC time (timestampGMT) for these readings, only local wall-clock time, so they were not placed.")])
         }
+        if !result.fitness.isEmpty { out["fitness"] = .object(result.fitness) }
         if !bookkeepingErrors.isEmpty { out["bookkeeping_errors"] = .array(bookkeepingErrors.prefix(5).map(JSON.string)) }
         return .object(out)
     }
@@ -407,6 +415,7 @@ final class GarminRun {
             let (file, _) = try await get("/download-service/files/activity/\(queryValue(id))", "activity \(id)", accept: "*/*")
             let stored = try await server.file(file, id: id, name: activity["activityName"]?.string, token: token)["result"]
             gaps[id] = nil
+            if let day = start.map(Days.of), ["inserted", "duplicate"].contains(stored?["status"]?.string) { newRunDay = min(newRunDay ?? day, day) }
             switch stored?["status"]?.string {
             case "inserted": result.activities.inserted += 1
             case "duplicate": result.activities.duplicates += 1
@@ -517,6 +526,82 @@ final class GarminRun {
             }
             if next != nil { result.workLeft = true }
         } catch { try record(error) }
+    }
+
+    // MARK: VO2 max and the threshold heart rate
+
+    /// GMT day of the oldest activity this run brought in: a VO2 max can only be new from there.
+    private var newRunDay: String?
+
+    /// Extras: last, and only after a run Garmin otherwise answered. Garmin
+    /// saying no, nothing or something else is remembered (a week, or a day when
+    /// it may pass) and is never a failure of the run.
+    private func fitness(_ progress: JSON) async throws {
+        // A server from before this does not name it, and could not store it.
+        guard let known = progress["vo2max_through"], result.status == .ok, left(limits.seconds),
+              !result.failures.contains(where: { $0.retryable || $0.authRefused }) else { return }
+        func due(_ name: String) -> Bool { Days.instant(progress[name]?.string).map { $0 <= now } ?? true }
+        func wait(_ name: String) -> JSON {
+            let soon = ["later", "not_saved"].contains(result.fitness[name]?.string ?? "")
+            return .string(Days.stamp(now.addingTimeInterval((soon ? 1 : 7) * Days.length)))
+        }
+        /// One question: what was said, or nil and why nothing was.
+        func ask<T>(_ name: String, _ path: String, _ what: String, _ parse: (JSON?) -> T?) async throws -> T? {
+            do {
+                let said = parse(try await json(path, what))
+                result.fitness[name] = .string(said == nil ? "unreadable" : "read")
+                return said
+            } catch let e as GarminFailure {
+                result.fitness[name] = .string(e.retryable ? "later" : "refused")
+                return nil
+            }
+        }
+        /// Storing it is the server's, which reports its own failures.
+        func keep(_ name: String, _ op: String, _ fields: [String: JSON]) async throws -> JSON? {
+            do { return try await self.op(op, fields) } catch let e as GarminFailure where e.source != .garmin && e.source != .key {
+                result.fitness[name] = .string("not_saved")
+                return nil
+            }
+        }
+
+        var patch: [String: JSON] = [:]
+        let today = Days.of(now), through = known.string
+        if due("vo2max_ask_after"), through.map({ $0 < today }) ?? true || newRunDay != nil {
+            let first = Days.add(today, -Self.fitnessFirstDays)
+            var from = through.map { Days.add($0, -Self.stageOverlapDays) } ?? first
+            // A GMT day can be one ahead of the athlete's.
+            if let newRunDay { from = min(from, Days.add(newRunDay, -1)) }
+            from = max(from, Days.of(now.addingTimeInterval(-Double(limits.floorDays) * Days.length)))
+            if from < first { await bookkeep(["vo2max_through": .string(from)]) }
+            var days = 0
+            while from <= today, left(limits.seconds) {
+                let to = min(Days.add(from, Self.vo2MaxRange - 1), today)
+                guard let said = try await ask("vo2max", "/metrics-service/metrics/maxmet/daily/\(from)/\(to)?sport=RUNNING", "VO2 max", GarminReadings.vo2Max) else { break }
+                let rows = said.filter { $0.day >= from && $0.day <= to }.map { JSON.object(["day": .string($0.day), "vo2max_running": .number($0.value)]) }
+                if !rows.isEmpty, try await keep("vo2max", "vo2max", ["rows": .array(rows)]) == nil { break }
+                days += rows.count
+                result.fitness["vo2max_days"] = .int(days)
+                patch["vo2max_through"] = .string(to)
+                from = Days.add(to, 1)
+                if from <= today { await bookkeep(["vo2max_through": .string(to)]) }
+            }
+            if let said = result.fitness["vo2max"]?.string {
+                if said != "read" {
+                    patch["vo2max_ask_after"] = wait("vo2max")
+                } else if progress["vo2max_ask_after"]?.string != nil {
+                    patch["vo2max_ask_after"] = .null
+                }
+            }
+        }
+        // Turned away just now: one question less.
+        if due("threshold_ask_after"), result.fitness["vo2max"]?.string != "later", left(limits.seconds) {
+            let said = try await ask("threshold", "/biometric-service/heartRateZones/v2", "heart rate zones", GarminReadings.threshold)
+            if case .some(.some(let bpm)) = said, try await keep("threshold", "threshold", ["bpm": .int(bpm)])?["proposed"]?.bool == true {
+                result.fitness["threshold"] = .string("proposed")
+            }
+            patch["threshold_ask_after"] = wait("threshold")
+        }
+        if !patch.isEmpty { await bookkeep(patch) }
     }
 
     // MARK: Scale weight

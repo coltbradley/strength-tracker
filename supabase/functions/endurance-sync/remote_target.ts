@@ -6,7 +6,7 @@
 // Not part of the deployed function (index.ts does not import it). It lives
 // here so the run logic it serves and its tests stay in one place; the Mac's
 // entry point is scripts/garmin-mac/pull.ts.
-import { type CachedToken, type Fetch, type GarminActivitySummary, GarminError, type WeightSample } from "./garmin.ts";
+import { type CachedToken, type Fetch, type GarminActivitySummary, GarminError, type Vo2MaxDay, type WeightSample } from "./garmin.ts";
 import type {
   GarminConnection,
   GarminTarget,
@@ -146,6 +146,12 @@ export function remoteTarget(opts: {
     },
     async upsertWellness(rows: Omit<WellnessRow, "user_id">[]) {
       await op("wellness", { rows });
+    },
+    async upsertVo2Max(rows: Vo2MaxDay[]) {
+      await op("vo2max", { rows });
+    },
+    async proposeThreshold(bpm: number) {
+      return (await op("threshold", { bpm })).proposed === true;
     },
     async insertBodyweight(samples: WeightSample[]) {
       // Chunked: a decade of daily weigh-ins is one Garmin response but not one request.
