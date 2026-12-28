@@ -58,15 +58,18 @@ struct PaintedPicture {
     /// Four bytes a pixel.
     let pixels: [UInt8]
     let houses: [PaintedHouse]
+    /// Where a tree or a house stands in front of the day's line, a byte a pixel: how much of the pixel it covers.
+    let front: [UInt8]
 
-    init(_ ground: PaintedGround, _ view: PaintedView, _ look: PaintedLook) {
+    /// `trail` is what the day went over, on the ground.
+    init(_ ground: PaintedGround, _ view: PaintedView, _ look: PaintedLook, trail: [[SIMD2<Float>]] = []) {
         self.view = view
         let far = view.distances(ground), style = PaintedStyle.of(look)
         self.far = far
         let houses = far.withUnsafeBufferPointer { PaintedHouse.all(ground, view, $0.baseAddress!) }
         self.houses = houses
         var brush = Brush(ground: ground, view: view, style: style, houses: houses, w: view.width, h: view.height)
-        pixels = far.withUnsafeBufferPointer { brush.paint($0.baseAddress!) }
+        (pixels, front) = far.withUnsafeBufferPointer { brush.paint($0.baseAddress!, trail) }
     }
 }
 
@@ -79,16 +82,68 @@ private struct Brush {
     /// The design was drawn 3,400 pixels wide.
     var unit: Float { Float(w) / 3_400 }
 
-    mutating func paint(_ far: UnsafePointer<Float>) -> [UInt8] {
+    mutating func paint(_ far: UnsafePointer<Float>, _ trail: [[SIMD2<Float>]]) -> ([UInt8], [UInt8]) {
         let picture = UnsafeMutablePointer<Colour>.allocate(capacity: w * h)
         defer { picture.deallocate() }
         picture.initialize(repeating: .zero, count: w * h)
         land(picture, far)
         water(picture, far)
         clouds(picture, far)
-        let trees = trees(far)
-        wood(picture, far, trees)
-        return finish(picture)
+        let line = stamp(trail, far, 15 * unit), trees = opened(trees(far), stamp(trail, far, 2.5 * unit))
+        var front = [UInt8](repeating: 0, count: w * h)
+        front.withUnsafeMutableBufferPointer { front in
+            line.withUnsafeBufferPointer { wood(picture, far, trees, line: $0.baseAddress!, front: front.baseAddress!) }
+        }
+        return (finish(picture), front)
+    }
+
+    /// How far away the day's line is at each pixel within `reach` of it; 0 where it is not.
+    private func stamp(_ trail: [[SIMD2<Float>]], _ far: UnsafePointer<Float>, _ reach: Float) -> [Float] {
+        var out = [Float](repeating: 0, count: w * h)
+        let n = Int(reach.rounded(.up))
+        for line in trail {
+            for p in PaintedView.along(line, 4 * view.scale) {
+                let to = view.seen(p), at = view.pixel(to.u, to.d, ground.height(p.x, p.y)), c = Int(at.x), r = Int(at.y)
+                guard at.x >= 0, c < w, r >= 0, r < h, far[r * w + c] >= to.d - 45 * view.scale else { continue }
+                let rows = max(0, r - n)...min(h - 1, r + n), columns = max(0, c - n)...min(w - 1, c + n), most = n * n
+                for y in rows {
+                    let dy = (y - r) * (y - r)
+                    for x in columns {
+                        let dx = (x - c) * (x - c), i = y * w + x
+                        guard dx + dy <= most else { continue }
+                        if out[i] == 0 || to.d < out[i] { out[i] = to.d }
+                    }
+                }
+            }
+        }
+        return out
+    }
+
+    /// A tree before the day's line reaches no higher than its middle: a small one stands there, or none.
+    private func opened(_ trees: [Tree], _ middle: [Float]) -> [Tree] {
+        var out: [Tree] = []
+        out.reserveCapacity(trees.count)
+        for var t in trees {
+            let side = Int(t.tall * 0.09), foot = Int(t.r), middleOfTree = Int(t.c)
+            var free = max(1, Int(t.tall))
+            for k in 0..<free where foot - k >= 0 && foot - k < h {
+                let row = (foot - k) * w
+                var isAt = false
+                for c in [middleOfTree - side, middleOfTree, middleOfTree + side] where c >= 0 && c < w {
+                    if middle[row + c] > t.d { isAt = true }
+                }
+                if isAt {
+                    free = k
+                    break
+                }
+            }
+            if free < Int(t.tall) {
+                guard Float(free) > t.tall * 0.5 else { continue }
+                t.tall = Float(free)
+            }
+            out.append(t)
+        }
+        return out
     }
 
     /// Rows or strips side by side on every core.
@@ -270,7 +325,7 @@ private struct Brush {
         return out
     }
 
-    private func wood(_ picture: UnsafeMutablePointer<Colour>, _ far: UnsafePointer<Float>, _ trees: [Tree]) {
+    private func wood(_ picture: UnsafeMutablePointer<Colour>, _ far: UnsafePointer<Float>, _ trees: [Tree], line: UnsafePointer<Float>, front: UnsafeMutablePointer<UInt8>) {
         // Upright strips: a tree is drawn by each strip it stands in.
         let strips = 24, sun = max(0.5, style.sun.x * 1.2)
         each(strips) { strip in
@@ -294,7 +349,7 @@ private struct Brush {
             var standing = houses[...]
             for t in trees {
                 while let h = standing.first, h.d >= t.d {
-                    house(h, picture, from, to)
+                    house(h, picture, from, to, line, front)
                     standing.removeFirst()
                 }
                 let wide = t.tall * 0.27, c = Int(t.c), reach = Int(wide + 1)
@@ -306,11 +361,14 @@ private struct Brush {
                     let n = Int(half + 1), edge = style.lit + 0.3 * (tier - 0.5)
                     for v in max(-n, from - c)..<max(max(-n, from - c), min(n + 1, to - c)) {
                         let cover = min(1, half + 0.5 - Float(abs(v)))
-                        if cover > 0 { picture[r * w + c + v] = mix(picture[r * w + c + v], Float(v) / (half + 0.01) < edge ? lit : dark, cover) }
+                        guard cover > 0 else { continue }
+                        let i = r * w + c + v
+                        picture[i] = mix(picture[i], Float(v) / (half + 0.01) < edge ? lit : dark, cover)
+                        if line[i] > t.d { front[i] = max(front[i], UInt8(cover * 255)) }
                     }
                 }
             }
-            for h in standing { house(h, picture, from, to) }
+            for h in standing { house(h, picture, from, to, line, front) }
         }
     }
 
@@ -347,14 +405,16 @@ private struct Brush {
         }
     }
 
-    private func house(_ h: PaintedHouse, _ picture: UnsafeMutablePointer<Colour>, _ from: Int, _ to: Int) {
+    private func house(_ h: PaintedHouse, _ picture: UnsafeMutablePointer<Colour>, _ from: Int, _ to: Int, _ line: UnsafePointer<Float>, _ front: UnsafeMutablePointer<UInt8>) {
         let air = airy(h.ground, h.d, ground.height(h.ground.x, h.ground.y)), seed = h.ground / 40
         around(h, from, to) { i, p in
             var sum = Colour.zero, count: Float = 0
             for k in 0..<9 {
                 if let q = board(p + SIMD2(Float(k % 3) / 3, Float(k / 3) / 3) / h.n, seed) { (sum, count) = (sum + q, count + 1) }
             }
-            if count > 0 { picture[i] = mix(picture[i], mix(sum / count, style.air, air), count / 9) }
+            guard count > 0 else { return }
+            picture[i] = mix(picture[i], mix(sum / count, style.air, air), count / 9)
+            if line[i] > 0 { front[i] = max(front[i], UInt8(count / 9 * 255)) }
         }
     }
 

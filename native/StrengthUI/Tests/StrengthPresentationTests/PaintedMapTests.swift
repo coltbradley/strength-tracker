@@ -112,12 +112,12 @@ struct PaintedMapTests {
         let g = try Self.ground(), run = try #require(g.pistes.first { $0.name == "Long Way" })
         let map = PaintedScene(g, legs: [(3, .run, [run.line])], width: 900, height: 635).map(.golden, signs: .northAmerica, heights: { "\(Int($0)) m" }, advance: { _ in 0.6 })
         func names(_ part: PaintedPart) -> [String] {
-            Self.words(PaintedMap(width: 0, height: 0, pixels: [], marks: map.marks.filter { $0.part == part }, day: [:], way: map.way)).map(\.text)
+            Self.words(PaintedMap(width: 0, height: 0, pixels: [], front: [], marks: map.marks.filter { $0.part == part }, day: [:], way: map.way)).map(\.text)
         }
-        #expect(names(.dayNames) == ["Long Way"] && names(.runNames) == ["Plunge"], "the run skied is told from the one beside it")
-        #expect(names(.liftNames).contains("SUNNY") && Set(map.marks.map(\.part)).isSuperset(of: [.day, .lifts, .chairs]))
-        #expect(!PaintedPart.shows(.chairs, off: [.lifts]) && !PaintedPart.shows(.liftNames, off: [.lifts]) && PaintedPart.shows(.runNames, off: [.lifts]))
-        #expect(PaintedPart.read(PaintedPart.write([.chairs, .runNames])) == [.chairs, .runNames] && PaintedPart.read("chairs,moon") == [.chairs])
+        #expect(names(.dayNames).contains("Long Way") && names(.otherNames) == ["Plunge"], "the run skied is told from the one beside it")
+        #expect(names(.dayNames).contains("SUNNY") && Set(map.marks.map(\.part)).isSuperset(of: [.day, .lifts, .chairs]))
+        #expect(!PaintedPart.shows(.chairs, off: [.lifts]) && PaintedPart.shows(.dayNames, off: [.lifts]))
+        #expect(PaintedPart.read(PaintedPart.write([.chairs, .otherNames])) == [.chairs, .otherNames] && PaintedPart.read("chairs,moon") == [.chairs])
         #expect(try JSONDecoder().decode([PaintedMark].self, from: JSONEncoder().encode(map.marks)) == map.marks, "kept with the picture")
     }
 
@@ -165,19 +165,6 @@ struct SceneLiftTests {
             let colour = all[all.count - 3]
             #expect(colour.ink == .line([SIMD2(100, 50), SIMD2(200, 50), SIMD2(300, 50)], width: 13.6, colour: GradeBand.up.hex(dark: false), strength: 1))
         }
-    }
-
-    @Test("with colours on the line, a run's name and its sign stand above it together")
-    func namesAside() throws {
-        let way = PaintedWay(lines: [[.init(x: 0, y: 0.5, at: SIMD2(0, 50), isSeen: true), .init(x: 1, y: 0.5, at: SIMD2(1_000, 50), isSeen: true)]])
-        let marks = [PaintedMark(part: .day, ink: .line([], width: 20, colour: "#ffffff", strength: 1)),
-                     PaintedMark(part: .dayNames, ink: .shape([SIMD2(80, 50)], colour: "#000000", strength: 1)),
-                     PaintedMark(part: .dayNames, ink: .word([.init(text: "A", at: SIMD2(100, 50), turn: 0)], size: 20, colour: "#000000", halo: 1))]
-        let tint = try #require(RouteTint(RouteGrades(lines: [GradeLine(band: .up, line: [.init(x: 0, y: 0.5), .init(x: 1, y: 0.5)])], notes: [])))
-        let all = way.shown(marks, off: [], tint: tint).suffix(2).map(\.ink)
-        #expect(all.first == .shape([SIMD2(80, 25)], colour: "#000000", strength: 1))
-        #expect(all.last == .word([.init(text: "A", at: SIMD2(100, 25), turn: 0)], size: 20, colour: "#000000", halo: 1))
-        #expect(way.shown(marks, off: [], tint: nil) == marks)
     }
 
     @Test("a lift stands over the ground on its whole way, and a stub is left out")

@@ -9977,3 +9977,22 @@ The owner chose these two from a list of what else a map could show.
 - One ski run brought out of the day keeps its own colour; the day's map has the others.
 - **Racing an earlier self** is wanted too, on one condition: the app finds the same route by
   itself, with nothing to tag. Not built.
+
+## 2026-12-28: The trail map shows the day first, and its layers lie as they do on the hill (ST-179)
+
+The owner: the houses "are in front of the trees and don't integrate"; "get the layering right";
+"explore different data representations to see what is clearer"; "we don't want complexity".
+
+- **Compared on Northstar:** every name, names of the day only, numbered runs, and the line in
+  colour. The day's names won: one name for each piste however often it was skied. Numbers send
+  the eye to a list, and pile up where a piste is skied twice.
+- **What was skied and ridden is named; the rest is drawn quietly.** Lifts not ridden are one thin
+  cable. If the watch told no lift from a run, every lift counts as ridden. Seven switches in place
+  of eight: "All the other names" covers runs and lifts. It, the other runs' colours, and towers
+  and chairs start off.
+- **Lift houses are painted into the landscape** (`PaintedHouse`): boards, snow, a drift, a shadow,
+  the same air, and trees before them. They stay when lifts are switched off. Cables come down to
+  them. Magic carpets have none.
+- **Trees and houses nearer than the day's line overlap its edge.** None reaches past its middle: a
+  tree that would is drawn smaller or left out, so the line is never lost in a wood.
+- **Names of the day stand straight beside the line,** never on it.

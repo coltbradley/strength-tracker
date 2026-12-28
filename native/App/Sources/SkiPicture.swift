@@ -94,7 +94,7 @@ struct SkiPicture {
         work[key] = Task {
             let made = await Task.detached(priority: .userInitiated) { () -> SkiPicture? in
                 guard let on = await landscape.value else { return nil }
-                return PaintedType.picture(on.image, on.way.shown(on.marks, off: off, tint: tint))
+                return PaintedType.picture(on.image, on.way.shown(on.marks, off: off, tint: tint), front: on.front)
                     .map { SkiPicture(key: key, image: $0, day: Self.points(on.day), way: on.way, name: name) }
             }.value
             guard !Task.isCancelled else { return }
@@ -117,6 +117,8 @@ struct SkiPicture {
     /// A picture never changes once it is made.
     private struct Landscape: @unchecked Sendable {
         var image: CGImage
+        /// What stands before the day's line.
+        var front: CGImage?
         var marks: [PaintedMark]
         var day: [Int: [[SIMD2<Float>]]]
         var way: PaintedWay
@@ -128,15 +130,16 @@ struct SkiPicture {
         var way: PaintedWay
     }
 
-    nonisolated private static func files(_ key: String) -> (URL, URL) {
-        (folder.appendingPathComponent("\(key).jpg"), folder.appendingPathComponent("\(key).json"))
+    nonisolated private static func files(_ key: String) -> (URL, URL, URL) {
+        (folder.appendingPathComponent("\(key).jpg"), folder.appendingPathComponent("\(key).json"), folder.appendingPathComponent("\(key).front"))
     }
 
     nonisolated private static func read(_ key: String) -> Landscape? {
-        let (picture, drawn) = files(key)
+        let (picture, drawn, before) = files(key)
         guard let data = try? Data(contentsOf: drawn), let on = try? JSONDecoder().decode(Drawn.self, from: data),
-              let image = UIImage(contentsOfFile: picture.path)?.cgImage else { return nil }
-        return Landscape(image: image, marks: on.marks, day: on.day, way: on.way)
+              let image = UIImage(contentsOfFile: picture.path)?.cgImage,
+              let front = try? (Data(contentsOf: before) as NSData).decompressed(using: .lz4) as Data else { return nil }
+        return Landscape(image: image, front: PaintedType.mask(front, image.width, image.height), marks: on.marks, day: on.day, way: on.way)
     }
 
     nonisolated private static func points(_ day: [Int: [[SIMD2<Float>]]]) -> [Int: [[CGPoint]]] {
@@ -147,15 +150,16 @@ struct SkiPicture {
         guard let scene = try PaintedScene(route, folder: folder, decode: { tile in try autoreleasepool { try TerrainImage.pixels(tile) } }) else { return nil }
         let map = scene.map(look, signs: signs, heights: { "\(Int($0.rounded()).formatted()) m" }, advance: { SceneType.advance(PaintedType.item(String($0), 100)) / 100 })
         guard let image = PaintedType.landscape(map) else { return nil }
-        let (file, drawn) = files(key)
+        let (file, drawn, before) = files(key), front = Data(map.front)
         // A picture that could not be kept is still shown.
         try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         if !Task.isCancelled, let jpeg = UIImage(cgImage: image).jpegData(compressionQuality: 0.92),
            let json = try? JSONEncoder().encode(Drawn(marks: map.marks, day: map.day, way: map.way)) {
             try? jpeg.write(to: file, options: .atomic)
             try? json.write(to: drawn, options: .atomic)
+            try? (front as NSData).compressed(using: .lz4).write(to: before, options: .atomic)
         }
-        return Landscape(image: image, marks: map.marks, day: map.day, way: map.way)
+        return Landscape(image: image, front: PaintedType.mask(front, map.width, map.height), marks: map.marks, day: map.day, way: map.way)
     }
 }
 
@@ -170,17 +174,36 @@ enum PaintedType {
                        provider: data, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
     }
 
-    static func picture(_ landscape: CGImage, _ marks: [PaintedMark]) -> UIImage? {
+    /// Where a picture is let through: a byte a pixel.
+    static func mask(_ bytes: Data, _ w: Int, _ h: Int) -> CGImage? {
+        guard bytes.count == w * h, let data = CGDataProvider(data: bytes as CFData) else { return nil }
+        return CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 8, bytesPerRow: w, space: CGColorSpaceCreateDeviceGray(),
+                       bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.none.rawValue), provider: data, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
+    }
+
+    /// `front` is what stands before the day's line, painted again once the line is drawn.
+    static func picture(_ landscape: CGImage, _ marks: [PaintedMark], front: CGImage?) -> UIImage? {
         let w = landscape.width, h = landscape.height
         guard let g = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
                                 space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
-        g.draw(landscape, in: CGRect(x: 0, y: 0, width: w, height: h))
+        let whole = CGRect(x: 0, y: 0, width: w, height: h)
+        g.draw(landscape, in: whole)
         // The marks' rows run down, as the painting's do.
         g.translateBy(x: 0, y: CGFloat(h))
         g.scaleBy(x: 1, y: -1)
         g.setLineCap(.round)
         g.setLineJoin(.round)
-        for mark in marks { put(mark.ink, on: g) }
+        let line = marks.lastIndex { $0.part == .day }
+        for (i, mark) in marks.enumerated() {
+            put(mark.ink, on: g)
+            guard i == line, let front else { continue }
+            g.saveGState()
+            g.translateBy(x: 0, y: CGFloat(h))
+            g.scaleBy(x: 1, y: -1)
+            g.clip(to: whole, mask: front)
+            g.draw(landscape, in: whole)
+            g.restoreGState()
+        }
         return g.makeImage().map { UIImage(cgImage: $0) }
     }
 
@@ -453,7 +476,7 @@ struct SkiPictureSheet: View {
                         ForEach(PaintedPart.allCases) { part in
                             Toggle(part.label, isOn: shown(part))
                                 .frame(minHeight: Theme.minTarget)
-                                .disabled((part == .chairs || part == .liftNames) && off.contains(.lifts))
+                                .disabled(part == .chairs && off.contains(.lifts))
                                 .accessibilityIdentifier("ski-part-\(part.rawValue)")
                         }
                     }

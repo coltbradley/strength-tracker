@@ -25,32 +25,31 @@ public enum PaintedInk: Sendable, Equatable, Codable {
 
 /// A part of the painted map that can be turned off. The landscape itself always shows.
 public enum PaintedPart: String, CaseIterable, Sendable, Identifiable, Codable {
-    case day, dayNames, runs, runNames, lifts, chairs, liftNames, peaks
+    case day, dayNames, lifts, runs, otherNames, chairs, peaks
 
     public var id: String { rawValue }
 
     public var label: String {
         switch self {
         case .day: "Where you skied"
-        case .dayNames: "Names of runs you skied"
-        case .runs: "Colours of the runs"
-        case .runNames: "Names of the other runs"
+        case .dayNames: "Names of your runs and lifts"
         case .lifts: "Lifts"
+        case .runs: "Colours of the other runs"
+        case .otherNames: "All the other names"
         case .chairs: "Towers and chairs"
-        case .liftNames: "Lift names"
         case .peaks: "Peaks"
         }
     }
 
-    /// What nobody chose yet: the day and how to get around, without the rest.
-    public static let usuallyOff: Set<PaintedPart> = [.runNames, .chairs]
+    /// What nobody chose yet: the day, and the lifts to place it by.
+    public static let usuallyOff: Set<PaintedPart> = [.runs, .otherNames, .chairs]
 
-    /// Chairs and names go with the lifts they belong to.
+    /// Chairs go with the lifts they hang from.
     public static func shows(_ part: PaintedPart, off: Set<PaintedPart>) -> Bool {
-        !off.contains(part) && !((part == .chairs || part == .liftNames) && off.contains(.lifts))
+        !off.contains(part) && !(part == .chairs && off.contains(.lifts))
     }
 
-    /// The saved form, "runNames,chairs". A part this build does not know is dropped.
+    /// The saved form, "otherNames,chairs". A part this build does not know is dropped.
     public static func read(_ saved: String) -> Set<PaintedPart> {
         Set(saved.split(separator: ",").compactMap { PaintedPart(rawValue: String($0)) })
     }
@@ -90,39 +89,7 @@ public struct PaintedWay: Sendable, Equatable, Codable {
         let coloured = pieces.map { PaintedMark(part: .day, ink: .line($0.1, width: edge, colour: SkiSign.edge, strength: 1)) }
             + pieces.map { PaintedMark(part: .day, ink: .line($0.1, width: edge * 0.68, colour: tint.bands[$0.0].hex(dark: false), strength: 1)) }
         let before = marks[...place].filter { PaintedPart.shows($0.part, off: off) }.count
-        return Array(kept[..<before]) + coloured + Self.beside(Array(kept[before...]), edge)
-    }
-
-    /// The names of the runs skied lie on the day's line: with colours on it they stand just above.
-    private static func beside(_ marks: [PaintedMark], _ edge: Float) -> [PaintedMark] {
-        /// One move for a whole word, so its letters keep their distances.
-        func above(_ word: [PaintedInk.Letter], _ size: Float) -> SIMD2<Float> {
-            guard !word.isEmpty else { return .zero }
-            let turn = word[word.count / 2].turn
-            return SIMD2(sin(turn), -cos(turn)) * (edge / 2 + size * 0.75)
-        }
-        var letters: [(at: SIMD2<Float>, move: SIMD2<Float>)] = []
-        for m in marks where m.part == .dayNames {
-            guard case .word(let word, let size, _, _) = m.ink else { continue }
-            let move = above(word, size)
-            for l in word { letters.append((l.at, move)) }
-        }
-        func apart(_ a: SIMD2<Float>, _ b: SIMD2<Float>) -> Float { ((a - b) * (a - b)).sum() }
-        // A sign goes with the letter next to it.
-        func moved(_ points: [SIMD2<Float>]) -> [SIMD2<Float>] {
-            guard let first = points.first, let near = letters.min(by: { apart($0.at, first) < apart($1.at, first) }) else { return points }
-            return points.map { $0 + near.move }
-        }
-        return marks.map { m in
-            guard m.part == .dayNames else { return m }
-            switch m.ink {
-            case .word(let word, let size, let colour, let halo):
-                let move = above(word, size)
-                return PaintedMark(part: m.part, ink: .word(word.map { .init(text: $0.text, at: $0.at + move, turn: $0.turn) }, size: size, colour: colour, halo: halo))
-            case .shape(let points, let colour, let strength): return PaintedMark(part: m.part, ink: .shape(moved(points), colour: colour, strength: strength))
-            case .line(let points, let width, let colour, let strength): return PaintedMark(part: m.part, ink: .line(moved(points), width: width, colour: colour, strength: strength))
-            }
-        }
+        return Array(kept[..<before]) + coloured + Array(kept[before...])
     }
 
     /// The parts of a line that no hill hides, in the picture.
@@ -192,7 +159,7 @@ public struct PaintedScene: Sendable {
 
     /// `advance` is how wide a letter is at size 1; `heights` writes a summit's metres.
     public func map(_ look: PaintedLook, signs: SkiSigns, heights: (Double) -> String, advance: @escaping (Character) -> Float) -> PaintedMap {
-        let picture = PaintedPicture(ground, view, look)
+        let picture = PaintedPicture(ground, view, look, trail: legs.filter { $0.kind != .lift }.flatMap(\.lines))
         var pen = Pen(ground: ground, picture: picture, style: .of(look), signs: signs, advance: advance)
         pen.part = .runs
         for p in ground.pistes { pen.piste(p) }
@@ -200,20 +167,24 @@ public struct PaintedScene: Sendable {
         for leg in legs where leg.kind != .lift { day[leg.id] = leg.lines.flatMap { pen.track($0) } }
         pen.part = .day
         pen.day(legs.compactMap { leg in day[leg.id].map { (leg.kind, $0) } })
+        // A watch that told no lift from a run leaves every lift as good as the next.
+        let rode = legs.filter { $0.kind == .lift }.flatMap(\.lines)
+        let ridden = Self.names(ground.lifts.map { ($0.name, $0.line) }, along: rode, near: 40)
+        pen.ridden = ridden.isEmpty ? nil : ridden
         pen.lifts()
-        pen.names(heights, skied: Self.names(ground.pistes, skied: legs.filter { $0.kind == .run }.flatMap(\.lines), near: 30))
-        return PaintedMap(width: view.width, height: view.height, pixels: picture.pixels, marks: pen.marks, day: day, way: PaintedWay(lines: way.map { $0.map(pen.stop) }))
+        pen.names(heights, skied: Self.names(ground.pistes.map { ($0.name, $0.line) }, along: legs.filter { $0.kind == .run }.flatMap(\.lines), near: 30))
+        return PaintedMap(width: view.width, height: view.height, pixels: picture.pixels, front: picture.front, marks: pen.marks, day: day, way: PaintedWay(lines: way.map { $0.map(pen.stop) }))
     }
 
-    /// The names of the pistes the day's runs went down: most of a piste, or a good part of a run, lies on the other.
-    static func names(_ pistes: [PaintedGround.Piste], skied: [[SIMD2<Float>]], near: Float) -> Set<String> {
+    /// The names of the pistes or lifts the day went over: most of one, or a good part of a run, lies on the other.
+    static func names(_ ways: [(name: String?, line: [SIMD2<Float>])], along skied: [[SIMD2<Float>]], near: Float) -> Set<String> {
         // Squares as wide as `near`, so each point looks only around itself.
         func cell(_ p: SIMD2<Float>) -> SIMD2<Int32> { SIMD2(Int32((p.x / near).rounded(.down)), Int32((p.y / near).rounded(.down))) }
         var cells: Set<SIMD2<Int32>> = []
         for line in skied { for p in PaintedView.along(line, near / 2) { cells.insert(cell(p)) } }
         guard !cells.isEmpty else { return [] }
         var length: [String: (on: Int, all: Int)] = [:]
-        for p in pistes {
+        for p in ways {
             guard let name = p.name else { continue }
             for q in PaintedView.along(p.line, near / 2) {
                 let c = cell(q)
@@ -233,6 +204,8 @@ public struct PaintedMap: Sendable {
     /// Four bytes a pixel, before anything is drawn on it.
     public let pixels: [UInt8]
     /// In the order they are put down.
+    /// What stands in front of the day's line (`PaintedPicture.front`), to be painted again over it.
+    public let front: [UInt8]
     public let marks: [PaintedMark]
     /// Each run and climb of the day (`RouteLeg.id`) where it can be seen.
     public let day: [Int: [[SIMD2<Float>]]]
@@ -245,6 +218,8 @@ private struct Pen {
     let ground: PaintedGround, picture: PaintedPicture, style: PaintedStyle, signs: SkiSigns
     let advance: (Character) -> Float
     private(set) var marks: [PaintedMark] = []
+    /// The lifts of the day; nil where that is not known.
+    var ridden: Set<String>?
     /// What is being drawn.
     var part = PaintedPart.runs
     /// Where something is already written, in squares of 8 pixels.
@@ -366,6 +341,8 @@ private struct Pen {
     mutating func day(_ legs: [(SkiKind, [[Point]])]) {
         let all = legs.flatMap { $0.1 }
         for l in all { put(.line(l.map { $0 + Point(3, 7) * unit }, width: 21 * unit, colour: style.ink, strength: 0.25)) }
+        // Names keep off it.
+        for p in all.joined() { used.formUnion(cells(p, 9 * unit) ?? []) }
         for (wide, colour) in [(Float(20), SkiSign.edge), (13.5, style.track), (4.5, style.trackCore)] {
             for l in all { put(.line(l, width: wide * unit, colour: colour, strength: 1)) }
         }
@@ -389,12 +366,15 @@ private struct Pen {
         guard points.count > 3, let first = points.first, let last = points.last else { return }
         let isBelt = ["magic_carpet", "rope_tow"].contains(l.kind), isDrag = ["drag_lift", "platter", "t-bar", "j-bar"].contains(l.kind), isCabin = ["gondola", "cable_car", "mixed_lift"].contains(l.kind)
         let up = isBelt ? 5 : Self.post
-        for part in parts(l.line, step: 12, smooth: 3).map(outside) where !part.isEmpty { put(.line(part, width: 6 * unit, colour: style.ink, strength: 0.28)) }
+        // Those of the day in full; the rest only to find one's way by.
+        let isRidden = ridden.map { l.name.map($0.contains) ?? false } ?? true
+        for part in parts(l.line, step: 12, smooth: 3).map(outside) where isRidden && !part.isEmpty { put(.line(part, width: 6 * unit, colour: style.ink, strength: 0.28)) }
         // A lift's own way across the picture, to hold its two cables apart.
         let a = spot(first).at, b = spot(last).at, way = b - a, length = max(1, (way * way).sum().squareRoot())
         let side = Point(-way.y, way.x) / length * (isBelt ? 0 : 6.5 * unit)
         let low = Self.gate * unit, cables = parts(l.line, step: 12, up: up * unit, ends: isBelt ? nil : low, smooth: 5, slack: 25).map(outside).filter { !$0.isEmpty }
         if isBelt {
+            part = .chairs
             for c in cables {
                 put(.line(c, width: 11 * unit, colour: SkiSign.edge, strength: 1))
                 put(.line(c, width: 7 * unit, colour: style.cable, strength: 1))
@@ -414,7 +394,11 @@ private struct Pen {
                 put(.line([top.at - arm, top.at + arm], width: 6.5 * n, colour: style.cable, strength: 1))
             }
             part = .lifts
-            for c in cables {
+            for c in cables where !isRidden {
+                put(.line(c, width: 6.5 * unit, colour: SkiSign.edge, strength: 0.55))
+                put(.line(c, width: 3 * unit, colour: style.cable, strength: 0.75))
+            }
+            for c in cables where isRidden {
                 for s in [side, -side] {
                     put(.line(c.map { $0 + s }, width: 7 * unit, colour: SkiSign.edge, strength: 0.8))
                 }
@@ -466,7 +450,10 @@ private struct Pen {
             let at = spot(s.at, slack: 120)
             guard at.isSeen else { continue }
             let words = s.metres > 0 ? [(s.name, Float(54), Float(100)), (heights(s.metres), 31, 56)] : [(s.name, 54, 66)]
-            for (text, size, up) in words { flat(text, size * unit, at.at - Point(0, up * unit)) }
+            // Together, a little aside where the day's line is in the way.
+            let places = [(0, 0), (0, -45), (150, 0), (-150, 0), (0, -90), (260, -20), (-260, -20)] as [(Float, Float)]
+            guard let off = places.first(where: { p in words.allSatisfy { fits($0.0, $0.1 * unit, at.at + Point(p.0, p.1 - $0.2) * unit) } }) else { continue }
+            for (text, size, up) in words { flat(text, size * unit, at.at + Point(off.0, off.1 - up) * unit) }
         }
         // What matters most takes its place first, so no switch moves another's names.
         var runs: [String: (Float, [Point], SkiDifficulty?)] = [:]
@@ -480,15 +467,24 @@ private struct Pen {
         let ordered = runs.sorted { ($0.value.0, $1.key) > ($1.value.0, $0.key) }
         part = .dayNames
         for (name, run) in ordered where skied.contains(name) {
-            _ = [38, 33, 28].contains { along(run.1, name, $0 * unit, plate: false, run.2) }
+            // Beside the day's line, on whichever side there is room.
+            _ = [36, 31, 27].contains { size in
+                [1, -1, 1.6, -1.6].contains { along(run.1, name, size * unit, plate: false, run.2, aside: $0 * (13 + size * 0.72) * unit) }
+            }
         }
-        part = .liftNames
         var named: Set<String> = []
-        let lifts = ground.lifts.compactMap { l in l.name.map { (Self.short($0).uppercased(), parts(l.line, step: 12, up: Self.post * unit, smooth: 5, slack: 25).max { Self.long($0) < Self.long($1) }) } }
-        for (name, line) in lifts.sorted(by: { Self.long($0.1 ?? []) > Self.long($1.1 ?? []) }) where !named.contains(name) {
-            if let line, [23, 20].contains(where: { along(line, name, $0 * unit, plate: true, nil) }) { named.insert(name) }
+        let lifts = ground.lifts.compactMap { l in l.name.map { (Self.short($0).uppercased(), ridden?.contains($0) ?? true, parts(l.line, step: 12, up: Self.post * unit, smooth: 5, slack: 25).max { Self.long($0) < Self.long($1) }) } }
+        for (name, isRidden, line) in lifts.sorted(by: { ($0.1 ? 1 : 0, Self.long($0.2 ?? [])) > ($1.1 ? 1 : 0, Self.long($1.2 ?? [])) }) where !named.contains(name) {
+            part = isRidden ? .dayNames : .otherNames
+            guard let line else { continue }
+            // One that was ridden is named beside its cable when there is no room on it.
+            let sides: [Float] = isRidden ? [0, 2, -2, 3, -3] : [0]
+            let isNamed = sides.contains { aside in
+                [23, 20].contains { (size: Float) in along(line, name, size * unit, plate: true, nil, aside: aside * size * unit) }
+            }
+            if isNamed { named.insert(name) }
         }
-        part = .runNames
+        part = .otherNames
         for (name, run) in ordered where !skied.contains(name) {
             _ = [31, 27, 24].contains { along(run.1, name, $0 * unit, plate: false, run.2) }
         }
@@ -507,6 +503,14 @@ private struct Pen {
         return (y0...y1).flatMap { y in (x0...x1).map { y * 1_000 + $0 } }
     }
 
+    private func fits(_ text: String, _ size: Float, _ middle: Point) -> Bool {
+        let half = text.map { advance($0) * size }.reduce(0, +) / 2
+        return stride(from: -half, through: half, by: size * 0.5).allSatisfy { x in
+            let at = Point(min(max(middle.x + x, size), Float(view.width) - size), max(size, middle.y))
+            return cells(at, size * 0.5).map { used.isDisjoint(with: $0) } ?? false
+        }
+    }
+
     private mutating func flat(_ text: String, _ size: Float, _ middle: Point) {
         let wide = text.map { advance($0) * size }, all = wide.reduce(0, +)
         var x = min(max(middle.x, all / 2 + 12), Float(view.width) - all / 2 - 12) - all / 2, letters: [PaintedInk.Letter] = [], taken: [Int] = []
@@ -522,7 +526,7 @@ private struct Pen {
     }
 
     /// Along its line where there is room, a letter at a time.
-    private mutating func along(_ line: [Point], _ text: String, _ size: Float, plate: Bool, _ difficulty: SkiDifficulty?) -> Bool {
+    private mutating func along(_ line: [Point], _ text: String, _ size: Float, plate: Bool, _ difficulty: SkiDifficulty?, aside: Float = 0) -> Bool {
         var line = line
         guard line.count > 2 else { return false }
         if line[line.count - 1].x < line[0].x { line.reverse() }
@@ -543,9 +547,17 @@ private struct Pen {
         for share in [0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8] as [Float] {
             let from = whole * share - all / 2
             guard from >= 0, from + all <= whole else { continue }
+            // On the line the letters follow it; beside it the word is straight, or its letters would bunch in a bend.
+            let middle = from + all / 2, chord = at(from + all) - at(from), straight = chord / max(0.001, (chord * chord).sum().squareRoot())
+            let centre = at(middle) + Point(straight.y, -straight.x) * -aside
+            func spot(_ m: Float) -> (Point, Float) {
+                if aside != 0 { return (centre + straight * (m - middle), atan2(straight.y, straight.x)) }
+                let d = at(m + size * 0.8) - at(m - size * 0.8)
+                return (at(m), atan2(d.y, d.x))
+            }
             var s = from, spots: [(Point, Float)] = [], taken: [Int] = [], fits = true
             for w in wide {
-                let m = s + w / 2, d = at(m + size * 0.8) - at(m - size * 0.8), turn = atan2(d.y, d.x), p = at(m)
+                let (p, turn) = spot(s + w / 2)
                 if let last = spots.last?.1, abs(last - turn) > 0.35 { fits = false }
                 guard fits, let free = cells(p, size * 0.4), used.isDisjoint(with: free), let mine = cells(p, size * 0.52) else {
                     fits = false
@@ -558,7 +570,7 @@ private struct Pen {
             guard fits else { continue }
             used.formUnion(taken)
             if plate {
-                let base = (0...24).map { at(from - size * 0.3 + (all + size * 0.6) * Float($0) / 24) }
+                let base = (0...24).map { spot(from - size * 0.3 + (all + size * 0.6) * Float($0) / 24).0 }
                 put(.line(base, width: size * 1.62, colour: SkiSign.edge, strength: 1))
                 put(.line(base, width: size * 1.34, colour: style.plate, strength: 1))
             }

@@ -91,14 +91,14 @@ final class SkiDayTests: XCTestCase {
             wait(for: [drawn], timeout: 60)
         }
         tapWhenReady(app.buttons["map-look"])
-        let names = app.switches["ski-part-liftNames"].firstMatch, parts = app.scrollViews["ski-picture-sheet"]
+        let names = app.switches["ski-part-dayNames"].firstMatch, parts = app.scrollViews["ski-picture-sheet"]
         XCTAssertTrue(parts.waitForExistence(timeout: 5))
         shot(app, "ski-parts", theme)
         for _ in 0..<4 where !(names.isHittable && names.frame.maxY < app.frame.maxY - 40) { parts.swipeUp() }
         XCTAssertEqual(names.value as? String, "1")
         names.switches.firstMatch.tap()
         XCTAssertEqual(names.value as? String, "0")
-        shows("Lift names")
+        shows("Names of your runs and lifts")
         for _ in 0..<3 where !app.buttons["Frost"].firstMatch.isHittable { parts.swipeDown() }
         tapWhenReady(app.buttons["Frost"].firstMatch)
         shows("Frost, without")
