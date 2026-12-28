@@ -34,7 +34,7 @@ public struct TrendsScreen: View {
     }
 
     public var body: some View {
-        let reads = reads, weeks = weeks, window = TrendWindow.ending(today, weeks: 26)
+        let reads = reads, weeks = weeks
         ScrollView {
             LazyVGrid(columns: cardColumns(minimum: 420), spacing: 16) {
                 CardFrame(title: "Estimated max") {
@@ -46,17 +46,45 @@ public struct TrendsScreen: View {
                         }
                     }
                 }
-                CardFrame(title: "At one weight") {
-                    BlockRead(reload: reload, timeZone: timeZone, load: { await reads.strengthPanel(window) }) { data in
-                        let rows = StrengthPanelModel.build(data, unit: unit).benchmarks
-                        NoteText(rows.isEmpty ? StrengthPanelModel.noBenchmarks : StrengthPanelModel.aboutBenchmarks)
-                        LiftRows(rows: rows, openLift: openLift)
-                    }
-                }
+                OneWeightCard(reads: reads, timeZone: timeZone, unit: unit, today: today, reload: reload, openLift: openLift)
             }
             .padding(16)
         }
         .screenTitle("All lifts")
+    }
+}
+
+/// Holds, one-side reps and hops, at the end of a page of every lift. Without any it is not there.
+public struct OneWeightCard: View {
+    let reads: any TrainingTrendsReads
+    let timeZone: TimeZone
+    let unit: LoadUnit
+    let today: String
+    let reload: Int
+    let openLift: ((String, String) -> Void)?
+
+    /// `openLift` gets an exercise's id and name.
+    public init(reads: any TrainingTrendsReads, timeZone: TimeZone, unit: LoadUnit, today: String, reload: Int, openLift: ((String, String) -> Void)? = nil) {
+        self.reads = reads
+        self.timeZone = timeZone
+        self.unit = unit
+        self.today = today
+        self.reload = reload
+        self.openLift = openLift
+    }
+
+    public var body: some View {
+        // The main lifts' own read, so it is asked for once.
+        let reads = reads, window = MainLifts.window(today)
+        BlockRead(reload: reload, timeZone: timeZone, holds: 44, load: { await reads.strengthPanel(window) }) { data in
+            let rows = OneWeight.rows(data, unit: unit)
+            if !rows.isEmpty {
+                CardFrame(title: OneWeight.title) {
+                    NoteText(OneWeight.about)
+                    LiftRows(rows: rows, openLift: openLift)
+                }
+            }
+        }
     }
 }
 
@@ -68,17 +96,20 @@ public struct SeasonScreen: View {
     let today: String
     let unit: LoadUnit
     let reload: Int
+    let openBlock: ((BlockRow) -> Void)?
 
     @State private var gates = GateCheck.loading
     @State private var gatesBanner: String?
 
-    /// `today`: the athlete's local date (YYYY-MM-DD).
-    public init(reads: any AnalysisReads, timeZone: TimeZone, unit: LoadUnit, today: String, reload: Int) {
+    /// `today`: the athlete's local date (YYYY-MM-DD). `openBlock` gets a phase
+    /// that has started, for its report.
+    public init(reads: any AnalysisReads, timeZone: TimeZone, unit: LoadUnit, today: String, reload: Int, openBlock: ((BlockRow) -> Void)? = nil) {
         self.reads = reads
         self.timeZone = timeZone
         self.unit = unit
         self.today = today
         self.reload = reload
+        self.openBlock = openBlock
     }
 
     public var body: some View {
@@ -136,7 +167,7 @@ public struct SeasonScreen: View {
         VStack(alignment: .leading, spacing: 16) {
             SeasonTimelineView(timeline: timeline)
             if let detail = SeasonDetail.build(snapshot, gates: gates, today: today, unit: unit, timeZone: timeZone) {
-                SeasonDetailView(detail: detail, gatesBanner: gatesBanner)
+                SeasonDetailView(detail: detail, gatesBanner: gatesBanner, openBlock: openBlock)
             }
         }
         .foregroundStyle(Theme.text)

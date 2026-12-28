@@ -11,9 +11,16 @@ import StrengthReads
 public struct BlockRow: Identifiable, Equatable, Hashable, Sendable {
     public var id: String
     public var name: String
-    /// "Started Mon 12 Oct", "Since Mon 23 Nov".
+    /// "Mon 12 Oct to Sun 29 Nov", "Since Mon 30 Nov".
     public var when: String
     public var choice: BlockChoice
+
+    public init(id: String, name: String, when: String, choice: BlockChoice) {
+        self.id = id
+        self.name = name
+        self.when = when
+        self.choice = choice
+    }
 
     public static let title = "Training blocks"
     public static let shown = 3
@@ -25,8 +32,12 @@ public struct BlockRow: Identifiable, Equatable, Hashable, Sendable {
             return [BlockRow(id: "last", name: "The last 12 weeks", when: "Since \(Dates.day(from, today: today))", choice: .days(from: from, to: today))]
         }
         return runs.filter { $0.startedOn <= today }.enumerated().map { i, run in
-            BlockRow(id: run.id, name: run.name, when: "\(i == 0 ? "Now, since" : "Started") \(Dates.day(run.startedOn, today: today))",
-                     choice: .run(phaseId: run.phaseId, startedOn: run.startedOn))
+            // One that is confirmed to start later has not ended this. An older one
+            // without an end belonged to a season that was replaced.
+            let end = run.nextOn.flatMap { $0 <= today ? Dates.dayNumber($0) : nil }.map { Dates.day(Dates.day(fromNumber: $0 - 1), today: today) }
+            let from = Dates.day(run.startedOn, today: today)
+            return BlockRow(id: run.id, name: run.name, when: end.map { "\(from) to \($0)" } ?? "\(i == 0 ? "Since" : "Started") \(from)",
+                            choice: .run(phaseId: run.phaseId, startedOn: run.startedOn))
         }
     }
 }
@@ -57,6 +68,9 @@ public struct BlockReport: Equatable, Sendable {
     public var bodyweight: Row?
     public var from: String
     public var to: String
+
+    /// One result for a list of blocks: what moved, else how much was done.
+    public var result: String { lead ?? done }
 
     public static let shown = 5
     public static let counted = [

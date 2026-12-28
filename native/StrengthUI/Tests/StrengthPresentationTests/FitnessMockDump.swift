@@ -5,7 +5,7 @@ import Testing
 
 @Test(.enabled(if: ProcessInfo.processInfo.environment["FITNESS_DUMP"] != nil)) func fitnessDump() async throws {
     let reads = FixtureReads(), today = "2026-12-08"
-    let f = try #require(await FitnessLoad.fitness(reads, range: .half, today: today, timeZone: utc)).value.model
+    let f = try #require(await FitnessLoad.fitness(reads, range: .year, today: today, timeZone: utc)).value.model
     let c = try #require(await FitnessLoad.climbs(reads, range: .year, today: today, timeZone: utc)).value.model
     let i = InjuryTimeline.build(try #require(await reads.injuryTimeline(.ending(today, weeks: 26))).value, timeZone: utc)
     func trend(_ t: Fitness.Trend?) -> [String: Any] {

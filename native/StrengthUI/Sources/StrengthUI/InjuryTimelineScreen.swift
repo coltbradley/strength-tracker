@@ -13,7 +13,7 @@ public struct InjuryTimelineScreen: View {
     let timeZone: TimeZone
     let today: String
     let reload: Int
-    @State private var weeks = 26
+    @AppStorage(LookBack.injuries.key) private var range = LookBack.injuries.start
 
     public init(reads: any InjuryTimelineReads, timeZone: TimeZone, today: String, reload: Int) {
         self.reads = reads
@@ -23,12 +23,12 @@ public struct InjuryTimelineScreen: View {
     }
 
     public var body: some View {
-        let reads = reads, window = TrendWindow.ending(today, weeks: weeks)
-        ReadView(reload: reload * 100 + weeks, timeZone: timeZone, load: { await reads.injuryTimeline(window) }) { data in
+        let reads = reads, window = range.window(today)
+        ReadView(reload: range.key(reload), timeZone: timeZone, load: { await reads.injuryTimeline(window) }) { data in
             let model = InjuryTimeline.build(data, timeZone: timeZone)
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    WindowPicker(weeks: $weeks)
+                    LookBackPicker(LookBack.injuries, range: $range)
                     if data.episodes.isEmpty {
                         NoteText(InjuryTimeline.empty)
                     } else {
@@ -37,7 +37,7 @@ public struct InjuryTimelineScreen: View {
                     }
                     if !model.flags.isEmpty { flags(model.flags) }
                     if !model.earlier.isEmpty { TextList(label: "Before that", one: "injury", chart: "injuries-earlier", rows: model.earlier) }
-                    if !data.episodes.isEmpty { FoldSection("How this is made", line: nil, fold: .list("injuries-meaning")) { VStack(alignment: .leading, spacing: 8) { ForEach(InjuryTimeline.meaning, id: \.self) { NoteText($0) } } } }
+                    if !data.episodes.isEmpty { MeaningFold(lines: InjuryTimeline.meaning) }
                 }
                 .padding(16)
                 .frame(maxWidth: 760, alignment: .leading)

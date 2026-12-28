@@ -79,12 +79,13 @@ struct PaneRoot: View {
             TrainingTrendsScreen(
                 reads: d.reads, timeZone: d.timeZone, unit: d.unit, today: day.today, reload: d.reload,
                 openLift: { id, name in desk.open(.lift(id: id, name: name)) }, openStrength: { desk.open(.strength) },
-                openLoad: { desk.open(.load) }, openRunning: { desk.open(.running) }, openFitness: { desk.open(.fitness) }, openBody: { desk.open(.body) },
+                openRunning: { desk.open(.running) }, openBody: { desk.open(.body) },
                 openYear: { desk.open(.year) }, openBothSides: { desk.open(.bothSides) })
         case .runs:
             EnduranceScreen(reads: d.reads, timeZone: d.timeZone, reload: d.reload)
         case .season:
-            SeasonScreen(reads: d.reads, timeZone: d.timeZone, unit: d.unit, today: day.today, reload: d.reload)
+            SeasonScreen(reads: d.reads, timeZone: d.timeZone, unit: d.unit, today: day.today, reload: d.reload,
+                         openBlock: { desk.open(.block(name: $0.name, choice: $0.choice)) })
         }
     }
 }
@@ -112,12 +113,9 @@ struct PageView: View {
                            openLift: { open(.lift(id: $0, name: $1)) }, openLifts: { open(.allLifts) }, openBlock: { open(.block(name: $0.name, choice: $0.choice)) })
         case .block(let name, let choice):
             BlockReportScreen(reads: d.reads, name: name, choice: choice, timeZone: d.timeZone, unit: d.unit, today: day.today, reload: d.reload) { open(.lift(id: $0, name: $1)) }
-        case .load:
-            TrainingLoadScreen(reads: d.reads, timeZone: d.timeZone, today: day.today, reload: d.reload)
         case .running:
-            RunningTrendsScreen(reads: d.reads, timeZone: d.timeZone, today: day.today, reload: d.reload) { open(.zones) }
-        case .fitness:
-            FitnessScreen(reads: d.reads, timeZone: d.timeZone, today: day.today, reload: d.reload, openRun: { open(.activity($0)) }, openClimbs: { open(.climbs) }, openZones: { open(.zones) })
+            RunningScreen(reads: d.reads, timeZone: d.timeZone, today: day.today, reload: d.reload, openRun: { open(.activity($0)) }, openClimbs: { open(.climbs) },
+                          openZones: { open(.zones) })
         case .climbs:
             ClimbsScreen(reads: d.reads, timeZone: d.timeZone, today: day.today, reload: d.reload) { open(.activity($0)) }
         case .injuries:

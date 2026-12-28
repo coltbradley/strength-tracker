@@ -84,7 +84,13 @@ extension FixtureReads: TrainingTrendsReads {
             benchmarks: [
                 point("Plank", "hold_time", 0, "seconds", "2026-10-22", 60), point("Plank", "hold_time", 0, "seconds", "2026-11-26", 75),
             ],
-            names: [ExerciseName(id: "Plank", name: "Plank")]
+            names: [ExerciseName(id: "Plank", name: "Plank")],
+            // The week's second session was a little under its best.
+            newest: Dictionary(grouping: rows, by: \.exerciseId).values.compactMap { all in
+                all.max { $0.weekStart < $1.weekStart }.map { w in
+                    BestE1rmPoint(exerciseId: w.exerciseId, sessionId: "newest", performedAt: "\(PostgRESTAnalysisReads.day(w.weekStart, minus: -4))T17:00:00+00:00", bestE1rmKg: (w.bestE1rmKg ?? 0) - 1)
+                }
+            }.sorted { $0.exerciseId < $1.exerciseId }
         ))
     }
 
