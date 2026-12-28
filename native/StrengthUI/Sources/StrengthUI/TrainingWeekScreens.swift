@@ -12,10 +12,15 @@ import SwiftUI
 
 struct FocusView: View {
     let focus: FocusLine
+    @Environment(\.openRace) private var openRace
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(focus.title).font(Words.noteStrong)
             Text(focus.detail).font(Words.plain).foregroundStyle(Theme.textDim)
+            if let race = focus.race, let openRace {
+                Button(race) { openRace(nil) }.buttonStyle(LinkButtonStyle())
+                    .accessibilityHint("Opens the race").accessibilityIdentifier("open-next-race")
+            }
         }
     }
 }

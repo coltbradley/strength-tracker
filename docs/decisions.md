@@ -10458,3 +10458,23 @@ page, off the main thread. Nothing is stored, and no server, coach or MCP change
 - **Pace** is each run's own moved to the person's middle heart rate along the line from rest, for plain runs whose known climb is at most 15 m a kilometre. The app has no grade-adjusted pace, and this is not one.
 
 Rejected: averages with a percentage (they hide two odd days), a correlation figure, a line on how to space sessions beyond the plan check's own 24 hours (tagged a convention there) and 3 hours, and views in SQL (nothing else reads it).
+
+## 2026-12-28: A race has a page, and the athlete enters it in the app (iPhone and Mac)
+
+- **`events` is written by the app, for races only,** straight through PostgREST in the athlete's own session. RLS already
+  allowed it, so there is no migration. The id is made when the form opens, so a save sent twice is one race; a second try
+  that finds the first landed puts what was typed since on top. Removing stamps `discarded_at`.
+  `scripts/race-write-replay.test.mjs` sends the app's own bodies to the real schema, also as another user.
+- **"This was a race" is on every run's page.** It stands out only where the run was a third longer than any in the 12 weeks
+  before it, a marathon and the longest, or had a higher average heart rate than all of them. That rule only places a button:
+  it saves, scores and filters nothing. A race already entered for that day gets the run, not a second row. While no race
+  that was run is known, Season asks about the three longest runs.
+- **A goal is the first line of the race's `notes`** ("Goal: 9:30:00", "Goal: just finish"), because the table has no column
+  for it and the coach already reads notes. Any other wording stays a note.
+- **What it asks beside what you have,** with dates and no verdict: distance, time, climb and descent against the most in one
+  run of 12 weeks. No percentage and no predicted time: a prediction has to be the server's own, with its basis and range, and
+  there is none.
+- **Against the plan** the page shows the planned heart rate and the range of the laps' own averages whose middle lies in that
+  stretch. Nothing is averaged again, and RPE, which no lap has, is not compared.
+- **Races count as alike** by name without the year, or within 10% of the distance on the same ground.
+- **Not here:** writing a debrief or a race plan; the coach proposes both, and no screen confirms a debrief yet.

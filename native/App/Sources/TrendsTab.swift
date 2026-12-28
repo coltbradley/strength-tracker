@@ -55,7 +55,8 @@ struct TrendsTab: View {
                     .openedPage()
                 }
         }
-        .environment(\.screenColors, ScreenColors(page: Theme.paper, card: Theme.card))
+        // A race's page, under Season, has its run's map.
+        .routeMaps()
     }
 }
 
@@ -147,10 +148,11 @@ struct TrainingWeekSheet: View {
     var body: some View {
         RunReadsView(isSheet: true) { reads, zone, reload in
             WeekScreen(reads: reads, timeZone: zone, unit: model.settings.unit, reload: reload)
+                .racePages(reads, zone, today: AccountDay(TrendsTab.now, zone).today)
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
         .background(Theme.paper)
-        .environment(\.screenColors, ScreenColors(page: Theme.paper, card: Theme.card))
+        .routeMaps()
     }
 }
 

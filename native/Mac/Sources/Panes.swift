@@ -33,6 +33,7 @@ struct PaneView: View {
             if let map { RouteStage(map: map) { desk.closeMap(pane) }.id(map.id) }
         }
         .environment(\.openPage, OpenPage { desk.open($0) })
+        .environment(\.openRace) { desk.open(.race($0)) }
         .environment(\.openMap, OpenMapAction { desk.open($0) })
         .routeMaps()
     }
@@ -118,6 +119,8 @@ struct PageView: View {
             WellnessScreen(reads: d.reads, timeZone: d.timeZone, unit: d.unit, now: d.now(), reload: d.reload)
         case .year:
             TrainingYearScreen(reads: d.reads, timeZone: d.timeZone, unit: d.unit, today: day.today, startsOn: weekStartsOn, reload: d.reload) { open($0) }
+        case .race(let id):
+            RaceScreen(reads: d.reads, id: id, timeZone: d.timeZone, today: day.today, reload: d.reload) { open(.activity($0)) }
         }
     }
 }

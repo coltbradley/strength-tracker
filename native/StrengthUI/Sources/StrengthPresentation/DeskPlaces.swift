@@ -43,11 +43,13 @@ public enum DeskPage: Hashable, Sendable {
     /// The name where the row that led here had it.
     case lift(id: String, name: String?)
     case allLifts, load, running, zones, body, year, bothSides
+    /// nil is the next main race.
+    case race(String?)
 
     /// The window's title; nil for a page that says its own name.
     public var title: String? {
         switch self {
-        case .session, .activity: nil
+        case .session, .activity, .race: nil
         case .lift(_, let name): name
         case .allLifts: "All lifts"
         case .load: "Training load"
@@ -72,6 +74,7 @@ public enum DeskPage: Hashable, Sendable {
         case .body: "body"
         case .year: "year"
         case .bothSides: "both-sides"
+        case .race(let id): "race:\(id ?? "next")"
         }
     }
 }
