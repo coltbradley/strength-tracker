@@ -98,6 +98,18 @@ public struct SessionHistory: Equatable, Sendable {
         return Set(days.filter { ended.contains($0.key) }.values)
     }
 
+    /// The sessions of the same workout as `day`: the same planned day, or one
+    /// of its program with its name ("Lower A", a week earlier). A day without
+    /// a name is like no other.
+    public static func sameWorkout(as day: String, in sessions: [SessionSummary], days: [PlannedWorkout]) -> Set<String> {
+        func name(_ d: PlannedWorkout) -> String { d.label?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? "" }
+        var alike: Set<String> = [day]
+        if let own = days.first(where: { $0.id == day }), !name(own).isEmpty {
+            alike.formUnion(days.filter { $0.programId == own.programId && name($0) == name(own) }.map(\.id))
+        }
+        return Set(sessions.filter { s in s.plannedWorkoutId.map(alike.contains) ?? false }.map(\.id))
+    }
+
     /// The finished session of a planned day: the newest, when it was done twice.
     public static func finished(_ plannedWorkoutId: String, in sessions: [SessionSummary]) -> SessionSummary? {
         sessions.filter { $0.plannedWorkoutId == plannedWorkoutId && $0.endedAt != nil }

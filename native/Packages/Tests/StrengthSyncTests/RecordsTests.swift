@@ -328,6 +328,43 @@ private func setRow(_ id: String, _ ex: String, _ s: String, _ at: String) -> Se
         #expect(await s.history(of: "squat", besides: "D", log: []) != nil)
         #expect(await s.history(of: "squat", besides: "D", log: []) == nil)
     }
+
+    // What a finished lift is read against may be a saved copy, and then says so.
+    @Test func aPastSaysWhatItMayLack() async throws {
+        let log = try MutationLog.inMemory(ownerId: "o")
+        try SessionWrites.logSet(log, setRow("new", "squat", "D", "2026-12-08T09:00:00.000Z"))
+        let s = try source([(200, rows(1)), (-1, ""), (200, rows(400))])
+        func past() async throws -> LiftPast {
+            LiftPast(try #require(await s.liftSets(exerciseId: "squat")), exerciseId: "squat", log: try log.all())
+        }
+        let fresh = try await past()
+        #expect(fresh.sets.map(\.id) == ["s0", "new"] && !fresh.isPartial && !fresh.isCutOff)
+        #expect(try await past().isPartial)
+        #expect(try await past().isCutOff)
+    }
+}
+
+@Suite struct SameWorkoutTests {
+    private func day(_ id: String, _ label: String?, program: String = "p") throws -> PlannedWorkout {
+        let o: [String: Any] = ["id": id, "program_id": program, "label": label ?? NSNull()]
+        return try JSONDecoder().decode(PlannedWorkout.self, from: JSONSerialization.data(withJSONObject: o))
+    }
+    private func done(_ id: String, _ day: String?) -> SessionSummary {
+        SessionSummary(id: id, plannedWorkoutId: day, startedAt: "2026-12-01T09:00:00Z", endedAt: nil, sessionRpe: nil)
+    }
+
+    @Test func aWeekEarlierIsTheSameWorkoutAndAnotherProgramsIsNot() throws {
+        let days = [try day("now", "Lower A"), try day("week", " lower a"), try day("b", "Lower B"), try day("old", "Lower A", program: "q")]
+        let sessions = [done("1", "now"), done("2", "week"), done("3", "b"), done("4", "old"), done("5", nil)]
+        #expect(SessionHistory.sameWorkout(as: "now", in: sessions, days: days) == ["1", "2"])
+        // With no answer about the days, only the very same one.
+        #expect(SessionHistory.sameWorkout(as: "now", in: sessions, days: []) == ["1"])
+    }
+
+    @Test func aDayWithNoNameIsLikeNoOther() throws {
+        let days = [try day("now", nil), try day("week", nil), try day("b", " ")]
+        #expect(SessionHistory.sameWorkout(as: "now", in: [done("2", "week"), done("3", "b")], days: days).isEmpty)
+    }
 }
 
 @Suite struct GoalTests {

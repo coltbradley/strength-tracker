@@ -71,9 +71,15 @@ public struct SessionPage: Equatable, Sendable {
         public var set: String
         public var text: String
     }
+    /// One set by itself, to choose it by: "Set 2 · 110 kg × 5 · RPE 8".
+    public struct OneSet: Equatable, Sendable, Identifiable {
+        public var id: String
+        public var words: String
+    }
     public struct Lift: Equatable, Sendable, Identifiable {
         /// The exercise.
         public var id: String
+        public var sets: [OneSet]
         public var lines: [Line]
         public var notes: [Note]
         public var planned: String?
@@ -94,10 +100,21 @@ public struct SessionPage: Equatable, Sendable {
         }
         return SessionPage(lifts: order.map { id in
             let done = by[id] ?? []
-            return Lift(id: id, lines: lines(done, unit), notes: done.compactMap { s in
+            return Lift(id: id, sets: one(done, unit), lines: lines(done, unit), notes: done.compactMap { s in
                 notes[s.id].flatMap { $0.isEmpty ? nil : Note(id: s.id, set: SetWords.one(s.set, unit), text: $0) }
             }, planned: plan(planned.filter { $0.exerciseId == id }, unit), unsaved: unsaved(done))
         })
+    }
+
+    /// Warm-ups and sets are numbered apart, as in the live workout.
+    static func one(_ sets: [RecordSet], _ unit: LoadUnit) -> [OneSet] {
+        var warmups = 0, work = 0
+        return sets.map { s in
+            let isWarmup = s.type == .warmup
+            if isWarmup { warmups += 1 } else { work += 1 }
+            return OneSet(id: s.id, words: "\(SessionWords.place(isWarmup: isWarmup, number: isWarmup ? warmups : work)) · "
+                + SetWords.one(s.set, unit) + SessionWords.tail(rpe: s.rpe, type: isWarmup ? nil : s.type))
+        }
     }
 
     /// Neighbours of one kind on one line: the warm-up, the work, the back-off.

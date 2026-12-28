@@ -1087,8 +1087,8 @@ extension View {
 
 /// Fix a logged set: a void plus a new row at the same place, in the SET's
 /// own load convention. Never reads or writes the staged next-set draft.
-struct CorrectionSheet: View {
-    @Bindable var model: SessionModel
+struct CorrectionSheet<Session: FixableSession>: View {
+    let model: Session
     let original: SetRow
     @Environment(\.dismiss) private var dismiss
     @State private var load = ""
@@ -1098,8 +1098,8 @@ struct CorrectionSheet: View {
     @State private var setType: SetType = .working
     @State private var removing = false
 
-    var unit: LoadUnit { model.correctionPrefill(original).unit }
-    var mode: LoadEntryMode { model.correctionMode(original) }
+    var unit: LoadUnit { model.fixStart(original).unit }
+    var mode: LoadEntryMode { model.fixStart(original).mode }
     var isTimed: Bool { original.durationSeconds != nil }
 
     var body: some View {
@@ -1155,7 +1155,7 @@ struct CorrectionSheet: View {
             }
             .onAppear {
                 model.error = nil // an earlier refusal is not about this
-                load = model.correctionPrefill(original).text
+                load = model.fixStart(original).text
                 reps = original.reps
                 seconds = original.durationSeconds ?? 0
                 rpe = original.rpe

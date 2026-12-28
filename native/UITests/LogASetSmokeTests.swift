@@ -61,6 +61,15 @@ final class LogASetSmokeTests: XCTestCase {
         XCTAssertFalse(app.buttons["start-pw-fixture-1"].exists)
         done.tap()
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS '62.5 kg × 15'")).firstMatch.waitForExistence(timeout: 5))
+        // A set of a finished session is fixed in the same editor.
+        let fix = app.buttons["fix-set-ex-squat"]
+        XCTAssertTrue(fix.waitForExistence(timeout: 5))
+        fix.tap()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Warm-up 1 · 62.5 kg'")).firstMatch.tap()
+        XCTAssertTrue(app.textFields["fix-load"].waitForExistence(timeout: 5))
+        app.buttons["More reps"].tap()
+        app.buttons["fix-save"].tap()
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS '62.5 kg × 16'")).firstMatch.waitForExistence(timeout: 5))
         app.buttons["Done"].firstMatch.tap()
 
         // A tab is as it was left, and its own button takes it back to its start.
