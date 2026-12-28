@@ -90,7 +90,10 @@ struct BodyInsightsTests {
     @Test("a week outside its range, above or below, is told by what the studies did")
     func weekReadings() {
         func reading(_ hrv: Double, _ hr: Double) -> String { Self.build(Self.signals(hrv: hrv, hr: hr), [Self.night(0, 60, 52)]).weekReading }
-        #expect(reading(60, 52).hasSuffix("when hard sessions went ahead."))
+        #expect(reading(60, 52) == "An ordinary week for you.")
+        let noHrv = Self.build(Self.signals().filter { $0.item != "hrv_overnight_ms" }, [Self.night(0, nil, 52)])
+        #expect(noHrv.weekReading == "Heart rate was within your usual range over the week.")
+        #expect(!noHrv.nightReading.contains("Not enough nights"))
         for hrv in [50.0, 70] { #expect(reading(hrv, 52).contains("swapped for an easy one")) }
         #expect(reading(50, 58).hasPrefix("HRV down and heart rate up, over several nights"))
     }

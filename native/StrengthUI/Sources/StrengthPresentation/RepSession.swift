@@ -18,6 +18,8 @@ public struct RepSession: Equatable, Sendable {
         public var metres: Double
         /// What the set is called by: 200 m, or 60 s. nil when it matches neither.
         public var nominal: Int?
+        /// The set is so many seconds, not so many metres: `nominal` is in seconds.
+        public var isTimed = false
         /// The ends are a lap's, not found in the pace.
         public var isExact: Bool
         public var isStride: Bool
@@ -34,7 +36,7 @@ public struct RepSession: Equatable, Sendable {
         public var speed: Double { metres / seconds }
         /// For its distance. One found in the pace is never cut to the metre, so
         /// its time is that of the distance it is named after.
-        public var shownSeconds: Double { isExact ? seconds : nominal.map { Double($0) / speed } ?? seconds }
+        public var shownSeconds: Double { isExact || isTimed ? seconds : nominal.map { Double($0) / speed } ?? seconds }
     }
 
     /// Reps of one length.
@@ -313,6 +315,7 @@ public struct RepSession: Equatable, Sendable {
             for k in same {
                 names[k] = label
                 reps[k].nominal = fits ? known : nil
+                reps[k].isTimed = isTimed
             }
             from = i + 1
         }

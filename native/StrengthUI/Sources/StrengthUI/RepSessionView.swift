@@ -18,17 +18,22 @@ import SwiftUI
 
     /// The latest other track sessions before this one. The page does not wait for them.
     func compare(_ id: String, _ reads: any EnduranceReads, _ timeZone: TimeZone) async {
-        guard !asked, let page = await reads.activities(limit: 800)?.value,
-              let mine = page.activities.first(where: { $0.id == id }) else { return }
+        guard !asked, let found = await Self.before(id, reads, timeZone), !Task.isCancelled else { return }
+        asked = true
+        earlier = found
+    }
+
+    /// Away from the main thread: each is a whole run, worked out again.
+    private nonisolated static func before(_ id: String, _ reads: any EnduranceReads, _ timeZone: TimeZone) async -> [(day: String, session: RepSession)]? {
+        guard let page = await reads.activities(limit: 800)?.value,
+              let mine = page.activities.first(where: { $0.id == id }) else { return nil }
         var found: [(day: String, session: RepSession)] = []
         for a in page.activities.filter({ $0.sport == mine.sport && $0.startedAt < mine.startedAt }).prefix(6) {
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled else { return nil }
             guard let d = await reads.activity(id: a.id)?.value, let s = RepSession.build(d), let at = Dates.instant(a.startedAt) else { continue }
             found.append((Dates.shortDay(Dates.localDate(at, timeZone)), s))
         }
-        guard !Task.isCancelled else { return }
-        asked = true
-        earlier = found
+        return found
     }
 }
 
@@ -87,7 +92,7 @@ struct RepSessionView: View {
             }
         }
         .font(Words.plain)
-        if let race { RaceView(race: race, looked: state.rep, pick: pick).id(race) }
+        if let race { RaceView(race: race, looked: state.rep, pick: pick).id(g.label) }
         RepRows(group: g, race: race, looked: state.rep, pick: pick)
     }
 }
@@ -100,19 +105,23 @@ private struct RepRows: View {
     let pick: (Int) -> Void
 
     var body: some View {
-        let times = group.reps.map(\.shownSeconds), low = times.min() ?? 0, high = times.max() ?? 1
-        // From a little under the fastest, or every bar would look the same.
+        // Reps of so many seconds differ in how far they went, the others in how long they took.
+        let timed = group.reps.first?.isTimed == true
+        let sizes = group.reps.map { timed ? $0.metres : $0.shownSeconds }, low = sizes.min() ?? 0, high = sizes.max() ?? 1
+        let best = timed ? high : low
+        // From a little under the least, or every bar would look the same.
         let floor = max(0, low - max(2, (high - low) * 1.5))
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(group.reps.enumerated()), id: \.element.id) { i, r in
+                let size = sizes[i]
                 Button { pick(r.id) } label: {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 10) {
                             Text("\(i + 1)").foregroundStyle(Theme.textDim).frame(width: 22, alignment: .leading)
-                            Text(RepSession.clock(r.shownSeconds)).font(Words.strong.monospacedDigit()).frame(width: 58, alignment: .leading)
+                            Text(timed ? "\(EnduranceText.whole(size)) m" : RepSession.clock(size)).font(Words.strong.monospacedDigit()).frame(width: 58, alignment: .leading)
                             GeometryReader { box in
-                                Capsule().fill(r.shownSeconds == low ? Theme.accent : Theme.info.opacity(looked == r.id ? 0.9 : 0.45))
-                                    .frame(width: max(6, box.size.width * (r.shownSeconds - floor) / max(0.1, high - floor)))
+                                Capsule().fill(size == best ? Theme.accent : Theme.info.opacity(looked == r.id ? 0.9 : 0.45))
+                                    .frame(width: max(6, box.size.width * (size - floor) / max(0.1, high - floor)))
                             }
                             .frame(height: 8)
                             Text(r.peakHr.map { "\(EnduranceText.whole($0)) bpm" } ?? "").foregroundStyle(Theme.textDim)
@@ -136,7 +145,7 @@ private struct RepRows: View {
 
     private func more(_ r: RepSession.Rep) -> String {
         [EnduranceText.pace(r.speed), r.rest.map { "\(RepSession.clock($0)) rest after" },
-         r.hrDrop.map { "heart rate down \(EnduranceText.whole($0)) in the first minute of it" }].compactMap { $0 }.joined(separator: " · ")
+         r.hrDrop.map { "heart rate down \(EnduranceText.whole($0)) in the first minute after" }].compactMap { $0 }.joined(separator: " · ")
             + (race?.lost(r.id).map { "\n\($0)" } ?? "")
     }
 }
@@ -194,6 +203,8 @@ private struct RaceView: View {
     @State private var clock: Double
     /// When the clock was at zero, while it runs.
     @State private var began: Date?
+    /// It still stands where it opened.
+    @State private var untouched = true
 
     init(race: TrackRace, looked: Int?, pick: @escaping (Int) -> Void) {
         self.race = race
@@ -202,8 +213,9 @@ private struct RaceView: View {
         _clock = State(initialValue: race.best.seconds)
     }
 
-    /// Any length is over in about seven seconds.
-    private var speed: Double { race.length / 7 }
+    /// Any length is over in about seven seconds. By the best, which stays the
+    /// same when the last time's runner joins.
+    private var speed: Double { race.best.seconds / 6.5 }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -220,7 +232,7 @@ private struct RaceView: View {
                         .foregroundStyle(Theme.accent)
                         .accessibilityLabel(began == nil ? "Play" : "Pause")
                         .accessibilityIdentifier("race-play")
-                        Slider(value: Binding(get: { t }, set: { began = nil; clock = $0 }), in: 0...race.length)
+                        Slider(value: Binding(get: { t }, set: { began = nil; clock = $0; untouched = false }), in: 0...race.length)
                             .tint(Theme.accent)
                             .accessibilityLabel("Clock")
                             .accessibilityValue(RepSession.clock(t))
@@ -250,12 +262,13 @@ private struct RaceView: View {
     }
 
     private func play() {
+        defer { untouched = false }
         if let was = began {
             clock = min(race.length, Date().timeIntervalSince(was) * speed)
             began = nil
         } else {
             // From the start again, unless it stands part way through.
-            let from = clock >= race.best.seconds ? 0 : clock
+            let from = untouched || clock >= race.length ? 0 : clock
             began = Date().addingTimeInterval(-from / speed)
         }
     }

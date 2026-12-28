@@ -27,7 +27,7 @@ public struct TrackRace: Hashable, Sendable {
     static let most = 16
 
     public static func build(_ g: RepSession.Group, before: (day: String, session: RepSession)? = nil) -> TrackRace? {
-        guard let length = g.reps.first?.nominal, length <= 5_000, (2...most).contains(g.reps.count),
+        guard g.reps.first?.isTimed == false, let length = g.reps.first?.nominal, length <= 5_000, (2...most).contains(g.reps.count),
               g.reps.allSatisfy({ $0.nominal == length }) else { return nil }
         var all = g.reps.enumerated().map { runner($1, id: $1.id, name: "\($0 + 1)") }
         if let before, let best = before.session.groups.first(where: { $0.label == g.label })?.reps.min(by: { $0.shownSeconds < $1.shownSeconds }) {

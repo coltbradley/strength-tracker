@@ -233,10 +233,11 @@ public struct BodyInsights: Equatable, Sendable {
         return BodyWatch(
             id: key, name: signals[0].attribution ?? Origin.label(origin: signals[0].origin, source: signals[0].source),
             night: signals.map { gauge(night: $0, series[$0.item]?[end]) },
-            nightReading: read ? nightReading(hrv, hr) : missing(latest),
+            nightReading: read ? nightReading(hrv, hr, isRead: ["hrv_overnight_ms", "resting_hr_bpm"].contains { series[$0]?[end] != nil }) : missing(latest),
             nightLogged: read ? logged.near(end).map { "Logged: \($0)" } : nil,
             week: signals.map { gauge(week: $0, (end - 6...end).compactMap { series["hrv_overnight_ms"]?[$0] }) },
-            weekReading: weekReading(signal("hrv_overnight_ms").flatMap(weekPlace), signal("resting_hr_bpm").flatMap(weekPlace)),
+            weekReading: weekReading(signal("hrv_overnight_ms").flatMap(weekPlace), signal("resting_hr_bpm").flatMap(weekPlace),
+                                    hasHrv: signal("hrv_overnight_ms") != nil),
             month: signals.map { trend($0, series[$0.item] ?? [:], shown) },
             standouts: listed,
             moreStandouts: out.count > shownNights ? "and \(TrendsText.count(out.count - shownNights, "more night", "more nights"))" : nil,
@@ -268,9 +269,11 @@ public struct BodyInsights: Equatable, Sendable {
     }
 
     /// The two together, in words. Never a verdict on the athlete.
-    static func nightReading(_ hrv: UsualPlace?, _ hr: UsualPlace?) -> String {
+    static func nightReading(_ hrv: UsualPlace?, _ hr: UsualPlace?, isRead: Bool) -> String {
         guard let hrv, let hr else {
-            guard let one = hrv ?? hr else { return "Not enough nights yet to say what is usual for you." }
+            guard let one = hrv ?? hr else {
+                return isRead ? "Not enough nights yet to say what is usual for you." : "No HRV or heart rate from last night."
+            }
             let name = hrv == nil ? "Resting heart rate" : "HRV"
             return "\(name) was \(words(one)). The other is not there to compare."
         }
@@ -314,14 +317,17 @@ public struct BodyInsights: Equatable, Sendable {
         return "Swings \(now)% night to night, usually \(usual)%"
     }
 
-    static func weekReading(_ hrv: UsualPlace?, _ hr: UsualPlace?) -> String {
-        guard let hrv else { return "Not enough nights yet for a week of HRV against your usual." }
-        let studies = hrv == .within
-            ? "In the studies, a week like this is when hard sessions went ahead."
-            : "In the studies, that is when a hard session was swapped for an easy one. How you feel counts too."
+    /// `hasHrv` false: this watch never gave any.
+    static func weekReading(_ hrv: UsualPlace?, _ hr: UsualPlace?, hasHrv: Bool) -> String {
+        guard let hrv else {
+            if !hasHrv, let hr { return "Heart rate was \(words(hr)) over the week." }
+            return hasHrv ? "Not enough nights yet for a week of HRV against your usual." : "Not enough nights yet to say what is usual for you."
+        }
+        // Said once a week like this is there; the rest is behind "What this means".
+        let studies = "In the studies, that is when a hard session was swapped for an easy one. How you feel counts too."
         switch (hrv, hr) {
-        case (.within, .within?), (.within, nil): return "An ordinary week for you. \(studies)"
-        case (.within, _): return "HRV was as usual, and heart rate was \(words(hr!)). \(studies)"
+        case (.within, .within?), (.within, nil): return "An ordinary week for you."
+        case (.within, _): return "HRV was as usual, and heart rate was \(words(hr!))."
         case (.below, .above?): return "HRV down and heart rate up, over several nights and not just one. \(studies)"
         default: return "HRV was \(words(hrv)) over the week. \(studies)"
         }

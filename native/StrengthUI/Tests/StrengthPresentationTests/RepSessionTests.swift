@@ -38,6 +38,27 @@ struct RepSessionTests {
         #expect(s.title == "3 × (300 m, 600 m)")
     }
 
+    @Test("reps by the clock are told by how far they went, and do not race")
+    func timed() throws {
+        let hard = [5.2, 5.0, 4.9, 4.7, 4.6, 4.5]
+        func lap(_ i: Int, _ metres: Double, _ seconds: Double, _ intensity: String) -> ActivityLap {
+            var l = ActivityLap(lapIndex: i, elapsedS: seconds, movingS: seconds, distanceM: metres, ascentM: nil, descentM: nil, avgHr: nil, avgSpeedMps: nil)
+            (l.lapTrigger, l.intensity) = ("time", intensity)
+            return l
+        }
+        var parts: [(Double, Double)] = [(1_680, 2.8)], laps = [lap(0, 1_680, 600, "warmup")]
+        for v in hard {
+            parts += [(v * 60, v), (108, 1.8)]
+            laps.append(lap(laps.count, v * 60, 60, "active"))
+            laps.append(lap(laps.count, 108, 60, "rest"))
+        }
+        parts.append((840, 2.8))
+        let s = try #require(RepSession.build(run(parts, laps: laps)))
+        #expect(s.title == "6 × 1 min" && s.reps.allSatisfy { $0.isTimed && $0.shownSeconds == 60 })
+        #expect(s.reps.first?.metres == 312)
+        #expect(TrackRace.build(s.groups[0]) == nil)
+    }
+
     @Test("an even run, a run with one quick bit, and a ride are no workout")
     func nothing() {
         #expect(RepSession.build(run([(8_000, 3)], sport: "run")) == nil)

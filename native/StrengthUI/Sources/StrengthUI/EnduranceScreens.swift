@@ -77,7 +77,7 @@ public struct EnduranceScreen: View {
         return ReadView(reload: reload &+ asked, timeZone: timeZone, keepsLast: true, load: { await reads.activities(limit: asked) }) { page in
             let weeks = made.weeks(page, kind, timeZone)
             if page.activities.isEmpty {
-                top
+                top.padding(.horizontal, 16)
                 ContentUnavailableView("No activities yet", systemImage: "figure.run",
                                        description: Text("Runs, ski days, walks and hikes from your watch appear here after a sync."))
             } else {
@@ -89,8 +89,7 @@ public struct EnduranceScreen: View {
                         Picker("Show", selection: $kind) {
                             ForEach(ActivityKind.allCases) { Text($0.rawValue).tag($0) }
                         }
-                        .pickerStyle(.segmented)
-                        .labelsHidden()
+                        .pickerStyle(.menu)
                         .accessibilityIdentifier("activity-kind")
                         .listRowBackground(Color.clear)
                     }
@@ -332,19 +331,18 @@ struct ActivityDetailView: View {
             .frame(maxWidth: 560, minHeight: 44)
             .padding(.horizontal, 16)
             .frame(maxWidth: .infinity)
-            .background { colors?.page }
+            .background(colors?.page ?? Theme.paper)
             .accessibilityIdentifier("activity-part")
         }
     }
 
     enum Part: String { case workout = "Workout", overview = "Overview", charts = "Charts", splits = "Splits" }
 
-    /// Only those with something in them. On a track the workout comes first: it is what the run was.
+    /// Only those with something in them, always in this order. A track run opens on its workout.
     private var parts: [Part] {
-        let workout: Part? = model.reps == nil ? nil : .workout
-        return [model.isTrack ? workout : nil, .overview, model.isTrack ? nil : workout, .charts, model.climbs.isEmpty && model.laps.isEmpty ? nil : .splits].compactMap { $0 }
+        [model.reps == nil ? nil : .workout, .overview, .charts, model.climbs.isEmpty && model.laps.isEmpty ? nil : .splits].compactMap { $0 }
     }
-    private var showing: Part { part.flatMap { parts.contains($0) ? $0 : nil } ?? parts[0] }
+    private var showing: Part { part.flatMap { parts.contains($0) ? $0 : nil } ?? (model.isTrack ? parts[0] : .overview) }
 
     private var timeline: RouteTimeline? {
         model.timeline?.racing(ground?.rivals.first { $0.id == racing })
