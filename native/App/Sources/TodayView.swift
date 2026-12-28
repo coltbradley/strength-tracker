@@ -2,6 +2,7 @@ import CoreBridge
 import StrengthPresentation
 import StrengthStore
 import StrengthSync
+import StrengthUI
 import SwiftUI
 
 /// TRAIN: the date, the week strip, today's workout with its Start, and all of
