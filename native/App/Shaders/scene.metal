@@ -1,5 +1,5 @@
 // Written by native/scripts/shaders.sh from native/shaders/scene.wgsl. Do not edit.
-// source sha256 3f2d78c619223e7d83c5f2860efb93679ce2fe4732431d88231db11745abcafc
+// source sha256 9c19dfadcb43c386d1c276a367cb8904c313fb1d4f0a112fc6528c4b8258ad75
 // language: metal2.4
 #include <metal_stdlib>
 #include <simd/simd.h>
@@ -269,13 +269,30 @@ metal::float2 corner_1(
     return ((((xz / _e7.xy) * 0.5) + metal::float2(0.5)) * (metal::float2(1.0) - (metal::float2(1.0) / n_6))) + (metal::float2(0.5) / n_6);
 }
 
-metal::float4 shade(
+float rim(
     metal::float2 xz_1,
+    constant Frame& f
+) {
+    metal::float4 _e4 = f.ground;
+    metal::float2 e = metal::pow(metal::abs(xz_1) / _e4.xy, metal::float2(6.0));
+    return metal::pow(e.x + e.y, 0.16666667);
+}
+
+float above(
+    constant Frame& f
+) {
+    metal::float4 _e2 = f.eye;
+    metal::float4 _e6 = f.look;
+    return metal::smoothstep(0.5, 0.74, metal::dot(metal::normalize(_e2.xyz - _e6.xyz), metal::float3(0.0, 1.0, 0.0)));
+}
+
+metal::float4 shade(
+    metal::float2 xz_2,
     constant Frame& f,
     metal::texture2d<float, metal::access::sample> shadeT,
     metal::sampler held
 ) {
-    metal::float2 _e3 = corner_1(xz_1, f);
+    metal::float2 _e3 = corner_1(xz_2, f);
     metal::float4 _e5 = shadeT.sample(held, _e3, metal::level(0.0));
     return _e5;
 }
@@ -492,13 +509,13 @@ metal::float3 lake(
 }
 
 Foot foot(
-    metal::float2 xz_2,
+    metal::float2 xz_3,
     metal::float2 q_2,
     float dark,
     constant Frame& f
 ) {
     metal::float4 _e5 = f.ground;
-    metal::float2 at_2 = xz_2 / _e5.xy;
+    metal::float2 at_2 = xz_3 / _e5.xy;
     return Foot {metal::float4(at_2.x, -(at_2.y), 0.5, 1.0), q_2, dark};
 }
 
@@ -517,9 +534,9 @@ Strip strip(
     float _e17 = f.size.w;
     float pixel = metal::distance(metal::float3(middle.x, y_1, middle.y), _e11.xyz) * _e17;
     float shown_1 = metal::max(width, pixel * 2.2);
-    metal::float2 xz_3 = middle + (((side_3 * across) * shown_1) * 0.5);
-    metal::float4 _e28 = shade(xz_3, f, shadeT, held);
-    metal::float3 p_15 = metal::float3(xz_3.x, _e28.y + 0.002, xz_3.y);
+    metal::float2 xz_4 = middle + (((side_3 * across) * shown_1) * 0.5);
+    metal::float4 _e28 = shade(xz_4, f, shadeT, held);
+    metal::float3 p_15 = metal::float3(xz_4.x, _e28.y + 0.002, xz_4.y);
     metal::float4 _e35 = closer(p_15, 0.12, f);
     return Strip {_e35, p_15, across, metal::max(0.6, width / shown_1)};
 }
@@ -536,13 +553,12 @@ Solid worn(
     float _e12 = lit(v_22.p + metal::float3(0.0, 0.012, 0.0), f, shadeT, held);
     float _e14 = under(v_22.p, f, noiseT, tiled);
     metal::float3 _e16 = light(metal::float3(0.0, 1.0, 0.0), _e12 * _e14, f);
-    metal::float4 _e22 = f.ground;
-    metal::float2 e = metal::abs(metal::float3(v_22.p).xz) / _e22.xy;
-    float _e26 = metal::fwidth(v_22.across);
-    float soft = 1.0 - metal::smoothstep(1.0 - (_e26 * 1.2), 1.0, metal::abs(v_22.across));
-    metal::float3 _e38 = painted(c_15.xyz, _e16, f);
-    Solid _e53 = solid(_e38, ((c_15.w * v_22.faint) * soft) * (1.0 - metal::smoothstep(0.86, 0.95, metal::max(e.x, e.y))), v_22.p, f);
-    return _e53;
+    float _e18 = metal::fwidth(v_22.across);
+    float soft = 1.0 - metal::smoothstep(1.0 - (_e18 * 1.2), 1.0, metal::abs(v_22.across));
+    metal::float3 _e30 = painted(c_15.xyz, _e16, f);
+    float _e37 = rim(metal::float3(v_22.p).xz, f);
+    Solid _e45 = solid(_e30, ((c_15.w * v_22.faint) * soft) * (1.0 - metal::smoothstep(0.86, 0.95, _e37)), v_22.p, f);
+    return _e45;
 }
 
 float seen(
@@ -552,7 +568,7 @@ float seen(
     metal::sampler held
 ) {
     int i_7 = 1;
-    bool local_11 = {};
+    bool local_12 = {};
     metal::float4 _e4 = shade(at_1.xz, f, shadeT, held);
     metal::float3 p_16 = metal::float3(at_1.x, metal::max(at_1.y, _e4.y) + 0.03, at_1.z);
     metal::float4 _e13 = f.eye;
@@ -580,11 +596,11 @@ float seen(
             float _e56 = f.ground.x;
             if (!((metal::abs(q_5.x) > _e56))) {
                 float _e66 = f.ground.y;
-                local_11 = metal::abs(q_5.z) > _e66;
+                local_12 = metal::abs(q_5.z) > _e66;
             } else {
-                local_11 = true;
+                local_12 = true;
             }
-            bool _e69 = local_11;
+            bool _e69 = local_12;
             if (_e69) {
                 return 1.0;
             }
@@ -619,10 +635,10 @@ Line band(
     metal::float3 round = (side_4.xyz * metal::cos(up_3.w)) + ((up_3.xyz * metal::sin(up_3.w)) * 0.55);
     float _e76 = f.size.z;
     float _e83 = f.ahead.w;
-    metal::float2 xz_4 = a_17.xz + ((((metal::normalize(side_4.xz) * side_4.w) * _e76) * 2.0) * _e83);
-    metal::float4 _e88 = shade(xz_4, f, shadeT, held);
+    metal::float2 xz_5 = a_17.xz + ((((metal::normalize(side_4.xz) * side_4.w) * _e76) * 2.0) * _e83);
+    metal::float4 _e88 = shade(xz_5, f, shadeT, held);
     metal::float4 _e92 = shade(a_17.xz, f, shadeT, held);
-    metal::float3 middle_1 = metal::float3(xz_4.x, (a_17.y + _e88.y) - _e92.y, xz_4.y);
+    metal::float3 middle_1 = metal::float3(xz_5.x, (a_17.y + _e88.y) - _e92.y, xz_5.y);
     metal::float3 p_17 = (middle_1 + ((round * r) * more)) + metal::float3(0.0, r * 0.35, 0.0);
     float _e109 = f.size.z;
     metal::float4 _e111 = closer(p_17, by_1 + _e109, f);
@@ -652,16 +668,16 @@ float cumulus(
     metal::texture3d<float, metal::access::sample> noiseT,
     metal::sampler tiled
 ) {
-    bool local_12 = {};
+    bool local_13 = {};
     float d = {};
     float _e7 = f.clouds.x;
     float h = (p_13.y - _e7) / 0.75;
     if (!((h < 0.0))) {
-        local_12 = h > 1.0;
+        local_13 = h > 1.0;
     } else {
-        local_12 = true;
+        local_13 = true;
     }
-    bool _e19 = local_12;
+    bool _e19 = local_13;
     if (_e19) {
         return 0.0;
     }
@@ -745,18 +761,18 @@ fragment bake_fOutput bake_f(
     metal::float3 a = {};
     metal::float3 rock = {};
     metal::float4 _e9 = f.ground;
-    metal::float2 xz_5 = ((v.uv * 2.0) - metal::float2(1.0)) * _e9.xy;
-    metal::float4 _e12 = shade(xz_5, f, shadeT, held);
+    metal::float2 xz_6 = ((v.uv * 2.0) - metal::float2(1.0)) * _e9.xy;
+    metal::float4 _e12 = shade(xz_6, f, shadeT, held);
     n = metal::float3(_e12.z, metal::sqrt(metal::max(0.0, (1.0 - (_e12.z * _e12.z)) - (_e12.w * _e12.w))), _e12.w);
-    float _e31 = rough(xz_5 * 9.0);
-    float _e37 = rough((xz_5 * 9.0) + metal::float2(40.0));
+    float _e31 = rough(xz_6 * 9.0);
+    float _e37 = rough((xz_6 * 9.0) + metal::float2(40.0));
     metal::float2 jitter = (metal::float2(_e31, _e37) - metal::float2(0.5)) * 0.008;
     metal::float4 m_1 = coverT.sample(held, v.uv + jitter, metal::level(0.0));
     float water = metal::smoothstep(0.4, 0.6, m_1.z);
     float wood = m_1.x * (1.0 - water);
-    float _e60 = rough(xz_5 * 1.6);
-    float _e63 = rough(xz_5 * 14.0);
-    float _e68 = rough(xz_5 * metal::float2(70.0, 55.0));
+    float _e60 = rough(xz_6 * 1.6);
+    float _e63 = rough(xz_6 * 14.0);
+    float _e68 = rough(xz_6 * metal::float2(70.0, 55.0));
     metal::float4 _e74 = moreT.sample(held, v.uv + jitter, metal::level(0.0));
     metal::float4 more_1 = _e74 * (1.0 - water);
     metal::float4 _e79 = measured(v.uv, tintT, held);
@@ -793,8 +809,8 @@ fragment bake_fOutput bake_f(
     metal::float3 _e273 = rock;
     float _e277 = f.earth.z;
     rock = _e273 * (1.0 + ((_e277 * (metal::smoothstep(0.35, 0.65, layer) - 0.5)) * 0.55));
-    float _e291 = grain(xz_5 * 190.0);
-    float _e296 = grain(xz_5 * 410.0);
+    float _e291 = grain(xz_6 * 190.0);
+    float _e296 = grain(xz_6 * 410.0);
     float stones = (_e291 * 0.6) + (_e296 * 0.4);
     metal::float3 _e300 = rock;
     float _e304 = f.earth.w;
@@ -805,8 +821,8 @@ fragment bake_fOutput bake_f(
     metal::float3 _e330 = rock;
     a = metal::mix(_e329, _e330, metal::clamp(metal::max(steep * (1.0 - (0.6 * wood)), (m_1.y * 0.85) * (1.0 - town)), 0.0, 1.0));
     float sand = metal::smoothstep(0.3, 0.65, more_1.x) * (1.0 - steep);
-    float wave = ((metal::dot(xz_5, metal::float2(0.86, 0.5)) * 105.0) + ((_e60 - 0.5) * 34.0)) + ((_e63 - 0.5) * 5.0);
-    float _e375 = rough((xz_5 * 2.6) + metal::float2(9.0));
+    float wave = ((metal::dot(xz_6, metal::float2(0.86, 0.5)) * 105.0) + ((_e60 - 0.5) * 34.0)) + ((_e63 - 0.5) * 5.0);
+    float _e375 = rough((xz_6 * 2.6) + metal::float2(9.0));
     float blown = metal::smoothstep(0.3, 0.55, _e375);
     metal::float3 _e379 = a;
     metal::float4 _e382 = f.sandA;
@@ -826,20 +842,20 @@ fragment bake_fOutput bake_f(
     metal::float3 _e478 = a;
     metal::float4 _e481 = f.water;
     a = metal::mix(_e478, _e481.xyz * (0.9 + (0.2 * _e68)), water);
-    float _e495 = rough((xz_5 + metal::float2(0.004, 0.0)) * 22.0);
-    float _e501 = rough((xz_5 - metal::float2(0.004, 0.0)) * 22.0);
-    float _e508 = rough((xz_5 + metal::float2(0.0, 0.004)) * 22.0);
-    float _e514 = rough((xz_5 - metal::float2(0.0, 0.004)) * 22.0);
+    float _e495 = rough((xz_6 + metal::float2(0.004, 0.0)) * 22.0);
+    float _e501 = rough((xz_6 - metal::float2(0.004, 0.0)) * 22.0);
+    float _e508 = rough((xz_6 + metal::float2(0.0, 0.004)) * 22.0);
+    float _e514 = rough((xz_6 - metal::float2(0.0, 0.004)) * 22.0);
     metal::float3 bump = metal::float3(_e495 - _e501, 0.0, _e508 - _e514);
     metal::float3 _e518 = n;
     n = metal::normalize((_e518 - ((bump * metal::mix(1.0, 0.4, metal::max(snow, sand))) * (1.0 - water))) - ((((metal::float3(0.86, 0.0, 0.5) * metal::cos(wave)) * blown) * 0.16) * sand));
-    float _e546 = lit(metal::float3(xz_5.x, _e12.y + 0.012, xz_5.y), f, shadeT, held);
+    float _e546 = lit(metal::float3(xz_6.x, _e12.y + 0.012, xz_6.y), f, shadeT, held);
     metal::float3 _e547 = n;
     float _e548 = facing(_e547, f);
     float _e553 = f.paint.y;
     float sun_1 = metal::mix(0.45, _e548 * _e546, _e553);
     metal::float3 _e556 = a;
-    metal::float2 _e559 = corner_1(xz_5, f);
+    metal::float2 _e559 = corner_1(xz_6, f);
     metal::float4 _e561 = openT.sample(held, _e559, metal::level(0.0));
     float _e565 = n.y;
     const auto _tmp_1 = Baked {metal::float4(_e556, _e561.x), metal::float4(sun_1, (_e565 * 0.5) + 0.5, 0.0, 1.0)};
@@ -864,65 +880,90 @@ fragment sky_fOutput sky_f(
     const Whole v_1 = { at_4, varyings_2.uv_4 };
     metal::float3 c = {};
     float veil = {};
+    bool local = {};
     metal::float3 _e2 = ray(v_1.uv, f);
-    metal::float4 _e5 = f.back0_;
-    c = _e5.xyz;
-    metal::float3 _e8 = c;
-    metal::float4 _e11 = f.back1_;
-    float _e16 = f.back0_.w;
-    float _e20 = f.back1_.w;
-    c = metal::mix(_e8, _e11.xyz, metal::smoothstep(_e16, _e20, _e2.y));
+    float _e3 = above(f);
+    metal::float3 d_2 = metal::normalize(metal::float3(_e2.x, _e2.y + ((_e3 * 0.8) * metal::pow(1.0 - v_1.uv.y, 1.4)), _e2.z));
+    metal::float4 _e21 = f.back0_;
+    c = _e21.xyz;
     metal::float3 _e24 = c;
-    metal::float4 _e27 = f.back2_;
-    float _e32 = f.back1_.w;
-    float _e36 = f.back2_.w;
-    c = metal::mix(_e24, _e27.xyz, metal::smoothstep(_e32, _e36, _e2.y));
+    metal::float4 _e27 = f.back1_;
+    float _e32 = f.back0_.w;
+    float _e36 = f.back1_.w;
+    c = metal::mix(_e24, _e27.xyz, metal::smoothstep(_e32, _e36, d_2.y));
     metal::float3 _e40 = c;
-    metal::float4 _e43 = f.back3_;
-    float _e48 = f.back2_.w;
-    float _e52 = f.back3_.w;
-    c = metal::mix(_e40, _e43.xyz, metal::smoothstep(_e48, _e52, _e2.y));
+    metal::float4 _e43 = f.back2_;
+    float _e48 = f.back1_.w;
+    float _e52 = f.back2_.w;
+    c = metal::mix(_e40, _e43.xyz, metal::smoothstep(_e48, _e52, d_2.y));
     metal::float3 _e56 = c;
-    metal::float4 _e59 = f.back4_;
-    float _e64 = f.back3_.w;
-    float _e68 = f.back4_.w;
-    c = metal::mix(_e56, _e59.xyz, metal::smoothstep(_e64, _e68, _e2.y));
+    metal::float4 _e59 = f.back3_;
+    float _e64 = f.back2_.w;
+    float _e68 = f.back3_.w;
+    c = metal::mix(_e56, _e59.xyz, metal::smoothstep(_e64, _e68, d_2.y));
     metal::float3 _e72 = c;
-    metal::float4 _e75 = f.back5_;
-    float _e80 = f.back4_.w;
-    float _e84 = f.back5_.w;
-    c = metal::mix(_e72, _e75.xyz, metal::smoothstep(_e80, _e84, _e2.y));
+    metal::float4 _e75 = f.back4_;
+    float _e80 = f.back3_.w;
+    float _e84 = f.back4_.w;
+    c = metal::mix(_e72, _e75.xyz, metal::smoothstep(_e80, _e84, d_2.y));
     metal::float3 _e88 = c;
-    metal::float4 _e91 = f.back6_;
-    float _e96 = f.back5_.w;
-    float _e100 = f.back6_.w;
-    c = metal::mix(_e88, _e91.xyz, metal::smoothstep(_e96, _e100, _e2.y));
+    metal::float4 _e91 = f.back5_;
+    float _e96 = f.back4_.w;
+    float _e100 = f.back5_.w;
+    c = metal::mix(_e88, _e91.xyz, metal::smoothstep(_e96, _e100, d_2.y));
     metal::float3 _e104 = c;
-    metal::float4 _e107 = f.back7_;
-    float _e112 = f.back6_.w;
-    float _e116 = f.back7_.w;
-    c = metal::mix(_e104, _e107.xyz, metal::smoothstep(_e112, _e116, _e2.y));
-    metal::float4 _e122 = f.disc;
-    float g = metal::max(0.0, metal::dot(_e2, _e122.xyz));
-    metal::float3 _e127 = c;
-    metal::float4 _e130 = f.sunC;
-    c = _e127 + (_e130.xyz * ((((0.05 * metal::pow(g, 8.0)) + (0.22 * metal::pow(g, 70.0))) + (0.35 * metal::pow(g, 900.0))) + (1.4 * metal::smoothstep(0.9992, 0.9995, g))));
-    float _e167 = f.eye.w;
-    metal::float2 q_8 = ((_e2.xz / metal::float2(metal::max(0.05, _e2.y + 0.16))) * 0.1) + metal::float2(_e167 * 0.002, 0.0);
-    metal::float2 _e179 = noise(metal::float3(q_8.x, 0.3, q_8.y * 2.2), noiseT, tiled);
-    metal::float2 _e191 = noise(metal::float3(q_8.x * 3.1, 0.6, q_8.y * 6.0), noiseT, tiled);
-    veil = (_e179.x * 0.6) + (_e191.y * 0.4);
-    float _e197 = veil;
-    veil = (metal::smoothstep(0.44, 0.62, _e197) * metal::smoothstep(-0.1, 0.04, _e2.y)) * metal::smoothstep(0.75, 0.15, _e2.y);
-    metal::float2 _e225 = noise(metal::float3(q_8.x * 3.1, 0.6, (q_8.y * 6.0) + 0.1), noiseT, tiled);
-    float warm = metal::smoothstep(0.0, 0.9, (metal::pow(g, 5.0) * 0.8) + (0.35 * _e225.y));
-    metal::float3 _e233 = c;
-    metal::float3 _e234 = c;
-    metal::float4 _e242 = f.sunC;
-    float _e250 = veil;
-    c = metal::mix(_e233, metal::mix(_e234 * metal::float3(0.72, 0.62, 0.7), _e242.xyz * metal::float3(1.0, 0.82, 0.72), warm), _e250 * 0.75);
-    metal::float3 _e254 = c;
-    const auto _tmp_2 = Solid {metal::float4(_e254, 1.0), metal::float4(0.0)};
+    metal::float4 _e107 = f.back6_;
+    float _e112 = f.back5_.w;
+    float _e116 = f.back6_.w;
+    c = metal::mix(_e104, _e107.xyz, metal::smoothstep(_e112, _e116, d_2.y));
+    metal::float3 _e120 = c;
+    metal::float4 _e123 = f.back7_;
+    float _e128 = f.back6_.w;
+    float _e132 = f.back7_.w;
+    c = metal::mix(_e120, _e123.xyz, metal::smoothstep(_e128, _e132, d_2.y));
+    metal::float4 _e138 = f.disc;
+    float g = metal::max(0.0, metal::dot(d_2, _e138.xyz));
+    metal::float3 _e143 = c;
+    metal::float4 _e146 = f.sunC;
+    c = _e143 + (_e146.xyz * ((((0.05 * metal::pow(g, 8.0)) + (0.22 * metal::pow(g, 70.0))) + (0.35 * metal::pow(g, 900.0))) + (1.4 * metal::smoothstep(0.9992, 0.9995, g))));
+    float _e183 = f.eye.w;
+    metal::float2 q_8 = ((d_2.xz / metal::float2(metal::max(0.05, d_2.y + 0.16))) * 0.1) + metal::float2(_e183 * 0.002, 0.0);
+    metal::float2 _e195 = noise(metal::float3(q_8.x, 0.3, q_8.y * 2.2), noiseT, tiled);
+    metal::float2 _e207 = noise(metal::float3(q_8.x * 3.1, 0.6, q_8.y * 6.0), noiseT, tiled);
+    veil = (_e195.x * 0.6) + (_e207.y * 0.4);
+    float _e213 = veil;
+    veil = (metal::smoothstep(0.44, 0.62, _e213) * metal::smoothstep(-0.1, 0.04, d_2.y)) * metal::smoothstep(0.75, 0.15, d_2.y);
+    metal::float2 _e241 = noise(metal::float3(q_8.x * 3.1, 0.6, (q_8.y * 6.0) + 0.1), noiseT, tiled);
+    float warm = metal::smoothstep(0.0, 0.9, (metal::pow(g, 5.0) * 0.8) + (0.35 * _e241.y));
+    metal::float3 _e249 = c;
+    metal::float3 _e250 = c;
+    metal::float4 _e258 = f.sunC;
+    float _e266 = veil;
+    c = metal::mix(_e249, metal::mix(_e250 * metal::float3(0.72, 0.62, 0.7), _e258.xyz * metal::float3(1.0, 0.82, 0.72), warm), _e266 * 0.75);
+    if (_e3 > 0.0) {
+        float _e277 = f.paint.x;
+        local = _e277 < 2.0;
+    } else {
+        local = false;
+    }
+    bool _e281 = local;
+    if (_e281) {
+        metal::float3 _e282 = c;
+        c = _e282 * metal::mix(metal::float3(1.0), metal::float3(0.3, 0.3, 0.46), _e3 * metal::smoothstep(-0.15, -0.85, d_2.y));
+        if (_e2.y < 0.0) {
+            metal::float4 _e301 = f.eye;
+            float _e306 = f.eye.y;
+            metal::float3 p_18 = _e301.xyz + (_e2 * (-(_e306) / _e2.y));
+            metal::float4 _e316 = f.disc;
+            float sunward = (metal::dot(metal::normalize(p_18.xz), metal::normalize(_e316.xz)) * 0.5) + 0.5;
+            metal::float3 _e324 = c;
+            metal::float4 _e327 = f.sunC;
+            float _e341 = rim(p_18.xz, f);
+            c = _e324 + ((((_e327.xyz * metal::float3(1.0, 0.62, 0.5)) * _e3) * metal::mix(0.05, 0.42, sunward * sunward)) * metal::exp(-(metal::max(0.0, _e341 - 0.94)) * 5.0));
+        }
+    }
+    metal::float3 _e352 = c;
+    const auto _tmp_2 = Solid {metal::float4(_e352, 1.0), metal::float4(0.0)};
     return sky_fOutput { _tmp_2.colour, _tmp_2.near };
 }
 
@@ -967,7 +1008,7 @@ fragment ground_fOutput ground_f(
     const Ground v_2 = { at_5, varyings_4.p_15 };
     metal::float3 a_1 = {};
     metal::float3 c_1 = {};
-    bool local = {};
+    bool local_1 = {};
     metal::float4 _e5 = f.ground;
     metal::float2 uv_5 = ((v_2.p.xz / _e5.xy) * 0.5) + metal::float2(0.5);
     metal::float4 own_1 = colourT.sample(held, uv_5);
@@ -1005,23 +1046,20 @@ fragment ground_fOutput ground_f(
     float wet = metal::smoothstep(0.35, 0.65, _e170.z);
     if (wet > 0.0) {
         float _e182 = f.paint.x;
-        local = _e182 < 2.0;
+        local_1 = _e182 < 2.0;
     } else {
-        local = false;
+        local_1 = false;
     }
-    bool _e186 = local;
+    bool _e186 = local_1;
     if (_e186) {
         metal::float3 _e187 = c_1;
         metal::float3 _e189 = lake(v_2.p, uv_5, sun_2, f, noiseT, coverT, held, tiled);
         c_1 = metal::mix(_e187, _e189, wet);
     }
-    metal::float4 _e196 = f.ground;
-    metal::float2 e_1 = metal::abs(v_2.p.xz) / _e196.xy;
-    float _e206 = grain(v_2.p.xz * 3.0);
-    float gone = metal::smoothstep(0.9, 1.0, metal::max(e_1.x, e_1.y) + ((_e206 - 0.5) * 0.07));
-    metal::float3 _e215 = c_1;
-    Solid _e219 = solid(_e215, 1.0 - gone, v_2.p, f);
-    const auto _tmp_4 = _e219;
+    metal::float3 _e191 = c_1;
+    float _e194 = rim(v_2.p.xz, f);
+    Solid _e201 = solid(_e191, 1.0 - metal::smoothstep(0.89, 0.995, _e194), v_2.p, f);
+    const auto _tmp_4 = _e201;
     return ground_fOutput { _tmp_4.colour, _tmp_4.near };
 }
 
@@ -1069,11 +1107,11 @@ vertex tree_vOutput tree_v(
     uint corner = 0u;
     metal::float3 stretch = {};
     float open = 1.0;
-    bool local_1 = {};
     bool local_2 = {};
     bool local_3 = {};
     bool local_4 = {};
     bool local_5 = {};
+    bool local_6 = {};
     metal::float3 tint = {};
     uint shape_1 = naga_f2u32(kind.w + 0.5);
     metal::float4 _e21 = f.plantB;
@@ -1113,34 +1151,34 @@ vertex tree_vOutput tree_v(
             side = naga_div(i_1, 6u);
             uint k_5 = naga_mod(i_1, 6u);
             if (!((k_5 == 2u))) {
-                local_1 = k_5 == 4u;
-            } else {
-                local_1 = true;
-            }
-            bool _e111 = local_1;
-            if (!(_e111)) {
-                local_2 = k_5 == 5u;
+                local_2 = k_5 == 4u;
             } else {
                 local_2 = true;
             }
-            bool above = local_2;
-            if (!((k_5 == 1u))) {
-                local_3 = k_5 == 3u;
+            bool _e111 = local_2;
+            if (!(_e111)) {
+                local_3 = k_5 == 5u;
             } else {
                 local_3 = true;
             }
-            bool _e129 = local_3;
-            if (!(_e129)) {
-                local_4 = k_5 == 4u;
+            bool above_1 = local_3;
+            if (!((k_5 == 1u))) {
+                local_4 = k_5 == 3u;
             } else {
                 local_4 = true;
             }
-            bool _e136 = local_4;
+            bool _e129 = local_4;
+            if (!(_e129)) {
+                local_5 = k_5 == 4u;
+            } else {
+                local_5 = true;
+            }
+            bool _e136 = local_5;
             corner = _e136 ? 1u : 0u;
-            wide = above ? form.y : form.x;
-            y = above ? form.z : 0.0;
-            lean = above ? 0.8 : 0.25;
-            open = above ? 0.95 : 0.42;
+            wide = above_1 ? form.y : form.x;
+            y = above_1 ? form.z : 0.0;
+            lean = above_1 ? 0.8 : 0.25;
+            open = above_1 ? 0.95 : 0.42;
         } else {
             side = naga_div(i_1 - 36u, 3u);
             corner = naga_mod(i_1, 3u);
@@ -1166,48 +1204,56 @@ vertex tree_vOutput tree_v(
     uint _e212 = corner;
     if (_e212 == 2u) {
         float _e217 = wide;
-        local_5 = _e217 == 0.0;
+        local_6 = _e217 == 0.0;
     } else {
-        local_5 = false;
+        local_6 = false;
     }
-    bool tip = local_5;
-    uint _e222 = side;
-    uint _e225 = corner;
-    float turn = (static_cast<float>(_e222 + ((_e225 == 1u) ? 1u : 0u)) * 1.0471976) + kind.x;
+    bool tip = local_6;
+    float _e224 = rim(place.xz, f);
+    float size = place.w * (1.0 - metal::smoothstep(0.88, 0.96, _e224));
+    uint _e231 = side;
+    uint _e234 = corner;
+    float turn = (static_cast<float>(_e231 + ((_e234 == 1u) ? 1u : 0u)) * 1.0471976) + kind.x;
     metal::float2 out = metal::float2(metal::cos(turn), -(metal::sin(turn)));
-    float _e239 = wide;
-    float _e241 = y;
-    metal::float3 local_13 = metal::float3(out * _e239, _e241).xzy;
-    metal::float3 _e247 = stretch;
-    metal::float3 p_18 = place.xyz + ((local_13 * place.w) * _e247);
-    uint _e250 = side;
-    float half_side = ((static_cast<float>(_e250) * 1.0471976) + 0.5235988) + kind.x;
-    float _e263 = lean;
-    metal::float3 n_10 = metal::normalize(metal::float3(tip ? metal::float2(metal::cos(half_side), -(metal::sin(half_side))) : out, _e263).xzy);
-    metal::float4 _e274 = f.plants.inner[naga_f2u32(kind.y) & 7u];
-    tint = _e274.xyz;
+    float _e248 = wide;
+    float _e250 = y;
+    metal::float3 local_14 = metal::float3(out * _e248, _e250).xzy;
+    metal::float3 _e255 = stretch;
+    metal::float3 p_19 = place.xyz + ((local_14 * size) * _e255);
+    uint _e258 = side;
+    float half_side = ((static_cast<float>(_e258) * 1.0471976) + 0.5235988) + kind.x;
+    float _e271 = lean;
+    metal::float3 n_10 = metal::normalize(metal::float3(tip ? metal::float2(metal::cos(half_side), -(metal::sin(half_side))) : out, _e271).xzy);
+    metal::float4 _e282 = f.plants.inner[naga_f2u32(kind.y) & 7u];
+    tint = _e282.xyz;
     if (shape_1 == 4u) {
-        metal::float4 _e282 = f.ground;
-        metal::float4 _e290 = measured(((place.xz / _e282.xy) * 0.5) + metal::float2(0.5), tintT, held);
-        metal::float3 _e291 = tint;
-        float _e299 = f.earth.x;
-        tint = metal::mix(_e291, _e290.xyz * 0.92, _e290.w * _e299);
+        metal::float4 _e290 = f.ground;
+        metal::float4 _e298 = measured(((place.xz / _e290.xy) * 0.5) + metal::float2(0.5), tintT, held);
+        metal::float3 _e299 = tint;
+        float _e307 = f.earth.x;
+        tint = metal::mix(_e299, _e298.xyz * 0.92, _e298.w * _e307);
     }
-    float _e305 = f.clouds.w;
-    float white = (_e305 * 0.62) * metal::smoothstep(0.55, 1.05, (kind.z * 0.55) + (n_10.y * 0.7));
-    metal::float3 _e319 = tint;
-    metal::float3 _e320 = tint;
-    float _e329 = f.clouds.w;
-    tint = metal::mix(_e319, _e320 * metal::float3(0.42, 0.62, 0.86), _e329);
-    float _e332 = y;
-    float _e343 = lit(place.xyz + metal::float3(0.0, ((_e332 * place.w) * 1.3) + 0.02, 0.0), f, shadeT, held);
-    float reach_2 = metal::mix(0.18, 1.0, _e343);
-    metal::float4x4 _e349 = f.clip;
-    metal::float3 _e353 = tint;
-    float _e360 = under(place.xyz, f, noiseT, tiled);
-    metal::float3 _e362 = light(n_10, reach_2 * _e360, f);
-    float _e363 = open;
-    const auto _tmp_5 = Tree {_e349 * metal::float4(p_18, 1.0), p_18, metal::mix(_e353, metal::float3(0.88, 0.93, 1.0), white), _e362, _e363};
+    float _e313 = f.clouds.w;
+    float white = (_e313 * 0.62) * metal::smoothstep(0.55, 1.05, (kind.z * 0.55) + (n_10.y * 0.7));
+    metal::float3 _e327 = tint;
+    metal::float3 _e328 = tint;
+    float _e337 = f.clouds.w;
+    tint = metal::mix(_e327, _e328 * metal::float3(0.42, 0.62, 0.86), _e337);
+    metal::float4 _e340 = shade(place.xz, f, shadeT, held);
+    float up_4 = metal::sqrt(metal::max(0.0, (1.0 - (_e340.z * _e340.z)) - (_e340.w * _e340.w)));
+    float _e356 = facing(metal::float3(_e340.z, up_4, _e340.w), f);
+    float _e361 = facing(metal::float3(0.0, 1.0, 0.0), f);
+    float _e369 = f.paint.y;
+    float slope_1 = metal::mix(1.0, metal::clamp(_e356 / _e361, 0.4, 1.6), 0.75 * _e369);
+    float _e375 = y;
+    float _e386 = lit(place.xyz + metal::float3(0.0, ((_e375 * place.w) * 1.3) + 0.02, 0.0), f, shadeT, held);
+    float reach_2 = metal::mix(0.18, 1.0, _e386);
+    metal::float4x4 _e392 = f.clip;
+    metal::float3 _e396 = tint;
+    float _e403 = under(place.xyz, f, noiseT, tiled);
+    metal::float3 _e405 = light(n_10, reach_2 * _e403, f);
+    float _e407 = open;
+    const auto _tmp_5 = Tree {_e392 * metal::float4(p_19, 1.0), p_19, metal::mix(_e396, metal::float3(0.88, 0.93, 1.0), white), _e405 * slope_1, _e407};
     return tree_vOutput { _tmp_5.at, _tmp_5.p, _tmp_5.colour, _tmp_5.light, _tmp_5.open };
 }
 
@@ -1283,11 +1329,11 @@ vertex block_foot_vOutput block_foot_v(
 , constant Frame& f [[buffer(0)]]
 ) {
     const auto a_2 = varyings_8.a_2;
-    float up_4 = metal::floor(a_2.w / 4096.0);
+    float up_5 = metal::floor(a_2.w / 4096.0);
     float way_1 = metal::fmod(a_2.w, 512.0);
     float turn_1 = way_1 * 0.024543693;
     metal::float2 out_1 = (way_1 > 255.5) ? metal::float2(0.0) : metal::float2(metal::cos(turn_1), metal::sin(turn_1));
-    Foot _e29 = foot(a_2.xz + ((out_1 * 0.04) * up_4), metal::float2(0.0), 0.75 * (1.0 - up_4), f);
+    Foot _e29 = foot(a_2.xz + ((out_1 * 0.04) * up_5), metal::float2(0.0), 0.75 * (1.0 - up_5), f);
     const auto _tmp_8 = _e29;
     return block_foot_vOutput { _tmp_8.at, _tmp_8.q, _tmp_8.dark };
 }
@@ -1313,8 +1359,8 @@ vertex lift_foot_vOutput lift_foot_v(
     const auto n_1 = varyings_9.n_1;
     const auto colour = varyings_9.colour;
     metal::float4 _e5 = shade(p_1.xz, f, shadeT, held);
-    float up_5 = metal::smoothstep(0.0, 0.05, p_1.y - _e5.y);
-    Foot _e23 = foot(p_1.xz + ((n_1.xz * 0.045) * up_5), metal::float2(0.0), 0.75 * (1.0 - up_5), f);
+    float up_6 = metal::smoothstep(0.0, 0.05, p_1.y - _e5.y);
+    Foot _e23 = foot(p_1.xz + ((n_1.xz * 0.045) * up_6), metal::float2(0.0), 0.75 * (1.0 - up_6), f);
     const auto _tmp_9 = _e23;
     return lift_foot_vOutput { _tmp_9.at, _tmp_9.q, _tmp_9.dark };
 }
@@ -1380,17 +1426,16 @@ fragment lift_fOutput lift_f(
 , metal::sampler tiled [[sampler(13)]]
 ) {
     const Lift v_5 = { at_8, varyings_12.p_15, varyings_12.n_6, varyings_12.colour_3 };
-    metal::float4 _e6 = f.ground;
-    metal::float2 e_2 = metal::abs(v_5.p.xz) / _e6.xy;
-    if (metal::max(e_2.x, e_2.y) > 0.95) {
+    float _e3 = rim(v_5.p.xz, f);
+    if (_e3 > 0.94) {
         metal::discard_fragment();
     }
-    float _e22 = lit(v_5.p + metal::float3(0.0, 0.02, 0.0), f, shadeT, held);
-    float _e27 = under(v_5.p, f, noiseT, tiled);
-    metal::float3 _e29 = light(metal::normalize(v_5.n), metal::mix(0.5, 1.0, _e22) * _e27, f);
-    metal::float3 _e35 = tone(v_5.colour * metal::max(_e29, metal::float3(0.62)), f);
-    Solid _e38 = solid(_e35, 1.0, v_5.p, f);
-    const auto _tmp_11 = _e38;
+    float _e14 = lit(v_5.p + metal::float3(0.0, 0.02, 0.0), f, shadeT, held);
+    float _e19 = under(v_5.p, f, noiseT, tiled);
+    metal::float3 _e21 = light(metal::normalize(v_5.n), metal::mix(0.5, 1.0, _e14) * _e19, f);
+    metal::float3 _e27 = tone(v_5.colour * metal::max(_e21, metal::float3(0.62)), f);
+    Solid _e30 = solid(_e27, 1.0, v_5.p, f);
+    const auto _tmp_11 = _e30;
     return lift_fOutput { _tmp_11.colour, _tmp_11.near };
 }
 
@@ -1569,15 +1614,20 @@ struct block_vOutput {
 vertex block_vOutput block_v(
   block_vInput varyings_19 [[stage_in]]
 , constant Frame& f [[buffer(0)]]
+, metal::texture2d<float, metal::access::sample> shadeT [[texture(1)]]
+, metal::sampler held [[sampler(12)]]
 ) {
     const auto a_6 = varyings_19.a_6;
-    float up_6 = metal::floor(a_6.w / 4096.0);
-    float tone_1 = metal::floor((a_6.w - (up_6 * 4096.0)) / 512.0);
-    float way_2 = (a_6.w - (up_6 * 4096.0)) - (tone_1 * 512.0);
+    float up_7 = metal::floor(a_6.w / 4096.0);
+    float tone_1 = metal::floor((a_6.w - (up_7 * 4096.0)) / 512.0);
+    float way_2 = (a_6.w - (up_7 * 4096.0)) - (tone_1 * 512.0);
     float turn_2 = way_2 * 0.024543693;
     metal::float3 n_11 = (way_2 > 255.5) ? metal::float3(0.0, 1.0, 0.0) : metal::float3(metal::cos(turn_2), 0.0, metal::sin(turn_2));
-    metal::float4x4 _e34 = f.clip;
-    const auto _tmp_18 = Block {_e34 * metal::float4(a_6.xyz, 1.0), a_6.xyz, up_6, n_11, tone_1};
+    metal::float4 _e35 = shade(a_6.xz, f, shadeT, held);
+    float _e40 = rim(a_6.xz, f);
+    metal::float3 p_20 = metal::float3(a_6.x, metal::mix(a_6.y, _e35.y - 0.01, metal::smoothstep(0.86, 0.94, _e40)), a_6.z);
+    metal::float4x4 _e49 = f.clip;
+    const auto _tmp_18 = Block {_e49 * metal::float4(p_20, 1.0), p_20, up_7, n_11, tone_1};
     return block_vOutput { _tmp_18.at, _tmp_18.p, _tmp_18.up, _tmp_18.n, _tmp_18.tone };
 }
 
@@ -1604,56 +1654,55 @@ fragment block_fOutput block_f(
     const Block v_9 = { at_12, varyings_20.p_15, varyings_20.up_4, varyings_20.n_6, varyings_20.tone_1 };
     metal::float3 c_2 = {};
     metal::float3 shown = {};
-    metal::float4 _e6 = f.ground;
-    metal::float2 e_3 = metal::abs(metal::float3(v_9.p).xz) / _e6.xy;
-    if (metal::max(e_3.x, e_3.y) > 0.95) {
+    float _e3 = rim(metal::float3(v_9.p).xz, f);
+    if (_e3 > 0.94) {
         metal::discard_fragment();
     }
     float roof = metal::step(0.5, v_9.n[1]);
-    metal::float4 _e21 = f.eye;
-    float _e27 = f.size.w;
-    float pixel_2 = metal::distance(v_9.p, _e21.xyz) * _e27;
+    metal::float4 _e13 = f.eye;
+    float _e19 = f.size.w;
+    float pixel_2 = metal::distance(v_9.p, _e13.xyz) * _e19;
     float far_2 = metal::smoothstep(0.004, 0.016, pixel_2);
     float tone_2 = metal::mix(v_9.tone / 7.0, 0.35, far_2 * 0.7);
-    metal::float4 _e41 = f.wallA;
-    metal::float4 _e45 = f.wallB;
-    metal::float4 _e50 = f.roof;
-    metal::float4 _e54 = f.wallB;
-    c_2 = metal::mix(metal::mix(_e41.xyz, _e45.xyz, tone_2), metal::mix(_e50.xyz, _e54.xyz, 0.05 + (0.22 * tone_2)), roof);
-    float _e68 = f.ground.w;
-    float metres_1 = v_9.p[1] / _e68;
-    float _e82 = f.ground.w;
-    float along = metal::dot(metal::float3(v_9.p).xz, metal::float2(-(v_9.n[2]), v_9.n[0])) / _e82;
+    metal::float4 _e33 = f.wallA;
+    metal::float4 _e37 = f.wallB;
+    metal::float4 _e42 = f.roof;
+    metal::float4 _e46 = f.wallB;
+    c_2 = metal::mix(metal::mix(_e33.xyz, _e37.xyz, tone_2), metal::mix(_e42.xyz, _e46.xyz, 0.05 + (0.22 * tone_2)), roof);
+    float _e60 = f.ground.w;
+    float metres_1 = v_9.p[1] / _e60;
+    float _e74 = f.ground.w;
+    float along = metal::dot(metal::float3(v_9.p).xz, metal::float2(-(v_9.n[2]), v_9.n[0])) / _e74;
     metal::float2 grid = metal::float2(along / 6.5, metres_1 / 6.0);
-    float _e90 = metal::fwidth(grid.x);
-    float _e92 = metal::fwidth(grid.y);
-    float fine_1 = metal::max(_e90, _e92);
+    float _e82 = metal::fwidth(grid.x);
+    float _e84 = metal::fwidth(grid.y);
+    float fine_1 = metal::max(_e82, _e84);
     metal::float2 q_11 = metal::abs(metal::fract(grid) - metal::float2(0.5));
     float glass = (((1.0 - roof) * metal::smoothstep(0.34, 0.26, q_11.x)) * metal::smoothstep(0.3, 0.22, q_11.y)) * metal::smoothstep(0.55, 0.2, fine_1);
-    metal::float3 _e115 = c_2;
-    c_2 = _e115 * (1.0 - (0.22 * glass));
-    metal::float3 _e121 = c_2;
-    float _e129 = f.clouds.w;
-    c_2 = metal::mix(_e121, metal::float3(0.9, 0.93, 0.99), _e129 * roof);
+    metal::float3 _e107 = c_2;
+    c_2 = _e107 * (1.0 - (0.22 * glass));
+    metal::float3 _e113 = c_2;
+    float _e121 = f.clouds.w;
+    c_2 = metal::mix(_e113, metal::float3(0.9, 0.93, 0.99), _e121 * roof);
     float deep_1 = metal::mix(0.62, 1.0, metal::smoothstep(0.0, 0.9, v_9.up));
-    metal::float4 _e141 = shade(metal::float3(v_9.p).xz, f, shadeT, held);
-    metal::float3 lean_1 = metal::normalize(metal::float3(_e141.z * 1.6, 1.0, _e141.w * 1.6));
+    metal::float4 _e133 = shade(metal::float3(v_9.p).xz, f, shadeT, held);
+    metal::float3 lean_1 = metal::normalize(metal::float3(_e133.z * 1.6, 1.0, _e133.w * 1.6));
     metal::float3 n_12 = metal::normalize(metal::mix(v_9.n, lean_1, metal::max(roof, far_2 * 0.6)));
-    float _e163 = lit(v_9.p + metal::float3(0.0, 0.02, 0.0), f, shadeT, held);
-    float _e165 = under(v_9.p, f, noiseT, tiled);
-    metal::float3 _e167 = light(n_12, _e163 * _e165, f);
-    metal::float3 l_2 = _e167 * deep_1;
-    metal::float3 _e169 = c_2;
-    metal::float3 _e176 = tone(_e169 * metal::max(l_2, metal::float3(0.3, 0.28, 0.32)), f);
-    shown = _e176;
-    float _e182 = hash(metal::floor(grid) + metal::float2(v_9.tone));
-    float _e189 = f.roof.w;
-    float lamp = (metal::step(0.72, _e182) * glass) * _e189;
-    metal::float3 _e191 = shown;
-    shown = metal::mix(_e191, metal::float3(1.0, 0.72, 0.36), lamp);
-    metal::float3 _e197 = shown;
-    Solid _e200 = solid(_e197, 1.0, v_9.p, f);
-    const auto _tmp_19 = _e200;
+    float _e155 = lit(v_9.p + metal::float3(0.0, 0.02, 0.0), f, shadeT, held);
+    float _e157 = under(v_9.p, f, noiseT, tiled);
+    metal::float3 _e159 = light(n_12, _e155 * _e157, f);
+    metal::float3 l_2 = _e159 * deep_1;
+    metal::float3 _e161 = c_2;
+    metal::float3 _e168 = tone(_e161 * metal::max(l_2, metal::float3(0.3, 0.28, 0.32)), f);
+    shown = _e168;
+    float _e174 = hash(metal::floor(grid) + metal::float2(v_9.tone));
+    float _e181 = f.roof.w;
+    float lamp = (metal::step(0.72, _e174) * glass) * _e181;
+    metal::float3 _e183 = shown;
+    shown = metal::mix(_e183, metal::float3(1.0, 0.72, 0.36), lamp);
+    metal::float3 _e189 = shown;
+    Solid _e192 = solid(_e189, 1.0, v_9.p, f);
+    const auto _tmp_19 = _e192;
     return block_fOutput { _tmp_19.colour, _tmp_19.near };
 }
 
@@ -1681,11 +1730,11 @@ vertex touch_vOutput touch_v(
     metal::float2 away = (-(metal::normalize(_e4.xz)) * _e11) * 1.2;
     float _e27 = f.ahead.w;
     float _e34 = f.size.z;
-    metal::float2 xz_6 = (a_7.xy + away) + ((a_7.zw * ((b_3.x * 2.6) + ((b_3.w * 2.0) * _e27))) * _e34);
-    metal::float4 _e38 = shade(xz_6, f, shadeT, held);
-    metal::float3 p_19 = metal::float3(xz_6.x, _e38.y + 0.002, xz_6.y);
-    metal::float4 _e45 = closer(p_19, 0.03, f);
-    const auto _tmp_20 = Dark {_e45, p_19, b_3.x, b_3.z};
+    metal::float2 xz_7 = (a_7.xy + away) + ((a_7.zw * ((b_3.x * 2.6) + ((b_3.w * 2.0) * _e27))) * _e34);
+    metal::float4 _e38 = shade(xz_7, f, shadeT, held);
+    metal::float3 p_21 = metal::float3(xz_7.x, _e38.y + 0.002, xz_7.y);
+    metal::float4 _e45 = closer(p_21, 0.03, f);
+    const auto _tmp_20 = Dark {_e45, p_21, b_3.x, b_3.z};
     return touch_vOutput { _tmp_20.at, _tmp_20.p, _tmp_20.across, _tmp_20.along };
 }
 
@@ -1732,12 +1781,12 @@ vertex letter_vOutput letter_v(
 ) {
     const auto a_8 = varyings_23.a_8;
     const auto b_4 = varyings_23.b_4;
-    metal::float3 p_20 = metal::float3(a_8.x, b_4.x, a_8.y);
+    metal::float3 p_22 = metal::float3(a_8.x, b_4.x, a_8.y);
     uint i_9 = naga_f2u32(b_4.y + 0.5);
     float s_4 = f.names.inner[naga_div(i_9, 4u)][naga_mod(i_9, 4u)];
-    metal::float4 _e25 = closer(p_20, 0.12, f);
+    metal::float4 _e25 = closer(p_22, 0.12, f);
     metal::float4 at_14 = (s_4 > 0.0) ? _e25 : metal::float4(0.0, 0.0, -2.0, 1.0);
-    const auto _tmp_22 = Letter {at_14, p_20, a_8.zw, s_4};
+    const auto _tmp_22 = Letter {at_14, p_22, a_8.zw, s_4};
     return letter_vOutput { _tmp_22.at, _tmp_22.p, _tmp_22.uv, _tmp_22.strength };
 }
 
@@ -1863,15 +1912,15 @@ fragment line_fOutput line_f(
 , metal::sampler tiled [[sampler(13)]]
 ) {
     const Line v_12 = { at_16, varyings_27.p_15, varyings_27.n_6, varyings_27.colour_3, varyings_27.along, varyings_27.seen_1 };
-    bool local_6 = {};
+    bool local_7 = {};
     metal::float3 c_5 = {};
     float _e5 = f.head.w;
     if (!((v_12.along > _e5))) {
-        local_6 = v_12.seen < 0.5;
+        local_7 = v_12.seen < 0.5;
     } else {
-        local_6 = true;
+        local_7 = true;
     }
-    bool _e14 = local_6;
+    bool _e14 = local_7;
     if (_e14) {
         metal::discard_fragment();
     }
@@ -1915,14 +1964,14 @@ fragment line_edge_fOutput line_edge_f(
 , constant Frame& f [[buffer(0)]]
 ) {
     const Line v_13 = { at_17, varyings_28.p_15, varyings_28.n_6, varyings_28.colour_3, varyings_28.along, varyings_28.seen_1 };
-    bool local_7 = {};
+    bool local_8 = {};
     float _e5 = f.head.w;
     if (!((v_13.along > _e5))) {
-        local_7 = v_13.seen < 0.5;
+        local_8 = v_13.seen < 0.5;
     } else {
-        local_7 = true;
+        local_8 = true;
     }
-    bool _e14 = local_7;
+    bool _e14 = local_8;
     if (_e14) {
         metal::discard_fragment();
     }
@@ -2078,8 +2127,8 @@ fragment air_fOutput air_f(
     metal::float2 m = {};
     float fog = {};
     float lid = {};
-    bool local_8 = {};
     bool local_9 = {};
+    bool local_10 = {};
     float cloud = {};
     float reach = {};
     float thick = {};
@@ -2120,29 +2169,31 @@ fragment air_fOutput air_f(
     metal::float4 _e136 = f.sun;
     float toward = 0.5 + (1.6 * metal::pow(metal::max(0.0, (metal::dot(_e2, metal::normalize(_e132.xyz + _e136.xyz)) * 0.5) + 0.5), 4.0));
     metal::float4 _e155 = f.disc;
-    float rim = metal::pow(metal::max(0.0, metal::dot(_e2, _e155.xyz)), 6.0);
+    float rim_1 = metal::pow(metal::max(0.0, metal::dot(_e2, _e155.xyz)), 6.0);
     metal::float4 _e164 = f.sunC;
     metal::float3 warm_1 = _e164.xyz * 1.15;
+    float _e168 = above(f);
+    float sea = 1.0 - _e168;
     bool loop_init_3 = true;
     while(true) {
         if (!loop_init_3) {
-            int _e481 = k;
-            k = as_type<int>(as_type<uint>(_e481) + as_type<uint>(1));
+            int _e490 = k;
+            k = as_type<int>(as_type<uint>(_e490) + as_type<uint>(1));
         }
         loop_init_3 = false;
-        int _e170 = k;
-        if (_e170 < count) {
+        int _e173 = k;
+        if (_e173 < count) {
         } else {
             break;
         }
         {
-            metal::float4 _e174 = f.eye;
-            float _e176 = at;
-            metal::float3 p_21 = _e174.xyz + (_e2 * _e176);
+            metal::float4 _e177 = f.eye;
             float _e179 = at;
-            at = _e179 + step;
-            metal::float4 _e185 = f.ground;
-            metal::float2 o = metal::abs(p_21.xz) - _e185.xy;
+            metal::float3 p_23 = _e177.xyz + (_e2 * _e179);
+            float _e182 = at;
+            at = _e182 + step;
+            metal::float4 _e188 = f.ground;
+            metal::float2 o = metal::abs(p_23.xz) - _e188.xy;
             float out_2 = metal::max(o.x, o.y);
             bool inside = out_2 < 0.0;
             float edge_2 = metal::smoothstep(9.0, 5.0, metal::length(metal::max(o, metal::float2(0.0))));
@@ -2151,110 +2202,110 @@ fragment air_fOutput air_f(
             }
             m = metal::float2(-9.0);
             if (inside) {
-                metal::float4 _e206 = shade(p_21.xz, f, shadeT, held);
-                m = _e206.xy;
+                metal::float4 _e209 = shade(p_23.xz, f, shadeT, held);
+                m = _e209.xy;
             }
-            float _e208 = behind(p_21, f);
+            float _e211 = behind(p_23, f);
             fog = 0.0;
             lid = -9.0;
-            float _e215 = m.y;
-            if (p_21.y < _e215) {
+            float _e218 = m.y;
+            if (p_23.y < _e218) {
                 m.x = -9.0;
             }
-            float _e223 = f.cool.w;
-            if (p_21.y < (_e223 + 0.95)) {
+            float _e226 = f.cool.w;
+            if (p_23.y < (_e226 + 0.95)) {
                 if (!(!(inside))) {
-                    float _e235 = m.y;
-                    local_9 = p_21.y < _e235;
+                    float _e238 = m.y;
+                    local_10 = p_23.y < _e238;
                 } else {
-                    local_9 = true;
+                    local_10 = true;
                 }
-                bool _e238 = local_9;
-                local_8 = _e238;
+                bool _e241 = local_10;
+                local_9 = _e241;
             } else {
-                local_8 = false;
+                local_9 = false;
             }
-            bool _e240 = local_8;
-            if (_e240) {
-                float _e245 = f.eye.w;
-                float _e256 = f.eye.w;
-                metal::float3 q_13 = metal::float3(p_21.x + (_e245 * 0.05), p_21.y * 1.3, p_21.z + (_e256 * 0.02));
+            bool _e243 = local_9;
+            if (_e243) {
+                float _e248 = f.eye.w;
+                float _e259 = f.eye.w;
+                metal::float3 q_13 = metal::float3(p_23.x + (_e248 * 0.05), p_23.y * 1.3, p_23.z + (_e259 * 0.02));
                 float off = metal::smoothstep(0.0, 3.8, out_2);
-                float _e267 = f.cool.w;
-                metal::float2 _e274 = noise(q_13 * 0.16, noiseT, tiled);
-                float _e285 = f.eye.w;
-                metal::float2 _e292 = noise((q_13 * 0.62) + metal::float3(0.0, _e285 * 0.01, 0.0), noiseT, tiled);
-                float _e302 = f.plantB.w;
-                lid = metal::mix(-0.2, _e267 + 0.3, off) + (((((_e274.x - 0.45) * 0.85) + ((_e292.y - 0.5) * 0.22)) * _e302) * metal::mix(0.35, 1.0, off));
-                float _e312 = lid;
-                fog = metal::smoothstep(0.0, metal::mix(1.7, 0.16, off), _e312 - p_21.y);
+                float _e270 = f.cool.w;
+                metal::float2 _e277 = noise(q_13 * 0.16, noiseT, tiled);
+                float _e288 = f.eye.w;
+                metal::float2 _e295 = noise((q_13 * 0.62) + metal::float3(0.0, _e288 * 0.01, 0.0), noiseT, tiled);
+                float _e305 = f.plantB.w;
+                lid = metal::mix(-0.2, _e270 + 0.3, off) + (((((_e277.x - 0.45) * 0.85) + ((_e295.y - 0.5) * 0.22)) * _e305) * metal::mix(0.35, 1.0, off));
+                float _e315 = lid;
+                fog = metal::smoothstep(0.0, metal::mix(1.7, 0.16, off), _e315 - p_23.y);
             }
-            float _e320 = f.skyC.w;
-            float thin = (_e320 * ((0.1 * metal::exp(-(metal::max(0.0, p_21.y)) * 1.1)) + 0.012)) * metal::mix(0.25, 1.5, _e208);
-            float room_1 = _e208 * free;
+            float _e323 = f.skyC.w;
+            float thin = (_e323 * ((0.1 * metal::exp(-(metal::max(0.0, p_23.y)) * 1.1)) + 0.012)) * metal::mix(0.25, 1.5, _e211);
+            float room_1 = _e211 * free;
             cloud = 0.0;
             if (room_1 > 0.0) {
-                float _e343 = cumulus(p_21, room_1, true, f, noiseT, tiled);
-                cloud = _e343;
+                float _e346 = cumulus(p_23, room_1, true, f, noiseT, tiled);
+                cloud = _e346;
             }
-            float _e344 = fog;
-            float _e348 = cloud;
-            float density = ((((_e344 * 3.4) * free) + (_e348 * 3.6)) + thin) * edge_2;
+            float _e347 = fog;
+            float _e352 = cloud;
+            float density = (((((_e347 * 3.4) * free) * sea) + ((_e352 * 3.6) * metal::mix(0.35, 1.0, sea))) + (thin * sea)) * edge_2;
             if (density < 0.002) {
                 continue;
             }
             reach = 1.0;
             if (inside) {
-                float _e360 = m.x;
-                reach = metal::smoothstep(-0.05, 0.12, p_21.y - _e360);
+                float _e369 = m.x;
+                reach = metal::smoothstep(-0.05, 0.12, p_23.y - _e369);
             }
             thick = 0.0;
-            float _e367 = fog;
-            if (_e367 > 0.02) {
-                float _e370 = thick;
-                float _e371 = lid;
-                float _e376 = f.sun.y;
-                thick = _e370 + (metal::smoothstep(0.0, 0.35, _e371 - (p_21.y + (_e376 * 0.3))) * 1.1);
+            float _e376 = fog;
+            if (_e376 > 0.02) {
+                float _e379 = thick;
+                float _e380 = lid;
+                float _e385 = f.sun.y;
+                thick = _e379 + (metal::smoothstep(0.0, 0.35, _e380 - (p_23.y + (_e385 * 0.3))) * 1.1);
             }
-            float _e387 = cloud;
-            if (_e387 > 0.02) {
-                float _e390 = thick;
-                metal::float4 _e393 = f.sun;
-                float _e399 = cumulus(p_21 + (_e393.xyz * 0.16), room_1, false, f, noiseT, tiled);
-                metal::float4 _e404 = f.sun;
-                float _e410 = cumulus(p_21 + (_e404.xyz * 0.34), room_1, false, f, noiseT, tiled);
-                thick = _e390 + ((_e399 * 1.1) + (_e410 * 0.8));
+            float _e396 = cloud;
+            if (_e396 > 0.02) {
+                float _e399 = thick;
+                metal::float4 _e402 = f.sun;
+                float _e408 = cumulus(p_23 + (_e402.xyz * 0.16), room_1, false, f, noiseT, tiled);
+                metal::float4 _e413 = f.sun;
+                float _e419 = cumulus(p_23 + (_e413.xyz * 0.34), room_1, false, f, noiseT, tiled);
+                thick = _e399 + ((_e408 * 1.1) + (_e419 * 0.8));
             } else {
-                float _e415 = reach;
-                float _e416 = under(p_21, f, noiseT, tiled);
-                float _e420 = f.bounce.w;
-                reach = _e415 * metal::mix(1.0, _e416, _e420);
+                float _e424 = reach;
+                float _e425 = under(p_23, f, noiseT, tiled);
+                float _e429 = f.bounce.w;
+                reach = _e424 * metal::mix(1.0, _e425, _e429);
             }
-            float _e424 = thick;
-            float self = metal::exp(-(_e424) * 1.25);
-            float e_4 = 1.0 - metal::exp(-(density) * step);
-            metal::float4 _e436 = f.cool;
-            float _e438 = cloud;
-            float _e452 = reach;
-            col = metal::mix(_e436.xyz * ((_e438 >= 0.02) ? 0.7 : 0.55), warm_1 * ((toward * 0.5) + ((0.45 * rim) * self)), metal::clamp(_e452 * self, 0.0, 1.0));
-            metal::float3 _e459 = col;
-            metal::float4 _e462 = f.skyC;
-            col = _e459 + (_e462.xyz * 0.1);
-            metal::float3 _e467 = c_8;
-            float _e468 = through;
-            metal::float3 _e470 = col;
-            c_8 = _e467 + ((_e468 * e_4) * _e470);
-            float _e473 = through;
-            through = _e473 * (1.0 - e_4);
+            float _e433 = thick;
+            float self = metal::exp(-(_e433) * 1.25);
+            float e_1 = 1.0 - metal::exp(-(density) * step);
+            metal::float4 _e445 = f.cool;
+            float _e447 = cloud;
+            float _e461 = reach;
+            col = metal::mix(_e445.xyz * ((_e447 >= 0.02) ? 0.7 : 0.55), warm_1 * ((toward * 0.5) + ((0.45 * rim_1) * self)), metal::clamp(_e461 * self, 0.0, 1.0));
+            metal::float3 _e468 = col;
+            metal::float4 _e471 = f.skyC;
+            col = _e468 + (_e471.xyz * 0.1);
+            metal::float3 _e476 = c_8;
             float _e477 = through;
-            if (_e477 < 0.02) {
+            metal::float3 _e479 = col;
+            c_8 = _e476 + ((_e477 * e_1) * _e479);
+            float _e482 = through;
+            through = _e482 * (1.0 - e_1);
+            float _e486 = through;
+            if (_e486 < 0.02) {
                 break;
             }
         }
     }
-    metal::float3 _e483 = c_8;
-    float _e484 = through;
-    return air_fOutput { metal::float4(_e483, _e484) };
+    metal::float3 _e492 = c_8;
+    float _e493 = through;
+    return air_fOutput { metal::float4(_e492, _e493) };
 }
 
 int naga_abs(int val) {
@@ -2461,7 +2512,7 @@ vertex flake_vOutput flake_v(
 ) {
     metal::float4 c_10 = {};
     float a_12 = {};
-    bool local_10 = {};
+    bool local_11 = {};
     float k_6 = static_cast<float>(n_3);
     metal::float4 r_4 = metal::fract((metal::float4(0.8566749, 0.7338919, 0.6287067, 0.5385972) * k_6) + (0.13 * metal::sin(metal::float4(12.9, 78.2, 37.7, 93.1) * k_6)));
     float _e23 = f.look.w;
@@ -2474,39 +2525,39 @@ vertex flake_vOutput flake_v(
     float _e67 = f.flakes.z;
     float _e71 = f.flakes.y;
     float _e76 = f.flakes.z;
-    metal::float3 gone_1 = ((metal::float3(_e67, -(_e71), _e76 * 0.4) * t_4) * (0.7 + (0.6 * r_4.w))) + sway;
-    metal::float3 o_1 = metal::fract(r_4.xyz + ((gone_1 - middle_2) / metal::float3(box))) - metal::float3(0.5);
-    metal::float3 p_22 = middle_2 + (o_1 * box);
+    metal::float3 gone = ((metal::float3(_e67, -(_e71), _e76 * 0.4) * t_4) * (0.7 + (0.6 * r_4.w))) + sway;
+    metal::float3 o_1 = metal::fract(r_4.xyz + ((gone - middle_2) / metal::float3(box))) - metal::float3(0.5);
+    metal::float3 p_24 = middle_2 + (o_1 * box);
     metal::float4 _e101 = f.eye;
     metal::float4 _e106 = f.ahead;
-    float far_4 = metal::dot(p_22 - _e101.xyz, metal::normalize(_e106.xyz));
+    float far_4 = metal::dot(p_24 - _e101.xyz, metal::normalize(_e106.xyz));
     metal::float2 q_17 = type_15 {{metal::float2(-1.0, -1.0), metal::float2(1.0, -1.0), metal::float2(-1.0, 1.0), metal::float2(1.0, 1.0)}}.inner[i_6 & 3u];
     metal::float4x4 _e128 = f.clip;
-    c_10 = _e128 * metal::float4(p_22, 1.0);
+    c_10 = _e128 * metal::float4(p_24, 1.0);
     float _e136 = f.flakes.w;
     float _e149 = f.size.w;
     float wide_4 = ((_e136 * (0.6 + (0.8 * r_4.w))) / metal::max(far_4, 0.2)) / _e149;
     float _e154 = f.paint.w;
     float shown_2 = metal::clamp(wide_4, 0.9, 7.0 * _e154);
-    float rim_1 = 1.0 - metal::smoothstep(0.36, 0.5, metal::max(metal::abs(o_1.x), metal::max(metal::abs(o_1.y), metal::abs(o_1.z))));
+    float rim_2 = 1.0 - metal::smoothstep(0.36, 0.5, metal::max(metal::abs(o_1.x), metal::max(metal::abs(o_1.y), metal::abs(o_1.z))));
     metal::float4 _e174 = f.eye;
-    metal::float3 d_2 = metal::normalize(p_22 - _e174.xyz);
+    metal::float3 d_3 = metal::normalize(p_24 - _e174.xyz);
     metal::float4 _e180 = f.disc;
     float _e190 = f.flakeC.w;
-    float glow_1 = metal::pow(metal::max(0.0, metal::dot(d_2, _e180.xyz)), 5.0) * _e190;
+    float glow_1 = metal::pow(metal::max(0.0, metal::dot(d_3, _e180.xyz)), 5.0) * _e190;
     float _e195 = f.flakes.x;
     float _e209 = f.paint.w;
-    a_12 = (((_e195 * rim_1) * metal::smoothstep(0.25, 0.9, far_4)) * metal::min(1.0, wide_4 / 0.9)) * metal::mix(1.0, 0.45, metal::smoothstep(2.5, 7.0, shown_2 / _e209));
+    a_12 = (((_e195 * rim_2) * metal::smoothstep(0.25, 0.9, far_4)) * metal::min(1.0, wide_4 / 0.9)) * metal::mix(1.0, 0.45, metal::smoothstep(2.5, 7.0, shown_2 / _e209));
     float _e219 = a_12;
-    float _e220 = lit(p_22, f, shadeT, held);
+    float _e220 = lit(p_24, f, shadeT, held);
     a_12 = _e219 * (metal::mix(0.55, 1.0, _e220) * (0.75 + glow_1));
     if (!((far_4 < 0.2))) {
         float _e233 = a_12;
-        local_10 = _e233 < 0.01;
+        local_11 = _e233 < 0.01;
     } else {
-        local_10 = true;
+        local_11 = true;
     }
-    bool _e237 = local_10;
+    bool _e237 = local_11;
     if (_e237) {
         c_10 = metal::float4(2.0, 2.0, 2.0, 1.0);
     }
@@ -2518,10 +2569,10 @@ vertex flake_vOutput flake_v(
     metal::float4 _e260 = c_10;
     metal::float4 _e263 = f.flakeC;
     metal::float4 _e269 = f.flakeC;
-    float _e276 = lit(p_22, f, shadeT, held);
+    float _e276 = lit(p_24, f, shadeT, held);
     float _e278 = a_12;
     metal::float4 _e284 = f.eye;
-    const auto _tmp_33 = Flake {_e260, q_17, {}, metal::float4(metal::mix(_e263.xyz * 0.8, _e269.xyz * (1.0 + (0.5 * glow_1)), _e276), metal::min(_e278, 0.95)), metal::length(p_22 - _e284.xyz)};
+    const auto _tmp_33 = Flake {_e260, q_17, {}, metal::float4(metal::mix(_e263.xyz * 0.8, _e269.xyz * (1.0 + (0.5 * glow_1)), _e276), metal::min(_e278, 0.95)), metal::length(p_24 - _e284.xyz)};
     return flake_vOutput { _tmp_33.at, _tmp_33.q, _tmp_33.colour, _tmp_33.far };
 }
 

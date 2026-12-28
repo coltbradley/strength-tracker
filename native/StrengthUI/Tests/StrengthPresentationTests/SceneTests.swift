@@ -361,7 +361,7 @@ struct FilmTests {
             for f in [film.frames[0], film.frames[film.frames.count - 1]] {
                 for p in s.line.pieces.flatMap({ $0 }) {
                     let at = try #require(f.view.place(p, FilmPlan.width / FilmPlan.height))
-                    #expect(at.x > 0 && at.x < 1 && at.y > 0.15 && at.y < 0.68)
+                    #expect(at.x > 0 && at.x < 1 && at.y > 0.165 && at.y < 0.71)
                 }
             }
         }
@@ -408,7 +408,7 @@ struct FilmTests {
                         cards[i + 8] == 0 && abs(cards[i + 2] * Float(SceneWords.width) - place.x) < 0.01 && abs(cards[i + 3] * Float(words.height) - place.y) < 0.01
                     }
                     #expect(at.count == 1, "picture \(k)")
-                    for i in at { #expect(cards[i + 7] == 1 && cards[i] >= 0 && cards[i + 20] <= FilmPlan.width && cards[i + 20] - cards[i] > 250) }
+                    for i in at { #expect(cards[i + 7] == 1 && cards[i] >= 0 && cards[i + 20] <= FilmPlan.width && cards[i + 20] - cards[i] > 200) }
                 }
             }
         }

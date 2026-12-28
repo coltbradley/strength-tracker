@@ -137,13 +137,16 @@ public struct FilmPlan: Sendable {
         let standing = model.labels.filter { $0.kind == .landmark || $0.kind == .summit }
         let peaks = standing.map { ($0.at, WordItem($0.text.components(separatedBy: "\n")[0], size: 40, weight: 800, edge: 5)) }
         var strength = [Float?](repeating: nil, count: peaks.count), frames: [FilmFrame] = []
+        let way = (0...400).map { line.point(Float($0) / 400) }
         let quick = 1 - pow(1 - 0.16, last * Float(Self.fps) / Float(count))
         for (k, t) in times.enumerated() {
             let view = Self.lens.view(path.camera(at: t)), drawn = pace.drawn(t)
             let far = Self.mix(24, max(9.5, path.distance * 1.7), pace.near(t, 0.5, 2.8, 0.4, 3))
             var signs: [SceneSigns.Shown] = []
             // Never over the title or the numbers, and never two over each other.
-            var taken: [(SIMD2<Float>, SIMD2<Float>)] = t > 1.6 ? (t > last - Self.closing ? [(SIMD2(0, 100), SIMD2(540, 215))] : []) + [(SIMD2(0, 520), SIMD2(540, 760))] : [(SIMD2(0, 100), SIMD2(540, 215)), (SIMD2(0, 520), SIMD2(540, 760))]
+            var taken: [(SIMD2<Float>, SIMD2<Float>)] = t > 1.6 ? (t > last - Self.closing ? [Self.titled] : []) + [Self.numbered] : [Self.titled, Self.numbered]
+            // Nor, in the two pictures of the whole run, across the run.
+            let whole = t < Self.opening * 0.6 || t > last - Self.hold - 1 ? view.places(way, Self.width / Self.height).map { SIMD2($0.x * Self.width, $0.y * Self.height) } : []
             let fixed = taken.count, few = t < Self.opening || t > last - Self.closing + 0.2
             // A hill's name is not written across a tower, nor a landmark's across the middle of a nearer one.
             let towers = standing.compactMap { l -> (SIMD2<Float>, SIMD2<Float>, far: Float)? in
@@ -164,6 +167,7 @@ public struct FilmPlan: Sendable {
                         return low.y < t.1.y && top.y > t.0.y && (isHill ? low.x < t.1.x && top.x > t.0.x : t.far < distance - 1e-3 && low.x < middle && top.x > middle)
                     }
                     fits = !isAcross && low.x > 8 && top.x < Self.width - 8 && low.y > 60 && far > distance && !(few && taken.count > fixed)
+                        && !whole.contains { $0.x > low.x - 6 && $0.x < top.x + 6 && $0.y > low.y - 6 && $0.y < top.y + 6 }
                         && !taken.contains { low.x < $0.1.x + 4 && top.x > $0.0.x - 4 && low.y < $0.1.y + 2 && top.y > $0.0.y - 2 }
                     if fits { taken.append((low, top)) }
                 }
@@ -312,20 +316,22 @@ public struct FilmPlan: Sendable {
     /// How high it stands at the end: the shape of the run is plain and the hills still have sides.
     static let heroTilt: Float = 50 * .pi / 180
     /// Where the whole run lies: clear of the title above it and the numbers below.
-    static let room = (low: SIMD2<Float>(0.07, 0.245), top: SIMD2<Float>(0.93, 0.565))
+    static let room = (low: SIMD2<Float>(0.055, 0.20), top: SIMD2<Float>(0.945, 0.665))
+    /// The title and the numbers, in points: no name stands there.
+    static let titled = (SIMD2<Float>(0, 50), SIMD2<Float>(540, 158)), numbered = (SIMD2<Float>(0, 678), SIMD2<Float>(540, 890))
     /// The dot stays clear of the title, the numbers and the edges.
-    static let lens = FollowLens(angle: view, shape: width / height, lift: lift, low: SIMD2(0.16, 0.13), top: SIMD2(0.84, 0.52))
+    static let lens = FollowLens(angle: view, shape: width / height, lift: lift, low: SIMD2(0.16, 0.13), top: SIMD2(0.84, 0.64))
 
     /// The scene sits a little higher in the picture: the numbers are below it.
-    static let lift: Float = 78 * 2 / 960
+    static let lift: Float = 52 * 2 / 960
 
     // MARK: words over it
 
     static func big(_ s: String) -> WordItem { WordItem(s, size: 136, weight: 800, edge: 8, soft: true) }
     static func total(_ s: String) -> WordItem { WordItem(s, size: 92, weight: 800, edge: 8, soft: true) }
     static func small(_ s: String) -> WordItem { WordItem(s, size: 46, weight: 700, edge: 6, soft: true) }
-    /// On every picture of the film: the map is what it shows.
-    static func credit(_ s: String) -> WordItem { WordItem(s, size: 32, weight: 700, edge: 6, soft: true) }
+    /// On every picture of the film: the map is what it shows. As small as it can still be read on a phone.
+    static func credit(_ s: String) -> WordItem { WordItem(s, size: 20, weight: 500, edge: 4, soft: true) }
 
     static func items(_ t: Texts) -> [WordItem] {
         var out = [title(t.title)]
@@ -367,7 +373,7 @@ public struct FilmPlan: Sendable {
             [x, y, u, v, c.x, c.y, c.z, a, kind, more]
         }
         // The dark at the foot that the numbers stand on.
-        let top: Float = Self.height - 500
+        let top: Float = Self.height - 400
         out += corner(0, top, 0, 0, shade, 0, 2) + corner(0, Self.height, 0, 0, shade, 0.62, 2) + corner(Self.width, top, 0, 0, shade, 0, 2)
         out += corner(Self.width, top, 0, 0, shade, 0, 2) + corner(0, Self.height, 0, 0, shade, 0.62, 2) + corner(Self.width, Self.height, 0, 0, shade, 0.62, 2)
 
@@ -398,12 +404,12 @@ public struct FilmPlan: Sendable {
         let left: Float = 36, unit = texts.unit
         if f.title > 0.005 {
             let item = Self.title(texts.title), wide = (words.places[item]?.advance ?? 0) / Self.scale
-            _ = write([item], left, 176, f.title, shrink: min(1, (Self.width - left * 2) / max(wide, 1)))
-            if let day = texts.day { _ = write([Self.small(day)], left, 210, f.title) }
+            _ = write([item], left, 116, f.title, shrink: min(1, (Self.width - left * 2) / max(wide, 1)))
+            if let day = texts.day { _ = write([Self.small(day)], left, 150, f.title) }
         }
         if f.running > 0.005 {
             for (i, figure) in texts.figures.enumerated() {
-                let w = Self.words(figure.kind, reached(figure, f.drawn), unit), y: Float = 596 + Float(i) * 36
+                let w = Self.words(figure.kind, reached(figure, f.drawn), unit), y: Float = 744 + Float(i) * 36
                 let end = write(w.number.map { i == 0 ? Self.big(String($0)) : Self.small(String($0)) }, left, y, f.running)
                 _ = write([Self.small(w.counting)], end + (i == 0 ? 7 : 6), y, f.running)
             }
@@ -411,18 +417,18 @@ public struct FilmPlan: Sendable {
         if f.totals > 0.005 {
             var x = left
             for figure in texts.figures {
-                let w = Self.words(figure.kind, figure.total, unit), end = write(w.number.map { Self.total(String($0)) }, x, 598, f.totals)
-                let whole = w.symbol.map { write([Self.total($0)], end + 9, 598, f.totals) } ?? end
-                x = max(whole, write([Self.small(w.name)], x, 632, f.totals)) + 30
+                let w = Self.words(figure.kind, figure.total, unit), end = write(w.number.map { Self.total(String($0)) }, x, 746, f.totals)
+                let whole = w.symbol.map { write([Self.total($0)], end + 9, 746, f.totals) } ?? end
+                x = max(whole, write([Self.small(w.name)], x, 780, f.totals)) + 30
             }
         }
         for (i, line) in texts.credit.enumerated() {
             let credit = Self.credit(line), span = (words.places[credit]?.advance ?? 0) / Self.scale
-            _ = write([credit], left, 758 + Float(i) * 19, 1, shrink: min(1, (Self.width - left * 2) / max(span, 1)))
+            _ = write([credit], left, 946 - Float(texts.credit.count - 1 - i) * 13, 1, shrink: min(1, (Self.width - left * 2) / max(span, 1)))
         }
 
         // The heights of the run, coloured up to where it is.
-        let low = heights.min()!, high = max(heights.max()!, low + 1e-4), across: Float = 410, foot: Float = 720, tall: Float = 56
+        let low = heights.min()!, high = max(heights.max()!, low + 1e-4), across: Float = 410, foot: Float = 868, tall: Float = 56
         func at(_ share: Float) -> SIMD2<Float> {
             let q = min(1, max(0, share)) * Float(heights.count - 1), i = min(heights.count - 2, Int(q)), h = heights[i] + (heights[i + 1] - heights[i]) * (q - Float(i))
             return SIMD2(left + across * min(1, max(0, share)), foot - (h - low) / (high - low) * tall)
