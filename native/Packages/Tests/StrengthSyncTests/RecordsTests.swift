@@ -335,6 +335,16 @@ private func setRow(_ id: String, _ ex: String, _ s: String, _ at: String) -> Se
         #expect(await s.history(of: "squat", besides: "D", log: []) == nil)
     }
 
+    /// The first look at a page: what was saved, without a request.
+    @Test func aSavedCopyAsksNothing() async throws {
+        let script = Script([(200, rows(1))]), s = RecordService(reads: try reads(script), ownerId: "o")
+        #expect(await SavedCopy.of { await s.liftSets(exerciseId: "squat") } == nil)
+        #expect(script.requests.isEmpty)
+        #expect(await s.liftSets(exerciseId: "squat") != nil)
+        let saved = await SavedCopy.of { await s.liftSets(exerciseId: "squat") }
+        #expect(saved?.value.rows.count == 1 && saved?.stale == nil && script.requests.count == 1)
+    }
+
     // Three reads made together: one that fails still means there is no answer.
     @Test func aLiftsRecordsAreWholeOrNotThere() async throws {
         let e1rm = #"[{"exercise_id":"squat","session_id":"A","performed_at":"2026-12-07T10:00:00+00:00","best_e1rm_kg":140}]"#

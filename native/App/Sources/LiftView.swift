@@ -91,8 +91,11 @@ struct LiftView: View {
     @ViewBuilder
     func cards(_ page: LiftPage) -> some View {
         if let chart = page.chart { LiftChartView(chart: chart).cardStyle(radius: Tokens.radiusCard) }
-        if read, let source = model.account?.records {
+        // Shown with a saved copy, but a goal is only set from what the server says now.
+        if read || records != nil, let source = model.account?.records {
             LiftGoalRow(exerciseId: exerciseId, latestKg: records?.value.recentE1rms.first?.bestE1rmKg, board: board, unit: unit, source: source)
+                .allowsHitTesting(read)
+                .accessibilityHidden(!read)
         }
         LiftSessionsCard(sessions: page.sessions, shown: 5) { openSession = $0 }
         if let weeks = page.weeks { SetWeeksView(weeks: weeks).cardStyle(radius: Tokens.radiusCard) }
@@ -112,7 +115,8 @@ struct LiftView: View {
             LiftLeadView(lead: lead)
         }
         if !read || built?.read != true {
-            ProgressView().frame(maxWidth: .infinity, minHeight: 120)
+            // With the saved copy on screen there is something to look at, and nothing more to say yet.
+            if records == nil { ProgressView().frame(maxWidth: .infinity, minHeight: 120) }
         } else if records == nil || sets == nil {
             dim(records == nil ? "Couldn’t load this lift’s records." : "Couldn’t load this lift’s sessions.")
             Button("Try again") { Task { await load() } }.buttonStyle(LinkButtonStyle())
@@ -128,6 +132,7 @@ struct LiftView: View {
     func load() async {
         guard let account = model.account else { return }
         let source = account.records
+        if !read, records == nil { await showSaved(source) }
         let from = LiftPage.firstWeek(today: model.localDate) ?? model.localDate
         async let lift = source.lift(exerciseId: exerciseId)
         async let logged = source.liftSets(exerciseId: exerciseId)
@@ -141,6 +146,21 @@ struct LiftView: View {
         if let newSets { sets = newSets }
         if let newWeeks { weeks = newWeeks }
         read = true
+    }
+
+    /// What this phone saved of the lift, while the server is asked: its
+    /// records and its sets, or neither. Its weeks only from this week, since
+    /// an older copy knows nothing of the newest bar.
+    private func showSaved(_ source: RecordSource) async {
+        let id = exerciseId, from = LiftPage.firstWeek(today: model.localDate) ?? model.localDate
+        async let lift = SavedCopy.of { await source.lift(exerciseId: id) }
+        async let logged = SavedCopy.of { await source.liftSets(exerciseId: id) }
+        async let counted = SavedCopy.of { await source.liftWeeks(exerciseId: id, from: from) }
+        let (savedLift, savedSets, savedWeeks) = await (lift, logged, counted)
+        guard !read, records == nil, let savedLift, let savedSets else { return }
+        records = savedLift
+        sets = savedSets
+        if let savedWeeks, LiftPage.firstWeek(today: Dates.localDate(savedWeeks.fetchedAt, .current)) == from { weeks = savedWeeks }
     }
 
     private func loadGoals(_ source: RecordSource) async {
