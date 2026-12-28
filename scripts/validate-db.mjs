@@ -6386,6 +6386,17 @@ console.log("\nST-103 strength views:");
     ], "week of 2026-11-02");
   });
 
+  await check("v_weekly_pattern_sets is v_weekly_volume's sets by exercise_pattern, one row a movement", async () => {
+    const r = await db.query(
+      `select pattern, working_sets as n from v_weekly_pattern_sets where user_id = $1 and week_start = '2026-11-02' order by pattern`, [SA]);
+    const by = await db.query(
+      `select public.exercise_pattern(e.name, e.primary_muscles, e.category) as pattern, sum(v.working_sets)::int as n
+         from v_weekly_volume v join exercises e on e.id = v.exercise_id
+        where v.user_id = $1 and v.week_start = '2026-11-02' group by 1 order by 1`, [SA]);
+    assertEq(r.rows, by.rows, "week of 2026-11-02");
+    assertEq(r.rows.reduce((n, x) => n + x.n, 0), 11, "8 press and 3 row; the void, the warmup and the tick are out");
+  });
+
   await check("ST-103: fractional weeks bucket in the row owner's timezone", async () => {
     // 2026-11-08T23:30Z is Sunday in UTC, Monday 11-09 in Auckland.
     const SC = "00000000-0000-4000-8000-0000000b0003";

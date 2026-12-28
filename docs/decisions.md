@@ -10641,3 +10641,22 @@ Mapterhorn and Overture ask for no place on the map itself.
   in the account's read cache. One Swift rule then serves this run and the others, offline too, and the server scans no
   arrays. The first look at a kind of run costs up to 20 reads, 60 for the months; after that one a run. The run's page is
   not made to wait. A change of the summary's rule needs a new cache key (`formDigestsKey`).
+
+## 2026-12-28: The Strength page: what moved, by more than it usually does (iPhone and Mac)
+
+- **One page, not four.** Trends' "Are you getting stronger?" leads to "Strength": main lifts, balance, rest and pacing, training
+  blocks, and "Did it help?". "All lifts" is now reached from there. 4, 8 or 12 weeks is one choice for the first three cards.
+- **"Up" or "down" needs two things:** more than 5%, which the panel's view and the coach already use, and more than that lift swings
+  by itself. The swing comes from the middle step between neighbouring weeks (needs six), never under 1%. A real change under 5% is only
+  a number; within the swing it is "about the same". Main lifts compare the view's own middle of three weeks, a block the server's
+  middle of up to three sessions. In 2,000 made-up lifts that did not change, under 5 in 100 were said to have moved.
+- **Balance has no right answer, so none is named.** Push beside pull, squat beside hinge, in sets a week beside the person's own earlier
+  weeks without the highest and lowest. It speaks only when the difference leaves that range by two sets. No ratio, no score. A new view,
+  `v_weekly_pattern_sets`, groups `v_weekly_volume` by `exercise_pattern`, so movements have one definition.
+- **Left and right cannot be shown.** A set does not say which side it was. The page says so rather than guessing.
+- **Rest** runs from one logged set to the next, so it holds the set itself. It is compared with the plan only outside supersets, from
+  8 rests in 3 sessions. "Less" is when three in four were under the plan and the middle one by 15 s and 15%; "longer" when three in four
+  were a minute over, since the set's own time is in it. Effort needs the first and last set of a session both rated; the rest is left out.
+- **A block** is `block_review_evidence`, with sets, bests and bodyweight beside it. Workouts done and planned are two counts.
+- **"Did it help?" reads `adaptation_outcomes` as frozen** and works nothing out again. It gives before and after, not a verdict: it
+  shows what came after a change, not what caused it.

@@ -105,7 +105,7 @@ including the metrics this system refuses to compute, in
 
 SQL views only, all `security_invoker`: `v_live_sets` (the one definition
 of "sets that count"), `v_current_tm`, `v_resolved_prescriptions`, `v_e1rm`
-(Epley, working sets, 1-8 reps), `v_session_best_e1rm`, `v_weekly_volume`,
+(Epley, working sets, 1-8 reps), `v_session_best_e1rm`, `v_weekly_volume`, `v_weekly_pattern_sets`,
 `v_adherence`, `v_rest`, `v_goal_progress`, `v_trend_digest`. Nothing
 derived is stored as a current metric. `coach_observations.evidence` is a
 historical snapshot of numbers seen when an observation was written, never a

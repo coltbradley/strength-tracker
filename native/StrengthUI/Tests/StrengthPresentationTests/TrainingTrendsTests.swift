@@ -538,7 +538,7 @@ struct BodyRowsTests {
         let reads = FixtureReads()
         #expect(TrendsPage.build(try #require(await reads.trendsLead()).value).focus == .strength)
         let strength = StrengthPanelModel.build(try #require(await reads.strengthPanel(window)).value, unit: .kg)
-        #expect(strength.lifts.count == 3 && strength.lifts.allSatisfy { $0.was != nil } && strength.benchmarks.count == 1)
+        #expect(strength.lifts.count == 4 && strength.lifts.allSatisfy { $0.was != nil } && strength.benchmarks.count == 1)
         #expect(NoticingModel.build(try #require(await reads.noticing(window)).value, timeZone: utc)?.lines.count == 3)
         #expect(MuscleSetsModel.build(try #require(await reads.muscleSets(.ending("2026-12-08", weeks: 8))).value)?.others.isEmpty == false)
         let twelve = TrendWindow.ending("2026-12-08", weeks: 12)

@@ -10,7 +10,7 @@ import SwiftUI
 
 struct TrendsTab: View {
     enum Page: Hashable, Identifiable {
-        case lift(OpenLift), lifts, load, running, body, season, review, year, bothSides
+        case lift(OpenLift), strength, load, running, body, season, review, year, bothSides
         var id: Self { self }
     }
 
@@ -30,7 +30,7 @@ struct TrendsTab: View {
             let day = AccountDay(Self.now, zone)
             let unit = model.settings.unit
             TrainingTrendsScreen(reads: reads, timeZone: zone, unit: unit, today: day.today, reload: reload,
-                                 openLift: { page = .lift(OpenLift(id: $0, name: $1)) }, openLifts: { page = .lifts },
+                                 openLift: { page = .lift(OpenLift(id: $0, name: $1)) }, openStrength: { page = .strength },
                                  openLoad: { page = .load }, openRunning: { page = .running }, openBody: { page = .body },
                                  openSeason: { page = .season }, openReview: { page = .review }, openYear: { page = .year },
                                  openBothSides: { page = .bothSides })
@@ -39,7 +39,7 @@ struct TrendsTab: View {
                     Group {
                         switch page {
                         case .lift(let lift): LiftView(exerciseId: lift.id, name: lift.name)
-                        case .lifts: AllLiftsPage(reads: reads, zone: zone, unit: unit, today: day.today, reload: reload)
+                        case .strength: StrengthPlace(reads: reads, zone: zone, unit: unit, today: day.today, reload: reload)
                         case .load: TrainingLoadScreen(reads: reads, timeZone: zone, today: day.today, reload: reload)
                         case .running: RunningPage(reads: reads, zone: zone, today: day.today, reload: reload)
                         case .body:
@@ -78,6 +78,51 @@ private struct AllLiftsPage: View {
     var body: some View {
         TrendsScreen(reads: reads, timeZone: zone, unit: unit, today: today, weeks: 26, reload: reload,
                      openLift: { lift = OpenLift(id: $0, name: $1) })
+            .navigationDestination(item: $lift) { LiftView(exerciseId: $0.id, name: $0.name).openedPage() }
+    }
+}
+
+private struct StrengthPlace: View {
+    private enum Page: Hashable, Identifiable {
+        case lift(OpenLift), lifts, block(BlockRow)
+        var id: Self { self }
+    }
+
+    let reads: RunReads.Source
+    let zone: TimeZone
+    let unit: LoadUnit
+    let today: String
+    let reload: Int
+    @State private var page: Page?
+
+    var body: some View {
+        StrengthScreen(reads: reads, timeZone: zone, unit: unit, today: today, reload: reload,
+                       openLift: { page = .lift(OpenLift(id: $0, name: $1)) }, openLifts: { page = .lifts }, openBlock: { page = .block($0) })
+            .navigationDestination(item: $page) { page in
+                Group {
+                    switch page {
+                    case .lift(let lift): LiftView(exerciseId: lift.id, name: lift.name)
+                    case .lifts: AllLiftsPage(reads: reads, zone: zone, unit: unit, today: today, reload: reload)
+                    case .block(let block): BlockPlace(block: block, reads: reads, zone: zone, unit: unit, today: today, reload: reload)
+                    }
+                }
+                .openedPage()
+            }
+    }
+}
+
+private struct BlockPlace: View {
+    let block: BlockRow
+    let reads: RunReads.Source
+    let zone: TimeZone
+    let unit: LoadUnit
+    let today: String
+    let reload: Int
+    @State private var lift: OpenLift?
+
+    var body: some View {
+        BlockReportScreen(reads: reads, name: block.name, choice: block.choice, timeZone: zone, unit: unit, today: today, reload: reload,
+                          openLift: { lift = OpenLift(id: $0, name: $1) })
             .navigationDestination(item: $lift) { LiftView(exerciseId: $0.id, name: $0.name).openedPage() }
     }
 }

@@ -109,6 +109,7 @@ export const BUDGETS = {
   ...both("v_weekly_summary", 3500, "app_tz per set row; service path materializes every user's weeks before the user_id filter"),
   ...both("v_weekly_fractional_sets", 2500, "one row per set per muscle (~43,000 rows here), app_tz per row"),
   ...both("v_weekly_volume", 1000, "app_tz per set row"),
+  ...both("v_weekly_pattern_sets", 1500, "v_weekly_volume with a movement per lift and week"),
   ...both("v_strength_gate_inputs", 2500, "one row per lift per session over all history (~3,900 here) from four linear passes over working sets; get_strength_status reads four weeks of it, timed separately"),
   "get_strength_status gate read": { ms: 2000, reason: "the baseline_date filter cannot reach below the windows (each baseline's inputs depend on the sessions after it), so this costs the same as the full service read" },
   // ST-138 / #85: re-measured 2026-12-08 against this table's own rule
