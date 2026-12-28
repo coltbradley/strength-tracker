@@ -36,7 +36,7 @@ struct Landmark: Sendable {
     var parts: [Part]
 
     /// Most telling first: the first keep their names where there is no room for all.
-    static let all: [Landmark] = [sutro, pyramid, salesforce, coit, ferryTower, palace, alcatraz, windmill, conservatory, ferryHall]
+    static let all: [Landmark] = [sutro, pyramid, salesforce, coit, ferryTower, palace, alcatraz, windmill, southWindmill, conservatory, ferryHall, cellhouse]
 
     /// 298 m: three legs that draw together and part again, painted in bands.
     static let sutro: Landmark = {
@@ -131,8 +131,18 @@ struct Landmark: Sendable {
         .prism(at: [0, 0], from: 22, to: 26, low: [1.8, 1.8], high: [0.4, 0.4], sides: 8, .dark),
     ])
 
+    /// The prison, along the top of the island beside its lighthouse.
+    static let cellhouse = Landmark(name: "Alcatraz", lat: 37.82683, lon: -122.42300, bearing: -57.6, larger: 1.25, clears: 30, tall: 18, isNamed: false, parts: [
+        .prism(at: [0, 0], from: 0, to: 14, low: [19, 63], high: [19, 63], sides: 4, .stone),
+        .prism(at: [0, 0], from: 14, to: 18, low: [11, 56], high: [10, 55], sides: 4, .white),
+    ])
+
     /// At the park's end by the sea; its sails face the wind off it.
-    static let windmill: Landmark = {
+    static let windmill = mill("Dutch Windmill", 37.77044, -122.50941, larger: 2.4)
+    /// The other corner's, a third as large again as the first.
+    static let southWindmill = mill("Murphy Windmill", 37.76500, -122.50870, larger: 2.8)
+
+    private static func mill(_ name: String, _ lat: Double, _ lon: Double, larger: Float) -> Landmark {
         var parts: [Part] = [
             .prism(at: [0, 0], from: 0, to: 16, low: [6, 6], high: [3.6, 3.6], sides: 8, .stone),
             .prism(at: [0, 0], from: 16, to: 20, low: [4, 4], high: [1.2, 1.2], sides: 8, .dark),
@@ -141,17 +151,34 @@ struct Landmark: Sendable {
             let a = (Float(k) + 0.35) * .pi / 2
             parts.append(.bar(P(0, 17, 5), P(sine(a) * 14, 17 + cosine(a) * 14, 5), 1, .white))
         }
-        return Landmark(name: "Dutch Windmill", lat: 37.77044, lon: -122.50941, bearing: 270, larger: 2.4, clears: 14, tall: 23, parts: parts)
-    }()
+        return Landmark(name: name, lat: lat, lon: lon, bearing: 270, larger: larger, clears: 14, tall: 23, parts: parts)
+    }
+
+    /// A white glass house: two long wings with rounded roofs, a pavilion at each end and a dome.
 
     static let conservatory: Landmark = {
         var parts: [Part] = [
-            .prism(at: [0, 0], from: 0, to: 6, low: [37, 6], high: [37, 6], sides: 4, .white),
-            .prism(at: [0, 0], from: 6, to: 9, low: [37, 6], high: [36, 1], sides: 4, .glass),
+            .prism(at: [0, 0], from: 0, to: 1.5, low: [37, 6.5], high: [37, 6.5], sides: 4, .stone),
+            .prism(at: [0, 0], from: 1.5, to: 5, low: [36, 6], high: [36, 6], sides: 4, .white),
+            .prism(at: [0, 0], from: 5, to: 7.5, low: [36, 6], high: [36, 3.4], sides: 4, .white),
+            .prism(at: [0, 0], from: 7.5, to: 8.5, low: [36, 3.4], high: [36, 0.3], sides: 4, .white),
         ]
-        let dome: [(up: Float, out: Float)] = [(0, 10), (9, 10), (13, 8), (16, 4.5), (18, 0.4)]
+        for x in [-33, 33] as [Float] {
+            parts += [
+                .prism(at: [x, 3], from: 0, to: 6, low: [6, 9], high: [6, 9], sides: 4, .white),
+                .prism(at: [x, 3], from: 6, to: 9, low: [6, 9], high: [3.4, 5], sides: 4, .white),
+                .prism(at: [x, 3], from: 9, to: 10.5, low: [3.4, 5], high: [0.3, 1.5], sides: 4, .white),
+            ]
+        }
+        // A band of darker panes parts the dome from the hall under it.
+        let dome: [(up: Float, out: Float)] = [(8.5, 9), (12, 8.4), (15, 6), (17, 3), (18, 1.2)]
+        parts += [
+            .prism(at: [0, 0], from: 0, to: 7, low: [11, 11], high: [11, 11], sides: 8, .white),
+            .prism(at: [0, 0], from: 7, to: 8.5, low: [9.2, 9.2], high: [9.2, 9.2], sides: 12, .glass),
+            .prism(at: [0, 0], from: 18, to: 20, low: [1.2, 1.2], high: [0.2, 0.2], sides: 8, .stone),
+        ]
         for (a, b) in zip(dome, dome.dropFirst()) { parts.append(.prism(at: [0, 0], from: a.up, to: b.up, low: [a.out, a.out], high: [b.out, b.out], sides: 12, .white)) }
-        return Landmark(name: "Conservatory of Flowers", lat: 37.77259, lon: -122.46020, larger: 1.7, clears: 25, tall: 18, isNamed: false, parts: parts)
+        return Landmark(name: "Conservatory of Flowers", lat: 37.77259, lon: -122.46020, bearing: 180, larger: 1.7, clears: 25, tall: 20, isNamed: false, parts: parts)
     }()
 }
 
@@ -209,7 +236,8 @@ struct Bridge: Sendable {
         Stop(37.81131, -122.36378, nil), Stop(37.81194, -122.36313, 52), Stop(37.81329, -122.36143, 52), Stop(37.81414, -122.36020, 51), Stop(37.81737, -122.35480, 46), Stop(37.81842, -122.35172, 40), Stop(37.81895, -122.34999, 36),
         Stop(37.81990, -122.34341, 25), Stop(37.82145, -122.33300, 12), Stop(37.82190, -122.32840, 6), Stop(37.82200, -122.32770, nil),
     ], spans: [Span(ends: [(37.81414, -122.36020), (37.81720, -122.35508)], towers: [(37.81513, -122.35855)])], top: 160, half: 25, ink: .white, hasLegs: false,
-        piers: [(37.81850, -122.35150), (37.81930, -122.34750), (37.81990, -122.34341), (37.82050, -122.33900), (37.82110, -122.33500)])
+        // A pier about every 160 m.
+        piers: [(37.81849, -122.35150), (37.81901, -122.34960), (37.81928, -122.34770), (37.81955, -122.34580), (37.81983, -122.34390), (37.82011, -122.34200), (37.82039, -122.34010), (37.82068, -122.33820), (37.82096, -122.33630), (37.82124, -122.33440), (37.82150, -122.33250), (37.82168, -122.33060)])
 }
 
 extension TerrainModel {
@@ -258,8 +286,10 @@ extension TerrainModel {
         }
     }
 
-    /// Half a bridge's width is drawn this much larger, so that a run on it has room.
-    static let deckWider: Float = 2.3
+    /// Metres that a bridge is drawn wider to each side, so that a run on it has room.
+    static let deckWider: Float = 18
+
+    static func deckHalf(_ bridge: Bridge, _ unit: Float) -> Float { max((bridge.half + min(deckWider, bridge.half * 1.3)) * unit, 0.012) }
 
     static func decks(_ box: TerrainBox, unit: Float, spot: (Double, Double) -> SIMD2<Float>, up: (Float) -> Float, height: (SIMD2<Float>) -> Float?) -> [Deck] {
         Bridge.all.compactMap { bridge in
@@ -284,7 +314,7 @@ extension TerrainModel {
             }
             var along: [Float] = [0]
             for (a, b) in zip(points, points.dropFirst()) { along.append(along[along.count - 1] + flat(a, b)) }
-            return Deck(bridge: bridge, points: points, along: along, half: max(bridge.half * deckWider * unit, 0.012))
+            return Deck(bridge: bridge, points: points, along: along, half: deckHalf(bridge, unit))
         }
     }
 }
@@ -325,11 +355,84 @@ extension TerrainModel.Deck {
         return found
     }
 
-    /// The place on the road nearest to this one, no nearer its edge than a line needs.
+    /// The place on the road nearest to this one, no nearer its edge than a
+    /// line needs. Between two legs it keeps to the middle, where neither leg hides it.
     func on(_ p: SIMD2<Float>, or y: Float) -> SIMD3<Float> {
-        let n = near(p), side = p - SIMD2(n.at.x, n.at.z), kept = min(n.off, half * 0.55), q = SIMD2(n.at.x, n.at.z) + (n.off > 0 ? side / n.off * kept : side)
+        let n = near(p), side = p - SIMD2(n.at.x, n.at.z), kept = min(n.off, half * (bridge.hasLegs && !bridge.spans.isEmpty ? 0.25 : 0.55)), q = SIMD2(n.at.x, n.at.z) + (n.off > 0 ? side / n.off * kept : side)
         // Before its first and after its last step the ground goes on.
         guard n.along > 0, n.along < along[along.count - 1] else { return SIMD3(p.x, y, p.y) }
         return SIMD3(q.x, max(n.at.y + 0.004, y), q.y)
+    }
+}
+
+extension Bridge {
+    /// Any other bridge that a run goes over: a plain road.
+    static let plain = Bridge(name: "", isNamed: false, road: [], spans: [], top: 0, half: 3, ink: .stone)
+
+    /// What the map calls a bridge, for feet and wheels.
+    static func known(_ box: TerrainBox, streets: PMTiles) throws -> [[SIMD2<Double>]] {
+        try VectorTile.features("roads", in: box, of: streets, zooms: 12...14).filter { f in
+            !f.isArea && f.tags["is_bridge"] != nil && !["rail", "ferry", "aeroway"].contains(f.tags["kind"]?.text)
+        }.flatMap(\.lines).filter { $0.count > 1 }
+    }
+}
+
+extension TerrainModel {
+    /// The heights a map has below a bridge are the water's or the valley's.
+    /// Where a run follows one for `heldM` and the ground between its two ends
+    /// falls `deepM` below them, the run is held level between those ends. It
+    /// is never higher than that, so a wrong guess changes next to nothing.
+    static let heldM: Float = 40, deepM: Float = 4, bankM: Float = 30
+
+    static func held(_ line: [SIMD3<Float>], _ bridges: [[SIMD2<Float>]], but known: [Deck], unit: Float, height: (SIMD2<Float>) -> Float?) -> [Deck] {
+        let beside = 20 * unit
+        let near = bridges.map { b in
+            (line: b, low: SIMD2(b.map(\.x).min()! - beside, b.map(\.y).min()! - beside), top: SIMD2(b.map(\.x).max()! + beside, b.map(\.y).max()! + beside))
+        }.filter { b in line.contains { $0.x > b.low.x && $0.x < b.top.x && $0.z > b.low.y && $0.z < b.top.y } }
+        guard !near.isEmpty else { return [] }
+        func isBeside(_ p: SIMD2<Float>) -> Bool {
+            near.contains { b in
+                p.x > b.low.x && p.x < b.top.x && p.y > b.low.y && p.y < b.top.y && zip(b.line, b.line.dropFirst()).contains { a, c in
+                    let d = c - a
+                    return flatLength(a + d * min(1, max(0, ((p - a) * d).sum() / max((d * d).sum(), 1e-12))) - p) < beside
+                }
+            }
+        }
+        var far: [Float] = [0], out: [Deck] = [], i = 0
+        for (a, b) in zip(line, line.dropFirst()) { far.append(far[far.count - 1] + flat(a, b)) }
+        let isOn = line.map { isBeside(SIMD2($0.x, $0.z)) }
+        while i < line.count {
+            guard isOn[i] else {
+                i += 1
+                continue
+            }
+            var last = i, k = i + 1
+            while k < line.count, far[k] - far[last] < bankM * unit {
+                if isOn[k] { last = k }
+                k += 1
+            }
+            let first = i
+            i = last + 1
+            guard far[last] - far[first] > heldM * unit else { continue }
+            // A map's ground begins to fall a little before the bridge does.
+            var from = first, to = last
+            for j in stride(from: first, through: 0, by: -1) where far[first] - far[j] < bankM * unit && line[j].y > line[from].y { from = j }
+            for j in last..<line.count where far[j] - far[last] < bankM * unit && line[j].y > line[to].y { to = j }
+            let long = far[to] - far[from], middle = (first + last) / 2, mid = SIMD2(line[middle].x, line[middle].z)
+            func level(_ j: Int) -> Float { line[from].y + (line[to].y - line[from].y) * (far[j] - far[from]) / long }
+            guard (from...to).contains(where: { level($0) - line[$0].y > deepM * unit * exaggeration }),
+                  !(known + out).contains(where: { $0.near(mid).off < beside + $0.half }) else { continue }
+            var points: [SIMD3<Float>] = []
+            for j in from...to {
+                let p = SIMD2(line[j].x, line[j].z)
+                if let q = points.last, flatLength(SIMD2(q.x, q.z) - p) < 8 * unit, j < to { continue }
+                points.append(SIMD3(p.x, max(level(j), height(p) ?? -1) + 0.003, p.y))
+            }
+            guard points.count > 2 else { continue }
+            var along: [Float] = [0]
+            for (a, b) in zip(points, points.dropFirst()) { along.append(along[along.count - 1] + flat(a, b)) }
+            out.append(Deck(bridge: .plain, points: points, along: along, half: deckHalf(.plain, unit)))
+        }
+        return out
     }
 }

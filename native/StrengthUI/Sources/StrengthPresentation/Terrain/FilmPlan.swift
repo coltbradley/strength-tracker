@@ -111,7 +111,8 @@ public struct FilmPlan: Sendable {
         /// The film's own time, however short it is made.
         let times = (0..<count).map { Float($0) / Float(count) * last }
         let path = Self.path(model, line, times)
-        let peaks = model.labels.filter { $0.kind == .landmark || $0.kind == .summit }.map { ($0.at, WordItem($0.text.components(separatedBy: "\n")[0], size: 40, weight: 800, edge: 5)) }
+        let standing = model.labels.filter { $0.kind == .landmark || $0.kind == .summit }
+        let peaks = standing.map { ($0.at, WordItem($0.text.components(separatedBy: "\n")[0], size: 40, weight: 800, edge: 5)) }
         var strength = [Float?](repeating: nil, count: peaks.count), frames: [FilmFrame] = []
         let quick = 1 - pow(1 - 0.16, 570 / Float(count))
         for (k, t) in times.enumerated() {
@@ -121,13 +122,20 @@ public struct FilmPlan: Sendable {
             // Never over the title or the numbers, and never two over each other.
             var taken: [(SIMD2<Float>, SIMD2<Float>)] = t > 1.6 ? [(SIMD2(0, 520), SIMD2(540, 760))] : [(SIMD2(0, 100), SIMD2(540, 215)), (SIMD2(0, 520), SIMD2(540, 760))]
             let fixed = taken.count, few = t < Self.opening || t > last - Self.closing + 0.2
+            // A hill's name is not written across a tower that stands before it.
+            let towers = standing.compactMap { l -> (SIMD2<Float>, SIMD2<Float>)? in
+                guard let foot = l.foot, let a = view.place(l.at, Self.width / Self.height), let b = view.place(SIMD3(l.at.x, foot, l.at.z), Self.width / Self.height) else { return nil }
+                let half = l.half * abs(a.y - b.y) / max(1e-5, l.at.y - foot) * Self.height
+                return (SIMD2(min(a.x, b.x) * Self.width - half, min(a.y, b.y) * Self.height), SIMD2(max(a.x, b.x) * Self.width + half, max(a.y, b.y) * Self.height))
+            }
             for (i, peak) in peaks.enumerated() {
                 let d = peak.0 - view.eye, distance = (d * d).sum().squareRoot()
                 let wide = Float(peak.1.text.count) * Self.words * 0.62, high = Self.words * 1.4, post: Float = 28
                 var fits = false
                 if let at = view.place(peak.0, Self.width / Self.height) {
                     let foot = SIMD2(at.x * Self.width, at.y * Self.height - post), low = SIMD2(foot.x - wide / 2, foot.y - high), top = SIMD2(foot.x + wide / 2, foot.y)
-                    fits = low.x > 8 && top.x < Self.width - 8 && low.y > 60 && far > distance && !(few && taken.count > fixed)
+                    let isAcross = standing[i].kind == .summit && towers.contains { low.x < $0.1.x && top.x > $0.0.x && low.y < $0.1.y && top.y > $0.0.y }
+                    fits = !isAcross && low.x > 8 && top.x < Self.width - 8 && low.y > 60 && far > distance && !(few && taken.count > fixed)
                         && !taken.contains { low.x < $0.1.x + 4 && top.x > $0.0.x - 4 && low.y < $0.1.y + 2 && top.y > $0.0.y - 2 }
                     if fits { taken.append((low, top)) }
                 }

@@ -10180,7 +10180,13 @@ what it was.
   the hills.
 - **A run over a bridge is on its road.** The heights a map has are the water's. A run that goes along a bridge of the table
   for 250 m, within 40 m of it, is lifted onto it, with its marks; one that passes below stays there. That bridge is drawn
-  even with the switch off. Bridges that are not in the table are as before.
+  even with the switch off.
+- **Any other bridge** the map itself calls one (`is_bridge`): where the run follows it for 40 m and the ground between its
+  ends drops more than 4 m below them, the run is held level between those two ends, on a plain narrow road. It is never
+  higher than that line, so a run that in truth went down below is moved by little. Water alone is no sign of a bridge: a
+  beach under a cliff has the same heights.
+- **The run stays in sight.** On a bridge between two tower legs it is drawn along the middle of the road, and the towers of a
+  bridge that is run over are slimmer. A hill's name is left out where it would lie across a tower.
 - **A limit.** At most 180,000 triangles for all blocks, made off the main thread once and never per picture.
 - **One switch**, Buildings and streets, in the 3D view only, kept with the others. The film shows them always.
 

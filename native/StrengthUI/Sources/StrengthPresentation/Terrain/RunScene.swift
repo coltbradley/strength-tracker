@@ -33,7 +33,7 @@ public struct RunScene: Sendable {
         guard let terrain = try pack("terrain") else { throw Failure.noGround }
         let grid = try TerrainGrid.load(box, from: terrain, decode: decode).withLevelSea, streets = try pack("streets"), trails = try pack("trails")
         let peaks = try streets.map { try Peak.inside(box, streets: $0) } ?? []
-        guard let model = TerrainModel(route: route, grid: grid, peaks: peaks) else { throw Failure.noGround }
+        guard let model = TerrainModel(route: route, grid: grid, peaks: peaks, bridges: (try? streets.map { try Bridge.known(box, streets: $0) }) ?? []) else { throw Failure.noGround }
         self.model = model
         // Older regions have no ground file, and one that cannot be read is no
         // reason to show nothing: the streets' own areas are there either way.

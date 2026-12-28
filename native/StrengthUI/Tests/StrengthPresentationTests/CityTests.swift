@@ -302,6 +302,46 @@ struct LandmarkTests {
         #expect(shown(true, true) && !shown(true, false) && !shown(false, true))
     }
 
+    /// A straight run east over a valley 60 m deep and about 180 m wide, with banks 100 and 90 m high.
+    private static func valley(_ bridges: [[(Double, Double)]], deep: Float = 60) throws -> TerrainModel {
+        let line = (0...200).map { (46.0, 7.0 + 0.012 * Double($0) / 200) }, route = try #require(RouteDrawing(ActivityRoute(segments: [ActivityDetailTests.encode(line)], kmMarkers: [], trimRadiusM: 0)))
+        let (sw, ne) = route.corners, box = try #require(TerrainBox(south: sw.lat, west: sw.lon, north: ne.lat, east: ne.lon))
+        let heights = (0..<(box.rows * box.columns)).map { i -> Float in
+            let lon = Mercator.lon(box.west + box.cell * Double(i % box.columns))
+            return lon < 7.0050 ? 100 : lon > 7.0073 ? 90 : 95 - deep
+        }
+        return try #require(TerrainModel(route: route, grid: TerrainGrid(box: box, heights: heights), bridges: bridges.map { $0.map { SIMD2(Mercator.x($0.1), Mercator.y($0.0)) } }))
+    }
+
+    @Test("a run over any other bridge the map knows is held between its two ends")
+    func held() throws {
+        // In two parts, as tiles cut it.
+        let over = [[(46.00005, 7.0050), (46.00005, 7.0060)], [(46.00005, 7.0060), (46.00005, 7.0073)]]
+        let m = try Self.valley(over), up = m.unitsPerMetre * TerrainModel.exaggeration, deck = try #require(m.decks.first)
+        #expect(m.decks.count == 1 && deck.isCrossed && !deck.bridge.isNamed && !m.labels.contains { $0.kind == .landmark })
+        let ys = m.line.joined().map(\.y)
+        #expect((ys.min() ?? 0) > 53 * up && (ys.max() ?? 9) < 66 * up)
+        #expect(!SceneLandmarks.build(m, SceneLook.of(.standard, dark: false), all: false).triangles.isEmpty)
+        // Without a bridge the run went down there; so it did where one only crosses above it or is elsewhere.
+        for none in [[], [[(45.9990, 7.0062), (46.0010, 7.0062)]], [[(46.0010, 7.0050), (46.0010, 7.0073)]]] {
+            let low = try Self.valley(none)
+            #expect(low.decks.isEmpty && (low.line.joined().map(\.y).min() ?? 9) < 1 * up)
+        }
+        // Over a ditch the ground is right as it is.
+        #expect(try Self.valley(over, deep: -3).decks.isEmpty)
+    }
+
+    @Test("a hill's name is not written across a tower")
+    func across() throws {
+        let m = try Self.over(), camera = TerrainCamera(target: SIMD3(0, 0, 0), turn: 0, tilt: 0.3, distance: 7)
+        let tower = TerrainLabel(kind: .landmark, text: "Tower", at: SIMD3(0, 1.5, 0), foot: 0, half: 0.1)
+        func isShown(_ x: Float) -> Bool {
+            let labels = [tower, TerrainLabel(kind: .summit, text: "Hill", at: SIMD3(x, 0.4, 0))]
+            return TerrainLabels.layout(labels, sizes: [(60, 15), (60, 30)], camera: camera, model: m, width: 400, height: 700)[1] != nil
+        }
+        #expect(!isShown(0) && isShown(1.2))
+    }
+
     @Test("every row of the table can be drawn")
     func table() {
         for l in Landmark.all { #expect(!l.parts.isEmpty && l.larger >= 1 && l.larger < 3 && l.tall > 0 && !l.name.isEmpty) }

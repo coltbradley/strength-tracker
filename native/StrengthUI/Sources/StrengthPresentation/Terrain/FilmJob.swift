@@ -35,7 +35,7 @@ public struct FilmSpec: Codable, Equatable, Sendable {
     }
 
     /// Raised when the pictures change, so an update never joins old pieces to new.
-    static let version = 3
+    static let version = 4
 
     public var hash: String {
         Self.mark(["\(Self.version)", activity, owner, "\(hidesEnds)", look, "\(isDark)", place ?? "", "\(frames)", content] + (distance.map { [$0] } ?? []))
