@@ -51,12 +51,10 @@ public struct RunForm: Equatable, Sendable {
     public let end: Double
     public let length: Double?
     /// Where the heart rate came from, as far as can be told.
-    public let heart: HeartFrom
+    public let heart: HeartSource
     /// Balance was recorded, which takes a strap or a pod.
     public let hasPod: Bool
     let blocks: [FormBlock]
-
-    public enum HeartFrom: Sendable, Equatable { case strap, wrist, other, unknown }
 
     static let blockLength = 10.0
     /// Fewer steps a minute than this is walking, for anyone and on any slope.
@@ -69,19 +67,11 @@ public struct RunForm: Equatable, Sendable {
         return form.map { $0.recorded.contains { $0 != .heart } } == true ? form : nil
     }
 
-    /// The athlete's word first, then what only a strap can record.
-    static func heartFrom(_ d: RunFormData) -> HeartFrom {
-        switch d.hrSource {
-        case "chest_strap": return .strap
-        case "wrist": return .wrist
-        case .some: return .other
-        case nil: break
-        }
-        let pod = d.streams.contains { $0.channel == FormMeasure.balance.channel && $0.samples.contains { $0 != nil } }
-        return d.hasBeats || pod ? .strap : .unknown
+    static func heartFrom(_ d: RunFormData) -> HeartSource {
+        HeartSource.of(said: d.hrSource, beats: d.hasBeats, balance: d.streams.contains { $0.channel == FormMeasure.balance.channel && !$0.samples.isEmpty })
     }
 
-    init?(_ run: FormRun, _ streams: [ActivityStream], heart: HeartFrom) {
+    init?(_ run: FormRun, _ streams: [ActivityStream], heart: HeartSource) {
         self.run = run
         self.heart = heart
         let by = Dictionary(streams.map { ($0.channel, $0.samples) }, uniquingKeysWith: { a, _ in a })
@@ -248,7 +238,7 @@ public struct RunForm: Equatable, Sendable {
 
     /// A few kilobytes that say all another run is compared with.
     public static func digest(_ run: FormRun, _ streams: [ActivityStream]) -> RunFormDigest {
-        guard let form = RunForm(run, streams, heart: .unknown) else {
+        guard let form = RunForm(run, streams, heart: .probablyWrist) else {
             return RunFormDigest(id: run.id, sport: run.sport, startedAt: run.startedAt, hasPod: false, cells: [], slopes: [:])
         }
         return form.digest()

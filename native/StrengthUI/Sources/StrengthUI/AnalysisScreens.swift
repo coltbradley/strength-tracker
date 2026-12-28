@@ -1,6 +1,5 @@
-// The analysis screens: every lift's trend, and the season
-// with the planned days around today. Read-only. Every number shown comes
-// from a StrengthPresentation model; loads print through StrengthCore.
+// The analysis screens: every lift's trend, and the races with the season they
+// belong to. Every number shown comes from a StrengthPresentation model; loads print through StrengthCore.
 
 #if canImport(SwiftUI)
 import StrengthCore
@@ -35,7 +34,7 @@ public struct TrendsScreen: View {
     }
 
     public var body: some View {
-        let reads = reads, weeks = weeks, window = TrendWindow.ending(today, weeks: 26)
+        let reads = reads, weeks = weeks
         ScrollView {
             LazyVGrid(columns: cardColumns(minimum: 420), spacing: 16) {
                 CardFrame(title: "Estimated max") {
@@ -47,13 +46,7 @@ public struct TrendsScreen: View {
                         }
                     }
                 }
-                CardFrame(title: "At one weight") {
-                    BlockRead(reload: reload, timeZone: timeZone, load: { await reads.strengthPanel(window) }) { data in
-                        let rows = StrengthPanelModel.build(data, unit: unit).benchmarks
-                        NoteText(rows.isEmpty ? StrengthPanelModel.noBenchmarks : StrengthPanelModel.aboutBenchmarks)
-                        LiftRows(rows: rows, openLift: openLift)
-                    }
-                }
+                OneWeightCard(reads: reads, timeZone: timeZone, unit: unit, today: today, reload: reload, openLift: openLift)
             }
             .padding(16)
         }
@@ -61,30 +54,61 @@ public struct TrendsScreen: View {
     }
 }
 
-// MARK: Season and plan
+/// Holds, one-side reps and hops, at the end of a page of every lift. Without any it is not there.
+public struct OneWeightCard: View {
+    let reads: any TrainingTrendsReads
+    let timeZone: TimeZone
+    let unit: LoadUnit
+    let today: String
+    let reload: Int
+    let openLift: ((String, String) -> Void)?
+
+    /// `openLift` gets an exercise's id and name.
+    public init(reads: any TrainingTrendsReads, timeZone: TimeZone, unit: LoadUnit, today: String, reload: Int, openLift: ((String, String) -> Void)? = nil) {
+        self.reads = reads
+        self.timeZone = timeZone
+        self.unit = unit
+        self.today = today
+        self.reload = reload
+        self.openLift = openLift
+    }
+
+    public var body: some View {
+        // The main lifts' own read, so it is asked for once.
+        let reads = reads, window = MainLifts.window(today)
+        BlockRead(reload: reload, timeZone: timeZone, holds: 44, load: { await reads.strengthPanel(window) }) { data in
+            let rows = OneWeight.rows(data, unit: unit)
+            if !rows.isEmpty {
+                CardFrame(title: OneWeight.title) {
+                    NoteText(OneWeight.about)
+                    LiftRows(rows: rows, openLift: openLift)
+                }
+            }
+        }
+    }
+}
+
+// MARK: Races and season
 
 public struct SeasonScreen: View {
     let reads: any AnalysisReads
     let timeZone: TimeZone
     let today: String
-    let calendarFrom: String
-    let calendarTo: String
     let unit: LoadUnit
     let reload: Int
+    let openBlock: ((BlockRow) -> Void)?
 
     @State private var gates = GateCheck.loading
     @State private var gatesBanner: String?
 
-    /// `today` and the calendar range are local dates (YYYY-MM-DD) in the
-    /// user's zone.
-    public init(reads: any AnalysisReads, timeZone: TimeZone, unit: LoadUnit, today: String, calendarFrom: String, calendarTo: String, reload: Int) {
+    /// `today`: the athlete's local date (YYYY-MM-DD). `openBlock` gets a phase that has started, for its report.
+    public init(reads: any AnalysisReads, timeZone: TimeZone, unit: LoadUnit, today: String, reload: Int, openBlock: ((BlockRow) -> Void)? = nil) {
         self.reads = reads
         self.timeZone = timeZone
         self.unit = unit
         self.today = today
-        self.calendarFrom = calendarFrom
-        self.calendarTo = calendarTo
         self.reload = reload
+        self.openBlock = openBlock
     }
 
     public var body: some View {
@@ -92,35 +116,30 @@ public struct SeasonScreen: View {
             #if os(macOS)
             HStack(alignment: .top, spacing: 0) {
                 VStack(spacing: 0) {
-                    onTrack
-                    seasonPane
-                }
-                .frame(maxWidth: .infinity)
-                VStack(spacing: 0) {
                     races
-                    calendarPane
+                    onTrack
                 }
-                .frame(width: 340).padding(.top, 16)
+                .frame(width: 420)
+                seasonPane.frame(maxWidth: .infinity)
             }
             .frame(maxWidth: 1240)
             #else
             VStack(spacing: 0) {
-                onTrack
                 races
+                onTrack
                 seasonPane
-                calendarPane
             }
             #endif
         }
-        .screenTitle("Season")
+        .screenTitle(DeskPane.season.title)
     }
 
     private var races: some View {
-        RacesCard(reads: reads, timeZone: timeZone, today: today, reload: reload).racePages(reads, timeZone, today: today)
+        RacesCard(reads: reads, timeZone: timeZone, today: today, reload: reload).racePages(reads, timeZone, today: today).padding(.top, 16)
     }
 
     private var onTrack: some View {
-        OnTrackCard(reads: reads, timeZone: timeZone, today: today, reload: reload).padding([.horizontal, .top], 16)
+        OnTrackCard(reads: reads, timeZone: timeZone, today: today, reload: reload).padding(.horizontal, 16)
     }
 
     var seasonPane: some View {
@@ -147,56 +166,11 @@ public struct SeasonScreen: View {
         VStack(alignment: .leading, spacing: 16) {
             SeasonTimelineView(timeline: timeline)
             if let detail = SeasonDetail.build(snapshot, gates: gates, today: today, unit: unit, timeZone: timeZone) {
-                SeasonDetailView(detail: detail, gatesBanner: gatesBanner)
+                SeasonDetailView(detail: detail, gatesBanner: gatesBanner, openBlock: openBlock)
             }
         }
         .foregroundStyle(Theme.text)
         .padding(16)
-    }
-
-    var calendarPane: some View {
-        let reads = reads
-        let from = calendarFrom
-        let to = calendarTo
-        return ReadView(reload: reload, timeZone: timeZone, load: { await reads.calendar(from: from, to: to) }) { calendar in
-            let rows = PlanCalendarModel.rows(calendar, today: today)
-            if rows.isEmpty {
-                ContentUnavailableView("No planned days", systemImage: "list.bullet.rectangle",
-                                       description: Text("Nothing is scheduled from \(Dates.shortDay(from)) to \(Dates.shortDay(to))."))
-            } else {
-                CardFrame(title: "Planned days") {
-                    ForEach(rows) { row in
-                        if row.id != rows.first?.id { Divider() }
-                        HStack(alignment: .firstTextBaseline) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(row.title)
-                                NoteText([Dates.shortDay(row.date), row.exerciseCount.map { $0 == 1 ? "1 exercise" : "\($0) exercises" }]
-                                    .compactMap { $0 }.joined(separator: " · "))
-                            }
-                            Spacer()
-                            DayStateBadge(state: row.state)
-                        }
-                        .accessibilityElement(children: .combine)
-                    }
-                }
-                .padding([.horizontal, .bottom], 16)
-            }
-        }
-        .frame(minHeight: 180)
-    }
-}
-
-/// Filled is done, an outline is not, as on Week.
-struct DayStateBadge: View {
-    let state: DayState
-    var body: some View {
-        Text(state.label)
-            .font(Words.smallStrong)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .foregroundStyle(Theme.text)
-            .background(state == .done ? Theme.key : Color.clear, in: Capsule())
-            .overlay(Capsule().strokeBorder(state == .today ? Theme.text : Theme.controlOutline))
     }
 }
 

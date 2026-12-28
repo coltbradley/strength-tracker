@@ -9,7 +9,7 @@ struct PostgRESTRaceReadsTests {
     @Test("races are the live ones, with the confirmed debrief and the run that counts for the one linked")
     func races() async throws {
         let server = StubServer()
-        server.route("events", 200, #"[{"id":"e0","name":"Old 10","event_on":"2026-05-02","priority":"B","distance_km":"10.000","ascent_m":80,"descent_m":80,"terrain":"road","notes":"x","activity_id":"copy"},\#(Self.event)]"#)
+        server.route("events", 200, #"[{"id":"e0","name":"Old 10","event_on":"2026-05-02","priority":"B","distance_km":"10.000","ascent_m":80,"descent_m":80,"terrain":"road","notes":"x","goal_time_s":2700,"activity_id":"copy"},\#(Self.event)]"#)
         server.route("v_race_debriefs", 200, #"[{"event_id":"e0","outcome":"finished","finish_s":2951,"place_overall":12,"place_category":null,"category":null,"stopped_at_km":null,"splits":[{"label":"Halfway","at_km":5,"elapsed_s":1480}],"conditions":"Dry","temperature_c":9.5,"problems":null,"lessons":"Start slower"}]"#)
         server.route("activities", 200, #"[{"id":"copy","duplicate_of":"best"}]"#)
         server.route("v_live_activities", 200, #"[{"id":"best","sport":"run","name":null,"started_at":"2026-05-02T08:00:00+00:00","elapsed_s":2960,"moving_s":2955,"distance_m":10050,"ascent_m":78,"descent_m":null,"avg_hr":168,"source":"garmin","origin":"garmin_api"}]"#)
@@ -17,6 +17,7 @@ struct PostgRESTRaceReadsTests {
         #expect(got.stale == nil && got.value.map(\.id) == ["e0", "e1"])
         let old = got.value[0], next = got.value[1]
         #expect(old.event.distanceKm == 10 && old.debrief?.finishS == 2951 && old.debrief?.splits.first?.atKm == 5 && old.debrief?.temperatureC == 9.5)
+        #expect(old.event.goalTimeS == 2_700 && next.event.goalTimeS == nil && server.query("events")["select"]?.first?.contains("goal_time_s") == true)
         #expect(old.run?.id == "best" && old.run?.elapsedS == 2960)
         #expect(next.debrief == nil && next.run == nil && next.event.ascentM == 2400 && next.event.descentM == nil)
         #expect(server.query("events")["kind"] == ["eq.race"] && server.query("events")["discarded_at"] == ["is.null"])
@@ -83,7 +84,7 @@ struct PostgRESTRaceReadsTests {
         #expect(server.requests.map(\.httpMethod) == ["POST"])
         #expect(server.requests[0].value(forHTTPHeaderField: "Prefer") == "resolution=ignore-duplicates,return=representation")
         let row = try sent(server, "POST")
-        #expect(Set(row.keys) == ["id", "kind", "name", "event_on", "priority", "distance_km", "ascent_m", "descent_m", "terrain", "notes", "activity_id"])
+        #expect(Set(row.keys) == ["id", "kind", "name", "event_on", "priority", "distance_km", "ascent_m", "descent_m", "terrain", "notes", "goal_time_s", "activity_id"])
         #expect(row["kind"] as? String == "race" && row["descent_m"] is NSNull && row["ascent_m"] as? Int == 2400)
         // There already: an earlier try landed. What was typed since goes on top.
         server.route("events", 200, "[]")

@@ -200,10 +200,11 @@ struct RecordView: View {
         .onChange(of: tabIsShown ? Asks.shared.place : nil, initial: true) { _, place in
             switch place {
             case .runs?:
-                model.recordChoice.show(.all)
-                model.recordChoice.show(.endurance) // Every run, so the totals stand there.
-                runRange = .week
+                // What it counted is runs and workouts, so all of the record, from this week down.
+                model.recordChoice = RecordChoice()
+                search = ""
                 arrive(at: nil)
+                scroll.scrollTo(edge: .top)
             case .skiSeason?: arrive(at: .skiSeason)
             case .activity(let id)?:
                 if !hasEndurance { model.recordChoice.show(.all) }
@@ -261,7 +262,7 @@ struct RecordView: View {
         return VStack(alignment: .leading, spacing: Tokens.s6) {
             if hasStrength || runs.zone != nil {
                 layout {
-                    if hasStrength { RecordLink(title: hasEndurance ? "Lifts" : "Lifts and records", symbol: "dumbbell", id: "open-lifts") { open = .lifts } }
+                    if hasStrength { RecordLink(title: hasEndurance ? "Lifts" : LiftsPage.title, symbol: "dumbbell", id: "open-lifts") { open = .lifts } }
                     if !hasEndurance { RecordLink(title: "Exercise library", symbol: "books.vertical", id: "open-library") { open = .library } }
                     if hasMap, let reads = runs.reads, let zone = runs.zone { MapLink(reads: reads, timeZone: zone) }
                     if hasSki { RecordLink(title: "Ski season", symbol: "figure.skiing.downhill", id: "ski-season") { open = .skiSeason } }
@@ -298,13 +299,19 @@ struct RecordView: View {
         switch d {
         case .session(let s): SessionDetailView(id: s.id, summary: s, title: s.plannedWorkoutId.flatMap { labels[$0] })
         case .lift(let id): LiftView(exerciseId: id, name: names[id], board: board)
-        case .lifts: LiftsPage(entries: entries, names: names, board: board, problems: liftProblems) { await load(refreshing: true) }
+        case .lifts:
+            LiftsPage(entries: entries, names: names, board: board, problems: liftProblems, weights: weights) { await load(refreshing: true) }
         case .library: ExerciseBrowser()
         case .activity(let id): runPage { reads, zone in ActivityScreen(reads: reads, id: id, timeZone: zone, reload: runs.reload) }
         case .year: YearView()
         case .climbs: runPage { reads, zone in ClimbsPlace(reads: reads, zone: zone, today: AccountDay(TrendsTab.now, zone).today, reload: runs.reload) }
         case .skiSeason: runPage { reads, zone in SkiSeasonScreen(reads: reads, timeZone: zone, reload: runs.reload) }
         }
+    }
+
+    private var weights: LiftsPage.Weights? {
+        guard let reads = runs.reads, let zone = runs.zone else { return nil }
+        return LiftsPage.Weights(reads: reads, zone: zone, today: AccountDay(TrendsTab.now, zone).today, reload: runs.reload)
     }
 
     /// A page of the endurance side, which needs the account's own time zone.

@@ -1,6 +1,6 @@
 // What a run says (feat/run-status), on made-up runs over the real migrations:
-// the shared vectors (vectors/server/run_efforts.json) against run_efforts and
-// hill_cost, and a small version of scripts/run-status-noise.mjs, so a change
+// the shared vectors (vectors/server/run_efforts.json, heart_strap.json and
+// race_build.json) against run_efforts, hill_cost, run_facts and race_readiness, and a small version of scripts/run-status-noise.mjs, so a change
 // that makes the status noisy, or deaf, fails here.
 //
 //   npm --prefix scripts ci
@@ -39,6 +39,53 @@ test("the shared vectors: hill cost, held on by like slope, ground per heartbeat
       if (x[key] === null) assert.equal(got[col], null, `${x.tag}: ${key}`);
       else assert.ok(got[col] !== null && Math.abs(got[col] - x[key]) <= tol, `${x.tag}: ${key} is ${got[col]}, not ${x[key]}`);
     }
+  }
+});
+
+/** A signed-in athlete, as store() is. */
+const athlete = async () => {
+  const user = await person(db, ++n);
+  await db.query(`select set_config('app.user_id', $1, false)`, [user]);
+  return user;
+};
+const vectors = (name) => JSON.parse(readFileSync(join(root, "vectors/server", name), "utf8"));
+/** A run by its totals alone, `ago` days before today. */
+const add = async (user, x) => (await db.query(
+  `insert into activities (user_id, source, origin, external_id, sport_raw, sport, started_at, elapsed_s, moving_s, distance_m, ascent_m, descent_m)
+   values ($1, 'fit_upload', 'athlete_file', gen_random_uuid()::text, $2, $2, (current_date - $3::int + time '07:00') at time zone 'UTC', $4, $5, $6, $7, $8) returning id`,
+  [user, x.sport ?? "trail_run", x.ago, x.elapsed * 60, x.moving * 60, x.km * 1000, x.up, x.down])).rows[0].id;
+
+test("the shared vectors: whose heart rate is a strap's", async () => {
+  const user = await athlete();
+  for (const [i, x] of vectors("heart_strap.json").cases.entries()) {
+    const id = await add(user, { ago: i + 1, elapsed: 60, moving: 60, km: 10, up: 0, down: 0 });
+    for (const [channel, unit, stride] of [...(x.beats ? [["rr", "ms", null]] : []), ...(x.balance ? [["gct_balance", "pct", 1]] : [])]) {
+      await db.query(`insert into activity_streams (activity_id, user_id, channel, unit, samples, sample_count, stride_s) values ($1, $2, $3, $4, '{50}', 1, $5)`,
+        [id, user, channel, unit, stride]);
+    }
+    if (x.said) await db.query(`insert into activity_annotations (user_id, activity_id, hr_source, proposed_by) values ($1, $2, $3, 'athlete')`, [user, id, x.said]);
+    const got = (await db.query(`select strap from run_facts($1, current_date - 40, current_date) where activity_id = $2`, [user, id])).rows[0];
+    assert.equal(got.strap, x.strap, x.tag);
+  }
+});
+
+test("the shared vectors: the weeks before a race, as the app's card counts them", async () => {
+  for (const x of vectors("race_build.json").cases) {
+    const user = await athlete(), ids = [];
+    for (const r of x.runs) ids.push(await add(user, r));
+    const race = async (on, r, priority) => (await db.query(
+      `insert into events (user_id, kind, name, event_on, priority, distance_km, ascent_m, descent_m, activity_id)
+       values ($1, 'race', 'Made-up race', current_date + $2::int, $3, $4, $5, $6, $7) returning id`,
+      [user, on, priority, r.km, r.up ?? null, r.down ?? null, r.run === undefined ? null : ids[r.run]])).rows[0].id;
+    for (const r of x.races) await race(-r.ago, r, "B");
+    const id = await race(x.race.in, x.race, "A");
+    const got = (await db.query(`select race_readiness($1, $2) r`, [user, id])).rows[0].r;
+    const by = Object.fromEntries(got.measures.map((m) => [m.measure, m]));
+    const said = (v) => (v === "unknown" ? null : v);
+    const { long_run_min: long, descent_m: down, ascent_m: up } = by;
+    assert.deepEqual({ now: said(long.now), now_km: said(long.now_km), own: said(long.own), own_km: said(long.own_km) }, x.long, x.tag);
+    assert.deepEqual({ now: said(down.now), own: said(down.own) }, x.descent, x.tag);
+    if (x.ascent) assert.deepEqual({ now: said(up.now), own: said(up.own) }, x.ascent, x.tag);
   }
 });
 

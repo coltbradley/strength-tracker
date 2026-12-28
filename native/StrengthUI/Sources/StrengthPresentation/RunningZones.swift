@@ -84,7 +84,7 @@ public struct RunningZonesModel: Equatable, Sendable {
     static func how(_ method: String, _ confidence: String, _ day: String) -> String {
         let words = method == "maf" ? "Estimated from your age (180 minus age)"
             : RunIntensityModel.methods[method].map { "Measured \($0)" } ?? "Measured in a way this version does not know"
-        return "\(words), \(Dates.longDay(day)). \(confidence.prefix(1).uppercased() + confidence.dropFirst()) confidence."
+        return "\(words), \(Dates.longDay(day)). \(RunIntensityModel.sureness(method, confidence))."
     }
 
     static func reserve(_ dPrimeM: Double?, _ wPrimeJ: Double?) -> String? {

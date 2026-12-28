@@ -37,6 +37,8 @@ public enum MutationName: String, Codable, Sendable, CaseIterable {
     case insertEpisode = "insert_symptom_episode"
     /// `symptom_episodes` update closed_on (the athlete's "cleared up").
     case closeEpisode = "close_symptom_episode"
+    /// `pain_checks` insert under a client id, ignore duplicates: how much a tracked pain hurts, 0 to 10.
+    case recordPainCheck = "record_pain_check"
     /// The online plan edits (PlanEditService). They are sent straight to
     /// `apply_mutation` and reach this log ONLY when the server answered
     /// `unsupported`: then they are held here and asked again, never written

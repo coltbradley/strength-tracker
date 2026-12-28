@@ -31,11 +31,20 @@ public struct LastTime: Equatable, Sendable {
     /// Where today stands on a short line whose middle is last time, -1 to 1:
     /// the load, or where that is the same the reps or seconds. nil: not drawn.
     public var offset: Double?
+    /// What the workout's one line counts it as (`summary`). nil: not compared.
+    public var way: Way?
 
-    public init(headline: String?, detail: String? = nil, offset: Double? = nil) {
+    public init(headline: String?, detail: String? = nil, offset: Double? = nil, way: Way? = nil) {
         self.headline = headline
         self.detail = detail
         self.offset = offset
+        self.way = way
+    }
+
+    /// Where a lift stands beside its last time, in the order the line says it.
+    /// More of one thing for less of another is neither up nor lower.
+    public enum Way: Int, CaseIterable, Sendable {
+        case up, same, heavierForFewer, heavierForShorter, lighterForMore, lighterForLonger, lower, first
     }
 
     public enum Answer: Equatable, Sendable {
@@ -66,7 +75,7 @@ public struct LastTime: Equatable, Sendable {
         let worked = earlier.filter { Self.best(work($0)) != nil }
         guard let newest = worked.first else {
             guard isComplete else { return .unknown }
-            return .against(LastTime(headline: earlier.isEmpty ? "First time" : "First working sets"))
+            return .against(LastTime(headline: earlier.isEmpty ? "First time" : "First working sets", way: .first))
         }
         let chosen = worked.first { sameWorkout.contains($0[0].sessionId) } ?? newest
         let before = work(chosen)
@@ -79,7 +88,7 @@ public struct LastTime: Equatable, Sendable {
         let detail = "\(which), \(day) · \(SetWords.many(before.map(\.set), unit))"
         guard isAlike(best.set, old.set, isHandHeld) else { return .against(LastTime(headline: nil, detail: detail)) }
         return .against(LastTime(headline: words(now, before, best.set, old.set, unit) ?? (isNewest ? "Same as last time" : "Same as that day"),
-                                 detail: detail, offset: offset(best.set, old.set)))
+                                 detail: detail, offset: offset(best.set, old.set), way: way(now, before, best.set, old.set)))
     }
 
     /// What the page says once, where some lifts' last time could not be read.
@@ -88,7 +97,71 @@ public struct LastTime: Equatable, Sendable {
         return count == lifts ? "Last time could not be read, so nothing is compared." : "Last time could not be read for some lifts."
     }
 
+    // MARK: The whole workout
+
+    /// "3 lifts up on last time, 1 the same · 1 new best": counts of the lifts
+    /// below it, each lift once, never a score and never what to make of it. A
+    /// lift that was not compared is left out. nil where there is nothing to say:
+    /// a workout of only first times has no last time.
+    /// `answers` and `bests` by lift, the bests as `Bests.standing` gives them.
+    public static func summary(_ answers: [String: Answer], bests: [String: [Int]]) -> String? {
+        let ways = Dictionary(grouping: answers.values.compactMap(\.lastTime?.way), by: { $0 }).mapValues(\.count)
+        var parts: [String] = []
+        if ways.contains(where: { $0.key != .first }) {
+            for way in Way.allCases {
+                guard let n = ways[way] else { continue }
+                // Only the first of them names what is counted, and against what.
+                parts.append(parts.isEmpty ? "\(n) lift\(n == 1 ? "" : "s") \(lead(way))" : "\(n) \(rest(way))")
+            }
+        }
+        // Said apart: a lift with a new best is mostly one of those already counted.
+        let best = bests.values.filter { !$0.isEmpty }.count
+        let said = [parts.isEmpty ? nil : parts.joined(separator: ", "), best == 0 ? nil : "\(best) new best\(best == 1 ? "" : "s")"]
+        let all = said.compactMap { $0 }
+        return all.isEmpty ? nil : all.joined(separator: " · ")
+    }
+
+    private static func lead(_ way: Way) -> String {
+        switch way {
+        case .up: "up on last time"
+        case .same: "the same as last time"
+        case .lower: "lower than last time"
+        case .heavierForFewer, .heavierForShorter, .lighterForMore, .lighterForLonger: "\(rest(way)) than last time"
+        case .first: rest(way)
+        }
+    }
+
+    private static func rest(_ way: Way) -> String {
+        switch way {
+        case .up: "up"
+        case .same: "the same"
+        case .heavierForFewer: "heavier for fewer reps"
+        case .heavierForShorter: "heavier for less time"
+        case .lighterForMore: "lighter for more reps"
+        case .lighterForLonger: "lighter for more time"
+        case .lower: "lower"
+        case .first: "for the first time"
+        }
+    }
+
     // MARK: The parts
+
+    /// By the best set, as the lift's own headline leads. As many sets at one
+    /// load are told apart by all their reps, as it does too; fewer sets are
+    /// often the plan's, so on their own they are never lower.
+    static func way(_ now: [RecordSet], _ before: [RecordSet], _ best: WrittenSet, _ old: WrittenSet) -> Way {
+        let load = isSameLoad(best, old) ? 0 : best.kg > old.kg ? 1 : -1
+        var more = count(best) - count(old)
+        if load == 0, more == 0, now.count == before.count, (now + before).allSatisfy({ isSameLoad($0.set, best) }) {
+            more = now.reduce(0) { $0 + count($1.set) } - before.reduce(0) { $0 + count($1.set) }
+        }
+        switch (load, more.signum()) {
+        case (0, 0): return .same
+        case (1, -1): return best.seconds == nil ? .heavierForFewer : .heavierForShorter
+        case (-1, 1): return best.seconds == nil ? .lighterForMore : .lighterForLonger
+        default: return load + more.signum() > 0 ? .up : .lower
+        }
+    }
 
     /// What was lifted, held or counted: not a warm-up, not a tick.
     static func work(_ sets: [RecordSet]) -> [RecordSet] {

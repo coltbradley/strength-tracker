@@ -1,4 +1,4 @@
-// What the Fitness page and "Your climbs" are made from (docs/decisions.md,
+// What the Running page and Climbs are made from (docs/decisions.md,
 // 2026-12-28, "Fitness"). An hour of samples is about 200 KB, so each run is
 // read once, worked down on this device to a few kilobytes (`FitnessDigest`)
 // and kept in the account's own cache.
@@ -192,7 +192,7 @@ extension PostgRESTAnalysisReads: FitnessReads {
                 var run = LongRun(id: r.id, sport: r.sport, name: r.name, startedAt: r.startedAt, elapsedS: r.elapsedS, movingS: r.movingS, distanceM: r.distanceM)
                 run.hrSource = source[r.id] ?? nil
                 run.beats = has.first { $0.channel == "rr" }?.sampleCount
-                run.hasBalance = has.contains { $0.channel == "gct_balance" }
+                run.hasBalance = has.contains { $0.channel == "gct_balance" && $0.sampleCount > 0 }
                 return run
             }
         }

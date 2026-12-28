@@ -1,4 +1,4 @@
-// "Your climbs": the climbs the athlete went up more than once, found from
+// "Climbs": the climbs the athlete went up more than once, found from
 // their own runs (docs/decisions.md, 2026-12-28, "Fitness"). A climb is
 // RunGrade.swift's. The first and largest of those on one piece of ground
 // stands for it, and every run that went the same way from its foot to its top
@@ -51,7 +51,7 @@ public struct Climbs: Equatable, Sendable {
     /// What was looked through, in a sentence.
     public var note: String
 
-    public static let title = "Your climbs"
+    public static let title = "Climbs"
     public static var empty: String { "No climb gone up more than once in this time. A climb is at least \(DistanceUnit.current.about(RunFitness.climbGain)) up, on a run with a recorded route." }
     public static var meaning: [String] { [
         "A climb is at least \(DistanceUnit.current.about(RunFitness.climbGain)) up and 3% steep on average, and may dip a little on the way. You went up it again when a later run followed the same ground from its foot to its top.",
@@ -64,7 +64,7 @@ public struct Climbs: Equatable, Sendable {
     static let near = 35.0, gate = 100.0
 
     /// Off the main thread: it goes over every line there is.
-    public static func build(_ digests: [FitnessDigest], runs: [LongRun], routes: [RecordedRoute], range: FitnessRange, today: String, timeZone: TimeZone) -> Climbs {
+    public static func build(_ digests: [FitnessDigest], runs: [LongRun], routes: [RecordedRoute], range: LookBack, today: String, timeZone: TimeZone) -> Climbs {
         let made = Dictionary(digests.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }), lines = Dictionary(routes.map { ($0.id, $0.segments) }, uniquingKeysWith: { a, _ in a })
         let since = range.since(today).flatMap(Dates.dayNumber) ?? .min
         let grounds = runs.compactMap { r -> Ground? in

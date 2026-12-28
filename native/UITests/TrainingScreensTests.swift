@@ -109,11 +109,14 @@ final class TrainingScreensTests: XCTestCase {
         press(app.buttons["open-season"], app)
         XCTAssertTrue(app.staticTexts["Phases"].waitForExistence(timeout: 8))
         shot(app, "season", theme)
-        let days = app.staticTexts["Planned days"]
-        for _ in 0..<15 where !(days.exists && days.isHittable) { app.swipeUp() }
-        XCTAssertTrue(days.exists && days.isHittable, "the planned days are out of reach")
+        // A phase that has started leads to what it did.
+        press(app.buttons["open-phase-report"].firstMatch, app)
+        XCTAssertTrue(app.descendants(matching: .any)["block-summary"].firstMatch.waitForExistence(timeout: 8))
+        shot(app, "season-phase-report", theme)
+        back(app)
+        XCTAssertTrue(app.navigationBars["Races and season"].waitForExistence(timeout: 5))
         app.swipeUp()
-        shot(app, "season-days", theme)
+        shot(app, "season-phases", theme)
         back(app)
         XCTAssertTrue(app.navigationBars["Trends"].waitForExistence(timeout: 5))
     }
@@ -123,7 +126,7 @@ final class TrainingScreensTests: XCTestCase {
             let all = app.buttons["open-lift-trends"]
             reveal(all, app)
             press(all, app)
-            XCTAssertTrue(app.navigationBars["All lifts"].waitForExistence(timeout: 8))
+            XCTAssertTrue(app.navigationBars["Lifts and records"].waitForExistence(timeout: 8))
             shot(app, "open-lift-trends", theme)
             back(app)
             XCTAssertTrue(app.navigationBars["Strength"].waitForExistence(timeout: 5))
@@ -139,10 +142,13 @@ final class TrainingScreensTests: XCTestCase {
             XCTAssertTrue(app.navigationBars["Running"].waitForExistence(timeout: 5))
         }
     }
-    /// Time and distance run lead the running card. Each range changes both, and
+    /// In Record, over the runs: time and distance run lead the card. Each range changes both, and
     /// a tap on a number draws it.
     private func runTotals(_ theme: String) {
-        let app = trends(theme)
+        let app = launch(theme)
+        app.buttons["tab-record"].tap()
+        XCTAssertTrue(app.buttons["Endurance"].waitForExistence(timeout: 8))
+        app.buttons["Endurance"].tap()
         let time = app.buttons["run-time"], distance = app.buttons["run-distance"]
         reveal(distance, app)
         app.buttons["This week"].firstMatch.tap()
@@ -158,7 +164,8 @@ final class TrainingScreensTests: XCTestCase {
         XCTAssertTrue(distance.isSelected && !time.isSelected)
         for range in ["4 weeks", "3 months", "Year"] {
             let before = time.label
-            app.buttons[range].firstMatch.tap()
+            // Not the way to the year, which has the same name.
+            app.buttons.matching(NSPredicate(format: "label == %@ AND identifier != 'open-year'", range)).firstMatch.tap()
             XCTAssertTrue(time.waitForExistence(timeout: 5))
             XCTAssertNotEqual(time.label, before)
             XCTAssertTrue(distance.isSelected, "the chart keeps to the number that was tapped")

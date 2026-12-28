@@ -76,13 +76,17 @@ struct PostgRESTTrainingTrendsReadsTests {
         server.route("v_primary_lifts", 200, #"[{"exercise_id":"a","exercise_name":"A","slot":1,"pinned":false,"chart":"fixed_load","fixed_kind":"unilateral","fixed_load_kg":48},{"exercise_id":"b","exercise_name":"B","slot":null,"pinned":true,"chart":"e1rm","fixed_kind":null,"fixed_load_kg":null}]"#)
         server.route("v_strength_benchmark_points", 200, #"[{"exercise_id":"a","kind":"unilateral","load_kg":48.0,"measure":"reps","session_id":"s1","local_date":"2026-12-01","best_value":12}]"#)
         server.route("exercises", 200, #"[{"id":"a","name":"A"}]"#)
+        server.route("v_primary_lift_trend", 200, #"[{"exercise_id":"b","week_start":"2026-12-07","best_e1rm_kg":101.0,"e1rm_sets":3,"sessions":2,"rep_prs":0,"median_e1rm_kg":101.0,"median_points":1,"band_low_kg":null,"band_high_kg":null,"compare_week_start":null,"status":"not_enough_data"}]"#)
+        server.route("v_session_best_e1rm", 200, #"[{"exercise_id":"b","session_id":"s9","performed_at":"2026-12-08T17:00:00+00:00","best_e1rm_kg":99.5}]"#)
         let got = try #require(await makeReads(server).strengthPanel(window))
+        // Only the newest week's sessions, a day early for every time zone.
+        #expect(got.value.newest?.map(\.bestE1rmKg) == [99.5] && server.query("v_session_best_e1rm")["performed_at"] == ["gte.2026-12-06T00:00:00Z"])
         #expect(got.value.fixed.first?.loadKg == 48 && got.value.names.map(\.name) == ["A"])
         #expect(server.query("v_primary_lift_trend")["week_start"] == ["gte.2026-06-15"])
         let points = server.requests.filter { $0.url!.lastPathComponent == "v_strength_benchmark_points" }.map { $0.url!.absoluteString.removingPercentEncoding! }
         #expect(points.contains { $0.contains("kind=in.(hold_time,unilateral,hop_test)") && $0.contains("local_date=gte.2026-09-16") })
         #expect(points.contains { $0.contains(#"exercise_id=in.("a")"#) && $0.contains("local_date=gte.2026-06-15") })
-        #expect(Set(server.tables) == ["v_primary_lifts", "v_primary_lift_trend", "v_strength_benchmark_points", "exercises"])
+        #expect(Set(server.tables) == ["v_primary_lifts", "v_primary_lift_trend", "v_strength_benchmark_points", "exercises", "v_session_best_e1rm"])
     }
 
     /// Answers a row for each id asked for, and `lifts` benchmark exercises.

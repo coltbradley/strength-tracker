@@ -26,9 +26,14 @@ final class MapFullScreenTests: XCTestCase {
     }
 
     private func wait(_ what: String, _ app: XCUIApplication, for seconds: TimeInterval = 8, until isSo: () -> Bool) {
+        // So twice running: in the middle of a turn it can be so for one look.
         let end = Date().addingTimeInterval(seconds)
-        while !isSo(), Date() < end { Thread.sleep(forTimeInterval: 0.25) }
-        XCTAssertTrue(isSo(), "\(what): \(app.debugDescription)")
+        var looks = 0
+        while looks < 2, Date() < end {
+            looks = isSo() ? looks + 1 : 0
+            if looks < 2 { Thread.sleep(forTimeInterval: 0.25) }
+        }
+        XCTAssertEqual(looks, 2, "\(what): \(app.debugDescription)")
     }
 
     private func isSideways(_ app: XCUIApplication) -> Bool {

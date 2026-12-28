@@ -65,6 +65,8 @@ public final class PostgRESTTransport: MutationTransport, @unchecked Sendable {
             return await closeEpisode(m)
         case .insertCheckin:
             return await upsert("checkins", onConflict: "id", merge: false, body: m.args, owner: m.ownerId)
+        case .recordPainCheck:
+            return await upsert("pain_checks", onConflict: "id", merge: false, body: m.args, owner: m.ownerId)
         case .sendFeedback:
             return await upsert("feedback", onConflict: "id", merge: false, body: m.args, owner: m.ownerId)
         case .insertSessionSkip:

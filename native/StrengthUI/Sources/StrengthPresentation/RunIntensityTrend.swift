@@ -45,7 +45,7 @@ public struct RunIntensityModel: Equatable, Sendable {
     public var anchors: [Fact]
     public var anchorNote: String?
     public static let noRuns = "No runs in the last 8 weeks."
-    public static let span = "Last 8 weeks, whatever the window above."
+    public static let span = "The last 8 weeks, whichever time you chose above."
 
     public static func build(_ d: RunIntensityData, timeZone: TimeZone) -> RunIntensityModel {
         var segments: [Segment] = [], runs: [Run] = []
@@ -114,7 +114,7 @@ public struct RunIntensityModel: Equatable, Sendable {
                 ? "stale: a break of 14 or more days since" : "stale: more than 12 weeks old"
             let source = a.anchor == "critical_power" ? ActivityDetailModel.powerSource(a.powerSource) : nil
             return Fact(label: anchorNames[a.anchor] ?? a.anchor, value: value,
-                        detail: [source, methods[a.method] ?? a.method, "\(a.confidence) confidence", "measured \(Dates.shortDay(a.measuredOn))", stale]
+                        detail: [sureness(a.method, a.confidence), source, methods[a.method] ?? a.method, "measured \(Dates.shortDay(a.measuredOn))", stale]
                             .compactMap { $0 }.joined(separator: " · "))
         }
         let unused = all.count - used.count
@@ -122,11 +122,16 @@ public struct RunIntensityModel: Equatable, Sendable {
         return (facts, unused > 0 ? "Critical power from your other power source is kept but not used." : nil)
     }
 
+    /// Runs in training are seldom all out, so what they show is under what could be done.
+    static func sureness(_ method: String, _ confidence: String) -> String {
+        method == "training_bests" && confidence != "low" ? "Probably a little low" : "\(confidence.prefix(1).uppercased() + confidence.dropFirst()) confidence"
+    }
+
     static let anchorNames = [
         "critical_speed": "Critical speed", "aet_hr": "Aerobic threshold", "lthr": "Lactate threshold", "critical_power": "Critical power",
     ]
     static let methods = [
-        "time_trials": "from time trials", "training_bests": "from training bests, may be conservative", "race": "from a race",
+        "time_trials": "from time trials", "training_bests": "from training bests", "race": "from a race",
         "lab": "from a lab test", "dfa_a1": "from heart rate variability on a run", "hr_drift": "from a drift test",
         "maf": "from 180 minus age", "tt_30min": "from a 30-minute time trial", "race_effort": "from a race effort",
         "cp_efforts": "from hard 3 to 12 minute efforts", "cp_bests": "from training bests",

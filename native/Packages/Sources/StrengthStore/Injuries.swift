@@ -107,14 +107,39 @@ public struct EpisodeClose: Codable, Equatable, Sendable {
     enum CodingKeys: String, CodingKey { case id, closedOn = "closed_on" }
 }
 
+/// When a pain was rated (`pain_checks.phase`). "Pain now" at any time is `post`.
+public enum PainPhase: String, Codable, Sendable {
+    case post
+    /// The answer to "How does it feel this morning?", which is asked once after a `post`.
+    case nextMorning = "next_morning"
+}
+
+/// `pain_checks` insert: how much a tracked injury hurts, 0 for none and 10
+/// for the worst. Written only when a number was given; a 0 given is a 0.
+public struct PainCheckInsert: Codable, Equatable, Sendable {
+    public var id: String
+    public var userId: String
+    public var episodeId: String
+    public var phase: PainPhase
+    public var pain: Int
+    public var capturedAt: String
+    enum CodingKeys: String, CodingKey {
+        case id, phase
+        case userId = "user_id", episodeId = "episode_id", pain = "nrs_0_10", capturedAt = "captured_at"
+    }
+}
+
 public struct PainAnswer: Equatable, Sendable {
     public var region: String?
     public var side: EpisodeSide?
     public var impact: TrainingImpact?
-    public init(region: String? = nil, side: EpisodeSide? = nil, impact: TrainingImpact? = nil) {
+    /// 0 for none to 10 for the worst; nil when not said, which is never a 0.
+    public var number: Int?
+    public init(region: String? = nil, side: EpisodeSide? = nil, impact: TrainingImpact? = nil, number: Int? = nil) {
         self.region = region
         self.side = side
         self.impact = impact
+        self.number = number
     }
 }
 
@@ -163,11 +188,12 @@ public enum Injuries {
 
     /// buildCheckinOps: a new episode first when the pain matches none, then
     /// the check-in threaded onto it. Pain without a region records the pain
-    /// tag and impact with no episode.
+    /// tag and impact with no episode, and no number: that is kept only of a
+    /// pain that has a place to be followed in.
     public static func checkinWrites(ownerId: String, now: String, today: String, note: String?, tags: [String],
-                                     energy: Int?, pain: PainAnswer, injuries: [InjuryState],
+                                     energy: Int?, pain: PainAnswer, phase: PainPhase = .post, injuries: [InjuryState],
                                      newId: () -> String = { UUID().uuidString.lowercased() })
-        -> (episode: SymptomEpisodeInsert?, checkin: CheckinInsert) {
+        -> (episode: SymptomEpisodeInsert?, checkin: CheckinInsert, painCheck: PainCheckInsert?) {
         let painOn = tags.contains("pain")
         var episode: SymptomEpisodeInsert?
         var episodeId: String?
@@ -184,6 +210,9 @@ public enum Injuries {
         var c = CheckinInsert(id: newId(), userId: ownerId, recordedAt: now, note: note, energy: energy, tags: tags)
         c.episodeId = painOn ? episodeId : nil
         c.trainingImpact = painOn ? pain.impact?.rawValue : nil
-        return (episode, c)
+        let check = c.episodeId.flatMap { e in
+            pain.number.map { PainCheckInsert(id: newId(), userId: ownerId, episodeId: e, phase: phase, pain: $0, capturedAt: now) }
+        }
+        return (episode, c, check)
     }
 }

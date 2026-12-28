@@ -110,7 +110,7 @@ public struct RaceScreen: View {
                 content(page)
             } else {
                 ContentUnavailableView("No such race", systemImage: "flag.checkered",
-                                       description: Text("It was taken away, or there is no main race to come. Races are on the Season page."))
+                                       description: Text("It was taken away, or there is no main race to come. Every race is under Races and season."))
             }
         }
         .screenTitle("Race")
