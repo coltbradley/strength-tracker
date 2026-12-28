@@ -21,7 +21,8 @@ private func complete(_ name: String = "  Belt Squat ", equipment: String = "mac
     @Test func creatingAsksTheServerForTheIdAndNeverNamesAnOwner() async throws {
         let s = Script([(200, "\"\(made)\"")])
         let x = try await reads(s).addExercise(complete(), ownerId: "me")
-        #expect(x == ExerciseInfo(id: made, name: "Belt Squat", equipment: "machine"))
+        #expect(x == ExerciseInfo(id: made, name: "Belt Squat", equipment: "machine", primaryMuscles: ["quadriceps"],
+                                  mechanic: "compound", category: "strength", level: "intermediate"))
         let req = try #require(s.requests.first)
         #expect(req.httpMethod == "POST" && req.url?.path == "/rest/v1/rpc/add_custom_exercise")
         let body = try #require(JSONSerialization.jsonObject(with: req.httpBody!) as? [String: Any])

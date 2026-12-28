@@ -96,10 +96,34 @@ public struct ExerciseInfo: Codable, Equatable, Sendable, Identifiable {
     public var id: String
     public var name: String
     public var equipment: String?
-    public init(id: String, name: String, equipment: String?) {
+    /// What it trains and how, only on rows from the whole-library read: what
+    /// stands in for a lift is chosen by them.
+    public var primaryMuscles: [String]?
+    public var mechanic: String?
+    public var force: String?
+    public var category: String?
+    public var level: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, equipment, mechanic, force, category, level
+        case primaryMuscles = "primary_muscles"
+    }
+
+    public init(id: String, name: String, equipment: String?, primaryMuscles: [String]? = nil, mechanic: String? = nil,
+                force: String? = nil, category: String? = nil, level: String? = nil) {
         self.id = id
         self.name = name
         self.equipment = equipment
+        self.primaryMuscles = primaryMuscles
+        self.mechanic = mechanic
+        self.force = force
+        self.category = category
+        self.level = level
+    }
+
+    public var libraryLift: LibraryLift {
+        LibraryLift(id: id, name: name, equipment: equipment, muscles: primaryMuscles ?? [], mechanic: mechanic, force: force,
+                    category: category, level: level)
     }
 }
 
@@ -154,6 +178,8 @@ public protocol StrengthSync: Sendable {
     func exercises(ids: [String]) async -> Cached<[ExerciseInfo]>?
     /// Every exercise this account can see, for search (ExerciseLibrary.swift).
     func exerciseLibrary() async -> Cached<[ExerciseInfo]>?
+    /// The library as this phone last read it, at once and without asking.
+    func heldLibrary() -> [ExerciseInfo]?
     func exerciseDemo(id: String) async -> Cached<ExerciseDemo>?
     /// Add a private exercise. Online only: the server makes its id.
     func addExercise(_ new: NewExercise, ownerId: String) async throws -> ExerciseInfo
@@ -171,6 +197,7 @@ public protocol StrengthSync: Sendable {
 public extension StrengthSync {
     /// A read source with no bodyweight series (fixtures) answers nothing.
     func bodyweight(ownerId: String) async -> Cached<[BodyweightPoint]>? { nil }
+    func heldLibrary() -> [ExerciseInfo]? { nil }
 }
 
 public final class SupabaseReads: StrengthSync, @unchecked Sendable {

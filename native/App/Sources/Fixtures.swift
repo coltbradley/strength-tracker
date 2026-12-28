@@ -106,10 +106,18 @@ struct DemoReads: StrengthSync {
     }
 
     func exerciseLibrary() async -> Cached<[ExerciseInfo]>? {
-        Cached(value: [ExerciseInfo(id: "ex-dip", name: "Dips", equipment: "body only"),
-                       ExerciseInfo(id: "ex-curl", name: "Dumbbell Curl", equipment: "dumbbell"),
-                       ExerciseInfo(id: "ex-plank", name: "Plank", equipment: "body only")],
-               fetchedAt: Date(), stale: nil)
+        func x(_ id: String, _ name: String, _ kit: String, _ muscle: String, _ force: String, _ mechanic: String = "compound") -> ExerciseInfo {
+            ExerciseInfo(id: id, name: name, equipment: kit, primaryMuscles: [muscle], mechanic: mechanic, force: force,
+                         category: "strength", level: "beginner")
+        }
+        return Cached(value: [
+            x("ex-dip", "Dips", "body only", "triceps", "push"), x("ex-curl", "Dumbbell Curl", "dumbbell", "biceps", "pull", "isolation"),
+            x("ex-plank", "Plank", "body only", "abdominals", "static", "isolation"),
+            x("ex-squat", "Barbell Squat", "barbell", "quadriceps", "push"), x("ex-legpress", "Leg Press", "machine", "quadriceps", "push"),
+            x("ex-hack", "Hack Squat", "machine", "quadriceps", "push"), x("ex-goblet", "Goblet Squat", "dumbbell", "quadriceps", "push"),
+            x("ex-rdl", "Romanian Deadlift", "barbell", "hamstrings", "pull"),
+            x("ex-legcurl", "Seated Leg Curl", "machine", "hamstrings", "pull", "isolation"),
+        ], fetchedAt: Date(), stale: nil)
     }
 
     func exerciseDemo(id: String) async -> Cached<ExerciseDemo>? {
@@ -149,6 +157,8 @@ struct DemoReads: StrengthSync {
                    set("ex-row", 54.43, 10, 1, typed: 60, unit: "lb", entry: "per_side")]
         var out: [String: LastActual] = [:]
         out["ex-squat"] = LastActual(top: squat.last!, run: squat)
+        let press = [set("ex-legpress", 160, 10, 0, typed: 160, unit: "kg"), set("ex-legpress", 160, 10, 1, typed: 160, unit: "kg")]
+        out["ex-legpress"] = LastActual(top: press.last!, run: press)
         out["ex-row"] = LastActual(top: row.last!, run: row)
         return Cached(value: out.filter { exerciseIds.contains($0.key) }, fetchedAt: Date(), stale: nil)
     }

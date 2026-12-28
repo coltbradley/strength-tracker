@@ -69,6 +69,15 @@ public enum SessionWords {
         return out
     }
 
+    /// Why a lift was skipped, as the coach reads it: what was done in its
+    /// place, once something was, then the lifter's own words. The column
+    /// holds 200 characters, and it is the lifter's words that give way.
+    public static func skipReason(did instead: String?, _ reason: String?) -> String? {
+        let words = reason?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let all = [instead.map { "Did \($0) instead" }, words.isEmpty ? nil : words].compactMap { $0 }.joined(separator: ". ")
+        return all.isEmpty ? nil : String(all.prefix(200))
+    }
+
     /// Nothing left to do: every exercise is met or skipped. An exercise with
     /// no plan is "met" after one set, so while one is open only the lifter
     /// knows whether more is coming, and the editor stays.
