@@ -744,9 +744,9 @@ struct Dock: View {
                     .frame(width: 150)
                 }
             }
-            if let rating { rpeRow(rating, d) }
-            keys(e, d)
         }
+        if let rating { rpeRow(rating, d) }
+        keys(e, d)
         if e.warmupSets > 0 { kindChoice(e) }
         Button(SessionWords.logLabel(isTick: e.isTick, isWarmup: model.nextKind(e) == .warmup)) {
             loadFocused = false
@@ -792,7 +792,9 @@ struct Dock: View {
 
     func keys(_ e: Entry, _ d: Binding<Draft>) -> some View {
         HStack(spacing: Tokens.s4) {
-            rpeKey(model.ratedSet(e), d)
+            let last = model.ratedSet(e)
+            // A movement that is only ticked off has no effort of its own to rate.
+            if !e.isTick || last != nil { rpeKey(last, d) }
             Button("Note") { noting = model.lastSet?.row }
                 .buttonStyle(KeyButtonStyle())
                 .disabled(model.lastSet == nil)
