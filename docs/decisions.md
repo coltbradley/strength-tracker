@@ -10365,3 +10365,20 @@ page, off the main thread. Nothing is stored, and no server, coach or MCP change
   it. That it was put away is kept with the film, so opening the app again does not bring the chip back. A film is still kept
   for a day.
 - **Closing the chip no longer deletes a finished film.** It is deleted from its own page, or once it is shared.
+
+## 2026-12-28: Program shows a week or a month (iPhone)
+
+- **One page, two spans.** Week | Month is kept on the device. The chosen day is the anchor: its week or its month is shown,
+  so switching stays on it, and under the grid it has the same card and buttons as in the week. A day of a neighbouring
+  month opens that month. Nothing writes a plan in a new way.
+- **The app's own states.** A filled chip is done, an outline is planned; missed, skipped and draft carry the week's meaning.
+  Lifting, runs and other sports differ by symbol and colour. A run that was recorded stands for the planned one, and a
+  planned one that was not is dimmed, never called missed. A day that was not read says so and is not called free.
+- **Moving a day is not here.** The iPhone has no move, only the Mac has, and `swap_day_order` trades two days: it cannot
+  put one on an empty date. A drag in the month waits for a locked function that can.
+- **Two reads.** The lifting is the week's own read over the month's days. Runs, recorded activities, races (`events`) and
+  the confirmed season's phases are one answer, `monthBeside`, so a month costs a handful of requests and not a set for
+  each week. Each month is saved whole, shown first from its copy, and stands for 60 seconds. No neighbour is read ahead.
+- **Blocks** are named over the week they start in and over the first one. They are the plan's dates, not the confirmed phase.
+- **In the largest type** the month is a list of its days, and the chosen one opens in its place.
+- A lifting session done off the plan shows in Record only, as in the week.

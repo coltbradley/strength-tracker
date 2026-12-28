@@ -44,16 +44,17 @@ final class DoneActivitySide {
 
 /// What was done on one day, one line each. Nothing when there was nothing.
 struct DoneActivityRows: View {
-    let done: DoneActivitySide
-    let day: String
+    let items: [DoneActivity]
+    let source: RunReads.Source?
+    let zone: TimeZone?
+    var title = "Recorded today"
 
     @State private var open: DoneActivity?
 
     var body: some View {
-        let items = done.days[day] ?? []
         if !items.isEmpty {
             VStack(alignment: .leading, spacing: Tokens.s4) {
-                Text("Recorded today").eyebrow(weight: .bold)
+                Text(title).eyebrow(weight: .bold)
                 ForEach(items) { row($0) }
             }
             .padding(.top, Tokens.s4)
@@ -82,7 +83,7 @@ struct DoneActivityRows: View {
     }
 
     @ViewBuilder private func page(_ item: DoneActivity) -> some View {
-        if let source = done.source, let zone = done.zone {
+        if let source, let zone {
             NavigationStack {
                 ActivityScreen(reads: source, id: item.id, timeZone: zone, reload: 0)
                     .background(Theme.paper)

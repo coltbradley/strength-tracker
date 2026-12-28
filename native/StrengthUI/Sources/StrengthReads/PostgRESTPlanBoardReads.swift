@@ -39,7 +39,7 @@ extension PostgRESTAnalysisReads: PlanBoardReads {
         await cached("plan_board", "mac:plan-board:\(boardEpoch()):\(from):\(to)") {
             struct ProgramId: Decodable, Sendable { var id: String }
             async let runs = plannedRuns(from: from, to: to)
-            async let phases = boardPhases()
+            async let phases = seasonPhases()
             let programs = try await get([ProgramId].self, "programs", [
                 ("select", "id"), ("confirmed_at", "not.is.null"), ("discarded_at", "is.null"),
             ])
@@ -54,7 +54,7 @@ extension PostgRESTAnalysisReads: PlanBoardReads {
         }
     }
 
-    private func boardPhases() async throws -> [PlanPhase] {
+    func seasonPhases() async throws -> [PlanPhase] {
         struct Plan: Decodable, Sendable { var id: String; var confirmed_at: String? }
         let plan = try await get([Plan].self, "training_plans", [("select", "id,confirmed_at"), ("superseded_at", "is.null"), ("limit", "1")]).first
         guard let plan, plan.confirmed_at != nil else { return [] }

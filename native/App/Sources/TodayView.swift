@@ -60,7 +60,7 @@ struct TodayView: View {
                 }
                 if canStart && plan != nil { startElse }
                 if let run { RunningTodayCard(today: run) }
-                DoneActivityRows(done: done, day: model.localDate)
+                DoneActivityRows(items: done.days[model.localDate] ?? [], source: done.source, zone: done.zone)
                 if model.activeSession == nil { WeekReviewRow(zone: done.zone) }
                 InjuryProposalCard()
                 // A weigh-in on any day, mostly the ones with no session (BodyweightRow).
