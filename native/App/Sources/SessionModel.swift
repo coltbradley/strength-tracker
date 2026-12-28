@@ -253,21 +253,24 @@ final class SessionModel {
         async let setsRead = reads.sessionSets(sessionId: sessionId)
 
         var rx: [ResolvedPrescription] = []
+        /// The entry opened here, and not by the lifter.
+        var opening: String?
         if let pw = session.plannedWorkoutId {
+            // What this phone has is shown at once; the read replaces it.
+            if !planLoaded, let saved = reads.savedPrescriptions(plannedWorkoutId: pw) {
+                show(saved.value)
+                opening = openFirst()
+            }
             let r = await reads.prescriptions(plannedWorkoutId: pw)
             rx = r?.value ?? []
             asOf = r?.fetchedAt
             stale = r?.stale
             isPlanMissing = r == nil
         }
-        let sorted = rx.sorted { $0.position < $1.position }
-        rxRows = sorted.map(RxRow.init)
-        rxById = Dictionary(sorted.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        knownRxIds = Set(rxRows.map(\.id))
-        planLoaded = true
-        refreshSets()
-        let opening = openEntryId == nil ? firstUnfinished()?.id ?? entries.first?.id : nil
-        if let opening { openEntryId = opening }
+        show(rx)
+        // The plan read may not hold what was opened from the saved one.
+        if let id = openEntryId, id == opening || !entries.contains(where: { $0.id == id }) { openEntryId = nil }
+        opening = openFirst()
 
         let planned = Array(Set(rx.map(\.exerciseId) + extras.map(\.id)))
         async let infoRead = Self.exercises(planned, reads)
@@ -295,6 +298,23 @@ final class SessionModel {
         ready = true
         readHistories()
         await readServerNotes()
+    }
+
+    /// Put the day's plan on screen.
+    private func show(_ rx: [ResolvedPrescription]) {
+        let sorted = rx.sorted { $0.position < $1.position }
+        rxRows = sorted.map(RxRow.init)
+        rxById = Dictionary(sorted.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        knownRxIds = Set(rxRows.map(\.id))
+        planLoaded = true
+        refreshSets()
+    }
+
+    /// Open the first entry with work left, if none is open: which one it was.
+    private func openFirst() -> String? {
+        guard openEntryId == nil else { return nil }
+        openEntryId = firstUnfinished()?.id ?? entries.first?.id
+        return openEntryId
     }
 
     private static func exercises(_ ids: [String], _ reads: StrengthSync) async -> [ExerciseInfo] {
