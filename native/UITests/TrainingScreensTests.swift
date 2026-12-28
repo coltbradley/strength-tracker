@@ -154,10 +154,22 @@ final class TrainingScreensTests: XCTestCase {
 
     private func body(_ theme: String) {
         behind("open-body", "Body", theme) { app in
-            for span in ["7 days", "30 days"] {
+            for span in ["Today", "7 days", "30 days", "3 months", "Year"] {
                 app.buttons[span].tap()
-                shot(app, "open-body-\(span.prefix(2).trimmingCharacters(in: .whitespaces))", theme)
+                XCTAssertTrue(app.staticTexts["body-reading"].waitForExistence(timeout: 5), "\(span) opens with no sentence")
+                shot(app, "open-body-\(span.replacingOccurrences(of: " ", with: ""))", theme)
+                // The switch stays while the page scrolls.
+                app.swipeUp()
+                shot(app, "open-body-\(span.replacingOccurrences(of: " ", with: ""))-more", theme)
+                XCTAssertTrue(app.buttons["Today"].isHittable, "the switch went away")
+                app.swipeDown()
             }
+            // The range chosen last is the one it opens on.
+            app.buttons["30 days"].tap()
+            back(app)
+            press(app.buttons["open-body"], app)
+            XCTAssertTrue(app.buttons["30 days"].waitForExistence(timeout: 8))
+            XCTAssertTrue(app.buttons["30 days"].isSelected)
         }
     }
 

@@ -10478,3 +10478,17 @@ Rejected: averages with a percentage (they hide two odd days), a correlation fig
   stretch. Nothing is averaged again, and RPE, which no lap has, is not compared.
 - **Races count as alike** by name without the year, or within 10% of the distance on the same ground.
 - **Not here:** writing a debrief or a race plan; the coach proposes both, and no screen confirms a debrief yet.
+
+## 2026-12-28: Every mark on Body is named where it is drawn, and it goes back a year
+
+- **No dots and no key.** The owner could not tell what the dots meant. One night is now a pin on a ruler that has "usual" and both ends
+  written on it. In 7 days each night is its own number at its height. From 30 days there are only two marks, the average line with its
+  name over it and the grey range with its name and numbers beside it; single nights are read with a finger. Three versions were
+  drawn: named dots and a thin nightly line both left the reader sorting out a third mark.
+- **Sleep is hours,** as bars from nought: a night each up to 30 days, a week's average each after that.
+- **HRV with resting heart rate opens every range** in a sentence or two. Without a usual range it says how many nights are still
+  needed. "What it can be used for" repeats what the studies did, never an order.
+- **3 months and a year** set the first four weeks against the last four, not against today's range day by day: the range is of
+  the last weeks and says little about last spring. "About the same" is less than half an SD apart. One read brings a year of nights;
+  check-ins and training stop at 3 months.
+- **The range chosen last is kept on the device.** Everything measured has one colour, so no colour is a verdict.
