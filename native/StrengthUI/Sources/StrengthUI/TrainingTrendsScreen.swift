@@ -34,6 +34,7 @@ public struct TrainingTrendsScreen: View {
         case loaded(NoticingModel?, String?)
     }
 
+    @Environment(\.trackWeekStart) private var weekStart
     @State private var page: TrendsPage?
     @State private var leadBanner: String?
     @State private var noticed = Noticed.loading
@@ -215,11 +216,11 @@ public struct TrainingTrendsScreen: View {
 
     /// One line, and the page: the week's own totals are in Record.
     var running: some View {
-        let reads = reads, zone = timeZone, today = today
+        let reads = reads, zone = timeZone, today = today, weekStart = weekStart
         return CardFrame(title: TrendsBlock.running.title) {
             BlockRead(reload: reload, timeZone: timeZone, holds: 22, settled: { settled.insert(.running) }, load: {
                 await reads.runHistory(today: today).map {
-                    Cached(value: RunTotalsModel.build($0.value, timeZone: zone)?.page(.month)?.line(.month), fetchedAt: $0.fetchedAt, stale: $0.stale)
+                    Cached(value: RunTotalsModel.build($0.value, timeZone: zone, startsOn: weekStart)?.page(.month)?.line(.month), fetchedAt: $0.fetchedAt, stale: $0.stale)
                 }
             }) { line in
                 Text(line ?? RunTotalsModel.empty).font(Words.plainStrong).monospacedDigit().fixedSize(horizontal: false, vertical: true)
