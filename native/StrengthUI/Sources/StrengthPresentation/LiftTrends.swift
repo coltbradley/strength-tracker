@@ -86,6 +86,11 @@ public enum LiftTrends {
         }
     }
 
+    public static let empty = "No working sets of 1 to 8 reps with weight in this time."
+    public static func about(weeks: Int) -> String {
+        "From the best set of each session over \(weeks) weeks. The lift you train most is first."
+    }
+
     /// Every lift of the window, drawn alike.
     public static func rows(_ data: LiftTrendData, timeZone: TimeZone, unit: LoadUnit, today: String) -> [LiftRow] {
         let trends = build(data, timeZone: timeZone)

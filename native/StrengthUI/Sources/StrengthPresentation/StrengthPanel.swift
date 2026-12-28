@@ -13,8 +13,10 @@ public struct StrengthPanelModel: Equatable, Sendable {
     public var benchmarks: [LiftRow]
 
     public static let empty = "No main lifts yet. They come from the main lifts in your plan, or the ones you train most in sets of 1 to 8."
+    public static let aboutBenchmarks = "Holds, one side and hops, last 12 weeks. Each at the weight you use most."
+    public static let noBenchmarks = "No holds, one-side sets or hops done twice at one weight in the last 12 weeks."
     public static func about(weeks: Int) -> String {
-        "Your estimated max over \(weeks) weeks. Up, steady or down is against 4 weeks ago."
+        "Your estimated max over \(weeks) weeks. Up, steady or down is against 4 or more weeks ago."
     }
 
     public static func build(_ d: StrengthPanelData, unit: LoadUnit) -> StrengthPanelModel {

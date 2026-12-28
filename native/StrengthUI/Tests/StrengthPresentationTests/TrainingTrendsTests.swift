@@ -164,7 +164,7 @@ struct LegsTrendTests {
     }
 
     func model(_ weeks: [LegsWeek]) -> LegsTrendModel { LegsTrendModel.build(LegsTrendData(window: window, weeks: weeks)) }
-    func chart(_ m: LegsTrendModel, _ id: String) -> WeeklyChart? { (m.running + m.sets).first { $0.id == id } }
+    func chart(_ m: LegsTrendModel, _ id: String) -> WeeklyChart? { m.running.first { $0.id == id } }
 
     @Test("an unknown descent leaves no bar; a partly known one is a floor that says so")
     func unknown() throws {
@@ -191,20 +191,11 @@ struct LegsTrendTests {
         #expect(c.marks.map(\.value) == [66])
     }
 
-    @Test("a lifter with no runs still gets the sets, and the running side says why it is empty")
+    @Test("no runs is said, with or without lifting")
     func noRuns() {
-        let m = model([week("2026-11-30", runs: 0, long: nil, cap: nil, descent: 0)])
-        #expect(m.running.isEmpty && m.noRuns == "No runs in this window.")
-        #expect(m.sets.count == 5 && m.noSets == nil)
-        #expect(chart(m, "sets-Quads")?.rule == 4)
-        #expect(chart(m, "sets-Quads")?.weeks.last?.text == "6 working sets · at least 4")
-    }
-
-    @Test("a runner with no lifts, and no history at all")
-    func noSets() {
-        #expect(model([week("2026-11-30", quads: 0)]).noSets != nil)
-        let none = model([])
-        #expect(none.running.isEmpty && none.sets.isEmpty && none.noRuns != nil && none.noSets != nil)
+        for m in [model([week("2026-11-30", runs: 0, long: nil, cap: nil, descent: 0)]), model([])] {
+            #expect(m.running.isEmpty && m.noRuns == "No runs in this time.")
+        }
     }
 }
 
@@ -393,8 +384,8 @@ struct WeekSizeTests {
     @Test("what was lifted is the last full week's, grouped, in the lifter's unit")
     func lifted() {
         let d = LiftingData(window: window, weeks: [LiftingWeek(weekStart: "2026-11-30", workingSets: 54, tonnageKg: 18_400), LiftingWeek(weekStart: "2026-12-07", workingSets: 3, tonnageKg: 90)])
-        #expect(LiftedText.lastWeek(d, unit: .kg) == "54 working sets · 18,400 kg moved")
-        #expect(LiftedText.lastWeek(d, unit: .lb).hasSuffix(" lb moved"))
+        #expect(LiftedText.lastWeek(d, unit: .kg) == "54 working sets · 18,400 kg moved last week")
+        #expect(LiftedText.lastWeek(d, unit: .lb).hasSuffix(" lb moved last week"))
         #expect(LiftedText.lastWeek(LiftingData(window: window, weeks: []), unit: .kg) == "No working sets last week")
         #expect(LiftedText.line(sets: 1, kg: 0, .kg) == "1 working set")
         #expect(TrendsText.moved(1_234_567.5, .kg) == "1,234,567.5 kg" && TrendsText.moved(950, .kg) == "950 kg")

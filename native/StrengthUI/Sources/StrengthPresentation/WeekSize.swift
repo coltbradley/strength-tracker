@@ -94,11 +94,11 @@ public struct WeekSizeModel: Equatable, Sendable {
 /// What was lifted, from `v_weekly_summary`. Its own read, so the lifting side
 /// never waits on the running one.
 public enum LiftedText {
-    /// "54 working sets · 18,400 kg moved" for the last full week.
+    /// "54 working sets · 18,400 kg moved last week", the last full one.
     public static func lastWeek(_ d: LiftingData, unit: LoadUnit) -> String {
         let last = Dates.weekStart(d.window.today).flatMap(Dates.dayNumber).map { Dates.day(fromNumber: $0 - 7) }
         guard let w = d.weeks.first(where: { $0.weekStart == last }), w.workingSets > 0 else { return "No working sets last week" }
-        return line(sets: w.workingSets, kg: w.tonnageKg, unit)
+        return line(sets: w.workingSets, kg: w.tonnageKg, unit) + " last week"
     }
 
     static func line(sets: Int, kg: Double?, _ unit: LoadUnit) -> String {

@@ -65,13 +65,13 @@ final class TrainingScreensTests: XCTestCase {
         return app
     }
 
-    /// Trends, with load first and inside the screen.
+    /// Trends, with what is worth noticing first and inside the screen.
     private func trends(_ theme: String) -> XCUIApplication {
         let app = launch(theme)
         app.buttons["tab-trends"].tap()
-        let load = app.staticTexts["Load"].firstMatch
-        XCTAssertTrue(load.waitForExistence(timeout: 10))
-        fits(load, app)
+        let first = app.staticTexts["Worth noticing"].firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 10))
+        fits(first, app)
         return app
     }
 
@@ -109,12 +109,21 @@ final class TrainingScreensTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Trends"].waitForExistence(timeout: 5))
     }
 
-    private func lifts(_ theme: String) { behind("open-lift-trends", "Lift trends", theme) }
-    private func zones(_ theme: String) { behind("open-zones", "Zones", theme) }
+    private func lifts(_ theme: String) { behind("open-lift-trends", "All lifts", theme) }
+    /// Two deep: the running page, then the zones on top of it.
+    private func zones(_ theme: String) {
+        behind("open-running", "Running", theme) { app in
+            press(app.buttons["open-zones"], app)
+            XCTAssertTrue(app.navigationBars["Zones"].waitForExistence(timeout: 8))
+            shot(app, "open-zones", theme)
+            back(app)
+            XCTAssertTrue(app.navigationBars["Running"].waitForExistence(timeout: 5))
+        }
+    }
     private func body(_ theme: String) { behind("open-body", "Body", theme) }
 
     /// A screen behind a card, and back.
-    private func behind(_ name: String, _ title: String, _ theme: String) {
+    private func behind(_ name: String, _ title: String, _ theme: String, then: (XCUIApplication) -> Void = { _ in }) {
         let app = trends(theme)
         let link = app.buttons[name]
         reveal(link, app)
@@ -122,6 +131,7 @@ final class TrainingScreensTests: XCTestCase {
         press(link, app)
         XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 8), "\(name) did not open \(title)")
         shot(app, name, theme)
+        then(app)
         back(app)
         XCTAssertTrue(app.navigationBars["Trends"].waitForExistence(timeout: 5))
     }

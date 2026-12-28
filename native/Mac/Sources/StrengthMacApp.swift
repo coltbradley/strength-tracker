@@ -59,7 +59,7 @@ enum Pane: String, CaseIterable, Identifiable {
         case .endurance: "Endurance"
         case .zones: "Zones"
         case .body: "Body"
-        case .trends: "Lift trends"
+        case .trends: "All lifts"
         case .season: "Season"
         case .garmin: "Garmin"
         }
@@ -124,10 +124,10 @@ struct MacRootView: View {
         case .today:
             TodayScreen(reads: reads, unit: unit, timeZone: timeZone, reload: reload)
         case .week:
-            WeekScreen(reads: reads, timeZone: timeZone, reload: reload)
+            WeekScreen(reads: reads, timeZone: timeZone, unit: unit, reload: reload)
         case .training:
-            TrainingTrendsScreen(reads: reads, timeZone: timeZone, unit: unit, today: today, reload: reload,
-                                 openLifts: { pane = .trends }, openBody: { pane = .body })
+            MacTrends(reads: reads, timeZone: timeZone, unit: unit, today: today, reload: reload,
+                      openLifts: { pane = .trends }, openBody: { pane = .body }, openZones: { pane = .zones })
         case .history:
             HistoryScreen(reads: reads, timeZone: timeZone, reload: reload)
         case .endurance:
@@ -142,7 +142,7 @@ struct MacRootView: View {
                            weighedSince: Self.iso(now.addingTimeInterval(-29 * 86_400)), reload: reload)
         case .trends:
             TrendsScreen(reads: reads, timeZone: timeZone, unit: unit,
-                         weeks: 26, reload: reload)
+                         today: today, weeks: 26, reload: reload)
         case .season:
             SeasonScreen(reads: reads, timeZone: timeZone, unit: unit, today: today,
                          calendarFrom: day.adding(-14),
@@ -157,6 +157,37 @@ struct MacRootView: View {
         let f = ISO8601DateFormatter()
         f.formatOptions = [.withInternetDateTime]
         return f.string(from: d)
+    }
+}
+
+/// Trends, with the two pages that have no place in the sidebar on top of it.
+struct MacTrends: View {
+    enum Page: String, Hashable, Identifiable {
+        case load, running
+        var id: String { rawValue }
+    }
+
+    let reads: any TrainingTrendsReads
+    let timeZone: TimeZone
+    let unit: LoadUnit
+    let today: String
+    let reload: Int
+    let openLifts: () -> Void
+    let openBody: () -> Void
+    let openZones: () -> Void
+    @State private var page: Page?
+
+    var body: some View {
+        NavigationStack {
+            TrainingTrendsScreen(reads: reads, timeZone: timeZone, unit: unit, today: today, reload: reload, openLifts: openLifts,
+                                 openLoad: { page = .load }, openRunning: { page = .running }, openBody: openBody)
+                .navigationDestination(item: $page) { page in
+                    switch page {
+                    case .load: TrainingLoadScreen(reads: reads, timeZone: timeZone, today: today, reload: reload)
+                    case .running: RunningTrendsScreen(reads: reads, timeZone: timeZone, today: today, reload: reload, openZones: openZones)
+                    }
+                }
+        }
     }
 }
 

@@ -133,7 +133,7 @@ struct WeekStrip: View {
                 }
                 .frame(maxWidth: 64)
                 .padding(.vertical, 6)
-                .background(day.isToday ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.clear), in: RoundedRectangle(cornerRadius: 8))
+                .background(day.isToday ? AnyShapeStyle(Theme.key) : AnyShapeStyle(.clear), in: RoundedRectangle(cornerRadius: 8))
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(day.spoken)
             }
@@ -171,10 +171,10 @@ struct ModalityMark: View {
     var body: some View {
         Group {
             switch (modality, filled) {
-            case (.lift, true): Rectangle().fill(Theme.text)
-            case (.lift, false): Rectangle().strokeBorder(Theme.text, lineWidth: 1.5)
-            case (.run, true): Circle().fill(Theme.text)
-            case (.run, false): Circle().strokeBorder(Theme.text, lineWidth: 1.5)
+            case (.lift, true): Rectangle().fill(Theme.accent)
+            case (.lift, false): Rectangle().strokeBorder(Theme.accent, lineWidth: 1.5)
+            case (.run, true): Circle().fill(Theme.info)
+            case (.run, false): Circle().strokeBorder(Theme.info, lineWidth: 1.5)
             }
         }
         .frame(width: 9, height: 9)
@@ -213,14 +213,16 @@ struct TrainingItemView: View {
 public struct WeekScreen: View {
     let reads: any TrainingWeekReads
     let timeZone: TimeZone
+    let unit: LoadUnit
     let reload: Int
 
     /// Weeks from the account's current one.
     @State private var offset = 0
 
-    public init(reads: any TrainingWeekReads, timeZone: TimeZone, reload: Int) {
+    public init(reads: any TrainingWeekReads, timeZone: TimeZone, unit: LoadUnit, reload: Int) {
         self.reads = reads
         self.timeZone = timeZone
+        self.unit = unit
         self.reload = reload
     }
 
@@ -247,7 +249,7 @@ public struct WeekScreen: View {
             .padding(.vertical, 8)
             // A new identity per week, so one never shows under another's name.
             ReadView(reload: reload, timeZone: timeZone, load: { await reads.week(offset: offset) }) { week in
-                WeekView(model: WeekModel.build(week, now: Date()))
+                WeekView(model: WeekModel.build(week, now: Date(), unit: unit))
             }
             .id(offset)
         }
@@ -287,7 +289,7 @@ struct WeekView: View {
                         }
                         .padding(8)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(day.isToday ? AnyShapeStyle(.quaternary.opacity(0.5)) : AnyShapeStyle(.clear))
+                        .background(day.isToday ? Theme.surfaceCurrent : Color.clear)
                         Divider()
                     }
                     Text(model.note).font(Words.plain).foregroundStyle(Theme.textDim).padding(8)

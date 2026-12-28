@@ -30,6 +30,13 @@ public struct TimelineLane: Identifiable, Equatable, Sendable {
     public var phases: [TimelinePhase]
     /// What `v_phase_state` says for this track, if anything is confirmed.
     public var current: PhaseState?
+
+    /// "1 Accumulation, 2 Intensification": the bars' numbers, in their order.
+    public var names: String { phases.enumerated().map { "\($0.offset + 1) \($0.element.name)" }.joined(separator: ", ") }
+
+    public var now: String {
+        current.map { c in "Now: \(c.phaseName)" + (c.daysInPhase.map { ", day \($0)" } ?? "") } ?? "No confirmed phase"
+    }
 }
 
 public struct SeasonTimeline: Equatable, Sendable {
