@@ -105,7 +105,10 @@ final class SkiSeasonTests: XCTestCase {
         // The winter before.
         let choose = app.buttons["ski-season-choose"]
         XCTAssertTrue(choose.waitForExistence(timeout: 8))
-        for _ in 0..<8 where !choose.isHittable { app.swipeDown() }
+        // Clear of the bar: behind it, it is still called hittable, and the tap lands on the bar.
+        let bar = app.navigationBars.firstMatch
+        for _ in 0..<8 where !choose.isHittable || (bar.exists && choose.frame.minY < bar.frame.maxY) { app.swipeDown() }
+        XCTAssertTrue(choose.isHittable && !(bar.exists && choose.frame.minY < bar.frame.maxY), "the season's menu is not reached")
         XCTAssertGreaterThanOrEqual(choose.frame.height, 44 - 0.001) // 43.99999999999999 is 44
         // "Season, 2026/27": the one before it is "2025/26".
         let year = Int(choose.label.suffix(7).prefix(4)) ?? 0
