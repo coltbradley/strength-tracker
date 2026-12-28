@@ -313,4 +313,12 @@ public struct DeviceSettings: Equatable, Sendable {
         get { values["native.localStore"] == .bool(true) }
         set { values["native.localStore"] = newValue ? .bool(true) : nil }
     }
+
+    // MARK: Apple Health
+
+    /// Save finished workouts to Apple Health (ST-162). Off unless turned on.
+    public var appleHealthOn: Bool {
+        get { values["native.appleHealth"] == .bool(true) }
+        set { values["native.appleHealth"] = newValue ? .bool(true) : nil }
+    }
 }

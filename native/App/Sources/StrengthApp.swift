@@ -1,5 +1,6 @@
 import CoreBridge
 import StrengthPresentation
+import StrengthReads
 import StrengthStore
 import StrengthSync
 import SwiftUI
@@ -10,6 +11,7 @@ struct StrengthApp: App {
     @State private var model = AppModel()
     @State private var rest = RestController()
     @Environment(\.scenePhase) private var scenePhase
+    @UIApplicationDelegateAdaptor(PushDelegate.self) private var pushDelegate
     private let notificationDelegate = ForegroundNotifications()
 
     init() {
@@ -42,6 +44,9 @@ struct StrengthApp: App {
                 .onOpenURL { url in
                     if let place = GlancePlace(url) { Asks.shared.place = place } else { model.activityFiles.opened(url) }
                 }
+                .onReceive(NotificationCenter.default.publisher(for: PushDelegate.tokenArrived)) { note in
+                    if let token = note.object as? Data { model.receivedPushToken(token) }
+                }
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
                     model.becameActive()
                 }
@@ -55,11 +60,35 @@ struct StrengthApp: App {
     }
 }
 
+/// iOS hands the push token to the app delegate and nowhere else (ST-162).
+final class PushDelegate: NSObject, UIApplicationDelegate {
+    static let tokenArrived = Notification.Name("push-token-arrived")
+
+    /// Which of Apple's push servers this build's tokens belong to.
+    static let environment: PushDevice.Environment = {
+        #if targetEnvironment(simulator)
+        return .sandbox
+        #else
+        let profile = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision")
+        return PushDevice.Environment(profile: profile.flatMap { try? Data(contentsOf: $0) })
+        #endif
+    }()
+
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        NotificationCenter.default.post(name: Self.tokenArrived, object: deviceToken)
+    }
+    // A failure (offline, or a build without the push entitlement) has nothing
+    // to do: the next launch asks again, and the rest alert is local.
+}
+
 /// The end-of-rest notification also shows while the app is open (once).
 final class ForegroundNotifications: NSObject, UNUserNotificationCenterDelegate {
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
                                 withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
-        completionHandler([.banner, .sound])
+        let content = notification.request.content
+        let pushed = notification.request.trigger is UNPushNotificationTrigger
+        let quiet = pushed && !PushAlert.showsWhileOpen(kind: content.userInfo["kind"] as? String)
+        completionHandler(quiet ? [] : [.banner, .sound])
     }
 }
 

@@ -10244,3 +10244,15 @@ It opens from Trends, and from one line on Today on Sunday from 17:00 and on Mon
   shows the change only when it is opened again. A set fixed elsewhere no longer stands beside its replacement: one the
   server had before the read, and is not in it, was taken away there. Numbers the lifter entered stay, as do the open lift,
   the rest and a fix in progress; numbers only staged, for a set that is no longer next, are staged afresh.
+
+## 2026-12-28: widgets, Apple Health and push are switched on together (ST-162)
+
+- All three need a capability on an App ID, and a device build does not sign
+  without it: HealthKit, Push Notifications and App Groups on
+  `productions.graphite.strength`, App Groups on `productions.graphite.strength.rest`.
+  They are one change, so there is one new signature to prove and one change to
+  take back.
+- Apple Health is written, never read: finished workouts only, off until
+  switched on in Settings. Sleep and heart rate come from Garmin.
+- Until the APNs secrets are set, a phone gets no server alerts. Rest and hold
+  alerts are the phone's own and need none of this.

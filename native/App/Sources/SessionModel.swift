@@ -1373,6 +1373,7 @@ final class SessionModel: FixableSession {
         rest.stop(cancelNotification: true)
         Haptics.finished()
         account.flushSoon()
+        AppleHealth.shared.finished(sessionId: session.id, start: ISOTime.date(session.startedAt), end: endedAt)
         return SessionSummary(id: session.id, plannedWorkoutId: session.plannedWorkoutId, startedAt: session.startedAt,
                               endedAt: ISOTime.string(endedAt), sessionRpe: sessionRpe, notes: note)
     }

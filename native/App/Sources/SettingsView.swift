@@ -125,6 +125,8 @@ struct SettingsView: View {
             } header: { FormHead("Watch") } footer: { FormFoot {
                 Text("Runs, rides, ski days, sleep and weigh-ins from your watch.")
             } }
+            AppleHealthSection(isOn: Binding(
+                get: { model.settings.appleHealthOn }, set: { model.settings.appleHealthOn = $0 }))
             Section(titled: "Account") {
                 if let email = model.account?.email { LabeledContent("Signed in", value: email) }
                 Button("Sign out", role: .destructive) { confirmSignOut = true }
