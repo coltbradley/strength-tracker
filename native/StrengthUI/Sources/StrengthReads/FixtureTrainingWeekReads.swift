@@ -18,7 +18,7 @@ extension FixtureReads: TrainingWeekReads {
         w.totals = WeekTotals(
             load: WeekLoad(weekStart: "2026-12-07", loadAu: 469, sessions: 3, ratedSessions: 2, coverageMet: false, usualWeeks: 6),
             legs: WeekLegs(runs: 2, runMovingMin: 72, runKm: 12.3, ascentM: 24, descentM: 22, runsWithoutDescent: 1, quadricepsSets: 6, glutesSets: 4.5),
-            plan: WeekPlan(plannedDays: 4, plannedDaysDone: 1)
+            plan: WeekPlan(plannedDays: 4, plannedDaysDone: 1, sessions: 1, workingSets: 14, tonnageKg: 4_120)
         )
         return wrap(w)
     }

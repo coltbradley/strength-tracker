@@ -82,24 +82,17 @@ struct LiftTrendTests {
         let trends = LiftTrends.build(data, timeZone: utc)
         #expect(trends.map(\.name) == ["Squat", "Bench"])
         #expect(trends[0].points.map(\.e1rmKg) == [132.5, 145])
-        #expect(trends[0].bestKg == 145)
     }
 
-    @Test("loads print through DisplayLoad: kg as is, lb converted to one decimal")
-    func display() throws {
-        let squat = try #require(LiftTrends.build(data, timeZone: utc).first)
-        #expect(squat.latestText(.kg) == DisplayLoad.formatLoadWithUnit(145, .kg))
-        #expect(squat.latestText(.kg) == "145 kg")
-        #expect(squat.latestText(.lb) == DisplayLoad.formatLoadWithUnit(145, .lb))
-        #expect(squat.changeText(.kg) == "+12.5 kg since Tue 3 Nov")
-        #expect(LiftTrend.plotValue(squat.points[1], .lb) == DisplayLoad.convertedLoadValue(145, .lb))
-        #expect(squat.changeText(.lb) == "+\(DisplayLoad.formatLoadWithUnit(12.5, .lb)) since Tue 3 Nov")
-    }
-
-    @Test("a single point has no change")
-    func single() throws {
-        let bench = try #require(LiftTrends.build(data, timeZone: utc).last)
-        #expect(bench.changeText(.kg) == nil)
+    @Test("a row is two of the server's values side by side, printed by the one formatter")
+    func rows() throws {
+        let rows = LiftTrends.rows(data, timeZone: utc, unit: .kg, today: "2026-12-08")
+        #expect(rows[0].value == "145 kg" && rows[0].was == "132.5 kg in early November")
+        #expect(rows[0].line.count == 2 && rows[0].line[1].y > rows[0].line[0].y)
+        // One session: nothing to stand beside.
+        #expect(rows[1].was == nil)
+        let lb = LiftTrends.rows(data, timeZone: utc, unit: .lb, today: "2026-12-08")
+        #expect(lb[0].value == DisplayLoad.formatLoadWithUnit(145, .lb))
     }
 
     @Test("an exercise the reader cannot see is unnamed, not dropped")

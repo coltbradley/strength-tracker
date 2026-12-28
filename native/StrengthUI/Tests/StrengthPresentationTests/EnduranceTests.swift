@@ -257,8 +257,8 @@ struct WellnessTests {
         let tiles = WellnessModel.tiles(s, today: "2026-12-08", unit: .kg, timeZone: utc)
         #expect(tiles.map(\.title) == ["Sleep", "Resting heart rate", "HRV, overnight", "Weight"])
         #expect(tiles[0].value == "7 h 12 min")
-        #expect(tiles[0].valueNote == "7-day mean, n=7")
-        #expect(tiles[1].bandText == "Your 28-day band 50 bpm to 54 bpm (n=28)")
+        #expect(tiles[0].valueNote == "average of 7 nights")
+        #expect(tiles[1].bandText == "Your usual range 50 bpm to 54 bpm, from 28 nights")
         #expect(tiles[2].points.count == 27)
         #expect(tiles[3].value == "78.4 kg")
         #expect(tiles[3].bandText == "3 in 28 days: 2 from a scale, 1 typed by you")
@@ -277,10 +277,10 @@ struct WellnessTests {
         }
         let young = tile(signal(n: 5, baseline: 9, days: 14))
         #expect(young.value == "60 ms" && young.band == nil)
-        #expect(young.bandText == "Band: not enough nights yet (n=9)")
+        #expect(young.bandText == "No usual range yet, only 9 nights")
         #expect(tile(signal(n: 2, baseline: 20, days: 90)).value == "Not enough data")
         #expect(tile(signal(n: 0, baseline: 20, days: 90)).value == "No recent nights")
-        #expect(tile(signal(n: 5, baseline: 20, days: 90)).bandText == "Band: none, these nights did not vary (n=20)")
+        #expect(tile(signal(n: 5, baseline: 20, days: 90)).bandText == "No usual range: 20 nights that did not vary")
     }
 
     @Test("no weigh-ins is a plain statement, in the athlete's window and unit")

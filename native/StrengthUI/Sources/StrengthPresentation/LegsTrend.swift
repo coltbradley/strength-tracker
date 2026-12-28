@@ -46,7 +46,7 @@ public struct LegsTrendModel: Equatable, Sendable {
     /// Said in place of the running charts when there were no runs.
     public var noRuns: String?
     public var noSets: String?
-    public static let setsNote = "Hard sets count for each muscle by how much the exercise works it. The line is the minimum dose."
+    public static let setsNote = "Working sets count for each muscle by how much the exercise works it. The line is the minimum worth doing, 4 a week."
 
     public static func build(_ d: LegsTrendData) -> LegsTrendModel {
         let axis = WeekAxis(d.window)
@@ -108,8 +108,8 @@ public struct LegsTrendModel: Equatable, Sendable {
         let sets = muscles.map { name, value in
             chart("sets-\(name)", name, value: value, applies: { _ in true },
                   text: { w in
-                      let sets = value(w).map { "\(TrendsText.short($0)) hard sets" } ?? "sets unknown"
-                      return w.minDoseSets.map { "\(sets) · minimum dose \(TrendsText.short($0))" } ?? sets
+                      let sets = value(w).map { "\(TrendsText.short($0)) working sets" } ?? "sets unknown"
+                      return w.minDoseSets.map { "\(sets) · at least \(TrendsText.short($0))" } ?? sets
                   },
                   nothing: "no sets", rule: dose)
         }
@@ -133,11 +133,11 @@ public struct LegsTrendModel: Equatable, Sendable {
 
     static func total(_ value: String?, _ missing: Int, _ runs: Int) -> String {
         guard let value else { return "unknown for \(runs == 1 ? "the run" : "all \(runs) runs")" }
-        return missing == 0 ? value : "\(value) + \(TrendsText.count(missing, "run")) unknown, so this is a floor"
+        return missing == 0 ? value : "\(value) + \(TrendsText.count(missing, "run")) unknown, so there was more than this"
     }
 
     static func climb(_ arrow: String, _ value: Double?, _ missing: Int, _ runs: Int, _ low: Double?, _ high: Double?, _ n: Int) -> String {
-        let usual = if let low, let high { "usual week \(TrendsText.range(low, high)) m (n=\(n))" } else { "usual: not enough weeks yet (n=\(n))" }
+        let usual = if let low, let high { "usual week \(TrendsText.range(low, high)) m, from \(TrendsText.count(n, "week"))" } else { "no usual range yet, only \(TrendsText.count(n, "week"))" }
         return "\(total(value.map { "\(arrow)\(EnduranceText.whole($0)) m" }, missing, runs)) · \(usual)"
     }
 }

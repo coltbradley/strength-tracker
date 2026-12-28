@@ -179,7 +179,7 @@ public struct WeekLoad: Codable, Sendable, Equatable {
     }
 }
 
-/// One `v_legs_weekly` row: the week's running and its lower-body hard sets.
+/// One `v_legs_weekly` row: the week's running and its lower-body working sets.
 public struct WeekLegs: Codable, Sendable, Equatable {
     public var runs: Int
     public var runMovingMin: Double?
@@ -221,16 +221,24 @@ public struct WeekLegs: Codable, Sendable, Equatable {
     }
 }
 
-/// One `v_weekly_summary` row's two plan counts. Never divided (AGENTS.md,
-/// Plans: weekly summary). They include days of programs not yet confirmed.
+/// One `v_weekly_summary` row: the week's lifting, and its two plan counts,
+/// which are never divided (AGENTS.md, Plans: weekly summary). They include days of programs not yet confirmed.
 public struct WeekPlan: Codable, Sendable, Equatable {
     public var plannedDays: Int
     public var plannedDaysDone: Int
+    public var sessions: Int?
+    public var workingSets: Int?
+    public var tonnageKg: Double?
 
-    public init(plannedDays: Int, plannedDaysDone: Int) {
+    public init(plannedDays: Int, plannedDaysDone: Int, sessions: Int? = nil, workingSets: Int? = nil, tonnageKg: Double? = nil) {
         self.plannedDays = plannedDays
         self.plannedDaysDone = plannedDaysDone
+        self.sessions = sessions
+        self.workingSets = workingSets
+        self.tonnageKg = tonnageKg
     }
 
-    enum CodingKeys: String, CodingKey { case plannedDays = "planned_days", plannedDaysDone = "planned_days_done" }
+    enum CodingKeys: String, CodingKey {
+        case sessions, plannedDays = "planned_days", plannedDaysDone = "planned_days_done", workingSets = "working_sets", tonnageKg = "tonnage_kg"
+    }
 }

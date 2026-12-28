@@ -53,7 +53,7 @@ public struct TrainingItem: Identifiable, Equatable, Sendable {
     public var tag: String?
     /// Time, distance, sets, effort and source, joined with dots.
     public var facts: String?
-    /// "364 AU", "about 210 AU, estimated", or "load unknown".
+    /// "load 364", "load about 210, estimated", or "load unknown".
     public var load: String?
 
     init(id: String, modality: Modality, noun: String? = nil, state: State, stateText: String, title: String,
@@ -199,8 +199,8 @@ struct TrainingDays {
 
     /// Rated load, or an estimate named as one, or neither.
     static func load(_ l: SessionLoad?) -> String {
-        if let au = l?.loadAu { return "\(EnduranceText.whole(au)) AU" }
-        if let est = l?.loadAuEst { return "about \(EnduranceText.whole(est)) AU, estimated" }
+        if let au = l?.loadAu { return "load \(EnduranceText.whole(au))" }
+        if let est = l?.loadAuEst { return "load about \(EnduranceText.whole(est)), estimated" }
         return "load unknown"
     }
 
@@ -264,9 +264,9 @@ enum LoadText {
             return GlanceLine(label: "Load", value: "No sessions this week", detail: usual(l))
         }
         var value: [String] = []
-        if let au = l.loadAu { value.append("\(EnduranceText.whole(au)) AU rated") }
-        if let est = l.loadAuEst { value.append("about \(EnduranceText.whole(est)) AU estimated") }
-        let figures = value.isEmpty ? "Load unknown" : value.joined(separator: " + ")
+        if let au = l.loadAu { value.append(EnduranceText.whole(au)) }
+        if let est = l.loadAuEst { value.append("about \(EnduranceText.whole(est)) estimated") }
+        let figures = value.isEmpty ? "Load unknown" : value.joined(separator: ", plus ")
         let left = l.sessions - l.ratedSessions - l.estimatedSessions
         let missing = [
             left > 0 ? "\(left) unrated and left out" : nil,
@@ -279,6 +279,6 @@ enum LoadText {
 
     static func usual(_ l: LoadLine) -> String {
         guard let u = l.usual else { return l.usualMissing ?? "vs usual: not enough data" }
-        return "your usual week \(EnduranceText.whole(u.minAu)) to \(EnduranceText.whole(u.maxAu)) AU (\(u.weeks) weeks)"
+        return "your usual week \(EnduranceText.whole(u.minAu)) to \(EnduranceText.whole(u.maxAu)), from \(TrendsText.count(u.weeks, "week"))"
     }
 }

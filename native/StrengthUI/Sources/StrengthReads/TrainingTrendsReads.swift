@@ -1,6 +1,6 @@
 // The Trends reads (ST-134, TP-15; training-picture spec 3.3 to 3.6 and 4):
-// one method per card, so each card loads, fails and goes stale on its own and
-// the strength card never waits on a running one (AGENTS.md, Endurance and
+// one method per block, so each block loads, fails and goes stale on its own and
+// the strength ones never wait on a running one (AGENTS.md, Endurance and
 // wellbeing). Every figure is a server view's: nothing here is computed.
 
 import Foundation
@@ -17,8 +17,15 @@ public protocol TrainingTrendsReads: Sendable {
     /// Minutes by intensity and best efforts per run (the server keeps the last
     /// 56 days), and the confirmed anchors.
     func runIntensity(_ window: TrendWindow) async -> Cached<RunIntensityData>?
-    /// Check-in energy and the watch's signals, each on its own.
-    func feelSignals(_ window: TrendWindow) async -> Cached<FeelData>?
+    /// The server's fatigue flags, and this week's rep records on the panel lifts.
+    func noticing(_ window: TrendWindow) async -> Cached<NoticingData>?
+    /// Weekly sets per muscle.
+    func muscleSets(_ window: TrendWindow) async -> Cached<MuscleData>?
+    /// Working sets and weight moved per week.
+    func lifting(_ window: TrendWindow) async -> Cached<LiftingData>?
+    /// Check-in energy, the watch's signals and weight, each on its own, with
+    /// the last 28 days of each.
+    func body(_ window: TrendWindow) async -> Cached<BodyData>?
 }
 
 /// Whole weeks ending with the one `today` is in.
@@ -108,13 +115,15 @@ public struct LoadWeek: Codable, Hashable, Sendable {
     }
 }
 
-/// One `v_weekly_session_load` row: a week's rated load on one side.
+/// One `v_weekly_session_load` row: a week's load on one side, the estimates
+/// for its unrated sessions apart.
 public struct LoadSide: Codable, Hashable, Sendable {
     public var weekStart: String
     /// strength, running or other.
     public var modality: String
     @LossyNumber public var loadAu: Double?
-    enum CodingKeys: String, CodingKey { case modality, weekStart = "week_start", loadAu = "load_au" }
+    @LossyNumber public var loadAuEst: Double?
+    enum CodingKeys: String, CodingKey { case modality, weekStart = "week_start", loadAu = "load_au", loadAuEst = "load_au_est" }
 }
 
 /// One `v_load_trend` row: a day on the 6-week and 7-day load lines.
@@ -214,6 +223,66 @@ public struct StrengthPanelData: Codable, Sendable, Equatable {
     public var benchmarks: [BenchmarkPoint]
     /// Names of the benchmarks' exercises.
     public var names: [ExerciseName]
+}
+
+// MARK: Worth noticing
+
+/// One `v_strength_fatigue_flags` row. It stands until the lift is trained
+/// again, so its date matters.
+public struct FatigueFlag: Codable, Hashable, Sendable {
+    public var exerciseId: String
+    /// e1rm_down, rpe_up_at_load (rated sets only) or missed_reps.
+    public var flag: String
+    public var latestPerformedAt: String
+    enum CodingKeys: String, CodingKey { case flag, exerciseId = "exercise_id", latestPerformedAt = "latest_performed_at" }
+}
+
+/// The rep records of one `v_primary_lift_trend` week.
+public struct RepRecords: Codable, Hashable, Sendable {
+    public var exerciseId: String
+    public var weekStart: String
+    public var repPrs: Int
+    enum CodingKeys: String, CodingKey { case exerciseId = "exercise_id", weekStart = "week_start", repPrs = "rep_prs" }
+}
+
+public struct NoticingData: Codable, Sendable, Equatable {
+    public var window: TrendWindow
+    public var flags: [FatigueFlag]
+    public var records: [RepRecords]
+    public var names: [ExerciseName]
+}
+
+// MARK: Muscles
+
+/// One `v_weekly_fractional_sets` row. A muscle not trained that week has none.
+public struct MuscleWeek: Codable, Hashable, Sendable {
+    public var weekStart: String
+    public var muscle: String
+    @LossyNumber public var sets: Double?
+    public var belowMinimum: Bool
+    enum CodingKeys: String, CodingKey {
+        case muscle, weekStart = "week_start", sets = "fractional_sets", belowMinimum = "below_minimum_dose"
+    }
+}
+
+public struct MuscleData: Codable, Sendable, Equatable {
+    public var window: TrendWindow
+    public var weeks: [MuscleWeek]
+}
+
+// MARK: Lifting
+
+/// The lifting of one `v_weekly_summary` row.
+public struct LiftingWeek: Codable, Hashable, Sendable {
+    public var weekStart: String
+    public var workingSets: Int
+    @LossyNumber public var tonnageKg: Double?
+    enum CodingKeys: String, CodingKey { case weekStart = "week_start", workingSets = "working_sets", tonnageKg = "tonnage_kg" }
+}
+
+public struct LiftingData: Codable, Sendable, Equatable {
+    public var window: TrendWindow
+    public var weeks: [LiftingWeek]
 }
 
 // MARK: Legs
@@ -330,7 +399,7 @@ public struct RunIntensityData: Codable, Sendable, Equatable {
     public var anchors: [RunAnchor]
 }
 
-// MARK: Feel
+// MARK: Body
 
 /// One `v_wellbeing_signals` row: check-in energy in one part of the day.
 public struct EnergySignal: Codable, Hashable, Sendable {
@@ -346,8 +415,20 @@ public struct EnergySignal: Codable, Hashable, Sendable {
     }
 }
 
-public struct FeelData: Codable, Sendable, Equatable {
+/// One `v_checkins_local` row with an energy answer, 1 to 5.
+public struct EnergyCheckIn: Codable, Hashable, Sendable {
+    public var localDate: String
+    /// morning, midday or evening.
+    public var bucket: String
+    @LossyNumber public var energy: Double?
+    enum CodingKeys: String, CodingKey { case bucket, energy, localDate = "local_date" }
+}
+
+public struct BodyData: Codable, Sendable, Equatable {
     public var window: TrendWindow
     public var energy: [EnergySignal]
+    public var checkIns: [EnergyCheckIn]
     public var signals: [WellnessSignal]
+    public var nights: [WellnessNight]
+    public var weighIns: [WeighIn]
 }

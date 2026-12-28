@@ -33,7 +33,7 @@ extension PostgRESTAnalysisReads: TrainingTrendsReads {
                 ("week_start", "gte.\(window.since)"), ("order", "week_start.asc"),
             ])
             async let sides = pages([LoadSide].self, "v_weekly_session_load", [
-                ("select", "week_start,modality,load_au"),
+                ("select", "week_start,modality,load_au,load_au_est"),
                 ("week_start", "gte.\(window.since)"), ("order", "week_start.asc,modality.asc"),
             ])
             async let days = pages([LoadDay].self, "v_load_trend", [
@@ -105,15 +105,64 @@ extension PostgRESTAnalysisReads: TrainingTrendsReads {
         }
     }
 
-    public func feelSignals(_ window: TrendWindow) async -> Cached<FeelData>? {
-        await cached("feel_signals", "mac:training-trends:feel") {
+    public func noticing(_ window: TrendWindow) async -> Cached<NoticingData>? {
+        await cached("noticing", "mac:training-trends:noticing") {
+            async let flags = get([FatigueFlag].self, "v_strength_fatigue_flags", [
+                ("select", "exercise_id,flag,latest_performed_at"), ("latest_performed_at", "gte.\(window.since)T00:00:00Z"),
+                ("order", "latest_performed_at.desc,exercise_id.asc,flag.asc"),
+            ])
+            async let records = get([RepRecords].self, "v_primary_lift_trend", [
+                ("select", "exercise_id,week_start,rep_prs"), ("week_start", "gte.\(Self.day(window.today, minus: 6))"), ("rep_prs", "gt.0"),
+                ("order", "exercise_id.asc"),
+            ])
+            let ids = try await Set(flags.map(\.exerciseId) + records.map(\.exerciseId)).sorted()
+            let names = try await getByIds(ids) { ids in
+                try await self.get([ExerciseName].self, "exercises", [("select", "id,name"), ("id", ids)])
+            }
+            return try await NoticingData(window: window, flags: flags, records: records, names: names)
+        }
+    }
+
+    public func muscleSets(_ window: TrendWindow) async -> Cached<MuscleData>? {
+        await cached("muscle_sets", "mac:training-trends:muscles:\(window.weeks)") {
+            let weeks = try await pages([MuscleWeek].self, "v_weekly_fractional_sets", [
+                ("select", "week_start,muscle,fractional_sets,below_minimum_dose"),
+                ("week_start", "gte.\(window.since)"), ("order", "week_start.asc,muscle.asc"),
+            ])
+            return MuscleData(window: window, weeks: weeks)
+        }
+    }
+
+    public func lifting(_ window: TrendWindow) async -> Cached<LiftingData>? {
+        await cached("lifting_weeks", "mac:training-trends:lifting:\(window.weeks)") {
+            let weeks = try await get([LiftingWeek].self, "v_weekly_summary", [
+                ("select", "week_start,working_sets,tonnage_kg"), ("week_start", "gte.\(window.since)"), ("order", "week_start.asc"),
+            ])
+            return LiftingData(window: window, weeks: weeks)
+        }
+    }
+
+    public func body(_ window: TrendWindow) async -> Cached<BodyData>? {
+        await cached("body_signals", "mac:training-trends:body") {
+            // A day over the 28 drawn, so a zone ahead of UTC loses none.
+            let since = Self.day(window.today, minus: 28)
             async let energy = get([EnergySignal].self, "v_wellbeing_signals", [
                 ("select", "item,recent_mean,recent_n,baseline_n,lower"),
             ])
-            async let signals = get([WellnessSignal].self, "v_wellness_signals", [
-                ("select", "item,source,origin,attribution,today,recent_mean,recent_n,baseline_n,band_low,band_high,history_days,evaluable"),
+            async let checkIns = pages([EnergyCheckIn].self, "v_checkins_local", [
+                ("select", "local_date,bucket,energy"), ("energy", "not.is.null"), ("local_date", "gte.\(since)"),
+                ("order", "recorded_at.asc,id.asc"),
             ])
-            return try await FeelData(window: window, energy: energy, signals: signals)
+            async let signals = get([WellnessSignal].self, "v_wellness_signals", [
+                ("select", "item,source,origin,attribution,today,recent_mean,recent_n,baseline_n,band_low,band_high,history_days,evaluable,position"),
+            ])
+            async let nights = get([WellnessNight].self, "wellness_daily", [
+                ("select", "day,source,origin,resting_hr,hrv_overnight_ms,sleep_s"), ("day", "gte.\(since)"), ("order", "day.asc"),
+            ])
+            async let weighIns = get([WeighIn].self, "v_bodyweight", [
+                ("select", "measured_at,weight_kg,origin"), ("measured_at", "gte.\(since)T00:00:00Z"), ("order", "measured_at.asc"),
+            ])
+            return try await BodyData(window: window, energy: energy, checkIns: checkIns, signals: signals, nights: nights, weighIns: weighIns)
         }
     }
 
