@@ -63,7 +63,8 @@ public enum MutationEnvelopes {
             var skip = a
             let session = skip.removeValue(forKey: "session_id")
             return ("skip_entries", ["session_id": session as Any, "skips": [skip]])
-        case .insertCheckin, .insertEpisode, .closeEpisode, .sendFeedback:
+        case .insertCheckin, .insertEpisode, .closeEpisode, .sendFeedback,
+             .logRunFuel, .addFuelPreset, .retireFuelPreset, .skipFuelPrompt:
             return nil
         case .applyPlanEdit, .swapDayOrder, .createPlannedWorkout:
             // Held plan edits keep the args they were first sent with.

@@ -16014,13 +16014,14 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
   });
 
   let gel;
-  await check("TP-10: a preset is the athlete's own: one line of at most 40 characters, 1 to 200 g; nobody else writes one", async () => {
+  await check("TP-10: a preset is the athlete's own: one line of at most 40 characters, 0 to 200 g, holding something; nobody else writes one", async () => {
     gel = (await preset(F.a, "Gel", 25)).rows[0].id;
     assertEq(await codeOf(() => preset(F.a, "x".repeat(41), 25)), "23514", "41 characters");
     assertEq(await codeOf(() => preset(F.a, "y".repeat(40), 25)), null, "40 characters");
     assertEq(await codeOf(() => preset(F.a, "Gel\nplus", 25)), "23514", "one line");
     assertEq(await codeOf(() => preset(F.a, "   ", 25)), "23514", "not blank");
-    assertEq(await codeOf(() => preset(F.a, "Water", 0)), "23514", "at least 1 g");
+    assertEq(await codeOf(() => preset(F.a, "Nothing", 0)), "23514", "it holds something");
+    assertEq(await codeOf(() => preset(F.a, "Less", -1)), "23514", "never below zero");
     assertEq(await codeOf(() => preset(F.a, "Huge", 201)), "23514", "at most 200 g");
     assertEq(await codeOf(() => asService(`insert into fuel_presets (user_id, label, carbs_g) values ($1, 'Coach gel', 25)`, [F.a])),
       "42501", "the service role (the MCP server, the coach) never writes one");
@@ -16210,6 +16211,148 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
                                  has_function_privilege('anon', p.oid, 'execute') as anon
                             from pg_proc p where p.oid = 'public.guard_fuel_preset()'::regprocedure`);
     assertEq(fn, { prosecdef: false, authed: false, anon: false }, "the guard is an invoker trigger nobody calls");
+  });
+}
+
+// --- Fuel entered on the run's page (20261228100000) -------------------------
+// docs/decisions.md 2026-12-28 "Fuel is entered on the run's page". What the
+// iPhone's PostgRESTTransport sends: rpc/log_run_fuel, the preset upsert and
+// retire, and the recorded skip.
+console.log("\nRun fuel, as the app writes it:");
+await db.exec("reset role; select set_config('app.user_id', '', false);");
+{
+  const A = "00000000-0000-4000-8000-0000000f11a1", B = "00000000-0000-4000-8000-0000000f11b2";
+  await db.exec(`
+    insert into auth.users (id, email) values ('${A}', 'fuel-a@example.test'), ('${B}', 'fuel-b@example.test');
+    insert into user_config (user_id, tz) values ('${A}', 'UTC'), ('${B}', 'UTC');`);
+  const codeOf = async (fn) => {
+    try { await fn(); return null; } catch (e) { return e.code ?? "error"; }
+  };
+  let seq = 0;
+  const id = () => `00000000-0000-4000-8000-0000000f12${(++seq).toString(16).padStart(2, "0")}`;
+  const run = async (uid, moving = 7200, o = {}) => (await asService(
+    `insert into activities (user_id, source, external_id, sport, started_at, elapsed_s, moving_s, fidelity, fit_file_id)
+     values ($1, $2, $3, 'run', now() - interval '3 hours', $4, $5, $6, $7) returning id`,
+    [uid, o.source ?? "manual", `runfuel-${++seq}`, (moving ?? 6000) + 60, moving, o.fidelity ?? 0, o.file ?? null])).rows[0].id;
+  const log = (uid, rowId, activity, said) => asUser(uid, `select log_run_fuel($1, $2, $3::jsonb)`, [rowId, activity, JSON.stringify(said)]);
+  const FIELDS = "annotation_id, carbs_g, fluid_ml, sodium_mg, gi_symptoms, gear_id, hr_source, note";
+  const live = async (uid, activity) => (await asUser(uid, `select ${FIELDS} from v_activity_annotations where activity_id = $1`, [activity])).rows;
+  const count = async (activity) => (await db.query(`select count(*)::int as n from activity_annotations where activity_id = $1`, [activity])).rows[0].n;
+
+  await check("run fuel: the trap: an upsert that ignores duplicates retires the row it replays; log_run_fuel does not", async () => {
+    const r = await run(A), n = id();
+    const upsert = () => asUser(A, `insert into activity_annotations (id, user_id, activity_id, carbs_g) values ($1, $2, $3, 50)
+                                    on conflict (id) do nothing`, [n, A, r]);
+    await upsert();
+    assertEq((await live(A, r)).length, 1, "written");
+    await upsert();
+    assertEq((await live(A, r)).length, 0, "the replay withdrew it: why the app does not write this way");
+    const again = await run(A), m = id();
+    await log(A, m, again, { carbs_g: 50, fluid_ml: 500 });
+    await log(A, m, again, { carbs_g: 50, fluid_ml: 500 });
+    assertEq((await live(A, again)).map((x) => [x.annotation_id, x.carbs_g, x.fluid_ml]), [[m, 50, 500]], "one live row after two sends");
+    assertEq(await count(again), 1, "and only one row at all");
+  });
+
+  await check("run fuel: a revision changes only what it names; gear, HR source, note and the other fuel fields stay", async () => {
+    const r = await run(A);
+    const shoe = (await asUser(A, `insert into gear (user_id, name) values ($1, 'Fuel test shoes') returning id`, [A])).rows[0].id;
+    await asUser(A, `insert into activity_annotations (user_id, activity_id, gear_id, hr_source, note, sodium_mg)
+                     values ($1, $2, $3, 'chest_strap', 'Warm day', 300)`, [A, r, shoe]);
+    const first = id(), second = id();
+    await log(A, first, r, { carbs_g: 75, fluid_ml: 500, gi_symptoms: 1 });
+    const kept = { sodium_mg: 300, gear_id: shoe, hr_source: "chest_strap", note: "Warm day" };
+    assertEq(await live(A, r), [{ annotation_id: first, carbs_g: 75, fluid_ml: 500, ...kept, gi_symptoms: 1 }].map((x) => ({
+      annotation_id: x.annotation_id, carbs_g: x.carbs_g, fluid_ml: x.fluid_ml, sodium_mg: x.sodium_mg, gi_symptoms: x.gi_symptoms,
+      gear_id: x.gear_id, hr_source: x.hr_source, note: x.note })), "the first word");
+    await log(A, second, r, { carbs_g: 100 });
+    // The first one is replayed late (its answer was lost): it changes nothing.
+    await log(A, first, r, { carbs_g: 75, fluid_ml: 500, gi_symptoms: 1 });
+    const now = (await live(A, r))[0];
+    assertEq([now.annotation_id, now.carbs_g, now.fluid_ml, now.sodium_mg, now.gi_symptoms, now.gear_id, now.hr_source, now.note],
+      [second, 100, 500, 300, 1, shoe, "chest_strap", "Warm day"], "only carbs changed");
+    // null takes a field back; it is not zero.
+    await log(A, id(), r, { fluid_ml: null });
+    assertEq((await live(A, r))[0].fluid_ml, null, "taken back is not said");
+  });
+
+  await check("run fuel: nothing taken is zero and an answer; everything taken back leaves no annotation", async () => {
+    const r = await run(A);
+    await log(A, id(), r, { carbs_g: 0, fluid_ml: 0, sodium_mg: 0 });
+    const h = async () => (await asUser(A, `select carbs_g, carbs_g_per_h::float as g, prompt_status from v_fuel_history where activity_id = $1`, [r])).rows[0];
+    assertEq(await h(), { carbs_g: 0, g: 0, prompt_status: "answered" }, "zero, said");
+    const back = id();
+    await log(A, back, r, { carbs_g: null, fluid_ml: null, sodium_mg: null });
+    await log(A, back, r, { carbs_g: null, fluid_ml: null, sodium_mg: null });
+    assertEq(await live(A, r), [], "withdrawn, twice the same");
+    assertEq(await h(), { carbs_g: null, g: null, prompt_status: "answered" }, "not said again, and never asked again");
+  });
+
+  await check("run fuel: written on a hidden copy it revises the counted run", async () => {
+    const garmin = await run(A, 6500, { source: "garmin", fidelity: 30, file: "runfuel:1" });
+    await log(A, id(), garmin, { carbs_g: 40, sodium_mg: 200 });
+    const fit = await run(A, 6500, { source: "fit_upload", fidelity: 40, file: "runfuel:1" });
+    await log(A, id(), fit, { carbs_g: 60 });
+    assertEq((await live(A, fit)).map((x) => [x.carbs_g, x.sodium_mg]), [[60, 200]], "one answer, the old sodium kept");
+    await log(A, id(), garmin, { carbs_g: null, sodium_mg: null });
+    assertEq(await live(A, fit), [], "taken back on either copy, no older answer returns");
+  });
+
+  await check("run fuel: nobody else's run, id or session; bad input refused; no definer", async () => {
+    const r = await run(A), mine = id();
+    await log(A, mine, r, { carbs_g: 30 });
+    assertEq(await codeOf(() => log(B, id(), r, { carbs_g: 90 })), "23505", "another athlete's run, answered");
+    const quiet = await run(A);
+    assertEq(await codeOf(() => log(B, id(), quiet, { carbs_g: 90 })), "23503", "another athlete's run, not answered");
+    const theirs = await run(B);
+    assertEq(await codeOf(() => log(B, mine, theirs, { carbs_g: 90 })), "23505", "another athlete's row id");
+    assertEq((await live(A, r)).map((x) => x.carbs_g), [30], "untouched");
+    assertEq(await codeOf(() => asUser("", `select log_run_fuel($1, $2, '{"carbs_g":1}')`, [id(), r])), "42501", "no session");
+    assertEq(await codeOf(() => asService(`select log_run_fuel($1, $2, '{"carbs_g":1}')`, [id(), r])), "42501", "not the service role");
+    for (const said of [{}, { note: 1 }, { carbs_g: "30" }, [1]]) {
+      assertEq(await codeOf(() => log(A, id(), r, said)), "22023", JSON.stringify(said));
+    }
+    assertEq(await codeOf(() => log(A, id(), r, { carbs_g: -1 })), "23514", "below zero");
+    assertEq(await codeOf(() => log(A, id(), r, { gi_symptoms: 4 })), "23514", "off the gut scale");
+    const fn = (await db.query(`select p.prosecdef, has_function_privilege('anon', p.oid, 'execute') as anon
+                                  from pg_proc p where p.oid = 'public.log_run_fuel(uuid, uuid, jsonb)'::regprocedure`)).rows[0];
+    assertEq(fn, { prosecdef: false, anon: false }, "an invoker function, not for anon");
+  });
+
+  await check("run fuel: a product holds carbs, fluid and sodium, is fixed, replays, and retiring it leaves past runs alone", async () => {
+    const p = id(), r = await run(A);
+    const add = (uid, rowId, label, c, f, s) => asUser(uid, `insert into fuel_presets (id, user_id, label, carbs_g, fluid_ml, sodium_mg)
+      values ($1, $2, $3, $4, $5, $6) on conflict (id) do nothing`, [rowId, uid, label, c, f, s]);
+    await add(A, p, "Bottle", 40, 500, 300);
+    await add(A, p, "Bottle", 40, 500, 300);
+    assertEq(await codeOf(() => add(A, id(), "Water", 0, 500, null)), null, "water holds fluid and no carbs");
+    assertEq(await codeOf(() => add(A, id(), "Air", 0, null, null)), "23514", "but something");
+    assertEq(await codeOf(() => add(A, id(), "Sea", 0, 0, null)), "23514", "no fluid is not said, never 0 ml");
+    assertEq(await codeOf(() => asUser(A, `update fuel_presets set fluid_ml = 600 where id = $1`, [p])), "23514", "fluid is fixed");
+    assertEq(await codeOf(() => asUser(A, `update fuel_presets set sodium_mg = null where id = $1`, [p])), "23514", "sodium too");
+    await log(A, id(), r, { carbs_g: 80, fluid_ml: 1000, sodium_mg: 600 });
+    await asUser(A, `update fuel_presets set retired_at = now() where id = $1 and retired_at is null`, [p]);
+    assertEq((await live(A, r)).map((x) => [x.carbs_g, x.fluid_ml, x.sodium_mg]), [[80, 1000, 600]], "the run keeps its totals");
+  });
+
+  await check("run fuel: the app's rounding (FuelRate) is v_activity_annotations' own", async () => {
+    // native: FuelRate.perHour. The view divides twice and Postgres rounds each
+    // quotient (hours to 16 decimals, 20 up to one hour), so an exact tie such as
+    // 80 g over 12,800 s comes out 22.5 and then 22, not 23. The app follows it.
+    const div = (a, b) => (2n * a + b) / (2n * b);
+    const app = (n, s, places) => {
+      const scale = 10n ** (s <= 3600 ? 20n : 16n);
+      const rate = div(BigInt(n) * scale * scale, div(BigInt(s) * scale, 3600n));
+      return Number(div(rate * 10n ** places, scale)) / Number(10n ** places);
+    };
+    const { rows } = await db.query(`
+      select n, s, round(n::numeric / nullif(coalesce(s, 1)::numeric / 3600.0, 0::numeric), 1)::float as tenth,
+             round(n::numeric / nullif(coalesce(s, 1)::numeric / 3600.0, 0::numeric), 0)::float as whole
+        from generate_series(0, 300, 5) n, generate_series(600, 36000, 61) s
+      union all select n, s, round(n::numeric / (s::numeric / 3600.0), 1)::float, round(n::numeric / (s::numeric / 3600.0), 0)::float
+        from generate_series(0, 6000, 125) n, unnest(array[3200, 5400, 5401, 7000, 7200, 9100, 9600, 12800, 14400, 28800, 38400]) s`);
+    const off = rows.filter((x) => app(x.n, x.s, 1n) !== x.tenth || app(x.n, x.s, 0n) !== x.whole);
+    assertEq(off.slice(0, 5), [], `${rows.length} rates, ${off.length} differ`);
   });
 }
 

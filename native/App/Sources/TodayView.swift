@@ -35,6 +35,8 @@ struct TodayView: View {
     @State private var openLine: TodayLine?
     /// What was chosen on the line's page, done once that page has closed.
     @State private var chosen: TodayLine.Action?
+    @State private var fuelling: FuelSubject?
+    @State private var fuelProblem: String?
     /// The reasons put away today, on this phone only (TodayIgnored).
     @AppStorage("today-line-ignored") private var ignored = ""
 
@@ -75,6 +77,10 @@ struct TodayView: View {
         }
         .sheet(isPresented: $checkingIn, onDismiss: { loadBeside() }) { CheckInSheet() }
         .sheet(item: $openLine, onDismiss: actOnLine) { lineSheet($0) }
+        .sheet(item: $fuelling) { RunFuelSheet(run: $0) }
+        .alert("Not saved", isPresented: Binding(get: { fuelProblem != nil }, set: { if !$0 { fuelProblem = nil } })) {
+            Button("OK") {}
+        } message: { Text(fuelProblem ?? "") }
         .sheet(item: $opened) { FinishedSessionSheet(day: $0) }
         .sheet(item: $filling) { w in DayEditorView(workout: w) { await planChanged() } }
         .task(id: "\(model.localDate)|\(model.activeSession?.id ?? "")") { await load() }
@@ -363,6 +369,7 @@ struct TodayView: View {
         f.picture = running.told
         f.adaptations = side.adaptations
         f.injuries = side.injuries
+        f.fuelRun = FuelHistory.toAsk(side.fuel, book: model.fuelBook, today: model.localDate)
         return f
     }
 
@@ -391,6 +398,9 @@ struct TodayView: View {
         case .openDay(let id, _)?: filling = workouts.first { $0.id == id }
         case .start(let id, _)?: if canStart, let w = workouts.first(where: { $0.id == id }) { model.startSession(w) }
         case .checkIn?: checkingIn = true
+        case .addFuel(let run)?: fuelling = run
+        case .skipFuel(let id)?:
+            do { try model.skipFuel(id) } catch { fuelProblem = error.localizedDescription }
         case .decide?, nil: Task { await side.load(model) }
         }
     }

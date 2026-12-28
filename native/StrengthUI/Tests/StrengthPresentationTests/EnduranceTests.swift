@@ -91,7 +91,8 @@ struct ActivityDetailTests {
         #expect(m.laps.first == LapRow(id: 0, time: "30:12", km: "5.0", pace: "6:02", hr: "132", ascent: "210", descent: "140"))
         #expect(m.intensity.map(\.value) == ["122 min", "34 min", "4 min"])
         #expect(m.route != nil && m.routeCaption.contains("200 m"))
-        #expect(m.notes.first?.value.contains("71 g/h") == true)
+        // A run's fuel has a card of its own.
+        #expect(m.fuel == FuelSubject(id: "a-trail", seconds: 9_100) && m.notes.first?.label == "Shoes")
     }
 
     @Test("indoors: no route, no elevation, and neither is zero")

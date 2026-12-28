@@ -374,6 +374,8 @@ public struct ActivityDetailModel: Equatable, Sendable {
     /// The workout read out of the pace; nil when it does not look like one.
     public var reps: RepSession?
     public var isTrack = false
+    /// What the Fuel card is about; nil when it is not a run.
+    public var fuel: FuelSubject?
 
     /// nil when the activity no longer counts.
     public static func build(_ d: ActivityDetail, timeZone: TimeZone) -> ActivityDetailModel? {
@@ -409,6 +411,7 @@ public struct ActivityDetailModel: Equatable, Sendable {
         model.isTrack = a.sport == "track"
         if !model.isTrack || model.reps == nil { model.splits = .build(d) }
         if model.splits != nil, RunSplits.replace(d.laps) { model.laps = [] }
+        model.fuel = FuelSubject(a)
         if skis { model.ski = .build(a, d, route: route, charts: charts.charts) }
         if let route {
             model.track = RouteTrack.build(route, d.streams, distanceM: a.distanceM)
@@ -537,7 +540,8 @@ public struct ActivityDetailModel: Equatable, Sendable {
             n.sodiumMg.map { "sodium \(EnduranceText.whole($0)) mg" }, n.fluidMl.map { "fluid \(EnduranceText.whole($0)) ml" },
             n.giSymptoms.flatMap { gut.indices.contains($0) ? gut[$0] : nil },
         ].compactMap { $0 }
-        if !fuel.isEmpty { out.append(Fact(label: "Fuel", value: fuel.joined(separator: " · "), detail: n.carbsGPerH == nil ? nil : "per hour over moving time")) }
+        // A run has its own Fuel card.
+        if !fuel.isEmpty, !Sport.isRun(d.activity?.sport ?? "") { out.append(Fact(label: "Fuel", value: fuel.joined(separator: " · "), detail: n.carbsGPerH == nil ? nil : "per hour over moving time")) }
         if let gear = n.gearName {
             let missing = d.gear?.withoutDistance ?? 0
             let far = d.gear?.distanceKm.map { "\(DistanceUnit.current.wholeDistance($0 * 1000)) in total\(missing > 0 ? " + \(missing) of unknown distance" : "")" }

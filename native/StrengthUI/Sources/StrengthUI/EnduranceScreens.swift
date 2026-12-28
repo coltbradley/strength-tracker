@@ -244,6 +244,7 @@ struct ActivityDetailView: View {
                         line
                         if let ground { SameGroundView(ground: ground, racing: $racing) }
                         FactGrid(facts: model.facts)
+                        if let fuel = model.fuel, let reads = reads as? any FuelReads { RunFuelView(subject: fuel, reads: reads, timeZone: timeZone) }
                         ActivityNotes(notes: model.notes)
                         RaceRunEntry(reads: reads, id: id, timeZone: timeZone).racePages(reads, timeZone)
                     case .workout:

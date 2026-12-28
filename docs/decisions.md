@@ -10547,3 +10547,19 @@ Rejected: averages with a percentage (they hide two odd days), a correlation fig
   the long ones, about 20% on 30 km. Made-up ground is kinder than real ground: stones, mud and heat are not known to it.
 - **Read by the phone, no new view.** A past run's samples are read once and its dozen numbers kept with the other reads. A run
   of seven and a half hours at a sample a second is worked out in about 10 ms on a server core.
+
+## 2026-12-28: Fuel is entered on the run's page (iPhone)
+
+- **Taps on the person's own products**, and plain fields for the rest. The server keeps totals on the run's annotation, as
+  TP-10 decided. "Took nothing" is three zeros; a field left alone stays unknown.
+- **One function writes it, `log_run_fuel`** (20261228100000, SECURITY INVOKER, no policy changed). It takes only the fuel
+  fields that changed and keeps the rest of the live row, read under the athlete's lock. The usual queued insert that ignores
+  duplicates cannot be used: replayed, it retires the row it had written and leaves the run with none.
+- **Presets gain fluid and sodium, both optional, and may hold 0 g of carbs** (water). They must hold something.
+- **Per hour is `v_activity_annotations`' own figure:** moving time, elapsed only when the watch gave no moving time. The app
+  works a rate out itself only while tapping or waiting to send, by the view's own steps; validate-db compares the two rules.
+- **Counts per product stay on the phone that tapped them.** Another device shows the totals. A `fuel_items` column on the
+  annotation would carry them and is proposed, not built.
+- **The app asks through Today's line,** last of its reasons, for a run of today or yesterday that `v_fuel_history` calls due.
+  "Don't ask about this run" is the recorded skip. No notification.
+- "Fuel on long runs" shows the person's own rates and no target. The gut-training rules belong to a plan, not to this page.

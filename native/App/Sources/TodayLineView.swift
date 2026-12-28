@@ -12,7 +12,9 @@ import SwiftUI
 final class TodayLineSide {
     private(set) var adaptations: Cached<[Adaptation]>?
     private(set) var injuries: [TodayFacts.Injury]?
-    /// Both were asked for, answered or not.
+    /// The long runs, and which of them the server asks about.
+    private(set) var fuel: Cached<[FuelRun]>?
+    /// The first two were asked for, answered or not.
     private(set) var asked = false
     private var owner: String?
     private var lastRead = LastRead()
@@ -27,9 +29,15 @@ final class TodayLineSide {
             owner = account.ownerId
             adaptations = nil
             injuries = nil
+            fuel = nil
             asked = false
         }
         let source = RunReads.source(for: app)
+        // The line does not wait for the least of its reasons.
+        let mine = owner
+        Task {
+            if let runs = await source?.fuelHistory(), mine == owner { fuel = runs }
+        }
         async let waiting = Self.waiting(source)
         let known = await account.reads.injuries(ownerId: account.ownerId)
         let answers = await waiting
@@ -185,6 +193,12 @@ struct TodayLineSheet: View {
             }
         case .checkIn:
             key("Check in", action)
+        case .addFuel:
+            Button("Add what you took") { leave(action) }
+                .buttonStyle(PrimaryButtonStyle(height: Tokens.tap, size: 18))
+                .accessibilityIdentifier("today-line-fuel")
+        case .skipFuel:
+            key("Don’t ask about this run", action)
         }
     }
 
