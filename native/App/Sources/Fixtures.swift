@@ -117,12 +117,14 @@ struct DemoReads: StrengthSync {
             x("ex-hack", "Hack Squat", "machine", "quadriceps", "push"), x("ex-goblet", "Goblet Squat", "dumbbell", "quadriceps", "push"),
             x("ex-rdl", "Romanian Deadlift", "barbell", "hamstrings", "pull"),
             x("ex-legcurl", "Seated Leg Curl", "machine", "hamstrings", "pull", "isolation"),
+            x("ex-row", "Dumbbell Row", "dumbbell", "middle back", "pull"), x("ex-facepull", "Face Pull", "cable", "shoulders", "pull"),
         ], fetchedAt: Date(), stale: nil)
     }
 
     func exerciseDemo(id: String) async -> Cached<ExerciseDemo>? {
-        let steps = id == "ex-squat" ? ["Set the bar on your upper back.", "Sit down between your heels.", "Stand up."] : []
-        return Cached(value: ExerciseDemo(images: [], instructions: steps), fetchedAt: Date(), stale: nil)
+        let steps = id == "ex-squat" ? ["Set the bar on your upper back. Keep your elbows under it.", "Sit down between your heels.", "Stand up."] : []
+        return Cached(value: ExerciseDemo(images: [], instructions: steps, secondaryMuscles: id == "ex-squat" ? ["glutes", "hamstrings"] : nil),
+                      fetchedAt: Date(), stale: nil)
     }
 
     func addExercise(_ new: NewExercise, ownerId: String) async throws -> ExerciseInfo {
