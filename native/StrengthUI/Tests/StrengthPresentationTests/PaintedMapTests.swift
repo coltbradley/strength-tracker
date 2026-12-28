@@ -167,6 +167,19 @@ struct SceneLiftTests {
         }
     }
 
+    @Test("with colours on the line, a run's name and its sign stand above it together")
+    func namesAside() throws {
+        let way = PaintedWay(lines: [[.init(x: 0, y: 0.5, at: SIMD2(0, 50), isSeen: true), .init(x: 1, y: 0.5, at: SIMD2(1_000, 50), isSeen: true)]])
+        let marks = [PaintedMark(part: .day, ink: .line([], width: 20, colour: "#ffffff", strength: 1)),
+                     PaintedMark(part: .dayNames, ink: .shape([SIMD2(80, 50)], colour: "#000000", strength: 1)),
+                     PaintedMark(part: .dayNames, ink: .word([.init(text: "A", at: SIMD2(100, 50), turn: 0)], size: 20, colour: "#000000", halo: 1))]
+        let tint = try #require(RouteTint(RouteGrades(lines: [GradeLine(band: .up, line: [.init(x: 0, y: 0.5), .init(x: 1, y: 0.5)])], notes: [])))
+        let all = way.shown(marks, off: [], tint: tint).suffix(2).map(\.ink)
+        #expect(all.first == .shape([SIMD2(80, 25)], colour: "#000000", strength: 1))
+        #expect(all.last == .word([.init(text: "A", at: SIMD2(100, 25), turn: 0)], size: 20, colour: "#000000", halo: 1))
+        #expect(way.shown(marks, off: [], tint: nil) == marks)
+    }
+
     @Test("a lift stands over the ground on its whole way, and a stub is left out")
     func stands() throws {
         let route = try #require(RouteDrawing(ActivityRoute(segments: [FixtureReads.demoRun], kmMarkers: [], trimRadiusM: 200))), (sw, ne) = route.corners

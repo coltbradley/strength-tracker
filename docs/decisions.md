@@ -9969,7 +9969,8 @@ The owner chose these two from a list of what else a map could show.
 - **The steps:** pace runs from slow to fast within that run, since a trail and a track share no
   scale; ski speed has the same steps every day; heart rate uses the athlete's own five zones when
   they are set, else low to high within the activity. No step is called good or bad.
-- **On the painted map the colours take the place of the day's line, under the names.**
+- **On the painted map the colours take the place of the day's line,** and the names of the runs skied
+  step beside it, which otherwise hid half the colour.
 - **Highlights are places to go to, not scores:** one tap moves the playhead. The fastest minute
   is over a whole minute, as one sample of a watch is easily wrong. None is on a lift, or where
   the route is left out near home.

@@ -90,7 +90,39 @@ public struct PaintedWay: Sendable, Equatable, Codable {
         let coloured = pieces.map { PaintedMark(part: .day, ink: .line($0.1, width: edge, colour: SkiSign.edge, strength: 1)) }
             + pieces.map { PaintedMark(part: .day, ink: .line($0.1, width: edge * 0.68, colour: tint.bands[$0.0].hex(dark: false), strength: 1)) }
         let before = marks[...place].filter { PaintedPart.shows($0.part, off: off) }.count
-        return Array(kept[..<before]) + coloured + Array(kept[before...])
+        return Array(kept[..<before]) + coloured + Self.beside(Array(kept[before...]), edge)
+    }
+
+    /// The names of the runs skied lie on the day's line: with colours on it they stand just above.
+    private static func beside(_ marks: [PaintedMark], _ edge: Float) -> [PaintedMark] {
+        /// One move for a whole word, so its letters keep their distances.
+        func above(_ word: [PaintedInk.Letter], _ size: Float) -> SIMD2<Float> {
+            guard !word.isEmpty else { return .zero }
+            let turn = word[word.count / 2].turn
+            return SIMD2(sin(turn), -cos(turn)) * (edge / 2 + size * 0.75)
+        }
+        var letters: [(at: SIMD2<Float>, move: SIMD2<Float>)] = []
+        for m in marks where m.part == .dayNames {
+            guard case .word(let word, let size, _, _) = m.ink else { continue }
+            let move = above(word, size)
+            for l in word { letters.append((l.at, move)) }
+        }
+        func apart(_ a: SIMD2<Float>, _ b: SIMD2<Float>) -> Float { ((a - b) * (a - b)).sum() }
+        // A sign goes with the letter next to it.
+        func moved(_ points: [SIMD2<Float>]) -> [SIMD2<Float>] {
+            guard let first = points.first, let near = letters.min(by: { apart($0.at, first) < apart($1.at, first) }) else { return points }
+            return points.map { $0 + near.move }
+        }
+        return marks.map { m in
+            guard m.part == .dayNames else { return m }
+            switch m.ink {
+            case .word(let word, let size, let colour, let halo):
+                let move = above(word, size)
+                return PaintedMark(part: m.part, ink: .word(word.map { .init(text: $0.text, at: $0.at + move, turn: $0.turn) }, size: size, colour: colour, halo: halo))
+            case .shape(let points, let colour, let strength): return PaintedMark(part: m.part, ink: .shape(moved(points), colour: colour, strength: strength))
+            case .line(let points, let width, let colour, let strength): return PaintedMark(part: m.part, ink: .line(moved(points), width: width, colour: colour, strength: strength))
+            }
+        }
     }
 
     /// The parts of a line that no hill hides, in the picture.
