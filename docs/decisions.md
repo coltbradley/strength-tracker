@@ -10130,3 +10130,19 @@ or discarded. A planned day that is not done can be trained on any date and keep
   only for the rest. The closest street tiles are kept for this. A map that lies inside a larger one goes at next launch.
 - **A film's bar** goes from nothing to full once. Pieces that will not join are kept, joined again, then encoded once more;
   only an unreadable piece is drawn again.
+
+## 2026-12-28: Body shows a night, a week and a month on the athlete's own range
+
+Sources: `docs/research/2026-12-28-hrv-body-insights.md`.
+
+- **The range stays the server's.** A 7-day average is held against `v_wellness_signals`' band (28 nights, mean ± 0.5 SD).
+  A single night is held against mean ± 1 SD, derived from that band, because one night varies more than an average.
+- **Display-only figures are computed on the device** from the nights already read: the nightly range, the 7-day line (3
+  nights or more), the swing (5 or more) and the comparisons. None is stored, sent to the coach or used by a rule. If
+  anything else needs one, it moves to a view.
+- **Above and below are treated alike**, with no score and no colour. The studies' rule is told as what the studies did;
+  nothing gates or changes a plan.
+- **Logged things sit beside nights as observations.** Comparisons need 3 nights on each side, carry counts, and leave out
+  nights whose training load is unknown. A night carries its morning's date, so training belongs to the next night's date.
+- **A night stands out** only when HRV and heart rate leave the range in opposite directions, or one passes 2 SD.
+- **Not done:** alcohol and travel (not logged), a 60-day baseline, and cycle data, which is never read here.
