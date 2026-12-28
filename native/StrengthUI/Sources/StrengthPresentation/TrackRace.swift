@@ -7,8 +7,8 @@ import CoreGraphics
 #endif
 import Foundation
 
-public struct TrackRace: Equatable, Sendable {
-    public struct Runner: Equatable, Sendable, Identifiable {
+public struct TrackRace: Hashable, Sendable {
+    public struct Runner: Hashable, Sendable, Identifiable {
         /// The rep's id; the older session's runner has -1.
         public var id: Int
         /// "1", or the older session's day.
