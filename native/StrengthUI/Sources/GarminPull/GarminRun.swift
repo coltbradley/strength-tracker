@@ -596,7 +596,7 @@ final class GarminRun {
         // Turned away just now: one question less.
         if due("threshold_ask_after"), result.fitness["vo2max"]?.string != "later", left(limits.seconds) {
             let said = try await ask("threshold", "/biometric-service/heartRateZones/v2", "heart rate zones", GarminReadings.threshold)
-            if let bpm = said ?? nil, try await keep("threshold", "threshold", ["bpm": .int(bpm)])?["proposed"]?.bool == true {
+            if case .some(.some(let bpm)) = said, try await keep("threshold", "threshold", ["bpm": .int(bpm)])?["proposed"]?.bool == true {
                 result.fitness["threshold"] = .string("proposed")
             }
             patch["threshold_ask_after"] = wait("threshold")
