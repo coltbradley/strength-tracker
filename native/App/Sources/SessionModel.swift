@@ -138,7 +138,7 @@ struct Draft: Equatable {
 /// What the lifter has entered on the finish, kept across a "Back".
 struct EndDraft: Equatable {
     var rpe: Double?
-    var bodyweight = ""
+    var bodyweight = WeighIn()
     var note = ""
 }
 
@@ -228,6 +228,8 @@ final class SessionModel {
     /// Exercises added mid-session (session-local until they have sets).
     private var extras: [ExtraExercise] = []
     private var planLoaded = false
+    /// The day's plan could be read neither from the server nor from this phone.
+    private(set) var isPlanMissing = false
 
     /// The reads go together, and the plan shows as soon as it is here: in
     /// turn, each with its own time limit, they held the screen blank for a
@@ -243,10 +245,12 @@ final class SessionModel {
         async let setsRead = reads.sessionSets(sessionId: sessionId)
 
         var rx: [ResolvedPrescription] = []
-        if let pw = session.plannedWorkoutId, let r = await reads.prescriptions(plannedWorkoutId: pw) {
-            rx = r.value
-            asOf = r.fetchedAt
-            stale = r.stale
+        if let pw = session.plannedWorkoutId {
+            let r = await reads.prescriptions(plannedWorkoutId: pw)
+            rx = r?.value ?? []
+            asOf = r?.fetchedAt
+            stale = r?.stale
+            isPlanMissing = r == nil
         }
         let sorted = rx.sorted { $0.position < $1.position }
         rxRows = sorted.map(RxRow.init)
@@ -610,16 +614,13 @@ final class SessionModel {
             }
         } else if let b = bracket, !e.isTick {
             if let entered = b.enteredLoad, let eu = b.enteredUnit.flatMap(LoadUnit.init(rawValue:)), eu == unit,
-               (b.loadEntry ?? "total") == mode.rawValue, b.loadPctTm == nil {
+               b.loadEntry == mode.rawValue, b.loadPctTm == nil {
                 load = jsNumberText(entered)
             } else if let kg = b.resolvedLoadKg ?? b.loadKg {
                 let side = mode == .perSide ? kg / 2 : kg
-                load = jsNumberText(stagedPlanValue(sideKg: side, unit: unit, stepKg: presentation(e).stepKg))
-                // Beside one hand's number, the plan says whether it is one hand's too.
-                let asWritten = WrittenSet(kg: kg, entry: b.loadPctTm == nil ? b.loadEntry : nil, enteredLoad: b.enteredLoad, enteredUnit: b.enteredUnit,
-                                           reps: 0, seconds: nil)
-                let isWhole = mode == .perSide && (b.loadPctTm != nil || b.loadEntry != LoadEntryMode.perSide.rawValue)
-                source = "plan \(SetWords.load(asWritten, unit))\(isWhole ? " in all" : "")"
+                let staged = stagedPlanValue(sideKg: side, unit: unit, stepKg: presentation(e).stepKg)
+                load = jsNumberText(staged)
+                source = PlanWords.source(plannedLine(b), beside: staged, mode, unit)
             }
         }
         // Neither carried nor planned: this exercise's last set here, then last
@@ -648,8 +649,13 @@ final class SessionModel {
     }
 
     func setUnit(_ u: LoadUnit) {
-        // A staged number keeps the pair it was typed as; the new unit only quotes it.
-        for (k, d) in drafts {
+        guard u != unit else { return }
+        end.bodyweight.change(from: unit, to: u)
+        // A number still the plan's or last time's is staged afresh in the new
+        // unit, with what it quotes. Any other keeps the pair it was typed as;
+        // the new unit only quotes it.
+        let untouched = drafts.filter { $0.value.source != nil }
+        for (k, d) in drafts where d.source == nil {
             guard let t = d.typedForWrite(unit), t.value > 0 else { continue }
             var next = d
             next.carried = TypedValue(value: t.value, unit: t.unit)
@@ -658,6 +664,13 @@ final class SessionModel {
             drafts[k] = next
         }
         unit = u
+        for (k, d) in untouched {
+            drafts[k] = nil
+            guard let e = entries.first(where: { $0.id == k }) else { continue }
+            var next = draft(for: e)
+            (next.reps, next.rpe, next.durationSeconds) = (d.reps, d.rpe, d.durationSeconds)
+            drafts[k] = next
+        }
         try? account.log.setValue(u.rawValue, for: "session_unit:\(session.id)")
     }
 
@@ -748,7 +761,10 @@ final class SessionModel {
         }
         // Next: the member still owing this round, else the next round's
         // first; once the whole run is finished, the first unfinished entry.
-        let upNext = decision.next.flatMap { id in entries.first { $0.id == id } } ?? firstUnfinished()
+        // A lift with no plan is "met" after one set, but only the lifter knows
+        // whether more is coming: it stays open, with "Up next" under it.
+        let upNext = decision.next.flatMap { id in entries.first { $0.id == id } }
+            ?? (e.brackets.isEmpty ? entries.first { $0.id == e.id } : firstUnfinished())
         openEntryId = upNext?.id ?? openEntryId
         if decision.startsRest {
             // After a superset's own last set, and when nothing is left, the
@@ -902,12 +918,18 @@ final class SessionModel {
     /// The bracket a set may name: the plan's own row, never one made here.
     static func link(_ b: ResolvedPrescription?) -> String? { Entries.isLocalBracket(b?.id) ? nil : b?.id }
 
+    /// Whether the exercise `id` can be done in place of `e`.
+    func swapChoice(_ e: Entry, _ id: String) -> SwapChoice {
+        SwapChoice.of(id, replacing: e.exerciseId, goingBackTo: setsFor(e).isEmpty ? replaced(by: e)?.exerciseId : nil,
+                      workout: Set(entries.map(\.exerciseId)))
+    }
+
     /// Do `x` in place of `e`: `e` is skipped, `x` is an added exercise, and the
     /// plan is not touched. `x` takes over the sets and reps `e` still owed.
     /// Taken back by `unskip(e)` until a set of `x` is logged.
     @discardableResult
     func swap(_ e: Entry, for x: ExerciseInfo, reason: String?) -> Bool {
-        guard ready, x.id != e.exerciseId else { return false }
+        guard ready, swapChoice(e, x.id) == .open else { return false }
         // Changing one's mind about a stand-in replaces it, and leaves no trace of it.
         if let origin = replaced(by: e), setsFor(e).isEmpty {
             let words = (reason ?? "").isEmpty ? skips[origin.id]?.reason : reason
@@ -915,15 +937,10 @@ final class SessionModel {
             openEntryId = origin.id
             return x.id == origin.exerciseId || swap(origin, for: x, reason: words)
         }
-        let isHere = entries.contains { $0.exerciseId == x.id }
-        if !isHere {
-            addExtra(ExtraExercise(id: x.id, name: x.name, equipment: x.equipment, insteadOf: e.id, scheme: owed(e, by: x)))
-        }
+        addExtra(ExtraExercise(id: x.id, name: x.name, equipment: x.equipment, insteadOf: e.id, scheme: owed(e, by: x)))
         skip(e, scope: .exercise, reason: reason)
-        if !isHere {
-            skips[e.id]?.instead = x.id
-            persistSkips()
-        }
+        skips[e.id]?.instead = x.id
+        persistSkips()
         openEntryId = entries.first { $0.exerciseId == x.id }?.id
         return true
     }
@@ -1118,7 +1135,7 @@ final class SessionModel {
             // No longer an empty session (or not one we can discard): End only.
             endCount = nil
             discardNotice = hasSets
-                ? "A set from another device reached this session first. The workout is staying in your history, so end the session instead."
+                ? "A set from another device reached this session first. The workout is staying in your history, so finish it instead."
                 : "The server refused this discard. The session is still open; check Sync status for details."
         }
         return outcome

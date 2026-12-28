@@ -154,10 +154,12 @@ struct SessionView: View {
         Button { mode = m } label: {
             Text(title).font(Typeface.sans(15, .bold))
                 .foregroundStyle(mode == m ? Theme.onAccent : Theme.textDim)
-                .frame(minWidth: 56, minHeight: 40)
+                .frame(minWidth: 56, minHeight: Theme.minTarget)
                 .background(mode == m ? Theme.accent : .clear, in: Capsule())
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(mode == m ? .isSelected : [])
         .accessibilityIdentifier("mode-\(title.lowercased())")
     }
 
@@ -201,6 +203,11 @@ struct SessionView: View {
                         Button("Finish session") { finishing = true }.buttonStyle(KeyButtonStyle())
                     }
                     upNext(after: e)
+                } else if !model.loading, model.isPlanMissing {
+                    Text("This workout’s plan isn’t on this phone, and it could not be read. Try again with a connection, or add an exercise.")
+                        .font(Words.body).foregroundStyle(Theme.textDim)
+                    Button("Try again") { Task { await model.load() } }.buttonStyle(KeyButtonStyle())
+                    Button("Add exercise") { adding = true }.buttonStyle(KeyButtonStyle())
                 } else if !model.loading {
                     Text("No exercises yet. Add one to start logging.").font(Typeface.sans(16)).foregroundStyle(Theme.textDim)
                     Button("Add exercise") { adding = true }.buttonStyle(KeyButtonStyle())
@@ -216,7 +223,7 @@ struct SessionView: View {
     func progress(_ e: Entry) -> some View {
         let isWarmup = model.nextKind(e) == .warmup
         let total = isWarmup ? e.warmupSets : e.targetSets
-        Text(model.step(e)).eyebrow(size: 14).accessibilityIdentifier("step")
+        Text(model.step(e)).eyebrow(size: 14).rolls(model.step(e)).accessibilityIdentifier("step")
         if total > 0 {
             SetSegments(done: min(isWarmup ? model.count(e, .warmup) : model.progress(e), total), total: total)
         }
@@ -315,7 +322,7 @@ struct SessionView: View {
                 }
                 HStack(spacing: Tokens.s6) {
                     Button("Home") { app.presentedSession = nil }.buttonStyle(KeyButtonStyle(height: Tokens.tap, size: 18))
-                    Button("Finish") { finishing = true }.buttonStyle(KeyButtonStyle(height: Tokens.tap, size: 18))
+                    Button("Finish session") { finishing = true }.buttonStyle(KeyButtonStyle(height: Tokens.tap, size: 18))
                         .accessibilityIdentifier("list-finish")
                 }
                 .padding(.top, Tokens.s6)
@@ -690,7 +697,7 @@ struct Dock: View {
                                caption: "sec", minusLabel: "Shorter", plusLabel: "Longer") {
                         Text("\(d.wrappedValue.durationSeconds)").font(Typeface.sans(44, .heavy, relativeTo: .largeTitle).monospacedDigit())
                             .lineLimit(1).minimumScaleFactor(0.5)
-                            .contentTransition(.numericText())
+                            .rolls(d.wrappedValue.durationSeconds)
                             .foregroundStyle(Theme.text)
                     }
                     .frame(width: 150)
@@ -700,7 +707,7 @@ struct Dock: View {
                                caption: "reps", minusLabel: "Fewer reps", plusLabel: "More reps") {
                         Text("\(d.wrappedValue.reps)").font(Typeface.sans(44, .heavy, relativeTo: .largeTitle).monospacedDigit())
                             .lineLimit(1).minimumScaleFactor(0.5)
-                            .contentTransition(.numericText())
+                            .rolls(d.wrappedValue.reps)
                             .foregroundStyle(Theme.text)
                             .accessibilityIdentifier("reps-value")
                     }
@@ -807,9 +814,7 @@ struct NumberCard<Value: View>: View {
     var body: some View {
         HStack(spacing: 0) {
             if let minus {
-                Button(action: minus) { Image(systemName: "minus").font(.system(size: 22, weight: .semibold)) }
-                    .frame(width: Theme.minTarget, height: 64)
-                    .accessibilityLabel(minusLabel)
+                key("minus", minus).accessibilityLabel(minusLabel)
             }
             VStack(spacing: 0) {
                 value()
@@ -817,15 +822,37 @@ struct NumberCard<Value: View>: View {
             }
             .frame(maxWidth: .infinity)
             if let plus {
-                Button(action: plus) { Image(systemName: "plus").font(.system(size: 22, weight: .semibold)) }
-                    .frame(width: Theme.minTarget, height: 64)
-                    .accessibilityLabel(plusLabel)
+                key("plus", plus).accessibilityLabel(plusLabel)
             }
         }
         .foregroundStyle(Theme.text)
         .frame(minHeight: 84)
         .background(Theme.card, in: RoundedRectangle(cornerRadius: Tokens.rPanel))
     }
+
+    /// The whole frame takes the tap: around the button, it would be the thin sign alone.
+    private func key(_ sign: String, _ act: @escaping () -> Void) -> some View {
+        Button(action: act) {
+            Image(systemName: sign).font(.system(size: 22, weight: .semibold))
+                .frame(width: Theme.minTarget, height: 64)
+                .contentShape(Rectangle())
+        }
+    }
+}
+
+/// A number that rolls to its next value, or simply changes under Reduce Motion.
+private struct Rolling<Value: Equatable>: ViewModifier {
+    let value: Value
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content.contentTransition(reduceMotion ? .identity : .numericText())
+            .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: value)
+    }
+}
+
+extension View {
+    func rolls<Value: Equatable>(_ value: Value) -> some View { modifier(Rolling(value: value)) }
 }
 
 // MARK: - sheets
@@ -898,6 +925,7 @@ struct CorrectionSheet: View {
                 Text("It no longer counts anywhere.")
             }
             .onAppear {
+                model.error = nil // an earlier refusal is not about this
                 load = model.correctionPrefill(original).text
                 reps = original.reps
                 seconds = original.durationSeconds ?? 0
@@ -915,19 +943,19 @@ struct CorrectionSheet: View {
             NumberCard(minus: { seconds = max(1, seconds - 5) }, plus: { seconds = min(7200, seconds + 5) },
                        caption: "sec", minusLabel: "Shorter", plusLabel: "Longer") {
                 Text("\(seconds)").font(Typeface.sans(40, .heavy).monospacedDigit()).foregroundStyle(Theme.text)
-                    .minimumScaleFactor(0.5).lineLimit(1)
+                    .minimumScaleFactor(0.5).lineLimit(1).rolls(seconds)
             }
         } else {
             NumberCard(minus: { reps = max(0, reps - 1) }, plus: { reps = min(100, reps + 1) },
                        caption: "reps", minusLabel: "Fewer reps", plusLabel: "More reps") {
-                Text("\(reps)").font(Typeface.sans(40, .heavy).monospacedDigit()).foregroundStyle(Theme.text)
+                Text("\(reps)").font(Typeface.sans(40, .heavy).monospacedDigit()).foregroundStyle(Theme.text).rolls(reps)
             }
         }
     }
 }
 
 /// Finish: how long and how much, each lift beside its last time, then what
-/// only the lifter can say, with End session always in reach.
+/// only the lifter can say, with Finish session always in reach.
 struct EndView: View {
     @Bindable var model: SessionModel
     /// The ended session, or nil when it was discarded.
@@ -935,12 +963,7 @@ struct EndView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
 
-    /// The typed weigh-in as stored kg (two decimals); nil when blank.
-    var bodyweightKg: Double? {
-        guard let v = Double(model.end.bodyweight.replacingOccurrences(of: ",", with: ".")) else { return nil }
-        return Bodyweight.storedKg(typed: v, unit: model.unit)
-    }
-    var bodyweightProblem: Bool { !model.end.bodyweight.isEmpty && !(bodyweightKg.map(Bodyweight.isValid) ?? false) }
+    var bodyweightProblem: String? { model.end.bodyweight.problem(in: model.unit) }
     var isEmpty: Bool { model.endCount?.confirmedEmpty == true }
 
     var body: some View {
@@ -963,7 +986,10 @@ struct EndView: View {
         }
         .background(Theme.paper.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
-        .task { await model.confirmEmptiness() }
+        .task {
+            model.error = nil // an earlier refusal is not about finishing
+            await model.confirmEmptiness()
+        }
         // A discard that was waiting to sync settles when the log changes.
         .onChange(of: app.logRevision) { _, _ in
             if model.discardAttempt != nil, case .discarded? = model.resolveDiscard() { discarded() }
@@ -1006,20 +1032,16 @@ struct EndView: View {
     }
 
     var bodyweight: some View {
-        VStack(alignment: .leading, spacing: Tokens.s4) {
-            HStack {
-                Text("Bodyweight (optional)").font(Words.strong).foregroundStyle(Theme.text)
-                Spacer()
-                TextField("—", text: $model.end.bodyweight).keyboardType(.decimalPad).multilineTextAlignment(.trailing)
-                    .font(Typeface.sans(20, .heavy).monospacedDigit()).foregroundStyle(Theme.text)
-                    .frame(maxWidth: 110, minHeight: Theme.minTarget)
-                    .accessibilityLabel("Bodyweight")
-                    .accessibilityIdentifier("end-bodyweight")
-                Text(model.unit.rawValue).font(Words.body).foregroundStyle(Theme.textDim)
-            }
-            if bodyweightProblem {
-                Text("Bodyweight is between 1 and 400 kg.").font(Words.note).foregroundStyle(Theme.danger)
-            }
+        HStack {
+            Text("Bodyweight (optional)").font(Words.strong).foregroundStyle(Theme.text)
+            Spacer()
+            TextField("—", text: Binding(get: { model.end.bodyweight.text }, set: { model.end.bodyweight.type($0) }))
+                .keyboardType(.decimalPad).multilineTextAlignment(.trailing)
+                .font(Typeface.sans(20, .heavy).monospacedDigit()).foregroundStyle(Theme.text)
+                .frame(maxWidth: 110, minHeight: Theme.minTarget)
+                .accessibilityLabel("Bodyweight")
+                .accessibilityIdentifier("end-bodyweight")
+            Text(model.unit.rawValue).font(Words.body).foregroundStyle(Theme.textDim)
         }
     }
 
@@ -1034,12 +1056,13 @@ struct EndView: View {
 
     var actions: some View {
         VStack(alignment: .leading, spacing: Tokens.s6) {
-            if let e = model.error { Text(e).font(Words.note).foregroundStyle(Theme.danger) }
+            // Above the button it holds back, wherever the page is scrolled to.
+            if let problem = bodyweightProblem ?? model.error { Text(problem).font(Words.note).foregroundStyle(Theme.danger) }
             if isEmpty {
                 // An accidental start must not mark the planned day DONE: with
                 // nothing logged AND the server agreeing, discard leads. An
                 // unconfirmed zero never gets here.
-                Text("Nothing was logged. Discard it, or end it and count the day as done.")
+                Text("Nothing was logged. Discard it, or finish it and count the day as done.")
                     .font(Words.body).foregroundStyle(Theme.text)
                 Button(model.discardAttempt == nil ? "Discard empty session" : "Discard waiting for sync…") {
                     Task {
@@ -1049,12 +1072,12 @@ struct EndView: View {
                 .buttonStyle(PrimaryButtonStyle(height: Tokens.tapLog, size: 22))
                 .disabled(model.discardAttempt != nil)
                 .accessibilityIdentifier("discard")
-                Button("End anyway (counts as done)", action: end)
+                Button("Finish anyway (counts as done)", action: end)
                     .buttonStyle(KeyButtonStyle(height: Tokens.tap, size: 18))
                     .disabled(model.discardAttempt != nil)
                     .accessibilityIdentifier("finish")
             } else {
-                Button("End session", action: end)
+                Button("Finish session", action: end)
                     .buttonStyle(PrimaryButtonStyle(height: Tokens.tapLog, size: 22))
                     .disabled(model.discardAttempt != nil)
                     .accessibilityIdentifier("finish")
@@ -1070,8 +1093,8 @@ struct EndView: View {
     }
 
     func end() {
-        guard !bodyweightProblem,
-              let summary = model.finish(sessionRpe: model.end.rpe, bodyweightKg: bodyweightKg, note: model.end.note)
+        guard bodyweightProblem == nil,
+              let summary = model.finish(sessionRpe: model.end.rpe, bodyweightKg: model.end.bodyweight.kg(in: model.unit), note: model.end.note)
         else { return }
         onEnded(summary)
     }
@@ -1159,7 +1182,10 @@ struct NoteSheet: View {
             .navigationTitle("Note")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
-            .onAppear { text = model.notes[target.id] ?? "" }
+            .onAppear {
+                model.error = nil
+                text = model.notes[target.id] ?? ""
+            }
         }
         .presentationDetents([.medium])
     }

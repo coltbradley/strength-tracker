@@ -14,6 +14,8 @@ struct ExercisePicker: View {
     var allowsNew = true
     /// Nothing is listed until something is typed, where a shorter list leads.
     var isQuiet = false
+    /// Where one lift takes another's place: which are left out, and which are listed but not to be picked.
+    var choice: (ExerciseInfo) -> SwapChoice = { _ in .open }
     /// The list, once it is here: what this phone holds first, then the server's.
     var onLoad: (([ExerciseInfo]) -> Void)?
     let pick: (ExerciseInfo) -> Void
@@ -28,7 +30,8 @@ struct ExercisePicker: View {
     var typed: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
-        let results = isQuiet && typed.isEmpty ? [] : ExerciseLibrary.search(library, query)
+        let found = isQuiet && typed.isEmpty ? [] : ExerciseLibrary.search(library, query)
+        let results = found.filter { choice($0) != .current }
         Section {
             TextField("Search exercises", text: $query)
                 .autocorrectionDisabled()
@@ -43,16 +46,19 @@ struct ExercisePicker: View {
                     }
                 }
             ForEach(results) { x in
-                Button { pick(x) } label: { ExerciseRowLabel(x) }.accessibilityIdentifier("add-pick-\(x.id)")
+                let isHere = choice(x) == .inWorkout
+                Button { pick(x) } label: { ExerciseRowLabel(x, instead: isHere ? SwapChoice.hereAlready : nil) }
+                    .disabled(isHere)
+                    .accessibilityIdentifier("add-pick-\(x.id)")
             }
             if library.isEmpty {
                 Text(failed ? "The exercise list isn’t on this phone yet. It needs a connection the first time." : "Loading exercises…")
                     .foregroundStyle(Theme.textDim)
             } else if results.isEmpty, !typed.isEmpty {
-                Text("No exercise matches “\(typed)”.").foregroundStyle(Theme.textDim)
+                Text(found.isEmpty ? "No exercise matches “\(typed)”." : "Nothing else matches “\(typed)”.").foregroundStyle(Theme.textDim)
             }
             if allowsNew, !typed.isEmpty {
-                Button(results.isEmpty ? "Add “\(typed)” as a new exercise" : "Not here? Add “\(typed)”") { adding = true }
+                Button(found.isEmpty ? "Add “\(typed)” as a new exercise" : "Not here? Add “\(typed)”") { adding = true }
                     .accessibilityIdentifier("new-exercise")
             }
         }
@@ -79,11 +85,18 @@ struct ExercisePicker: View {
 
 struct ExerciseRowLabel: View {
     let x: ExerciseInfo
-    init(_ x: ExerciseInfo) { self.x = x }
+    /// Why it cannot be picked, said in place of its equipment.
+    let instead: String?
+    init(_ x: ExerciseInfo, instead: String? = nil) {
+        self.x = x
+        self.instead = instead
+    }
     var body: some View {
         VStack(alignment: .leading) {
-            Text(x.name).font(Typeface.sans(17, .bold)).foregroundStyle(Theme.text)
-            if let eq = x.equipment { Text(eq).font(Typeface.mono(13)).foregroundStyle(Theme.textDim) }
+            Text(x.name).font(Typeface.sans(17, .bold)).foregroundStyle(instead == nil ? Theme.text : Theme.textDim)
+            if let instead {
+                Text(instead).font(Words.note).foregroundStyle(Theme.textDim)
+            } else if let eq = x.equipment { Text(eq).font(Typeface.mono(13)).foregroundStyle(Theme.textDim) }
         }
         .frame(minHeight: 44)
     }
