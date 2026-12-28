@@ -49,6 +49,18 @@ private func row(_ id: String, _ startedAt: String) -> OpenSessionRow {
 }
 
 @Suite struct OpenSessionsTests {
+    @Test func aWorkoutStartedDuringTheSweepIsNeverAnOrphan() {
+        let row = OpenSessionRow(id: "s", plannedWorkoutId: nil, startedAt: "2026-12-08T18:00:00.000Z")
+        func left(active: String? = nil, since: Set<String> = [], pending: Set<String> = []) -> String? {
+            OpenSessions.unclaimed(row, activeId: active, startedSince: since, pendingUpdateIds: pending)?.id
+        }
+        #expect(left(active: "s") == nil, "it is the one in hand")
+        #expect(left(since: ["s"]) == nil, "begun and already closed here")
+        #expect(left(pending: ["s"]) == nil)
+        #expect(left(active: "other", since: ["other"]) == "s")
+        #expect(left() == "s", "begun here before, its pointer lost: the card is the way back")
+    }
+
     @Test func anEmptyStaleSessionThisDeviceHoldsIsDiscarded() async throws {
         let port = FakeOpenSessions([row("mine", yesterday)])
         let r = try await OpenSessions.sync(activeId: "mine", today: today, localDayOf: day, port: port)

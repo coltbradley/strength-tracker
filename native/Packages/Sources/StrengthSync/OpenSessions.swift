@@ -193,6 +193,17 @@ public enum OpenSessions {
         return out
     }
 
+    /// The orphan to show once the sweep has answered. A workout can start on
+    /// this phone while it is asking, and the server then lists that one too:
+    /// what this phone holds now, began since (`startedSince`), or has an
+    /// unsent finish or discard for is not a session it lost track of. One it
+    /// began earlier and holds no pointer to still is.
+    public static func unclaimed(_ orphan: OpenSessionRow?, activeId: String?, startedSince: Set<String>,
+                                 pendingUpdateIds: Set<String>) -> OpenSessionRow? {
+        guard let orphan, orphan.id != activeId, !startedSince.contains(orphan.id), !pendingUpdateIds.contains(orphan.id) else { return nil }
+        return orphan
+    }
+
     /// The later of two timestamps (parsed when both parse, else as text).
     static func later(_ a: String, _ b: String) -> String {
         if let da = ISOTime.date(a), let db = ISOTime.date(b) { return da >= db ? a : b }

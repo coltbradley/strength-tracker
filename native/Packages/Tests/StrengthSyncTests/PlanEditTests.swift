@@ -131,6 +131,22 @@ private func service(_ rec: Recorder, log: MutationLog? = nil) -> PlanEditServic
         #expect(throws: PlanEditError.self) { try PlanEditor.rowPatch(sets: 3, repsMin: 8, repsMax: 5, restSeconds: nil, load: nil) }
     }
 
+    @Test func theRowEditorSendsOnlyWhatChanged() throws {
+        var r = rx("a", "squat", pos: 0)
+        r.setType = .backoff
+        func changes(sets: Int = 3, rest: Int? = nil, warmup: Bool = false) throws -> [String: PlanValue] {
+            try PlanEditor.rowChanges(r, sets: sets, repsMin: 5, repsMax: 5, restSeconds: rest, load: nil, warmup: warmup)
+        }
+        #expect(try changes().isEmpty, "an untouched row writes nothing")
+        #expect(try changes(sets: 4) == ["sets": .int(4)], "no rest is made up, and a back-off set stays one")
+        #expect(try changes(rest: 90) == ["rest_seconds": .int(90)])
+        #expect(try changes(warmup: true) == ["set_type": .string("warmup")])
+        r.restSeconds = 90
+        #expect(try changes() == ["rest_seconds": .null], "a rest taken away is cleared")
+        r.setType = .warmup
+        #expect(try changes(rest: 90) == ["set_type": .string("working")])
+    }
+
     @Test func locksAreRefusalsInThePWAsWords() {
         #expect(PlanEditError.from(code: "23001", message: "x") == .refused(
             "You've already logged sets for this workout, so its exercise plan is locked. Keep the training history intact and edit a future day instead."))

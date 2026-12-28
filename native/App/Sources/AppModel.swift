@@ -488,19 +488,24 @@ final class AppModel {
     // MARK: starting a workout
 
     /// The session insert is durable in the log BEFORE the pointer to it exists.
-    func startSession(_ w: PlannedWorkout?) {
-        guard let log = account?.log, activeSession == nil else { return }
-        let s = ActiveSession(id: UUID().uuidString.lowercased(), plannedWorkoutId: w?.id,
-                              startedAt: ISOTime.string(Date()), label: w?.label ?? "Workout")
+    /// False, with the reason in `notice`, when this phone could not save it.
+    @discardableResult
+    func startSession(_ w: PlannedWorkout?) -> Bool {
+        guard let log = account?.log, activeSession == nil else { return true }
+        let s = ActiveSession(id: UUID().uuidString.lowercased(), plannedWorkoutId: w?.id, startedAt: ISOTime.string(Date()),
+                              label: w.map { DayTitle.of($0.label, index: $0.dayIndex) } ?? "Workout")
         do {
             try SessionWrites.startSession(log, SessionInsert(id: s.id, plannedWorkoutId: s.plannedWorkoutId, startedAt: s.startedAt))
         } catch {
-            return
+            notice = "Couldn’t start. This phone could not save the session: \(error.localizedDescription)"
+            return false
         }
+        notice = nil
         setActive(s)
         flush()
         RestController.requestPermission()
         presentedSession = s
+        return true
     }
 
     // MARK: open sessions (ST-148: the overnight sweep and the orphan card)
@@ -519,6 +524,7 @@ final class AppModel {
         guard sweepGate.shouldRun(holdingLiveSession: held != nil) else { return }
         // Flush first, so a finish or discard queued offline is not mistaken
         // for an abandoned session; whatever is still queued is excluded.
+        let begun = startedHere(account)
         await account.flushNow()
         do {
             let pending = try SessionWrites.pendingUpdateSessionIds(account.log)
@@ -535,11 +541,17 @@ final class AppModel {
                 notice = r.autoCompleted == 1 ? "An unfinished session from a past day was auto-completed"
                     : "\(r.autoCompleted) unfinished sessions were auto-completed"
             }
-            orphan = r.orphan
+            // Asked before this answer: a workout may have started, or closed, meanwhile.
+            orphan = OpenSessions.unclaimed(r.orphan, activeId: activeSession?.id, startedSince: startedHere(account).subtracting(begun),
+                                            pendingUpdateIds: try SessionWrites.pendingUpdateSessionIds(account.log))
             refreshLocal()
         } catch {
             // Offline or refused: the next run reconciles.
         }
+    }
+
+    private func startedHere(_ account: Account) -> Set<String> {
+        Set(((try? account.log.all()) ?? []).filter { $0.name == .insertSession }.compactMap(\.sessionId))
     }
 
     /// The orphan card's Resume and Finish: take the open session over on this
@@ -587,6 +599,8 @@ final class AppModel {
     func setActive(_ s: ActiveSession?) {
         try? account?.log.setValue(s, for: "active_session")
         activeSession = s
+        // The session in hand is never also one to pick up or discard.
+        if s != nil { orphan = nil }
         activityFiles.send()
     }
 
