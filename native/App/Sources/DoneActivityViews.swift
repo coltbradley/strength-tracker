@@ -1,0 +1,100 @@
+// The runs and ski days a watch recorded, beside the lifting on Today: a word in
+// the week strip and a quiet line that opens the day. What it says is decided in
+// StrengthPresentation (DoneActivities.swift).
+//
+// Lifting never waits on any of it, as with a coach's planned runs
+// (RunningPlanViews.swift): it is read in a task of its own, with no answer
+// nothing is drawn, and it never counts a lifting day as done.
+
+import StrengthPresentation
+import StrengthReads
+import StrengthUI
+import SwiftUI
+
+@MainActor @Observable
+final class DoneActivitySide {
+    /// Named here so a lifting screen need not import the presentation module.
+    typealias Days = [String: [DoneActivity]]
+
+    private(set) var days: Days = [:]
+    private(set) var source: RunReads.Source?
+    private(set) var zone: TimeZone?
+    private var owner: String?
+
+    func load(_ app: AppModel) async {
+        if owner != app.account?.ownerId {
+            // One person's days are never drawn for another.
+            owner = app.account?.ownerId
+            days = [:]
+        }
+        guard let source = RunReads.source(for: app) else { return }
+        self.source = source
+        // The account's own calendar, never the phone's in its place.
+        guard let zone = AccountDay.zone(await source.accountTimeZone()), !Task.isCancelled else { return }
+        guard let page = await source.activities(limit: 30), !Task.isCancelled else { return }
+        self.zone = zone
+        days = DoneActivities.byDay(page.value, timeZone: zone)
+    }
+}
+
+/// What was done on one day, one line each. Nothing when there was nothing.
+struct DoneActivityRows: View {
+    let done: DoneActivitySide
+    let day: String
+
+    @State private var open: DoneActivity?
+
+    var body: some View {
+        let items = done.days[day] ?? []
+        if !items.isEmpty {
+            VStack(alignment: .leading, spacing: Tokens.s4) {
+                Text("Recorded today").eyebrow(weight: .bold)
+                ForEach(items) { row($0) }
+            }
+            .padding(.top, Tokens.s4)
+            .sheet(item: $open) { page($0) }
+        }
+    }
+
+    private func row(_ item: DoneActivity) -> some View {
+        Button { open = item } label: {
+            HStack(spacing: Tokens.s5) {
+                Image(systemName: item.symbol).foregroundStyle(Theme.textDim).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: Tokens.s1) {
+                    Text(verbatim: item.title).font(Typeface.sans(16, .bold)).foregroundStyle(Theme.text)
+                    if let facts = item.facts { Text(facts).font(Typeface.sans(15)).foregroundStyle(Theme.textDim) }
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").foregroundStyle(Theme.textDim).accessibilityHidden(true)
+            }
+            .frame(minHeight: Theme.minTarget)
+            .cardStyle()
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("done-activity-\(item.id)")
+    }
+
+    @ViewBuilder private func page(_ item: DoneActivity) -> some View {
+        if let source = done.source, let zone = done.zone {
+            NavigationStack {
+                ActivityScreen(reads: source, id: item.id, timeZone: zone, reload: 0)
+                    .background(Theme.paper)
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { open = nil } } }
+            }
+            .routeMaps()
+        }
+    }
+}
+
+extension View {
+    /// The app's map and colours for the endurance pages. Set outside the
+    /// navigation stack: a pushed page does not see what is set inside it.
+    func routeMaps() -> some View {
+        environment(\.routeMap) { AnyView(RunMap(asked: $0)) }
+            .environment(\.skiMap) { SkiGround.pack(for: $0) }
+            .environment(\.screenColors, ScreenColors(page: Theme.paper, card: Theme.card))
+    }
+}

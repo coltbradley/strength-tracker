@@ -30,8 +30,7 @@ export function registerDeleteProgram(
         "sessions and sets are NEVER touched (their links to the plan are " +
         "nulled). Unconfirmed programs delete freely; deleting a CONFIRMED " +
         "program requires confirm_delete_confirmed=true, only after the user " +
-        "explicitly approved it in chat. Find ids via the program list " +
-        "returned by upsert_program/confirm_program, or ask the user.",
+        "explicitly approved it in chat. Find ids with list_programs.",
       annotations: {
         readOnlyHint: false,
         destructiveHint: true,

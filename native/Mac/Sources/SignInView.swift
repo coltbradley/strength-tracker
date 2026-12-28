@@ -3,6 +3,7 @@
 // without an invite is told so, never given an account.
 
 import StrengthAuth
+import StrengthStyle
 import SwiftUI
 
 struct SignInView: View {
@@ -18,13 +19,13 @@ struct SignInView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Strength Log").font(.largeTitle.weight(.heavy))
+            Text("Strength Log").font(Words.figure).foregroundStyle(Theme.text)
             if let sentTo {
                 Text("We sent a 6-digit code to \(sentTo). Check your email and type the code in below.")
                     .fixedSize(horizontal: false, vertical: true)
                 TextField("6-digit code", text: $code, prompt: Text("123456"))
                     .textContentType(.oneTimeCode)
-                    .font(.title2.monospacedDigit())
+                    .font(Typeface.mono(20))
                     .onSubmit(verify)
                 Button(busy ? "Signing in…" : "Sign In", action: verify)
                     .keyboardShortcut(.defaultAction)

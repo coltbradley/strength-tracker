@@ -22,6 +22,17 @@ struct PostgRESTEnduranceReadsTests {
         #expect(server.query("activities")["discarded_at"] == ["is.null"])
     }
 
+    @Test("one more than asked for says there are older ones")
+    func older() async throws {
+        let server = StubServer()
+        let two = Self.run.replacingOccurrences(of: #""a1""#, with: #""a2""#)
+        server.route("v_live_activities", 200, "[\(Self.run),\(two)]")
+        let cut = try #require(await makeReads(server).activities(limit: 1)).value
+        #expect(cut.activities.map(\.id) == ["a1"] && cut.hasOlder == true)
+        #expect(server.query("v_live_activities")["limit"] == ["2"])
+        #expect(try #require(await makeReads(server).activities(limit: 2)).value.hasOlder == false)
+    }
+
     @Test("no activities: one request and an empty page")
     func empty() async throws {
         let server = StubServer()
@@ -62,10 +73,119 @@ struct PostgRESTEnduranceReadsTests {
         #expect(server.tables == ["v_live_activities"])
     }
 
-    @Test("a copy saved before zones existed still opens")
+    @Test("a copy saved before zones or ski legs existed still opens")
     func savedBeforeZones() throws {
         let old = #"{"copies":[],"laps":[],"streams":[]}"#
-        #expect(try JSONDecoder().decode(ActivityDetail.self, from: Data(old.utf8)).hrZones == nil)
+        let got = try JSONDecoder().decode(ActivityDetail.self, from: Data(old.utf8))
+        #expect(got.hrZones == nil && got.skiLegs == nil)
+    }
+
+    static let ski = run.replacingOccurrences(of: #""sport":"run""#, with: #""sport":"ski","sport_raw":"alpineSkiing:resort""#)
+
+    @Test("a ski day reads its runs and lifts in order; no other sport asks for them")
+    func skiLegs() async throws {
+        let server = StubServer()
+        server.route("v_live_activities", 200, "[\(Self.ski)]")
+        server.route("v_ski_legs", 200, #"[{"leg_index":0,"kind":"lift","started_at":"2026-12-01T18:05:00+00:00","ended_at":"2026-12-01T18:12:00+00:00","vertical_m":"440.0","distance_m":1669,"max_speed_mps":null,"start_fraction":0,"end_fraction":0.0839}]"#)
+        let got = try #require(await makeReads(server).activity(id: "a1")).value
+        #expect(got.skiLegs == [SkiLeg(legIndex: 0, kind: "lift", startedAt: "2026-12-01T18:05:00+00:00", endedAt: "2026-12-01T18:12:00+00:00",
+                                       verticalM: 440, distanceM: 1_669, startFraction: 0, endFraction: 0.0839)])
+        #expect(got.activity?.sportRaw == "alpineSkiing:resort")
+        #expect(server.query("v_ski_legs")["activity_id"] == ["eq.a1"] && server.query("v_ski_legs")["order"] == ["leg_index.asc"])
+        let other = StubServer()
+        other.route("v_live_activities", 200, "[\(Self.run)]")
+        #expect(try #require(await makeReads(other).activity(id: "a1")).value.skiLegs == nil)
+        #expect(!other.tables.contains("v_ski_legs"))
+    }
+
+    @Test("a server without the view has no legs, and the rest of the day is fresh; any other refusal is one", arguments: ["PGRST205", "42P01"])
+    func noSkiView(code: String) async throws {
+        let server = StubServer()
+        server.route("v_live_activities", 200, "[\(Self.ski)]")
+        server.route("activity_routes", 200, #"[{"segments":["_p~iF~ps|U_ulLnnqC"],"km_markers":[],"trim_radius_m":200}]"#)
+        server.route("v_ski_legs", 404, #"{"code":"\#(code)","message":"Could not find the table 'public.v_ski_legs' in the schema cache"}"#)
+        let reads = makeReads(server)
+        let got = try #require(await reads.activity(id: "a1"))
+        #expect(got.stale == nil && got.value.skiLegs == nil && got.value.route != nil)
+        server.route("v_ski_legs", 403, #"{"code":"42501","message":"permission denied"}"#)
+        #expect(try #require(await reads.activity(id: "a1")).stale == .refused("permission denied"))
+    }
+
+    @Test("a ski day carries the server's own figures in the list and on its page, unknown ones as nil; nothing else asks for them")
+    func skiDays() async throws {
+        let server = StubServer()
+        server.route("v_live_activities", 200, "[\(Self.ski)]")
+        server.route("v_ski_days", 200, #"[{"activity_id":"a1","descent_m":"3214.0","descent_source":"runs","ascent_m":null,"ascent_source":null,"runs":9,"lifts":8,"climbs":0,"ski_s":4100,"lift_s":3900,"climb_s":null,"max_speed_mps":"17.40"}]"#)
+        let want = SkiTotals(activityId: "a1", descentM: 3_214, descentSource: "runs", runs: 9, lifts: 8, climbs: 0, skiS: 4_100, liftS: 3_900, maxSpeedMps: 17.4)
+        let reads = makeReads(server)
+        #expect(try #require(await reads.activity(id: "a1")).value.activity?.ski == want)
+        let page = try #require(await reads.activities(limit: 5)).value
+        #expect(page.activities.first?.ski == want)
+        #expect(server.query("v_ski_days")["activity_id"]?.first?.contains("a1") == true)
+        // As the saved copy keeps it.
+        #expect(try JSONDecoder().decode(ActivityPage.self, from: JSONEncoder().encode(page)) == page)
+
+        let other = StubServer()
+        other.route("v_live_activities", 200, "[\(Self.run)]")
+        #expect(try #require(await makeReads(other).activities(limit: 5)).value.activities.first?.ski == nil)
+        #expect(!other.tables.contains("v_ski_days"))
+    }
+
+    @Test("an older server without the day's figures: the activity keeps its own, fresh; any other refusal is one", arguments: ["PGRST205", "42P01"])
+    func noSkiDays(code: String) async throws {
+        let server = StubServer()
+        server.route("v_live_activities", 200, "[\(Self.ski)]")
+        server.route("v_ski_days", 404, #"{"code":"\#(code)","message":"Could not find the table 'public.v_ski_days' in the schema cache"}"#)
+        let reads = makeReads(server)
+        #expect(try #require(await reads.activity(id: "a1")).stale == nil)
+        let page = try #require(await reads.activities(limit: 5))
+        #expect(page.stale == nil && page.value.activities.map(\.ski) == [nil])
+        server.route("v_ski_days", 403, #"{"code":"42501","message":"permission denied"}"#)
+        #expect(try #require(await reads.activities(limit: 5)).stale == .refused("permission denied"))
+    }
+
+    @Test("the season reads every counted ski day, and keeps the side of the equator but no place")
+    func season() async throws {
+        let server = StubServer(), cache = InMemoryReadCache()
+        server.route("v_live_activities", 200, "[\(Self.ski),\(Self.ski.replacingOccurrences(of: #""a1""#, with: #""a2""#))]")
+        server.route("v_ski_days", 200, #"[{"activity_id":"a1","descent_m":"3214.0","runs":9,"lifts":8,"climbs":0}]"#)
+        server.route("activity_routes", 200, #"[{"activity_id":"a1","km_markers":[[1,-45.02345,168.7],[2,-45.03,168.7]]}]"#)
+        let reads = makeReads(server, cache: cache)
+        let got = try #require(await reads.skiDays())
+        #expect(got.stale == nil && got.value.map(\.isSouthern) == [true, nil] && got.value[0].activity.ski?.runs == 9 && got.value[1].activity.ski == nil)
+        #expect(server.query("v_live_activities")["sport"] == ["eq.ski"])
+        let saved = try #require(try cache.get("mac:ski-days"))
+        #expect(!String(decoding: saved.0, as: UTF8.self).contains("45.0"))
+        server.offline = true
+        #expect(try #require(await reads.skiDays()).stale == .offline)
+    }
+
+    @Test("no ski day asks for nothing more")
+    func noSeason() async throws {
+        let server = StubServer()
+        #expect(try #require(await makeReads(server).skiDays()).value.isEmpty)
+        #expect(Set(server.tables) == ["v_live_activities"])
+    }
+
+    @Test("a season's lines come with their own runs only, and from an older server with none")
+    func skiLines() async throws {
+        let server = StubServer()
+        server.route("activity_routes", 200, #"[{"activity_id":"a1","segments":["_p~iF~ps|U_ulLnnqC"]},{"activity_id":"a2","segments":["_p~iF~ps|U"]}]"#)
+        server.route("v_ski_legs", 200, #"[{"activity_id":"a1","leg_index":1,"kind":"run","started_at":"x","ended_at":"y","vertical_m":"440.0","distance_m":null,"max_speed_mps":null,"start_fraction":"0.1","end_fraction":"0.2"}]"#)
+        let reads = makeReads(server)
+        let got = try #require(await reads.skiLines(season: "north-2026", days: ["a1", "a2", "a3"])).value
+        #expect(got.map(\.activityId) == ["a1", "a2"] && got.map(\.runs.count) == [1, 0] && got[0].runs[0].startFraction == 0.1)
+        #expect(server.query("v_ski_legs")["kind"] == ["eq.run"])
+        // Another season's saved copy never answers for this one.
+        server.offline = true
+        #expect(await reads.skiLines(season: "south-2026", days: ["a9"]) == nil)
+
+        server.offline = false
+        server.route("v_ski_legs", 404, #"{"code":"PGRST205","message":"no view"}"#)
+        let older = try #require(await reads.skiLines(season: "north-2026", days: ["a1"]))
+        #expect(older.stale == nil && older.value.allSatisfy(\.runs.isEmpty))
+        server.route("v_ski_legs", 403, #"{"code":"42501","message":"permission denied"}"#)
+        #expect(try #require(await reads.skiLines(season: "north-2026", days: ["a1"])).stale == .refused("permission denied"))
     }
 
     @Test("one refused part serves the whole saved activity, never half of a new one")

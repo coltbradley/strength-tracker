@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { PARTS, style, THEMES } from "./style.mjs";
+import { BARE, PARTS, style, THEMES } from "./style.mjs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -55,15 +55,38 @@ test("a style reads only the addresses it was given", () => {
     assert.deepEqual(JSON.stringify(s).match(/[a-z]+:\/\/[^"]*/g).filter((u) => !/^(pmtiles|file):\/\/.*(\/pack\/|\/fonts\/)/.test(u)), []);
     for (const l of s.layers) if (l.source) assert.ok(s.sources[l.source], l.id);
     assert.equal(new Set(s.layers.map((l) => l.id)).size, s.layers.length);
-    for (const id of Object.values(PARTS).flat()) assert.ok(s.layers.some((l) => l.id === id), id);
+    for (const id of Object.values(PARTS).flat()) assert.equal(s.layers.some((l) => l.id === id), !(THEMES[theme].bare && BARE.includes(id)), id);
   }
 });
 
+const y = (h) => [0.2126, 0.7152, 0.0722].reduce((sum, w, i) => {
+  const v = parseInt(h.slice(1 + i * 2, 3 + i * 2), 16) / 255;
+  return sum + w * (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+}, 0);
+const contrast = (a, b) => (Math.max(y(a), y(b)) + 0.05) / (Math.min(y(a), y(b)) + 0.05);
+
+test("height lines are brown on earth, dark on rock and blue on ice, and brown when nothing says", () => {
+  for (const theme of ["light", "dark"]) {
+    const c = THEMES[theme], line = style({ theme, base: "P", glyphs: "F" }).layers.find((l) => l.id === "contour");
+    assert.deepEqual(line.paint["line-color"], ["match", ["coalesce", ["get", "ground"], ""], "rock", c.contourOn.rock, "ice", c.contourOn.ice, c.contour]);
+    for (const on of Object.values(c.contourOn)) for (const ground of [c.land, c.rock]) assert.ok(contrast(on, ground) >= 3, `${theme} ${on} on ${ground}`);
+  }
+});
+
+test("in the sun the run stands out from all it crosses, and every word from what is under it", () => {
+  const c = THEMES.sunlight, s = style({ theme: "sunlight", base: "P", glyphs: "F" });
+  assert.ok(!s.layers.some((l) => l.type === "hillshade") && y(c.land) === 1);
+  // Every colour drawn under the run, read from the style itself.
+  const under = s.layers.slice(0, s.layers.findIndex((l) => l.id === "route")).map((l) => [l.id, l.paint["background-color"] ?? l.paint["fill-color"] ?? l.paint["line-color"]]);
+  assert.ok(under.length > 10);
+  for (const [id, color] of under) assert.ok(contrast(c.route, color) >= 3, `the run on ${id}: ${contrast(c.route, color)}`);
+  for (const l of s.layers.filter((l) => l.type === "symbol")) {
+    for (const ground of [c.land, c.water, c.halo, c.road]) assert.ok(contrast(l.paint["text-color"], ground) >= 4.5, `${l.id} on ${ground}`);
+  }
+  for (const l of s.layers.filter((l) => l["source-layer"]?.startsWith("contour"))) assert.deepEqual(l.filter, ["==", ["to-number", ["get", "major"]], 1], l.id);
+});
+
 test("text, trails and their edges stand out in every look", () => {
-  const y = (h) => [0.2126, 0.7152, 0.0722].reduce((sum, w, i) => {
-    const v = parseInt(h.slice(1 + i * 2, 3 + i * 2), 16) / 255;
-    return sum + w * (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
-  }, 0);
   for (const [name, c] of Object.entries(THEMES)) {
     for (const t of ["text", "dim", "pathText", "track", "contourText", "waterText"]) {
       const [a, b] = [y(c[t]), y(c.halo)];
@@ -71,8 +94,7 @@ test("text, trails and their edges stand out in every look", () => {
     }
     // The hills darken and lighten the ground, so a trail also has an edge: it
     // stands out from the trail everywhere, and from the ground where the trail does not.
-    const contrast = (a, b) => (Math.max(y(a), y(b)) + 0.05) / (Math.min(y(a), y(b)) + 0.05);
-    for (const ground of ["land", "wood", "grass", "park"]) {
+    for (const ground of ["land", "wood", "grass", "park"].filter((g) => c[g])) {
       for (const [l, least] of [["path", 3], ["track", 3], ["line", 2.4], ["contour", 2.4]]) {
         assert.ok(contrast(c[l], c[ground]) >= least, `${name} ${l} on ${ground}: ${contrast(c[l], c[ground])}`);
       }

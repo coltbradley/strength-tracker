@@ -24,6 +24,9 @@ public enum PullFailure: Error, Equatable, Sendable {
     case notSaved(String)
     /// `stop()` was called.
     case stopped
+    /// `mayContinue` said no, between two pages. The next `pull()` goes on from
+    /// the last saved one.
+    case paused
 
     public struct Refusal: Equatable, Sendable {
         public var message: String

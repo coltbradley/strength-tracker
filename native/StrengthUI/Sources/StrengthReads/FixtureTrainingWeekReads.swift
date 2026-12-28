@@ -5,6 +5,8 @@
 import Foundation
 
 extension FixtureReads: TrainingWeekReads {
+    public func picture() async -> Cached<TrainingPicture>? { wrap(Self.picture) }
+
     public func today() async -> Cached<TrainingWeek>? { wrap(Self.trainingWeek) }
 
     public func week(offset: Int) async -> Cached<TrainingWeek>? {
@@ -18,7 +20,7 @@ extension FixtureReads: TrainingWeekReads {
         w.totals = WeekTotals(
             load: WeekLoad(weekStart: "2026-12-07", loadAu: 469, sessions: 3, ratedSessions: 2, coverageMet: false, usualWeeks: 6),
             legs: WeekLegs(runs: 2, runMovingMin: 72, runKm: 12.3, ascentM: 24, descentM: 22, runsWithoutDescent: 1, quadricepsSets: 6, glutesSets: 4.5),
-            plan: WeekPlan(plannedDays: 4, plannedDaysDone: 1)
+            plan: WeekPlan(plannedDays: 4, plannedDaysDone: 1, sessions: 1, workingSets: 14, tonnageKg: 4_120)
         )
         return wrap(w)
     }
@@ -35,7 +37,7 @@ extension FixtureReads: TrainingWeekReads {
             strength: StrengthLine(lift: "Barbell Squat", medianE1rmKg: 153.75, medianPoints: 3, status: "steady"),
             feel: FeelLine(bucket: "morning", energy: EnergyMean(mean: 3.6, n: 5))
         ),
-        unknown: ["planned_runs", "deliveries"]
+        unknown: ["planned_runs", "deliveries"], runningHold: .clear
     )
 
     static let trainingWeek = TrainingWeek(

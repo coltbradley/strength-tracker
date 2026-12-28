@@ -37,15 +37,17 @@ Deno.test(
     const body = payload(await t.run({}));
     assertEquals(t.calls[0].table, "v_injury_state");
     assertEquals(t.calls[0].filters, [`eq:user_id=${TEST_USER}`]);
-    assertEquals(t.calls[1].table, "checkins");
-    assertEquals(t.calls[1].filters, [
+    // Looked up by table: the proposals are read beside the injuries, so the
+    // order of the calls says nothing.
+    const checkins = t.calls.find((c) => c.table === "checkins")!;
+    assertEquals(checkins.filters, [
       `eq:user_id=${TEST_USER}`,
       "in:episode_id=ep1,ep2",
     ]);
     assertEquals(body.data.injuries[0].checkins.length, 1);
     assertEquals(body.data.injuries[1].checkins, []);
-    assertEquals(t.calls[2].table, "v_injury_proposals");
-    assertEquals(t.calls[2].filters, [`eq:user_id=${TEST_USER}`]);
+    const proposals = t.calls.find((c) => c.table === "v_injury_proposals")!;
+    assertEquals(proposals.filters, [`eq:user_id=${TEST_USER}`]);
     assertEquals(body.data.pending_proposals, []);
   },
 );

@@ -1,6 +1,6 @@
-// The Legs card (training-picture spec 3.3): running volume, the longest run
-// beside the spike cap of its day, climbing and descending beside the
-// athlete's usual range, and lower-body sets. One small chart each, from
+// The running charts (training-picture spec 3.3): running volume, the longest
+// run beside the spike cap of its day, climbing and descending beside the
+// athlete's usual range. One small chart each, from
 // `v_legs_weekly`. A sum that skipped an unknown says so and is a floor.
 
 import Foundation
@@ -27,8 +27,6 @@ public struct WeeklyChart: Equatable, Sendable, Identifiable {
     /// The dashed tick per week (the spike cap).
     public var marks: [Mark]
     public var bands: [WeekBand]
-    /// One line across every week (the minimum dose).
-    public var rule: Double?
     /// Weeks that had runs but no value at all. Marked, never a zero bar.
     public var unknown: [Int]
     public var partial: Int?
@@ -42,11 +40,8 @@ public struct WeeklyChart: Equatable, Sendable, Identifiable {
 
 public struct LegsTrendModel: Equatable, Sendable {
     public var running: [WeeklyChart]
-    public var sets: [WeeklyChart]
     /// Said in place of the running charts when there were no runs.
     public var noRuns: String?
-    public var noSets: String?
-    public static let setsNote = "Hard sets count for each muscle by how much the exercise works it. The line is the minimum dose."
 
     public static func build(_ d: LegsTrendData) -> LegsTrendModel {
         let axis = WeekAxis(d.window)
@@ -59,7 +54,7 @@ public struct LegsTrendModel: Equatable, Sendable {
         func chart(_ id: String, _ title: String, value: (LegsWeek) -> Double?, floor: (LegsWeek) -> Bool = { _ in false },
                    applies: (LegsWeek) -> Bool, text: (LegsWeek) -> String, nothing: String,
                    mark: (LegsWeek) -> Double? = { _ in nil }, band: (LegsWeek) -> (Double, Double)? = { _ in nil },
-                   rule: Double? = nil, caption: String? = nil) -> WeeklyChart {
+                   caption: String? = nil) -> WeeklyChart {
             var bars: [WeeklyChart.Bar] = [], marks: [WeeklyChart.Mark] = [], bands: [WeekBand] = [], unknown: [Int] = [], weeks: [WeekText] = []
             for monday in axis.mondays where monday >= first {
                 let title = TrendsText.week(monday, partialTo: monday == current ? d.window.today : nil)
@@ -77,7 +72,7 @@ public struct LegsTrendModel: Equatable, Sendable {
                 weeks.append(WeekText(monday: monday, title: title, text: text(w)))
             }
             return WeeklyChart(
-                id: id, title: title, axis: axis, bars: bars, marks: marks, bands: bands, rule: rule, unknown: unknown,
+                id: id, title: title, axis: axis, bars: bars, marks: marks, bands: bands, unknown: unknown,
                 partial: current.flatMap { axis.mondays.contains($0) ? $0 : nil },
                 headline: weeks.last.map { "\($0.title): \($0.text)" } ?? "Nothing logged in this window.",
                 caption: caption, weeks: weeks.reversed()
@@ -100,25 +95,8 @@ public struct LegsTrendModel: Equatable, Sendable {
                   text: { climb("↑", $0.ascentM, $0.runsWithoutAscent, $0.runs, $0.ascentUsualMin, $0.ascentUsualMax, $0.ascentUsualWeeks) },
                   nothing: "no runs", band: { w in w.ascentUsualMin.flatMap { l in w.ascentUsualMax.map { (l, $0) } } }),
         ]
-        let muscles: [(String, (LegsWeek) -> Double?)] = [
-            ("Quads", \.quadricepsSets), ("Glutes", \.glutesSets), ("Hamstrings", \.hamstringsSets),
-            ("Calves", \.calvesSets), ("Adductors", \.adductorsSets),
-        ]
-        let dose = d.weeks.compactMap(\.minDoseSets).last
-        let sets = muscles.map { name, value in
-            chart("sets-\(name)", name, value: value, applies: { _ in true },
-                  text: { w in
-                      let sets = value(w).map { "\(TrendsText.short($0)) hard sets" } ?? "sets unknown"
-                      return w.minDoseSets.map { "\(sets) · minimum dose \(TrendsText.short($0))" } ?? sets
-                  },
-                  nothing: "no sets", rule: dose)
-        }
-        let anySets = sets.contains { $0.bars.contains { $0.value > 0 } }
-        return LegsTrendModel(
-            running: rows.values.contains(where: ran) ? running : [], sets: anySets ? sets : [],
-            noRuns: rows.values.contains(where: ran) ? nil : "No runs in this window.",
-            noSets: anySets ? nil : "No lower-body sets in this window."
-        )
+        let anyRuns = rows.values.contains(where: ran)
+        return LegsTrendModel(running: anyRuns ? running : [], noRuns: anyRuns ? nil : "No runs in this time.")
     }
 
     static func longest(_ w: LegsWeek) -> String {
@@ -133,11 +111,11 @@ public struct LegsTrendModel: Equatable, Sendable {
 
     static func total(_ value: String?, _ missing: Int, _ runs: Int) -> String {
         guard let value else { return "unknown for \(runs == 1 ? "the run" : "all \(runs) runs")" }
-        return missing == 0 ? value : "\(value) + \(TrendsText.count(missing, "run")) unknown, so this is a floor"
+        return missing == 0 ? value : "\(value) + \(TrendsText.count(missing, "run")) unknown, so there was more than this"
     }
 
     static func climb(_ arrow: String, _ value: Double?, _ missing: Int, _ runs: Int, _ low: Double?, _ high: Double?, _ n: Int) -> String {
-        let usual = if let low, let high { "usual week \(TrendsText.range(low, high)) m (n=\(n))" } else { "usual: not enough weeks yet (n=\(n))" }
+        let usual = if let low, let high { "usual week \(TrendsText.range(low, high)) m, from \(TrendsText.count(n, "week"))" } else { "no usual range yet, only \(TrendsText.count(n, "week"))" }
         return "\(total(value.map { "\(arrow)\(EnduranceText.whole($0)) m" }, missing, runs)) · \(usual)"
     }
 }

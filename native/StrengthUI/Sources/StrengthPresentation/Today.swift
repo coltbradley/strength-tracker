@@ -13,8 +13,8 @@ public struct TodaySide: Identifiable, Equatable, Sendable {
     /// Drawn as the main card: the lead, or both sides when neither leads.
     public var leads: Bool
     public var items: [TrainingItem]
-    /// What to say when there is nothing in `items`.
-    public var empty: String
+    /// What to say when there is nothing in `items`, unless a run is planned.
+    public var empty: String?
     /// What the list cannot show.
     public var note: String?
     public var counts: String
@@ -46,18 +46,29 @@ public struct TodayModel: Equatable, Sendable {
     public var focus: FocusLine
     public var strip: [StripDay]
     public var sides: [TodaySide]
+    /// Today's run from the coach's plan; nil when none is planned.
+    public var plan: PlanToday?
     public var glance: [GlanceLine]
 
     /// `now` only tells an old answer from a current one. The day shown is the
-    /// server's.
-    public static func build(_ w: TrainingWeek, unit: LoadUnit, now: Date) -> TodayModel {
+    /// server's. `planFailed`: the plan was asked for and nothing answered.
+    public static func build(_ w: TrainingWeek, unit: LoadUnit, now: Date, plan: PlanToday? = nil, planFailed: Bool = false) -> TodayModel {
         let days = TrainingDays(w)
         let v = w.picture.verdict
         let detail = [v.pointsAt.flatMap { points[$0] }.map { "About: \($0)" }, v.also > 0 ? "\(v.also) more like it" : nil].compactMap { $0 }
         return TodayModel(
-            date: Dates.shortDay(days.today), outOfDate: outOfDate(w, now: now), verdict: v.sentence, isSafety: v.row <= 4,
+            date: Dates.shortDay(days.today), outOfDate: outOfDate(w, now: now),
+            // The hold is the same sentence, with the planned run it is about.
+            verdict: plan?.hold?.sentence ?? v.sentence, isSafety: v.row <= 4 || plan?.hold != nil,
             verdictDetail: detail.isEmpty ? nil : detail.joined(separator: " · "), focus: days.focus, strip: strip(days),
-            sides: days.lead.order.map { side($0, days) }, glance: glance(w.picture, days.lead, unit)
+            sides: days.lead.order.map { m in
+                var side = side(m, days)
+                if m == .run {
+                    if plan != nil { side.empty = nil }
+                    if planFailed { side.note = "Could not check for a planned run." }
+                }
+                return side
+            }, plan: plan, glance: glance(w.picture, days.lead, unit)
         )
     }
 
@@ -81,16 +92,16 @@ public struct TodayModel: Equatable, Sendable {
             counts += " · next: \(Dates.shortDay(next.0)), \(next.1.title)"
         }
         return TodaySide(
-            modality: m, title: m == .lift ? "Strength" : "Endurance", leads: days.lead.leads(m), items: items,
+            modality: m, title: m == .lift ? "Lifting" : "Running", leads: days.lead.leads(m), items: items,
             empty: m == .lift ? "Nothing planned today" : "No run recorded today",
-            note: m == .run ? days.plannedRuns : nil, counts: counts
+            note: nil, counts: counts
         )
     }
 
     static func strip(_ days: TrainingDays) -> [StripDay] {
         zip(days.dates, ["M", "T", "W", "T", "F", "S", "S"]).map { day, letter in
             let shown = days.items(on: day).filter { $0.state != .draft && $0.state != .skipped }
-            let words = shown.map { "\($0.modality.rawValue) \($0.filled ? "done" : $0.state == .open ? "not finished" : $0.state == .notDone ? "planned, no session" : "planned")" }
+            let words = shown.map { "\($0.noun) \($0.filled ? "done" : $0.state == .open ? "not finished" : $0.state == .notDone ? "planned, no session" : "planned")" }
             return StripDay(
                 id: day, letter: letter, number: String(Int(day.suffix(2)) ?? 0), isToday: day == days.today,
                 marks: shown.map { StripDay.Mark(modality: $0.modality, filled: $0.filled) },

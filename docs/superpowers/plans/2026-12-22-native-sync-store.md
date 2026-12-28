@@ -67,6 +67,9 @@ hidden duplicates".
 
 ## Left for later stages of ST-167
 
+The iPhone's share of 2, 3, 5 and 6 is built behind a switch:
+[`2026-12-27-phone-local-store.md`](2026-12-27-phone-local-store.md).
+
 1. **Measure on a phone.** Decision (B) is to be revisited with numbers if the
    client's cost is high. Only Linux is measured.
 2. **After #240 merges:** wire both apps; settle the module names with

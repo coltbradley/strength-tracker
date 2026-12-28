@@ -29,6 +29,22 @@ struct AccountCacheTests {
         #expect(got.0 == Data("x".utf8) && got.1 == at)
     }
 
+    @Test("freeing the room keeps the account's marker, and its open reads go on saving")
+    func freed() throws {
+        let folder = scratchFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let cache = AccountCache(directory: folder)
+        try cache.removeEntries() // Nothing there yet.
+        let store = try cache.open(owner: "a")
+        try store.put("mac:season", Data("x".utf8), at: Date())
+        try cache.removeEntries()
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path) == ["owner"])
+        #expect(try store.get("mac:season") == nil)
+        try store.put("mac:season", Data("y".utf8), at: Date())
+        #expect(try store.get("mac:season")?.0 == Data("y".utf8))
+        #expect(try cache.open(owner: "b").get("mac:season") == nil)
+    }
+
     @Test("a second account finds nothing of the first's, and no file of it is left")
     func secondAccount() async throws {
         let folder = scratchFolder()

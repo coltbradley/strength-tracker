@@ -8,65 +8,128 @@ import Charts
 import StrengthCore
 import StrengthPresentation
 import StrengthReads
+import StrengthStyle
 import SwiftUI
 
 // MARK: List and detail
 
 public struct EnduranceScreen: View {
+    @Environment(\.screenColors) private var colors
     let reads: any EnduranceReads
     let timeZone: TimeZone
     let reload: Int
+    /// An activity to open, set from outside and cleared once it is open.
+    @Binding var opening: String?
 
+    /// How many activities the list asks for. It asks for more when its end is reached.
+    @State private var asked = 200
+    @State private var kind = ActivityKind.all
+    @State private var made = MadeWeeks()
+    /// An activity's id, or `skiSeason`.
     @State private var selected: String?
+    /// The newest season with a ski day in it.
+    @State private var ski: SkiSeason?
 
-    public init(reads: any EnduranceReads, timeZone: TimeZone, reload: Int) {
+    private static let skiSeason = "ski-season"
+
+    public init(reads: any EnduranceReads, timeZone: TimeZone, reload: Int, opening: Binding<String?> = .constant(nil)) {
         self.reads = reads
         self.timeZone = timeZone
         self.reload = reload
+        _opening = opening
     }
 
     public var body: some View {
         #if os(macOS)
         HSplitView {
-            list.frame(minWidth: 320, idealWidth: 380, maxWidth: 520)
+            list.scrollContentBackground(.hidden).frame(minWidth: 300, idealWidth: 340, maxWidth: 460)
             detail.frame(minWidth: 420, maxWidth: .infinity, maxHeight: .infinity)
         }
-        .navigationTitle("Endurance")
+        .screenTitle("Endurance")
         #else
         list
-            .navigationTitle("Endurance")
-            .navigationDestination(item: $selected) { ActivityScreen(reads: reads, id: $0, timeZone: timeZone, reload: reload) }
+            .screenTitle("Endurance")
+            .navigationDestination(item: $selected) { id in
+                Group {
+                    if id == Self.skiSeason {
+                        SkiSeasonScreen(reads: reads, timeZone: timeZone, reload: reload)
+                    } else {
+                        ActivityScreen(reads: reads, id: id, timeZone: timeZone, reload: reload)
+                    }
+                }
+                .pageTitle(opened: true)
+            }
+            .onChange(of: opening, initial: true) { _, id in
+                guard let id else { return }
+                selected = id
+                opening = nil
+            }
         #endif
     }
 
     var list: some View {
         let reads = reads
-        return ReadView(reload: reload, timeZone: timeZone, load: { await reads.activities(limit: 200) }) { page in
-            let weeks = ActivityListModel.weeks(page, timeZone: timeZone)
-            if weeks.isEmpty {
+        let asked = asked
+        return ReadView(reload: reload &+ asked, timeZone: timeZone, keepsLast: true, load: { await reads.activities(limit: asked) }) { page in
+            let weeks = made.weeks(page, kind, timeZone)
+            if page.activities.isEmpty {
                 ContentUnavailableView("No activities yet", systemImage: "figure.run",
-                                       description: Text("Runs, walks and hikes from your watch appear here after a sync."))
+                                       description: Text("Runs, ski days, walks and hikes from your watch appear here after a sync."))
             } else {
                 List(selection: $selected) {
+                    Section {
+                        Picker("Show", selection: $kind) {
+                            ForEach(ActivityKind.allCases) { Text($0.rawValue).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .accessibilityIdentifier("activity-kind")
+                        .listRowBackground(Color.clear)
+                    }
+                    if let ski, kind == .all || kind == .ski {
+                        Section { SkiSeasonEntry(season: ski).tag(Self.skiSeason).listRowBackground(colors?.card) }
+                    }
                     ForEach(weeks) { week in
                         Section {
-                            ForEach(week.rows) { ActivityRowView(row: $0).tag($0.id) }
+                            ForEach(week.rows) { ActivityRowView(row: $0).tag($0.id).listRowBackground(colors?.card) }
                         } header: {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("Week of \(Dates.shortDay(week.id))")
                                 if let summary = week.summary {
-                                    Text(summary).font(.caption).foregroundStyle(.secondary).textCase(nil)
+                                    Text(summary).font(Words.small).foregroundStyle(Theme.textDim).textCase(nil)
                                 }
                             }
                         }
                     }
+                    if weeks.isEmpty, page.hasOlder != true {
+                        Text("None yet.").foregroundStyle(Theme.textDim).listRowBackground(Color.clear)
+                    }
+                    if page.hasOlder == true {
+                        Button(asked < ActivityListModel.reach ? "Loading older ones…" : "Show older") { showOlder() }
+                            // Asked for as the end comes into view, once per answer.
+                            .onAppear { if asked < ActivityListModel.reach { showOlder() } }
+                            .id(page.activities.count)
+                            .font(Words.plainStrong)
+                            .foregroundStyle(Theme.accent)
+                            .listRowBackground(colors?.card)
+                    }
                 }
             }
         }
+        // Beside the list, which does not wait for it. Without an answer there is no way in.
+        .task(id: reload) {
+            let days = await reads.skiDays()
+            guard !Task.isCancelled else { return }
+            ski = days.flatMap { SkiSeason.build($0.value, timeZone: timeZone).first }
+        }
     }
 
+    private func showOlder() { asked = ActivityListModel.more(than: asked) }
+
     @ViewBuilder var detail: some View {
-        if let selected {
+        if selected == Self.skiSeason {
+            SkiSeasonScreen(reads: reads, timeZone: timeZone, reload: reload) { selected = $0 }
+        } else if let selected {
             // A new identity per activity, so one never shows under another's name.
             ActivityScreen(reads: reads, id: selected, timeZone: timeZone, reload: reload).id(selected)
         } else {
@@ -75,24 +138,57 @@ public struct EnduranceScreen: View {
     }
 }
 
+/// The list's weeks, made again only for another answer or another kind.
+@MainActor private final class MadeWeeks {
+    private var last: (page: ActivityPage, kind: ActivityKind, zone: TimeZone, weeks: [ActivityWeek])?
+
+    func weeks(_ page: ActivityPage, _ kind: ActivityKind, _ zone: TimeZone) -> [ActivityWeek] {
+        if let last, last.kind == kind, last.zone == zone, last.page == page { return last.weeks }
+        let weeks = ActivityListModel.weeks(page, only: kind, timeZone: zone)
+        last = (page, kind, zone, weeks)
+        return weeks
+    }
+}
+
+/// The way to the season's page.
+struct SkiSeasonEntry: View {
+    let season: SkiSeason
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "figure.skiing.downhill").foregroundStyle(Theme.textDim).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Ski season").font(Words.strong)
+                Text("\(season.winter.title) · \(season.count)").font(Words.plain).foregroundStyle(Theme.textDim)
+            }
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right").foregroundStyle(Theme.textDim).accessibilityHidden(true)
+        }
+        .frame(minHeight: 44)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("ski-season")
+    }
+}
+
 struct ActivityRowView: View {
     let row: ActivityRow
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(alignment: .firstTextBaseline) {
-                Text(row.title).font(.headline).lineLimit(1)
+                Image(systemName: row.symbol).foregroundStyle(Theme.textDim).accessibilityHidden(true)
+                Text(row.title).font(Words.strong).lineLimit(1)
                 if let copies = row.copies {
-                    Text(copies).font(.caption)
+                    Text(copies).font(Words.small)
                         .padding(.horizontal, 5)
-                        .overlay(RoundedRectangle(cornerRadius: 4).stroke(.secondary))
+                        .overlay(RoundedRectangle(cornerRadius: 4).stroke(Theme.textDim))
                 }
                 Spacer()
-                Text(Dates.shortDay(row.localDate)).font(.subheadline).foregroundStyle(.secondary)
+                Text(Dates.shortDay(row.localDate)).font(Words.note).foregroundStyle(Theme.textDim)
             }
-            Text(row.facts).monospacedDigit()
-            Text("\(row.rating) · \(row.source)").foregroundStyle(.secondary)
+            if !row.facts.isEmpty { Text(row.facts).monospacedDigit() }
+            Text("\(row.rating) · \(row.source)").foregroundStyle(Theme.textDim)
         }
-        .font(.callout)
+        .font(Words.plain)
         .padding(.vertical, 3)
         .accessibilityElement(children: .combine)
     }
@@ -103,6 +199,7 @@ public struct ActivityScreen: View {
     let id: String
     let timeZone: TimeZone
     let reload: Int
+    @Environment(\.screenColors) private var colors
 
     public init(reads: any EnduranceReads, id: String, timeZone: TimeZone, reload: Int) {
         self.reads = reads
@@ -116,54 +213,110 @@ public struct ActivityScreen: View {
         let id = id
         ReadView(reload: reload, timeZone: timeZone, load: { await reads.activity(id: id) }) { detail in
             if let model = ActivityDetailModel.build(detail, timeZone: timeZone) {
-                ActivityDetailView(model: model)
+                if let ski = model.ski {
+                    SkiDayView(model: model, day: ski)
+                } else {
+                    ActivityDetailView(model: model, id: id, reads: reads, timeZone: timeZone)
+                }
             } else {
                 ContentUnavailableView("No longer counted", systemImage: "figure.run",
                                        description: Text("This activity was removed, or another copy of it now counts."))
             }
         }
+        #if os(iOS)
+        // Without its own ground the back button lies on top of what scrolls under it.
+        .toolbarBackground(colors.map { AnyShapeStyle($0.page) } ?? AnyShapeStyle(.background), for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
+        #endif
     }
 }
 
 struct ActivityDetailView: View {
     let model: ActivityDetailModel
+    let id: String
+    let reads: any EnduranceReads
+    let timeZone: TimeZone
+    @State private var ground: SameGround?
+    /// The older run beside this one on the map.
+    @State private var racing: String?
     /// The moment under the finger on the charts, shared with the route.
     @State private var at: Double?
+    @Environment(\.routeMap) private var routeMap
+    @Environment(\.screenColors) private var colors
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(model.title).font(.title2.weight(.semibold))
-                    Text(model.subtitle).foregroundStyle(.secondary)
-                    Text(model.origin).foregroundStyle(.secondary)
-                    Text(model.rating).font(.headline).padding(.top, 4)
-                }
+                ActivityHeader(model: model)
                 VStack(alignment: .leading, spacing: 6) {
                     if let route = model.route {
-                        RouteView(route: route, here: at.flatMap(model.routePoint)).frame(maxWidth: .infinity).frame(height: 260)
+                        if let routeMap {
+                            routeMap(RouteMapRequest(route: route, at: $at, timeline: timeline))
+                        } else {
+                            RouteView(route: route, here: at.flatMap(model.routePoint)).frame(maxWidth: .infinity).frame(height: 260)
+                        }
                     }
-                    Text(model.routeCaption).font(.callout).foregroundStyle(.secondary)
+                    Text(model.routeCaption).font(Words.plain).foregroundStyle(Theme.textDim)
                 }
+                if let ground { SameGroundView(ground: ground, racing: $racing) }
                 FactGrid(facts: model.facts)
                 if !model.charts.isEmpty { ActivityChartsView(model: model, at: $at) }
-                if !model.laps.isEmpty { LapTable(laps: model.laps) }
-                ZoneTimeView(model: model.zoneTime)
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Time by intensity").font(.headline)
-                    if !model.intensity.isEmpty { FactGrid(facts: model.intensity) }
-                    Text(model.intensityBasis).font(.callout).foregroundStyle(.secondary)
-                }
-                if !model.notes.isEmpty {
+                if !model.climbs.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("Your notes").font(.headline)
-                        ForEach(model.notes) { FactView(fact: $0, prominent: false) }
+                        Text("Biggest climbs").font(Words.strong)
+                        ForEach(model.climbs) { FactView(fact: $0, prominent: false) }
                     }
                 }
+                if !model.laps.isEmpty {
+                    // Seven columns: a phone scrolls them, never squeezes them.
+                    ScrollView(.horizontal, showsIndicators: false) { LapTable(laps: model.laps) }
+                }
+                ZoneTimeView(model: model.zoneTime)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Time by intensity").font(Words.strong)
+                    if !model.intensity.isEmpty { FactGrid(facts: model.intensity) }
+                    Text(model.intensityBasis).font(Words.plain).foregroundStyle(Theme.textDim)
+                }
+                ActivityNotes(notes: model.notes)
             }
             .padding(16)
-            .frame(maxWidth: 900, alignment: .leading)
+            .frame(maxWidth: 1000, alignment: .leading)
             .textSelection(.enabled)
+        }
+        .background { colors?.page.ignoresSafeArea() }
+        // Beside the page, which does not wait for it. Without an answer there is no such part.
+        .task(id: id) {
+            guard ground == nil, let timeline = model.timeline, let routes = reads as? (any EnduranceReads & RouteMapReads) else { return }
+            let found = await SameGroundLoad.load(id, timeline, routes, timeZone)
+            if !Task.isCancelled { ground = found }
+        }
+    }
+
+    private var timeline: RouteTimeline? {
+        model.timeline?.racing(ground?.rivals.first { $0.id == racing })
+    }
+}
+
+struct ActivityHeader: View {
+    let model: ActivityDetailModel
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(model.title).font(Words.title)
+            Text(model.subtitle).foregroundStyle(Theme.textDim)
+            Text(model.origin).foregroundStyle(Theme.textDim)
+            Text(model.rating).font(Words.strong).padding(.top, 4)
+        }
+    }
+}
+
+struct ActivityNotes: View {
+    let notes: [Fact]
+    var body: some View {
+        if !notes.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Your notes").font(Words.strong)
+                ForEach(notes) { FactView(fact: $0, prominent: false) }
+            }
         }
     }
 }
@@ -174,25 +327,25 @@ struct ZoneTimeView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Time in zone").font(.headline)
+            Text("Time in zone").font(Words.strong)
             ForEach(model.rows) { row in
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(alignment: .firstTextBaseline) {
                         Text(row.label)
-                        Text(row.range).foregroundStyle(.secondary)
+                        Text(row.range).foregroundStyle(Theme.textDim)
                         Spacer()
                         Text(row.time).fontWeight(.semibold)
                     }
-                    .font(.callout.monospacedDigit())
+                    .font(Words.plain.monospacedDigit())
                     GeometryReader { geo in
-                        Capsule().fill(.secondary).frame(width: geo.size.width * row.fill)
+                        Capsule().fill(Theme.textDim).frame(width: geo.size.width * row.fill)
                     }
                     .frame(height: 6)
                     .accessibilityHidden(true)
                 }
                 .accessibilityElement(children: .combine)
             }
-            ForEach(model.lines, id: \.self) { Text($0).font(.callout).foregroundStyle(.secondary) }
+            ForEach(model.lines, id: \.self) { Text($0).font(Words.plain).foregroundStyle(Theme.textDim) }
         }
     }
 }
@@ -211,34 +364,89 @@ struct FactView: View {
     let prominent: Bool
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(fact.label).font(.caption).foregroundStyle(.secondary)
-            Text(fact.value).font(prominent ? .title3.weight(.semibold) : .body).monospacedDigit()
-            if let detail = fact.detail { Text(detail).font(.caption).foregroundStyle(.secondary) }
+            Text(fact.label).font(Words.small).foregroundStyle(Theme.textDim)
+            Text(fact.value).font(prominent ? Words.heading : Words.body).monospacedDigit()
+            if let detail = fact.detail { Text(detail).font(Words.small).foregroundStyle(Theme.textDim) }
         }
         .accessibilityElement(children: .combine)
     }
 }
 
-struct RouteView: View {
+/// What a page wants its map to show.
+public struct RouteMapRequest {
+    public var route: RouteDrawing
+    /// The moment under the finger, on the page's charts or on the map's own playhead.
+    public var at: Binding<Double?>
+    /// nil where the samples cannot be placed: no playhead.
+    public var timeline: RouteTimeline?
+    /// The ski run picked in the list (`RouteLeg.id`).
+    public var picked: Int?
+}
+
+/// Draws a run's route with a playhead under it, sized by itself. An app with
+/// its own map sets it; without one the plain line is drawn.
+public typealias RouteMapMaker = @MainActor @Sendable (RouteMapRequest) -> AnyView
+
+private struct RouteMapKey: EnvironmentKey {
+    static let defaultValue: RouteMapMaker? = nil
+}
+
+/// The app's own page and card colours, for an app that has them.
+public struct ScreenColors: Sendable {
+    let page: Color
+    let card: Color
+    public init(page: Color, card: Color) {
+        self.page = page
+        self.card = card
+    }
+}
+
+private struct ScreenColorsKey: EnvironmentKey {
+    static let defaultValue: ScreenColors? = nil
+}
+
+extension EnvironmentValues {
+    /// Set outside the navigation stack, like `routeMap`. Without it, the system's colours.
+    public var screenColors: ScreenColors? {
+        get { self[ScreenColorsKey.self] }
+        set { self[ScreenColorsKey.self] = newValue }
+    }
+}
+
+extension EnvironmentValues {
+    public var routeMap: RouteMapMaker? {
+        get { self[RouteMapKey.self] }
+        set { self[RouteMapKey.self] = newValue }
+    }
+}
+
+public struct RouteView: View {
     let route: RouteDrawing
     /// Where the athlete was at the moment picked on the charts.
     var here: RouteDrawing.Point?
+    /// The ski run brought out of the list.
+    var picked: Int?
 
-    var body: some View {
+    public init(route: RouteDrawing, here: RouteDrawing.Point? = nil, picked: Int? = nil) {
+        self.route = route
+        self.here = here
+        self.picked = picked
+    }
+
+    public var body: some View {
         GeometryReader { geo in
             let side = min(geo.size.width, geo.size.height) - 32
             let left = (geo.size.width - side) / 2
             ZStack {
                 RoundedRectangle(cornerRadius: 10).fill(.quaternary.opacity(0.5))
-                Path { path in
-                    for line in route.lines {
-                        path.addLines(line.map { CGPoint(x: left + $0.x * side, y: 16 + $0.y * side) })
-                    }
-                }
-                .stroke(.primary, style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
+                // On a ski day the whole line is thin; over it what was skied is solid and what was climbed dashed.
+                draw(route.lines, left, side, route.legs.isEmpty ? 2.5 : 1).opacity(picked == nil ? 1 : 0.4)
+                draw(route.legs.filter { $0.kind == .climb }.flatMap(\.lines), left, side, 3, dash: [6, 4]).opacity(picked == nil ? 1 : 0.4)
+                draw(route.legs.filter { $0.kind == .run }.flatMap(\.lines), left, side, 3).opacity(picked == nil ? 1 : 0.4)
+                draw(route.legs.filter { $0.id == picked }.flatMap(\.lines), left, side, 5)
                 ForEach(route.markers) { m in
                     Text("\(m.km)")
-                        .font(.caption2.monospacedDigit())
+                        .font(Words.small.monospacedDigit())
                         .padding(2)
                         .background(.background, in: RoundedRectangle(cornerRadius: 3))
                         .position(x: left + m.at.x * side, y: 16 + m.at.y * side)
@@ -254,6 +462,13 @@ struct RouteView: View {
         .accessibilityElement()
         .accessibilityLabel("Route line, north at the top")
     }
+
+    private func draw(_ lines: [[RouteDrawing.Point]], _ left: CGFloat, _ side: CGFloat, _ width: CGFloat, dash: [CGFloat] = []) -> some View {
+        Path { path in
+            for line in lines { path.addLines(line.map { CGPoint(x: left + $0.x * side, y: 16 + $0.y * side) }) }
+        }
+        .stroke(.primary, style: StrokeStyle(lineWidth: width, lineCap: dash.isEmpty ? .round : .butt, lineJoin: .round, dash: dash))
+    }
 }
 
 /// Heart rate, pace, elevation and power on one time axis with one scrubber.
@@ -264,31 +479,53 @@ struct ActivityChartsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
-                Text("On one time axis").font(.headline)
+                Text("On one time axis").font(Words.strong)
                 Spacer()
-                Text(at.map(model.readout) ?? "Drag to read").font(.callout.monospacedDigit()).foregroundStyle(.secondary)
+                Text(at.map(model.readout) ?? "Drag to read").font(Words.plain.monospacedDigit()).foregroundStyle(Theme.textDim)
             }
             ForEach(model.charts) { chart in
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("\(chart.title): \(chart.caption)").font(.caption).foregroundStyle(.secondary)
-                    if !chart.points.isEmpty { plot(chart) }
+                    Text("\(chart.title): \(chart.caption)").font(Words.small).foregroundStyle(Theme.textDim)
+                    if !chart.points.isEmpty {
+                        ChannelPlot(chart: chart, end: model.chartEnd, at: $at).equatable()
+                            .overlay { line }
+                            .frame(height: 90)
+                            .accessibilityLabel("\(chart.title): \(chart.caption)")
+                    }
                 }
             }
         }
     }
 
-    func plot(_ chart: ChannelChart) -> some View {
+    /// Drawn over the charts, so a drag moves one line and not every point.
+    private var line: some View {
+        GeometryReader { box in
+            if let at, model.chartEnd > 0 {
+                Rectangle().fill(Theme.textDim).frame(width: 1, height: max(0, box.size.height - 18))
+                    .offset(x: box.size.width * min(1, max(0, at / model.chartEnd)))
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+/// One channel's line. It reads no finger, so it is drawn once.
+private struct ChannelPlot: View, Equatable {
+    let chart: ChannelChart
+    let end: Double
+    @Binding var at: Double?
+
+    nonisolated static func == (a: ChannelPlot, b: ChannelPlot) -> Bool { a.chart == b.chart && a.end == b.end }
+
+    var body: some View {
         Chart {
             ForEach(chart.points) { p in
                 LineMark(x: .value("Time", p.t), y: .value(chart.title, p.value), series: .value("Run", p.run))
                     .foregroundStyle(.primary)
                     .lineStyle(StrokeStyle(lineWidth: 1.5))
             }
-            if let at {
-                RuleMark(x: .value("Time", at)).foregroundStyle(.secondary)
-            }
         }
-        .chartXScale(domain: 0...model.chartEnd)
+        .chartXScale(domain: 0...end)
         .chartYScale(domain: .automatic(includesZero: false))
         .chartYAxis(.hidden)
         .chartXAxis {
@@ -300,8 +537,6 @@ struct ActivityChartsView: View {
             }
         }
         .chartXSelection(value: $at)
-        .frame(height: 90)
-        .accessibilityLabel("\(chart.title): \(chart.caption)")
     }
 }
 
@@ -309,10 +544,10 @@ struct LapTable: View {
     let laps: [LapRow]
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Laps").font(.headline)
+            Text("Laps").font(Words.strong)
             Grid(alignment: .trailing, horizontalSpacing: 18, verticalSpacing: 5) {
                 GridRow {
-                    ForEach(["Lap", "Time", "km", "/km", "bpm", "↑ m", "↓ m"], id: \.self) { Text($0).foregroundStyle(.secondary) }
+                    ForEach(["Lap", "Time", "km", "/km", "bpm", "↑ m", "↓ m"], id: \.self) { Text($0).foregroundStyle(Theme.textDim) }
                 }
                 ForEach(laps) { lap in
                     GridRow {
@@ -326,7 +561,7 @@ struct LapTable: View {
                     }
                 }
             }
-            .font(.callout.monospacedDigit())
+            .font(Words.plain.monospacedDigit())
         }
     }
 }
@@ -365,14 +600,14 @@ public struct WellnessScreen: View {
                         ForEach(WellnessModel.tiles(snapshot, today: today, unit: unit, timeZone: timeZone)) { WellnessTileView(tile: $0) }
                     }
                     if snapshot.signals.isEmpty {
-                        Text("Sleep, resting heart rate and HRV appear here once your watch syncs.").foregroundStyle(.secondary)
+                        Text("Sleep, resting heart rate and HRV appear here once your watch syncs.").foregroundStyle(Theme.textDim)
                     }
-                    Text(WellnessModel.footer).font(.callout).foregroundStyle(.secondary)
+                    Text(WellnessModel.footer).font(Words.plain).foregroundStyle(Theme.textDim)
                 }
                 .padding(16)
             }
         }
-        .navigationTitle("Body")
+        .screenTitle("Body")
     }
 }
 
@@ -382,12 +617,12 @@ struct WellnessTileView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline) {
-                Text(tile.title).font(.headline)
+                Text(tile.title).font(Words.strong)
                 Spacer()
-                Text(tile.attribution).font(.caption).foregroundStyle(.secondary)
+                Text(tile.attribution).font(Words.small).foregroundStyle(Theme.textDim)
             }
-            Text(tile.value).font(.title2.weight(.semibold)).monospacedDigit()
-            Text(tile.valueNote).font(.caption).foregroundStyle(.secondary)
+            Text(tile.value).font(Words.title).monospacedDigit()
+            Text(tile.valueNote).font(Words.small).foregroundStyle(Theme.textDim)
             if !tile.points.isEmpty {
                 Chart {
                     if let band = tile.band {
@@ -395,12 +630,12 @@ struct WellnessTileView: View {
                             xStart: .value("Day", tile.days.lowerBound), xEnd: .value("Day", tile.days.upperBound),
                             yStart: .value("Band", band.lowerBound), yEnd: .value("Band", band.upperBound)
                         )
-                        .foregroundStyle(.secondary.opacity(0.18))
+                        .foregroundStyle(Theme.textDim.opacity(0.2))
                     }
                     ForEach(tile.points) { p in
                         // Nights are points, not a line: nothing is drawn for a missing one.
                         PointMark(x: .value("Day", p.day), y: .value(tile.title, p.value))
-                            .symbol { Circle().strokeBorder(.primary, lineWidth: 1.5).background(Circle().fill(p.typed ? .clear : .primary)).frame(width: 7, height: 7) }
+                            .symbol { Circle().fill(p.typed ? Theme.card : Theme.text).overlay(Circle().strokeBorder(Theme.text, lineWidth: 1.5)).frame(width: 7, height: 7) }
                     }
                 }
                 .chartXScale(domain: tile.days.lowerBound...tile.days.upperBound)
@@ -412,13 +647,12 @@ struct WellnessTileView: View {
                     Spacer()
                     Text("today")
                 }
-                .font(.caption).foregroundStyle(.secondary)
+                .font(Words.small).foregroundStyle(Theme.textDim)
             }
-            Text(tile.bandText).font(.caption).foregroundStyle(.secondary)
+            Text(tile.bandText).font(Words.small).foregroundStyle(Theme.textDim)
         }
-        .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 10))
+        .screenCard()
     }
 }
 #endif

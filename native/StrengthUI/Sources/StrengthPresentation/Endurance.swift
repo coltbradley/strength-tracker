@@ -52,8 +52,28 @@ public enum Sport {
         case "track": "Track run"
         case "walk": "Walk"
         case "hike": "Hike"
+        case "ski": "Ski day"
         case "strength": "Strength (watch)"
         default: "Other"
+        }
+    }
+
+    /// One word for a day's strip and its voice. Skiing is never called a run.
+    static func noun(_ sport: String) -> String {
+        switch sport {
+        case "walk", "hike", "ski": sport
+        default: isRun(sport) ? "run" : "other"
+        }
+    }
+
+    /// Its SF Symbol.
+    static func symbol(_ sport: String) -> String {
+        switch sport {
+        case "walk": "figure.walk"
+        case "hike": "figure.hiking"
+        case "ski": "figure.skiing.downhill"
+        case "strength": "figure.strengthtraining.traditional"
+        default: isRun(sport) ? "figure.run" : "figure.mixed.cardio"
         }
     }
 
@@ -98,7 +118,9 @@ public struct ActivityRow: Identifiable, Equatable, Sendable {
     public var id: String
     public var localDate: String
     public var title: String
-    /// "40:00 · 7.1 km · ↑35 ↓ unknown".
+    public var symbol: String
+    /// "40:00 · 7.1 km · ↑35 ↓ unknown". A ski day has its time and descent,
+    /// and leaves out what is not known.
     public var facts: String
     /// "RPE 5" or "unrated": an unrated effort is never read as an easy one.
     public var rating: String
@@ -115,8 +137,37 @@ public struct ActivityWeek: Identifiable, Equatable, Sendable {
     public var rows: [ActivityRow]
 }
 
+/// What the list of activities shows.
+public enum ActivityKind: String, CaseIterable, Identifiable, Sendable {
+    case all = "All", runs = "Runs", ski = "Ski", walks = "Walks"
+    public var id: String { rawValue }
+
+    func includes(_ sport: String) -> Bool {
+        switch self {
+        case .all: true
+        case .runs: Sport.isRun(sport)
+        case .ski: sport == "ski"
+        case .walks: sport == "walk" || sport == "hike"
+        }
+    }
+}
+
 public enum ActivityListModel {
-    public static func weeks(_ page: ActivityPage, timeZone: TimeZone) -> [ActivityWeek] {
+    /// How many to ask for after `asked`: all of several years in two more steps.
+    public static func more(than asked: Int) -> Int { asked < 800 ? 800 : asked < reach ? reach : asked + reach }
+    /// As far back as the list goes by itself.
+    public static let reach = 3_000
+
+    /// One kind only has no totals: the server's are for everything in the week.
+    public static func weeks(_ page: ActivityPage, only kind: ActivityKind = .all, timeZone: TimeZone) -> [ActivityWeek] {
+        guard kind != .all else { return weeks(of: page, timeZone: timeZone) }
+        var some = page
+        some.activities.removeAll { !kind.includes($0.sport) }
+        some.weeks = []
+        return weeks(of: some, timeZone: timeZone)
+    }
+
+    private static func weeks(of page: ActivityPage, timeZone: TimeZone) -> [ActivityWeek] {
         let copies = Dictionary(grouping: page.copies, by: \.duplicateOf)
         let totals = Dictionary(page.weeks.map { ($0.weekStart, $0) }, uniquingKeysWith: { a, _ in a })
         var order: [String] = []
@@ -128,17 +179,19 @@ public enum ActivityListModel {
             if rows[week] == nil { order.append(week) }
             rows[week, default: []].append(row(a, day, copies[a.id] ?? []))
         }
-        return order.map { ActivityWeek(id: $0, summary: totals[$0].map(summary), rows: rows[$0]!) }
+        // The last week of a page that stops part-way is only partly here: its totals would not match its rows.
+        let partial = page.hasOlder == true ? order.last : nil
+        return order.map { ActivityWeek(id: $0, summary: $0 == partial ? nil : totals[$0].map(summary), rows: rows[$0]!) }
     }
 
     static func row(_ a: Activity, _ day: String, _ copies: [ActivityCopy]) -> ActivityRow {
-        let facts = [
-            (a.elapsedS ?? a.movingS).map(EnduranceText.duration) ?? "time unknown",
-            a.distanceM.map(EnduranceText.km) ?? "distance unknown",
-            elevation(a),
-        ]
+        let time = (a.elapsedS ?? a.movingS).map(EnduranceText.duration)
+        // The distance of a ski day is half lifts, and reads as if it were run.
+        let facts = a.sport == "ski"
+            ? [time, SkiDay.short(a)].compactMap { $0 }
+            : [time ?? "time unknown", a.distanceM.map(EnduranceText.km) ?? "distance unknown", elevation(a)]
         return ActivityRow(
-            id: a.id, localDate: day, title: title(a), facts: facts.joined(separator: " · "),
+            id: a.id, localDate: day, title: title(a), symbol: Sport.symbol(a.sport), facts: facts.joined(separator: " · "),
             rating: a.perceivedRpe.map { "RPE \($0)" } ?? "unrated", source: Origin.line(a, copies),
             copies: copies.isEmpty ? nil : "\(copies.count + 1) copies"
         )
@@ -296,6 +349,9 @@ public struct ActivityDetailModel: Equatable, Sendable {
     public var rating: String
     public var facts: [Fact]
     public var charts: [ChannelChart]
+    /// The biggest climbs, in the order they were run. Empty when there was
+    /// none, or no altitude to tell.
+    public var climbs: [Fact] = []
     /// Seconds the shared time axis runs to.
     public var chartEnd: Double
     public var laps: [LapRow]
@@ -306,14 +362,34 @@ public struct ActivityDetailModel: Equatable, Sendable {
     public var route: RouteDrawing?
     /// Where on the route the athlete was, by time. Empty when it cannot be told.
     var track: [RouteTrackPoint] = []
+    /// Every moment of the route, to drag through; nil without one.
+    public var timeline: RouteTimeline?
     /// Under the line when there is one, in its place when there is not.
     public var routeCaption: String
+    /// A ski day has a page of its own; nil for every other sport.
+    public var ski: SkiDay?
 
     /// nil when the activity no longer counts.
     public static func build(_ d: ActivityDetail, timeZone: TimeZone) -> ActivityDetailModel? {
         guard let a = d.activity else { return nil }
         let charts = ActivityCharts.build(d.streams, indoor: Sport.isIndoor(a.sport))
-        let route = d.route.flatMap(RouteDrawing.init)
+        var route = d.route.flatMap(RouteDrawing.init)
+        // The bands and the climbs are a runner's: 5% is where a run feels uphill.
+        let skis = a.sport == "ski", profile = GradeProfile(skis ? [] : d.streams, distanceM: a.distanceM)
+        if let line = route {
+            if skis {
+                route?.legs = line.placed(d.skiLegs ?? [])
+                // Half of a ski day's kilometres are lifts, so counting them says nothing.
+                route?.markers = []
+            } else {
+                route?.grades = RouteGrades.build(line, profile)
+            }
+        }
+        // A film counts up distance and climb, which on a ski day are partly lifts.
+        if !skis {
+            route?.card = RunCard(activity: a.id, title: ActivityListModel.title(a), day: Dates.instant(a.startedAt).map { Dates.shortDay(Dates.localDate($0, timeZone)) },
+                                  metres: a.distanceM, climbed: a.ascentM)
+        }
         var model = ActivityDetailModel(
             title: ActivityListModel.title(a), subtitle: subtitle(a, timeZone),
             origin: "From \(Origin.line(a, d.copies))", rating: rating(a, timeZone),
@@ -322,7 +398,13 @@ public struct ActivityDetailModel: Equatable, Sendable {
             intensity: intensity(d.domains), intensityBasis: basis(a, d.domains), notes: notes(d),
             route: route, routeCaption: routeCaption(a, route, d.route)
         )
-        if let route { model.track = RouteTrack.build(route, d.streams, distanceM: a.distanceM) }
+        model.climbs = profile.biggestClimbs()
+        if skis { model.ski = .build(a, d, route: route, charts: charts.charts) }
+        if let route {
+            model.track = RouteTrack.build(route, d.streams, distanceM: a.distanceM)
+            model.timeline = RouteTimeline(a, d, route: route, charts: charts.charts, timeZone: timeZone)
+            model.route?.tints = model.timeline?.tints(grades: route.grades, zones: d.hrZones) ?? [RouteTint(route.grades)].compactMap { $0 }
+        }
         return model
     }
 
@@ -458,6 +540,8 @@ public struct ActivityDetailModel: Equatable, Sendable {
     static func routeCaption(_ a: Activity, _ drawing: RouteDrawing?, _ route: ActivityRoute?) -> String {
         if drawing != nil, let r = route { return "The first and last \(r.trimRadiusM) m are left off. Only you can see this." }
         if Sport.isIndoor(a.sport) { return "No route: indoors, no GPS." }
+        // Hidden, not lost: the server leaves off everything near the start.
+        if a.sport == "track" { return "No route: a track lies wholly within the part near the start that is left off." }
         return "No route for this activity."
     }
 }
@@ -576,27 +660,17 @@ struct RouteTrackPoint: Equatable, Sendable {
 }
 
 /// Ties the charts' time axis to the drawn line. The stored route has no times
-/// (ST-177), so distance run by time `t` (the speed channel, scaled to the
-/// activity's distance) is looked up along the line, held to the kilometre
+/// (ST-177), so distance run by time `t` (`RunDistance`) is looked up along the line, held to the kilometre
 /// markers on both sides. No answer beats a wrong one: a stretch with no marker,
 /// across a gap in the GPS or inside the trimmed ends has no point.
 enum RouteTrack {
     static func build(_ route: RouteDrawing, _ streams: [ActivityStream], distanceM: Double?) -> [RouteTrackPoint] {
-        guard let time = streams.first(where: { $0.channel == "time" })?.samples,
-              let speed = streams.first(where: { $0.channel == "speed" })?.samples,
-              let distanceM, distanceM > 0, let end = time.compactMap({ $0 }).max(), end > 0 else { return [] }
-        var run: [(t: Double, m: Double)] = [], m = 0.0
-        for (t, v) in zip(time, speed) {
-            guard let t else { continue }
-            if let last = run.last, let v, v.isFinite, v > 0, t > last.t { m += v * (t - last.t) }
-            run.append((t, m))
-        }
-        // Speed that does not add up to the distance cannot place anyone on it.
-        guard m > 0, (0.8...1.25).contains(distanceM / m) else { return [] }
+        guard let run = RunDistance(streams, distanceM: distanceM), let end = run.time.compactMap({ $0 }).max(), end > 0 else { return [] }
         let step = end / Double(ActivityCharts.maxPoints)
         var out: [RouteTrackPoint] = []
-        for r in run where out.last.map({ r.t - $0.t >= step }) ?? true {
-            if let at = route.point(atMetres: r.m * distanceM / m) { out.append(RouteTrackPoint(t: r.t, at: at)) }
+        for (t, m) in zip(run.time, run.metres) {
+            guard let t, let m, out.last.map({ t - $0.t >= step }) ?? true else { continue }
+            if let at = route.point(atMetres: m) { out.append(RouteTrackPoint(t: t, at: at)) }
         }
         return out
     }
@@ -611,9 +685,9 @@ extension ActivityDetailModel {
     }
 }
 
-/// The route as lines in a unit square, north up, in true proportion. Drawn
-/// without a map underneath: fetching map tiles would tell a third party where
-/// the athlete runs (ST-177).
+/// The route as lines in a unit square, north up, in true proportion. Any map
+/// under it comes from a region already on the device: fetching map tiles would
+/// tell a third party where the athlete runs (ST-177).
 public struct RouteDrawing: Equatable, Sendable {
     public struct Point: Equatable, Sendable {
         public var x: Double
@@ -627,11 +701,43 @@ public struct RouteDrawing: Equatable, Sendable {
 
     public var lines: [[Point]]
     public var markers: [Marker]
+    /// How steep each part was, or nil when it is not known.
+    public internal(set) var grades: RouteGrades?
+    /// The ways to colour it that this activity has the samples for.
+    public internal(set) var tints: [RouteTint] = []
+    /// A ski day's runs and lifts, those that can be placed; empty otherwise.
+    public internal(set) var legs: [RouteLeg] = []
+    /// What a film of this run says about it.
+    public internal(set) var card: RunCard?
     /// Metres in one unit of the square.
     var metresPerUnit: Double
     /// Every kilometre marker found on the line, in order: metres run, which
     /// line, and metres along it.
     var anchors: [Anchor]
+    /// Where the square sits on the earth, for a map drawn under the line.
+    private let square: Square
+
+    private struct Square: Equatable, Sendable {
+        var west, north, refLon, shrink, size, padX, padY: Double
+    }
+
+    /// Degrees. Read only on this device (ST-177).
+    public struct Place: Equatable, Sendable {
+        public var lat: Double
+        public var lon: Double
+    }
+
+    /// The place on the earth of a point of this drawing.
+    public func place(_ p: Point) -> Place {
+        let lon = (p.x * square.size - square.padX + square.west) / square.shrink + square.refLon
+        return Place(lat: square.north - (p.y * square.size - square.padY), lon: lon > 180 ? lon - 360 : lon < -180 ? lon + 360 : lon)
+    }
+
+    /// The corners of the smallest box holding the whole line.
+    public var corners: (southWest: Place, northEast: Place) {
+        let all = lines.flatMap { $0 }
+        return (place(Point(x: all.map(\.x).min()!, y: all.map(\.y).max()!)), place(Point(x: all.map(\.x).max()!, y: all.map(\.y).min()!)))
+    }
 
     struct Anchor: Equatable, Sendable {
         var metres: Double
@@ -658,6 +764,8 @@ public struct RouteDrawing: Equatable, Sendable {
         func place(_ lat: Double, _ lon: Double) -> Point {
             Point(x: (rel(lon) * shrink - west + (size - width) / 2) / size, y: (north - lat + (size - height) / 2) / size)
         }
+        square = Square(west: west, north: north, refLon: ref, shrink: shrink, size: size,
+                        padX: (size - width) / 2, padY: (size - height) / 2)
         lines = decoded.map { $0.map { place($0.lat, $0.lon) } }
         let every = route.kmMarkers.count > 12 ? (route.kmMarkers.count > 60 ? 20 : 5) : 1
         markers = route.kmMarkers.compactMap { m in
@@ -707,6 +815,40 @@ public struct RouteDrawing: Equatable, Sendable {
 
     /// Where the line is after `metres` run, or nil when it cannot be told.
     func point(atMetres metres: Double) -> Point? {
+        guard let at = position(atMetres: metres) else { return nil }
+        var left = at.along / metresPerUnit
+        for (a, b) in zip(lines[at.line], lines[at.line].dropFirst()) {
+            let length = hypot(b.x - a.x, b.y - a.y)
+            if left <= length { return Self.between(a, b, length > 0 ? left / length : 0) }
+            left -= length
+        }
+        return nil
+    }
+
+    private static func between(_ a: Point, _ b: Point, _ f: Double) -> Point {
+        Point(x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f)
+    }
+
+    /// A line's length in metres.
+    func metres(_ line: [Point]) -> Double {
+        zip(line, line.dropFirst()).reduce(0) { $0 + hypot($1.1.x - $1.0.x, $1.1.y - $1.0.y) } * metresPerUnit
+    }
+
+    /// The part of a line between two distances along it.
+    func piece(_ line: Int, _ from: Double, _ to: Double) -> [Point] {
+        var out: [Point] = [], along = 0.0
+        for (a, b) in zip(lines[line], lines[line].dropFirst()) {
+            let length = hypot(b.x - a.x, b.y - a.y) * metresPerUnit
+            defer { along += length }
+            guard length > 0, along + length >= from, along <= to else { continue }
+            if out.isEmpty { out.append(Self.between(a, b, max(0, (from - along) / length))) }
+            out.append(Self.between(a, b, min(1, (to - along) / length)))
+        }
+        return out
+    }
+
+    /// Which line and how many metres along it, which can be past its end.
+    func position(atMetres metres: Double) -> (line: Int, along: Double)? {
         let after = anchors.first { $0.metres >= metres }, before = anchors.last { $0.metres <= metres }
         let line: Int, along: Double
         switch (before, after) {
@@ -726,16 +868,7 @@ public struct RouteDrawing: Equatable, Sendable {
         case (nil, nil): return nil
         }
         guard along >= 0 else { return nil }
-        var left = along / metresPerUnit
-        for (a, b) in zip(lines[line], lines[line].dropFirst()) {
-            let length = hypot(b.x - a.x, b.y - a.y)
-            if left <= length {
-                let f = length > 0 ? left / length : 0
-                return Point(x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f)
-            }
-            left -= length
-        }
-        return nil
+        return (line, along)
     }
 
     /// Google's encoded polyline, precision 5 (`encodePolyline` in

@@ -53,18 +53,19 @@ public enum WellnessModel {
         var bandText: String
         if s.evaluable, let low = s.bandLow, let high = s.bandHigh, low <= high {
             band = low...high
-            bandText = "Your 28-day band \(text(low, s.item)) to \(text(high, s.item)) (n=\(s.baselineN))"
+            bandText = "Your usual range \(text(low, s.item)) to \(text(high, s.item)), from \(TrendsText.count(s.baselineN, "night"))"
         } else if s.historyDays < 42 || s.baselineN < 14 {
-            bandText = "Band: not enough nights yet (n=\(s.baselineN))"
+            bandText = "No usual range yet, only \(TrendsText.count(s.baselineN, "night"))"
         } else if !enough {
-            bandText = "Band: needs 3 nights this week (n=\(s.recentN))"
+            bandText = "The usual range needs 3 nights in the last 7 days"
         } else {
-            bandText = "Band: none, these nights did not vary (n=\(s.baselineN))"
+            bandText = "No usual range: \(TrendsText.count(s.baselineN, "night")) that did not vary"
         }
         return WellnessTile(
             id: "\(s.item):\(s.source):\(s.origin)", title: title(s.item), attribution: s.attribution ?? Origin.label(origin: s.origin, source: s.source),
             value: enough ? s.recentMean.map { text($0, s.item) } ?? "No recent nights" : s.recentN == 0 ? "No recent nights" : "Not enough data",
-            valueNote: enough ? "7-day mean, n=\(s.recentN)" : "n=\(s.recentN) in the last 7 days; nothing is estimated",
+            valueNote: enough ? "average of \(TrendsText.count(s.recentN, "night"))"
+                : s.recentN == 0 ? "in the last 7 days" : "\(TrendsText.count(s.recentN, "night")) in the last 7 days; an average needs 3",
             bandText: bandText, band: band, points: points, days: days
         )
     }

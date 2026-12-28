@@ -1,0 +1,215 @@
+# XcodeGen spec: `xcodegen generate` (native/scripts/build.sh does it) makes
+# StrengthApp.xcodeproj, which is generated and gitignored, so the CLI build is
+# reproducible from this file alone.
+name: StrengthApp
+options:
+  bundleIdPrefix: productions.graphite
+  deploymentTarget:
+    iOS: "18.0"
+  createIntermediateGroups: true
+configFiles:
+  Debug: Config/App.xcconfig
+  Release: Config/App.xcconfig
+settings:
+  base:
+    DEVELOPMENT_TEAM: N95CJYGNM7
+    CODE_SIGN_STYLE: Automatic
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+packages:
+  # Links the local store and its pull too (ST-167): modules SyncedStore and
+  # SyncPull, from the packages StrengthStore/ and StrengthSync/ beside it.
+  StrengthPackages:
+    path: Packages
+  StrengthUI:
+    path: StrengthUI
+  # Crash and error reporting (ST-159). Pinned exactly; its binary framework
+  # ships its own PrivacyInfo.xcprivacy.
+  Sentry:
+    url: https://github.com/getsentry/sentry-cocoa
+    exactVersion: 9.35.0
+  # The offline topo map under a run (ST-179). Pinned exactly; a binary
+  # framework, iPhone only.
+  MapLibre:
+    url: https://github.com/maplibre/maplibre-gl-native-distribution
+    exactVersion: 7.1.0
+# Privacy manifests (ST-170): App/Resources/PrivacyInfo.xcprivacy and
+# Widgets/PrivacyInfo.xcprivacy are picked up from those source folders into each
+# target's own Copy Bundle Resources phase (XcodeGen maps .xcprivacy to resources).
+targets:
+  StrengthApp:
+    type: application
+    platform: iOS
+    sources:
+      - App/Sources
+      - App/Resources
+      # Map style, fonts and region list, copied as one folder.
+      - path: App/Map
+        type: folder
+        buildPhase: resources
+      # The 3D view's shaders as source, compiled on the phone (native/shaders).
+      # A folder, so Xcode copies them and needs no Metal toolchain.
+      - path: App/Shaders
+        type: folder
+        buildPhase: resources
+      - Shared
+      # The Sentry binding, shared with the Mac app (ST-159).
+      - CrashReporting
+    dependencies:
+      - package: StrengthPackages
+        product: CoreBridge
+      - package: StrengthPackages
+        product: StrengthStore
+      - package: StrengthPackages
+        product: StrengthSync
+      - package: StrengthUI
+        product: ErrorReports
+      # This phone's own Garmin sync.
+      - package: StrengthUI
+        product: GarminPull
+      # Record's Endurance segment (ST-179).
+      - package: StrengthUI
+        product: StrengthReads
+      - package: StrengthUI
+        product: StrengthPresentation
+      - package: StrengthUI
+        product: StrengthStyle
+      - package: StrengthUI
+        product: StrengthUI
+      - package: Sentry
+        product: Sentry
+      - package: MapLibre
+        product: MapLibre
+      # The Live Activity, and the widgets once they are switched on below.
+      - target: RestActivity
+    entitlements:
+      path: App/StrengthApp.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.productions.graphite.strength
+        # The end-of-rest alert is .timeSensitive (RestController): without this
+        # iOS silently delivers it at the normal level and a Focus mode can
+        # swallow it (ST-160, audit A-11).
+        com.apple.developer.usernotifications.time-sensitive: true
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: Strength
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        # The day archive.sh built it (ST-190); empty in every other build.
+        BuildDate: $(BUILD_DATE)
+        UILaunchScreen:
+          UIColorName: Paper
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        NSSupportsLiveActivities: true
+        # The dot on the offline map (App/Sources/MapTools.swift). Asked at the
+        # first tap on the locate button; never stored or sent.
+        NSLocationWhenInUseUsageDescription: Shows where you are on the map. Your position stays on this phone and is not kept.
+        # The Garmin sync's background runs (App/Sources/GarminSync.swift).
+        UIBackgroundModes: [fetch, processing]
+        BGTaskSchedulerPermittedIdentifiers:
+          - productions.graphite.strength.garmin.refresh
+          - productions.graphite.strength.garmin.catchup
+        # "Save Video" in the share sheet of a run's film.
+        NSPhotoLibraryAddUsageDescription: Saves the film you made of a run to your photos.
+        ITSAppUsesNonExemptEncryption: false
+        # A run or ski day (ActivityFiles.swift), or a running coach's workout
+        # files (ST-53), opened from Files or Mail and told apart by their contents.
+        # iOS copies them in; nothing is edited where it lies.
+        LSSupportsOpeningDocumentsInPlace: false
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Activities and workout files
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [com.garmin.fit, com.topografix.gpx, com.garmin.tcx, public.zip-archive]
+        UTImportedTypeDeclarations:
+          - UTTypeIdentifier: com.garmin.fit
+            UTTypeDescription: FIT file
+            UTTypeConformsTo: [public.data]
+            UTTypeTagSpecification:
+              public.filename-extension: [fit]
+              public.mime-type: [application/vnd.ant.fit]
+          - UTTypeIdentifier: com.topografix.gpx
+            UTTypeDescription: GPX file
+            UTTypeConformsTo: [public.xml]
+            UTTypeTagSpecification:
+              public.filename-extension: [gpx]
+              public.mime-type: [application/gpx+xml]
+          - UTTypeIdentifier: com.garmin.tcx
+            UTTypeDescription: TCX file
+            UTTypeConformsTo: [public.xml]
+            UTTypeTagSpecification:
+              public.filename-extension: [tcx]
+              public.mime-type: [application/vnd.garmin.tcx+xml]
+        UIAppFonts: [chivo-latin.ttf, chivo-mono-latin.ttf]
+        SupabaseHost: $(SUPABASE_HOST)
+        SupabaseAnonKey: $(SUPABASE_ANON_KEY)
+        # Empty unless Secrets.xcconfig sets it: reporting is then a no-op.
+        SentryDSN: $(SENTRY_DSN)
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: productions.graphite.strength
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        TARGETED_DEVICE_FAMILY: "1"
+  RestActivity:
+    type: app-extension
+    platform: iOS
+    sources:
+      - Widgets
+      - Shared
+      # The app's type, in the extension's own bundle.
+      - App/Resources/Fonts
+    dependencies:
+      - package: StrengthUI
+        product: StrengthPresentation
+      - package: StrengthUI
+        product: StrengthStyle
+    # The Home and Lock Screen widgets are built but not offered: they read the
+    # app's snapshot from the app group, and this extension does not hold it.
+    # To switch them on: add the group to the App ID productions.graphite.strength.rest,
+    # and uncomment both parts. That changes the extension's signature and profile.
+    # entitlements:
+    #   path: Widgets/RestActivity.entitlements
+    #   properties:
+    #     com.apple.security.application-groups:
+    #       - group.productions.graphite.strength
+    info:
+      path: Widgets/Info.plist
+      properties:
+        CFBundleDisplayName: Strength
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+        UIAppFonts: [chivo-latin.ttf, chivo-mono-latin.ttf]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: productions.graphite.strength.rest
+        # SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) GLANCE_WIDGETS
+        TARGETED_DEVICE_FAMILY: "1"
+  StrengthAppUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - UITests
+    dependencies:
+      - target: StrengthApp
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: productions.graphite.strength.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: StrengthApp
+schemes:
+  StrengthApp:
+    build:
+      targets:
+        StrengthApp: all
+        StrengthAppUITests: [test]
+    test:
+      targets:
+        - StrengthAppUITests
+    archive:
+      config: Release

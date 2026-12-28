@@ -42,7 +42,7 @@ export function registerGetStrengthStatus(
     {
       title: "Get strength status",
       description:
-        "Strength block status for the lifter, three parts. (1) muscles: " +
+        "Strength block status for the lifter, four parts. (1) muscles: " +
         "weekly FRACTIONAL working sets per muscle (a set counts 1 for the " +
         "exercise's primary muscles, 0.5 for secondary), newest week first; " +
         "below_minimum_dose marks under ~4 sets a week. A muscle not trained " +
@@ -107,54 +107,95 @@ export function registerGetStrengthStatus(
         const since = from.toISOString().slice(0, 10);
         const gateFrom = blockStart ?? since;
 
-        const muscles: Record<string, unknown>[] = [];
-        for (let offset = 0;; offset += PAGE) {
-          const page = must(
-            await db.client
-              .from("v_weekly_fractional_sets")
-              .select(
-                "week_start, muscle, fractional_sets, direct_sets, indirect_sets, below_minimum_dose",
-              )
-              .eq("user_id", db.ownerId)
-              .gte("week_start", since)
-              .order("week_start", { ascending: false })
-              .order("muscle", { ascending: true })
-              .range(offset, offset + PAGE - 1),
-            "fractional sets",
-          );
-          muscles.push(...page);
-          if (page.length < PAGE) break;
-        }
+        const readMuscles = async () => {
+          const muscles: Record<string, unknown>[] = [];
+          for (let offset = 0;; offset += PAGE) {
+            const page = must(
+              await db.client
+                .from("v_weekly_fractional_sets")
+                .select(
+                  "week_start, muscle, fractional_sets, direct_sets, indirect_sets, below_minimum_dose",
+                )
+                .eq("user_id", db.ownerId)
+                .gte("week_start", since)
+                .order("week_start", { ascending: false })
+                .order("muscle", { ascending: true })
+                .range(offset, offset + PAGE - 1),
+              "fractional sets",
+            );
+            muscles.push(...page);
+            if (page.length < PAGE) break;
+          }
+          return muscles;
+        };
 
-        let fq = db.client
-          .from("v_strength_fatigue_flags")
-          .select(
-            "exercise_id, flag, latest_session_id, latest_performed_at, load_kg, reps, evidence",
-          )
-          .eq("user_id", db.ownerId)
-          .order("exercise_id", { ascending: true })
-          .order("flag", { ascending: true });
-        if (args.exercise_id) fq = fq.eq("exercise_id", args.exercise_id);
-        const flags = must(await fq, "fatigue flags");
+        const readFlags = async () => {
+          let fq = db.client
+            .from("v_strength_fatigue_flags")
+            .select(
+              "exercise_id, flag, latest_session_id, latest_performed_at, load_kg, reps, evidence",
+            )
+            .eq("user_id", db.ownerId)
+            .order("exercise_id", { ascending: true })
+            .order("flag", { ascending: true });
+          if (args.exercise_id) fq = fq.eq("exercise_id", args.exercise_id);
+          return must(await fq, "fatigue flags");
+        };
 
         // One row per lift per candidate baseline session; ordered so the
         // first row seen for a lift is its earliest baseline in the window.
-        const gateRows: Record<string, unknown>[] = [];
-        for (let offset = 0;; offset += PAGE) {
-          let gq = db.client
-            .from("v_strength_gate_inputs")
-            .select(GATE_COLUMNS)
-            .eq("user_id", db.ownerId)
-            .gte("baseline_date", gateFrom)
-            .order("exercise_id", { ascending: true })
-            .order("baseline_date", { ascending: true })
-            .order("baseline_session_id", { ascending: true })
-            .range(offset, offset + PAGE - 1);
-          if (args.exercise_id) gq = gq.eq("exercise_id", args.exercise_id);
-          const page = must(await gq, "gate inputs");
-          gateRows.push(...page);
-          if (page.length < PAGE) break;
-        }
+        const readGateRows = async () => {
+          const gateRows: Record<string, unknown>[] = [];
+          for (let offset = 0;; offset += PAGE) {
+            let gq = db.client
+              .from("v_strength_gate_inputs")
+              .select(GATE_COLUMNS)
+              .eq("user_id", db.ownerId)
+              .gte("baseline_date", gateFrom)
+              .order("exercise_id", { ascending: true })
+              .order("baseline_date", { ascending: true })
+              .order("baseline_session_id", { ascending: true })
+              .range(offset, offset + PAGE - 1);
+            if (args.exercise_id) gq = gq.eq("exercise_id", args.exercise_id);
+            const page = must(await gq, "gate inputs");
+            gateRows.push(...page);
+            if (page.length < PAGE) break;
+          }
+          return gateRows;
+        };
+
+        // Benchmarks: one row per lift, kind and load per candidate baseline,
+        // ordered so the first seen is the earliest baseline in the window.
+        const readBenchRows = async () => {
+          const benchRows: Record<string, unknown>[] = [];
+          for (let offset = 0;; offset += PAGE) {
+            let bq = db.client
+              .from("v_strength_benchmarks")
+              .select(BENCHMARK_COLUMNS)
+              .eq("user_id", db.ownerId)
+              .gte("baseline_date", gateFrom)
+              .order("exercise_id", { ascending: true })
+              .order("kind", { ascending: true })
+              .order("load_kg", { ascending: true })
+              .order("baseline_date", { ascending: true })
+              .order("baseline_session_id", { ascending: true })
+              .range(offset, offset + PAGE - 1);
+            if (args.exercise_id) bq = bq.eq("exercise_id", args.exercise_id);
+            const page = must(await bq, "benchmarks");
+            benchRows.push(...page);
+            if (page.length < PAGE) break;
+          }
+          return benchRows;
+        };
+
+        // Four views, none needing another's answer: read together.
+        const [muscles, flags, gateRows, benchRows] = await Promise.all([
+          readMuscles(),
+          readFlags(),
+          readGateRows(),
+          readBenchRows(),
+        ]);
+
         const seen = new Set<unknown>();
         const gates = gateRows.filter((row) => {
           if (seen.has(row.exercise_id)) return false;
@@ -162,26 +203,6 @@ export function registerGetStrengthStatus(
           return true;
         });
 
-        // Benchmarks: one row per lift, kind and load per candidate baseline,
-        // ordered so the first seen is the earliest baseline in the window.
-        const benchRows: Record<string, unknown>[] = [];
-        for (let offset = 0;; offset += PAGE) {
-          let bq = db.client
-            .from("v_strength_benchmarks")
-            .select(BENCHMARK_COLUMNS)
-            .eq("user_id", db.ownerId)
-            .gte("baseline_date", gateFrom)
-            .order("exercise_id", { ascending: true })
-            .order("kind", { ascending: true })
-            .order("load_kg", { ascending: true })
-            .order("baseline_date", { ascending: true })
-            .order("baseline_session_id", { ascending: true })
-            .range(offset, offset + PAGE - 1);
-          if (args.exercise_id) bq = bq.eq("exercise_id", args.exercise_id);
-          const page = must(await bq, "benchmarks");
-          benchRows.push(...page);
-          if (page.length < PAGE) break;
-        }
         const seenBench = new Set<string>();
         const benchmarks = benchRows.filter((row) => {
           const key = `${row.exercise_id}|${row.kind}|${row.load_kg}`;

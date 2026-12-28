@@ -8,10 +8,13 @@ import Foundation
 public struct FixtureReads: AnalysisReads, AccountReads {
     public var stale: StaleReason?
     public var fetchedAt: Date
+    /// The day of the made-up ski day: the demo makes it today's.
+    public var skiDay: String
 
-    public init(stale: StaleReason? = nil, fetchedAt: Date = Date(timeIntervalSince1970: 1_796_000_000)) {
+    public init(stale: StaleReason? = nil, fetchedAt: Date = Date(timeIntervalSince1970: 1_796_000_000), skiDay: String = "2026-11-28") {
         self.stale = stale
         self.fetchedAt = fetchedAt
+        self.skiDay = skiDay
     }
 
     func wrap<T: Sendable>(_ value: T) -> Cached<T> { Cached(value: value, fetchedAt: fetchedAt, stale: stale) }
@@ -50,6 +53,9 @@ public struct FixtureReads: AnalysisReads, AccountReads {
         ExerciseName(id: "Barbell_Bench_Press", name: "Barbell Bench Press"),
         ExerciseName(id: "Barbell_Deadlift", name: "Barbell Deadlift"),
     ]
+
+    /// Midday on 2026-12-08, the day the made-up data is seen from.
+    public static let now = Date(timeIntervalSince1970: 1_796_731_200)
 
     public static let days = [
         PlannedDay(id: "pw-1", programId: "prog-1", dayIndex: 0, label: "Lower A", scheduledDate: "2026-12-01", skippedAt: nil, exerciseCount: 5),

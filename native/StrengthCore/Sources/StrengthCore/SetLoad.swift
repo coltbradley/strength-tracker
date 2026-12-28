@@ -45,6 +45,11 @@ public struct LoadIntegrityError: Error, Equatable, Sendable, CustomStringConver
     public var description: String { "LoadIntegrityError(\(code)): \(message)" }
 }
 
+/// `localizedDescription` is what a screen shows: the message, not the type's name.
+extension LoadIntegrityError: LocalizedError {
+    public var errorDescription: String? { message }
+}
+
 public enum SetLoad {
     /// Exact: 1 lb = 0.45359237 kg by definition.
     public static let kgPerLb: Double = 0.45359237
@@ -437,7 +442,7 @@ public struct Provenance: Equatable, Sendable {
 }
 
 /// A typed number and its unit.
-public struct TypedLoad: Equatable, Sendable {
+public struct TypedLoad: Codable, Equatable, Sendable {
     public var value: Double
     public var unit: LoadUnit
     public init(value: Double, unit: LoadUnit) {

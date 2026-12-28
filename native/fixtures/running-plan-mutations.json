@@ -1,0 +1,172 @@
+{
+  "about": "What PostgRESTRunningPlanReads.swift sends to apply_mutation, in order. PostgRESTRunningPlanReadsTests.swift checks the app builds these; scripts/native-payload-replay.test.mjs applies them to the real schema. mutation_id and client are samples.",
+  "mutations": [
+    {
+      "mutation_id": "00000000-0000-4000-8000-000000000911",
+      "name": "import_external_plan",
+      "version": 1,
+      "client": {
+        "platform": "ios",
+        "build": "1"
+      },
+      "args": {
+        "id": "00000000-0000-4000-8000-000000000901",
+        "source_label": "Hollis Running",
+        "covers_from": "2099-01-05",
+        "covers_to": "2099-01-11",
+        "sessions": [
+          {
+            "planned_on": "2099-01-06",
+            "title": "Hill repeats",
+            "description": "Walk back down.",
+            "steps": [
+              {
+                "kind": "warm_up",
+                "duration_s": 900
+              },
+              {
+                "kind": "work",
+                "repeats": 6,
+                "duration_s": 240,
+                "target": "uphill"
+              },
+              {
+                "kind": "cool_down",
+                "distance_m": 1500
+              }
+            ],
+            "source_labels": []
+          },
+          {
+            "planned_on": "2099-01-11",
+            "title": "Long run",
+            "distance_km": 24.5,
+            "duration_min": 150,
+            "target": "RPE 3",
+            "source_labels": []
+          }
+        ]
+      }
+    },
+    {
+      "mutation_id": "00000000-0000-4000-8000-000000000912",
+      "name": "correct_external_plan",
+      "version": 1,
+      "client": {
+        "platform": "ios",
+        "build": "1"
+      },
+      "args": {
+        "id": "00000000-0000-4000-8000-000000000902",
+        "supersedes": "00000000-0000-4000-8000-000000000901",
+        "source_label": "Hollis Running",
+        "covers_from": "2099-01-05",
+        "covers_to": "2099-01-11",
+        "sessions": [
+          {
+            "planned_on": "2099-01-06",
+            "title": "Hill repeats",
+            "description": "Walk back down.",
+            "steps": [
+              {
+                "kind": "warm_up",
+                "duration_s": 900
+              },
+              {
+                "kind": "work",
+                "repeats": 6,
+                "duration_s": 240,
+                "target": "uphill"
+              },
+              {
+                "kind": "cool_down",
+                "distance_m": 1500
+              }
+            ],
+            "source_labels": [
+              "key"
+            ]
+          },
+          {
+            "planned_on": "2099-01-11",
+            "title": "Long run",
+            "distance_km": 24.5,
+            "duration_min": 150,
+            "target": "RPE 3",
+            "source_labels": []
+          }
+        ],
+        "unreadable": [
+          {
+            "item": "cut off in the screenshot",
+            "on": "2099-01-10"
+          },
+          {
+            "item": "a note at the bottom"
+          }
+        ]
+      }
+    },
+    {
+      "mutation_id": "00000000-0000-4000-8000-000000000913",
+      "name": "confirm_external_plan",
+      "version": 1,
+      "client": {
+        "platform": "ios",
+        "build": "1"
+      },
+      "args": {
+        "id": "00000000-0000-4000-8000-000000000902"
+      }
+    },
+    {
+      "mutation_id": "00000000-0000-4000-8000-000000000914",
+      "name": "withdraw_external_plan",
+      "version": 1,
+      "client": {
+        "platform": "ios",
+        "build": "1"
+      },
+      "args": {
+        "id": "00000000-0000-4000-8000-000000000902"
+      }
+    },
+    {
+      "mutation_id": "00000000-0000-4000-8000-000000000915",
+      "name": "import_external_plan",
+      "version": 1,
+      "client": {
+        "platform": "ios",
+        "build": "1"
+      },
+      "args": {
+        "id": "00000000-0000-4000-8000-000000000903",
+        "source_label": "Hollis Running",
+        "covers_from": "2099-01-05",
+        "covers_to": "2099-01-11",
+        "sessions": [
+          {
+            "planned_on": "2099-01-11",
+            "title": "Long run",
+            "distance_km": 24.5,
+            "duration_min": 150,
+            "target": "RPE 3",
+            "source_labels": []
+          }
+        ]
+      }
+    },
+    {
+      "mutation_id": "00000000-0000-4000-8000-000000000916",
+      "name": "dismiss_external_plan",
+      "version": 1,
+      "client": {
+        "platform": "ios",
+        "build": "1"
+      },
+      "args": {
+        "id": "00000000-0000-4000-8000-000000000903"
+      }
+    }
+  ]
+}

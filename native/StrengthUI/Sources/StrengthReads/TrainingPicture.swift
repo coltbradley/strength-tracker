@@ -18,17 +18,63 @@ public struct TrainingPicture: Codable, Sendable, Equatable {
     public var lines: PictureLines
     /// What the server says it cannot answer yet, such as `planned_runs`.
     public var unknown: [String]
+    /// Whether running is held today, whichever row the verdict named.
+    public var runningHold: RunningHold
 
-    public init(asOf: String, tz: String, verdict: Verdict, season: PictureSeason?, lines: PictureLines, unknown: [String]) {
+    public init(asOf: String, tz: String, verdict: Verdict, season: PictureSeason?, lines: PictureLines, unknown: [String],
+                runningHold: RunningHold = .unknown) {
         self.asOf = asOf
         self.tz = tz
         self.verdict = verdict
         self.season = season
         self.lines = lines
         self.unknown = unknown
+        self.runningHold = runningHold
     }
 
-    enum CodingKeys: String, CodingKey { case tz, verdict, season, lines, unknown, asOf = "as_of" }
+    enum CodingKeys: String, CodingKey { case tz, verdict, season, lines, unknown, asOf = "as_of", runningHold = "running_hold" }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        asOf = try c.decode(String.self, forKey: .asOf)
+        tz = try c.decode(String.self, forKey: .tz)
+        verdict = try c.decode(Verdict.self, forKey: .verdict)
+        season = try c.decodeIfPresent(PictureSeason.self, forKey: .season)
+        lines = try c.decode(PictureLines.self, forKey: .lines)
+        unknown = try c.decode([String].self, forKey: .unknown)
+        // null says nothing holds running; no key at all says nothing.
+        if !c.contains(.runningHold) {
+            runningHold = .unknown
+        } else if try c.decodeNil(forKey: .runningHold) {
+            runningHold = .clear
+        } else {
+            runningHold = .held(try c.decode(Verdict.self, forKey: .runningHold))
+        }
+    }
+
+    /// As the server writes it, so a saved answer reads back the same.
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(asOf, forKey: .asOf)
+        try c.encode(tz, forKey: .tz)
+        try c.encode(verdict, forKey: .verdict)
+        try c.encodeIfPresent(season, forKey: .season)
+        try c.encode(lines, forKey: .lines)
+        try c.encode(unknown, forKey: .unknown)
+        switch runningHold {
+        case .unknown: break
+        case .clear: try c.encodeNil(forKey: .runningHold)
+        case .held(let why): try c.encode(why, forKey: .runningHold)
+        }
+    }
+}
+
+public enum RunningHold: Sendable, Equatable {
+    /// The server did not say: an older one, or an answer saved from one.
+    case unknown
+    case clear
+    /// Why, in the verdict's own shape.
+    case held(Verdict)
 }
 
 public struct Verdict: Codable, Sendable, Equatable {
@@ -39,15 +85,78 @@ public struct Verdict: Codable, Sendable, Equatable {
     public var pointsAt: String?
     /// How many more facts matched the same row.
     public var also: Int
+    /// running or lifting, when the row is about one side.
+    public var side: String?
+    /// What the sentence was filled from.
+    public var params: VerdictFacts?
+    /// Every row that matched, not only the one named.
+    public var rows: [Int]?
 
-    public init(row: Int, sentence: String, pointsAt: String? = nil, also: Int = 0) {
+    public init(row: Int, sentence: String, pointsAt: String? = nil, also: Int = 0, side: String? = nil,
+                params: VerdictFacts? = nil, rows: [Int]? = nil) {
         self.row = row
         self.sentence = sentence
         self.pointsAt = pointsAt
         self.also = also
+        self.side = side
+        self.params = params
+        self.rows = rows
     }
 
-    enum CodingKeys: String, CodingKey { case row, sentence, also, pointsAt = "points_at" }
+    enum CodingKeys: String, CodingKey { case row, sentence, also, side, params, rows, pointsAt = "points_at" }
+}
+
+/// The facts of a safety row. Each row of the table writes its own, so a key
+/// that is absent, or holds something else for another row, is nil and never
+/// fails the read.
+public struct VerdictFacts: Codable, Sendable, Equatable {
+    /// "left shin", or "pain" when no confirmed injury says where.
+    public var site: String?
+    public var nrs: Double?
+    /// The day of the reading, or the day an illness began.
+    public var day: String?
+    /// The bone stress signs, or a lift's fatigue flag, in words.
+    public var flag: String?
+    /// e1rm_down, rpe_up_at_load or missed_reps, the last of them on `latestOn`.
+    public var flagKind: String?
+    public var latestOn: String?
+    /// `exercises.name`: untrusted text, shown plain.
+    public var lift: String?
+    public var exerciseId: String?
+    /// The table a waiting proposal is in.
+    public var source: String?
+
+    public init(site: String? = nil, nrs: Double? = nil, day: String? = nil, flag: String? = nil, flagKind: String? = nil,
+                latestOn: String? = nil, lift: String? = nil, exerciseId: String? = nil, source: String? = nil) {
+        self.site = site
+        self.nrs = nrs
+        self.day = day
+        self.flag = flag
+        self.flagKind = flagKind
+        self.latestOn = latestOn
+        self.lift = lift
+        self.exerciseId = exerciseId
+        self.source = source
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try? decoder.container(keyedBy: CodingKeys.self)
+        func text(_ key: CodingKeys) -> String? { try? c?.decode(String.self, forKey: key) }
+        site = text(.site)
+        nrs = try? c?.decode(Double.self, forKey: .nrs)
+        day = text(.day)
+        flag = text(.flag)
+        flagKind = text(.flagKind)
+        latestOn = text(.latestOn)
+        lift = text(.lift)
+        exerciseId = text(.exerciseId)
+        source = text(.source)
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case site, nrs, day, flag, lift, source
+        case flagKind = "flag_kind", latestOn = "latest_on", exerciseId = "exercise_id"
+    }
 }
 
 public struct PictureSeason: Codable, Sendable, Equatable {

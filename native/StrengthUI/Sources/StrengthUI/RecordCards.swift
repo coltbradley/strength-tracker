@@ -1,0 +1,189 @@
+// The parts of a lift's page and a session's page that every device shows: the
+// iPhone puts them in a column, the Mac side by side. They only draw what
+// `LiftPage` and `SessionPage` decided.
+
+#if canImport(SwiftUI)
+import StrengthPresentation
+import StrengthStyle
+import SwiftUI
+
+// MARK: A lift
+
+/// The one number, what it is and the best there has been.
+public struct LiftLeadView: View {
+    let lead: LiftPage.Lead
+    public init(lead: LiftPage.Lead) { self.lead = lead }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: Tokens.s1) {
+            Text(lead.figure).font(Words.figure).foregroundStyle(Theme.text)
+            Text(lead.label).font(Words.body).foregroundStyle(Theme.text)
+            Text(lead.best).font(Words.body).foregroundStyle(Theme.textDim)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("lift-lead")
+    }
+}
+
+/// The lift's sessions, newest first; a row opens its session.
+public struct LiftSessionsCard: View {
+    let sessions: [LiftPage.Session]
+    let shown: Int
+    let open: (String) -> Void
+    @State private var isWhole = false
+
+    public init(sessions: [LiftPage.Session], shown: Int, open: @escaping (String) -> Void) {
+        self.sessions = sessions
+        self.shown = shown
+        self.open = open
+    }
+
+    public var body: some View {
+        if !sessions.isEmpty {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(RecordWords.recentSessions).eyebrow(weight: .bold)
+                ForEach(isWhole ? sessions : Array(sessions.prefix(shown))) { s in
+                    Button { open(s.id) } label: { row(s) }
+                        .buttonStyle(RowButtonStyle())
+                        .accessibilityIdentifier("lift-session")
+                }
+                if !isWhole, sessions.count > shown {
+                    Button("Show \(sessions.count - shown) more") { isWhole = true }.buttonStyle(LinkButtonStyle())
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .cardStyle(radius: Tokens.radiusCard)
+        }
+    }
+
+    func row(_ s: LiftPage.Session) -> some View {
+        HStack {
+            #if os(macOS)
+            Text(s.day).font(Words.note).foregroundStyle(Theme.textDim).frame(width: 110, alignment: .leading)
+            Text(s.sets).font(Words.strong).foregroundStyle(Theme.text).multilineTextAlignment(.leading)
+            #else
+            VStack(alignment: .leading, spacing: Tokens.s1) {
+                Text(s.day).font(Words.note).foregroundStyle(Theme.textDim)
+                Text(s.sets).font(Words.strong).foregroundStyle(Theme.text)
+            }
+            .multilineTextAlignment(.leading)
+            #endif
+            Spacer()
+            Image(systemName: "chevron.right").foregroundStyle(Theme.textDim).accessibilityHidden(true)
+        }
+        .padding(.vertical, Tokens.s4)
+        .frame(minHeight: Theme.minTarget)
+        .contentShape(Rectangle())
+    }
+}
+
+/// The best set at each load, or only the ones no heavier set has beaten.
+public struct LiftRecordsCard: View {
+    let page: LiftPage
+    @State private var allLoads = false
+    public init(page: LiftPage) { self.page = page }
+
+    public var body: some View {
+        if !page.records.isEmpty {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(allLoads ? RecordWords.everyLoad : RecordWords.recordsOnly).eyebrow(weight: .bold).padding(.bottom, Tokens.s4)
+                ForEach(allLoads ? page.allRecords : page.records) { r in
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(r.set).font(Typeface.mono(15, .bold)).foregroundStyle(Theme.text)
+                        Spacer()
+                        Text(r.day).font(Words.note).foregroundStyle(Theme.textDim)
+                    }
+                    .frame(minHeight: 32)
+                    .accessibilityElement(children: .combine)
+                }
+                if page.allRecords.count > page.records.count {
+                    Button(allLoads ? "Records only" : "All loads") { allLoads.toggle() }.buttonStyle(LinkButtonStyle())
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .cardStyle(radius: Tokens.radiusCard)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("rep-records")
+        }
+    }
+}
+
+// MARK: A session
+
+/// One lift of a session: what was done, planned, noted and not yet saved.
+public struct SessionLiftCard: View {
+    let lift: SessionPage.Lift
+    let name: String?
+    /// What a line about sets that need looking at ends with; only a device that logs has them.
+    let review: String?
+    /// What the session set as a best, in words.
+    let best: String?
+    let open: () -> Void
+
+    public init(lift: SessionPage.Lift, name: String?, review: String? = nil, best: String? = nil, open: @escaping () -> Void) {
+        self.lift = lift
+        self.name = name
+        self.review = review
+        self.best = best
+        self.open = open
+    }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: Tokens.s4) {
+            Button(action: open) {
+                HStack {
+                    Text(name ?? RecordWords.unnamed).font(Words.strong).foregroundStyle(Theme.text).multilineTextAlignment(.leading)
+                    Spacer()
+                    Image(systemName: "chevron.right").foregroundStyle(Theme.textDim).accessibilityHidden(true)
+                }
+                .frame(minHeight: Theme.minTarget)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(RowButtonStyle())
+            .accessibilityIdentifier("session-lift-\(lift.id)")
+            ForEach(lift.lines) { line($0) }
+            if let best { Text(best).font(Words.noteStrong).foregroundStyle(Theme.accent).accessibilityIdentifier("session-best") }
+            if let planned = lift.planned { dim(planned) }
+            ForEach(lift.notes) { n in
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("Note on \(n.set)").font(Words.small).foregroundStyle(Theme.textDim)
+                    Text(n.text).font(Words.plain).foregroundStyle(Theme.text)
+                }
+            }
+            ForEach(lift.unsaved, id: \.self) { u in
+                let isReview = review.map(u.hasSuffix) ?? false
+                Text("\(isReview ? "!" : "◐") \(u)").font(Typeface.mono(13)).foregroundStyle(isReview ? Theme.danger : Theme.textDim)
+                    .accessibilityLabel(u)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .cardStyle(radius: Tokens.radiusCard)
+    }
+
+    func line(_ l: SessionPage.Line) -> some View {
+        VStack(alignment: .leading, spacing: Tokens.s1) {
+            if let label = l.label { Text(label).font(Words.small).foregroundStyle(Theme.textDim) }
+            Text(l.words).font(l.label == nil ? Words.heading : Words.body).foregroundStyle(Theme.text)
+            if let rpe = l.rpe { dim(rpe) }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    func dim(_ s: String) -> some View { Text(s).font(Words.note).foregroundStyle(Theme.textDim) }
+}
+
+public struct SessionSkipsCard: View {
+    let skips: [SessionRead.Skip]
+    public init(skips: [SessionRead.Skip]) { self.skips = skips }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: Tokens.s4) {
+            Text(RecordWords.skipped).eyebrow(weight: .bold)
+            ForEach(skips) { Text($0.words).font(Words.body).foregroundStyle(Theme.text) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .cardStyle(radius: Tokens.radiusCard)
+        .accessibilityIdentifier("session-skips")
+    }
+}
+#endif

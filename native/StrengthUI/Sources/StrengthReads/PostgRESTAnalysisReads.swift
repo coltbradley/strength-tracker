@@ -309,6 +309,7 @@ public final class PostgRESTAnalysisReads: AnalysisReads, @unchecked Sendable {
 
     /// One request with the current token.
     private func answer(to request: URLRequest) async throws -> (Data, Int) {
+        if SavedCopy.only { throw ReadError.offline }
         var req = request
         req.setValue("Bearer \(try await currentToken())", forHTTPHeaderField: "Authorization")
         do {
@@ -328,6 +329,10 @@ public final class PostgRESTAnalysisReads: AnalysisReads, @unchecked Sendable {
     /// `read` is the read's fixed name, the only thing a failure report says
     /// about it; `key` (with its ids and dates) never leaves the device.
     func cached<T: Codable & Sendable>(_ read: String, _ key: String, _ fetch: () async throws -> T) async -> Cached<T>? {
+        if SavedCopy.only {
+            guard let (data, at) = try? cache.get(key), let value = try? JSONDecoder().decode(T.self, from: data) else { return nil }
+            return Cached(value: value, fetchedAt: at, stale: nil)
+        }
         do {
             let value = try await fetch()
             let at = now()

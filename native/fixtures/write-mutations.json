@@ -1,0 +1,555 @@
+{
+  "format" : 1,
+  "steps" : [
+    {
+      "body" : {
+        "args" : {
+          "planned_workout_id" : "00000000-0000-4000-8000-0000000000c1",
+          "session_id" : "00000000-0000-4000-8000-0000000000b1",
+          "started_at" : "2026-12-06T10:00:00.000Z"
+        },
+        "client" : {
+          "build" : "fixture",
+          "platform" : "ios"
+        },
+        "issued_at" : "2026-12-06T10:00:00.000Z",
+        "mutation_id" : "00000000-0000-4000-9100-000000000001",
+        "name" : "start_session",
+        "version" : 1
+      },
+      "kind" : "mutation"
+    },
+    {
+      "body" : {
+        "args" : {
+          "duration_seconds" : null,
+          "entered_load" : 60,
+          "entered_unit" : "kg",
+          "exercise_id" : "Barbell_Squat",
+          "id" : "00000000-0000-4000-8000-000000000101",
+          "load_entry" : "total",
+          "load_kg" : 60,
+          "performed_at" : "2026-12-06T10:00:00.000Z",
+          "prescription_id" : "00000000-0000-4000-8000-0000000000e1",
+          "reps" : 15,
+          "rest_seconds_actual" : null,
+          "rpe" : null,
+          "session_id" : "00000000-0000-4000-8000-0000000000b1",
+          "set_index" : 0,
+          "set_type" : "warmup"
+        },
+        "client" : {
+          "build" : "fixture",
+          "platform" : "ios"
+        },
+        "issued_at" : "2026-12-06T10:00:00.000Z",
+        "mutation_id" : "00000000-0000-4000-9100-000000000002",
+        "name" : "log_set",
+        "version" : 1
+      },
+      "kind" : "mutation"
+    },
+    {
+      "body" : {
+        "args" : {
+          "duration_seconds" : null,
+          "entered_load" : 225,
+          "entered_unit" : "lb",
+          "exercise_id" : "Barbell_Squat",
+          "id" : "00000000-0000-4000-8000-000000000102",
+          "load_entry" : "total",
+          "load_kg" : 102.06,
+          "performed_at" : "2026-12-06T10:00:00.000Z",
+          "prescription_id" : null,
+          "reps" : 5,
+          "rest_seconds_actual" : 180,
+          "rpe" : 8.5,
+          "session_id" : "00000000-0000-4000-8000-0000000000b1",
+          "set_index" : 1,
+          "set_type" : "working"
+        },
+        "client" : {
+          "build" : "fixture",
+          "platform" : "ios"
+        },
+        "issued_at" : "2026-12-06T10:00:00.000Z",
+        "mutation_id" : "00000000-0000-4000-9100-000000000003",
+        "name" : "log_set",
+        "version" : 1
+      },
+      "kind" : "mutation"
+    },
+    {
+      "body" : {
+        "args" : {
+          "duration_seconds" : null,
+          "entered_load" : 65,
+          "entered_unit" : "lb",
+          "exercise_id" : "Dumbbell_Row",
+          "id" : "00000000-0000-4000-8000-000000000103",
+          "load_entry" : "per_side",
+          "load_kg" : 58.969999999999999,
+          "performed_at" : "2026-12-06T10:00:00.000Z",
+          "prescription_id" : null,
+          "reps" : 12,
+          "rest_seconds_actual" : null,
+          "rpe" : null,
+          "session_id" : "00000000-0000-4000-8000-0000000000b1",
+          "set_index" : 0,
+          "set_type" : "working"
+        },
+        "client" : {
+          "build" : "fixture",
+          "platform" : "ios"
+        },
+        "issued_at" : "2026-12-06T10:00:00.000Z",
+        "mutation_id" : "00000000-0000-4000-9100-000000000004",
+        "name" : "log_set",
+        "version" : 1
+      },
+      "kind" : "mutation"
+    },
+    {
+      "body" : {
+        "args" : {
+          "duration_seconds" : null,
+          "entered_load" : null,
+          "entered_unit" : null,
+          "exercise_id" : "Pullups",
+          "id" : "00000000-0000-4000-8000-000000000104",
+          "load_entry" : "total",
+          "load_kg" : 0,
+          "performed_at" : "2026-12-06T10:00:00.000Z",
+          "prescription_id" : null,
+          "reps" : 8,
+          "rest_seconds_actual" : null,
+          "rpe" : null,
+          "session_id" : "00000000-0000-4000-8000-0000000000b1",
+          "set_index" : 0,
+          "set_type" : "working"
+        },
+        "client" : {
+          "build" : "fixture",
+          "platform" : "ios"
+        },
+        "issued_at" : "2026-12-06T10:00:00.000Z",
+        "mutation_id" : "00000000-0000-4000-9100-000000000005",
+        "name" : "log_set",
+        "version" : 1
+      },
+      "kind" : "mutation"
+    },
+    {
+      "body" : {
+        "args" : {
+          "duration_seconds" : 45,
+          "entered_load" : 24,
+          "entered_unit" : "kg",
+          "exercise_id" : "Dumbbell_Row",
+          "id" : "00000000-0000-4000-8000-000000000105",
+          "load_entry" : "total",
+          "load_kg" : 24,
+          "performed_at" : "2026-12-06T10:00:00.000Z",
+          "prescription_id" : null,
+          "reps" : 0,
+          "rest_seconds_actual" : null,
+          "rpe" : null,
+          "session_id" : "00000000-0000-4000-8000-0000000000b1",
+          "set_index" : 1,
+          "set_type" : "working"
+        },
+        "client" : {
+          "build" : "fixture",
+          "platform" : "ios"
+        },
+        "issued_at" : "2026-12-06T10:00:00.000Z",
+        "mutation_id" : "00000000-0000-4000-9100-000000000006",
+        "name" : "log_set",
+        "version" : 1
+      },
+      "kind" : "mutation"
+    },
+    {
+      "body" : {
+        "args" : {
+          "note" : "Felt fast",
+          "set_id" : "00000000-0000-4000-8000-000000000101",
+          "updated_at" : "2026-12-06T10:05:00.000Z"
+        },
+        "client" : {
+          "build" : "fixture",
+          "platform" : "ios"
+        },
+        "issued_at" : "2026-12-06T10:00:00.000Z",
+        "mutation_id" : "00000000-0000-4000-9100-000000000007",
+        "name" : "set_set_note",
+        "version" : 1
+      },
+      "kind" : "mutation"
+    },
+    {
+      "body" : {
+        "args" : {
+          "duration_seconds" : null,
+          "entered_load" : 62.5,
+          "entered_unit" : "kg",
+          "exercise_id" : "Barbell_Squat",
+          "id" : "00000000-0000-4000-9100-000000000008",
+          "load_entry" : "total",
+          "load_kg" : 62.5,
+          "performed_at" : "2026-12-06T10:00:00.000Z",
+          "prescription_id" : "00000000-0000-4000-8000-0000000000e1",
+          "reps" : 15,
+          "rest_seconds_actual" : null,
+          "rpe" : null,
+          "session_id" : "00000000-0000-4000-8000-0000000000b1",
+          "set_index" : 0,
+          "set_type" : "warmup"
+        },
+        "client" : {
+          "build" : "fixture",
+          "platform" : "ios"
+        },
+        "issued_at" : "2026-12-06T10:00:00.000Z",
+        "mutation_id" : "00000000-0000-4000-9100-000000000009",
+        "name" : "log_set",
+        "version" : 1
+      },
+      "kind" : "mutation"
+    },
+    {
+      "body" : {
+        "args" : {
+          "replacement_set_id" : "00000000-0000-4000-9100-000000000008",
+          "set_id" : "00000000-0000-4000-8000-000000000101"
+        },
+        "client" : {
+          "build" : "fixture",
+          "platform" : "ios"
+        },
+        "issued_at" : "2026-12-06T10:00:00.000Z",
+        "mutation_id" : "00000000-0000-4000-9100-000000000010",
+        "name" : "void_set",
+        "version" : 1
+      },
+      "kind" : "mutation"
+    },
+    {
+      "body" : {
+        "args" : {
+          "note" : "Fixed load",
+          "set_id" : "00000000-0000-4000-9100-000000000008",
+          "updated_at" : "2026-12-06T10:06:00.000Z"
+        },
+        "client" : {
+          "build" : "fixture",
+          "platform" : "ios"
+        },
+        "issued_at" : "2026-12-06T10:00:00.000Z",
+        "mutation_id" : "00000000-0000-4000-9100-000000000011",
+        "name" : "set_set_note",
+        "version" : 1
+      },
+      "kind" : "mutation"
+    },
+    {
+      "body" : {
+        "args" : {
+          "session_id" : "00000000-0000-4000-8000-0000000000b1",
+          "skips" : [
+            {
+              "exercise_id" : "Face_Pull",
+              "id" : "00000000-0000-4000-9100-000000000012",
+              "prescription_id" : null,
+              "reason" : "Shoulder tight",
+              "scope" : "exercise"
+            }
+          ]
+        },
+        "client" : {
+          "build" : "fixture",
+          "platform" : "ios"
+        },
+        "issued_at" : "2026-12-06T10:00:00.000Z",
+        "mutation_id" : "00000000-0000-4000-9100-000000000013",
+        "name" : "skip_entries",
+        "version" : 1
+      },
+      "kind" : "mutation"
+    },
+    {
+      "body" : {
+        "args" : {
+          "session_id" : "00000000-0000-4000-8000-0000000000b1",
+          "skips" : [
+            {
+              "exercise_id" : "Barbell_Squat",
+              "id" : "00000000-0000-4000-9100-000000000014",
+              "prescription_id" : "00000000-0000-4000-8000-0000000000e1",
+              "reason" : null,
+              "scope" : "warmups"
+            }
+          ]
+        },
+        "client" : {
+          "build" : "fixture",
+          "platform" : "ios"
+        },
+        "issued_at" : "2026-12-06T10:00:00.000Z",
+        "mutation_id" : "00000000-0000-4000-9100-000000000015",
+        "name" : "skip_entries",
+        "version" : 1
+      },
+      "kind" : "mutation"
+    },
+    {
+      "body" : {
+        "args" : {
+          "field_timestamps" : {
+            "bodyweight_kg" : "2026-12-06T11:00:00.000Z",
+            "ended_at" : "2026-12-06T11:00:00.000Z",
+            "session_rpe" : "2026-12-06T11:00:00.000Z"
+          },
+          "patch" : {
+            "bodyweight_kg" : 81.650000000000006,
+            "ended_at" : "2026-12-06T11:00:00.000Z",
+            "session_rpe" : 7
+          },
+          "precondition" : "none",
+          "session_id" : "00000000-0000-4000-8000-0000000000b1"
+        },
+        "client" : {
+          "build" : "fixture",
+          "platform" : "ios"
+        },
+        "issued_at" : "2026-12-06T11:00:00.000Z",
+        "mutation_id" : "00000000-0000-4000-9100-000000000016",
+        "name" : "finish_session",
+        "version" : 1
+      },
+      "kind" : "mutation"
+    },
+    {
+      "args" : {
+        "activity_id" : null,
+        "energy" : 3,
+        "episode_id" : null,
+        "feeling" : null,
+        "id" : "00000000-0000-4000-8000-000000000201",
+        "kind" : "spontaneous",
+        "note" : "Legs heavy",
+        "recorded_at" : "2026-12-06T08:00:00.000Z",
+        "session_id" : null,
+        "tags" : [
+          "slept_badly",
+          "unusually_sore"
+        ],
+        "training_impact" : null,
+        "user_id" : "00000000-0000-4000-8000-0000000000a1"
+      },
+      "kind" : "direct",
+      "name" : "insert_checkin"
+    },
+    {
+      "args" : {
+        "body_region" : "Knee",
+        "id" : "00000000-0000-4000-8000-000000000301",
+        "opened_on" : "2026-12-06",
+        "side" : "left",
+        "user_id" : "00000000-0000-4000-8000-0000000000a1"
+      },
+      "kind" : "direct",
+      "name" : "insert_symptom_episode"
+    },
+    {
+      "args" : {
+        "activity_id" : null,
+        "energy" : null,
+        "episode_id" : "00000000-0000-4000-8000-000000000301",
+        "feeling" : null,
+        "id" : "00000000-0000-4000-8000-000000000302",
+        "kind" : "spontaneous",
+        "note" : null,
+        "recorded_at" : "2026-12-06T08:30:00.000Z",
+        "session_id" : null,
+        "tags" : [
+          "pain"
+        ],
+        "training_impact" : "modified",
+        "user_id" : "00000000-0000-4000-8000-0000000000a1"
+      },
+      "kind" : "direct",
+      "name" : "insert_checkin"
+    },
+    {
+      "args" : {
+        "activity_id" : null,
+        "energy" : 2,
+        "episode_id" : "00000000-0000-4000-8000-000000000301",
+        "feeling" : null,
+        "id" : "00000000-0000-4000-8000-000000000303",
+        "kind" : "spontaneous",
+        "note" : "Sharp on stairs",
+        "recorded_at" : "2026-12-06T09:30:00.000Z",
+        "session_id" : null,
+        "tags" : [
+          "slept_badly",
+          "pain"
+        ],
+        "training_impact" : "stopped",
+        "user_id" : "00000000-0000-4000-8000-0000000000a1"
+      },
+      "kind" : "direct",
+      "name" : "insert_checkin"
+    },
+    {
+      "args" : {
+        "closed_on" : "2026-12-06",
+        "id" : "00000000-0000-4000-8000-000000000301"
+      },
+      "kind" : "direct",
+      "name" : "close_symptom_episode"
+    },
+    {
+      "body" : {
+        "args" : {
+          "bar_kg" : 15,
+          "exercise_id" : "Barbell_Squat",
+          "load_entry" : null,
+          "load_step_kg" : null,
+          "load_style" : null,
+          "load_unit" : null,
+          "rest_seconds" : null,
+          "updated_at" : "2026-12-06T09:00:00.000Z",
+          "user_id" : "00000000-0000-4000-8000-0000000000a1"
+        },
+        "client" : {
+          "build" : "fixture",
+          "platform" : "ios"
+        },
+        "issued_at" : "2026-12-06T10:00:00.000Z",
+        "mutation_id" : "00000000-0000-4000-9100-000000000017",
+        "name" : "set_exercise_pref",
+        "version" : 1
+      },
+      "kind" : "mutation"
+    },
+    {
+      "body" : {
+        "args" : {
+          "bar_kg" : null,
+          "exercise_id" : "Dumbbell_Row",
+          "load_entry" : "total",
+          "load_step_kg" : null,
+          "load_style" : null,
+          "load_unit" : null,
+          "rest_seconds" : 90,
+          "updated_at" : "2026-12-06T09:01:00.000Z",
+          "user_id" : "00000000-0000-4000-8000-0000000000a1"
+        },
+        "client" : {
+          "build" : "fixture",
+          "platform" : "ios"
+        },
+        "issued_at" : "2026-12-06T10:00:00.000Z",
+        "mutation_id" : "00000000-0000-4000-9100-000000000018",
+        "name" : "set_exercise_pref",
+        "version" : 1
+      },
+      "kind" : "mutation"
+    },
+    {
+      "body" : {
+        "args" : {
+          "bar_kg" : null,
+          "exercise_id" : "Barbell_Squat",
+          "load_entry" : null,
+          "load_step_kg" : null,
+          "load_style" : null,
+          "load_unit" : null,
+          "rest_seconds" : null,
+          "updated_at" : "2026-12-06T09:02:00.000Z",
+          "user_id" : "00000000-0000-4000-8000-0000000000a1"
+        },
+        "client" : {
+          "build" : "fixture",
+          "platform" : "ios"
+        },
+        "issued_at" : "2026-12-06T10:00:00.000Z",
+        "mutation_id" : "00000000-0000-4000-9100-000000000019",
+        "name" : "set_exercise_pref",
+        "version" : 1
+      },
+      "kind" : "mutation"
+    },
+    {
+      "body" : {
+        "args" : {
+          "id" : "00000000-0000-4000-8000-000000000501",
+          "measured_at" : "2026-12-05T07:00:00.000Z",
+          "weight_kg" : 82
+        },
+        "client" : {
+          "build" : "fixture",
+          "platform" : "ios"
+        },
+        "issued_at" : "2026-12-06T10:00:00.000Z",
+        "mutation_id" : "00000000-0000-4000-9100-000000000020",
+        "name" : "log_bodyweight",
+        "version" : 1
+      },
+      "kind" : "mutation"
+    },
+    {
+      "body" : {
+        "args" : {
+          "id" : "00000000-0000-4000-8000-000000000501",
+          "weight_kg" : 81.799999999999997
+        },
+        "client" : {
+          "build" : "fixture",
+          "platform" : "ios"
+        },
+        "issued_at" : "2026-12-06T10:00:00.000Z",
+        "mutation_id" : "00000000-0000-4000-9100-000000000021",
+        "name" : "edit_bodyweight",
+        "version" : 1
+      },
+      "kind" : "mutation"
+    },
+    {
+      "body" : {
+        "args" : {
+          "id" : "00000000-0000-4000-8000-000000000502",
+          "measured_at" : "2026-12-04T07:00:00.000Z",
+          "weight_kg" : 80
+        },
+        "client" : {
+          "build" : "fixture",
+          "platform" : "ios"
+        },
+        "issued_at" : "2026-12-06T10:00:00.000Z",
+        "mutation_id" : "00000000-0000-4000-9100-000000000022",
+        "name" : "log_bodyweight",
+        "version" : 1
+      },
+      "kind" : "mutation"
+    },
+    {
+      "body" : {
+        "args" : {
+          "id" : "00000000-0000-4000-8000-000000000502"
+        },
+        "client" : {
+          "build" : "fixture",
+          "platform" : "ios"
+        },
+        "issued_at" : "2026-12-06T10:00:00.000Z",
+        "mutation_id" : "00000000-0000-4000-9100-000000000023",
+        "name" : "delete_bodyweight",
+        "version" : 1
+      },
+      "kind" : "mutation"
+    }
+  ]
+}

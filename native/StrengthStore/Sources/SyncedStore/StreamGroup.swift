@@ -47,4 +47,7 @@ public struct GroupState: Equatable, Sendable {
     /// A re-read from the beginning is under way. The rows from before it stay
     /// readable, as of `syncedAt`, until it finishes.
     public var rereading: Bool
+    /// The last page saved was not its round's last, so what one change wrote
+    /// may be here in part.
+    public var midRound = false
 }

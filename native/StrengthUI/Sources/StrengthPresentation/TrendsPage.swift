@@ -1,20 +1,22 @@
-// The Trends page (ST-134; frames R1 to R3 and the cards of M1 to M3): which
-// card comes when, and the pieces every card's charts share. The block's lead
-// decides the order and nothing else; every card is on the page in every lead.
+// The Trends page (decision 2026-12-28, over frames R1 to R3): six short blocks
+// that each answer one question, in the order the block's lead gives them, and
+// the pieces every chart shares. Every block is on the page in every lead.
 
 import Foundation
+import StrengthCore
 import StrengthReads
 
-public enum TrendsCard: String, CaseIterable, Sendable, Identifiable {
-    case load, strength, legs, intensity, feel
+public enum TrendsBlock: String, CaseIterable, Sendable, Identifiable {
+    case noticing, lifts, muscles, week, running, body
     public var id: String { rawValue }
     public var title: String {
         switch self {
-        case .load: "Load"
-        case .strength: "Strength"
-        case .legs: "Legs"
-        case .intensity: "Running intensity"
-        case .feel: "How you feel"
+        case .noticing: "Worth noticing"
+        case .lifts: "Are you getting stronger?"
+        case .muscles: "Enough for each muscle?"
+        case .week: "How big was the week?"
+        case .running: "Running"
+        case .body: "Body"
         }
     }
 }
@@ -22,7 +24,7 @@ public enum TrendsCard: String, CaseIterable, Sendable, Identifiable {
 public struct TrendsPage: Equatable, Sendable {
     public enum Focus: String, Sendable { case strength, endurance, balanced, notSet, unknown }
     public var focus: Focus
-    public var cards: [TrendsCard]
+    public var blocks: [TrendsBlock]
     /// "Strength focus", "No focus set".
     public var label: String
     /// Why the order is what it is, when that needs saying.
@@ -33,7 +35,7 @@ public struct TrendsPage: Equatable, Sendable {
     /// training. nil: the lead could not be read and none was saved.
     public static func build(_ lead: LeadSnapshot?) -> TrendsPage {
         guard let lead else {
-            return page(.unknown, "Focus not known", "Your season couldn't be read, so the cards are in the balanced order.")
+            return page(.unknown, "Focus not known", "Your season couldn't be read, so the order of this page is the balanced one.")
         }
         guard lead.hasSeason else { return page(.notSet, "No focus set", nil) }
         let named = Set(lead.current.compactMap { $0.blockLead ?? lead.seasonLead })
@@ -48,11 +50,25 @@ public struct TrendsPage: Equatable, Sendable {
         }
     }
 
+    /// Whether the first screen is all there, so that showing it moves nothing
+    /// afterwards. A slow read is waited for only so long (`patience`).
+    public func isReady(hasNoticed: Bool, settled: Set<TrendsBlock>, hasWaited: Bool) -> Bool {
+        hasWaited || (hasNoticed && settled.isSuperset(of: blocks.filter { $0 != .noticing }.prefix(2)))
+    }
+    public static let patience = 2.0
+
+    /// The blocks to draw, with the notices where they have their place.
+    public func shown(_ notices: NoticePlace) -> [TrendsBlock] {
+        let rest = blocks.filter { $0 != .noticing }
+        guard notices.isThere else { return rest }
+        return notices.isFirst ? [.noticing] + rest : rest + [.noticing]
+    }
+
     static func page(_ focus: Focus, _ label: String, _ note: String?) -> TrendsPage {
-        let cards: [TrendsCard] = focus == .strength
-            ? [.load, .strength, .legs, .intensity, .feel]
-            : [.load, .legs, .intensity, .strength, .feel]
-        return TrendsPage(focus: focus, cards: cards, label: label, note: note)
+        let blocks: [TrendsBlock] = focus == .endurance
+            ? [.noticing, .running, .lifts, .muscles, .week, .body]
+            : [.noticing, .lifts, .muscles, .week, .running, .body]
+        return TrendsPage(focus: focus, blocks: blocks, label: label, note: note)
     }
 }
 
@@ -93,6 +109,11 @@ public struct WeekAxis: Equatable, Sendable {
     /// First day to the day after the last.
     public var domain: ClosedRange<Int> { mondays.first!...(mondays.last! + 7) }
 
+    /// The week under a finger.
+    public func picked(_ x: Double, from weeks: [WeekText]) -> WeekText? {
+        monday(of: Int(x.rounded(.down))).flatMap { m in weeks.first { $0.monday == m } }
+    }
+
     /// The Monday of the week `day` is in, inside the span.
     public func monday(of day: Int) -> Int? {
         mondays.last { $0 <= day }.flatMap { day < $0 + 7 ? $0 : nil }
@@ -121,9 +142,17 @@ public struct WeekText: Equatable, Sendable, Identifiable {
         self.title = title
         self.text = text
     }
+
+    public var line: String { "\(title): \(text)" }
+
+    /// The longest lines there can be in one place: it is kept as tall as they
+    /// need, so nothing under it moves when another week is picked.
+    public static func longest(_ weeks: [WeekText], or headline: String) -> [String] {
+        Array(Set([headline] + weeks.map(\.line)).sorted { ($0.count, $0) > ($1.count, $1) }.prefix(3))
+    }
 }
 
-enum TrendsText {
+public enum TrendsText {
     /// "Week of Mon 7 Dec", with "so far" and the day it runs to when partial.
     static func week(_ monday: Int, partialTo today: String? = nil) -> String {
         let name = "Week of \(Dates.shortDay(Dates.day(fromNumber: monday)))"
@@ -141,5 +170,50 @@ enum TrendsText {
         return s.hasSuffix(".0") ? String(s.dropLast(2)) : s
     }
 
-    static func range(_ low: Double, _ high: Double) -> String { "\(EnduranceText.whole(low))–\(EnduranceText.whole(high))" }
+    static func range(_ low: Double, _ high: Double) -> String { "\(EnduranceText.whole(low)) to \(EnduranceText.whole(high))" }
+
+    /// "mid-June", "early November"; with the year when it is not today's.
+    static func partOfMonth(_ day: String, today: String) -> String {
+        let parts = day.split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 3, (1...12).contains(parts[1]) else { return day }
+        let months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+        let part = parts[2] <= 10 ? "early " : parts[2] <= 20 ? "mid-" : "late "
+        return part + months[parts[1] - 1] + (day.prefix(4) == today.prefix(4) ? "" : " \(parts[0])")
+    }
+
+    /// "calves", "calves and lats", "calves, lats and 3 more".
+    static func list(_ names: [String], shown: Int = 3) -> String {
+        if names.count > shown { return names.prefix(shown - 1).joined(separator: ", ") + " and \(names.count - shown + 1) more" }
+        guard names.count > 1, let last = names.last else { return names.first ?? "" }
+        return names.dropLast().joined(separator: ", ") + " and " + last
+    }
+
+    /// "18,400 kg": `formatLoad`'s own digits, grouped, for weights added up.
+    static func moved(_ kg: Double, _ unit: LoadUnit) -> String {
+        let parts = DisplayLoad.formatLoad(kg, unit).split(separator: ".", maxSplits: 1)
+        var whole = String(parts.first ?? "0"), groups: [String] = []
+        while whole.count > 3 {
+            groups.insert(String(whole.suffix(3)), at: 0)
+            whole.removeLast(3)
+        }
+        let number = ([whole] + groups).joined(separator: ",") + (parts.count > 1 ? ".\(parts[1])" : "")
+        return "\(number) \(unit.rawValue)"
+    }
+
+    /// Under a block whose read did not get a fresh answer. One line, because
+    /// offline every block has one.
+    public static func age(_ stale: StaleReason?, _ fetchedAt: Date, _ zone: TimeZone) -> String? {
+        guard case .offline? = stale else { return Freshness.banner(stale: stale, fetchedAt: fetchedAt, timeZone: zone) }
+        return "Offline. Saved \(Dates.shortDay(Dates.localDate(fetchedAt, zone))) \(EnduranceText.clock(fetchedAt, zone))."
+    }
+    public static let failed = "Couldn't load this part. Refresh to try again."
+}
+
+/// Where a point sits in a small drawing: 0 to 1 across, 0 to 1 up.
+public struct DrawnPoint: Equatable, Sendable, Identifiable {
+    public var id: Int
+    public var x: Double
+    public var y: Double
+    /// Points of one unbroken stroke share a stretch.
+    public var stretch: Int = 0
 }

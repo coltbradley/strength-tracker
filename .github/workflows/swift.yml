@@ -38,6 +38,7 @@ on:
       - "pwa/src/lib/format.ts"
       - "pwa/src/lib/entries.ts"
       - "pwa/src/lib/settings.ts"
+      - "pwa/src/lib/fuzzy.ts"
       - "pwa/src/lib/loadStyle.ts"
       - "pwa/src/lib/types.ts"
       - "pwa/src/lib/uuid.ts"
@@ -60,6 +61,7 @@ on:
       - "pwa/src/lib/format.ts"
       - "pwa/src/lib/entries.ts"
       - "pwa/src/lib/settings.ts"
+      - "pwa/src/lib/fuzzy.ts"
       - "pwa/src/lib/loadStyle.ts"
       - "pwa/src/lib/types.ts"
       - "pwa/src/lib/uuid.ts"
@@ -155,3 +157,89 @@ jobs:
           xcodebuild -project StrengthMac.xcodeproj -scheme StrengthMac -configuration Debug \
             -destination 'platform=macOS' -derivedDataPath "$RUNNER_TEMP/mac" \
             CODE_SIGNING_ALLOWED=NO build
+          ./screenshots.sh "$RUNNER_TEMP/mac/Build/Products/Debug/"*.app "$RUNNER_TEMP/mac-screens"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: mac-screenshots
+          path: ${{ runner.temp }}/mac-screens
+          retention-days: 7
+          if-no-files-found: warn
+
+  # The iPhone app itself (native/project.yml): built for the simulator and
+  # driven by its XCUITests. The job above compiles only the packages, so until
+  # this one existed a broken App/ or Widgets/ was found on someone's Mac.
+  # A job of its own: it runs beside the packages and cannot hide their result.
+  # The app is built with a placeholder server and key. The UI tests run in the
+  # app's offline demo modes and must never reach a real project.
+  iphone-app:
+    name: iPhone app build + UI tests (simulator)
+    permissions:
+      contents: read
+    runs-on: macos-26
+    # Every screen in light and dark: about 75 minutes with the maps and films
+    # (a good run was cut off at 75 on 2026-12-28). Only a hang takes longer.
+    timeout-minutes: 110
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+      XCODEGEN_VERSION: "2.49.0"
+      XCODEGEN_SHA256: ae5598b33a19ad1e23e775d6648f97375c3529c970905f489358a21055b65e53
+      SUPABASE_URL: https://placeholder.supabase.co
+      SUPABASE_ANON_KEY: placeholder-anon-key
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Generate the project
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" \
+            "https://github.com/yonaskolb/XcodeGen/releases/download/${XCODEGEN_VERSION}/xcodegen.zip"
+          echo "${XCODEGEN_SHA256}  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          native/scripts/write-secrets.sh
+          cd native
+          "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
+      # A simulator is up to forty times slower for about two minutes, soon after
+      # it first starts, whatever is on screen: taps were lost and one innocent
+      # test kept failing (2026-12-27). So it starts before the build, and the
+      # tests wait until it has been up for five minutes.
+      - name: Start the simulator
+        run: |
+          id=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries | sort_by(.key) | reverse[] | .value[] | select(.name == "iPhone 17")][0].udid // empty')
+          if [[ -z "$id" ]]; then
+            echo "::error::no iPhone 17 simulator on this runner image"
+            exit 1
+          fi
+          echo "SIMULATOR=$id" >> "$GITHUB_ENV"
+          (xcrun simctl bootstatus "$id" -b && date +%s > "$RUNNER_TEMP/simulator-up") > "$RUNNER_TEMP/simulator.log" 2>&1 &
+      - name: Build
+        run: |
+          cd native
+          xcodebuild -project StrengthApp.xcodeproj -scheme StrengthApp \
+            -destination "platform=iOS Simulator,id=$SIMULATOR" -derivedDataPath "$RUNNER_TEMP/ios" \
+            CODE_SIGNING_ALLOWED=NO build-for-testing
+      - name: Let the simulator settle
+        run: |
+          xcrun simctl bootstatus "$SIMULATOR" -b
+          up=$(cat "$RUNNER_TEMP/simulator-up" 2>/dev/null || date +%s)
+          left=$((up + 300 - $(date +%s)))
+          echo "up for $(($(date +%s) - up)) s"
+          if ((left > 0)); then sleep "$left"; fi
+      - name: UI tests
+        run: |
+          cd native
+          xcodebuild -project StrengthApp.xcodeproj -scheme StrengthApp \
+            -destination "platform=iOS Simulator,id=$SIMULATOR" -derivedDataPath "$RUNNER_TEMP/ios" \
+            CODE_SIGNING_ALLOWED=NO test-without-building
+      # The walkthrough's pictures (made-up data only), so a session without a
+      # Mac can see the screens it changed.
+      - name: Collect the walkthrough screenshots
+        if: ${{ !cancelled() }}
+        run: |
+          result=$(ls -dt "$RUNNER_TEMP"/ios/Logs/Test/*.xcresult | head -1)
+          xcrun xcresulttool export attachments --path "$result" --output-path "$RUNNER_TEMP/screens"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: walkthrough-screenshots
+          path: ${{ runner.temp }}/screens
+          retention-days: 7
+          if-no-files-found: warn

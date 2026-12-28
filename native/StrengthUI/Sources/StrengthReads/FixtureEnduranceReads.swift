@@ -1,15 +1,23 @@
 // Made-up activities and nights for the Mac shell, previews and tests. The
-// route is an invented loop in open ocean. No real person's data.
+// route is an invented run joined up from public paths on Mount Tamalpais
+// (OpenStreetMap), so the map has something to draw. No real person's data.
 
 import Foundation
 
 extension FixtureReads: EnduranceReads {
     public func activities(limit: Int) async -> Cached<ActivityPage>? {
-        wrap(ActivityPage(activities: Array(Self.efforts.prefix(limit)), copies: Self.effortCopies, weeks: Self.effortWeeks))
+        let all = (Self.efforts + [skiEffort]).sorted { $0.startedAt > $1.startedAt }
+        return wrap(ActivityPage(activities: Array(all.prefix(limit)), copies: Self.effortCopies, weeks: Self.effortWeeks, hasOlder: all.count > limit))
     }
 
     public func activity(id: String) async -> Cached<ActivityDetail>? {
-        guard let a = Self.efforts.first(where: { $0.id == id }) else { return wrap(ActivityDetail(activity: nil)) }
+        if id == skiEffort.id { return wrap(skiDetail) }
+        if let day = skiSeason.first(where: { $0.activity.id == id }) { return wrap(ActivityDetail(activity: day.activity)) }
+        guard let a = (Self.efforts + Self.routeEfforts).first(where: { $0.id == id }) else { return wrap(ActivityDetail(activity: nil)) }
+        if id == "r-1" {
+            return wrap(ActivityDetail(activity: a, streams: Self.streams(5_400, hilly: true, metres: 13_100),
+                                       route: ActivityRoute(segments: [Self.line(of: id)], kmMarkers: Array(Self.demoKm.prefix(12)), trimRadiusM: 200)))
+        }
         guard id == "a-trail" else {
             let indoor = a.sport == "treadmill_run"
             return wrap(ActivityDetail(
@@ -26,16 +34,46 @@ extension FixtureReads: EnduranceReads {
             note: ActivityNote(carbsG: 180, carbsGPerH: 71.2, sodiumMg: 900, fluidMl: 1_500, giSymptoms: 1,
                                gearId: "g-1", gearName: "Trail shoes", hrSource: "chest_strap", note: "Felt strong on the last climb."),
             gear: GearMileage(distanceKm: 412, withoutDistance: 0),
-            route: ActivityRoute(segments: ["_ibE~reK_pR_pR_pR~oR~oR~oR~oR_pR"],
-                                 kmMarkers: [[5, 1.0312, -65.9688], [10, 1.0312, -66.0]], trimRadiusM: 200)
+            route: ActivityRoute(segments: [Self.demoRun], kmMarkers: Self.demoKm, trimRadiusM: 200)
         ))
+    }
+
+    public func skiDays() async -> Cached<[SkiDayRecord]>? { wrap(skiSeason) }
+
+    public func skiLines(season: String, days: [String]) async -> Cached<[SkiDayLine]>? {
+        wrap(["a-ski", "s-two"].filter(days.contains).map {
+            SkiDayLine(activityId: $0, segments: [Self.skiRoute], runs: Self.skiLegs.filter { $0.kind == "run" })
+        })
     }
 
     public func wellness(since: String, weighedSince: String) async -> Cached<WellnessSnapshot>? {
         wrap(WellnessSnapshot(signals: Self.signals, nights: Self.nights.filter { $0.day >= since }, weighIns: Self.weighIns))
     }
 
-    static let efforts = [
+    static let demoRun = "k|jfFv~dkV`DbBp@uCcBcB|Ip@q@cBbB?p@cBp@p@p@gEbB?q@fE?bBbBp@cBxFp@p@bByFp@?q@uCp@cBfEuCp@yFbB?uC|Ip@p@q@p@p@p@?xFyFdPbBxFcBtC?xFuCbB?nKp@p@q@p@bB?p@gEp@??tCuCtCp@p@gEfE?bByFbBcBfEcBp@?bBuCp@cBtCq@q@q@tC?bBfEjHq@bBbB?p@xFjHbBfExFyF?gEuCbBbBp@cBbBbBbBq@?bB|IxFq@?q@fEcBp@?fEq@?q@fEcBp@q@nKuCfEtCp@?tCtCq@bBuCfEtC?tCbBbBq@bBp@jHuCbBp@bBtC?q@xFbBq@bBbBq@p@oKbBuCgEkHuC?gEgEcBcBrN?|Ip@p@kHp@kHkHyFp@q@gEcB?q@cB?cBjHkH?yFq@??uCuCtCq@cBq@p@q@yF}IgEbBuCq@yFcB?q@bBgEcBkHbByFfEyF?gEgEoKgEq@oKgEgEcB?uCfEuCcBq@p@q@q@p@cBoKgE?yFcBcBuCq@q@tCgEp@}Iq@?cBfE??cBq@?p@kHxF?bBcBp@gEnK}Iq@gEq@?fEkH?yFbBgE?uCfEgEfE?fEgEfEp@q@p@p@tCfEyFfEcBtCfEp@xFhSfEp@tCgEjHnKtCyF`M?bBbB?q@jHfE?tCcBp@tCbB?q@fEp@??|IfEcBbBbBp@kHbBcBfEp@bB`MxFcBxFp@bBcB`M?fEbBp@yFxFgEp@??fEtCp@bBkHbB?tCgEfEcBq@cBbBkH?uCgEkH?gEcBq@p@cBuCcB?cBuCcBq@uCp@uCbBq@kAyF"
+    static let demoKm: [[Double]] = [
+        [1, 37.90475, -122.581], [2, 37.90225, -122.57968], [3, 37.90325, -122.58731], [4, 37.90404, -122.59329], [5, 37.9081,
+        -122.5995], [6, 37.90675, -122.60325], [7, 37.90522, -122.60847], [8, 37.90325, -122.61329], [9, 37.90362, -122.61875],
+        [10, 37.908, -122.61947], [11, 37.91275, -122.6169], [12, 37.91476, -122.61175], [13, 37.92013, -122.61125], [14,
+        37.9262, -122.60725], [15, 37.93164, -122.60425], [16, 37.92995, -122.5997], [17, 37.92633, -122.592], [18, 37.92075,
+        -122.59086], [19, 37.91665, -122.596], [20, 37.91426, -122.601], [21, 37.91075, -122.60319], [22, 37.90425, -122.6035],
+        [23, 37.89921, -122.6], [24, 37.90132, -122.59268]
+    ]
+
+    /// The ground's height under that line every 150 m of the run, read from the
+    /// demo map's own terrain (Mapterhorn).
+    static let demoAltitude: [Double] = [
+        242, 242, 242, 220, 207, 190, 172, 153, 155, 150, 133, 131, 118, 121, 109, 99, 82, 66, 68, 80, 85, 92, 115, 153,
+        173, 182, 187, 204, 231, 255, 278, 311, 338, 348, 386, 406, 427, 448, 463, 474, 463, 462, 471, 461, 458, 456,
+        451, 440, 445, 450, 468, 477, 478, 476, 480, 484, 479, 483, 476, 484, 503, 537, 564, 577, 599, 633, 632, 632,
+        626, 629, 629, 615, 595, 579, 581, 589, 596, 599, 617, 620, 632, 634, 648, 645, 661, 680, 677, 686, 669, 648,
+        638, 636, 630, 626, 622, 610, 591, 570, 564, 559, 557, 555, 564, 583, 598, 621, 631, 633, 640, 677, 686, 686,
+        694, 674, 655, 637, 617, 612, 604, 591, 591, 585, 573, 571, 552, 535, 537, 523, 525, 531, 528, 520, 522, 513,
+        511, 500, 493, 493, 486, 483, 483, 479, 499, 500, 478, 464, 463, 469, 446, 426, 403, 355, 335, 333, 313, 308,
+        285, 268, 248, 237, 229, 218, 207, 203, 203
+    ]
+
+    static let madeUp = [
         Activity(id: "a-tread", sport: "treadmill_run", startedAt: "2026-12-07T06:40:00+00:00", elapsedS: 2_400, movingS: 2_400,
                  distanceM: 7_100, avgHr: 136, maxHr: 151, perceivedRpe: 3, rpeRecordedAt: "2026-12-07T07:48:00+00:00",
                  origin: "garmin_api", sourceDevice: "fenix 7 Pro Solar"),
@@ -59,6 +97,68 @@ extension FixtureReads: EnduranceReads {
         )
     }
 
+    /// Six runs on made-up pistes (`FixtureSkiDay.swift`). The fourth is between
+    /// them, and its top speed was not recorded; for the fifth the skier climbed
+    /// back up on skins.
+    var skiEffort: Activity {
+        Activity(id: "a-ski", sport: "ski", startedAt: "\(skiDay)T09:05:00+00:00", elapsedS: Self.skiSeconds, distanceM: Self.skiMetres,
+                 descentM: Self.skiDescent, avgHr: 108, maxHr: 149, origin: "garmin_api", sourceDevice: "fenix 7 Pro Solar", ski: Self.skiTotals)
+    }
+
+    /// The ski day, and made-up ones around it: another on the same runs, one
+    /// whose file was never read, a tour, and one the winter before.
+    var skiSeason: [SkiDayRecord] {
+        // Days before it, or after it in the first week of a season, so they stay in one.
+        let way = skiDay.dropFirst(5) >= "09-01" && skiDay.dropFirst(5) <= "09-07" ? -1 : 1
+        func day(_ id: String, _ name: String?, back: Int, raw: String? = nil, ski: SkiTotals) -> SkiDayRecord {
+            var ski = ski
+            ski.activityId = id
+            return SkiDayRecord(activity: Activity(id: id, sport: "ski", sportRaw: raw, name: name, startedAt: "\(Self.day(skiDay, minus: back * way))T09:20:00+00:00",
+                                                   elapsedS: 14_400, origin: "garmin_api", sourceDevice: "fenix 7 Pro Solar", ski: ski), isSouthern: false)
+        }
+        var again = Self.skiTotals, tour = SkiTotals(activityId: "", descentM: 910, descentSource: "watch", ascentM: 900, ascentSource: "watch", runs: 2, lifts: 0, climbs: 2)
+        again.descentM = 2_300
+        again.maxSpeedMps = 18.9
+        tour.maxSpeedMps = 12.5
+        return [SkiDayRecord(activity: skiEffort, isSouthern: false)] + [
+            day("s-two", "Second day", back: 1, ski: again),
+            day("s-bare", nil, back: 2, ski: SkiTotals(activityId: "")),
+            day("s-tour", "Up the old road", back: 3, raw: "backcountry_skiing", ski: tour),
+            day("s-last", "Last winter", back: 365 * way, ski: SkiTotals(activityId: "", descentM: 1_850, descentSource: "watch", runs: 5, lifts: 5, climbs: 0, maxSpeedMps: 15)),
+        ].sorted { $0.activity.startedAt > $1.activity.startedAt }
+    }
+
+    private static func day(_ day: String, minus days: Int) -> String { PostgRESTAnalysisReads.day(day, minus: days) }
+
+    var skiDetail: ActivityDetail {
+        let time = Self.skiDistance.indices.map { Double($0) * 15 }
+        let start = "\(skiDay)T09:05:00Z"
+        return ActivityDetail(
+            activity: skiEffort,
+            streams: [ActivityStream(channel: "time", samples: time), ActivityStream(channel: "distance", samples: Self.skiDistance),
+                      ActivityStream(channel: "altitude", samples: Self.skiAltitude)],
+            route: ActivityRoute(segments: [Self.skiRoute], kmMarkers: Self.skiKm, trimRadiusM: 200),
+            skiLegs: Self.skiLegs.map { leg in
+                var leg = leg
+                leg.startedAt = Self.after(start, seconds: Double(leg.startedAt))
+                leg.endedAt = leg.endedAt.map { Self.after(start, seconds: Double($0)) }
+                return leg
+            }
+        )
+    }
+
+    /// A leg whose times are still seconds from the start.
+    static func demoLeg(_ index: Int, _ kind: String, _ from: Int, _ to: Int, _ vertical: Double, _ along: Double, _ top: Double?,
+                        _ start: Double, _ end: Double) -> SkiLeg {
+        SkiLeg(legIndex: index, kind: kind, startedAt: String(from), endedAt: String(to), verticalM: vertical, distanceM: along,
+               maxSpeedMps: top, startFraction: start, endFraction: end)
+    }
+
+    private static func after(_ start: String, seconds: Double?) -> String {
+        let f = ISO8601DateFormatter()
+        return f.date(from: start).map { f.string(from: $0.addingTimeInterval(seconds ?? 0)) } ?? start
+    }
+
     static let effortCopies = [ActivityCopy(id: "a-trail-2", duplicateOf: "a-trail", source: "garmin", origin: "garmin_api")]
 
     static let effortWeeks = [
@@ -73,7 +173,7 @@ extension FixtureReads: EnduranceReads {
         ActivityLap(lapIndex: 2, elapsedS: 1_865, movingS: 1_850, distanceM: 5_000, ascentM: 180, descentM: 330, avgHr: 139, avgSpeedMps: 2.68),
     ]
 
-    static func streams(_ seconds: Int, hilly: Bool) -> [ActivityStream] {
+    static func streams(_ seconds: Int, hilly: Bool, metres whole: Double = 24_600) -> [ActivityStream] {
         let time = stride(from: 0, through: seconds, by: 12).map(Double.init)
         func wave(_ base: Double, _ size: Double, _ period: Double) -> [Double?] { time.map { base + size * sin($0 / period) } }
         var out = [
@@ -82,7 +182,15 @@ extension FixtureReads: EnduranceReads {
             ActivityStream(channel: "speed", samples: wave(2.6, 0.5, 700)),
         ]
         if hilly {
-            out.append(ActivityStream(channel: "altitude", samples: wave(600, 280, 1_500)))
+            // The run's own distance at that speed, and the ground at each point.
+            var metres: [Double] = [0]
+            for v in out[2].samples.dropFirst() { metres.append(metres[metres.count - 1] + (v ?? 0) * 12) }
+            let distance = metres.map { $0 * whole / metres[metres.count - 1] }
+            out.append(ActivityStream(channel: "distance", samples: distance.map { $0 }))
+            out.append(ActivityStream(channel: "altitude", samples: distance.map { m in
+                let i = min(Self.demoAltitude.count - 2, Int(m / 150)), f = m / 150 - Double(i)
+                return Self.demoAltitude[i] + (Self.demoAltitude[i + 1] - Self.demoAltitude[i]) * f
+            }))
             out.append(ActivityStream(channel: "power", samples: wave(248, 60, 500), powerSource: "developer"))
         }
         return out
@@ -96,11 +204,11 @@ extension FixtureReads: EnduranceReads {
 
     static let signals = [
         WellnessSignal(item: "sleep_h", origin: "garmin_api", attribution: "Garmin", today: "2026-12-08", recentMean: 7.2, recentN: 7,
-                       baselineN: 27, bandLow: 6.68, bandHigh: 7.48, historyDays: 210, evaluable: true),
+                       baselineN: 27, bandLow: 6.68, bandHigh: 7.48, historyDays: 210, evaluable: true, position: "within"),
         WellnessSignal(item: "resting_hr_bpm", origin: "garmin_api", attribution: "Garmin", today: "2026-12-08", recentMean: 52, recentN: 7,
-                       baselineN: 28, bandLow: 50, bandHigh: 54, historyDays: 210, evaluable: true),
+                       baselineN: 28, bandLow: 50, bandHigh: 54, historyDays: 210, evaluable: true, position: "within"),
         WellnessSignal(item: "hrv_overnight_ms", origin: "garmin_api", attribution: "Garmin", today: "2026-12-08", recentMean: 61, recentN: 6,
-                       baselineN: 25, bandLow: 55, bandHigh: 66, historyDays: 210, evaluable: true),
+                       baselineN: 25, bandLow: 55, bandHigh: 66, historyDays: 210, evaluable: true, position: "within"),
     ]
 
     static let weighIns = [

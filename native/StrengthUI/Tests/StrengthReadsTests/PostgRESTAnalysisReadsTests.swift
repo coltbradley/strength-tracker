@@ -111,6 +111,19 @@ struct PostgRESTAnalysisReadsTests {
         #expect(served.fetchedAt == Date(timeIntervalSince1970: 1_000))
     }
 
+    @Test("the saved copy is read without asking the server, and is nil when nothing was saved")
+    func savedCopy() async throws {
+        let server = StubServer(), cache = InMemoryReadCache()
+        let reads = makeReads(server, cache: cache)
+        server.route("training_plans", 200, "[]")
+        #expect(await SavedCopy.of { await reads.season() } == nil, "it did not ask")
+        _ = await reads.season()
+        server.route("training_plans", 401, #"{"message":"JWT expired"}"#)
+        let saved = try #require(await SavedCopy.of { await reads.season() })
+        #expect(saved.stale == nil && saved.value.plan == nil)
+        #expect(await reads.season()?.stale == .refused("JWT expired"), "the next read asks again")
+    }
+
     @Test("an answered error is 'refused' with the server's message, never 'offline'")
     func refused() async throws {
         let server = StubServer()

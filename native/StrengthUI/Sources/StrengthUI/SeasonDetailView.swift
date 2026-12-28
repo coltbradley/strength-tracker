@@ -5,6 +5,7 @@
 
 #if canImport(SwiftUI)
 import StrengthPresentation
+import StrengthStyle
 import SwiftUI
 
 struct SeasonDetailView: View {
@@ -43,10 +44,10 @@ struct TagText: View {
     init(_ text: String) { self.text = text }
     var body: some View {
         Text(text)
-            .font(.subheadline.weight(.semibold))
+            .font(Words.noteStrong)
             .padding(.horizontal, 6)
             .padding(.vertical, 1)
-            .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(.secondary))
+            .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Theme.textDim))
     }
 }
 
@@ -56,31 +57,33 @@ struct PhaseDetailView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline) {
-                Text(phase.name).font(.headline)
+                Text(phase.name).font(Words.strong)
                 if phase.isCurrent { TagText("Current") }
                 Spacer()
-                Text(phase.dates).foregroundStyle(.secondary)
+                Text(phase.dates).foregroundStyle(Theme.textDim)
             }
-            Text("\(phase.side) · \(phase.lead)").font(.subheadline)
+            Text("\(phase.side) · \(phase.lead)").font(Words.note)
             if let note = phase.leadNote { NoteText(note) }
             if let focus = phase.focus { NoteText(focus) }
-            Text(phase.status).font(.callout).fixedSize(horizontal: false, vertical: true)
+            Text(phase.status).font(Words.plain).fixedSize(horizontal: false, vertical: true)
             if phase.isCurrent {
-                Text("Before moving on").font(.subheadline.weight(.semibold)).padding(.top, 2)
+                Text("Before moving on").font(Words.noteStrong).padding(.top, 2)
                 NoteText(phase.conditionsNote)
                 ConditionGroupsView(groups: phase.conditions)
             } else if phase.conditions.isEmpty {
                 NoteText(phase.conditionsNote)
             } else {
-                DisclosureGroup("Conditions for moving on") {
+                DisclosureGroup {
                     VStack(alignment: .leading, spacing: 6) {
                         NoteText(phase.conditionsNote)
                         ConditionGroupsView(groups: phase.conditions)
                     }
                     .padding(.top, 4)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                } label: {
+                    Text("Conditions for moving on").fingerHeight()
                 }
-                .font(.subheadline)
+                .font(Words.note)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -93,7 +96,7 @@ struct ConditionGroupsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             ForEach(groups) { group in
-                Text(group.title).font(.subheadline).foregroundStyle(.secondary)
+                Text(group.title).font(Words.note).foregroundStyle(Theme.textDim)
                 ForEach(group.rows) { row in
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Image(systemName: symbol(row.state)).frame(width: 18).accessibilityHidden(true)
@@ -102,9 +105,9 @@ struct ConditionGroupsView: View {
                             if let detail = row.detail { NoteText(detail) }
                         }
                         Spacer(minLength: 12)
-                        Text(row.state.label).font(.subheadline.weight(.semibold))
+                        Text(row.state.label).font(Words.noteStrong)
                     }
-                    .font(.callout)
+                    .font(Words.plain)
                     .monospacedDigit()
                     .accessibilityElement(children: .combine)
                 }
@@ -132,19 +135,21 @@ struct TransitionRowView: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline) {
                 if isProposal { TagText("Proposal") }
-                Text(row.title).font(.headline)
+                Text(row.title).font(Words.strong)
                 Spacer()
-                Text(row.when).foregroundStyle(.secondary)
+                Text(row.when).foregroundStyle(Theme.textDim)
             }
-            Text(row.reason).font(.callout).fixedSize(horizontal: false, vertical: true)
+            Text(row.reason).font(Words.plain).fixedSize(horizontal: false, vertical: true)
             NoteText(row.byline)
             if let title = row.conditionsTitle {
-                DisclosureGroup(title) {
+                DisclosureGroup {
                     ConditionGroupsView(groups: row.conditionsThen)
                         .padding(.top, 4)
                         .frame(maxWidth: .infinity, alignment: .leading)
+                } label: {
+                    Text(title).fingerHeight()
                 }
-                .font(.subheadline)
+                .font(Words.note)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

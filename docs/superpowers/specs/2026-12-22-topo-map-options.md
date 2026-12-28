@@ -59,8 +59,11 @@ Order of work:
   files.
 - **Publishing:** the `map-pack` workflow, run by hand, builds a region and
   makes a release `map-<region>-<date>`.
-- **Not yet:** the first release, and the iPhone map layer. Hill shading and
-  scrolling are not yet seen on a real iPhone.
+- **iPhone:** `RunMap.swift` draws the run on the map when the whole run lies in
+  a region on the phone, else the plain line with an offer to download it.
+- **Not yet:** seen on a real iPhone (hill shading, scrolling, a full download
+  with the app closed, and no network traffic while a map is open). The Mac
+  still draws the plain line.
 
 ## Checked again, 2026-12-25
 

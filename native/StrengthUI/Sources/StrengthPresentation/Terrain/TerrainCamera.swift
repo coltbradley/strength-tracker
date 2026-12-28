@@ -1,0 +1,193 @@
+// The camera on the 3D model: a turntable. A finger turns and tilts it, two
+// fingers move closer and across, and it never goes under the ground.
+
+import Foundation
+
+public struct TerrainCamera: Equatable, Sendable {
+    /// What it looks at, on the ground.
+    public var target: SIMD3<Float>
+    /// Radians. 0 looks north from the south; it grows as the camera moves east.
+    public var turn: Float
+    /// Radians above the horizon.
+    public var tilt: Float
+    public var distance: Float
+
+    /// The camera sees this much of a circle from top to bottom.
+    public static let view: Float = 40 * .pi / 180
+    static let lowest: Float = 12 * .pi / 180
+    static let highest: Float = 88 * .pi / 180
+    static let closest: Float = 1.2
+
+    /// From the target to the camera, one unit long.
+    private var outward: SIMD3<Float> {
+        SIMD3(sine(turn) * cosine(tilt), sine(tilt), cosine(turn) * cosine(tilt))
+    }
+
+    public var position: SIMD3<Float> { target + outward * distance }
+
+    private var right: SIMD3<Float> { SIMD3(cosine(turn), 0, -sine(turn)) }
+    /// Up on the screen.
+    public var up: SIMD3<Float> { TerrainModel.cross(outward, right) }
+
+    /// Where a point lands on a screen of this size, and how far away it is;
+    /// nil behind the camera.
+    public func screen(_ p: SIMD3<Float>, width: Float, height: Float) -> (x: Float, y: Float, depth: Float)? {
+        let d = p - position, depth = -(d * outward).sum()
+        guard depth > 0.05 else { return nil }
+        let scale = height / 2 / (depth * tangent(Self.view / 2))
+        return (width / 2 + (d * right).sum() * scale, height / 2 - (d * up).sum() * scale, depth)
+    }
+
+    /// How long one point of the screen is at a distance.
+    public static func pointSize(at depth: Float, height: Float) -> Float { 2 * depth * tangent(view / 2) / max(1, height) }
+
+    // MARK: fingers, in points of the screen
+
+    public mutating func drag(x: Float, y: Float) {
+        turn -= x * 0.008
+        tilt = min(Self.highest, max(Self.lowest, tilt + y * 0.006))
+    }
+
+    /// Wider than 1 comes closer.
+    public mutating func pinch(_ by: Float, farthest: Float) {
+        guard by > 0 else { return }
+        distance = min(farthest, max(Self.closest, distance / by))
+    }
+
+    /// The ground under the fingers moves with them.
+    public mutating func slide(x: Float, y: Float, height: Float, over model: TerrainModel) {
+        let point = Self.pointSize(at: distance, height: height)
+        let ahead = SIMD3<Float>(-sine(turn), 0, -cosine(turn))
+        // Low over the ground a point up the screen is a long way off; not
+        // following it all the way keeps the hand steady.
+        target += (ahead * (y / max(0.4, sine(tilt))) - right * x) * point
+        let reach = model.reach
+        target.x = min(reach.x, max(-reach.x, target.x))
+        target.z = min(reach.z, max(-reach.z, target.z))
+        if let ground = model.height(x: target.x, z: target.z) { target.y = ground }
+    }
+
+    /// Tilted up until it clears the ground beneath it.
+    public func above(_ model: TerrainModel) -> TerrainCamera {
+        var out = self
+        while out.tilt < Self.highest, let ground = model.height(x: out.position.x, z: out.position.z), out.position.y < ground + 0.25 {
+            out.tilt = min(Self.highest, out.tilt + 0.02)
+        }
+        return out
+    }
+
+    /// Part of the way to another view, the short way round.
+    public func toward(_ other: TerrainCamera, _ share: Float) -> TerrainCamera {
+        let f = min(1, max(0, share)), eased = f * f * (3 - 2 * f)
+        let whole = 2 * Float.pi
+        var round = (other.turn - turn).truncatingRemainder(dividingBy: whole)
+        if round > .pi { round -= whole } else if round < -.pi { round += whole }
+        return TerrainCamera(target: target + (other.target - target) * eased, turn: turn + round * eased,
+                             tilt: tilt + (other.tilt - tilt) * eased, distance: distance + (other.distance - distance) * eased)
+    }
+
+    // MARK: the first view
+
+    /// Three quarters from above with the whole run in sight. Of the views from
+    /// the southern side, the one that comes closest wins, and one that looks
+    /// up at the hills rather than down from them wins over one that does not.
+    public static func opening(_ model: TerrainModel, width: Float, height: Float) -> TerrainCamera {
+        let points = model.line.flatMap { $0 }
+        func middle(_ of: (SIMD3<Float>) -> Float) -> Float {
+            let all = points.map(of)
+            return ((all.min() ?? 0) + (all.max() ?? 0)) / 2
+        }
+        let target = SIMD3(middle { $0.x }, middle { $0.y }, middle { $0.z })
+        // A long run needs no more than this many points to be framed.
+        let sample = stride(from: 0, to: points.count, by: max(1, points.count / 200)).map { points[$0] } + points.suffix(1)
+        let slope = model.fall
+        var best: (camera: TerrainCamera, score: Float)?
+        for degrees in stride(from: Float(-60), through: 60, by: 15) {
+            var camera = TerrainCamera(target: target, turn: degrees * .pi / 180, tilt: 36 * .pi / 180, distance: 60)
+            var near: Float = 2, far: Float = 60
+            for _ in 0..<16 {
+                camera.distance = (near + far) / 2
+                let fits = sample.allSatisfy { p in
+                    guard let at = camera.screen(p, width: width, height: height) else { return false }
+                    // Room for the labels above the line and the words below it.
+                    return at.x > width * 0.09 && at.x < width * 0.91 && at.y > height * 0.16 && at.y < height * 0.83
+                }
+                if fits { far = camera.distance } else { near = camera.distance }
+            }
+            camera.distance = far
+            // Straight on is the flattest of the views, and the low sun hangs
+            // in the north-west.
+            let front = SIMD3<Float>(sine(camera.turn), 0, cosine(camera.turn))
+            let score = far * (1 - 0.15 * (slope * front).sum()) * (abs(degrees) < 20 ? 1.1 : 1) * (1.2 - 0.2 * cosine(camera.turn - 0.7))
+            if best == nil || score < best!.score { best = (camera, score) }
+        }
+        return (best?.camera ?? TerrainCamera(target: target, turn: 0.5, tilt: 0.8, distance: 25)).above(model)
+    }
+
+    /// Whether the ground hides a point from the camera.
+    public func hides(_ p: SIMD3<Float>, _ model: TerrainModel) -> Bool {
+        let from = position, d = p - from
+        // The last stretch is left out: the point lies on the ground itself.
+        for i in 1..<60 {
+            let at = from + d * (Float(i) / 60)
+            if let ground = model.height(x: at.x, z: at.z), ground > at.y + 0.02 { return true }
+        }
+        return false
+    }
+}
+
+extension TerrainModel {
+    /// Which way the ground falls across the whole block, at most one unit long:
+    /// from its higher half to its lower.
+    var fall: SIMD3<Float> {
+        var sum = SIMD3<Float>(0, 0, 0), high: Float = 0.001
+        for i in stride(from: 0, to: ground.count, by: 7) {
+            let y = ground.positions[i * 3 + 1]
+            sum -= SIMD3(ground.positions[i * 3], 0, ground.positions[i * 3 + 2]) * y
+            high += y
+        }
+        let v = sum / high
+        let length = (v * v).sum().squareRoot()
+        return length > 1 ? v / length : v
+    }
+}
+
+func sine(_ a: Float) -> Float { Float(sin(Double(a))) }
+func cosine(_ a: Float) -> Float { Float(cos(Double(a))) }
+func tangent(_ a: Float) -> Float { Float(tan(Double(a))) }
+
+/// What the 3D view says.
+public enum TerrainText {
+    public static let scale = "Heights are drawn 1.3 times as tall"
+    public static let building = "Building the 3D view"
+    public static let whole = "Show the whole run"
+    public static let failed = "The 3D view could not be made from this map. The flat map still works."
+    /// Where there is no flat map.
+    public static let failedAlone = "The 3D view could not be made from this map."
+    public static let label = "3D model of the ground around the run, with the run drawn on it. Everything it shows is also on the run's page."
+}
+
+/// Which labels to show in a view.
+public struct TerrainLabels: Sendable {
+    public struct Shown: Equatable, Sendable {
+        /// Along with the camera's distance: how far this label is.
+        public var depth: Float
+        /// Behind a hill: drawn faintly, so it is not taken for the near side.
+        public var hidden: Bool
+    }
+
+    /// One answer per label, nil where it is out of sight or would cover one
+    /// that matters more. `sizes` are in points; a label stands on its point.
+    public static func layout(_ labels: [TerrainLabel], sizes: [(width: Float, height: Float)], camera: TerrainCamera,
+                              model: TerrainModel, width: Float, height: Float) -> [Shown?] {
+        var taken: [(x: ClosedRange<Float>, y: ClosedRange<Float>)] = []
+        return zip(labels, sizes).map { label, size in
+            guard let at = camera.screen(label.at, width: width, height: height) else { return nil }
+            let x = (at.x - size.width / 2)...(at.x + size.width / 2), y = (at.y - size.height)...at.y
+            guard x.upperBound > 0, x.lowerBound < width, y.upperBound > 0, y.lowerBound < height,
+                  !taken.contains(where: { $0.x.overlaps(x) && $0.y.overlaps(y) }) else { return nil }
+            taken.append((x, y))
+            return Shown(depth: at.depth, hidden: camera.hides(label.at, model))
+        }
+    }
+}

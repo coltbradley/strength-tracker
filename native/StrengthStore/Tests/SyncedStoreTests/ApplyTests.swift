@@ -166,7 +166,7 @@ import Testing
         let store = try folder.open()
         #expect(try store.state(of: training) == nil)
         try await store.take(page([change("sets", "a", "{}")], cursor: #"{"w":"0","t":"5"}"#, done: false))
-        #expect(try store.state(of: training) == GroupState(syncedAt: nil, rereading: true))
+        #expect(try store.state(of: training) == GroupState(syncedAt: nil, rereading: true, midRound: true))
         #expect(try store.keys("sets") == ["a"])
     }
 

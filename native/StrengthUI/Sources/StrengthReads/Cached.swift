@@ -1,9 +1,6 @@
-// A read's answer and how fresh it is. Same definitions as `Cached` and
-// `StaleReason` in the iPhone v0 branch (native/Packages/Sources/StrengthStore/
-// ReadCache.swift on claude/native-iphone-v0-b453d2), which is not on main.
-// They live here, with no dependencies, so both apps can import ONE copy: the
-// proposal in native/README.md is that the iPhone's `StrengthSync` protocol
-// imports these from StrengthReads instead of defining its own.
+// A read's answer and how fresh it is, shared by both apps: the iPhone's
+// StrengthStore re-exports these (its GRDB `ReadCache` is a `ReadCacheStore`),
+// so there is ONE definition of "fresh", "offline" and "couldn't refresh".
 
 import Foundation
 
@@ -24,6 +21,16 @@ public struct Cached<T: Sendable>: Sendable {
 public enum StaleReason: Equatable, Sendable {
     case offline
     case refused(String)
+}
+
+/// "Only what is saved": a read made inside this answers from its saved copy,
+/// or with nil, and never asks the server. For a first look while the real
+/// read, which does say why it could not refresh, is on its way.
+public enum SavedCopy {
+    @TaskLocal static var only = false
+    public static func of<T: Sendable>(_ read: @Sendable () async -> Cached<T>?) async -> Cached<T>? {
+        await $only.withValue(true) { await read() }
+    }
 }
 
 /// Where a read keeps its last good answer. The iPhone's GRDB `ReadCache`
