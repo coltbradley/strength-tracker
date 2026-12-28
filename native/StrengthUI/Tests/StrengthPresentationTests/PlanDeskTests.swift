@@ -207,8 +207,37 @@ private let upper = "plan-4-2", nextLower = "plan-5-0"
     }
 
     @Test func offlineThePlanIsReadOnlyAndSaysWhy() async {
-        let desk = PlanDesk(source: FixtureReads(stale: .offline), today: today, unit: .kg)
+        let desk = PlanDesk(source: FixturePlanBoard(today: today, stale: .offline), today: today, unit: .kg)
         await desk.load()
         #expect(!desk.canChange && desk.readOnly?.contains("keeps no changes to send later") == true && desk.undoTitle == nil)
+    }
+
+    @Test func theSampleAndTheAccountBothHaveABoard() {
+        #expect(FixtureReads().planBoardSource(today: today) is FixturePlanBoard)
+        let account = PostgRESTAnalysisReads(config: PostgRESTConfig(url: URL(string: "https://example.invalid")!, anonKey: "x"),
+                                             accessToken: { "x" }, cache: InMemoryReadCache())
+        #expect(account.planBoardSource(today: today) is PostgRESTAnalysisReads)
+    }
+
+    @Test func leavingADaySavesWhatWasTypedAndKeepsWhatCouldNotBe() async throws {
+        let (desk, source) = await opened()
+        desk.type("5", in: PlanCell(row: "\(upper)-r0", field: .sets))
+        desk.type("nonsense", in: PlanCell(row: "\(upper)-r1", field: .reps))
+        // Typed back to what it was: nothing to save.
+        desk.type("3", in: PlanCell(row: "\(upper)-r2", field: .sets))
+        #expect(desk.typed.count == 2)
+        desk.selected = nextLower
+        await desk.commitAll()
+        #expect(try await source.planDay(upper)?.rows[0].sets == 5)
+        #expect(desk.unsavedDays == [upper] && desk.typed.count == 1)
+    }
+
+    @Test func undoWaitsWhileACellIsTypedIn() async {
+        let (desk, _) = await opened()
+        _ = await type("5", "\(upper)-r0", .sets, desk)
+        desk.isTyping = true
+        #expect(desk.undoTitle == nil)
+        desk.isTyping = false
+        #expect(desk.undoTitle == "Undo sets of Bench Press")
     }
 }

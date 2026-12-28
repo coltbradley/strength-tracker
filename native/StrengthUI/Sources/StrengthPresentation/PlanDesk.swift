@@ -43,12 +43,16 @@ public enum PlanSaving: Equatable, Sendable {
     public private(set) var listProblem: String?
     public private(set) var exercises: [PlanExercise] = []
 
+    /// A cell has the keyboard, so Undo is the text's own.
+    public var isTyping = false
+
     public private(set) var unit: LoadUnit
     public private(set) var today: String
 
     private var source: any PlanBoardSource
     private var last: Task<Void, Never>?
     private var loads = 0
+    private var writes = 0
     private var steps: [Step] = []
     private var unsent: Unsent?
     private var attested: [String: Int] = [:]
@@ -100,8 +104,11 @@ public enum PlanSaving: Equatable, Sendable {
         loads += 1
         let mine = loads
         guard let window = PlanBoard.window(today: today, before: weeksBefore) else { return }
+        let wrote = writes
         let answer = await source.planBoard(from: window.from, to: window.to)
-        guard mine == loads else { return }
+        guard mine == loads, !Task.isCancelled else { return }
+        // Read while something was being saved, it may be from before.
+        guard wrote == writes else { return await load() }
         didLoad = true
         guard let answer else {
             // Keeps what is on the screen, and says it is old.
@@ -164,8 +171,9 @@ public enum PlanSaving: Equatable, Sendable {
     }
 
     public func type(_ text: String, in cell: PlanCell) {
-        typed[cell] = text
         problems[cell] = nil
+        let row = data?.days.lazy.flatMap(\.rows).first { $0.id == cell.row }
+        typed[cell] = row.map { PlanCells.editing($0, cell.field, unit: unit) } == text ? nil : text
     }
 
     /// Escape: back to what the plan says.
@@ -181,6 +189,17 @@ public enum PlanSaving: Equatable, Sendable {
     public func commit(_ cell: PlanCell) async {
         guard typed[cell] != nil else { return }
         await inLine { await self.save(cell) }
+    }
+
+    /// Everything typed and not refused, when the day is left.
+    public func commitAll() async {
+        for cell in typed.keys.filter({ problems[$0] == nil }) { await commit(cell) }
+    }
+
+    /// Days holding typed text that is not in the plan.
+    public var unsavedDays: Set<String> {
+        let rows = Set(typed.keys.map(\.row))
+        return Set((data?.days ?? []).filter { d in d.rows.contains { rows.contains($0.id) } }.map(\.id))
     }
 
     private func save(_ cell: PlanCell) async {
@@ -208,7 +227,7 @@ public enum PlanSaving: Equatable, Sendable {
         do {
             // Setting the same value twice is harmless, so a save nobody
             // answered may be made again under a new id.
-            try await source.send(PlanRequest(id: newId(), at: now(), write: .edit(edit, day: day.id)))
+            try await sent(PlanRequest(id: newId(), at: now(), write: .edit(edit, day: day.id)))
         } catch {
             problems[cell] = Self.why(error)
             saving = .failed("\(cell.field.title) of \(row.exerciseName) not saved. \(Self.why(error))")
@@ -291,7 +310,7 @@ public enum PlanSaving: Equatable, Sendable {
         let order = Sections.canonicalRowIds(d.rows)
         guard order != d.rows.map(\.id) else { return }
         do {
-            try await source.send(PlanRequest(id: newId(), at: now(), write: .edit(PlanEdit(orderedIds: order), day: day)))
+            try await sent(PlanRequest(id: newId(), at: now(), write: .edit(PlanEdit(orderedIds: order), day: day)))
             await settle(day)
         } catch {
             // It is in the day and shown where it belongs; the next change stores the order.
@@ -459,7 +478,7 @@ public enum PlanSaving: Equatable, Sendable {
     }
 
     /// "Undo load of Back Squat"; nil when there is nothing to take back.
-    public var undoTitle: String? { canChange && unsent == nil ? steps.last.map { "Undo \($0.name)" } : nil }
+    public var undoTitle: String? { canChange && unsent == nil && !isTyping ? steps.last.map { "Undo \($0.name)" } : nil }
 
     public func undo() async {
         await inLine {
@@ -516,6 +535,12 @@ public enum PlanSaving: Equatable, Sendable {
         var finish: @MainActor () async -> Void
     }
 
+    private func sent(_ request: PlanRequest) async throws {
+        writes += 1
+        defer { writes += 1 }
+        try await source.send(request)
+    }
+
     /// One change at a time, in the order they were made.
     private func inLine(_ work: @escaping @MainActor () async -> Void) async {
         let before = last
@@ -548,7 +573,7 @@ public enum PlanSaving: Equatable, Sendable {
         saving = .saving
         for (i, request) in requests.enumerated() {
             do {
-                try await source.send(request)
+                try await sent(request)
             } catch {
                 let done = i == 0 || requests.count == 1 ? "" : "\(i) of \(requests.count) days copied. "
                 saving = .failed(failed + done + Self.why(error))

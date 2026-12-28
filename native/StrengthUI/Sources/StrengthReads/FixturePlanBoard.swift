@@ -5,27 +5,16 @@
 import Foundation
 import StrengthCore
 
-extension FixtureReads: PlanBoardReads, PlanBoardWrites {
-    public func planBoard(from: String, to: String) async -> Cached<PlanBoardData>? {
-        let answer = await FixturePlanBoard.shared.planBoard(from: from, to: to)
-        return answer.map { wrap($0.value) }
-    }
-
-    public func planDay(_ id: String) async throws -> PlanBoardDay? { try await online().planDay(id) }
-    public func planTemplates() async throws -> [PlanBoardDay] { try await online().planTemplates() }
-    public func planDrafts(today: String) async throws -> PlanDrafts { try await online().planDrafts(today: today) }
-    public func planExercises() async throws -> [PlanExercise] { try await online().planExercises() }
-    public func send(_ request: PlanRequest) async throws { try await online().send(request) }
-
-    private func online() throws -> FixturePlanBoard {
-        if stale == .offline { throw PlanWriteError.noAnswer }
-        return .shared
+extension AnalysisReads {
+    /// Where the planning desk reads and writes. The sample gets a board of its
+    /// own, in memory, on the day it is seen from. nil: these reads have no plan.
+    public func planBoardSource(today: String) -> (any PlanBoardSource)? {
+        if self is FixtureReads { return FixturePlanBoard(today: today) }
+        return self as? any PlanBoardSource
     }
 }
 
 public actor FixturePlanBoard: PlanBoardReads, PlanBoardWrites {
-    public static let shared = FixturePlanBoard()
-
     private var days: [PlanBoardDay]
     private var templates: [PlanBoardDay]
     private var drafts: [PlanDraftContent]
@@ -33,10 +22,12 @@ public actor FixturePlanBoard: PlanBoardReads, PlanBoardWrites {
     private var phases: [PlanPhase]
     /// Requests already done, as the server's ledger keeps them.
     private var done: Set<String> = []
+    private let stale: StaleReason?
     private var fault: (error: PlanWriteError, lands: Bool)?
 
-    public init(today: String? = nil) {
-        let sample = FixturePlanSample(today: today ?? FixtureRunningPlan.deviceDay())
+    public init(today: String, stale: StaleReason? = nil) {
+        let sample = FixturePlanSample(today: today)
+        self.stale = stale
         days = sample.days
         templates = sample.templates
         drafts = [sample.draft]
@@ -51,6 +42,7 @@ public actor FixturePlanBoard: PlanBoardReads, PlanBoardWrites {
         self.drafts = drafts
         runs = []
         phases = []
+        stale = nil
     }
 
     // MARK: Reads
@@ -59,7 +51,7 @@ public actor FixturePlanBoard: PlanBoardReads, PlanBoardWrites {
         let shown = days.filter { d in d.scheduledDate.map { $0 >= from && $0 <= to } ?? false }
             .sorted { ($0.scheduledDate ?? "", $0.dayIndex, $0.id) < ($1.scheduledDate ?? "", $1.dayIndex, $1.id) }
         return Cached(value: PlanBoardData(days: shown, runs: runs.filter { $0.content.plannedOn >= from && $0.content.plannedOn <= to }, phases: phases),
-                      fetchedAt: Date(), stale: nil)
+                      fetchedAt: Date(), stale: stale)
     }
 
     public func planDay(_ id: String) async throws -> PlanBoardDay? { days.first { $0.id == id } }
@@ -89,6 +81,7 @@ public actor FixturePlanBoard: PlanBoardReads, PlanBoardWrites {
     // MARK: Writes
 
     public func send(_ request: PlanRequest) async throws {
+        if stale != nil { throw PlanWriteError.noAnswer }
         let fault = fault
         self.fault = nil
         if let fault, !fault.lands { throw fault.error }
