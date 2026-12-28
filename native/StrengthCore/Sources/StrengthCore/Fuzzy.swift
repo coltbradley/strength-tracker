@@ -22,13 +22,23 @@ public enum Fuzzy {
         lower(s).split { !((97...122).contains($0) || (48...57).contains($0)) }.map(Array.init)
     }
 
+    /// A name or a query taken apart once, for a list searched at every letter typed.
+    public struct Prepared: Sendable {
+        let full: Units
+        let words: [Units]
+        public init(name: String) { (full, words) = (lower(name), Fuzzy.words(name)) }
+        public init(query: String) { (full, words) = (lower(trimmed(query)), Fuzzy.words(query)) }
+    }
+
     /// Higher is better; 0 means no match.
-    public static func score(_ name: String, _ query: String) -> Int {
-        let q = lower(trimmed(query))
+    public static func score(_ name: String, _ query: String) -> Int { score(Prepared(name: name), Prepared(query: query)) }
+
+    public static func score(_ name: Prepared, _ query: Prepared) -> Int {
+        let q = query.full
         if q.isEmpty { return 1 }
-        let full = lower(name)
-        let nameWords = words(name)
-        let queryWords = words(query)
+        let full = name.full
+        let nameWords = name.words
+        let queryWords = query.words
 
         if full == q { return 1000 }
         if full.starts(with: q) { return 900 - full.count }
@@ -58,9 +68,14 @@ public enum Fuzzy {
 
     /// By relevance, non-matches dropped, ties in their own order.
     public static func rank<T>(_ items: [T], _ query: String, name: (T) -> String) -> [T] {
+        rank(items, query) { Prepared(name: name($0)) }
+    }
+
+    public static func rank<T>(_ items: [T], _ query: String, prepared: (T) -> Prepared) -> [T] {
         if trimmed(query).isEmpty { return items }
+        let asked = Prepared(query: query)
         let scored: [(offset: Int, item: T, score: Int)] = items.enumerated().compactMap { i, item in
-            let s = score(name(item), query)
+            let s = score(prepared(item), asked)
             return s > 0 ? (offset: i, item: item, score: s) : nil
         }
         let ordered = scored.sorted { a, b in
