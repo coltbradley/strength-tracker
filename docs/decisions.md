@@ -10416,3 +10416,7 @@ page, off the main thread. Nothing is stored, and no server, coach or MCP change
   from ten hours on is in hours and minutes, from a hundred in whole hours.
 - **Not on Today.** Nothing there sums up a week, of lifting either. The training week and "Your week" do, and their
   running line now begins with minutes and distance.
+
+- **All lifting done is shown.** A finished session with sets that no planned day on screen stands for is on the day it was
+  done, in the month and in the week's day details, and opens as in Record. It comes from Record's own list. The counts
+  stay the plan's, with "2 unplanned" beside them. The week's strip itself is as it was.

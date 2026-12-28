@@ -142,6 +142,42 @@ struct ProgramMonthTests {
         #expect(ProgramMonth.build(f).weeks.map(\.block) == ["Peak · Base", nil, "Later", nil, nil])
     }
 
+    @Test("lifting done beside the plan is on its own day, once")
+    func beside() throws {
+        func s(_ id: String, _ at: String, _ planned: String? = nil, ended: Bool = true, sets: Int? = 18) throws -> (session: PastSession, plannedId: String?) {
+            let start = try #require(Dates.instant(at))
+            return (PastSession(id: id, started: start, ended: ended ? start.addingTimeInterval(4200) : nil, label: nil, lifts: ["Row", "Press"], sets: sets), planned)
+        }
+        let all = try [s("evening", "2026-12-11T05:30:00Z"), s("free", "2026-12-12T18:00:00Z"), s("open", "2026-12-13T18:00:00Z", ended: false),
+                       s("empty", "2026-12-14T18:00:00Z", sets: 0), s("unknown", "2026-12-14T19:00:00Z", sets: nil),
+                       s("late", "2026-12-15T18:00:00Z", "pw-9"), s("other", "2026-12-15T20:00:00Z", "pw-gone")]
+        let zone = try #require(TimeZone(identifier: "America/Los_Angeles"))
+        let days = DoneLifting.byDay(all, isWhole: true, timeZone: zone)
+        #expect(days.mapValues { $0.map(\.id) } == ["2026-12-10": ["evening"], "2026-12-12": ["free"], "2026-12-15": ["late", "other"]])
+        #expect(days["2026-12-12"]?.first?.facts == "1 h 10 min · 18 sets" && days["2026-12-12"]?.first?.spoken == "Lifting done: Row, Press")
+        // Its sets may be among those too old to have been read: not taken for an empty one.
+        #expect(DoneLifting.byDay(all, isWhole: false, timeZone: zone)["2026-12-14"]?.map(\.id) == ["unknown"])
+
+        let shown = ProgramMonth.dates("2026-12-16", startsOn: 1)
+        func ids(_ planned: Set<String>?, _ on: [String]? = nil) -> Set<String> {
+            Set(DoneLifting.besidePlan(days, on: on ?? shown, planned: planned).values.joined().map(\.id))
+        }
+        // The day pw-9 shows its own; until the plan was read nobody knows which do.
+        #expect(ids(["pw-9"]) == ["evening", "free", "other"] && ids(nil) == ["evening", "free"] && ids([], ["2026-12-12"]) == ["free"])
+
+        let beside = DoneLifting.besidePlan(days, on: shown, planned: ["pw-9"])
+        #expect(DoneLifting.summary("5 done", beside) { ProgramMonth.isSame($0, "2026-12-01") } == "5 done · 2 unplanned")
+        #expect(DoneLifting.summary("", beside) { $0 == "2026-12-12" } == "1 unplanned" && DoneLifting.summary("5 done", beside) { _ in false } == "5 done")
+
+        var f = facts(lifts: [lift("2026-12-10"), lift("2026-12-15", done: true)])
+        f.lifted = beside
+        #expect(try day("2026-12-12", f).marks.map(\.state) == [.done])
+        #expect(try day("2026-12-12", f).spoken == "Sat 12 Dec, Lifting done: Row, Press")
+        // A planned day that was not done stays so beside it; a done one is not marked twice.
+        #expect(try day("2026-12-10", f).marks.map(\.state) == [.missed, .done] && Set(try day("2026-12-10", f).marks.map(\.id)).count == 2)
+        #expect(try day("2026-12-15", f).marks.map(\.state) == [.done] && (try day("2026-12-15", f).words.count) == 2)
+    }
+
     @Test("what was recorded belongs to the account's own day")
     func zones() throws {
         let late = Activity(id: "a", sport: "run", startedAt: "2027-01-01T04:30:00+00:00")
