@@ -16,6 +16,10 @@ import SwiftUI
 struct BlockRead<T: Sendable, Content: View>: View {
     let reload: Int
     let timeZone: TimeZone
+    /// About as tall as what will stand there, so little moves when it comes.
+    var holds: CGFloat = 80
+    /// Called once there is something to show, or nothing will come.
+    var settled: () -> Void = {}
     let load: @Sendable () async -> Cached<T>?
     @ViewBuilder let content: (T) -> Content
 
@@ -31,7 +35,7 @@ struct BlockRead<T: Sendable, Content: View>: View {
         VStack(alignment: .leading, spacing: 8) {
             switch phase {
             case .loading:
-                ProgressView().frame(maxWidth: .infinity, minHeight: 80)
+                ProgressView().frame(maxWidth: .infinity, minHeight: holds)
             case .failed:
                 NoteText(TrendsText.failed)
             case .loaded(let cached):
@@ -44,6 +48,7 @@ struct BlockRead<T: Sendable, Content: View>: View {
             // A newer refresh may have finished first.
             guard !Task.isCancelled else { return }
             phase = answer.map(Phase.loaded) ?? .failed
+            settled()
         }
     }
 }
@@ -395,15 +400,22 @@ struct MuscleKey: View {
 
 struct WeekSizeBlock: View {
     let model: WeekSizeModel
+    @State private var day: Double?
+
+    var picked: WeekText? { day.flatMap { model.axis.picked($0, from: model.weeks) } }
 
     var body: some View {
-        Text(model.sentence).font(Words.plain).fixedSize(horizontal: false, vertical: true)
+        Readout(picked: picked, headline: model.sentence, weeks: model.weeks)
         Chart {
             bandMarks
             barMarks
+            if let picked {
+                RuleMark(x: .value("Week", Double(picked.monday) + 3.5)).foregroundStyle(Theme.textDim)
+            }
         }
         .weekAxis(model.axis)
         .chartYAxis(.hidden)
+        .chartXSelection(value: $day)
         .frame(height: 130)
         .chartSpoken(model.spoken)
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 90), alignment: .leading)], alignment: .leading, spacing: 4) {
@@ -443,9 +455,12 @@ struct WeekSizeBlock: View {
 
 struct RunWeeksBlock: View {
     let model: RunWeeksModel
+    @State private var day: Double?
+
+    var picked: WeekText? { day.flatMap { model.axis.picked($0, from: model.weeks) } }
 
     var body: some View {
-        Text(model.sentence).font(Words.plain).fixedSize(horizontal: false, vertical: true)
+        Readout(picked: picked, headline: model.sentence, weeks: model.weeks)
         Chart {
             ForEach(model.bars) { bar in
                 RectangleMark(xStart: .value("From", barStart(bar.monday)), xEnd: .value("To", barEnd(bar.monday)),
@@ -459,8 +474,12 @@ struct RunWeeksBlock: View {
                     .foregroundStyle(TrendInk.run.opacity(bar.soFar ? 0.5 : 1))
             }
             ForEach(model.unknown, id: \.self) { MarkText(monday: $0, y: 0, text: "?") }
+            if let picked {
+                RuleMark(x: .value("Week", Double(picked.monday) + 3.5)).foregroundStyle(Theme.textDim)
+            }
         }
         .weekAxis(model.axis)
+        .chartXSelection(value: $day)
         .chartYAxis { AxisMarks(values: .automatic(desiredCount: 3)) }
         .frame(height: 120)
         .chartSpoken(model.spoken)

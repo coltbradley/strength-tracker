@@ -19,10 +19,12 @@ public struct RunWeeksModel: Equatable, Sendable {
     public var bars: [Bar]
     /// Weeks with runs of unknown length.
     public var unknown: [Int]
+    /// Every week of the chart, for a finger on it.
+    public var weeks: [WeekText]
     public var sentence: String
     public var spoken: String
 
-    public static let weeks = 12
+    public static let span = 12
     public static let empty = "No runs in the last 12 weeks."
 
     /// nil when there were no runs.
@@ -36,15 +38,24 @@ public struct RunWeeksModel: Equatable, Sendable {
         return RunWeeksModel(
             axis: axis,
             bars: ran.compactMap { monday, w in w.runMovingMin.map { Bar(monday: monday, minutes: $0, longest: w.longRunMin, soFar: monday == current) } },
-            unknown: ran.filter { $0.row.runMovingMin == nil }.map(\.monday), sentence: said,
+            unknown: ran.filter { $0.row.runMovingMin == nil }.map(\.monday),
+            weeks: axis.mondays.map { monday in
+                WeekText(monday: monday, title: TrendsText.week(monday, partialTo: monday == current ? d.window.today : nil),
+                         text: ran.first { $0.monday == monday }.map { words($0.row) } ?? "no runs")
+            },
+            sentence: said,
             spoken: "Minutes run in each of the last \(d.window.weeks) weeks, with the longest run. \(said)"
         )
     }
 
     static func sentence(_ week: LegsWeek?) -> String {
-        guard let w = week else { return "No runs last week." }
+        week.map { "Last week: \(words($0))." } ?? "No runs last week."
+    }
+
+    /// "4 runs, 265 min, the longest 95 min".
+    static func words(_ w: LegsWeek) -> String {
         let longest = w.longRunMin.flatMap { w.runs > 1 ? "the longest \(EnduranceText.whole($0)) min\(w.eventRuns > 0 ? " apart from the race" : "")" : nil }
-        return "Last week: " + [TrendsText.count(w.runs, "run"), w.runMovingMin.map { "\(EnduranceText.whole($0)) min" } ?? "time unknown", longest]
-            .compactMap { $0 }.joined(separator: ", ") + "."
+        return [TrendsText.count(w.runs, "run"), w.runMovingMin.map { "\(EnduranceText.whole($0)) min" } ?? "time unknown", longest]
+            .compactMap { $0 }.joined(separator: ", ")
     }
 }

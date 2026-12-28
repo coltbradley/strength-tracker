@@ -379,6 +379,39 @@ struct WeekSizeTests {
         #expect(m.segments.map(\.high) == [500, 790] && m.parts == [.lift, .run])
         #expect(m.unknown == [day("2026-12-07")])
         #expect(m.sentence.hasPrefix("Last week was below"))
+        // Every week answers a finger, with or without a bar.
+        #expect(m.weeks.count == 12 && m.weeks[0].text == "nothing logged")
+        #expect(m.weeks[10].line == "Week of Mon 30 Nov: training load about 790 (lifting 500, running 290)")
+        #expect(m.weeks[11].line == "Week of Mon 7 Dec, so far (to Tue 8 Dec): training load unknown · 1 session left out")
+        #expect(m.axis.picked(Double(day("2026-11-30")) + 6.9, from: m.weeks) == m.weeks[10])
+        #expect(m.axis.picked(Double(day("2026-12-14")), from: m.weeks) == nil)
+        #expect(WeekSizeModel.words(week("2026-11-30"), [.init(monday: 0, part: .lift, low: 0, high: 640, soFar: false)]) == "training load 640, all lifting")
+    }
+
+    @Test("a readout keeps room for its longest lines")
+    func room() {
+        let weeks = ["a", "abc", "ab", "abcd"].enumerated().map { WeekText(monday: $0.offset, title: "W", text: $0.element) }
+        #expect(WeekText.longest(weeks, or: "A long headline") == ["A long headline", "W: abcd", "W: abc"])
+    }
+
+    @Test("the page is shown whole, and late notices push nothing")
+    func still() {
+        let page = TrendsPage.page(.endurance, "", nil)
+        #expect(!page.isReady(hasNoticed: false, settled: [.running, .lifts], hasWaited: false))
+        #expect(!page.isReady(hasNoticed: true, settled: [.lifts, .muscles], hasWaited: false))
+        #expect(page.isReady(hasNoticed: true, settled: [.running, .lifts], hasWaited: false))
+        #expect(page.isReady(hasNoticed: false, settled: [], hasWaited: true))
+        var place = NoticePlace()
+        #expect(!page.shown(place).contains(.noticing))
+        place.heard(true, isPageShown: false)
+        #expect(page.shown(place).first == .noticing)
+        place.heard(true, isPageShown: true)
+        #expect(page.shown(place).first == .noticing)
+        place = NoticePlace()
+        place.heard(true, isPageShown: true)
+        #expect(page.shown(place).last == .noticing && page.shown(place).count == 6)
+        place.opened()
+        #expect(page.shown(place).first == .noticing)
     }
 
     @Test("what was lifted is the last full week's, grouped, in the lifter's unit")
@@ -496,6 +529,8 @@ struct BodyRowsTests {
         #expect(RunWeeksModel.build(LegsTrendData(window: window, weeks: [w(0)])) == nil)
         let m = RunWeeksModel.build(LegsTrendData(window: window, weeks: [w(2, min: nil)]))
         #expect(m?.unknown == [day("2026-11-30")] && m?.bars.isEmpty == true)
+        #expect(m?.weeks.first { $0.monday == day("2026-11-30") }?.line == "Week of Mon 30 Nov: 2 runs, time unknown, the longest 95 min")
+        #expect(m?.weeks.first?.text == "no runs")
     }
 
     @Test("each signal has its own row and count, and the server's place for it")

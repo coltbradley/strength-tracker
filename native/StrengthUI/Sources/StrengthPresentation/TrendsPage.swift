@@ -50,6 +50,20 @@ public struct TrendsPage: Equatable, Sendable {
         }
     }
 
+    /// Whether the first screen is all there, so that showing it moves nothing
+    /// afterwards. A slow read is waited for only so long (`patience`).
+    public func isReady(hasNoticed: Bool, settled: Set<TrendsBlock>, hasWaited: Bool) -> Bool {
+        hasWaited || (hasNoticed && settled.isSuperset(of: blocks.filter { $0 != .noticing }.prefix(2)))
+    }
+    public static let patience = 2.0
+
+    /// The blocks to draw, with the notices where they have their place.
+    public func shown(_ notices: NoticePlace) -> [TrendsBlock] {
+        let rest = blocks.filter { $0 != .noticing }
+        guard notices.isThere else { return rest }
+        return notices.isFirst ? [.noticing] + rest : rest + [.noticing]
+    }
+
     static func page(_ focus: Focus, _ label: String, _ note: String?) -> TrendsPage {
         let blocks: [TrendsBlock] = focus == .endurance
             ? [.noticing, .running, .lifts, .muscles, .week, .body]
@@ -95,6 +109,11 @@ public struct WeekAxis: Equatable, Sendable {
     /// First day to the day after the last.
     public var domain: ClosedRange<Int> { mondays.first!...(mondays.last! + 7) }
 
+    /// The week under a finger.
+    public func picked(_ x: Double, from weeks: [WeekText]) -> WeekText? {
+        monday(of: Int(x.rounded(.down))).flatMap { m in weeks.first { $0.monday == m } }
+    }
+
     /// The Monday of the week `day` is in, inside the span.
     public func monday(of day: Int) -> Int? {
         mondays.last { $0 <= day }.flatMap { day < $0 + 7 ? $0 : nil }
@@ -122,6 +141,14 @@ public struct WeekText: Equatable, Sendable, Identifiable {
         self.monday = monday
         self.title = title
         self.text = text
+    }
+
+    public var line: String { "\(title): \(text)" }
+
+    /// The longest lines there can be in one place: it is kept as tall as they
+    /// need, so nothing under it moves when another week is picked.
+    public static func longest(_ weeks: [WeekText], or headline: String) -> [String] {
+        Array(Set([headline] + weeks.map(\.line)).sorted { ($0.count, $0) > ($1.count, $1) }.prefix(3))
     }
 }
 
