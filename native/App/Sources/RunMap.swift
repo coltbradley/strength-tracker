@@ -103,7 +103,6 @@ struct FullMap: View {
 
     @State private var at: Double?
     @Environment(\.dismiss) private var dismiss
-    @State private var removing = false
     @State private var choosing = false
     @State private var shows: MapGround
     @State private var tools: MapTools
@@ -135,9 +134,6 @@ struct FullMap: View {
             .toolbarBackground(.visible, for: .navigationBar)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("Remove map", systemImage: "trash") { removing = true }
-                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("What the map shows", systemImage: "square.3.layers.3d") { choosing = true }
                         .accessibilityIdentifier("map-look")
@@ -150,14 +146,6 @@ struct FullMap: View {
                 } else {
                     MapLookSheet(ski: SkiGround.file(in: folder) != nil, solid: shows == .solid, skiDay: route?.legs.isEmpty == false)
                 }
-            }
-            .confirmationDialog("Remove the \(region.name) map from this phone?", isPresented: $removing, titleVisibility: .visible) {
-                Button("Remove map", role: .destructive) {
-                    dismiss()
-                    MapPacks.shared.remove(region)
-                }
-            } message: {
-                Text("Your runs stay. The map can be downloaded again.")
             }
         }
     }
