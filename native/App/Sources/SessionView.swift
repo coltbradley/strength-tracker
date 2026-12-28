@@ -21,6 +21,8 @@ struct SessionView: View {
     /// The exercise whose own settings are open (ExercisePrefsSheet).
     @State private var configuring: Entry?
     @State private var demo: ExerciseDemoSheet.Target?
+    /// The lift whose own page is open (LiftSheet).
+    @State private var history: ExerciseDemoSheet.Target?
     @State private var reporting = false
     /// "Add a set" after everything is done: the editor is back until it is logged.
     @State private var addingSet = false
@@ -84,6 +86,7 @@ struct SessionView: View {
             .sheet(item: $skipping) { e in SkipSheet(model: model, entry: e) }
             .sheet(item: $swapping) { e in SwapSheet(model: model, entry: e) }
             .sheet(item: $demo) { ExerciseDemoSheet(account: model.account, target: $0) }
+            .sheet(item: $history) { LiftSheet(exerciseId: $0.id, name: $0.name) }
             .sheet(isPresented: $reporting) {
                 NavigationStack {
                     ReportProblemView(screen: "Workout")
@@ -241,8 +244,14 @@ struct SessionView: View {
                 .accessibilityIdentifier("plan-line")
         }
         if let last = model.lastTimeText(e) {
-            Text(last).font(Typeface.sans(16)).foregroundStyle(Theme.textDim)
-                .accessibilityIdentifier("last-time")
+            HStack(alignment: .firstTextBaseline, spacing: Tokens.s4) {
+                Text(last).font(Typeface.sans(16)).foregroundStyle(Theme.textDim)
+                    .accessibilityIdentifier("last-time")
+                Spacer(minLength: 0)
+                Button("History") { history = .init(id: e.exerciseId, name: e.name) }.buttonStyle(LinkButtonStyle())
+                    .accessibilityLabel("History of \(e.name)")
+                    .accessibilityIdentifier("lift-history")
+            }
         }
         if !isDone {
             ForEach(model.coachNotes(e), id: \.self) { note in
