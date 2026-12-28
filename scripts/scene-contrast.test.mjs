@@ -23,6 +23,9 @@ const GROUNDS = {
   scrub: [[0, 0, 0, 0], [0, 255]], sand: [[0, 0, 0, 0], [255, 0]], gypsum: [[0, 0, 0, 0], [255, 0], [214, 208, 194, 255]], "red rock": [[0, 255, 0, 0], [0, 0], [142, 115, 97, 255]],
   "red ground": [[0, 0, 0, 0], [0, 0], [142, 115, 97, 255]], lava: [[0, 255, 0, 0], [0, 0], [56, 53, 51, 255]],
 };
+// In a town: the ground between its houses, and its lawns.
+const TOWN = { open: [[0, 0, 0, 0], [0, 0]], town: [[0, 0, 0, 0], [0, 0, 255, 0]], lawn: [[0, 0, 0, 0], [0, 0, 0, 255]] };
+for (const ground of [...Object.values(GROUNDS), ...Object.values(TOWN)]) ground[1] = [...ground[1], 0, 0].slice(0, 4);
 
 async function browser() {
   const require = createRequire(new URL("../pwa/package.json", import.meta.url));
@@ -55,7 +58,7 @@ async function measure({ source, looks, grounds }) {
   // A run keeps clear of the block's rim, where fog comes in: nothing is measured there.
   const rim = 2, all = Object.values(grounds), kinds = [...Array(rim).fill(all[0]), ...all, ...Array(rim).fill(all[0])], strip = 64;
   const picture = (part, format, none) => texture(kinds.length * strip, 1, format, new Uint8Array(kinds.flatMap((k) => Array(strip).fill(k[part] ?? none)).flat()));
-  const cover = picture(0, "rgba8unorm"), more = picture(1, "rg8unorm"), tint = picture(2, "rgba8unorm", [0, 0, 0, 0]);
+  const cover = picture(0, "rgba8unorm"), more = picture(1, "rgba8unorm"), tint = picture(2, "rgba8unorm", [0, 0, 0, 0]);
   const side = 16, grain = new Uint8Array(side ** 3 * 2).map((_, i) => 90 + ((i * 7919) % 76));
   const noise = texture(side, side, "rg8unorm", grain, { depth: side });
   // Letters: the left half is a letter's fill, all of it its edge.
@@ -174,7 +177,8 @@ async function measure({ source, looks, grounds }) {
   return { out, wrong };
 }
 
-test("the line keeps 3 to 1 and names 4.5 to 1 on every ground, in every look", async (t) => {
+// A picture for each set, so that a new one does not move where the others are measured.
+for (const [where, grounds] of [["on every ground", GROUNDS], ["in a town", TOWN]]) test(`the line keeps 3 to 1 and names 4.5 to 1 ${where}, in every look`, async (t) => {
   const b = await browser();
   if (!b) return t.skip("no Chromium here");
   const server = createServer((_, r) => r.setHeader("content-type", "text/html").end("<p>")).listen(0, "127.0.0.1");
@@ -182,10 +186,10 @@ test("the line keeps 3 to 1 and names 4.5 to 1 on every ground, in every look", 
     await new Promise((done) => server.once("listening", done));
     const page = await b.newPage();
     await page.goto(`http://127.0.0.1:${server.address().port}`);
-    const found = await page.evaluate(measure, { source, looks, grounds: GROUNDS });
+    const found = await page.evaluate(measure, { source, looks, grounds });
     if (!found) return t.skip("no WebGPU here");
     assert.deepEqual(found.wrong, []);
-    assert.equal(found.out.length, Object.keys(looks.looks).length * 2 * Object.keys(GROUNDS).length * (looks.lines["forest golden"].length + 1));
+    assert.equal(found.out.length, Object.keys(looks.looks).length * 2 * Object.keys(grounds).length * (looks.lines["forest golden"].length + 1));
     // Letters are read against their own edge, which goes all round them; and
     // letters or edge must part from the ground, as the line or its edges do.
     const weak = found.out.filter((m) => m.inside < (m.what === "name" ? 4.5 : 3) || m.outside < 3);

@@ -46,6 +46,12 @@ struct Frame {
     sandB: vec4f,
     water: vec4f,
     earth: vec4f,      // how much of the measured colour shows on bare and on open ground; rock's layers; scree's speckle
+    paving: vec4f,     // a town: between its houses, its streets, its walls, roofs and lawns
+    street: vec4f,
+    wallA: vec4f,
+    wallB: vec4f,
+    roof: vec4f,
+    lawn: vec4f,
     plants: array<vec4f, 8>, // four colours of trees, two of scrub, two of stones
     plantA: vec4f,     // half widths of the lower and upper cone, their heights
     plantB: vec4f,     // where the upper one starts, how wide and how tall it all is; how much fog heaves
@@ -77,7 +83,7 @@ struct Frame {
 @group(0) @binding(8) var nearT: texture_2d<f32>;
 @group(0) @binding(9) var airT: texture_2d<f32>;
 @group(0) @binding(10) var rayT: texture_2d<f32>;
-// Sand, scrub.
+// Sand, scrub, how built-up it is, lawns.
 @group(0) @binding(11) var moreT: texture_2d<f32>;
 @group(0) @binding(14) var tintT: texture_2d<f32>;
 @group(0) @binding(12) var held: sampler;
@@ -199,11 +205,15 @@ struct Baked {
     let big = rough(xz * 1.6);
     let mid = rough(xz * 14.0);
     let fine = rough(xz * vec2f(70.0, 55.0));
-    let more = textureSampleLevel(moreT, held, v.uv + jitter, 0.0).rg * (1.0 - water);
+    let more = textureSampleLevel(moreT, held, v.uv + jitter, 0.0) * (1.0 - water);
     let t = measured(v.uv);
     let open = mix(f.grassA.rgb, f.grassB.rgb, smoothstep(0.3, 0.75, big * 0.6 + mid * 0.4));
     var a = mix(open, t.rgb * (0.86 + 0.28 * mid), t.a * f.earth.y) * (0.82 + 0.36 * fine);
     a = mix(a, mix(f.scrubA.rgb, f.scrubB.rgb, mid) * (0.78 + 0.44 * fine), smoothstep(0.25, 0.6, more.y) * (0.55 + 0.45 * smoothstep(0.35, 0.6, mid)) * (1.0 - 0.45 * f.earth.y));
+    a = mix(a, f.lawn.rgb * (0.80 + 0.4 * mid), smoothstep(0.3, 0.6, more.w) * 0.85);
+    // Between houses: calm, so that the blocks and the run carry it.
+    let town = smoothstep(0.15, 0.6, more.z);
+    a = mix(a, f.paving.rgb * (0.90 + 0.2 * mid), town * (1.0 - 0.8 * smoothstep(0.3, 0.6, more.w)));
     a = mix(a, mix(f.forestA.rgb, f.forestB.rgb, mid) * (0.85 + 0.3 * fine), smoothstep(0.25, 0.6, wood));
     let strata = grain(vec2f(s.y * 26.0 + mid * 3.0, big * 4.0));
     let parts = strata * 0.7 + fine * 0.3;
@@ -214,8 +224,8 @@ struct Baked {
     // Loose stones, light and dark.
     let stones = grain(xz * 190.0) * 0.6 + grain(xz * 410.0) * 0.4;
     rock *= 1.0 + f.earth.w * (smoothstep(0.3, 0.7, stones) - 0.5) * 0.7;
-    let steep = smoothstep(0.70, 0.5, n.y + (mid - 0.5) * 0.22);
-    a = mix(a, rock, clamp(max(steep * (1.0 - 0.6 * wood), m.y * 0.85), 0.0, 1.0));
+    let steep = smoothstep(0.70, 0.5, n.y + (mid - 0.5) * 0.22) * (1.0 - town);
+    a = mix(a, rock, clamp(max(steep * (1.0 - 0.6 * wood), m.y * 0.85 * (1.0 - town)), 0.0, 1.0));
     // Wind draws sand into ripples across it, that bend and run out.
     let sand = smoothstep(0.3, 0.65, more.x) * (1.0 - steep);
     let wave = dot(xz, vec2f(0.86, 0.5)) * 105.0 + (big - 0.5) * 34.0 + (mid - 0.5) * 5.0;
@@ -449,6 +459,71 @@ fn worn(v: Strip, c: vec4f) -> Solid {
 
 @fragment fn trail_edge_f(v: Strip) -> Solid { return worn(v, f.trailEdge); }
 @fragment fn trail_f(v: Strip) -> Solid { return worn(v, f.trail); }
+
+/// A street: it lies under everything that stands, and a small one is only
+/// there from near.
+@vertex fn street_v(@location(0) a: vec4f, @location(1) b: vec4f) -> Strip {
+    var s = strip(a.xy, a.zw, b.x, b.y);
+    s.at = closer(s.p, 0.05);
+    let pixel = distance(s.p, f.eye.xyz) * f.size.w;
+    s.faint = b.w * smoothstep(0.35, 1.6, b.y / pixel);
+    return s;
+}
+
+@fragment fn street_f(v: Strip) -> Solid { return worn(v, f.street); }
+
+struct Block {
+    @builtin(position) at: vec4f,
+    @location(0) p: vec3f,
+    @location(1) up: f32,
+    @location(2) @interpolate(flat) n: vec3f,
+    @location(3) @interpolate(flat) tone: f32,
+}
+
+/// Buildings. `a.w` is which way the wall faces, 0 to 255, or 256 for a roof;
+/// its colour in 512ths; and 4096 at the top.
+@vertex fn block_v(@location(0) a: vec4f) -> Block {
+    let up = floor(a.w / 4096.0);
+    let tone = floor((a.w - up * 4096.0) / 512.0);
+    let way = a.w - up * 4096.0 - tone * 512.0;
+    let turn = way * 0.024543693;
+    let n = select(vec3f(cos(turn), 0.0, sin(turn)), vec3f(0.0, 1.0, 0.0), way > 255.5);
+    return Block(f.clip * vec4f(a.xyz, 1.0), a.xyz, up, n, tone);
+}
+
+@fragment fn block_f(v: Block) -> Solid {
+    let e = abs(v.p.xz) / f.ground.xy;
+    if (max(e.x, e.y) > 0.95) { discard; }
+    let roof = step(0.5, v.n.y);
+    // From afar a block is smaller than a pixel or two: there its sides and its
+    // colour come closer to its neighbours', and the town reads as one ground.
+    let pixel = distance(v.p, f.eye.xyz) * f.size.w;
+    let far = smoothstep(0.004, 0.016, pixel);
+    let tone_ = mix(v.tone / 7.0, 0.35, far * 0.7);
+    var c = mix(mix(f.wallA.rgb, f.wallB.rgb, tone_), mix(f.roof.rgb, f.wallB.rgb, 0.05 + 0.22 * tone_), roof);
+    // Storeys and windows, only where they are more than a pixel.
+    let metres = v.p.y / f.ground.w;
+    let along = dot(v.p.xz, vec2f(-v.n.z, v.n.x)) / f.ground.w;
+    let grid = vec2f(along / 6.5, metres / 6.0);
+    let fine = max(fwidth(grid.x), fwidth(grid.y));
+    let q = abs(fract(grid) - 0.5);
+    let glass = (1.0 - roof) * smoothstep(0.34, 0.26, q.x) * smoothstep(0.30, 0.22, q.y) * smoothstep(0.55, 0.2, fine);
+    c *= 1.0 - 0.22 * glass;
+    // Snow lies on roofs.
+    c = mix(c, vec3f(0.90, 0.93, 0.99), f.clouds.w * roof);
+    // Little light gets down between houses.
+    let deep = mix(0.62, 1.0, smoothstep(0.0, 0.9, v.up));
+    // A roof leans a little with its hill, so the hills under a town still show.
+    let s = shade(v.p.xz);
+    let lean = normalize(vec3f(s.z * 1.6, 1.0, s.w * 1.6));
+    let n = normalize(mix(v.n, lean, max(roof, far * 0.6)));
+    let l = light(n, lit(v.p + vec3f(0.0, 0.02, 0.0)) * under(v.p)) * deep;
+    var shown = tone(c * max(l, vec3f(0.30, 0.28, 0.32)));
+    // Some windows are lit, once the sun is low enough for that.
+    let lamp = step(0.72, hash(floor(grid) + v.tone)) * glass * f.roof.w;
+    shown = mix(shown, vec3f(1.0, 0.72, 0.36), lamp);
+    return solid(shown, 1.0, v.p);
+}
 
 struct Dark {
     @builtin(position) at: vec4f,

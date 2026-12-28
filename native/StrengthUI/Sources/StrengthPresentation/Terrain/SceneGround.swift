@@ -43,6 +43,13 @@ public enum SceneGround {
                 canopy[r * columns + c] = tops[r * columns + c] + look.land.plants.size * 0.75 * Float(cover.wood.values[at]) / 255
             }
         }
+        // And buildings more: half of one, for a cell is wider than most.
+        for b in cover.city.buildings {
+            let p = CityGround.middle(b.ring), c = Int((p.x / cell + Float(columns - 1) / 2).rounded()), r = Int((p.y / cell + Float(rows - 1) / 2).rounded())
+            guard c >= 0, r >= 0, c < columns, r < rows else { continue }
+            let i = r * columns + c
+            canopy[i] = max(canopy[i], tops[i] + SceneCity.tall(b.metres) * model.unitsPerMetre * TerrainModel.exaggeration * 0.5)
+        }
         var steps: [Float] = [], reach = cell * 1.2
         let highest = tops.max() ?? 0
         while reach < 9, reach * rise < highest + 0.2 {
@@ -87,12 +94,15 @@ public enum SceneGround {
             let x = (dice.next() * 2 - 1) * reach.x * 0.997, z = (dice.next() * 2 - 1) * reach.y * 0.997, at = cover.index(x, z)
             let chance = dice.next(), size = dice.next(), turn = dice.next(), white = dice.next()
             let edge = max(abs(x) / reach.x, abs(z) / reach.y)
+            // Few stand between houses, and all are small beside a town's towers.
+            let built = Float(cover.city.built.values[at]) / 255, town = Float(cover.city.near.values[at]) / 255
+            guard built < 0.15 || (white * 53).truncatingRemainder(dividingBy: 1) > built * 0.9 else { continue }
             guard cover.water.values[at] < 60, cover.snow.values[at] < 60, clear.mask.values[at] == 0, edge <= 0.95, look.land.snow == 0 || cover.wood.values[at] > 170, let y = model.height(x: x, z: z),
                   let plant = plants.plant(cover, at, chance: chance, pick: (turn * 31).truncatingRemainder(dividingBy: 1), isAboveWoods: y > edgeOfWoods) else { continue }
             func put(_ p: Plant, _ x: Float, _ y: Float, _ z: Float, _ tall: Float) {
                 out += [x, y - 0.004, z, tall * p.size, turn * 6, Float(p.colour + Int(turn * 97) % p.colours), white, Float(p.shape.rawValue)]
             }
-            let tall: Float = plants.size * (0.55 + 0.8 * size) * min(1, (0.96 - edge) * 14)
+            let tall: Float = plants.size * (0.55 + 0.8 * size) * min(1, (0.96 - edge) * 14) * (1 - 0.45 * max(built, min(1, town * 2)))
             put(plant, x, y, z, tall)
             guard plant == .saguaro, size > 0.3 else { continue }
             // Its arms, against the stem and part of the way up.
@@ -199,6 +209,8 @@ public struct SceneClearing: Sendable {
                 }, 0.075 * wide, 255)
             }
         }
+        for b in cover.city.buildings { mask.fill([b.ring.map(pixels)], 255) }
+        for street in cover.city.streets { mask.stroke(street.line.map(pixels), 0.02 * wide, 255) }
         // Larger ones are read from where trees are small beside them.
         for name in names where name.size < 0.2 { mask.stroke(name.spine.map(pixels), name.size * 2 * wide, 255) }
         self.mask = mask

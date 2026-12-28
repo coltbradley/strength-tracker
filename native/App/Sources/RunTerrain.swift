@@ -108,7 +108,7 @@ struct RunTerrain: View {
                 .accessibilityIdentifier("terrain-failed")
         case .ready(let set):
             stage(set)
-                .overlay(alignment: .topLeading) { if moves { scale } }
+                .overlay(alignment: .topLeading) { if moves { scale(set.base.hasCity) } }
                 .overlay(alignment: .topTrailing) { if moves { actions } }
         }
     }
@@ -121,8 +121,8 @@ struct RunTerrain: View {
         #endif
     }
 
-    private var scale: some View {
-        Text(TerrainText.scale)
+    private func scale(_ hasCity: Bool) -> some View {
+        Text(hasCity ? TerrainText.townScale : TerrainText.scale)
             .font(Typeface.sans(12))
             .foregroundStyle(Theme.text)
             .padding(.horizontal, Tokens.s4).padding(.vertical, 4)
@@ -173,10 +173,10 @@ struct RunTerrain: View {
                 let shop = try SceneShop.open()
                 let scene = try kept?.scene ?? RunScene(route, folder: folder) { tile in try autoreleasepool { try TerrainImage.pixels(tile) } }
                 let light = SceneLook.of(look, dark: dark, scene.setting(nil)), base: SceneBase
-                if let kept, kept.look == light {
+                if let kept, kept.look == light, kept.hasCity == scene.dressed(for: off).hasCity {
                     base = kept
                 } else {
-                    base = try SceneBase(shop, scene, light, sharing: kept)
+                    base = try SceneBase(shop, scene, light, off: off, sharing: kept)
                 }
                 guard let line = SceneLine(scene.model) else { throw RunScene.Failure.noGround }
                 let dressing = SceneDressing(scene, look: light, line: line, off: off, plants: SceneDressing.livePlants, hidesFollowed: true, advance: SceneType.advance)

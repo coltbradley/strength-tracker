@@ -112,6 +112,8 @@ public struct LandCover: Sendable {
     public var trails: [Trail]
     /// A ski day's lifts, foot to top as the map has them.
     var lifts: [Lift] = []
+    /// Streets and buildings, where people built.
+    private(set) var city: CityGround
     let reach: SIMD2<Float>
     /// What the region's ground file says, if there is one.
     let ground: GroundData?
@@ -217,6 +219,17 @@ public struct LandCover: Sendable {
         (self.wood, self.bare, self.water, self.snow, self.trails) = (wood.softened(2), bare.softened(2), water.softened(1), snow.softened(2), trails)
         (self.sand, self.scrub, self.ground) = (sand.softened(2), scrub.softened(2), ground)
         tint = ground.map(Self.tint) ?? Tint()
+        // On a ski day a village stays under its snow, as the resort's own map has it.
+        // Tiles that cannot be read as a town are no reason to show nothing.
+        let town = try? ski == nil ? streets.map { try CityGround(model: model, streets: $0, columns: columns, rows: rows) } : nil
+        city = town ?? CityGround(columns, rows)
+    }
+
+    /// The same ground as if nobody had built on it.
+    var withoutCity: LandCover {
+        var out = self
+        out.city = CityGround(columns, rows)
+        return out
     }
 
     /// A ski day's ground: every piste and lift is cut out of the woods, and the
@@ -328,12 +341,14 @@ public struct LandCover: Sendable {
         return out
     }
 
-    /// Sand and scrub, two bytes a pixel.
+    /// Sand, scrub, how built-up it is and the lawns of its parks, four bytes a pixel.
     public var more: [UInt8] {
-        var out = [UInt8](repeating: 0, count: sand.values.count * 2)
+        var out = [UInt8](repeating: 0, count: sand.values.count * 4)
         for i in sand.values.indices {
-            out[i * 2] = sand.values[i]
-            out[i * 2 + 1] = scrub.values[i]
+            out[i * 4] = sand.values[i]
+            out[i * 4 + 1] = scrub.values[i]
+            out[i * 4 + 2] = city.built.values[i]
+            out[i * 4 + 3] = city.lawn.values[i]
         }
         return out
     }

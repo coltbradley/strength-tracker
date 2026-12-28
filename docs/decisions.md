@@ -10158,3 +10158,16 @@ Sources: `docs/research/2026-12-28-hrv-body-insights.md`.
 - **Hidden means hidden.** The faint line through a hill is gone from the 3D view. Whether a hill hides a point of the line
   is asked of the ground itself (`seen` in `scene.wgsl`), so it ends on the ridge. Trees close to the line no longer cut it.
 - The activity's page is worked out once for each answer, off the main thread.
+
+## 2026-12-28: A run through a town is drawn in a town
+
+The 3D view and the film read streets and buildings from the street tiles a map already has (`CityGround`), so nothing new
+is downloaded. How built-up it is is worked out place by place from the share of ground under roofs. A park inside a town
+stays green, a hill beside it stays a hill, and where there are no houses, or no tiles of zoom 13 or closer, the picture is
+what it was. A ski day has no town.
+
+- **Blocks, not a map.** Buildings are plain blocks and streets are soft strips under everything: no names, no road colours,
+  no paths between houses. Beside the run a block may only be as high as half its distance from it, so none hides the line.
+- **Not to scale, and it says so.** A house is drawn about twice its height, or a street of them is a flat floor.
+- **A limit.** At most 180,000 triangles for all blocks, made off the main thread once and never per picture.
+- **One switch**, Buildings and streets, in the 3D view only, kept with the others. The film shows them always.

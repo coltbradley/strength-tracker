@@ -14,7 +14,7 @@ public struct RunScene: Sendable {
     public enum Failure: Error { case noBox, noGround }
 
     public let model: TerrainModel
-    public let cover: LandCover
+    public private(set) var cover: LandCover
     /// The trails the run followed, longest first.
     let followed: [String]
     /// The place its ground chooses.
@@ -48,6 +48,17 @@ public struct RunScene: Sendable {
         automatic = found
         sources = MapSource.ground + (cover.ground == nil ? [] : [.worldCover, .ecoregions])
         followed = try trails.map { try FollowedTrail.along(route, in: box, trails: $0).map(\.name) } ?? []
+    }
+
+    /// Whether anyone built here, as far as it is drawn.
+    public var hasCity: Bool { !cover.city.isEmpty }
+
+    /// With streets and buildings turned off it is the ground alone.
+    public func dressed(for off: Set<MapPart>) -> RunScene {
+        guard off.contains(.buildings), hasCity else { return self }
+        var out = self
+        out.cover = cover.withoutCity
+        return out
     }
 
     /// `chosen` is a place someone picked for this run. It changes light, plants
@@ -84,9 +95,14 @@ public struct SceneDressing: Sendable {
     /// The lifts, as solid things (`SceneLift`).
     public let lifts: (corners: [Float], triangles: [UInt32])
 
+    /// Streets as strips and buildings as blocks (`SceneCity`).
+    public let streets: (corners: [Float], triangles: [UInt32])
+    public let blocks: (corners: [Float], triangles: [UInt32])
+
     /// `off` are the parts of the map someone turned off. `hidesFollowed`
     /// leaves out trails under a run that is all drawn.
     public init(_ scene: RunScene, look: SceneLook, line: SceneLine, off: Set<MapPart>, plants most: Int, hidesFollowed: Bool, advance: (WordItem) -> Float) {
+        let scene = scene.dressed(for: off)
         self.look = look
         self.line = line
         model = scene.model
@@ -95,6 +111,8 @@ public struct SceneDressing: Sendable {
         names = off.contains(.names) ? [] : PaintedName.choose(scene.cover, scene.model, followed: scene.followed, line: line, paths: paths, tracks: tracks, advance: advance)
         trails = SceneStrip.trails(scene.cover, paths: paths, tracks: tracks, without: hidesFollowed ? route : [])
         lifts = off.contains(.ski) ? ([], []) : SceneLift.build(scene.cover.lifts, scene.model)
+        streets = SceneCity.streets(scene.cover.city, scene.model)
+        blocks = SceneCity.blocks(scene.cover.city, scene.model, line: line)
         plants = SceneGround.plants(scene.model, scene.cover, look, clear: SceneClearing(scene.cover, line: line, names: names), most: most)
     }
 
