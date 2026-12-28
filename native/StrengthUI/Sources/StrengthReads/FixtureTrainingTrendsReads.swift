@@ -111,12 +111,7 @@ extension FixtureReads: TrainingTrendsReads {
                        sport: i % 4 == 3 ? "trail_run" : "run", moderateS: 2_400 + 300 * (i % 4), heavyS: i % 3 == 0 ? 900 : 120,
                        severeS: i % 3 == 0 ? 360 : 0, notEvaluableS: i == 5 ? 900 : 0, lowerBasis: "aet_hr", upperBasis: "speed")
         }
-        let efforts = runs.enumerated().flatMap { i, r in
-            [(300, 4.1), (600, 3.8), (900, 3.6)].map { s, v in
-                RunBestEffort(activityId: r.activityId, startedAt: r.startedAt, sport: r.sport, durationS: s, bestSpeedMps: v - (i % 3 == 0 ? 0 : 0.6))
-            }
-        }
-        return wrap(RunIntensityData(window: Self.window(window), runs: runs, efforts: efforts, anchors: [
+        return wrap(RunIntensityData(window: Self.window(window), runs: runs, anchors: [
             RunAnchor(anchor: "critical_speed", method: "training_bests", confidence: "medium", value: 4.08, powerSource: nil, inUse: true,
                       measuredOn: "2026-11-21", stale: false, staleReason: nil),
             RunAnchor(anchor: "aet_hr", method: "hr_drift", confidence: "medium", value: 146, powerSource: nil, inUse: true,

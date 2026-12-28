@@ -579,18 +579,18 @@ public struct SkiDayRecord: Codable, Hashable, Sendable {
     }
 }
 
-/// One ski day's line with its runs, without its lifts and climbs. Only days with a line. The athlete's
+/// One ski day's line with its runs and lifts, without its climbs. Only days with a line. The athlete's
 /// own and nobody else's, like the route it is (ST-177).
 public struct SkiDayLine: Codable, Hashable, Sendable {
     public var activityId: String
     /// Encoded polylines, as in `ActivityRoute`.
     public var segments: [String]
-    public var runs: [SkiLeg]
+    public var legs: [SkiLeg]
 
-    public init(activityId: String, segments: [String], runs: [SkiLeg]) {
+    public init(activityId: String, segments: [String], legs: [SkiLeg]) {
         self.activityId = activityId
         self.segments = segments
-        self.runs = runs
+        self.legs = legs
     }
 }
 

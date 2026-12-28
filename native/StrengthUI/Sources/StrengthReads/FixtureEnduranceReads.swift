@@ -13,6 +13,7 @@ extension FixtureReads: EnduranceReads {
     public func activity(id: String) async -> Cached<ActivityDetail>? {
         if id == skiEffort.id { return wrap(skiDetail) }
         if let day = skiSeason.first(where: { $0.activity.id == id }) { return wrap(ActivityDetail(activity: day.activity)) }
+        if id.hasPrefix("fit-"), let made = Self.fitnessDetail(id) { return wrap(made) }
         guard let a = (Self.efforts + Self.routeEfforts + Self.yearEfforts).first(where: { $0.id == id }) else { return wrap(ActivityDetail(activity: nil)) }
         if id == Self.longDay.id { return wrap(ActivityDetail(activity: a, streams: Self.dressed(Self.longDay).streams)) }
         if a.sport == "track" { return wrap(Self.trackDetail(a)) }
@@ -44,7 +45,7 @@ extension FixtureReads: EnduranceReads {
 
     public func skiLines(season: String, days: [String]) async -> Cached<[SkiDayLine]>? {
         wrap(["a-ski", "s-two"].filter(days.contains).map {
-            SkiDayLine(activityId: $0, segments: [Self.skiRoute], runs: Self.skiLegs.filter { $0.kind == "run" })
+            SkiDayLine(activityId: $0, segments: [Self.skiRoute], legs: Self.skiLegs.filter { $0.kind != "climb" })
         })
     }
 

@@ -148,7 +148,7 @@ struct RecordView: View {
         case lift(id: String)
         case lifts, library
         case activity(id: String)
-        case skiSeason, year
+        case skiSeason, year, climbs
     }
 
     private var choice: RecordChoice { model.recordChoice }
@@ -244,6 +244,8 @@ struct RecordView: View {
                     if !hasEndurance { RecordLink(title: "Exercise library", symbol: "books.vertical", id: "open-library") { open = .library } }
                     if hasMap, let reads = runs.reads, let zone = runs.zone { MapLink(reads: reads, timeZone: zone) }
                     if hasSki { RecordLink(title: "Ski season", symbol: "figure.skiing.downhill", id: "ski-season") { open = .skiSeason } }
+                    // Beside the lifts there is no room for a fifth.
+                    if !hasStrength, runs.zone != nil { RecordLink(title: "Climbs", symbol: "mountain.2", id: "open-your-climbs") { open = .climbs } }
                     if runs.zone != nil { RecordLink(title: "Year", symbol: "calendar", id: "open-year") { open = .year } }
                 }
                 .cardStyle(padding: 0, radius: Tokens.radiusCard)
@@ -279,6 +281,7 @@ struct RecordView: View {
         case .library: ExerciseBrowser()
         case .activity(let id): runPage { reads, zone in ActivityScreen(reads: reads, id: id, timeZone: zone, reload: runs.reload) }
         case .year: YearView()
+        case .climbs: runPage { reads, zone in ClimbsPlace(reads: reads, zone: zone, today: AccountDay(TrendsTab.now, zone).today, reload: runs.reload) }
         case .skiSeason: runPage { reads, zone in SkiSeasonScreen(reads: reads, timeZone: zone, reload: runs.reload) }
         }
     }

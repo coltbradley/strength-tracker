@@ -26,13 +26,13 @@ extension PostgRESTAnalysisReads {
     }
 
     public func skiLines(season: String, days: [String]) async -> Cached<[SkiDayLine]>? {
-        await cached("ski_lines", "mac:ski-lines:\(season)") {
+        await cached("ski_lines", "mac:ski-lines-2:\(season)") {
             async let lines = getByIds(days) { ids in
                 try await self.get([SkiLine].self, "activity_routes", [("select", "activity_id,segments"), ("activity_id", ids)])
             }
             async let legs = skiRuns(of: days)
             let runs = Dictionary(grouping: try await legs, by: \.activityId)
-            return try await lines.map { SkiDayLine(activityId: $0.activityId, segments: $0.segments, runs: (runs[$0.activityId] ?? []).map(\.leg)) }
+            return try await lines.map { SkiDayLine(activityId: $0.activityId, segments: $0.segments, legs: (runs[$0.activityId] ?? []).map(\.leg)) }
         }
     }
 
@@ -43,7 +43,7 @@ extension PostgRESTAnalysisReads {
             return try await getByIds(days) { ids in
                 try await self.pages([SkiRunOfDay].self, "v_ski_legs", [
                     ("select", "activity_id,leg_index,kind,started_at,ended_at,vertical_m,distance_m,max_speed_mps,start_fraction,end_fraction"),
-                    ("activity_id", ids), ("kind", "eq.run"), ("order", "activity_id.asc,leg_index.asc"),
+                    ("activity_id", ids), ("kind", "in.(run,lift)"), ("order", "activity_id.asc,leg_index.asc"),
                 ])
             }
         } catch let error where Self.isMissing(error) {

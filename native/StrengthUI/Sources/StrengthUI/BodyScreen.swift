@@ -18,6 +18,7 @@ public struct WellnessScreen: View {
     let unit: LoadUnit
     let now: Date
     let reload: Int
+    let openInjuries: (() -> Void)?
 
     @AppStorage("body-span") private var span = BodySpan.today
     @State private var context: ContextRead = .waiting
@@ -34,12 +35,13 @@ public struct WellnessScreen: View {
         }
     }
 
-    public init(reads: any EnduranceReads, timeZone: TimeZone, unit: LoadUnit, now: Date, reload: Int) {
+    public init(reads: any EnduranceReads, timeZone: TimeZone, unit: LoadUnit, now: Date, reload: Int, openInjuries: (() -> Void)? = nil) {
         self.reads = reads
         self.timeZone = timeZone
         self.unit = unit
         self.now = now
         self.reload = reload
+        self.openInjuries = openInjuries
     }
 
     public var body: some View {
@@ -53,6 +55,7 @@ public struct WellnessScreen: View {
                 VStack(alignment: .leading, spacing: 16) {
                     BodyPages(snapshot: snapshot, context: context.value, isContextMissing: context == .missing, today: day.today,
                               span: span, unit: unit, timeZone: timeZone)
+                    if let openInjuries { CardLink(InjuryTimeline.title, action: openInjuries).accessibilityIdentifier("open-injuries") }
                     CardLink(BodyMeaning.title) { isExplaining = true }
                         .accessibilityIdentifier("body-meaning")
                     NoteText(BodyInsights.footer)

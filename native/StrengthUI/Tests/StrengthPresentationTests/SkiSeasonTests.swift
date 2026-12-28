@@ -74,7 +74,7 @@ struct SkiSeasonTests {
         #expect(s.headlines == [Fact(label: "Total descent", value: "5,490 m", detail: some)])
         #expect(s.facts == [Fact(label: "Runs found", value: "14", detail: some), Fact(label: "Lifts", value: "10", detail: some),
                             Fact(label: "Climbed without a lift", value: "1,540 m", detail: some)])
-        #expect(s.top == SkiSeason.Top(speed: "68 km/h", date: "Fri 27 Nov 2026", coverage: some, activityId: "s-two"))
+        #expect(s.top == SkiSeason.Top(value: "68 km/h", date: "Fri 27 Nov 2026", coverage: some, activityId: "s-two"))
         #expect(s.days.map(\.id) == ["a-ski", "s-two", "s-bare", "s-tour"])
         #expect(s.days[0].height == "↓2,280 m" && s.days[0].detail == "6 runs · 5 lifts · 1 climb · top 63 km/h")
         #expect(s.days[2].height == "↓ unknown" && s.days[2].detail == "runs and lifts unknown" && s.days[2].title == "Ski day")
@@ -128,6 +128,7 @@ struct SkiSeasonTests {
         #expect(s.count == "2 ski days in 3 recordings" && s.headlines[0].detail == "from 2 of 3 recordings, 1 unknown")
         #expect(s.days.map(\.id) == ["next", "pm", "am"])
         #expect(s.top?.activityId == "am", "the first day it was reached")
+        #expect(s.best?.activityId == "am" && s.best?.value == "900 m down" && s.best?.coverage == "from 2 of 3 recordings, 1 unknown")
     }
 }
 
@@ -155,6 +156,9 @@ struct SkiMostSkiedTests {
         #expect(most.rows.map(\.name) == ["Fern Way", "Drop Stone", "Long Meadow", "Raven Gully"])
         #expect(most.rows.map(\.detail) == ["4 times on 2 days"] + Array(repeating: "2 times on 2 days", count: 3))
         #expect(most.rows[0].sign?.mark == .circle && most.rows[1].spoken == "Drop Stone, expert, 2 times on 2 days")
+        // Five rides each day, on whichever lifts the map names.
+        #expect(!most.lifts.isEmpty && most.lifts.count <= SkiMostSkied.mostLifts && most.lifts.allSatisfy { $0.sign == nil && $0.detail.contains("on 2 days") })
+        #expect(Set(most.lifts.map(\.name)).isDisjoint(with: most.rows.map(\.name)))
         #expect(most.notes == ["10 of the 14 runs found have a name on the map on this device.", "2 were off the marked runs.",
                                "2 of the 4 days have no line or no map here."])
     }
