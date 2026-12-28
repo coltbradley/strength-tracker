@@ -31,9 +31,6 @@ public struct TintBand: Equatable, Sendable, Identifiable {
 
     public static func == (a: TintBand, b: TintBand) -> Bool { a.id == b.id && a.label == b.label && a.range == b.range && a.colours == b.colours }
 
-    /// From slow to fast, 0 to 4.
-    public static func pace(_ band: Int, dark: Bool) -> String { dark ? heat[band].dark : heat[band].light }
-
     /// From little to much. One goes on from the other in lightness, so the order shows without the colours.
     static let heat: [(light: String, dark: String)] = [
         ("#c98a00", "#8a63b8"), ("#d1601a", "#bf5a98"), ("#b8322f", "#ec6f63"), ("#7f1d55", "#faa552"), ("#3a0f52", "#fdea9b"),

@@ -85,19 +85,9 @@ struct RecordTab: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // An opened page has its way back, and nothing above it.
-            if !(segment == .strength ? strengthIsOpen : enduranceIsOpen) {
-                Picker("Record", selection: $segment) {
-                    ForEach(Segment.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .frame(minHeight: Theme.minTarget)
-                .padding(.horizontal, Theme.gutter)
-                .padding(.top, Tokens.s4)
-            }
             // Both stay, so going across and back keeps the place in each.
             ZStack {
-                side(.strength) { RecordView(isOpen: $strengthIsOpen) }
+                side(.strength) { RecordView(top: AnyView(sides)) }
                 if segment == .endurance || sawEndurance {
                     side(.endurance) { endurance.onAppear { sawEndurance = true } }
                 }
@@ -111,8 +101,22 @@ struct RecordTab: View {
     @Environment(AppModel.self) private var model
     @Environment(\.tabIsShown) private var tabIsShown
     @State private var sawEndurance = false
-    @State private var strengthIsOpen = false
-    @State private var enduranceIsOpen = false
+
+    /// On each side's first page, inside its own stack: a page opened over it
+    /// covers this too, and has the screen to itself.
+    private var sides: some View {
+        HStack(spacing: Tokens.s4) {
+            Picker("Record", selection: $segment) {
+                ForEach(Segment.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            if segment == .endurance { AddActivityButton() }
+        }
+        .frame(minHeight: Theme.minTarget)
+        .padding(.horizontal, Theme.gutter)
+        .padding(.top, Tokens.s4)
+        .background(Theme.paper)
+    }
 
     private func side(_ it: Segment, @ViewBuilder _ content: () -> some View) -> some View {
         let isShown = it == segment
@@ -125,14 +129,9 @@ struct RecordTab: View {
     }
 
     private var endurance: some View {
-        RunReadsView { reads, zone, reload in
+        RunReadsView(top: AnyView(sides)) { reads, zone, reload in
             EnduranceScreen(reads: reads, timeZone: zone, reload: reload + model.activityFiles.changes, opening: opening,
-                            top: AnyView(VStack(spacing: 0) {
-                                AddActivityRow()
-                                MapRows(reads: reads, timeZone: zone)
-                            }), isOpen: $enduranceIsOpen)
-            // The segment above says it already.
-            .toolbar(.hidden, for: .navigationBar)
+                            top: AnyView(MapRows(reads: reads, timeZone: zone)))
         }
         .routeMaps()
     }
@@ -147,6 +146,8 @@ struct RecordTab: View {
 struct RunReadsView<Content: View>: View {
     /// In a sheet, whose name belongs in the bar.
     var isSheet = false
+    /// Stands above the first page, whatever it has to show, in place of its name.
+    var top: AnyView?
     @ViewBuilder let content: (RunReads.Source, TimeZone, Int) -> Content
 
     @Environment(AppModel.self) private var model
@@ -175,6 +176,8 @@ struct RunReadsView<Content: View>: View {
             }
             .scrollContentBackground(.hidden)
             .background(Theme.paper)
+            .safeAreaInset(edge: .top, spacing: 0) { top }
+            .toolbar(top == nil ? .automatic : .hidden, for: .navigationBar)
             .pageTitle(opened: isSheet)
             .refreshable { reload += 1 }
         }

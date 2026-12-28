@@ -93,10 +93,8 @@ struct FilmProgress: View {
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("film-ready")
             } else {
-                if case .making(let share) = film.stage {
+                if let share {
                     ProgressView(value: share).progressViewStyle(.linear).tint(Theme.accent).frame(width: 56).accessibilityHidden(true)
-                } else if film.stage == .joining {
-                    ProgressView()
                 }
                 Text(words)
                     .font(Typeface.sans(16, .bold))
@@ -120,6 +118,15 @@ struct FilmProgress: View {
                 // Sent or saved: the copy here has done its work.
                 film.clear()
             }
+        }
+    }
+
+    /// Full while the pieces become one film.
+    private var share: Double? {
+        switch film.stage {
+        case .making(let share): share
+        case .joining: 1
+        default: nil
         }
     }
 

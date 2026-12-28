@@ -5,6 +5,7 @@
 
 import AVFoundation
 import CoreVideo
+import ErrorReports
 import Metal
 import StrengthPresentation
 import StrengthReads

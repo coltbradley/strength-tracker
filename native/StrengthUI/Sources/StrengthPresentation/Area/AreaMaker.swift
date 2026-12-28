@@ -158,6 +158,7 @@ public struct AreaMaker: Sendable {
         let pack = try await newest(), last = Self.closestZoom - drop
         let spots = (0...last).flatMap(area.tiles)
         var tiles = held(spots, in: ["streets.pmtiles", Self.near], zipped: pack.isZipped)
+        let lent = tiles.isEmpty ? [] : here
         tiles.merge(try await pack.tiles(spots.filter { tiles[$0] == nil }, progress: progress)) { $1 }
         guard !tiles.isEmpty else { throw Failure.unavailable }
         var closest: [TileSpot: Data] = [:]
@@ -170,6 +171,9 @@ public struct AreaMaker: Sendable {
         try PMTiles.archive(tiles, .vector, zipped: pack.isZipped, bbox: area.bbox,
                             layers: ["boundaries", "buildings", "earth", "landcover", "landuse", "places", "pois", "roads", "water"])
             .write(to: folder.appendingPathComponent("streets.pmtiles"))
+        // As old as the oldest it took from, or a piece could be handed on for ever.
+        let oldest = lent.compactMap { try? $0.appendingPathComponent("streets.pmtiles").resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate }.min()
+        if let oldest { try? FileManager.default.setAttributes([.modificationDate: oldest], ofItemAtPath: folder.appendingPathComponent("streets.pmtiles").path) }
         return closest
     }
 

@@ -240,6 +240,22 @@ final class WalkthroughScreenshots: XCTestCase {
         shot(app, "19-run-charts", mode)
         app.swipeDown()
         app.navigationBars.buttons.firstMatch.tap()
+
+        // A track run as the workout it was: its reps race, and one says more.
+        let track = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Track'")).firstMatch
+        for _ in 0..<6 where !(track.waitForExistence(timeout: 2) && track.isHittable) { app.swipeUp() }
+        track.tap()
+        XCTAssertTrue(app.staticTexts["2 × 800 m, 4 × 400 m"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Strength"].exists, "an opened page has the screen to itself")
+        shot(app, "19a-track", mode)
+        tapWhenReady(app.buttons["race-play"])
+        sleep(3)
+        shot(app, "19b-track-race", mode)
+        let rep = app.buttons["rep-1"]
+        for _ in 0..<3 where !(rep.waitForExistence(timeout: 2) && rep.isHittable) { app.swipeUp() }
+        rep.tap()
+        shot(app, "19c-track-rep", mode)
+        app.navigationBars.buttons.firstMatch.tap()
         tapWhenReady(app.buttons["Strength"])
 
         // A finished session: what was skipped and why, and a set's note.

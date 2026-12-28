@@ -45,27 +45,47 @@ struct RepSessionTests {
         #expect(RepSession.build(run([(2_000, 2.8), (400, 5), (200, 1.8), (400, 5), (1_000, 2.8)], sport: "ride")) == nil)
     }
 
-    @Test("an oval has a lane for each lap, all ending at the line")
-    func oval() async throws {
+    @Test("the reps race: all start together, the fastest is home first, and the gaps are in metres")
+    func race() async throws {
         let d = try await track("a-track"), s = try #require(RepSession.build(d))
-        let long = try #require(TrackOval.build(s.groups[0].reps)), short = try #require(TrackOval.build(s.groups[1].reps))
-        #expect(long.lanes == 4 && short.lanes == 4)
-        for oval in [long, short] {
-            #expect(oval.pieces.allSatisfy { $0.from >= 0 && $0.to <= 400 + 1e-6 && $0.from < $0.to && (0..<oval.lanes).contains($0.lane) })
-            #expect(Set(oval.pieces.compactMap(\.band)).count >= 2 && oval.slowest != oval.fastest)
-            for lane in 0..<oval.lanes { #expect(abs((oval.pieces.filter { $0.lane == lane }.map(\.to).max() ?? 0) - 400) < 1e-6) }
+        let older = try await track("a-track-before"), before = try #require(RepSession.build(older))
+        let race = try #require(TrackRace.build(s.groups[1], before: ("24 Nov", before)))
+        #expect(race.runners.map(\.name) == ["1", "2", "3", "4", "24 Nov"] && race.best.name == "4")
+        for r in race.runners {
+            #expect(race.done(r, at: 0) == 0 && race.done(r, at: r.seconds) == 400 && race.place(400) == 400)
+            var last = -1.0
+            for t in stride(from: 0.0, through: race.length, by: 1) {
+                #expect(race.done(r, at: t) >= last)
+                last = race.done(r, at: t)
+            }
         }
-        #expect(TrackOval.build([]) == nil)
-        // A 200 is half a lap, and ends at the line too.
-        let half = RepSession.Rep(id: 0, start: 0, seconds: 40, metres: 200, nominal: 200, isExact: true, isStride: false, speeds: Array(repeating: 5, count: 8))
-        let one = try #require(TrackOval.build([half]))
-        #expect(one.lanes == 1 && one.pieces.map(\.from).min() == 200 && one.pieces.map(\.to).max() == 400 && Set(one.pieces.map(\.band)).count == 1)
+        #expect(race.done(race.runners[0], at: race.best.seconds) < 390)
+        #expect(race.words(at: race.best.seconds, of: s.groups[1].reps[0].id).contains("Rep 1 is"))
+        #expect(race.words(at: race.best.seconds, of: -1).contains("Your best on 24 Nov"))
+        #expect(race.words(at: 0) == "All of them from one start. Drag, or press play.")
+        #expect(race.lost(race.best.id) == nil)
+        // A 200 ends at the line too, so it starts on the far side.
+        #expect(TrackRace(metres: 200, runners: race.runners).place(0) == 200 && TrackRace(metres: 800, runners: race.runners).place(0) == 0)
+    }
+
+    @Test("a rep that faded says where")
+    func faded() throws {
+        func rep(_ id: Int, _ speeds: [Double]) -> RepSession.Rep {
+            let s = speeds.map { 100 / $0 }.reduce(0, +)
+            return RepSession.Rep(id: id, start: Double(id) * 200, seconds: s, metres: 400, nominal: 400, isExact: true, isStride: false, speeds: speeds)
+        }
+        let g = RepSession.group("400 m", [rep(0, [5, 5, 5, 5]), rep(1, [5, 5, 5, 4])], isTimed: false)
+        let race = try #require(TrackRace.build(g))
+        #expect(race.lost(1) == "Most of the 5 s went in the last 100 m." && race.lost(0) == nil)
+        // Named 400 m but measured longer: shown as the time for 400 m, everywhere.
+        let long = RepSession.Rep(id: 0, start: 0, seconds: 86, metres: 430, nominal: 400, isExact: false, isStride: false, speeds: [])
+        #expect(abs(long.shownSeconds - 80) < 1e-9)
     }
 
     @Test("the lap closes, runs anticlockwise and stays in its box")
     func lap() {
-        let size = CGSize(width: 350, height: 200)
-        func at(_ m: Double) -> CGPoint { TrackOval.point(m, out: 10, in: size, width: 20) }
+        let size = CGSize(width: 350, height: 200), shape = TrackShape(size, width: 20)
+        func at(_ m: Double) -> CGPoint { shape.point(m, out: 10) }
         for m in stride(from: 0.0, to: 400, by: 2) {
             let a = at(m), b = at(m + 2)
             #expect(hypot(a.x - b.x, a.y - b.y) < 6 && a.x > 0 && a.x < 350 && a.y > 0 && a.y < 200)

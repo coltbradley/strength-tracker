@@ -22,8 +22,6 @@ public struct EnduranceScreen: View {
     @Binding var opening: String?
     /// What the app puts over the list. It scrolls away with it.
     private let top: AnyView?
-    /// Whether an activity's page is over the list.
-    private let isOpen: Binding<Bool>?
 
     /// How many activities the list asks for. It asks for more when its end is reached.
     @State private var asked = 200
@@ -36,9 +34,8 @@ public struct EnduranceScreen: View {
 
     private static let skiSeason = "ski-season"
 
-    public init(reads: any EnduranceReads, timeZone: TimeZone, reload: Int, opening: Binding<String?> = .constant(nil), top: AnyView? = nil, isOpen: Binding<Bool>? = nil) {
+    public init(reads: any EnduranceReads, timeZone: TimeZone, reload: Int, opening: Binding<String?> = .constant(nil), top: AnyView? = nil) {
         self.top = top
-        self.isOpen = isOpen
         self.reads = reads
         self.timeZone = timeZone
         self.reload = reload
@@ -66,7 +63,6 @@ public struct EnduranceScreen: View {
                 .pageTitle(opened: true)
                 .toolbar(.visible, for: .navigationBar)
             }
-            .onChange(of: selected) { _, id in isOpen?.wrappedValue = id != nil }
             .onChange(of: opening, initial: true) { _, id in
                 guard let id else { return }
                 selected = id
@@ -254,6 +250,7 @@ struct ActivityDetailView: View {
     /// The moment under the finger on the charts, shared with the route.
     @State private var at: Double?
     @State private var part: Part?
+    @State private var repState = RepSessionState()
     @Environment(\.routeMap) private var routeMap
     @Environment(\.screenColors) private var colors
 
@@ -261,32 +258,17 @@ struct ActivityDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 ActivityHeader(model: model)
-                VStack(alignment: .leading, spacing: 6) {
-                    if let route = model.route {
-                        if let routeMap {
-                            routeMap(RouteMapRequest(route: route, at: $at, timeline: timeline))
-                        } else {
-                            RouteView(route: route, here: at.flatMap(model.routePoint)).frame(maxWidth: .infinity).frame(height: 260)
-                        }
-                    }
-                    Text(model.routeCaption).font(Words.plain).foregroundStyle(Theme.textDim)
-                }
-                if parts.count > 1 {
-                    Picker("Part", selection: Binding(get: { showing }, set: { part = $0 })) {
-                        ForEach(parts, id: \.self) { Text($0.rawValue).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .accessibilityIdentifier("activity-part")
-                }
                 switch showing {
                 case .overview:
+                    line
                     if let ground { SameGroundView(ground: ground, racing: $racing) }
                     FactGrid(facts: model.facts)
                     ActivityNotes(notes: model.notes)
                 case .workout:
-                    if let reps = model.reps { RepSessionView(session: reps, isTrack: model.isTrack, id: id, reads: reads, timeZone: timeZone, at: $at) }
+                    if let reps = model.reps { RepSessionView(session: reps, isTrack: model.isTrack, id: id, reads: reads, timeZone: timeZone, state: repState) }
                 case .charts:
+                    // The place under the finger, where there is one to show.
+                    if model.route != nil { line }
                     if !model.charts.isEmpty { ActivityChartsView(model: model, at: $at) }
                     ZoneTimeView(model: model.zoneTime)
                     VStack(alignment: .leading, spacing: 8) {
@@ -312,6 +294,7 @@ struct ActivityDetailView: View {
             .textSelection(.enabled)
         }
         .background { colors?.page.ignoresSafeArea() }
+        .safeAreaInset(edge: .top, spacing: 0) { partPicker }
         // Beside the page, which does not wait for it. Without an answer there is no such part.
         .task(id: id) {
             guard ground == nil, let timeline = model.timeline, let routes = reads as? (any EnduranceReads & RouteMapReads) else { return }
@@ -320,11 +303,42 @@ struct ActivityDetailView: View {
         }
     }
 
+    /// The line it took, on the app's map where there is one.
+    private var line: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let route = model.route {
+                if let routeMap {
+                    routeMap(RouteMapRequest(route: route, at: $at, timeline: timeline))
+                } else {
+                    RouteView(route: route, here: at.flatMap(model.routePoint)).frame(maxWidth: .infinity).frame(height: 260)
+                }
+            }
+            Text(model.routeCaption).font(Words.plain).foregroundStyle(Theme.textDim)
+        }
+    }
+
+    /// What the page is about, always in reach.
+    @ViewBuilder private var partPicker: some View {
+        if parts.count > 1 {
+            Picker("Part", selection: Binding(get: { showing }, set: { part = $0 })) {
+                ForEach(parts, id: \.self) { Text($0.rawValue).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .frame(maxWidth: 560, minHeight: 44)
+            .padding(.horizontal, 16)
+            .frame(maxWidth: .infinity)
+            .background { colors?.page }
+            .accessibilityIdentifier("activity-part")
+        }
+    }
+
     enum Part: String { case workout = "Workout", overview = "Overview", charts = "Charts", splits = "Splits" }
 
-    /// Only those with something in them. A workout comes first: it is what the run was.
+    /// Only those with something in them. On a track the workout comes first: it is what the run was.
     private var parts: [Part] {
-        [model.reps == nil ? nil : .workout, .overview, .charts, model.climbs.isEmpty && model.laps.isEmpty ? nil : .splits].compactMap { $0 }
+        let workout: Part? = model.reps == nil ? nil : .workout
+        return [model.isTrack ? workout : nil, .overview, model.isTrack ? nil : workout, .charts, model.climbs.isEmpty && model.laps.isEmpty ? nil : .splits].compactMap { $0 }
     }
     private var showing: Part { part.flatMap { parts.contains($0) ? $0 : nil } ?? parts[0] }
 

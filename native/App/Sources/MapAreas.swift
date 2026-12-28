@@ -88,14 +88,17 @@ final class MapAreas {
                 .reduce(Int64(0)) { $0 + Int64((try? $1.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0) }
             found.append((Self.kept(area, about.name, folder), used, bytes))
         }
-        var room = Self.most
+        var room = Self.most, fits: [Kept] = []
         for (one, _, bytes) in found.sorted(by: { $0.used > $1.used }) {
             room -= bytes
-            // The same ground twice: the older was opened when the newer came. Or a
-            // map that lies wholly inside a larger one of the same detail.
-            let isDouble = kept.contains { $0.area == one.area && ($0.askedSki || !one.askedSki) }
-                || found.contains { $0.0.area != one.area && $0.0.area.holds(one.area) && ($0.0.askedSki || !one.askedSki) }
-            if room < 0 || isDouble { try? files.removeItem(at: one.region.release) } else { kept.append(one) }
+            // The same ground twice: the older was opened when the newer came.
+            let isDouble = fits.contains { $0.area == one.area && ($0.askedSki || !one.askedSki) }
+            if room < 0 || isDouble { try? files.removeItem(at: one.region.release) } else { fits.append(one) }
+        }
+        // A map wholly inside a larger one that stays, of the same detail, goes too.
+        for one in fits {
+            let isInside = fits.contains { $0.area != one.area && $0.area.holds(one.area) && ($0.askedSki || !one.askedSki) }
+            if isInside { try? files.removeItem(at: one.region.release) } else { kept.append(one) }
         }
     }
 

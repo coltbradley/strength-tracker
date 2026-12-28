@@ -299,28 +299,26 @@ private struct Brought: Sendable {
 // MARK: - Screens
 
 /// The way in, above the activity list.
-struct AddActivityRow: View {
+struct AddActivityButton: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
         let files = model.activityFiles
+        let summary = ActivityFileText.summary(files.items, sending: files.current != nil)
         Button { files.showing = true } label: {
-            HStack(spacing: Tokens.s4) {
-                VStack(alignment: .leading, spacing: Tokens.s1) {
-                    Label(ActivityFileText.title, systemImage: "plus").font(Typeface.sans(17, .bold)).foregroundStyle(Theme.text)
-                    if let summary = ActivityFileText.summary(files.items, sending: files.current != nil) {
-                        Text(summary).font(Typeface.sans(14)).foregroundStyle(Theme.textDim)
-                            .accessibilityIdentifier("activity-files-summary")
-                    }
+            Image(systemName: "plus")
+                .font(Typeface.sans(20, .bold))
+                .foregroundStyle(Theme.text)
+                // Something waits there; the sheet says what.
+                .overlay(alignment: .topTrailing) {
+                    if summary != nil { Circle().fill(Theme.accent).frame(width: 9, height: 9).offset(x: 6, y: -4) }
                 }
-                Spacer(minLength: 0)
-            }
-            .frame(minHeight: Theme.minTarget)
-            .contentShape(Rectangle())
+                .frame(width: Theme.minTarget, height: Theme.minTarget)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .padding(.horizontal, Theme.gutter)
-        .padding(.top, Tokens.s4)
+        .accessibilityLabel(ActivityFileText.title)
+        .accessibilityValue(summary ?? "")
         .accessibilityIdentifier("add-activity")
     }
 }

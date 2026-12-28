@@ -302,8 +302,8 @@ struct MapRows: View {
                 }
                 ForEach(packs.regions) { MapOffer(region: $0) }
             }
-            .padding(.horizontal, Theme.gutter)
-            .padding(.vertical, Tokens.s4)
+            // A list's row gives its tap to any button without a style of its own.
+            .buttonStyle(.borderless)
             .fullScreenCover(item: $open) { region in
                 if let folder = packs.folder(region) { AllRunsMap(reads: reads, timeZone: timeZone, folder: folder, region: region) }
             }

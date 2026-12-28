@@ -14,10 +14,9 @@ struct ExerciseLibraryLink: View {
     @Environment(AppModel.self) private var model
     /// A search that goes on in the library.
     var query = ""
-    var opened: () -> Void = {}
 
     var body: some View {
-        NavigationLink { ExerciseBrowser(query: query).onAppear(perform: opened) } label: {
+        NavigationLink { ExerciseBrowser(query: query) } label: {
             HStack {
                 VStack(alignment: .leading, spacing: Tokens.s2) {
                     Text("Exercise library").font(Words.strong).foregroundStyle(Theme.text)

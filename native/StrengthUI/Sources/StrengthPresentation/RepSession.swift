@@ -32,6 +32,9 @@ public struct RepSession: Equatable, Sendable {
 
         public var end: Double { start + seconds }
         public var speed: Double { metres / seconds }
+        /// For its distance. One found in the pace is never cut to the metre, so
+        /// its time is that of the distance it is named after.
+        public var shownSeconds: Double { isExact ? seconds : nominal.map { Double($0) / speed } ?? seconds }
     }
 
     /// Reps of one length.
@@ -351,12 +354,11 @@ public struct RepSession: Equatable, Sendable {
             let unit = a.split(separator: " ").last, isSame = a.contains(" ") && unit == b.split(separator: " ").last
             return "\(isSame ? String(a.split(separator: " ")[0]) : a) to \(b)"
         }
-        let what = isTimed ? span(reps.map(\.metres)) { "\(EnduranceText.whole(($0 / 5).rounded() * 5)) m" } : span(reps.map(\.seconds), clock)
+        let what = isTimed ? span(reps.map(\.metres)) { "\(EnduranceText.whole(($0 / 5).rounded() * 5)) m" } : span(reps.map(\.shownSeconds), clock)
         var trend: String?
         if reps.count >= 3, let first = reps.first, let last = reps.last {
-            // Compared as pace: a rep found in the pace is never cut to the metre.
-            let per = { (r: Rep) in Double(isTimed ? Int(r.seconds) : r.nominal ?? Int(first.metres)) }
-            let took = { (r: Rep) in r.isExact ? r.seconds : per(r) / r.speed }
+            // Reps of no known length are compared over the first one's.
+            let took = { (r: Rep) in r.isExact || r.nominal != nil ? r.shownSeconds : first.metres / r.speed }
             let change = took(last) - took(first)
             if !isTimed {
                 trend = abs(change) < 1 ? "The last was as fast as the first."
