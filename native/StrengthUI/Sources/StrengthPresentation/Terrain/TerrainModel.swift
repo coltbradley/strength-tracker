@@ -6,6 +6,7 @@
 // its middle is the origin.
 
 import Foundation
+import StrengthCore
 
 public struct TerrainMesh: Equatable, Sendable {
     /// Three numbers a corner.
@@ -174,11 +175,11 @@ public struct TerrainModel: Sendable {
             // The name of the hill a tower stands on would be written across the tower.
             let p = surface.spot(peak.x, peak.y)
             guard !known.contains(where: { Self.flat($0, SIMD3(p.0, 0, p.1)) < 0.45 }) else { continue }
-            label(.summit, peak.name + (peak.elevationM.map { "\n\(Int($0.rounded())) m" } ?? ""), peak.x, peak.y)
+            label(.summit, peak.name + (peak.elevationM.map { "\n\(DistanceUnit.current.summit($0))" } ?? ""), peak.x, peak.y)
         }
         for marker in route.markers {
             let place = route.place(marker.at)
-            label(.kilometre, "\(marker.km)", Mercator.x(place.lon), Mercator.y(place.lat))
+            label(.kilometre, "\(marker.number)", Mercator.x(place.lon), Mercator.y(place.lat))
         }
         self.labels = labels
     }

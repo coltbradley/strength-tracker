@@ -6,6 +6,7 @@
 // words "key" and "long" come only from the coach's own labels.
 
 import Foundation
+import StrengthCore
 import StrengthReads
 
 /// One planned run in the week list.
@@ -285,7 +286,7 @@ public enum PlanWeekText {
         join([c.durationMin.map { m in
             let n = Int(m.rounded())
             return n < 60 ? EnduranceText.minutes(n * 60) : String(format: "%d:%02d", n / 60, n % 60)
-        }, c.distanceKm.map { EnduranceText.km($0 * 1000) }])
+        }, c.distanceKm.map { EnduranceText.distance($0 * 1000) }])
     }
 
     /// "about 50 min", "about 2 h 50 min", "12.0 km".
@@ -294,7 +295,7 @@ public enum PlanWeekText {
             let n = Int(m.rounded())
             if n < 60 { return "about \(n) min" }
             return n % 60 == 0 ? "about \(n / 60) h" : "about \(n / 60) h \(n % 60) min"
-        }, c.distanceKm.map { EnduranceText.km($0 * 1000) }])
+        }, c.distanceKm.map { EnduranceText.distance($0 * 1000) }])
     }
 
     static func stepName(_ kind: String) -> String {
@@ -310,7 +311,7 @@ public enum PlanWeekText {
 
     /// "6 × 4 min uphill", "400 m", "15 min easy".
     static func step(_ s: PlanStep) -> String {
-        let size = join([s.distanceM.map { $0 < 1000 ? "\(EnduranceText.whole($0)) m" : EnduranceText.km($0) }, s.durationS.map(time)])
+        let size = join([s.distanceM.map { DistanceUnit.current.step($0, from: 1000) }, s.durationS.map(time)])
         let times = s.repeats.flatMap { $0 == 1 ? nil : TrainingDays.trimmed($0) }
         let head = size.map { size in times.map { "\($0) × \(size)" } ?? size } ?? times.map { "\($0) times" }
         let words = [head, s.target].compactMap { $0 }.filter { !$0.isEmpty }

@@ -287,7 +287,7 @@ struct TopoMap: UIViewRepresentable {
                 }
             }
             sources["route"] = collection(route.pieces.map { feature("LineString", $0.line.map(pair), ["lane": $0.lane, "wide": $0.wide]) } + bands + SkiGround.legs(route))
-            sources["km"] = collection(route.markers.map { feature("Point", pair($0.at), ["km": $0.km]) })
+            sources["km"] = collection(route.markers.map { feature("Point", pair($0.at), ["km": $0.number]) })
         }
         json["sources"] = sources
         if let layers = json["layers"] as? [[String: Any]] {
@@ -308,7 +308,7 @@ struct TopoMap: UIViewRepresentable {
         let base = address(folder), fonts = address(resources.appendingPathComponent("fonts", isDirectory: true))
         let placed = text.replacingOccurrences(of: "pmtiles://PACK/", with: "pmtiles://\(base)/")
             .replacingOccurrences(of: "FONTS/", with: "\(fonts)/")
-        return (try? JSONSerialization.jsonObject(with: Data(placed.utf8))) as? [String: Any]
+        return ((try? JSONSerialization.jsonObject(with: Data(placed.utf8))) as? [String: Any]).map { MapUnits.worn($0) }
     }
 
     /// Never MapLibre's own default style, which is on the web.

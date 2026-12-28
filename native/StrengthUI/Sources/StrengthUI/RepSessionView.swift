@@ -3,6 +3,7 @@
 
 #if canImport(SwiftUI)
 import Observation
+import StrengthCore
 import StrengthPresentation
 import StrengthReads
 import StrengthStyle
@@ -118,7 +119,7 @@ private struct RepRows: View {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 10) {
                             Text("\(i + 1)").foregroundStyle(Theme.textDim).frame(width: 22, alignment: .leading)
-                            Text(timed ? "\(EnduranceText.whole(size)) m" : RepSession.clock(size)).font(Words.strong.monospacedDigit()).frame(width: 58, alignment: .leading)
+                            Text(timed ? DistanceUnit.track(size) : RepSession.clock(size)).font(Words.strong.monospacedDigit()).frame(width: 58, alignment: .leading)
                             GeometryReader { box in
                                 Capsule().fill(size == best ? Theme.accent : Theme.info.opacity(looked == r.id ? 0.9 : 0.45))
                                     .frame(width: max(6, box.size.width * (size - floor) / max(0.1, high - floor)))

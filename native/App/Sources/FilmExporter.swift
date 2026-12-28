@@ -171,13 +171,13 @@ final class FilmExporter {
             guard let zone = AccountDay.zone(await reads.accountTimeZone()) else { return }
             guard let detail = await reads.activity(id: left.spec.activity)?.value else { return }
             guard turn == mine, self.job == nil, model.account?.ownerId == owner else { return }
-            guard let route = ActivityDetailModel.build(detail, timeZone: zone)?.route, let card = route.card, let look = MapLook(rawValue: left.spec.look),
+            guard let route = left.spec.inItsUnit({ ActivityDetailModel.build(detail, timeZone: zone) })?.route, let card = route.card, let look = MapLook(rawValue: left.spec.look),
                   let map = Self.map(route) else {
                 clear()
                 return
             }
             // Another line, title or map since: those pieces show something else.
-            guard Self.spec(route, card, map, owner, look, left.spec.isDark, left.spec.hidesEnds).hash == left.hash else {
+            guard left.spec.inItsUnit({ Self.spec(route, card, map, owner, look, left.spec.isDark, left.spec.hidesEnds) }).hash == left.hash else {
                 clear()
                 return
             }
@@ -472,7 +472,7 @@ final class FilmStudio: @unchecked Sendable {
 
     private func write(_ piece: Int, _ frames: Range<Int>, _ stop: FilmStop, _ pace: FilmPace, _ drawn: @Sendable (Int) -> Void) throws -> Bool {
         if stop.isRaised { return false }
-        let s = try prepared(), part = FilmExporter.folder.appendingPathComponent("part-\(UUID().uuidString).mp4")
+        let s = try spec.inItsUnit { try prepared() }, part = FilmExporter.folder.appendingPathComponent("part-\(UUID().uuidString).mp4")
         let writer = try AVAssetWriter(outputURL: part, fileType: .mp4)
         // No picture waits for a later one, so pieces can be put end to end.
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: [

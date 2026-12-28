@@ -74,6 +74,11 @@ struct SettingsView: View {
                 }
                 .pickerStyle(.segmented)
                 .accessibilityIdentifier("settings-unit")
+                Picker("Distance", selection: value(SettingKeys.distance)) {
+                    ForEach(DistanceUnit.allCases, id: \.self) { Text($0.label).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .accessibilityIdentifier("settings-distance")
                 Picker("Appearance", selection: value(SettingKeys.appearance)) {
                     ForEach(Appearance.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
                 }
@@ -82,7 +87,7 @@ struct SettingsView: View {
                     ForEach(weekStarts, id: \.self) { Text(Calendar.current.weekdaySymbols[$0]).tag($0) }
                 }
             } header: { FormHead("Units and look") } footer: { FormFoot {
-                Text("The log keeps kilograms either way. The unit changes what you read and type; a session can still use its own.")
+                Text("The log keeps kilograms either way. The unit changes what you read and type; a session can still use its own. Miles also show speed in mph, pace per mile, and heights in feet. Track reps stay in metres.")
             } }
             Section {
                 NavigationLink("Plates, bars and load steps") { GymSettingsView() }

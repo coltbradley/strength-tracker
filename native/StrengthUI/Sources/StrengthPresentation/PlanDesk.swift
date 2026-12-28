@@ -50,6 +50,8 @@ public enum PlanSaving: Equatable, Sendable {
     public var isTyping = false
 
     public private(set) var unit: LoadUnit
+    /// What the runs' distances were last worded in.
+    private var distance = DistanceUnit.current
     public private(set) var today: String
     /// 0 = Sunday ... 6 = Saturday, as the settings keep it.
     public private(set) var weekStartsOn: Int
@@ -83,7 +85,7 @@ public enum PlanSaving: Equatable, Sendable {
     /// The day turned, or a setting was changed. Weeks that start on another
     /// day reach further, so they want a `load` after this.
     public func show(today: String, unit: LoadUnit, weekStartsOn: Int = 1) {
-        guard today != self.today || unit != self.unit || weekStartsOn != self.weekStartsOn else { return }
+        guard today != self.today || unit != self.unit || weekStartsOn != self.weekStartsOn || distance != .current else { return }
         if unit != self.unit {
             // A load typed in the old unit and not saved stays in it.
             for (cell, text) in typed where cell.field == .load { typed[cell] = PlanCells.inUnit(text, self.unit) }
@@ -91,6 +93,7 @@ public enum PlanSaving: Equatable, Sendable {
         self.today = today
         self.unit = unit
         self.weekStartsOn = weekStartsOn
+        distance = .current
         draw()
         drawDrafts()
     }

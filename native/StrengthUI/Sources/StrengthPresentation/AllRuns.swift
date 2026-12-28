@@ -6,6 +6,7 @@
 // (ST-177). Nothing here is sent, logged or put in an error report.
 
 import Foundation
+import StrengthCore
 import StrengthReads
 
 /// What the map can be asked for. A sport that is not here has no line on it.
@@ -145,7 +146,7 @@ public struct AllRuns: Sendable {
             }
             let name = r.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             runs.append(MappedRun(id: r.id, title: name.isEmpty ? Sport.label(r.sport) : name,
-                                  facts: "\(Dates.shortDay(day)) \(year) · \(r.distanceM.map(EnduranceText.km) ?? "distance unknown")",
+                                  facts: "\(Dates.shortDay(day)) \(year) · \(r.distanceM.map(EnduranceText.distance) ?? "distance unknown")",
                                   kind: kind, year: year, distanceM: r.distanceM))
             lines.append(inside.map { $0.map(plane.point) })
         }
@@ -197,7 +198,7 @@ public struct AllRuns: Sendable {
         // A ski day's distance is half lifts.
         guard f.kind == .run, !known.isEmpty else { return f.kind.count(runs.count) }
         let metres = known.reduce(0, +)
-        return "\(f.kind.count(runs.count)) · \(metres < 100_000 ? EnduranceText.km(metres) : "\(EnduranceText.whole(metres / 1000)) km")"
+        return "\(f.kind.count(runs.count)) · \(metres < 100_000 ? EnduranceText.distance(metres) : DistanceUnit.current.wholeDistance(metres))"
     }
 
     // MARK: A tap

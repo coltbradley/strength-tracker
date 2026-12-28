@@ -67,9 +67,9 @@ public struct WeekModel: Equatable, Sendable {
         let value = [
             "\(l.runs) \(l.runs == 1 ? "run" : "runs")",
             l.runMovingMin.map { "\(EnduranceText.whole($0)) min" } ?? "time unknown",
-            sum(l.runKm.map { String(format: "%.1f km", $0) }, l.runsWithoutDistance, "distance"),
-            sum(l.ascentM.map { "↑\(EnduranceText.whole($0)) m" }, l.runsWithoutAscent, "ascent"),
-            sum(l.descentM.map { "↓\(EnduranceText.whole($0)) m" }, l.runsWithoutDescent, "descent"),
+            sum(l.runKm.map { EnduranceText.distance($0 * 1000) }, l.runsWithoutDistance, "distance"),
+            sum(l.ascentM.map { "↑\(EnduranceText.height($0))" }, l.runsWithoutAscent, "ascent"),
+            sum(l.descentM.map { "↓\(EnduranceText.height($0))" }, l.runsWithoutDescent, "descent"),
         ]
         return GlanceLine(label: "Run", value: value.joined(separator: " · "), detail: also)
     }

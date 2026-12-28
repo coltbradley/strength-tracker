@@ -5,6 +5,7 @@
 
 #if canImport(SwiftUI)
 import Charts
+import StrengthCore
 import StrengthPresentation
 import StrengthStyle
 import SwiftUI
@@ -103,7 +104,7 @@ struct SkiDayView: View {
                         .foregroundStyle(Theme.textDim.opacity(0.25))
                 }
                 ForEach(profile.points) { p in
-                    LineMark(x: .value("Time", p.t), y: .value(profile.title, p.value), series: .value("Run", p.run))
+                    LineMark(x: .value("Time", p.t), y: .value(profile.title, DistanceUnit.current.high(p.value)), series: .value("Run", p.run))
                         .foregroundStyle(Theme.text)
                         .lineStyle(StrokeStyle(lineWidth: 1.5))
                 }

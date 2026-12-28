@@ -30,6 +30,10 @@ public struct PerUnit<Value: Equatable & Sendable>: Equatable, Sendable {
     }
 }
 
+/// What distances, heights, speeds and paces are shown in. Everything stored
+/// stays metric; StrengthPresentation's `DistanceUnit` words it.
+public enum DistanceUnit: String, CaseIterable, Sendable { case km, mi }
+
 public enum Appearance: String, CaseIterable, Sendable { case light, dark, system }
 
 public struct SettingKey<Value: Equatable & Sendable>: Sendable {
@@ -56,6 +60,8 @@ public enum SettingKeys {
     // MARK: keys
 
     public static let unit = choice("unit", LoadUnit.kg)
+    /// Not part of `unit`: plenty of people lift in lb and run in km.
+    public static let distance = choice("distance", DistanceUnit.km)
     public static let plates = loads("plates", max: maxPlateKg, emptyAllowed: true,
                                      PerUnit(kg: [25, 20, 15, 10, 5, 2.5, 1.25], lb: lb([45, 35, 25, 10, 5, 2.5])))
     /// Never empty, unlike plates: the plate calculator needs a bar to exist.
@@ -80,6 +86,7 @@ public enum SettingKeys {
     static let names: [String] = [
         unit.name, plates.name, bars.name, bar.name, loadStepCoarse.name, loadStepFine.name, fallbackLoad.name,
         fallbackReps.name, defaultRest.name, autoStartRest.name, restSound.name, appearance.name, weekStartsOn.name,
+        distance.name,
     ]
 
     // MARK: key builders
@@ -206,6 +213,7 @@ public struct DeviceSettings: Equatable, Sendable {
     // MARK: rules over two keys
 
     public var unit: LoadUnit { self[SettingKeys.unit] }
+    public var distance: DistanceUnit { self[SettingKeys.distance] }
 
     /// Change the unit, moving a selected bar the new unit's list does not
     /// hold to the nearest one it does.

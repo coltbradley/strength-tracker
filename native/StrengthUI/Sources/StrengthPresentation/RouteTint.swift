@@ -3,6 +3,7 @@
 // a lift is never coloured.
 
 import Foundation
+import StrengthCore
 import StrengthReads
 
 public enum TintKind: String, CaseIterable, Sendable, Identifiable {
@@ -146,8 +147,8 @@ extension RouteTimeline {
     private func speeds() -> RouteTint? {
         let values = along { t, _ in self.speed(at: t) }
         if skis {
-            return RouteTint(.speed, route: route, samples: values, edges: [15, 30, 45, 60].map { $0 / 3.6 },
-                             names: [(nil, "under 15 km/h"), (nil, "15 to 30"), (nil, "30 to 45"), (nil, "45 to 60"), (nil, "over 60")], notes: [Self.later])
+            let round = DistanceUnit.current.skiSpeeds
+            return RouteTint(.speed, route: route, samples: values, edges: round.edges, names: round.names.map { (nil, $0) }, notes: [Self.later])
         }
         // Against this run itself: a trail and a track have nothing in common.
         let moving = values.compactMap(\.value).filter { $0 >= 0.5 }.sorted()
@@ -155,9 +156,9 @@ extension RouteTimeline {
         let low = moving[moving.count / 10], high = moving[moving.count * 9 / 10]
         guard high - low > 0.15 else { return nil }
         let edges = (1...4).map { low + (high - low) * Double($0) / 5 }
-        let paces = edges.map { (EnduranceText.pace($0) ?? "").replacingOccurrences(of: " /km", with: "") }
+        let paces = edges.map { DistanceUnit.current.paceNumber($0) ?? "" }
         return RouteTint(.speed, route: route, samples: values, edges: edges,
-                         names: [(nil, "over \(paces[0]) /km")] + (0..<3).map { (nil, "\(paces[$0 + 1]) to \(paces[$0])") } + [(nil, "under \(paces[3])")],
+                         names: [(nil, "over \(paces[0]) \(DistanceUnit.current.paceSymbol)")] + (0..<3).map { (nil, "\(paces[$0 + 1]) to \(paces[$0])") } + [(nil, "under \(paces[3])")],
                          notes: ["Slow to fast within this run.", Self.later])
     }
 

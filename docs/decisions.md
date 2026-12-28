@@ -10267,3 +10267,24 @@ It opens from Trends, and from one line on Today on Sunday from 17:00 and on Mon
   name, because a piece made again keeps its old one.
 - Three failed joins end the film with a message, and the report names the step.
   Why the export refused is not known.
+
+## 2026-12-28: Kilometres or miles is one setting on the device (iPhone and Mac)
+
+- **One setting, "Distance", apart from kg/lb.** Miles bring mph, pace per mile and feet with them; the default is kilometres.
+  Storage, reads, sync, the plan sent to a Garmin, the coach and MCP stay metric.
+- **One formatter,** `DistanceUnit` in `Distances.swift`, which `EnduranceText` words. It is always given the unrounded metric
+  value. `DistanceSweepTests` reads the source and fails on a unit written by hand anywhere else.
+- **A process-wide current value, not one passed down.** The words are made in static functions with hundreds of callers, many
+  far below a view and off the main thread; a parameter on each could be forgotten in silence. It is behind a lock, set before
+  the first page is drawn and before any page is drawn again. A change makes every kept tab again (`.id`), so no page, chart or
+  read model keeps the old unit. A task-local value goes before it, so tests in parallel each have their own.
+- **What outlives the setting carries its unit:** a painted ski picture in its key, a film in its spec. A film is finished in
+  the unit it was begun in. Kilometre films and pictures keep the marks they had, so none is made again.
+- **Round in the unit shown:** ski speeds are coloured at 15, 30, 45 and 60 km/h or 10, 20, 30 and 40 mph, charts are drawn in
+  the shown unit so their gridlines are round, and a route's markers are whole miles.
+- **Metres in both:** track reps and their races, the intervals of a plan under 5 km (one mile or half a mile is called that),
+  and the field a step is typed in. Laps stay the watch's own. Text the server or the coach wrote is shown as written.
+- **The flat map's contours** come every 10 m from the pack and cannot be moved, so with miles their labels are those lines in
+  whole feet, not round ones. A trail's length is there to a tenth of a kilometre, and is turned into miles from that.
+- **Typed miles** are saved to a hundredth of a kilometre, all the plan's column holds. That is finer than a hundredth of a
+  mile, so what was typed comes back as typed.

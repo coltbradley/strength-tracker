@@ -134,8 +134,8 @@ public struct TodayModel: Equatable, Sendable {
             detail.append(l.missing ?? "no runs this week")
         } else {
             let without = l.runsWithoutDescent ?? 0
-            detail.append(l.descentM.map { "descent this week \(EnduranceText.whole($0)) m\(without > 0 ? " + \(without) unknown" : "")" } ?? "descent this week unknown")
-            if let u = l.descentUsual { detail.append("your usual \(EnduranceText.whole(u.minM)) to \(EnduranceText.whole(u.maxM)) m (\(u.weeks) weeks)") }
+            detail.append(l.descentM.map { "descent this week \(EnduranceText.height($0))\(without > 0 ? " + \(without) unknown" : "")" } ?? "descent this week unknown")
+            if let u = l.descentUsual { detail.append("your usual \(DistanceUnit.current.heightNumber(u.minM)) to \(EnduranceText.height(u.maxM)) (\(u.weeks) weeks)") }
         }
         // One entry can name two sources ("Garmin, Your own file").
         let from = Set((l.attribution ?? []).flatMap { $0.components(separatedBy: ", ") }).sorted()

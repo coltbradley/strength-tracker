@@ -6,6 +6,7 @@
 import CoreGraphics
 #endif
 import Foundation
+import StrengthCore
 
 public struct TrackRace: Hashable, Sendable {
     public struct Runner: Hashable, Sendable, Identifiable {
@@ -76,7 +77,7 @@ public struct TrackRace: Hashable, Sendable {
         let start = t >= best.seconds ? "Rep \(best.name) is home in \(RepSession.clock(best.seconds))." : "Rep \(best.name) was the fastest."
         let g = gap(r)
         if t <= 0 { return "All of them from one start. Drag, or press play." }
-        return "\(start) \(name(r)) is \(g == 0 ? "level with it" : g > 0 ? "\(g) m back" : "\(-g) m ahead")."
+        return "\(start) \(name(r)) is \(g == 0 ? "level with it" : g > 0 ? "\(DistanceUnit.track(Double(g))) back" : "\(DistanceUnit.track(Double(-g))) ahead")."
     }
 
     /// Where one lost most of its time to the best, when one part stands out:
@@ -94,8 +95,8 @@ public struct TrackRace: Hashable, Sendable {
         }
         let whole = r.seconds - best.seconds
         guard let k = parts.indices.max(by: { parts[$0] < parts[$1] }), parts[k] >= whole * 0.5 else { return nil }
-        let quarter = Int(metres / 4)
-        let place = ["first \(quarter) m", "second \(quarter) m", "third \(quarter) m", "last \(quarter) m"][k]
+        let quarter = DistanceUnit.track((metres / 4).rounded(.down))
+        let place = ["first \(quarter)", "second \(quarter)", "third \(quarter)", "last \(quarter)"][k]
         return "Most of the \(Int(whole.rounded())) s went in the \(place)."
     }
 }
