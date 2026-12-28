@@ -1,6 +1,7 @@
 // What "Start something else" on Today offers besides a session without a plan:
-// this week's other days. Starting one never moves its date. A day with a
-// finished session is done, and an empty draft has nothing to start.
+// this week's other days. Starting one never moves its date. Done and
+// skipped are what already happened, and an empty draft has nothing to start,
+// as in canDoWorkoutNow (pwa/src/screens/Today.tsx).
 
 import Foundation
 
@@ -27,18 +28,13 @@ public struct StartElse: Identifiable, Equatable, Sendable {
     /// "Upper B, Sat 26 Dec, missed".
     public var label: String
 
-    /// By date. Today's own workout is left out while its Start is on screen.
+    /// By date. Today's own workout has its Start on screen.
     public static func days(_ days: [Day], today: String) -> [StartElse] {
-        days.filter { d in
-            guard let date = d.date, !d.isDone, !d.isDraft else { return false }
-            return date != today || d.isSkipped
-        }
+        days.filter { $0.date != nil && $0.date != today && !$0.isDone && !$0.isSkipped && !$0.isDraft }
         .sorted { ($0.date ?? "", $0.id) < ($1.date ?? "", $1.id) }
         .map { d in
             let date = d.date ?? today
-            let state = d.isSkipped ? "skipped" : date < today ? "missed" : nil
-            let when = date == today ? "today" : Dates.day(date, today: today)
-            return StartElse(id: d.id, label: [d.title, when, state].compactMap { $0 }.joined(separator: ", "))
+            return StartElse(id: d.id, label: "\(d.title), \(Dates.day(date, today: today))\(date < today ? ", missed" : "")")
         }
     }
 }
