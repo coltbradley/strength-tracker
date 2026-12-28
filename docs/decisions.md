@@ -10294,3 +10294,21 @@ It opens from Trends, and from one line on Today on Sunday from 17:00 and on Mon
   whole feet, not round ones. A trail's length is there to a tenth of a kilometre, and is turned into miles from that.
 - **Typed miles** are saved to a hundredth of a kilometre, all the plan's column holds. That is finer than a hundredth of a
   mile, so what was typed comes back as typed.
+
+## 2026-12-28: The year in one picture (iPhone and Mac)
+
+- **One page, "Year", opened from the top of Trends** (Mac: a page of the desk). On the phone it is one view with no
+  arguments, `YearView()`, so any screen can open it. No tab of its own.
+- **A mark a day: its shape is the kind, its size the time.** Square lift, circle run, triangle ski, diamond the rest; three
+  sizes, split at 45 and 90 minutes. The app's own colours for the kinds are too close to rest on colour alone. An outline has
+  no time recorded. Two kinds on a day show both.
+- **Twelve small months rather than one strip of 53 weeks:** on a phone's width a strip's days are 7 pt. A month is the
+  target; it opens beneath its row with days a finger can hit. VoiceOver reads a month as one summary, then its days.
+- **Beside the year before, to the same day of the year.** Never a percentage, a streak, a ratio or a score. What is not
+  recorded is said beside its figure ("3 without a distance"), not added as zero. A year whose record begins late says so.
+- **A workout counts with at least one set.** Left open, or over four hours, it has no time, as in the server's load. The
+  watch's copy of a workout is not counted beside the logged one.
+- **No migration.** Weight lifted is summed from `v_strength_benchmark_points`, whose rows are `v_weekly_volume`'s working
+  sets, 50 workouts a request. A view of totals a day would make a year one request; worth it if the first opening is slow.
+- **A finished year's copy answers alone for a day,** then again only behind the saved copy: a set corrected or a file added
+  can still change it. Pulling down always asks.

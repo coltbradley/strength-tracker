@@ -26,6 +26,7 @@ public struct TrainingTrendsScreen: View {
     let openBody: () -> Void
     let openSeason: (() -> Void)?
     let openReview: (() -> Void)?
+    let openYear: (() -> Void)?
 
     enum Noticed {
         case loading
@@ -46,7 +47,7 @@ public struct TrainingTrendsScreen: View {
     public init(reads: any TrainingTrendsReads, timeZone: TimeZone, unit: LoadUnit, today: String, reload: Int,
                 openLift: ((String, String) -> Void)? = nil, openLifts: @escaping () -> Void, openLoad: @escaping () -> Void,
                 openRunning: @escaping () -> Void, openBody: @escaping () -> Void, openSeason: (() -> Void)? = nil,
-                openReview: (() -> Void)? = nil) {
+                openReview: (() -> Void)? = nil, openYear: (() -> Void)? = nil) {
         self.reads = reads
         self.timeZone = timeZone
         self.unit = unit
@@ -59,12 +60,14 @@ public struct TrainingTrendsScreen: View {
         self.openBody = openBody
         self.openSeason = openSeason
         self.openReview = openReview
+        self.openYear = openYear
     }
 
     public var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 if let page {
+                    if let openYear { YearLink(open: openYear) }
                     LazyVGrid(columns: cardColumns(minimum: 420), spacing: 16) {
                         ForEach(page.shown(notices)) { block($0) }
                     }

@@ -77,7 +77,8 @@ struct PaneRoot: View {
             TrainingTrendsScreen(
                 reads: d.reads, timeZone: d.timeZone, unit: d.unit, today: day.today, reload: d.reload,
                 openLift: { id, name in desk.open(.lift(id: id, name: name)) }, openLifts: { desk.open(.allLifts) },
-                openLoad: { desk.open(.load) }, openRunning: { desk.open(.running) }, openBody: { desk.open(.body) })
+                openLoad: { desk.open(.load) }, openRunning: { desk.open(.running) }, openBody: { desk.open(.body) },
+                openYear: { desk.open(.year) })
         case .runs:
             EnduranceScreen(reads: d.reads, timeZone: d.timeZone, reload: d.reload)
         case .season:
@@ -92,6 +93,7 @@ struct PageView: View {
     let page: DeskPage
     let desktop: DeskContext
     @Environment(\.openPage) private var openPage
+    @AppStorage(PlanBoard.weekStartKey) private var weekStartsOn = PlanBoard.monday
 
     var body: some View {
         let d = desktop, day = d.day, open = openPage
@@ -112,6 +114,8 @@ struct PageView: View {
             RunningZonesScreen(reads: d.reads, timeZone: d.timeZone, reload: d.reload)
         case .body:
             WellnessScreen(reads: d.reads, timeZone: d.timeZone, unit: d.unit, now: d.now(), reload: d.reload)
+        case .year:
+            TrainingYearScreen(reads: d.reads, timeZone: d.timeZone, unit: d.unit, today: day.today, startsOn: weekStartsOn, reload: d.reload) { open($0) }
         }
     }
 }
