@@ -5,6 +5,14 @@
 import Foundation
 
 extension PostgRESTAnalysisReads: TrainingWeekReads {
+    public func picture() async -> Cached<TrainingPicture>? {
+        await cached("picture", "phone:picture") { try await freshPicture() }
+    }
+
+    private func freshPicture() async throws -> TrainingPicture {
+        try await get(TrainingPicture.self, "rpc/training_picture_today", [("p_user", try await userId())])
+    }
+
     public func today() async -> Cached<TrainingWeek>? {
         await cached("today", "mac:today") { try await trainingWeek(offset: 0, glance: true) }
     }
@@ -15,7 +23,7 @@ extension PostgRESTAnalysisReads: TrainingWeekReads {
 
     func trainingWeek(offset: Int, glance: Bool) async throws -> TrainingWeek {
         // First, alone: it says which day and week it is for this account.
-        let picture = try await get(TrainingPicture.self, "rpc/training_picture_today", [("p_user", try await userId())])
+        let picture = try await freshPicture()
         guard let monday = Self.day(picture.lines.load.weekStart, plus: 7 * offset),
               let sunday = Self.day(monday, plus: 6), let before = Self.day(monday, plus: -1), let after = Self.day(monday, plus: 8)
         else { throw ReadError.refused("unreadable week") }

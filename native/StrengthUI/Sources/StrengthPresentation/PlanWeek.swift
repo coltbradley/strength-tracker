@@ -206,7 +206,11 @@ public struct PlanToday: Equatable, Sendable {
     /// The picture to judge by. A saved one still holds what it held, but
     /// "clear" may since have changed.
     public static func picture(_ answer: Cached<TrainingWeek>?) -> TrainingPicture? {
-        guard var picture = answer?.value.picture else { return nil }
+        picture(answer.map { Cached(value: $0.value.picture, fetchedAt: $0.fetchedAt, stale: $0.stale) })
+    }
+
+    public static func picture(_ answer: Cached<TrainingPicture>?) -> TrainingPicture? {
+        guard var picture = answer?.value else { return nil }
         if answer?.stale != nil, picture.runningHold == .clear { picture.runningHold = .unknown }
         return picture
     }
