@@ -103,6 +103,7 @@ public struct ZoneHistory: Equatable, Sendable {
         switch (method, by) {
         case ("by_hand", "coach"): "suggested by your coach"
         case ("by_hand", _): "set by you"
+        case ("watch_estimate", _): "from your watch"
         case ("max_hr", _): "from your highest heart rate"
         case ("training_bests", "engine"), ("cp_bests", "engine"): "worked out from your runs"
         default: RunIntensityModel.methods[method] ?? "in a way this version does not know"

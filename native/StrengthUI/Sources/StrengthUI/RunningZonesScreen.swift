@@ -59,6 +59,7 @@ struct RunningZonesView: View {
                         .frame(minHeight: 44)
                         .accessibilityIdentifier("change-zones")
                 }
+                if let compare = ThresholdCompare.build(data.opinions) { CardFrame(title: ThresholdCompare.title) { CompareRows(compare: compare, writes: writes, today: today, changed: changed) } }
                 if let history { CardFrame(title: ZoneHistory.title) { ZoneHistoryView(history: history) } }
                 FoldSection("How each was measured", line: nil, fold: .list("zone-thresholds")) {
                     LazyVGrid(columns: cardColumns(minimum: 340), spacing: 16) { ForEach(model.thresholds) { threshold($0) } }
@@ -127,6 +128,63 @@ private struct ProposalRow: View {
             do {
                 try await writes.answerZoneProposal(id: proposal.id, takes: takes)
                 answered()
+            } catch let error as ZoneWriteError {
+                problem = error.message
+            } catch {
+                problem = "That was not saved. Try again."
+            }
+            isSending = false
+        }
+    }
+}
+
+/// Our threshold and the watch's, and a way to take either.
+private struct CompareRows: View {
+    let compare: ThresholdCompare
+    let writes: any RunningZonesWrites
+    let today: String
+    let changed: () -> Void
+    @State private var isSending = false
+    @State private var problem: String?
+    /// One id, so a second try is the same change.
+    @State private var id = UUID().uuidString.lowercased()
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(compare.sentence).font(Words.plainStrong).monospacedDigit().fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("threshold-compare")
+            ForEach(compare.rows) { r in
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(r.title).font(Words.strong)
+                        Spacer(minLength: 8)
+                        Text(r.value).monospacedDigit()
+                    }
+                    NoteText(r.detail)
+                    if r.inUse {
+                        TagText("In use")
+                    } else if r.canTake {
+                        Button("Use this one") { take(r) }.fontWeight(.semibold).foregroundStyle(Theme.accent).frame(minHeight: 44).disabled(isSending)
+                            .accessibilityLabel("Use \(r.value), \(r.title)").accessibilityIdentifier("threshold-take-\(r.id)")
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if r.id != compare.rows.last?.id { Divider() }
+            }
+            if let problem { Text(problem).font(Words.plain).foregroundStyle(Theme.danger) }
+            NoteText(ThresholdCompare.note)
+        }
+    }
+
+    private func take(_ r: ThresholdCompare.Row) {
+        isSending = true
+        problem = nil
+        Task {
+            do {
+                switch r.source {
+                case .ours: try await writes.setZones([ZoneEdit(id: id, anchor: "lthr", method: "from_runs", input: [:])], from: today)
+                case .watch: if let waiting = compare.waiting { try await writes.answerZoneProposal(id: waiting, takes: true) }
+                }
+                changed()
             } catch let error as ZoneWriteError {
                 problem = error.message
             } catch {

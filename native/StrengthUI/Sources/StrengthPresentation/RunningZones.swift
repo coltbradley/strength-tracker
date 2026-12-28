@@ -70,7 +70,7 @@ public struct RunningZonesModel: Equatable, Sendable {
     /// One line for the Running page when the newest proposal is waiting; the numbers are on the zones page.
     static func suggestion(_ d: RunningZones) -> String? {
         guard let p = d.proposals.first else { return nil }
-        let by = p.proposedBy == "coach" ? "Your coach suggests" : "Your recent runs suggest", v = value(p.anchor, p.value), now = p.currentValue.map { ", not \(value(p.anchor, $0))" } ?? ""
+        let by = p.proposedBy == "coach" ? "Your coach suggests" : p.method == "watch_estimate" ? "Your watch suggests" : "Your recent runs suggest", v = value(p.anchor, p.value), now = p.currentValue.map { ", not \(value(p.anchor, $0))" } ?? ""
         return switch p.anchor {
         case "aet_hr": "\(by) that your zone 2 ends at \(v)\(now)."
         case "lthr", "critical_speed", "critical_power": "\(by) a threshold of \(v)\(now)."
@@ -90,7 +90,8 @@ public struct RunningZonesModel: Equatable, Sendable {
         let cards = (live.map { (rank($0.anchor), card($0, timeZone)) } + missing.map { (rank($0), unset($0, d)) })
             .enumerated().sorted { ($0.element.0, $0.offset) < ($1.element.0, $1.offset) }.map(\.element.1)
         return RunningZonesModel(
-            proposals: d.proposals.map { proposal($0, timeZone) }, thresholds: cards,
+            // The watch's threshold is answered beside ours, once.
+            proposals: d.proposals.filter { $0.id != d.opinions?.watch?.id }.map { proposal($0, timeZone) }, thresholds: cards,
             tables: [heartRate(d), pace(d), power(d)]
         )
     }

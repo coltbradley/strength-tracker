@@ -140,9 +140,9 @@ extension Fitness {
             guard let now = t.now, let c else { continue }
             let by = gone(c.then.speed, now.speed), isClear = c.isClear && by != 0
             if isClear { clear.append((c, by)) }
-            far = c
             // Four weeks seldom show anything; an empty row there would only be noise.
             if ago == 30, !isClear { continue }
+            far = c
             steps.append(.init(id: ago, when: ago == 365 ? "A year ago" : ago == 30 ? "A month ago" : "\(ago == 91 ? 3 : 6) months ago", pace: pace(c.then.speed),
                                change: isClear ? "\(words(by)) now" : "no clear change", isClear: isClear))
         }
@@ -163,7 +163,7 @@ extension Fitness {
                 sentence = "At \(heart) you run about \(pace(now.speed))."
                 if let far {
                     let least = max(1, Int((unit.seconds(now.speed) * far.least).rounded()))
-                    sentence += " No clear change since \(far.ago == 365 ? "a year ago" : far.ago == 30 ? "last month" : month(today - far.ago))."
+                    sentence += " No clear change since \(far.ago == 365 ? "a year ago" : month(today - far.ago))."
                     more.append("A change of less than about \(least) s would not show yet.")
                 } else {
                     sentence += " It takes about three months of runs to say whether it changes."

@@ -91,6 +91,17 @@ final class FixtureZones: @unchecked Sendable {
     func set(_ edits: [ZoneEdit], from day: String) {
         lock.withLock {
             for e in edits {
+                if e.method == "from_runs" {
+                    guard let ours = kept.opinions?.ours else { continue }
+                    put(ZoneChangeAnchor(id: e.id, anchor: e.anchor, method: ours.method, value: ours.value, proposedBy: "athlete"), floor: nil)
+                    kept.opinions?.ours?.inUse = true
+                    kept.opinions?.watch?.inUse = false
+                    continue
+                }
+                if e.anchor == "lthr" { 
+                    kept.opinions?.ours?.inUse = false
+                    kept.opinions?.watch?.inUse = false
+                }
                 let max = e.input["max_bpm"], easy = e.anchor == "aet_hr"
                 let share = { (n: Int) in max.map { ($0 * Double(n) / 100).rounded() } }
                 let value = e.input["bpm"] ?? e.input["speed_mps"] ?? share(easy ? 82 : 92) ?? 0
@@ -103,6 +114,14 @@ final class FixtureZones: @unchecked Sendable {
 
     func answer(_ id: String, takes: Bool) {
         lock.withLock {
+            if let w = kept.opinions?.watch, w.id == id {
+                kept.opinions?.watch?.waiting = false
+                guard takes else { return }
+                put(ZoneChangeAnchor(id: id, anchor: "lthr", method: "watch_estimate", value: w.value, proposedBy: "engine"), floor: nil)
+                kept.opinions?.watch?.inUse = true
+                kept.opinions?.ours?.inUse = false
+                return note([id], "2026-12-08")
+            }
             guard let p = kept.proposals.first(where: { $0.id == id }) else { return }
             kept.proposals.removeAll { $0.id == id }
             guard takes else { return }

@@ -28,7 +28,7 @@ import Testing
         "entries": history.entries.map { [$0.day] + $0.lines }, "edges": draft.edges, "rows": draft.rows.map { [$0.label, $0.range] }, "counts": draft.counts,
     ]
     let out: [String: Any] = [
-        "zones": zones,
+        "zones": zones, "compare": ThresholdCompare.build(own.opinions).map { c in ["sentence": c.sentence, "note": ThresholdCompare.note, "rows": c.rows.map { [$0.title, $0.value, $0.detail, $0.inUse ? "In use" : $0.canTake ? "Use this one" : ""] }] as [String: Any] } ?? [:],
         "held": f.held.map(held), "heldMissing": f.heldMissing, "suggestion": f.suggestion ?? "", "drift": trend(f.drift), "hearts": f.hearts, "effortsNote": Fitness.effortsNote,
         "distances": f.distances.map { [$0.id, $0.value, $0.pace, $0.when] }, "times": f.times.map { [$0.id, $0.value, $0.pace, $0.when] },
         "critical": f.criticalSpeed.map { [$0.label, $0.value, $0.detail ?? ""] } ?? [],

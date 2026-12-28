@@ -17,7 +17,8 @@ extension PostgRESTAnalysisReads: RunningZonesReads {
                 ("order", "proposed_at.desc,zone_set_id.asc"),
             ])
             async let timeline = get([ZoneChange].self, "rpc/zone_set_timeline", [("p_user", user)])
-            return try await RunningZones(zones: zones, anchors: anchors, proposals: proposals, timeline: timeline)
+            async let opinions = get(ThresholdOpinions.self, "rpc/threshold_opinions", [("p_user", user)])
+            return try await RunningZones(zones: zones, anchors: anchors, proposals: proposals, timeline: timeline, opinions: opinions)
         }
     }
 }

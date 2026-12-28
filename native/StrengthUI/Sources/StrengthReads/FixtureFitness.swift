@@ -52,6 +52,11 @@ extension FixtureReads: FitnessReads {
             add("fit-road-\(k)", "run", k % 7 == 3 ? "River path" : "Before work", daysAgo: ago,
                 MadeUpRun(ground: ground, pace: (2.62 + 0.2 * share) * (1 + off), rough: 0.04, stony: 0.02, every: 5, seed: UInt64(100 + k)), strap: k % 9 != 5)
         }
+        // The half year before, all at one pace.
+        for k in 0..<24 {
+            let off = [0.01, -0.02, 0.02, -0.01][k % 4], ground: MadeUpRun.Ground = (0..<6).map { ($0 % 2 == 0 ? 900 : 500, $0 % 3 == 2 ? 0.03 : $0 % 3 == 1 ? -0.03 : 0.002) }
+            add("fit-before-\(k)", "run", "Before work", daysAgo: 186 + k * 8, MadeUpRun(ground: ground, pace: 2.6 * (1 + off), rough: 0.04, stony: 0.02, every: 5, seed: UInt64(500 + k)), strap: true)
+        }
         for k in 0..<12 {
             let share = Double(k) / 11, approach = 3_600.0 + Double(k * 5 % 4) * 400, both = k % 3 != 1
             let way = Hill.way(approach: approach, turn: Double(k * 7 % 5) * 0.12 - 0.24, both: both)

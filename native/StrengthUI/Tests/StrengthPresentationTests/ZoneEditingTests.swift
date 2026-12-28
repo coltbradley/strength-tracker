@@ -89,6 +89,32 @@ struct ZoneDraftTests {
     }
 }
 
+@Suite("Threshold two ways")
+struct ThresholdCompareTests {
+    @Test("both side by side, one line on whether they agree, and only what is not in use can be taken")
+    func both() throws {
+        var o = try #require(FixtureReads.zones.opinions)
+        let c = try #require(ThresholdCompare.build(o))
+        #expect(c.sentence.hasPrefix("They differ by 6 bpm.") && c.rows.map(\.value) == ["168 bpm", "174 bpm"])
+        #expect(c.rows.map(\.inUse) == [true, false] && c.rows.map(\.canTake) == [false, true] && c.waiting == "z-w")
+        o.agree = true
+        #expect(ThresholdCompare.build(o)?.sentence == "They agree.")
+        o.ours = nil
+        #expect(ThresholdCompare.build(o)?.rows.first?.value == "Not known yet")
+        o.watch = nil
+        #expect(ThresholdCompare.build(o) == nil && ThresholdCompare.build(nil) == nil)
+    }
+
+    @Test("the demo takes the watch's and goes back to ours")
+    func demo() {
+        let store = FixtureZones()
+        store.answer("z-w", takes: true)
+        #expect(store.now.opinions?.watch?.inUse == true && store.now.zones.hr?.zones?[3].high == 174)
+        store.set([ZoneEdit(id: "o", anchor: "lthr", method: "from_runs", input: [:])], from: today)
+        #expect(store.now.opinions?.ours?.inUse == true && store.now.anchors.first { $0.anchor == "lthr" }?.method == "tt_30min")
+    }
+}
+
 @Suite("How the zones have changed")
 struct ZoneHistoryTests {
     @Test("each edge is a step over time, and each change says what and why")

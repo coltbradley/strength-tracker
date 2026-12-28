@@ -72,11 +72,14 @@ public struct RunningZones: Codable, Sendable, Equatable {
     public var proposals: [ZoneProposal]
     /// Every change so far, oldest first; nil in a copy saved before it was read.
     public var timeline: [ZoneChange]?
+    /// The threshold as worked out here, beside the watch's; nil in a copy saved before it was read.
+    public var opinions: ThresholdOpinions?
 
-    public init(zones: AthleteZones, anchors: [ZoneAnchor], proposals: [ZoneProposal], timeline: [ZoneChange]? = nil) {
+    public init(zones: AthleteZones, anchors: [ZoneAnchor], proposals: [ZoneProposal], timeline: [ZoneChange]? = nil, opinions: ThresholdOpinions? = nil) {
         self.zones = zones
         self.anchors = anchors
         self.proposals = proposals
         self.timeline = timeline
+        self.opinions = opinions
     }
 }

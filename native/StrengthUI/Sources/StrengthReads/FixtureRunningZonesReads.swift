@@ -33,6 +33,8 @@ extension FixtureReads: RunningZonesReads {
                          powerSource: nil, measuredOn: "2026-12-05", note: nil, proposedBy: "engine", proposedAt: "2026-12-06T04:10:00+00:00",
                          currentValue: nil, currentMeasuredOn: nil),
         ],
-        timeline: zoneTimeline
+        timeline: zoneTimeline,
+        opinions: ThresholdOpinions(ours: .init(value: 168, method: "tt_30min", measuredOn: "2026-08-30", inUse: true),
+                                    watch: .init(value: 174, measuredOn: "2026-12-07", id: "z-w", inUse: false, waiting: true), agree: false)
     )
 }

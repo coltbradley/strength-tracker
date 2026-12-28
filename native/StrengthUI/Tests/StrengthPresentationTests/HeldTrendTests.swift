@@ -229,12 +229,12 @@ struct HeldRates {
     /// The whole way from samples, with hills, stops and a heart that drifts.
     @Test("from samples up: nothing where nothing changes, and 8% in half a year found")
     func whole() {
-        let years = max(4, Self.cases / 20)
+        let years = max(4, Self.cases / 40)
         func held(_ y: Int, gain: Double) -> Fitness.Held? {
             var runs: [LongRun] = [], digests: [FitnessDigest] = []
-            for k in 0..<60 {
+            for k in 0..<100 {
                 var c = MadeUpRun.Chance(state: UInt64(y * 1_000 + k + 5))
-                let ago = 236 - k * 4, form = 0.03 * c.bell() + gain * min(1, max(0, (182 - Double(ago)) / 182))
+                let ago = 398 - k * 4, form = 0.03 * c.bell() + gain * min(1, max(0, (182 - Double(ago)) / 182))
                 var r = longRun(MadeUpRun(ground: (0..<10).map { ($0 % 2 == 0 ? 800 : 300, $0 % 4 == 1 ? 0.03 : $0 % 4 == 3 ? -0.03 : 0.003) }, pace: 2.7 * exp(form),
                                           heartDrift: 4 + 3 * c.bell(), every: 5, seed: UInt64(y * 1_000 + k)), sport: "run")
                 r.id = "\(y)-\(k)"
