@@ -35,10 +35,12 @@ public struct WeekSizeModel: Equatable, Sendable {
     /// Sessions, but no load to draw: "?", never a zero bar.
     public var unknown: [Int]
     public var parts: [Part]
+    /// Every week of the chart, for a finger on it.
+    public var weeks: [WeekText]
     public var sentence: String
     public var spoken: String
 
-    public static let weeks = 12
+    public static let span = 12
     public static let empty = "No finished sessions in the last 12 weeks."
 
     public static func build(_ d: LoadTrendData) -> WeekSizeModel? {
@@ -68,9 +70,27 @@ public struct WeekSizeModel: Equatable, Sendable {
                 return WeekBand(monday: monday, low: low, high: high)
             },
             unknown: weeks.filter { $0.row.sessions + $0.row.withheldSessions > 0 && !drawn.contains($0.monday) }.map(\.monday),
-            parts: Part.allCases.filter { p in segments.contains { $0.part == p } }, sentence: said,
+            parts: Part.allCases.filter { p in segments.contains { $0.part == p } },
+            weeks: axis.mondays.map { monday in
+                let row = weeks.first { $0.monday == monday }?.row
+                return WeekText(monday: monday, title: TrendsText.week(monday, partialTo: row?.inProgress == true ? d.window.today : nil),
+                                text: row.map { words($0, segments.filter { $0.monday == monday }) } ?? "nothing logged")
+            },
+            sentence: said,
             spoken: "Training load of the last \(d.window.weeks) weeks, lifting and running, over your usual range. \(said) Each week is listed under More about training load."
         )
+    }
+
+    /// "training load 790 (lifting 500, running 290)". Short: it takes the
+    /// sentence's place under a finger.
+    static func words(_ w: LoadWeek, _ parts: [Segment]) -> String {
+        guard w.sessions + w.withheldSessions > 0 else { return "no sessions" }
+        let left = w.sessions - w.ratedSessions - w.estimatedSessions + w.withheldSessions
+        let out = left > 0 ? " · \(TrendsText.count(left, "session")) left out" : ""
+        guard let top = parts.last?.high else { return "training load unknown" + out }
+        let each = parts.map { "\($0.part.label.lowercased()) \(EnduranceText.whole($0.high - $0.low))" }.joined(separator: ", ")
+        let total = "training load \(w.loadAuEst ?? 0 > 0 ? "about " : "")\(EnduranceText.whole(top))"
+        return total + (parts.count > 1 ? " (\(each))" : ", all \(parts[0].part.label.lowercased())") + out
     }
 
     static func sentence(_ week: LoadWeek?) -> String {

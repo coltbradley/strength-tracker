@@ -28,6 +28,8 @@ public struct LiftChartView: View {
                 dots
                 if let picked {
                     RuleMark(x: .value("Day", x(picked))).foregroundStyle(Theme.textDim).lineStyle(StrokeStyle(lineWidth: 1))
+                    // Which dot the words are about.
+                    PointMark(x: .value("Day", x(picked)), y: .value(chart.title, picked.value)).symbolSize(110).foregroundStyle(Theme.text)
                 }
             }
             .chartXScale(domain: Double(chart.days.lowerBound)...Double(chart.days.upperBound))

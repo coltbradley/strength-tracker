@@ -35,6 +35,9 @@ public struct TrainingTrendsScreen: View {
     @State private var page: TrendsPage?
     @State private var leadBanner: String?
     @State private var noticed = Noticed.loading
+    @State private var notices = NoticePlace()
+    @State private var settled: Set<TrendsBlock> = []
+    @State private var hasWaited = false
 
     /// `today` is the athlete's local date. `openLift` gets an exercise's id
     /// and name; without it a lift is not a button. An app with no sidebar
@@ -60,16 +63,23 @@ public struct TrainingTrendsScreen: View {
             VStack(alignment: .leading, spacing: 16) {
                 if let page {
                     LazyVGrid(columns: cardColumns(minimum: 420), spacing: 16) {
-                        ForEach(page.blocks.filter { $0 != .noticing || shows }) { block($0) }
+                        ForEach(page.shown(notices)) { block($0) }
                     }
                     footer(page)
-                } else {
-                    ProgressView().frame(maxWidth: .infinity, minHeight: 300)
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(16)
+            // Read out of sight first, so that nothing moves once it is seen.
+            .opacity(isShown ? 1 : 0)
+            .accessibilityHidden(!isShown)
         }
+        .overlay { if !isShown { ProgressView() } }
         .screenTitle("Trends")
+        .task {
+            try? await Task.sleep(for: .seconds(TrendsPage.patience))
+            hasWaited = true
+        }
         .task(id: reload) {
             let lead = await reads.trendsLead()
             guard !Task.isCancelled else { return }
@@ -78,17 +88,28 @@ public struct TrainingTrendsScreen: View {
         }
         // Read here, not in its block: with nothing to say there is no block.
         .task(id: reload) {
+            notices.opened()
             let answer = await reads.noticing(TrendWindow.ending(today, weeks: 8))
             guard !Task.isCancelled else { return }
-            if let answer {
-                noticed = .loaded(NoticingModel.build(answer.value, timeZone: timeZone), TrendsText.age(answer.stale, answer.fetchedAt, timeZone))
-            } else {
-                noticed = .failed
-            }
+            let wasShown = isShown
+            let heard = answer.map {
+                Noticed.loaded(NoticingModel.build($0.value, timeZone: timeZone), TrendsText.age($0.stale, $0.fetchedAt, timeZone))
+            } ?? .failed
+            notices.heard(Self.has(heard), isPageShown: wasShown)
+            noticed = heard
         }
     }
 
-    var shows: Bool {
+    var isShown: Bool {
+        page?.isReady(hasNoticed: hasNoticed, settled: settled, hasWaited: hasWaited) ?? false
+    }
+
+    var hasNoticed: Bool {
+        if case .loading = noticed { return false }
+        return true
+    }
+
+    static func has(_ noticed: Noticed) -> Bool {
         switch noticed {
         case .loading, .loaded(nil, _): false
         case .failed, .loaded: true
@@ -117,7 +138,8 @@ public struct TrainingTrendsScreen: View {
     var lifts: some View {
         let reads = reads, window = TrendWindow.ending(today, weeks: 26)
         return CardFrame(title: TrendsBlock.lifts.title) {
-            BlockRead(reload: reload, timeZone: timeZone, load: { await reads.strengthPanel(window) }) { data in
+            BlockRead(reload: reload, timeZone: timeZone, holds: isShown ? 320 : 80, settled: { settled.insert(.lifts) },
+                      load: { await reads.strengthPanel(window) }) { data in
                 LiftsBlock(model: StrengthPanelModel.build(data, unit: unit), weeks: data.window.weeks, openLift: openLift)
             }
             Divider()
@@ -128,19 +150,21 @@ public struct TrainingTrendsScreen: View {
     var muscles: some View {
         let reads = reads, window = TrendWindow.ending(today, weeks: MuscleSetsModel.weeks)
         return CardFrame(title: TrendsBlock.muscles.title) {
-            BlockRead(reload: reload, timeZone: timeZone, load: { await reads.muscleSets(window) }) { data in
+            BlockRead(reload: reload, timeZone: timeZone, holds: isShown ? 330 : 80, settled: { settled.insert(.muscles) },
+                      load: { await reads.muscleSets(window) }) { data in
                 if let model = MuscleSetsModel.build(data) { MusclesBlock(model: model) } else { NoteText(MuscleSetsModel.empty) }
             }
         }
     }
 
     var week: some View {
-        let reads = reads, window = TrendWindow.ending(today, weeks: WeekSizeModel.weeks)
+        let reads = reads, window = TrendWindow.ending(today, weeks: WeekSizeModel.span)
         return CardFrame(title: TrendsBlock.week.title) {
-            BlockRead(reload: reload, timeZone: timeZone, load: { await reads.loadTrend(window) }) { data in
+            BlockRead(reload: reload, timeZone: timeZone, holds: isShown ? 230 : 80, settled: { settled.insert(.week) },
+                      load: { await reads.loadTrend(window) }) { data in
                 if let model = WeekSizeModel.build(data) { WeekSizeBlock(model: model) } else { NoteText(WeekSizeModel.empty) }
             }
-            BlockRead(reload: reload, timeZone: timeZone, load: { await reads.lifting(window) }) { data in
+            BlockRead(reload: reload, timeZone: timeZone, holds: 22, load: { await reads.lifting(window) }) { data in
                 Text(LiftedText.lastWeek(data, unit: unit)).font(Words.plainStrong).monospacedDigit().fixedSize(horizontal: false, vertical: true)
             }
             Divider()
@@ -149,9 +173,10 @@ public struct TrainingTrendsScreen: View {
     }
 
     var running: some View {
-        let reads = reads, window = TrendWindow.ending(today, weeks: RunWeeksModel.weeks)
+        let reads = reads, window = TrendWindow.ending(today, weeks: RunWeeksModel.span)
         return CardFrame(title: TrendsBlock.running.title) {
-            BlockRead(reload: reload, timeZone: timeZone, load: { await reads.legsTrend(window) }) { data in
+            BlockRead(reload: reload, timeZone: timeZone, holds: isShown ? 210 : 80, settled: { settled.insert(.running) },
+                      load: { await reads.legsTrend(window) }) { data in
                 if let model = RunWeeksModel.build(data) { RunWeeksBlock(model: model) } else { NoteText(RunWeeksModel.empty) }
             }
             Divider()
@@ -162,7 +187,8 @@ public struct TrainingTrendsScreen: View {
     var bodySignals: some View {
         let reads = reads, window = TrendWindow.ending(today, weeks: 4)
         return CardFrame(title: TrendsBlock.body.title) {
-            BlockRead(reload: reload, timeZone: timeZone, load: { await reads.body(window) }) { data in
+            BlockRead(reload: reload, timeZone: timeZone, holds: isShown ? 320 : 80, settled: { settled.insert(.body) },
+                      load: { await reads.body(window) }) { data in
                 if let model = BodyModel.build(data, unit: unit, timeZone: timeZone) { BodyBlock(model: model) } else { NoteText(BodyModel.empty) }
             }
             Divider()
@@ -367,9 +393,16 @@ struct NoteText: View {
 struct Readout: View {
     let picked: WeekText?
     let headline: String
+    /// All there are to pick, so their place is kept.
+    let weeks: [WeekText]
+
     var body: some View {
-        Text(picked.map { "\($0.title): \($0.text)" } ?? headline)
-            .font(Words.plain).monospacedDigit().fixedSize(horizontal: false, vertical: true)
+        ZStack(alignment: .topLeading) {
+            ForEach(WeekText.longest(weeks, or: headline), id: \.self) { Text($0).hidden() }
+            Text(picked?.line ?? headline)
+        }
+        .font(Words.plain).monospacedDigit().fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -440,13 +473,11 @@ struct LoadCard: View {
     let model: LoadTrendModel
     @State private var day: Double?
 
-    var picked: WeekText? {
-        day.flatMap { model.axis.monday(of: Int($0.rounded(.down))) }.flatMap { m in model.weeks.first { $0.monday == m } }
-    }
+    var picked: WeekText? { day.flatMap { model.axis.picked($0, from: model.weeks) } }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Readout(picked: picked, headline: model.headline)
+            Readout(picked: picked, headline: model.headline, weeks: model.weeks)
             Chart {
                 gapMarks
                 bandMarks
@@ -570,14 +601,12 @@ struct WeeklyChartView: View {
     let height: CGFloat
     @State private var day: Double?
 
-    var picked: WeekText? {
-        day.flatMap { chart.axis.monday(of: Int($0.rounded(.down))) }.flatMap { m in chart.weeks.first { $0.monday == m } }
-    }
+    var picked: WeekText? { day.flatMap { chart.axis.picked($0, from: chart.weeks) } }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(chart.title).font(Words.noteStrong)
-            Readout(picked: picked, headline: chart.headline)
+            Readout(picked: picked, headline: chart.headline, weeks: chart.weeks)
             Chart { marks }
                 .weekAxis(chart.axis)
                 .chartYAxis { AxisMarks(values: .automatic(desiredCount: 3)) }
