@@ -594,7 +594,7 @@ about, never refused, edited or moved.
   `propose_watch_threshold` (service role): an unconfirmed `lthr` row, method
   `watch_estimate`, confidence low. It is not proposed while another waits, not
   within `zones.change_threshold` of the value in use or of one dismissed in the
-  last 56 days, and not over a tested value that is not stale. A waiting one
+  last 56 days, and not over a tested or hand-set value that is not stale. A waiting one
   is not shown to the coach.
 - The pull asks for both last, in `runGarmin` and in `GarminRun` alike. A
   refusal, an unreadable answer or a failed write is kept in `integration_status`

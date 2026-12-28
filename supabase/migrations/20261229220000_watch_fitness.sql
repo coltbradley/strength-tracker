@@ -39,19 +39,25 @@ comment on column public.integration_status.vo2max_ask_after is
 comment on column public.integration_status.threshold_ask_after is
   'The threshold heart rate is asked for about once a week, and not before this.';
 
--- The method, for LTHR alone. confidence is generated from the method and gives 'low'.
-alter table public.zone_sets drop constraint zone_sets_method;
-alter table public.zone_sets add constraint zone_sets_method check (
-     (anchor = 'critical_speed' and method in ('time_trials', 'training_bests', 'race'))
-  or (anchor = 'aet_hr' and method in ('lab', 'dfa_a1', 'hr_drift', 'maf'))
-  or (anchor = 'lthr' and method in ('tt_30min', 'race_effort', 'watch_estimate'))
-  or (anchor = 'critical_power' and method in ('cp_efforts', 'cp_bests')));
+-- The method, for LTHR alone. confidence is generated from the method and gives
+-- 'low'. Added to the rule as it stands: 20261229210000 (another branch) adds
+-- methods of its own, and neither may take the other's away.
+do $$
+declare
+  v_rule text := (select pg_get_expr(conbin, conrelid) from pg_constraint
+                   where conrelid = 'public.zone_sets'::regclass and conname = 'zone_sets_method');
+begin
+  alter table public.zone_sets drop constraint zone_sets_method;
+  execute format('alter table public.zone_sets add constraint zone_sets_method check '
+                 '(%s or (anchor = ''lthr'' and method = ''watch_estimate''))', v_rule);
+end
+$$;
 
 -- The watch's threshold becomes a proposal, on the nightly engine's rules:
 -- nothing while one waits for this anchor, nothing within the noise of the
 -- value in use or of one dismissed in the last 56 days. Two more of its own: a
--- tested value (medium or high confidence) outranks the watch until it is
--- stale, and only the athlete's own session can confirm it (guard_zone_set).
+-- tested value (medium or high confidence), or one set by hand, outranks the
+-- watch until it is stale, and only the athlete's own session can confirm it (guard_zone_set).
 create function public.propose_watch_threshold(p_user uuid, p_bpm int)
 returns boolean
 language plpgsql
@@ -79,10 +85,10 @@ begin
                    and abs(z.value - p_bpm) <= v_noise) then
     return false;
   end if;
-  select z.zone_set_id, z.value, z.confidence, z.stale into v_live
+  select z.zone_set_id, z.value, z.method, z.confidence, z.stale into v_live
     from v_zone_sets z where z.user_id = p_user and z.anchor = 'lthr' limit 1;
   if found and (abs(v_live.value - p_bpm) <= v_noise
-                or (v_live.confidence <> 'low' and not coalesce(v_live.stale, false))) then
+                or ((v_live.confidence <> 'low' or v_live.method = 'by_hand') and not coalesce(v_live.stale, false))) then
     return false;
   end if;
 
@@ -110,7 +116,7 @@ $$;
 comment on function public.propose_watch_threshold(uuid, int) is
   'The watch''s lactate threshold heart rate as an unconfirmed zone_sets row (lthr, watch_estimate, engine). True '
   'when one was written. Not while a proposal waits, not within the noise of the live or a lately dismissed value, '
-  'not over a tested value that is not stale. Service role only: endurance-sync calls it.';
+  'not over a tested or hand-set value that is not stale. Service role only: endurance-sync calls it.';
 revoke all on function public.propose_watch_threshold(uuid, int) from public, anon, authenticated;
 do $$
 begin

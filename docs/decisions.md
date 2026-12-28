@@ -10872,7 +10872,7 @@ page: Program has them, and there they can be opened.
 ## 2026-12-28: VO2 max and threshold heart rate from the watch (feat/vo2max)
 
 The athlete asked for VO2 max and any other reading worth having, as signal and not as more data. Two came in. Migration
-`20261229110000_watch_fitness.sql`; rules in `docs/rules/endurance-and-wellbeing.md`, "What the watch works out".
+`20261229220000_watch_fitness.sql`; rules in `docs/rules/endurance-and-wellbeing.md`, "What the watch works out".
 
 - **VO2 max is kept because its change can be used, not its level.** Against a laboratory a Garmin was 4 to 10% off on average and too
   low in the highly trained, but gave nearly the same answer twice (ICC 0.99; Forerunner 245, 35 athletes, PMC12881131). Heat, hills
@@ -10886,7 +10886,7 @@ The athlete asked for VO2 max and any other reading worth having, as signal and 
   of 2 points seldom. An estimate that wanders wider or slower is said to have moved more often (up to about 1 in 5), and it has:
   the sentence is about the estimate, and the line under it says what the speed shows. The band is the usual scatter, at least a point.
 - **The threshold arrives as a proposal** (`zone_sets`, `lthr`, method `watch_estimate`, low confidence, `propose_watch_threshold`), by
-  the rules of the nightly engine, and never over a tested value that is not stale. It is what Garmin uses for its zones, so it can also be
+  the rules of the nightly engine, and never over a tested or hand-set value that is not stale. It is what Garmin uses for its zones, so it can also be
   a number someone typed; it has no date of measurement, and the note says both. Heart rate only: in one study it was 11 bpm out on
   average and the threshold pace 26% (Lu et al. 2025), and Garmin's personal API gives no pace.
 - **The coach is not given either.** No tool reads `vo2max_running`, and `get_zone_sets` leaves out a waiting `watch_estimate`. Once the
