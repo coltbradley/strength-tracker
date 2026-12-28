@@ -261,6 +261,31 @@ private final class Once: @unchecked Sendable {
         #expect(try await phone.sync.store.read { try $0.settled() }.count == 2)
     }
 
+    /// Rows from a while ago still answer a page, but a set is not fixed from them.
+    @Test func setsAreCaughtUpForAMinuteAfterTheyWereRead() async throws {
+        let world = self.world, clock = HandClock()
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("local-clock-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let sync = try LocalSync(directory: folder, log: try MutationLog.inMemory(ownerId: ann),
+                                 config: SupabaseConfig(url: URL(string: "https://db.example.test")!, anonKey: "anon"), live: false,
+                                 accessToken: { bearer(ann) }, send: { try await world.send($0) }, retryDelays: [],
+                                 now: { clock.now }, onChange: {})
+        #expect(await sync.isCaughtUp == false)
+        // Another part refused says nothing about the sets.
+        world.refuses = ["my_endurance"]
+        await sync.pull()
+        #expect(await sync.isCaughtUp)
+        clock.pass(61)
+        #expect(await sync.record() != nil)
+        #expect(await sync.isCaughtUp == false)
+        world.refuses = ["my_training"]
+        await sync.pull()
+        #expect(await sync.isCaughtUp == false)
+        world.refuses = []
+        await sync.pull()
+        #expect(await sync.isCaughtUp)
+    }
+
     /// No request while a workout is open; what was wanted runs when it ends.
     @Test func aWorkoutHoldsThePullBack() async throws {
         let phone = try LocalPhone(world, live: true)
@@ -731,6 +756,13 @@ private final class Once: @unchecked Sendable {
         try await check(true)
         #expect(answers == mine.count)
     }
+}
+
+private final class HandClock: @unchecked Sendable {
+    private let lock = NSLock()
+    private var time = Date()
+    func pass(_ seconds: TimeInterval) { lock.withLock { time += seconds } }
+    var now: Date { lock.withLock { time } }
 }
 
 private final class Flag: @unchecked Sendable {

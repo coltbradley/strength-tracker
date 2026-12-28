@@ -257,14 +257,16 @@ struct SessionDetailView: View {
     private func loadSets(_ account: Account) async {
         let fixes = record.changes
         // The synced rows (ST-167), with this phone's log already over them.
-        if let rows = await account.localRows(refreshing: false, online: model.isOnline),
-           let answer = await rows.session(id, identityMatches: account.worker.identityMatches()) {
+        let rows = await account.localRows(refreshing: false, online: model.isOnline)
+        // Asked before the rows are read. Older ones are shown while a pull runs, and the page reads again after it.
+        let isCaughtUp = await rows?.isCaughtUp == true
+        if let rows, let answer = await rows.session(id, identityMatches: account.worker.identityMatches()) {
             // Read before a set was fixed here, they would put the old one back.
             guard record.changes == fixes else { return await loadSets(account) }
             record.sets = answer.value.sets
             record.notes = answer.value.notes
             record.knowsServerNotes = answer.stale == nil
-            record.isFresh = answer.stale == nil
+            record.isFresh = answer.stale == nil && isCaughtUp
             skips = answer.value.skips
             stale = answer.stale == nil ? nil : Cached(value: [], fetchedAt: answer.fetchedAt, stale: answer.stale)
             missing = []
