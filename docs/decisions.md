@@ -10093,3 +10093,10 @@ partial answer says so. Reads that do not need each other's answer run together,
 
 One in-memory index per account serves the library and the picker, with the existing matcher and the swap feature's
 ranking. The start and end photos play as a loop that can be paused, and stand still side by side under Reduce Motion.
+
+## 2026-12-28: What the phone saves is controlled in Settings
+
+The full-screen maps no longer offer to remove the map. Settings, Saved on this phone, lists what can be fetched or made
+again (maps, ski pictures, the film, saved runs and routes) with sizes, and removes one or all. The log, unsent writes,
+waiting activity files, the offline plan, the synced copy and preferences are never offered. Nothing open, downloading or
+being made is removed. A page that reads shows its saved copy at once (`SavedCopy`), and the server's answer replaces it.
