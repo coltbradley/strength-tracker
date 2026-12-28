@@ -204,11 +204,11 @@ extension FixtureReads: EnduranceReads {
 
     static let signals = [
         WellnessSignal(item: "sleep_h", origin: "garmin_api", attribution: "Garmin", today: "2026-12-08", recentMean: 7.2, recentN: 7,
-                       baselineN: 27, bandLow: 6.68, bandHigh: 7.48, historyDays: 210, evaluable: true),
+                       baselineN: 27, bandLow: 6.68, bandHigh: 7.48, historyDays: 210, evaluable: true, position: "within"),
         WellnessSignal(item: "resting_hr_bpm", origin: "garmin_api", attribution: "Garmin", today: "2026-12-08", recentMean: 52, recentN: 7,
-                       baselineN: 28, bandLow: 50, bandHigh: 54, historyDays: 210, evaluable: true),
+                       baselineN: 28, bandLow: 50, bandHigh: 54, historyDays: 210, evaluable: true, position: "within"),
         WellnessSignal(item: "hrv_overnight_ms", origin: "garmin_api", attribution: "Garmin", today: "2026-12-08", recentMean: 61, recentN: 6,
-                       baselineN: 25, bandLow: 55, bandHigh: 66, historyDays: 210, evaluable: true),
+                       baselineN: 25, bandLow: 55, bandHigh: 66, historyDays: 210, evaluable: true, position: "within"),
     ]
 
     static let weighIns = [

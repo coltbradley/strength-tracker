@@ -87,7 +87,7 @@ extension PostgRESTAnalysisReads: TrainingWeekReads {
         async let legs = get([WeekLegs].self, "v_legs_weekly", [
             ("select", "runs,run_moving_min,run_km,runs_without_distance,ascent_m,runs_without_ascent,descent_m,runs_without_descent,quadriceps_sets,glutes_sets,hamstrings_sets,calves_sets,adductors_sets"), week,
         ])
-        async let plan = get([WeekPlan].self, "v_weekly_summary", [("select", "planned_days,planned_days_done"), week])
+        async let plan = get([WeekPlan].self, "v_weekly_summary", [("select", "sessions,working_sets,tonnage_kg,planned_days,planned_days_done"), week])
         return try await WeekTotals(load: load.first, legs: legs.first, plan: plan.first)
     }
 

@@ -27,6 +27,7 @@ extension FixtureReads: TrainingTrendsReads {
             let gap = (13...15).contains(i), now = i == 25
             let lift = gap ? 0 : now ? 364.0 : 700 + Double((i * 37) % 160)
             let run = gap ? 0 : now ? 105.0 : 420 + Double((i * 53) % 190)
+            // One unrated run every sixth week, with an estimate.
             let est = i % 6 == 4 && !gap ? 210.0 : nil
             let sessions = gap ? 0 : now ? 2 : 7
             let usual = i >= 3
@@ -37,8 +38,8 @@ extension FixtureReads: TrainingTrendsReads {
                 usualMedianAu: usual ? 1_280 : nil, usualMaxAu: usual ? 1_450 : nil
             ))
             if !gap {
-                sides.append(LoadSide(weekStart: Self.monday(i), modality: "strength", loadAu: lift))
-                sides.append(LoadSide(weekStart: Self.monday(i), modality: "running", loadAu: run))
+                sides.append(LoadSide(weekStart: Self.monday(i), modality: "strength", loadAu: lift, loadAuEst: nil))
+                sides.append(LoadSide(weekStart: Self.monday(i), modality: "running", loadAu: run, loadAuEst: est))
             }
             for d in 0..<(now ? 2 : 7) {
                 let au = (lift + run + (est ?? 0)) / (now ? 2 : 7)
@@ -123,10 +124,44 @@ extension FixtureReads: TrainingTrendsReads {
         ]))
     }
 
-    public func feelSignals(_ window: TrendWindow) async -> Cached<FeelData>? {
-        wrap(FeelData(window: Self.window(window), energy: [
+    public func noticing(_ window: TrendWindow) async -> Cached<NoticingData>? {
+        wrap(NoticingData(window: Self.window(window), flags: [
+            FatigueFlag(exerciseId: "Barbell_Bench_Press", flag: "e1rm_down", latestPerformedAt: "2026-12-07T17:40:00+00:00"),
+            FatigueFlag(exerciseId: "Barbell_Squat", flag: "rpe_up_at_load", latestPerformedAt: "2026-11-28T17:20:00+00:00"),
+        ], records: [RepRecords(exerciseId: "Romanian_Deadlift", weekStart: "2026-12-07", repPrs: 1)], names: [
+            ExerciseName(id: "Barbell_Bench_Press", name: "Barbell Bench Press"), ExerciseName(id: "Barbell_Squat", name: "Barbell Squat"),
+            ExerciseName(id: "Romanian_Deadlift", name: "Romanian Deadlift"),
+        ]))
+    }
+
+    public func muscleSets(_ window: TrendWindow) async -> Cached<MuscleData>? {
+        let usual: [(String, Double)] = [
+            ("quadriceps", 8), ("hamstrings", 5), ("glutes", 7.5), ("calves", 3), ("chest", 13), ("lats", 11), ("middle back", 9),
+            ("shoulders", 12), ("triceps", 9), ("biceps", 7), ("abdominals", 4), ("lower back", 4.5), ("traps", 3), ("forearms", 5),
+        ]
+        let weeks = (18..<Self.trainedWeeks).flatMap { i in
+            usual.enumerated().compactMap { m, row -> MuscleWeek? in
+                let now = i == 25
+                if (now && m > 11) || (row.0 == "calves" && i % 4 == 2) { return nil }
+                let sets = now ? (row.1 / 3 * 2).rounded() / 2 : max(0.5, row.1 + Double((i * 5 + m * 3) % 5) - 2)
+                return MuscleWeek(weekStart: Self.monday(i), muscle: row.0, sets: sets, belowMinimum: sets < 4)
+            }
+        }
+        return wrap(MuscleData(window: Self.window(window), weeks: weeks))
+    }
+
+    public func lifting(_ window: TrendWindow) async -> Cached<LiftingData>? {
+        wrap(LiftingData(window: Self.window(window), weeks: [
+            LiftingWeek(weekStart: "2026-11-30", workingSets: 54, tonnageKg: 18_400), LiftingWeek(weekStart: "2026-12-07", workingSets: 14, tonnageKg: 4_120),
+        ]))
+    }
+
+    public func body(_ window: TrendWindow) async -> Cached<BodyData>? {
+        let mornings = (0..<16).map { i in
+            EnergyCheckIn(localDate: PostgRESTAnalysisReads.day("2026-12-08", minus: 27 - i * 27 / 15), bucket: "morning", energy: Double(3 + (i * 3) % 4 / 2))
+        }
+        return wrap(BodyData(window: Self.window(window), energy: [
             EnergySignal(item: "energy_morning", recentMean: 3.6, recentN: 5, baselineN: 31, lower: false),
-            EnergySignal(item: "energy_evening", recentMean: 3, recentN: 1, baselineN: 4, lower: nil),
-        ], signals: Self.signals))
+        ], checkIns: mornings, signals: Self.signals, nights: Self.nights, weighIns: Self.weighIns))
     }
 }

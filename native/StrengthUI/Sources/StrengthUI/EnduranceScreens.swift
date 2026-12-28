@@ -579,12 +579,12 @@ struct WellnessTileView: View {
                             xStart: .value("Day", tile.days.lowerBound), xEnd: .value("Day", tile.days.upperBound),
                             yStart: .value("Band", band.lowerBound), yEnd: .value("Band", band.upperBound)
                         )
-                        .foregroundStyle(Theme.accent.opacity(0.12))
+                        .foregroundStyle(Theme.textDim.opacity(0.2))
                     }
                     ForEach(tile.points) { p in
                         // Nights are points, not a line: nothing is drawn for a missing one.
                         PointMark(x: .value("Day", p.day), y: .value(tile.title, p.value))
-                            .symbol { Circle().strokeBorder(Theme.accent, lineWidth: 1.5).background(Circle().fill(p.typed ? .clear : Theme.accent)).frame(width: 7, height: 7) }
+                            .symbol { Circle().fill(p.typed ? Theme.card : Theme.text).overlay(Circle().strokeBorder(Theme.text, lineWidth: 1.5)).frame(width: 7, height: 7) }
                     }
                 }
                 .chartXScale(domain: tile.days.lowerBound...tile.days.upperBound)

@@ -35,12 +35,12 @@ struct PostgRESTTrainingTrendsReadsTests {
     func load() async throws {
         let server = StubServer()
         server.route("v_weekly_load_vs_usual", 200, "[\(Self.loadWeek)]")
-        server.route("v_weekly_session_load", 200, #"[{"week_start":"2026-11-30","modality":"running","load_au":null}]"#)
+        server.route("v_weekly_session_load", 200, #"[{"week_start":"2026-11-30","modality":"running","load_au":null,"load_au_est":"90"}]"#)
         server.route("v_load_trend", 200, #"[{"local_date":"2026-12-01","au42_per_day":101.5,"au7_per_day":"88","sessions_7d":4,"withheld_sessions_7d":0,"coverage_42d_met":true,"coverage_7d_met":false}]"#)
         let got = try #require(await makeReads(server).loadTrend(window))
         #expect(got.stale == nil && got.value.window == window)
         #expect(got.value.weeks.first?.loadAu == 900 && got.value.weeks.first?.loadAuEst == nil)
-        #expect(got.value.sides.first?.loadAu == nil)
+        #expect(got.value.sides.first?.loadAu == nil && got.value.sides.first?.loadAuEst == 90)
         #expect(got.value.days.first?.au7PerDay == 88)
         #expect(server.query("v_weekly_load_vs_usual")["week_start"] == ["gte.2026-06-15"])
         #expect(server.query("v_weekly_session_load")["week_start"] == ["gte.2026-06-15"])
@@ -167,12 +167,42 @@ struct PostgRESTTrainingTrendsReadsTests {
         #expect(server.query("v_run_best_efforts")["best_speed_mps"] == ["not.is.null"])
     }
 
-    @Test("feel reads energy and the watch's signals")
-    func feel() async throws {
+    @Test("noticing asks for recent flags and this week's records, then their names")
+    func noticing() async throws {
+        let server = StubServer()
+        server.route("v_strength_fatigue_flags", 200, #"[{"exercise_id":"sq","flag":"e1rm_down","latest_performed_at":"2026-12-07T10:00:00+00:00"}]"#)
+        server.route("v_primary_lift_trend", 200, #"[{"exercise_id":"rdl","week_start":"2026-12-07","rep_prs":1}]"#)
+        server.route("exercises", 200, #"[{"id":"sq","name":"Squat"},{"id":"rdl","name":"Romanian Deadlift"}]"#)
+        let got = try #require(await makeReads(server).noticing(window))
+        #expect(got.value.flags.map(\.flag) == ["e1rm_down"] && got.value.records.map(\.repPrs) == [1] && got.value.names.count == 2)
+        #expect(server.query("v_strength_fatigue_flags")["latest_performed_at"] == ["gte.2026-06-15T00:00:00Z"])
+        #expect(server.query("v_primary_lift_trend")["week_start"] == ["gte.2026-12-02"])
+        #expect(server.query("exercises")["id"] == [#"in.("rdl","sq")"#])
+    }
+
+    @Test("sets per muscle and what was lifted read from the window's start")
+    func musclesAndLifting() async throws {
+        let server = StubServer()
+        server.route("v_weekly_fractional_sets", 200, #"[{"week_start":"2026-11-30","muscle":"calves","fractional_sets":"3.5","below_minimum_dose":true}]"#)
+        server.route("v_weekly_summary", 200, #"[{"week_start":"2026-11-30","working_sets":54,"tonnage_kg":18400.0}]"#)
+        let muscles = try #require(await makeReads(server).muscleSets(window))
+        #expect(muscles.value.weeks.first?.sets == 3.5 && muscles.value.weeks.first?.belowMinimum == true)
+        #expect(server.query("v_weekly_fractional_sets")["week_start"] == ["gte.2026-06-15"])
+        let lifting = try #require(await makeReads(server).lifting(window))
+        #expect(lifting.value.weeks == [LiftingWeek(weekStart: "2026-11-30", workingSets: 54, tonnageKg: 18_400)])
+    }
+
+    @Test("body reads energy, the watch's signals with their place, and 28 days of each")
+    func body() async throws {
         let server = StubServer()
         server.route("v_wellbeing_signals", 200, #"[{"item":"energy_morning","recent_mean":3.60,"recent_n":5,"baseline_n":9,"lower":null}]"#)
-        let got = try #require(await makeReads(server).feelSignals(window))
+        server.route("v_wellness_signals", 200, #"[{"item":"sleep_h","source":"garmin","origin":"garmin_api","attribution":"Garmin","today":"2026-12-08","recent_mean":7.2,"recent_n":7,"baseline_n":27,"band_low":6.7,"band_high":7.5,"history_days":90,"evaluable":true,"position":"within"}]"#)
+        server.route("v_checkins_local", 200, #"[{"local_date":"2026-12-08","bucket":"morning","energy":4}]"#)
+        let got = try #require(await makeReads(server).body(window))
         #expect(got.value.energy.first?.recentMean == 3.6 && got.value.energy.first?.lower == nil)
-        #expect(got.value.signals.isEmpty)
+        #expect(got.value.signals.first?.position == "within" && got.value.checkIns.first?.energy == 4)
+        #expect(server.query("wellness_daily")["day"] == ["gte.2026-11-10"])
+        #expect(server.query("v_bodyweight")["measured_at"] == ["gte.2026-11-10T00:00:00Z"])
+        #expect(server.query("v_checkins_local")["energy"] == ["not.is.null"])
     }
 }

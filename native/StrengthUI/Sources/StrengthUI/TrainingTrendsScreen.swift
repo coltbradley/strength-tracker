@@ -1,8 +1,9 @@
-// The Trends page (ST-134, TP-15; frames R1 to R3 and the cards of M1 to M3).
-// Read-only. Every word, number and stacking position is decided in
-// StrengthPresentation. Nothing rests on colour alone: a bar's parts keep one
-// order named in its key, estimates are striped, lines differ in weight, and
-// every chart has its newest week in words and a week-by-week list.
+// The Trends page (ST-134, TP-15; decision 2026-12-28) and the two pages
+// behind it, training load and running. Read-only. Every word, number and
+// stacking position is decided in StrengthPresentation. Nothing rests on
+// colour alone: a bar's parts keep one order named in its key, estimates are
+// striped, lines differ in weight, and every detail chart has its newest week
+// in words and a week-by-week list.
 
 #if canImport(SwiftUI)
 import Charts
@@ -18,40 +19,50 @@ public struct TrainingTrendsScreen: View {
     let unit: LoadUnit
     let today: String
     let reload: Int
+    let openLift: ((String, String) -> Void)?
     let openLifts: () -> Void
+    let openLoad: () -> Void
+    let openRunning: () -> Void
     let openBody: () -> Void
     let openSeason: (() -> Void)?
-    let openZones: (() -> Void)?
+
+    enum Noticed {
+        case loading
+        case failed
+        case loaded(NoticingModel?, String?)
+    }
 
     @State private var page: TrendsPage?
     @State private var leadBanner: String?
-    @State private var weeks = 26
+    @State private var noticed = Noticed.loading
 
-    /// `today` is the athlete's local date. `openLifts` and `openBody` go to the
-    /// screens that hold every lift's trend and the wellness charts. An app with
-    /// no sidebar passes `openSeason` and `openZones` too.
+    /// `today` is the athlete's local date. `openLift` gets an exercise's id
+    /// and name; without it a lift is not a button. An app with no sidebar
+    /// passes `openSeason` too.
     public init(reads: any TrainingTrendsReads, timeZone: TimeZone, unit: LoadUnit, today: String, reload: Int,
-                openLifts: @escaping () -> Void, openBody: @escaping () -> Void,
-                openSeason: (() -> Void)? = nil, openZones: (() -> Void)? = nil) {
+                openLift: ((String, String) -> Void)? = nil, openLifts: @escaping () -> Void, openLoad: @escaping () -> Void,
+                openRunning: @escaping () -> Void, openBody: @escaping () -> Void, openSeason: (() -> Void)? = nil) {
         self.reads = reads
         self.timeZone = timeZone
         self.unit = unit
         self.today = today
         self.reload = reload
+        self.openLift = openLift
         self.openLifts = openLifts
+        self.openLoad = openLoad
+        self.openRunning = openRunning
         self.openBody = openBody
         self.openSeason = openSeason
-        self.openZones = openZones
     }
 
     public var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 if let page {
-                    header(page)
                     LazyVGrid(columns: cardColumns(minimum: 420), spacing: 16) {
-                        ForEach(page.cards) { card($0) }
+                        ForEach(page.blocks.filter { $0 != .noticing || shows }) { block($0) }
                     }
+                    footer(page)
                 } else {
                     ProgressView().frame(maxWidth: .infinity, minHeight: 300)
                 }
@@ -63,64 +74,199 @@ public struct TrainingTrendsScreen: View {
             let lead = await reads.trendsLead()
             guard !Task.isCancelled else { return }
             page = TrendsPage.build(lead?.value)
-            leadBanner = lead.flatMap { Freshness.banner(stale: $0.stale, fetchedAt: $0.fetchedAt, timeZone: timeZone) }
+            leadBanner = lead.flatMap { TrendsText.age($0.stale, $0.fetchedAt, timeZone) }
         }
-    }
-
-    func header(_ page: TrendsPage) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text(page.label).font(Words.strong)
-                Spacer()
-                Picker("Window", selection: $weeks) {
-                    Text("26 weeks").tag(26)
-                    Text("52 weeks").tag(52)
-                }
-                .pickerStyle(.segmented)
-                .fixedSize()
+        // Read here, not in its block: with nothing to say there is no block.
+        .task(id: reload) {
+            let answer = await reads.noticing(TrendWindow.ending(today, weeks: 8))
+            guard !Task.isCancelled else { return }
+            if let answer {
+                noticed = .loaded(NoticingModel.build(answer.value, timeZone: timeZone), TrendsText.age(answer.stale, answer.fetchedAt, timeZone))
+            } else {
+                noticed = .failed
             }
-            if let note = page.note { NoteText(note) }
-            if let leadBanner { NoteText("Season: \(leadBanner)") }
-            if let openSeason { CardLink("Season and plan", action: openSeason).accessibilityIdentifier("open-season") }
         }
     }
 
-    @ViewBuilder func card(_ card: TrendsCard) -> some View {
-        let reads = reads
-        let window = TrendWindow.ending(today, weeks: weeks)
-        // The window is part of the key, so changing it reads again.
-        let key = reload * 100 + weeks
-        CardFrame(title: card.title) {
-            switch card {
-            case .load:
-                ReadView(reload: key, timeZone: timeZone, load: { await reads.loadTrend(window) }) { data in
-                    if let model = LoadTrendModel.build(data) { LoadCard(model: model) } else { NoteText(LoadTrendModel.empty) }
-                }
-            case .strength:
-                ReadView(reload: key, timeZone: timeZone, load: { await reads.strengthPanel(window) }) { data in
-                    StrengthCard(model: StrengthPanelModel.build(data, unit: unit), unit: unit)
-                }
-                CardLink("Every lift's trend", action: openLifts).accessibilityIdentifier("open-lift-trends")
-            case .legs:
-                ReadView(reload: key, timeZone: timeZone, load: { await reads.legsTrend(window) }) { LegsCard(model: LegsTrendModel.build($0)) }
-            case .intensity:
-                ReadView(reload: reload, timeZone: timeZone, load: { await reads.runIntensity(window) }) { data in
-                    IntensityCard(model: RunIntensityModel.build(data, timeZone: timeZone))
-                }
-                if let openZones { CardLink("Your thresholds and zones", action: openZones).accessibilityIdentifier("open-zones") }
-            case .feel:
-                ReadView(reload: reload, timeZone: timeZone, load: { await reads.feelSignals(window) }) { data in
-                    let facts = FeelTrend.facts(data)
-                    if facts.isEmpty { NoteText(FeelTrend.empty) } else {
-                        VStack(alignment: .leading, spacing: 10) {
-                            ForEach(facts) { FactView(fact: $0, prominent: false) }
-                            NoteText(WellnessModel.footer)
-                        }
+    var shows: Bool {
+        switch noticed {
+        case .loading, .loaded(nil, _): false
+        case .failed, .loaded: true
+        }
+    }
+
+    @ViewBuilder func block(_ block: TrendsBlock) -> some View {
+        switch block {
+        case .noticing: noticing
+        case .lifts: lifts
+        case .muscles: muscles
+        case .week: week
+        case .running: running
+        case .body: bodySignals
+        }
+    }
+
+    @ViewBuilder var noticing: some View {
+        switch noticed {
+        case .loading, .loaded(nil, _): EmptyView()
+        case .failed: CardFrame(title: TrendsBlock.noticing.title) { NoteText(TrendsText.failed) }
+        case .loaded(let model?, let age): NoticingCard(model: model, age: age, openLift: openLift)
+        }
+    }
+
+    var lifts: some View {
+        let reads = reads, window = TrendWindow.ending(today, weeks: 26)
+        return CardFrame(title: TrendsBlock.lifts.title) {
+            BlockRead(reload: reload, timeZone: timeZone, load: { await reads.strengthPanel(window) }) { data in
+                LiftsBlock(model: StrengthPanelModel.build(data, unit: unit), weeks: data.window.weeks, openLift: openLift)
+            }
+            Divider()
+            CardLink("All lifts", action: openLifts).accessibilityIdentifier("open-lift-trends")
+        }
+    }
+
+    var muscles: some View {
+        let reads = reads, window = TrendWindow.ending(today, weeks: MuscleSetsModel.weeks)
+        return CardFrame(title: TrendsBlock.muscles.title) {
+            BlockRead(reload: reload, timeZone: timeZone, load: { await reads.muscleSets(window) }) { data in
+                if let model = MuscleSetsModel.build(data) { MusclesBlock(model: model) } else { NoteText(MuscleSetsModel.empty) }
+            }
+        }
+    }
+
+    var week: some View {
+        let reads = reads, window = TrendWindow.ending(today, weeks: WeekSizeModel.weeks)
+        return CardFrame(title: TrendsBlock.week.title) {
+            BlockRead(reload: reload, timeZone: timeZone, load: { await reads.loadTrend(window) }) { data in
+                if let model = WeekSizeModel.build(data) { WeekSizeBlock(model: model) } else { NoteText(WeekSizeModel.empty) }
+            }
+            BlockRead(reload: reload, timeZone: timeZone, load: { await reads.lifting(window) }) { data in
+                Text(LiftedText.lastWeek(data, unit: unit)).font(Words.plainStrong).monospacedDigit().fixedSize(horizontal: false, vertical: true)
+            }
+            Divider()
+            CardLink("More about training load", action: openLoad).accessibilityIdentifier("open-load")
+        }
+    }
+
+    var running: some View {
+        let reads = reads, window = TrendWindow.ending(today, weeks: RunWeeksModel.weeks)
+        return CardFrame(title: TrendsBlock.running.title) {
+            BlockRead(reload: reload, timeZone: timeZone, load: { await reads.legsTrend(window) }) { data in
+                if let model = RunWeeksModel.build(data) { RunWeeksBlock(model: model) } else { NoteText(RunWeeksModel.empty) }
+            }
+            Divider()
+            CardLink("More about running", action: openRunning).accessibilityIdentifier("open-running")
+        }
+    }
+
+    var bodySignals: some View {
+        let reads = reads, window = TrendWindow.ending(today, weeks: 4)
+        return CardFrame(title: TrendsBlock.body.title) {
+            BlockRead(reload: reload, timeZone: timeZone, load: { await reads.body(window) }) { data in
+                if let model = BodyModel.build(data, unit: unit, timeZone: timeZone) { BodyBlock(model: model) } else { NoteText(BodyModel.empty) }
+            }
+            Divider()
+            CardLink("Body in detail", action: openBody).accessibilityIdentifier("open-body")
+        }
+    }
+
+    @ViewBuilder func footer(_ page: TrendsPage) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if let openSeason { CardLink("Season and plan", action: openSeason).accessibilityIdentifier("open-season") }
+            NoteText([page.label + ".", page.note, leadBanner].compactMap { $0 }.joined(separator: " "))
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .screenCard()
+    }
+}
+
+// MARK: The pages behind
+
+/// How far back a detail page looks.
+struct WindowPicker: View {
+    @Binding var weeks: Int
+    var body: some View {
+        Picker("How far back", selection: $weeks) {
+            Text("26 weeks").tag(26)
+            Text("52 weeks").tag(52)
+        }
+        .pickerStyle(.segmented)
+    }
+}
+
+/// "More about training load": the week's load against the usual, the two
+/// smoothed lines, and what the number is.
+public struct TrainingLoadScreen: View {
+    let reads: any TrainingTrendsReads
+    let timeZone: TimeZone
+    let today: String
+    let reload: Int
+    @State private var weeks = 26
+
+    public init(reads: any TrainingTrendsReads, timeZone: TimeZone, today: String, reload: Int) {
+        self.reads = reads
+        self.timeZone = timeZone
+        self.today = today
+        self.reload = reload
+    }
+
+    public var body: some View {
+        let reads = reads, window = TrendWindow.ending(today, weeks: weeks)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                WindowPicker(weeks: $weeks)
+                CardFrame(title: "Week by week") {
+                    // The window is part of the key, so changing it reads again.
+                    BlockRead(reload: reload * 100 + weeks, timeZone: timeZone, load: { await reads.loadTrend(window) }) { data in
+                        if let model = LoadTrendModel.build(data) { LoadCard(model: model) } else { NoteText(LoadTrendModel.empty) }
                     }
                 }
-                CardLink("Charts and weight, on Body", action: openBody).accessibilityIdentifier("open-body")
             }
+            .padding(16)
         }
+        .navigationTitle("Training load")
+    }
+}
+
+/// "More about running": distance, climbing, how hard each run was, and the
+/// thresholds.
+public struct RunningTrendsScreen: View {
+    let reads: any TrainingTrendsReads
+    let timeZone: TimeZone
+    let today: String
+    let reload: Int
+    let openZones: (() -> Void)?
+    @State private var weeks = 26
+
+    public init(reads: any TrainingTrendsReads, timeZone: TimeZone, today: String, reload: Int, openZones: (() -> Void)? = nil) {
+        self.reads = reads
+        self.timeZone = timeZone
+        self.today = today
+        self.reload = reload
+        self.openZones = openZones
+    }
+
+    public var body: some View {
+        let reads = reads, window = TrendWindow.ending(today, weeks: weeks)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                WindowPicker(weeks: $weeks)
+                CardFrame(title: "Week by week") {
+                    BlockRead(reload: reload * 100 + weeks, timeZone: timeZone, load: { await reads.legsTrend(window) }) { LegsCard(model: LegsTrendModel.build($0)) }
+                }
+                CardFrame(title: "How hard the runs were") {
+                    BlockRead(reload: reload, timeZone: timeZone, load: { await reads.runIntensity(window) }) { data in
+                        IntensityCard(model: RunIntensityModel.build(data, timeZone: timeZone))
+                    }
+                    if let openZones {
+                        Divider()
+                        CardLink("Your thresholds and zones", action: openZones).accessibilityIdentifier("open-zones")
+                    }
+                }
+            }
+            .padding(16)
+        }
+        .navigationTitle("Running")
     }
 }
 
@@ -130,6 +276,7 @@ public struct TrainingTrendsScreen: View {
 enum TrendInk {
     static let lift = Theme.accent
     static let run = Theme.info
+    static let other = Theme.controlOutline
 
     /// Stripes: an estimate, or time that could not be placed.
     static let striped = LinearGradient(
@@ -310,13 +457,19 @@ struct LoadCard: View {
                 }
             }
             .weekAxis(model.axis)
-            .chartYAxisLabel("AU per week")
+            .chartYAxisLabel("Training load per week")
             .chartXSelection(value: $day)
             .frame(height: 240)
             .chartSpoken(model.spoken)
             key
             ForEach(model.notes, id: \.self) { NoteText($0) }
             NoteText(LoadTrendModel.explainer)
+            DisclosureGroup {
+                NoteText(LoadTrendModel.formula).frame(maxWidth: .infinity, alignment: .leading)
+            } label: {
+                Text("What the number is").fingerHeight()
+            }
+            .font(Words.note)
             TextList(label: "Week by week", rows: model.weeks)
         }
     }
@@ -345,7 +498,7 @@ struct LoadCard: View {
     @ChartContentBuilder var barMarks: some ChartContent {
         ForEach(model.segments) { s in
             RectangleMark(xStart: .value("From", barStart(s.monday)), xEnd: .value("To", barEnd(s.monday)),
-                          yStart: .value("AU", s.low), yEnd: .value("AU", s.high))
+                          yStart: .value("Load", s.low), yEnd: .value("Load", s.high))
                 .foregroundStyle(style(s.part))
         }
         ForEach(model.floors, id: \.self) { MarkText(monday: $0, y: top($0), text: "+") }
@@ -354,7 +507,7 @@ struct LoadCard: View {
 
     @ChartContentBuilder var lineMarks: some ChartContent {
         ForEach(model.lines) { p in
-            LineMark(x: .value("Day", Double(p.day) + 0.5), y: .value("AU per week", p.value),
+            LineMark(x: .value("Day", Double(p.day) + 0.5), y: .value("Training load per week", p.value),
                      series: .value("Line", "\(p.line.rawValue)-\(p.stretch)"))
                 .foregroundStyle(Theme.text)
                 .lineStyle(StrokeStyle(lineWidth: p.line == .sixWeek ? 2.5 : 1, dash: p.solid ? [] : [4, 3]))
@@ -368,7 +521,7 @@ struct LoadCard: View {
         return switch part {
         case .lift: AnyShapeStyle(ink.lift)
         case .run: AnyShapeStyle(ink.run)
-        case .other: AnyShapeStyle(Color.gray)
+        case .other: AnyShapeStyle(ink.other)
         case .estimate: AnyShapeStyle(TrendInk.striped)
         }
     }
@@ -398,7 +551,7 @@ struct MarkText: ChartContent {
     }
 }
 
-// MARK: Legs
+// MARK: Running
 
 struct LegsCard: View {
     let model: LegsTrendModel
@@ -407,9 +560,6 @@ struct LegsCard: View {
         VStack(alignment: .leading, spacing: 14) {
             if let none = model.noRuns { NoteText(none) }
             ForEach(model.running) { WeeklyChartView(chart: $0, ink: TrendInk.run, height: 110) }
-            Text("Lower-body hard sets").font(Words.strong)
-            if let none = model.noSets { NoteText(none) } else { NoteText(LegsTrendModel.setsNote) }
-            ForEach(model.sets) { WeeklyChartView(chart: $0, ink: TrendInk.lift, height: 64) }
         }
     }
 }
@@ -460,113 +610,6 @@ struct WeeklyChartView: View {
                 .lineStyle(StrokeStyle(lineWidth: 1.5, dash: [3, 2]))
         }
         ForEach(chart.unknown, id: \.self) { MarkText(monday: $0, y: 0, text: "?") }
-        if let rule = chart.rule {
-            RuleMark(y: .value("Minimum dose", rule)).foregroundStyle(Theme.text).lineStyle(StrokeStyle(lineWidth: 1))
-        }
-    }
-}
-
-// MARK: Strength
-
-struct StrengthCard: View {
-    let model: StrengthPanelModel
-    let unit: LoadUnit
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            if model.lifts.isEmpty { NoteText(StrengthPanelModel.empty) }
-            ForEach(model.lifts) { PanelLiftView(lift: $0, axis: model.axis, unit: unit) }
-            if model.lifts.contains(where: { !$0.weeks.isEmpty }) { NoteText(StrengthPanelModel.bandNote) }
-            if !model.benchmarks.isEmpty {
-                Text("Benchmarks, last 12 weeks").font(Words.strong)
-                ForEach(model.benchmarks) { b in
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(b.name).font(Words.noteStrong).lineLimit(1)
-                        NoteText(b.title)
-                        SeriesView(series: b, axis: model.benchmarkAxis)
-                    }
-                }
-            }
-        }
-    }
-}
-
-struct PanelLiftView: View {
-    let lift: PanelLift
-    let axis: WeekAxis
-    let unit: LoadUnit
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(lift.name).font(Words.strong).lineLimit(1)
-                if lift.pinned { Text("Pinned").font(Words.note).foregroundStyle(Theme.textDim) }
-            }
-            if let series = lift.series {
-                NoteText(series.title)
-                SeriesView(series: series, axis: axis)
-            } else {
-                Text(lift.headline).font(Words.plain).monospacedDigit().fixedSize(horizontal: false, vertical: true)
-                if let detail = lift.detail { NoteText(detail) }
-                if !lift.weeks.isEmpty {
-                    Chart { marks }
-                        .weekAxis(axis)
-                        .chartYScale(domain: .automatic(includesZero: false))
-                        .chartYAxis { AxisMarks(values: .automatic(desiredCount: 3)) }
-                        .chartYAxisLabel("e1RM, \(unit.rawValue)")
-                        .frame(height: 120)
-                        .chartSpoken(lift.spoken)
-                    NoteText(lift.weeks.contains(where: \.repPr) ? "Dots are each week's best; a star had a rep PR. The line is the middle of three weeks." : "Dots are each week's best. The line is the middle of three weeks.")
-                    TextList(label: "Week by week", rows: lift.texts)
-                }
-            }
-        }
-    }
-
-    @ChartContentBuilder var marks: some ChartContent {
-        ForEach(lift.weeks) { w in
-            if let low = w.low, let high = w.high {
-                RectangleMark(xStart: .value("From", Double(w.monday)), xEnd: .value("To", Double(w.monday + 7)),
-                              yStart: .value("Band low", low), yEnd: .value("Band high", high))
-                    .foregroundStyle(Theme.textDim.opacity(0.25))
-            }
-        }
-        ForEach(lift.weeks) { w in
-            if let median = w.median {
-                LineMark(x: .value("Week", Double(w.monday) + 3.5), y: .value("Middle of three weeks", median),
-                         series: .value("Stretch", w.stretch))
-                    .foregroundStyle(Theme.text)
-                    .lineStyle(StrokeStyle(lineWidth: 1.5))
-            }
-        }
-        ForEach(lift.weeks) { w in
-            PointMark(x: .value("Week", Double(w.monday) + 3.5), y: .value("Best e1RM", w.best))
-                .symbol(w.repPr ? BasicChartSymbolShape.asterisk : BasicChartSymbolShape.circle)
-                .symbolSize(w.repPr ? 60 : 24)
-                .foregroundStyle(TrendInk.lift)
-        }
-    }
-}
-
-/// Sessions at one load: points only, because nothing is known between them.
-struct SeriesView: View {
-    let series: BenchmarkSeries
-    let axis: WeekAxis
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(series.headline).font(Words.plain).monospacedDigit()
-            Chart(series.points) { p in
-                PointMark(x: .value("Day", Double(p.day) + 0.5), y: .value(series.title, p.value))
-                    .symbolSize(24)
-                    .foregroundStyle(TrendInk.lift)
-            }
-            .weekAxis(axis)
-            .chartYAxis { AxisMarks(values: .automatic(desiredCount: 3)) }
-            .frame(height: 80)
-            .chartSpoken("\(series.name). \(series.title). \(series.headline)")
-            TextList(label: "Session by session", rows: series.texts)
-        }
     }
 }
 
