@@ -1,6 +1,7 @@
 // The app's composition root: auth, the per-account log and cache, the upload
 // worker, and the triggers that run it (append, foreground, network, backoff).
 
+import CryptoKit
 import CoreBridge
 import ErrorReports
 import Foundation
@@ -764,6 +765,16 @@ enum PlanOperations {
         let id = UUID().uuidString.lowercased()
         UserDefaults.standard.set(id, forKey: key)
         return id
+    }
+
+    /// The id of a copy's nth row. The same at every try: a resend that differs
+    /// in anything is refused as another change (`mutation_id_reused`).
+    static func rowId(_ operation: String, _ n: Int) -> String {
+        var b = Array(SHA256.hash(data: Data("\(operation):\(n)".utf8)).prefix(16))
+        b[6] = (b[6] & 0x0F) | 0x80
+        b[8] = (b[8] & 0x3F) | 0x80
+        let id = UUID(uuid: (b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7], b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]))
+        return id.uuidString.lowercased()
     }
 
     static func done(owner: String, intent: String) {

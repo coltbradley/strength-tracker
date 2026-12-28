@@ -254,7 +254,7 @@ struct DayEditorView: View {
         defer { busy = false }
         do {
             let copies = rows.enumerated().map { i, r in
-                PrescriptionInsert.copy(r, id: UUID().uuidString.lowercased(), plannedWorkoutId: op, position: i)
+                PrescriptionInsert.copy(r, id: PlanOperations.rowId(op, i), plannedWorkoutId: op, position: i)
             }
             _ = try await account.plans.createDay(ownerId: account.ownerId, operationId: op, programId: workout.programId,
                                                   label: name, scheduledDate: nil, isTemplate: true, prescriptions: copies)
@@ -557,7 +557,7 @@ struct TemplatePicker: View {
         do {
             let src = try await account.plans.rows(of: t.id)
             let copies = src.enumerated().map { i, r in
-                PrescriptionInsert.copy(r, id: UUID().uuidString.lowercased(), plannedWorkoutId: op, position: i)
+                PrescriptionInsert.copy(r, id: PlanOperations.rowId(op, i), plannedWorkoutId: op, position: i)
             }
             _ = try await account.plans.createDay(ownerId: account.ownerId, operationId: op, programId: programId, label: t.label,
                                                   scheduledDate: date, isTemplate: false, prescriptions: copies)
