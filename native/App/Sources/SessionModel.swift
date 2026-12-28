@@ -862,6 +862,24 @@ final class SessionModel {
         return true
     }
 
+    /// The set RPE is for just now, when it is the one just logged (Session.tsx restedSet).
+    func ratedSet(_ e: Entry) -> SetRow? {
+        guard let last = lastSet?.row else { return nil }
+        let isResting = rest.rest?.sessionId == session.id && !rest.isOver
+        let run = round(of: e, nextKind(e))
+        let isMidRound = run.members.count > 1 && !SupersetRounds.logDecision(members: run.members, mine: run.mine).recordsRest
+        let isTicked = last.loadKg == 0 && last.reps == 0 && last.durationSeconds == nil
+        return RpeKey.ratesLastSet(isResting: isResting, isMidRound: isMidRound, canRateLast: !isTicked) ? last : nil
+    }
+
+    /// Rate a logged set, and nothing else about it: a correction, as every change to one is.
+    @discardableResult
+    func rate(_ s: SetRow, _ rpe: Double?) -> Bool {
+        // Fixed or removed since the question was asked.
+        guard sets.contains(where: { $0.row.id == s.id }) else { return false }
+        return correct(s, load: correctionPrefill(s).text, reps: s.reps, seconds: s.durationSeconds, rpe: rpe, setType: s.setType)
+    }
+
     /// Take a set back (Session.tsx voidSet): a void, never a delete.
     func remove(_ s: SetRow) -> Bool {
         error = nil

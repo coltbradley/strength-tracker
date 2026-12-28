@@ -15,7 +15,6 @@ struct SessionView: View {
     @State private var fixing: SetRow?
     @State private var finishing = false
     @State private var adding = false
-    @State private var showRpe = false
     @State private var noting: SetRow?
     @State private var skipping: Entry?
     @State private var swapping: Entry?
@@ -64,7 +63,7 @@ struct SessionView: View {
                     if mode == .focus { focusBody } else { listBody }
                 }
                 .frame(maxHeight: .infinity)
-                Dock(model: model, namesExercise: mode == .list, fixing: $fixing, showRpe: $showRpe, noting: $noting,
+                Dock(model: model, namesExercise: mode == .list, noting: $noting,
                      skipping: $skipping, addingSet: $addingSet, finish: { finishing = true })
             }
             .background(Theme.paper.ignoresSafeArea())
@@ -608,13 +607,15 @@ struct Dock: View {
     @Bindable var model: SessionModel
     /// List has no exercise at the top, so the dock says which one this is.
     let namesExercise: Bool
-    @Binding var fixing: SetRow?
-    @Binding var showRpe: Bool
     @Binding var noting: SetRow?
     @Binding var skipping: Entry?
     @Binding var addingSet: Bool
     let finish: () -> Void
     @FocusState private var loadFocused: Bool
+    /// What the open RPE row is for. Fixed when it opens: the rest may end under the thumb.
+    @State private var rating: Rating?
+
+    enum Rating: Equatable { case next, logged(SetRow) }
 
     var entry: Entry? { model.entries.first { $0.id == model.openEntryId } }
 
@@ -645,6 +646,7 @@ struct Dock: View {
                 }
             }
         }
+        .onChange(of: model.openEntryId) { _, _ in rating = nil }
         .padding(.horizontal, Tokens.s6)
         .padding(.top, Tokens.s8)
         .padding(.bottom, Tokens.s4)
@@ -715,26 +717,13 @@ struct Dock: View {
                     .frame(width: 150)
                 }
             }
-            if showRpe { rpeRow(d) }
-            HStack(spacing: Tokens.s4) {
-                Button(d.wrappedValue.rpe.map { "RPE \(jsNumberText($0))" } ?? "RPE") { showRpe.toggle() }
-                    .buttonStyle(KeyButtonStyle(selected: d.wrappedValue.rpe != nil))
-                Button("Note") { noting = model.lastSet?.row }
-                    .buttonStyle(KeyButtonStyle())
-                    .disabled(model.lastSet == nil)
-                    .opacity(model.lastSet == nil ? 0.5 : 1)
-                    .accessibilityIdentifier("note")
-                Button(model.skips[e.id] == nil ? "Skip" : "Unskip") {
-                    if model.skips[e.id] == nil { skipping = e } else { model.unskip(e) }
-                }
-                .buttonStyle(KeyButtonStyle())
-                .accessibilityIdentifier("skip")
-            }
+            if let rating { rpeRow(rating, d) }
+            keys(e, d)
         }
         Button("Log set") {
             loadFocused = false
             if model.log(e, draft: d.wrappedValue) {
-                showRpe = false
+                rating = nil
                 addingSet = false
             }
         }
@@ -757,16 +746,55 @@ struct Dock: View {
         }
     }
 
-    /// One tap rates the set and puts the grid away; the key then reads "RPE 8".
-    func rpeRow(_ d: Binding<Draft>) -> some View {
-        KeyGrid(values: Rpe.choices) { v in
-            Button(jsNumberText(v)) {
-                d.wrappedValue.rpe = d.wrappedValue.rpe == v ? nil : v
-                showRpe = false
+    func keys(_ e: Entry, _ d: Binding<Draft>) -> some View {
+        HStack(spacing: Tokens.s4) {
+            rpeKey(model.ratedSet(e), d)
+            Button("Note") { noting = model.lastSet?.row }
+                .buttonStyle(KeyButtonStyle())
+                .disabled(model.lastSet == nil)
+                .opacity(model.lastSet == nil ? 0.5 : 1)
+                .accessibilityIdentifier("note")
+            Button(model.skips[e.id] == nil ? "Skip" : "Unskip") {
+                if model.skips[e.id] == nil { skipping = e } else { model.unskip(e) }
             }
-            .buttonStyle(KeyButtonStyle(selected: d.wrappedValue.rpe == v, size: 18))
-            .accessibilityLabel("RPE \(jsNumberText(v))")
+            .buttonStyle(KeyButtonStyle())
+            .accessibilityIdentifier("skip")
         }
+    }
+
+    /// `last`: the set just logged, while it is the one to rate.
+    func rpeKey(_ last: SetRow?, _ d: Binding<Draft>) -> some View {
+        let rpe = last == nil ? d.wrappedValue.rpe : last?.rpe
+        return Button(rpe.map { "RPE \(jsNumberText($0))" } ?? "RPE") {
+            rating = rating == nil ? last.map { .logged($0) } ?? .next : nil
+        }
+        .buttonStyle(KeyButtonStyle(selected: rpe != nil))
+        .accessibilityHint(last == nil ? "Rates the next set" : "Rates the set just logged")
+        .accessibilityIdentifier("rpe")
+    }
+
+    /// One tap rates the set and puts the grid away; the key then reads "RPE 8".
+    func rpeRow(_ rating: Rating, _ d: Binding<Draft>) -> some View {
+        var last: SetRow?
+        if case let .logged(s) = rating { last = s }
+        let rpe = last == nil ? d.wrappedValue.rpe : last?.rpe
+        return VStack(alignment: .leading, spacing: Tokens.s4) {
+            Text(RpeKey.question(last: last.map(model.describe))).font(Words.noteStrong).foregroundStyle(Theme.text)
+                .accessibilityIdentifier("rpe-question")
+            KeyGrid(values: Rpe.choices) { v in
+                Button(jsNumberText(v)) { rate(rating, rpe == v ? nil : v, d) }
+                    .buttonStyle(KeyButtonStyle(selected: rpe == v, size: 18))
+                    .accessibilityLabel("RPE \(jsNumberText(v))")
+            }
+        }
+    }
+
+    func rate(_ rating: Rating, _ rpe: Double?, _ d: Binding<Draft>) {
+        switch rating {
+        case .next: d.wrappedValue.rpe = rpe
+        case let .logged(s): model.rate(s, rpe)
+        }
+        self.rating = nil
     }
 
     func caption(_ d: Draft) -> String {
