@@ -598,7 +598,7 @@ struct FuelHistoryView: View {
             .chartXScale(domain: .automatic(includesZero: false))
             .chartYScale(domain: .automatic(includesZero: true))
             .chartXAxis {
-                AxisMarks { value in
+                AxisMarks(values: .automatic(desiredCount: 3)) { value in
                     AxisGridLine().foregroundStyle(Theme.ruleHair)
                     AxisValueLabel { if let h = value.as(Double.self) { Text("\(h.formatted(.number.precision(.fractionLength(0...1)))) h").font(Words.small) } }
                 }

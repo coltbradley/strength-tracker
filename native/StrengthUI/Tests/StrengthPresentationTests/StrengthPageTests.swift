@@ -281,7 +281,7 @@ struct BlockReportTests {
     func lifts() async throws {
         let r = try await Self.report(), by = Dictionary(uniqueKeysWithValues: r.rows.map { ($0.id, $0) })
         #expect(by["Barbell_Squat"]?.isSaid == true && by["Barbell_Squat"]?.change.hasPrefix("Up ") == true)
-        #expect(by["Barbell_Bench_Press"]?.change == "About the same")
+        #expect(by["Barbell_Bench_Press"]?.isSaid == false && by["Barbell_Bench_Press"]?.change == "+2.4 kg")
         #expect(by["Split_Squat"]?.change == "9 reps, then 12 reps, at 48 kg")
         #expect(r.bodyweight?.change.hasPrefix("Up ") == true, "\(String(describing: r.bodyweight))")
     }

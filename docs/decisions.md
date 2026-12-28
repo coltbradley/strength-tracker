@@ -10888,3 +10888,13 @@ page: Program has them, and there they can be opened.
 - **The "This week" widget opens the whole Record,** unfiltered, with this week at its top. It used to leave the Record on Endurance.
 - **Run totals begin the week on the chosen day,** as the Record does, and so does that widget. They are added up on the device from
   single runs. Weeks that the server adds up (`v_legs_weekly`, `v_weekly_summary`) still begin on Monday.
+
+## 2026-12-28: Names under charts, one history in the sample, and where "On track" is
+
+- **Names under charts:** one rule (`AxisLabels`) keeps every n-th name that has room at the width and text size drawn;
+  each chart only says what its months or days are called.
+- **Three figures for one lift are three questions:** Strength shows the newest session, a block's report the middle of
+  its first and last three sessions, "Did it help?" the best of the days before and after. All come from `v_e1rm`, and
+  the last two say so beside the figure.
+- **The sample has one lifting history** (`FixtureReads.lifted`). Each page used to make up its own, so they disagreed.
+- **On track is on the race's page.** Races and season has one line to it, and the card itself only while no race is ahead.
