@@ -42,7 +42,7 @@ public enum DeskPage: Hashable, Sendable {
     case activity(String)
     /// The name where the row that led here had it.
     case lift(id: String, name: String?)
-    case allLifts, load, running, zones, body
+    case allLifts, load, running, zones, body, bothSides
 
     /// The window's title; nil for a page that says its own name.
     public var title: String? {
@@ -54,6 +54,7 @@ public enum DeskPage: Hashable, Sendable {
         case .running: "Running"
         case .zones: "Zones"
         case .body: "Body"
+        case .bothSides: BothSides.title
         }
     }
 
@@ -68,6 +69,7 @@ public enum DeskPage: Hashable, Sendable {
         case .running: "running"
         case .zones: "zones"
         case .body: "body"
+        case .bothSides: "both-sides"
         }
     }
 }
