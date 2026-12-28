@@ -429,8 +429,13 @@ struct RecordView: View {
         let (page, zone) = await (answer, AccountDay.zone(named))
         guard !Task.isCancelled else { return }
         if let page, let zone {
+            // Thousands of rows are put into words here: not on the thread the letters are typed on.
+            let made = await Task.detached(priority: .userInitiated) {
+                RecordTimeline.build(history: nil, activities: page.value, lifts: nil, today: AccountDay(Date(), zone).today, timeZone: zone)
+            }.value
+            guard !Task.isCancelled else { return }
             activitiesRead = page
-            activities = RecordTimeline.build(history: nil, activities: page.value, lifts: nil, today: AccountDay(Date(), zone).today, timeZone: zone)
+            activities = made
         }
         activitiesFailed = page == nil || zone == nil
     }
