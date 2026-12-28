@@ -83,6 +83,19 @@ final class ProgramMonthTests: XCTestCase {
         XCTAssertEqual(name.label, thisMonth, "a swipe turns the month and chooses no day")
         XCTAssertTrue(today.isSelected)
 
+        // Lifting done without a plan is on its day, and opens as any finished session.
+        let free = app.buttons["month-day-\(iso(-13))"]
+        if free.exists {
+            XCTAssertTrue(free.label.contains("Lifting done"), free.label)
+            reveal(free, app)
+            free.tap()
+            reveal(app.buttons["done-lifting-past-2"], app)
+            shot(app, "program-month-unplanned", theme)
+            app.buttons["done-lifting-past-2"].tap()
+            XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 5))
+            app.buttons["Done"].tap()
+        }
+
         // A day that is done opens its session, and the week opens on the same day.
         let done = app.buttons["month-day-\(iso(-6))"]
         if done.exists {

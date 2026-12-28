@@ -19,7 +19,7 @@ public struct ProgramMonth: Equatable, Sendable {
     }
 
     public struct Mark: Equatable, Sendable, Identifiable {
-        public var id: String { symbol }
+        public var id: String { "\(symbol) \(state)" }
         public var kind: Kind
         /// An SF Symbol: the sport is never told by colour alone.
         public var symbol: String
@@ -110,11 +110,14 @@ public struct ProgramMonth: Equatable, Sendable {
         /// Days of the coach's plan that could not be read.
         public var unread: Set<String>
         public var done: [String: [DoneActivity]]
+        /// Lifting that no planned day here stands for.
+        public var lifted: [String: [DoneLifting]]
         public var races: [RaceDay]
         public var phases: [PlanPhase]
 
         public init(day: String, startsOn: Int, today: String, lifts: [Lift] = [], read: ClosedRange<String>? = nil, runs: [PlannedRun] = [],
-                    unread: Set<String> = [], done: [String: [DoneActivity]] = [:], races: [RaceDay] = [], phases: [PlanPhase] = []) {
+                    unread: Set<String> = [], done: [String: [DoneActivity]] = [:], lifted: [String: [DoneLifting]] = [:],
+                    races: [RaceDay] = [], phases: [PlanPhase] = []) {
             self.day = day
             self.startsOn = startsOn
             self.today = today
@@ -123,6 +126,7 @@ public struct ProgramMonth: Equatable, Sendable {
             self.runs = runs
             self.unread = unread
             self.done = done
+            self.lifted = lifted
             self.races = races
             self.phases = phases
         }
@@ -146,8 +150,11 @@ public struct ProgramMonth: Equatable, Sendable {
         var marks: [Mark] = [], words = races.map { "Race: \($0.name)" }
 
         let mark = PlanDayMark.of(lifts.map(\.work), on: d, today: f.today)
+        let lifted = f.lifted[d] ?? []
         if let state = Self.state(mark) { marks.append(Mark(kind: .lift, symbol: liftSymbol, state: state)) }
-        words += lifts.map { Self.said($0, d, f.today) }
+        // Beside a planned one that was not done, and not in its place.
+        if !lifted.isEmpty, mark != .done { marks.append(Mark(kind: .lift, symbol: liftSymbol, state: .done)) }
+        words += lifts.map { Self.said($0, d, f.today) } + lifted.map(\.spoken)
         if lifts.isEmpty, !isRead { words.append("Lifting not read yet") }
 
         // A coach's race is the race, once.

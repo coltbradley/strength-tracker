@@ -593,7 +593,7 @@ extension Account {
 /// A finished planned day: its session, and what Today says of it.
 struct FinishedDay: Identifiable {
     let summary: SessionSummary
-    let title: String
+    let title: String?
     let sets: SetTally?
     var id: String { summary.id }
 }

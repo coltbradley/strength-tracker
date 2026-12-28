@@ -10310,4 +10310,6 @@ It opens from Trends, and from one line on Today on Sunday from 17:00 and on Mon
   each week. Each month is saved whole, shown first from its copy, and stands for 60 seconds. No neighbour is read ahead.
 - **Blocks** are named over the week they start in and over the first one. They are the plan's dates, not the confirmed phase.
 - **In the largest type** the month is a list of its days, and the chosen one opens in its place.
-- A lifting session done off the plan shows in Record only, as in the week.
+- **All lifting done is shown.** A finished session with sets that no planned day on screen stands for is on the day it was
+  done, in the month and in the week's day details, and opens as in Record. It comes from Record's own list. The counts
+  stay the plan's, with "2 unplanned" beside them. The week's strip itself is as it was.
