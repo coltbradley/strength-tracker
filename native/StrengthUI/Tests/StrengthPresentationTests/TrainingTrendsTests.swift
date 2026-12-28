@@ -14,12 +14,12 @@ private func lead(_ season: String?, _ phases: [String?] = []) -> LeadSnapshot {
 struct TrendsPageTests {
     @Test("running comes right after the first block when it leads, and every block is there in every lead")
     func order() {
-        let usual: [TrendsBlock] = [.noticing, .lifts, .muscles, .week, .running, .body]
+        let usual: [TrendsBlock] = [.noticing, .lifts, .running, .body, .season, .week, .muscles]
         for season in ["strength", "balanced"] {
             let page = TrendsPage.build(lead(season, [nil, nil]))
             #expect(page.blocks == usual && page.focus.rawValue == season)
         }
-        #expect(TrendsPage.build(lead("endurance")).blocks == [.noticing, .running, .lifts, .muscles, .week, .body])
+        #expect(TrendsPage.build(lead("endurance")).blocks == [.noticing, .running, .lifts, .body, .season, .week, .muscles])
     }
 
     @Test("a phase's own lead wins over the season's; one that names none inherits")
@@ -41,7 +41,7 @@ struct TrendsPageTests {
         #expect(no.label == "No focus set" && no.note == nil)
         let unread = TrendsPage.build(nil)
         #expect(unread.focus == .unknown && unread.note != nil)
-        #expect(no.blocks.count == 6 && unread.blocks.count == 6)
+        #expect(no.blocks.count == 7 && unread.blocks.count == 7)
         #expect(TrendsPage.build(lead(nil)).label == "No focus set")
     }
 
@@ -54,6 +54,9 @@ struct TrendsPageTests {
         #expect(axis.ticks.map(\.label) == ["Jul", "Aug", "Sep", "Oct", "Nov"], "December has one week, too little for its name")
         let short = WeekAxis(TrendWindow.ending("2026-12-23", weeks: 12))
         #expect(short.ticks.map(\.label) == ["Nov", "Dec"], "October is the tail of a month and three weeks of December are enough")
+        // Three years: a tick each quarter, and January says which year.
+        let long = WeekAxis(TrendWindow.ending("2026-12-08", weeks: 156))
+        #expect(long.ticks.count <= 13 && long.ticks.map(\.label).contains("2026") && long.ticks.map(\.label).contains("Jul") && !long.ticks.map(\.label).contains("Aug"))
         #expect(axis.monday(of: day("2026-12-13")) == day("2026-12-07"))
         #expect(axis.monday(of: day("2026-12-14")) == nil)
     }
@@ -201,44 +204,22 @@ struct LegsTrendTests {
     }
 }
 
-@Suite("Strength panel")
-struct StrengthPanelTests {
-    func lift(_ chart: String = "e1rm", kind: String? = nil, kg: Double? = nil) -> PrimaryLift {
-        PrimaryLift(exerciseId: "sq", exerciseName: "Squat", slot: 1, pinned: false, chart: chart, fixedKind: kind, fixedLoadKg: kg)
-    }
-
-    func week(_ start: String, _ kg: Double, points: Int = 3, status: String = "steady", compare: String? = "2026-11-02") -> PrimaryLiftWeek {
-        PrimaryLiftWeek(exerciseId: "sq", weekStart: start, bestE1rmKg: kg, e1rmSets: 5, sessions: 2, repPrs: 1, medianE1rmKg: kg, medianPoints: points,
-                        bandLowKg: 95, bandHighKg: 105, compareWeekStart: compare, status: status)
-    }
-
+@Suite("At one weight")
+struct OneWeightTests {
     func point(_ id: String, _ date: String, _ value: Double, kg: Double = 0, kind: String = "hold_time") -> BenchmarkPoint {
         BenchmarkPoint(exerciseId: id, kind: kind, loadKg: kg, measure: kind == "hold_time" ? "seconds" : "reps", sessionId: "\(date)-\(kg)", localDate: date, bestValue: value)
     }
 
-    func model(_ lifts: [PrimaryLift], _ weeks: [PrimaryLiftWeek] = [], fixed: [BenchmarkPoint] = [], benchmarks: [BenchmarkPoint] = [], unit: LoadUnit = .kg) -> StrengthPanelModel {
-        StrengthPanelModel.build(StrengthPanelData(window: window, lifts: lifts, weeks: weeks, fixed: fixed, benchmarks: benchmarks,
-                                                   names: [ExerciseName(id: "plank", name: "Plank")]), unit: unit)
+    func rows(_ points: [BenchmarkPoint], main: [PrimaryLift] = []) -> [LiftRow] {
+        OneWeight.rows(StrengthPanelData(window: window, lifts: main, weeks: [], fixed: [], benchmarks: points, names: [ExerciseName(id: "plank", name: "Plank")]), unit: .kg)
     }
 
-    @Test("one week is one point: no trend is claimed from it")
-    func onePoint() {
-        let l = model([lift()], [week("2026-11-30", 100, points: 1, status: "not_enough_data", compare: nil)]).lifts[0]
-        #expect(l.value == "100 kg" && l.status == "Too few weeks to say" && l.was == nil && l.line.count == 1)
-    }
-
-    @Test("now and then are two server values; a missed week breaks the line")
-    func gap() {
-        let l = model([lift()], [week("2026-11-09", 98), week("2026-11-16", 99), week("2026-11-30", 100, status: "up")]).lifts[0]
-        #expect(l.line.map(\.stretch) == [0, 0, 1])
-        #expect(l.value == "100 kg" && l.status == "Up" && l.was == "98 kg in early November")
-        #expect(l.spoken == "Squat. 100 kg. Up. It was 98 kg in early November")
-    }
-
-    @Test("a lift left for four weeks says when, not that it is steady")
-    func old() {
-        #expect(model([lift()], [week("2026-10-19", 98), week("2026-11-09", 98)]).lifts[0].status == "Last in early November")
-        #expect(model([lift()], [week("2026-11-16", 98)]).lifts[0].status == "Steady")
+    @Test("a row needs two sessions at one load, and a main lift has its own")
+    func benchmarks() {
+        #expect(rows([point("plank", "2026-11-01", 60), point("plank", "2026-11-08", 50, kg: 10)]).isEmpty)
+        let two = [point("plank", "2026-11-01", 60), point("plank", "2026-11-26", 75)], b = rows(two)
+        #expect(b.map(\.value) == ["75 s"] && b.first?.status == "Longest hold, no added weight" && b.first?.was == "60 s in early November")
+        #expect(rows(two, main: [PrimaryLift(exerciseId: "plank", exerciseName: "Plank", slot: 1, pinned: false, chart: "fixed_load", fixedKind: "hold_time", fixedLoadKg: 0)]).isEmpty)
     }
 
     @Test("the same percentage is the same height on every line, and small moves stay small")
@@ -248,33 +229,6 @@ struct StrengthPanelTests {
         #expect(abs(span(two[0]) - 1) < 1e-9 && abs(span(two[1]) - 1) < 1e-9)
         #expect(span(LiftRow.draw([[(0, 100), (7, 101)]], from: 0, to: 7)[0]) < 0.11)
         #expect(LiftRow.draw([[], [(0, 5)]], from: 0, to: 0).map(\.count) == [0, 1])
-    }
-
-    @Test("loads print through the one formatter in the lifter's unit")
-    func pounds() {
-        #expect(model([lift()], [week("2026-11-30", 142.3)], unit: .lb).lifts[0].value == DisplayLoad.formatLoadWithUnit(142.3, .lb))
-    }
-
-    @Test("a lift with nothing in the window stays on the panel and says so")
-    func nothing() {
-        #expect(model([lift()]).lifts[0].status == "No sets of 1 to 8 reps with weight in this time")
-        #expect(model([lift("no_data")]).lifts[0].status == "Nothing logged yet")
-    }
-
-    @Test("a fixed-load lift shows only the series the server named")
-    func fixed() {
-        let l = model([lift("fixed_load", kind: "unilateral", kg: 48)], fixed: [
-            point("sq", "2026-11-10", 10, kg: 48, kind: "unilateral"), point("sq", "2026-12-01", 12, kg: 48, kind: "unilateral"),
-            point("sq", "2026-12-01", 5, kg: 60, kind: "unilateral"),
-        ]).lifts[0]
-        #expect(l.value == "12 reps" && l.status == "One side, 48 kg total" && l.was == "10 reps in early November" && l.line.isEmpty)
-    }
-
-    @Test("a benchmark needs two sessions at one load")
-    func benchmarks() {
-        #expect(model([], benchmarks: [point("plank", "2026-11-01", 60), point("plank", "2026-11-08", 50, kg: 10)]).benchmarks.isEmpty)
-        let b = model([], benchmarks: [point("plank", "2026-11-01", 60), point("plank", "2026-11-26", 75)]).benchmarks
-        #expect(b.map(\.value) == ["75 s"] && b.first?.status == "Longest hold, no added weight")
     }
 }
 
@@ -411,7 +365,7 @@ struct WeekSizeTests {
         #expect(page.shown(place).first == .noticing)
         place = NoticePlace()
         place.heard(true, isPageShown: true)
-        #expect(page.shown(place).last == .noticing && page.shown(place).count == 6)
+        #expect(page.shown(place).last == .noticing && page.shown(place).count == 7)
         place.opened()
         #expect(page.shown(place).first == .noticing)
     }
@@ -495,7 +449,7 @@ struct RunIntensityTests {
             anchor("critical_speed", "training_bests", 4),
         ])
         #expect(m.anchors.map(\.value) == ["4:10 /km", "146 bpm"])
-        #expect(m.anchors[0].detail == "from training bests, may be conservative · medium confidence · measured Sat 12 Sep")
+        #expect(m.anchors[0].detail == "Probably a little low · from training bests · measured Sat 12 Sep")
         #expect(m.anchors[1].detail?.hasSuffix("stale: a break of 14 or more days since") == true)
         #expect(m.anchorNote?.contains("not used") == true)
     }
@@ -525,8 +479,8 @@ struct BodyRowsTests {
     func fixtures() async throws {
         let reads = FixtureReads()
         #expect(TrendsPage.build(try #require(await reads.trendsLead()).value).focus == .strength)
-        let strength = StrengthPanelModel.build(try #require(await reads.strengthPanel(window)).value, unit: .kg)
-        #expect(strength.lifts.count == 4 && strength.lifts.allSatisfy { $0.was != nil } && strength.benchmarks.count == 1)
+        let panel = try #require(await reads.strengthPanel(MainLifts.window("2026-12-08"))).value
+        #expect(MainLifts.build(panel, range: .quarter, unit: .kg).rows.count == 4 && OneWeight.rows(panel, unit: .kg).count == 1)
         #expect(NoticingModel.build(try #require(await reads.noticing(window)).value, timeZone: utc)?.lines.count == 3)
         #expect(MuscleSetsModel.build(try #require(await reads.muscleSets(.ending("2026-12-08", weeks: 8))).value)?.others.isEmpty == false)
         let twelve = TrendWindow.ending("2026-12-08", weeks: 12)

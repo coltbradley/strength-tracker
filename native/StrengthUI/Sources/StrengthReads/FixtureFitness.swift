@@ -1,4 +1,4 @@
-// Made-up months of running for the Fitness page and "Your climbs": one path
+// Made-up months of running for the Running page and Climbs: one path
 // round a hill that is not on any map (the middle of an ocean), and roads.
 
 import Foundation

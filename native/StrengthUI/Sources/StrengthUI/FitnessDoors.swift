@@ -1,4 +1,4 @@
-// The ways from one run to the pages about many: "Your climbs" and Fitness. As
+// The ways from one run to the pages about many: Climbs and Running. As
 // with a race's page, the iPhone pushes them here and the Mac's window opens
 // them itself, for the whole pane.
 
@@ -9,7 +9,7 @@ import StrengthStyle
 import SwiftUI
 
 public enum FitnessDoor: String, Hashable, Identifiable, Sendable {
-    case climbs, fitness
+    case climbs, running
     public var id: String { rawValue }
 }
 
@@ -31,7 +31,7 @@ struct FitnessDoorLink: View {
 
     var body: some View {
         if let open {
-            CardLink(door == .climbs ? Climbs.title : "Are you getting fitter?") { open(door) }
+            CardLink(door == .climbs ? Climbs.title : Fitness.title) { open(door) }
                 .accessibilityIdentifier("run-open-\(door.rawValue)")
         }
     }
@@ -41,7 +41,7 @@ extension View {
     /// `reads` that cannot read many runs leave everything as it was.
     @ViewBuilder func fitnessPages(_ reads: any EnduranceReads, _ timeZone: TimeZone) -> some View {
         #if os(iOS)
-        if let many = reads as? any (EnduranceReads & FitnessReads) {
+        if let many = reads as? any FitnessPages.Reads {
             modifier(FitnessPages(reads: many, timeZone: timeZone))
         } else {
             self
@@ -54,7 +54,8 @@ extension View {
 
 #if os(iOS)
 private struct FitnessPages: ViewModifier {
-    let reads: any (EnduranceReads & FitnessReads)
+    typealias Reads = EnduranceReads & FitnessReads & TrainingTrendsReads & RunningZonesReads
+    let reads: any Reads
     let timeZone: TimeZone
     @State private var pushed: FitnessDoor?
 
@@ -68,7 +69,7 @@ private struct FitnessPages: ViewModifier {
 /// Holds what it opened, so each page goes on top of the one before.
 private struct FitnessDoorPage: View {
     let door: FitnessDoor
-    let reads: any (EnduranceReads & FitnessReads)
+    let reads: any FitnessPages.Reads
     let timeZone: TimeZone
     @State private var run: String?
     @State private var showsClimbs = false
@@ -85,18 +86,16 @@ private struct FitnessDoorPage: View {
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(item: $run) { ActivityScreen(reads: reads, id: $0, timeZone: timeZone, reload: 0) }
             .navigationDestination(isPresented: $showsClimbs) { FitnessDoorPage(door: .climbs, reads: reads, timeZone: timeZone) }
-            .navigationDestination(isPresented: $showsZones) {
-                if let zones = reads as? any RunningZonesReads { RunningZonesScreen(reads: zones, timeZone: timeZone, reload: 0).background(Theme.paper) }
-            }
+            .navigationDestination(isPresented: $showsZones) { RunningZonesScreen(reads: reads, timeZone: timeZone, reload: 0).background(Theme.paper) }
     }
 
     @ViewBuilder private var page: some View {
         switch door {
         case .climbs:
             ClimbsScreen(reads: reads, timeZone: timeZone, today: today, reload: 0) { run = $0 }
-        case .fitness:
-            FitnessScreen(reads: reads, timeZone: timeZone, today: today, reload: 0, openRun: { run = $0 }, openClimbs: { showsClimbs = true },
-                          openZones: (reads is any RunningZonesReads) ? { showsZones = true } : nil)
+        case .running:
+            RunningScreen(reads: reads, timeZone: timeZone, today: today, reload: 0, openRun: { run = $0 }, openClimbs: { showsClimbs = true },
+                          openZones: { showsZones = true })
         }
     }
 }

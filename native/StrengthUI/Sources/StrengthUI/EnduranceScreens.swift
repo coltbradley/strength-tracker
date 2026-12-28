@@ -251,7 +251,7 @@ struct ActivityDetailView: View {
                     if model.isRun { RunFormCard(id: id, reads: reads, timeZone: timeZone, at: $at) }
                     ActivityNotes(notes: model.notes)
                     RaceRunEntry(reads: reads, id: id, timeZone: timeZone).racePages(reads, timeZone)
-                    if model.isRun { FitnessDoorLink(door: .fitness) }
+                    if model.isRun { FitnessDoorLink(door: .running) }
                 case .workout:
                     if let reps = model.reps { RepSessionView(session: reps, isTrack: model.isTrack, id: id, reads: reads, timeZone: timeZone, state: repState) }
                 case .charts:

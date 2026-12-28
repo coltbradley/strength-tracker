@@ -10,7 +10,7 @@ import StrengthReads
 import StrengthStyle
 import SwiftUI
 
-/// The card by itself, for a page that has no "Running" card of its own. Keep
+/// Record's card, over its runs. Keep
 /// the range in `@AppStorage(RunRange.key)`, so every page opens on the same one.
 public struct RunTotalsCard: View {
     let reads: any RunTotalsReads
@@ -28,40 +28,24 @@ public struct RunTotalsCard: View {
         self.reload = reload
     }
 
-    public var body: some View {
-        CardFrame(title: TrendsBlock.running.title) {
-            RunTotalsView(reads: reads, range: $range, timeZone: timeZone, today: today, reload: reload)
-        }
-    }
-}
-
-/// What is in the card.
-struct RunTotalsView: View {
-    let reads: any RunTotalsReads
-    @Binding var range: RunRange
-    let timeZone: TimeZone
-    let today: String
-    let reload: Int
-    /// Closed, it says its totals in one line.
-    var isOpen = true
-    var holds: CGFloat = 360
-    var settled: () -> Void = {}
     @Environment(\.trackWeekStart) private var weekStart
 
-    var body: some View {
+    public var body: some View {
+        CardFrame(title: TrendsBlock.running.title) {
+            RunRangePicker(range: $range)
+            totals
+        }
+    }
+
+    private var totals: some View {
         let reads = reads, zone = timeZone, today = today, weekStart = weekStart
-        if isOpen { RunRangePicker(range: $range) }
         // Every range is made here, away from the main thread and once for each answer.
-        BlockRead(reload: reload, timeZone: timeZone, holds: holds, settled: settled, load: {
+        return BlockRead(reload: reload, timeZone: timeZone, holds: 360, load: {
             await reads.runHistory(today: today).map {
                 Cached(value: RunTotalsModel.build($0.value, timeZone: zone, startsOn: weekStart), fetchedAt: $0.fetchedAt, stale: $0.stale)
             }
         }) { model in
-            if let page = model?.page(range) {
-                if isOpen { RunTotalsPage(page: page).id(range) } else { FoldLine(page.line(range)) }
-            } else {
-                NoteText(RunTotalsModel.empty)
-            }
+            if let page = model?.page(range) { RunTotalsPage(page: page).id(range) } else { NoteText(RunTotalsModel.empty) }
         }
         // Another first day of the week makes every range again.
         .id(weekStart)

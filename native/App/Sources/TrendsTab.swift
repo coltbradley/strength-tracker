@@ -10,7 +10,7 @@ import SwiftUI
 
 struct TrendsTab: View {
     enum Page: Hashable, Identifiable {
-        case lift(OpenLift), strength, load, running, fitness, body, season, review, year, bothSides, race(String)
+        case lift(OpenLift), strength, running, body, season, review, year, bothSides, race(String)
         var id: Self { self }
     }
 
@@ -36,7 +36,7 @@ struct TrendsTab: View {
             let unit = model.settings.unit
             TrainingTrendsScreen(reads: reads, timeZone: zone, unit: unit, today: day.today, reload: reload,
                                  openLift: { page = .lift(OpenLift(id: $0, name: $1)) }, openStrength: { page = .strength },
-                                 openLoad: { page = .load }, openRunning: { page = .running }, openFitness: { page = .fitness }, openBody: { page = .body },
+                                 openRunning: { page = .running }, openBody: { page = .body },
                                  openSeason: { page = .season }, openReview: { page = .review }, openYear: { page = .year },
                                  openBothSides: { page = .bothSides })
                 .paperBar()
@@ -45,12 +45,10 @@ struct TrendsTab: View {
                         switch page {
                         case .lift(let lift): LiftView(exerciseId: lift.id, name: lift.name)
                         case .strength: StrengthPlace(reads: reads, zone: zone, unit: unit, today: day.today, reload: reload)
-                        case .load: TrainingLoadScreen(reads: reads, timeZone: zone, today: day.today, reload: reload)
                         case .running: RunningPage(reads: reads, zone: zone, today: day.today, reload: reload)
-                        case .fitness: FitnessPlace(reads: reads, zone: zone, today: day.today, reload: reload)
                         case .body: BodyPlace(reads: reads, zone: zone, unit: unit, today: day.today, reload: reload)
                         case .season:
-                            SeasonScreen(reads: reads, timeZone: zone, unit: unit, today: day.today, reload: reload)
+                            SeasonPlace(reads: reads, zone: zone, unit: unit, day: day, reload: reload)
                         case .review: WeekReviewPlace(reads: reads, zone: zone, reload: reload)
                         case .year: YearView()
                         case .race(let id):
@@ -92,18 +90,20 @@ struct OpenLift: Hashable, Identifiable {
 
 /// These open a page of their own, so each holds what it opened: a second
 /// one set on the tab would replace the first instead of going on top.
-private struct AllLiftsPage: View {
+private struct SeasonPlace: View {
     let reads: RunReads.Source
     let zone: TimeZone
     let unit: LoadUnit
-    let today: String
+    let day: AccountDay
     let reload: Int
-    @State private var lift: OpenLift?
+    @State private var block: BlockRow?
 
     var body: some View {
-        TrendsScreen(reads: reads, timeZone: zone, unit: unit, today: today, weeks: 26, reload: reload,
-                     openLift: { lift = OpenLift(id: $0, name: $1) })
-            .navigationDestination(item: $lift) { LiftView(exerciseId: $0.id, name: $0.name).openedPage() }
+        SeasonScreen(reads: reads, timeZone: zone, unit: unit, today: day.today, reload: reload,
+                     openBlock: { block = $0 })
+            .navigationDestination(item: $block) {
+                BlockPlace(block: $0, reads: reads, zone: zone, unit: unit, today: day.today, reload: reload).openedPage()
+            }
     }
 }
 
@@ -127,7 +127,7 @@ private struct StrengthPlace: View {
                 Group {
                     switch page {
                     case .lift(let lift): LiftView(exerciseId: lift.id, name: lift.name)
-                    case .lifts: AllLiftsPage(reads: reads, zone: zone, unit: unit, today: today, reload: reload)
+                    case .lifts: LiftsPlace(weights: LiftsPage.Weights(reads: reads, zone: zone, today: today, reload: reload))
                     case .block(let block): BlockPlace(block: block, reads: reads, zone: zone, unit: unit, today: today, reload: reload)
                     }
                 }
@@ -167,24 +167,6 @@ private struct WeekReviewPlace: View {
     }
 }
 
-/// Fitness, and what it leads to: your climbs, a run, the zones.
-private struct FitnessPlace: View {
-    let reads: RunReads.Source
-    let zone: TimeZone
-    let today: String
-    let reload: Int
-    @State private var zones = false
-    @State private var climbs = false
-    @State private var run: String?
-
-    var body: some View {
-        FitnessScreen(reads: reads, timeZone: zone, today: today, reload: reload, openRun: { run = $0 }, openClimbs: { climbs = true }, openZones: { zones = true })
-            .navigationDestination(isPresented: $zones) { RunningZonesScreen(reads: reads, timeZone: zone, reload: reload).openedPage() }
-            .navigationDestination(isPresented: $climbs) { ClimbsPlace(reads: reads, zone: zone, today: today, reload: reload).openedPage() }
-            .navigationDestination(item: $run) { ActivityScreen(reads: reads, id: $0, timeZone: zone, reload: reload).openedPage() }
-    }
-}
-
 struct ClimbsPlace: View {
     let reads: RunReads.Source
     let zone: TimeZone
@@ -212,16 +194,21 @@ private struct BodyPlace: View {
     }
 }
 
+/// Running, and what it leads to: a run, the climbs, the zones.
 private struct RunningPage: View {
     let reads: RunReads.Source
     let zone: TimeZone
     let today: String
     let reload: Int
     @State private var zones = false
+    @State private var climbs = false
+    @State private var run: String?
 
     var body: some View {
-        RunningTrendsScreen(reads: reads, timeZone: zone, today: today, reload: reload, openZones: { zones = true })
+        RunningScreen(reads: reads, timeZone: zone, today: today, reload: reload, openRun: { run = $0 }, openClimbs: { climbs = true }, openZones: { zones = true })
             .navigationDestination(isPresented: $zones) { RunningZonesScreen(reads: reads, timeZone: zone, reload: reload).openedPage() }
+            .navigationDestination(isPresented: $climbs) { ClimbsPlace(reads: reads, zone: zone, today: today, reload: reload).openedPage() }
+            .navigationDestination(item: $run) { ActivityScreen(reads: reads, id: $0, timeZone: zone, reload: reload).openedPage() }
     }
 }
 
