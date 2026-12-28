@@ -42,7 +42,7 @@ struct SessionDetailView: View {
             VStack(alignment: .leading, spacing: Tokens.s6) {
                 header(page)
                 problems
-                ForEach(page.lifts) { liftCard($0) }
+                if read { ForEach(page.lifts) { liftCard($0) } }
                 if !skips.isEmpty { skipped }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

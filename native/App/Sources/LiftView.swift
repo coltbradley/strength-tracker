@@ -72,7 +72,7 @@ struct LiftView: View {
 
     @ViewBuilder
     func header(_ page: LiftPage) -> some View {
-        Text(name ?? Records.unnamed).font(Typeface.sans(28, .heavy, relativeTo: .title)).foregroundStyle(Theme.text)
+        Text(name ?? (nameFailed ? Records.unnamed : " ")).font(Typeface.sans(28, .heavy, relativeTo: .title)).foregroundStyle(Theme.text)
             .accessibilityAddTraits(.isHeader)
         if name == nil, nameFailed { dim("Couldn’t load this lift’s name.") }
         if let records, let stale = records.stale { StaleNote(stale: stale, asOf: records.fetchedAt) }
