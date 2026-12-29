@@ -69,11 +69,18 @@ public struct Fitness: Equatable, Sendable {
     var steady: OwnVO2Max.Steady?
     /// VO2 max two ways, held against `speed`.
     public var watch: WatchVO2Max?
+    /// Watts at the heart rate of `held`, and what hard running gave; nil when no run has power.
+    public var power: PowerTrend?
     public var runs: Int
+
+    /// The numbers that hard running gives, and what would make them surer.
+    public var criticals: [Fact] { [criticalSpeed, power?.critical].compactMap { $0 } }
 
     static let fewest = 3
 
     public static let title = "Are you getting fitter?"
+    /// Where pace and power share the card.
+    public static let edgeTitle = "At the top of your zone 2", heartTitle = "At the same heart rate", wattsTitle = "Power at the same heart rate"
     public static let driftTitle = "Heart rate over long runs"
     public static let effortsTitle = "Best efforts"
     public static let effortsNote = "The quickest stretch inside any run, stops included. A stretch that ends more than 1% lower than it began was run downhill, and is left out."
@@ -107,6 +114,7 @@ public struct Fitness: Equatable, Sendable {
         if long.count >= fewest { out.drift = drift(long, today, timeZone) }
         (out.distances, out.times) = bests(all, today)
         out.criticalSpeed = RunIntensityModel.anchorFacts(anchors.filter { $0.anchor == "critical_speed" }).0.first
+        out.power = PowerTrend.build(all.map(\.digest), runs: all.map(\.run), anchors: anchors, held: out.held.first, today: today, timeZone: timeZone)
         return out
     }
 
@@ -124,12 +132,16 @@ public struct Fitness: Equatable, Sendable {
         var day: Int
         var isStrap: Bool
         func when(_ today: String) -> String {
-            let at = Dates.day(Dates.day(fromNumber: day), today: today), name = run.name?.trimmingCharacters(in: .whitespaces) ?? ""
-            return "\(at) · \(name.isEmpty ? Sport.label(run.sport) : name)"
+            Fitness.when(run, day, today)
         }
     }
 
-    private static func levels(_ c: MonthsChange?) -> [Level] {
+    static func when(_ run: LongRun, _ day: Int, _ today: String) -> String {
+        let at = Dates.day(Dates.day(fromNumber: day), today: today), name = run.name?.trimmingCharacters(in: .whitespaces) ?? ""
+        return "\(at) · \(name.isEmpty ? Sport.label(run.sport) : name)"
+    }
+
+    static func levels(_ c: MonthsChange?) -> [Level] {
         guard let c, c.isClear else { return [] }
         return [c.early, c.late].map { Level(from: $0.days.lowerBound, to: $0.days.upperBound, value: $0.mean) }
     }

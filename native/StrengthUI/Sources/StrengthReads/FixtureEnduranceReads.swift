@@ -6,7 +6,11 @@ import Foundation
 
 extension FixtureReads: EnduranceReads {
     public func activities(limit: Int) async -> Cached<ActivityPage>? {
-        let all = (Self.efforts + [skiEffort]).sorted { $0.startedAt > $1.startedAt }
+        var all = Self.efforts + [skiEffort]
+        #if DEBUG
+        if Self.hasCity { all.append(Self.cityRun) }
+        #endif
+        all.sort { $0.startedAt > $1.startedAt }
         return wrap(ActivityPage(activities: Array(all.prefix(limit)), copies: Self.effortCopies, weeks: Self.effortWeeks, hasOlder: all.count > limit))
     }
 
@@ -19,6 +23,9 @@ extension FixtureReads: EnduranceReads {
     }
 
     public func activity(id: String) async -> Cached<ActivityDetail>? {
+        #if DEBUG
+        if id == Self.cityRun.id { return wrap(Self.cityDetail) }
+        #endif
         if id == skiEffort.id { return wrap(skiDetail) }
         if let day = skiSeason.first(where: { $0.activity.id == id }) { return wrap(ActivityDetail(activity: day.activity)) }
         if id.hasPrefix("fit-"), let made = Self.fitnessDetail(id) { return wrap(made) }

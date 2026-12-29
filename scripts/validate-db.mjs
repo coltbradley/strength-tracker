@@ -9594,7 +9594,7 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
       ["a length that is not a number", await ctx("natural", 0, { typical_length_days: "28" }), ["rejected", "invalid_args"]],
     ]) assertEq([r.status, r.code], want, what);
     const ev = (id, d) => run(SU, "log_cycle_event", { id, kind: "period_start", local_date: d });
-    assertEq([(await ev(RW(153), "2026-12-01")).data.created, (await ev(RW(154), "2026-12-01")).data.created, (await ev(RW(155), "2026-12-29")).data.created],
+    assertEq([(await ev(RW(153), "2026-12-01")).data.created, (await ev(RW(154), "2026-12-01")).data.created, (await ev(RW(155), "2026-11-29")).data.created],
       [true, false, true], "the same day twice is one event");
     const count = async (uid) => (await db.query(`select (select count(*) from cycle_events where user_id = $1)::int as e, (select count(*) from cycle_context where user_id = $1)::int as c`, [uid])).rows[0];
     assertEq((await run(SO, "delete_cycle_event", { id: RW(153) })).status, "accepted", "says nothing about another account's");
@@ -9606,7 +9606,7 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     await run(SU, "stop_cycle_tracking", {});
     assertEq(await count(SU), { e: 0, c: 0 }, "all of it gone");
     const kept = JSON.stringify((await db.query(`select result from client_mutations where user_id = $1`, [SU])).rows);
-    assert(!/period_start|irregular_known|2026-12-29/.test(kept), "no status, kind or date in the ledger");
+    assert(!/period_start|irregular_known|2026-11-29/.test(kept), "no status, kind or date in the ledger");
   });
 
   await check("ST-151 add_prescriptions: whole or not at all, only to the caller's open day", async () => {
@@ -11472,11 +11472,13 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     const secs = o.secs ?? t.length;
     const id = (await db.query(
       `insert into activities (user_id, source, external_id, sport_raw, sport, started_at, elapsed_s, moving_s,
-                               distance_m, ascent_m, descent_m, fidelity, avg_hr)
-       values ($1, $2, $3, $4, $4, $5::timestamptz, $6, $6, $7, $8, $8, $9, $10) returning id`,
+                               distance_m, ascent_m, descent_m, fidelity, avg_hr, max_hr, avg_power_w, power_source)
+       values ($1, $2, $3, $4, $4, $5::timestamptz, $6, $6, $7, $8, $8, $9, $10, $11, $12, $13) returning id`,
       [user, o.source ?? "fit_upload", `tp6-${++seq}`, o.sport ?? "running",
        o.at ?? `${day(-daysAgo)} 07:00:00 America/Denver`, secs, Math.round(acc) || null,
-       o.ascent === undefined ? 20 : o.ascent, o.fidelity ?? 40, o.avgHr ?? null])).rows[0].id;
+       o.ascent === undefined ? 20 : o.ascent, o.fidelity ?? 40, o.avgHr ?? null, o.maxHr ?? null,
+       o.streams === false || o.power === false ? null : p.reduce((a, b) => a + b, 0) / p.length,
+       o.streams === false || o.power === false ? null : o.powerSource ?? "native"])).rows[0].id;
     if (o.streams === false) return id;
     const ins = (ch, unit, arr, src = null) => db.query(
       `insert into activity_streams (activity_id, user_id, channel, unit, samples, sample_count, stride_s, power_source)
@@ -11631,7 +11633,9 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     await anchor(ZB, "aet_hr", "lab", 150, { on: day(-20) });
     await run(ZB, 18, [[60, 140, 3, 200]], { streams: false });
     await run(ZB, 2, [[60, 140, 3, 200]], { streams: false });
+    // One from before confirming chose the source (20261229020000).
     await anchor(ZB, "critical_power", "cp_efforts", 290, { source: "developer", on: day(-3) });
+    await asUser(ZB, `update athlete_training_prefs set power_source = null where user_id = '${ZB}'`);
     const z = Object.fromEntries((await asUser(ZB, `select * from v_zone_sets`)).rows.map((x) => [x.anchor, x]));
     assertEq([z.lthr.stale, z.lthr.stale_reason, z.lthr.age_days], [true, "older_than_12_weeks", 100], "100 days old");
     assertEq([z.aet_hr.stale, z.aet_hr.stale_reason, z.aet_hr.longest_gap_days], [true, "running_gap_since", 16],
@@ -11639,7 +11643,7 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     assertEq([z.critical_speed.stale, z.critical_speed.longest_gap_days, num(z.critical_speed.value), z.critical_speed.proposed_by],
       [false, 1, 4, "coach"], "the confirmed proposal superseded the athlete's 4.2; measured yesterday");
     assertEq(z.critical_power.in_use, false, "no designated power source: shown, used nowhere");
-    await asUser(ZB, `insert into athlete_training_prefs (user_id, power_source) values ('${ZB}', 'developer')`);
+    await asUser(ZB, `update athlete_training_prefs set power_source = 'developer' where user_id = '${ZB}'`);
     assertEq((await asUser(ZB, `select in_use from v_zone_sets where anchor = 'critical_power'`)).rows[0].in_use, true,
       "designated: in use");
     // Changing source starts a new CP: both live, one per source.
@@ -11713,8 +11717,9 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
   // 5%, one over); an unknown-vert road run that would otherwise lift the AeT;
   // two races of 30-60 minutes.
   await asUser(ZE, `insert into athlete_training_prefs (user_id, power_source) values ('${ZE}', 'native')`);
-  const e1 = await run(ZE, 10, [[305, 140, 3.0, 220], [300, 165, 5.0, 340], [600, 150, 3.0, 220]]);
-  const e2 = await run(ZE, 20, [[305, 140, 3.0, 220], [900, 165, 4.5, 300], [305, 150, 3.0, 220]]);
+  const e1 = await run(ZE, 10, [[305, 140, 3.0, 220], [300, 165, 5.0, 340], [600, 150, 3.0, 220]], { maxHr: 172 });
+  const e2 = await run(ZE, 20, [[305, 140, 3.0, 220], [900, 165, 4.5, 300], [305, 150, 3.0, 220]], { maxHr: 172 });
+  await run(ZE, 26, [[1800, 130, 2.5, 215]], { maxHr: 172 }); // an ordinary run, so that 300 W stands out
   const steady = (h1, h2) => [[1680, h1, 3.0, 230], [1020, h2, 3.0, 230]]; // minutes 10-27 at h1, 28-44 at h2
   await run(ZE, 8, steady(145, 148), { sport: "treadmill running", ascent: null });
   await run(ZE, 15, steady(147, 150), { sport: "treadmill running", ascent: null });
@@ -11784,6 +11789,62 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
       "the dismissed CS is not proposed again, and the confirmed AeT equals its candidate");
     assertEq((await asUser(ZE, `select num_nonnulls(pending_zone_set_id) as p, proposable from v_anchor_candidates where anchor = 'aet_hr'`)).rows,
       [{ p: 0, proposable: false }], "AeT: live, within the noise");
+  });
+
+  // ---- Critical power from ordinary running (20261229020000).
+  const ZP = "00000000-0000-4000-8000-0000000f6011"; // no power source chosen, as everyone starts
+  const ZQ = "00000000-0000-4000-8000-0000000f6012"; // two sources, neither chosen
+  await db.exec(`insert into auth.users (id, email) values ('${ZP}', 'zp@example.test'), ('${ZQ}', 'zq@example.test');`);
+  const cpOf = async (user) => (await asUser(user, `select * from v_anchor_candidates where anchor = 'critical_power'`)).rows[0] ?? null;
+  const easy = [[600, 125, 2.4, 190], [2400, 140, 2.8, 215]];
+
+  await check("Running power: easy runs give no critical power, however many; a treadmill's watts never count", async () => {
+    for (const ago of [40, 36, 33, 30, 27, 24]) await run(ZP, ago, easy, { maxHr: 150 });
+    // Three hard ones earlier in the year say how high this heart goes.
+    for (const ago of [200, 220, 240]) await run(ZP, ago, [[60, 140, 3, 200]], { streams: false, maxHr: 180 });
+    assertEq(await cpOf(ZP), null, "215 W at 140 bpm is no evidence of anything");
+    for (const ago of [22, 21]) await run(ZP, ago, [[600, 130, 2.5, 200], [900, 170, 4.4, 330], [300, 150, 2.4, 190]], { sport: "treadmill running", maxHr: 178, ascent: null });
+    assertEq(await cpOf(ZP), null, "the belt's slope is not known");
+  });
+
+  await check("Running power: firm efforts give a lower bound, low confidence, from the second best and the only source", async () => {
+    await run(ZP, 18, [[600, 130, 2.5, 200], [900, 160, 3.6, 290], [300, 140, 2.4, 190]], { maxHr: 165 });
+    assertEq(await cpOf(ZP), null, "one firm run may be one odd reading");
+    await run(ZP, 12, [[600, 130, 2.5, 200], [900, 160, 3.6, 280], [300, 140, 2.4, 190]], { maxHr: 165 });
+    const c = await cpOf(ZP);
+    assertEq([c.method, c.confidence, num(c.value), c.w_prime_j, c.power_source, c.supporting_runs, c.proposable],
+      ["cp_floor", "low", 268.9, null, "native", 2, true], "280 W less 10 kJ over 900 s, no choice of source needed");
+    assertEq(num(c.noise_band), 13.445, "twice cs_pct");
+  });
+
+  await check("Running power: confirming chooses the source, once, and the zones follow; a lower bound never lowers a live value", async () => {
+    await db.query(`select propose_zone_set_candidates()`);
+    const z0 = (await asUser(ZP, `select * from v_zone_set_proposals where anchor = 'critical_power'`)).rows;
+    assertEq(z0.map((x) => [x.method, x.confidence, num(x.value)]), [["cp_floor", "low", 268.9]], "waiting");
+    assertEq((await asUser(ZP, `select count(*)::int as n from v_zone_sets where anchor = 'critical_power'`)).rows[0].n, 0, "hidden from facts");
+    assertEq((await db.query(`select count(*)::int as n from athlete_training_prefs where user_id = $1`, [ZP])).rows[0].n, 0, "a proposal chooses nothing");
+    await asUser(ZP, `update zone_sets set confirmed_at = now() where id = '${z0[0].zone_set_id}'`);
+    assertEq((await db.query(`select power_source from athlete_training_prefs where user_id = $1`, [ZP])).rows, [{ power_source: "native" }], "chosen by confirming");
+    const z = (await asUser(ZP, `select zone_set_zones('${ZP}') as z`)).rows[0].z;
+    assertEq([z.power.outcome, num(z.power.anchor), z.power.zones.length], ["ok", 268.9, 5], "the power zones are no longer empty");
+    await anchor(ZP, "critical_power", "cp_efforts", 300, { source: "native" });
+    assertEq((await cpOf(ZP)).proposable, false, "268.9 at the least does not say 300 is wrong");
+    await asUser(ZP, `update zone_sets set superseded_at = now() where user_id = '${ZP}' and superseded_at is null and confirmed_at is not null`);
+    await anchor(ZP, "critical_power", "cp_efforts", 250, { source: "developer" });
+    assertEq((await db.query(`select power_source from athlete_training_prefs where user_id = $1`, [ZP])).rows, [{ power_source: "native" }], "never over a choice");
+  });
+
+  await check("Running power: with two sources and no choice there is no critical power, and the two are never mixed", async () => {
+    for (const ago of [30, 27, 24]) await run(ZQ, ago, easy, { maxHr: 180 });
+    const firm = [[600, 130, 2.5, 200], [900, 160, 3.6, 290], [300, 140, 2.4, 190]];
+    await run(ZQ, 18, firm, { maxHr: 165 });
+    await run(ZQ, 14, firm, { maxHr: 165 });
+    assertEq((await cpOf(ZQ))?.power_source, "native", "one source: it");
+    await run(ZQ, 10, firm.map(([a, b, c, w]) => [a, b, c, w - 60]), { maxHr: 165, powerSource: "developer" });
+    assertEq(await cpOf(ZQ), null, "two: the athlete chooses");
+    await asUser(ZQ, `insert into athlete_training_prefs (user_id, power_source) values ('${ZQ}', 'native')`);
+    const c = await cpOf(ZQ);
+    assertEq([num(c.value), c.power_source, c.supporting_runs], [278.9, "native", 2], "the other's watts are nowhere in it");
   });
 
   await check("TP-6: the stream views are security_invoker endurance reads over v_live_activities, and nothing strength reads them", async () => {
@@ -12068,7 +12129,7 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     await db.exec(`insert into auth.users (id, email) values ('${T}', 'zt3@example.test')`);
     const both = async () => (await asUser(T, `select threshold_opinions($1::uuid) as o`, [T])).rows[0].o;
     const watch = (v) => db.query(`insert into zone_sets (user_id, anchor, method, value, measured_on, inputs, proposed_by, confirmed_at)
-      values ($1, 'lthr', 'watch_estimate', $2, current_date, '{}', 'engine', null) returning id`, [T, v]);
+      values ($1, 'lthr', 'watch_estimate', $2, current_date - 1, '{}', 'engine', null) returning id`, [T, v]);
     assertEq(await both(), { ours: null, agree: null, watch: null }, "nothing known, nothing said");
     await watch(181);
     const alone = await both();

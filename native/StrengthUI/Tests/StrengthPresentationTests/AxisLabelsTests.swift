@@ -30,7 +30,8 @@ struct AxisLabelsTests {
 
     @Test("a year's name stays")
     func years() {
-        let two = (0..<24).map { AxisName(at: Double($0 * 30), label: $0 == 6 || $0 == 18 ? "\(2025 + $0 / 12)" : "Mmm") }
+        let named = [6: "2025", 18: "2026"]
+        let two: [AxisName] = (0..<24).map { month in AxisName(at: Double(month * 30), label: named[month] ?? "Mmm") }
         let kept = AxisLabels.fit(two, in: 0...720, width: 280, letter: 14).map(\.label)
         #expect(kept.contains("2025") && kept.contains("2026"), "\(kept)")
     }
