@@ -55,6 +55,8 @@ final class MapFullScreenTests: XCTestCase {
     /// On the map, clear of what lies over it.
     private func tapTheMap(_ app: XCUIApplication) {
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.32)).tap()
+        // A button that is just fading has no point to be touched at, and asking for it is an error.
+        Thread.sleep(forTimeInterval: 1)
     }
 
     private func seeThatControlsFit(_ app: XCUIApplication, _ ids: [String]) {
