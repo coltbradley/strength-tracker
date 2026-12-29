@@ -1456,6 +1456,14 @@ fn pigment(xz: vec2f) -> vec3f {
     let k = kind(xz, up, ragged());
     var own = coloured(k);
     let bare_ = (1.0 - k.wood) * (1.0 - k.snow) * (1.0 - k.water) * (1.0 - k.town);
+    // A park or a hill with houses round it is green, and light.
+    var round_ = 0.0;
+    for (var i = 0; i < 8; i++) {
+        let turn = f32(i) * 0.7853982;
+        round_ += smoothstep(0.25, 0.5, textureSampleLevel(moreT, held, (xz + vec2f(cos(turn), sin(turn)) * 0.32) / f.ground.xy * 0.5 + 0.5, 0.0).z) * 0.125;
+    }
+    let park = smoothstep(0.35, 0.75, round_) * (1.0 - k.town) * (1.0 - k.water) * (1.0 - k.snow) * (1.0 - k.sand);
+    own = mix(own, f.lawn.rgb * mix(1.0, 0.72, k.wood), 0.85 * park);
     // Grass is never one green, nor rock one grey.
     let wide = noise(vec3f(xz * 0.55, 0.63)).x;
     own = mix(own, mix(f.rockA.rgb, f.lawn.rgb, step(0.5, wide)), 1.5 * abs(wide - 0.5) * bare_ * (1.0 - k.sand));
@@ -1466,7 +1474,7 @@ fn pigment(xz: vec2f) -> vec3f {
     let m = mix(s.zw, (shade(plane(xz + bend, mix(0.62, 0.42, k.rock))).zw + shade(plane(xz - bend, 0.20)).zw) * 0.5, mix(0.80, 0.35, k.snow)) * mix(1.25, 1.0, k.snow);
     let n = vec3f(m.x, sqrt(max(0.05, 1.0 - dot(m, m))), m.y);
     let reach = smoothstep(0.42, 0.58, lit(vec3f(xz.x + bend.x, s.y + 0.012, xz.y + bend.y)));
-    let t = sloped(n) * 1.30 * mix(1.0, mix(0.10, 1.0, reach), f.paint.y);
+    let t = mix(sloped(n) * 1.30 * mix(1.0, mix(0.10, 1.0, reach), f.paint.y), 0.60, 0.65 * park);
     var c = oiled(own * (0.88 + 0.24 * wide), mix(t, 0.62, k.water), clamp(0.5 - 0.9 * dot(n.xz, normalize(f.sun.xz)), 0.0, 1.0), k.snow, k.wood, 1.0 - 0.6 * k.snow);
     // Crests catch the light, and the valleys sink.
     c = mix(c, min(c * 1.35 + 0.16 * f.inks[3].rgb, vec3f(1.0)), smoothstep(0.79, 0.90, open) * mix(0.35, 0.9, reach) * (1.0 - 0.5 * k.wood));
@@ -1754,25 +1762,28 @@ fn walled(own: vec3f, n: vec3f, up: f32, glass: f32, p: vec3f, t: f32) -> vec3f 
     let k = log2(1.0 / (pixel * 14.0));
     let s = mix(strewn(on * exp2(floor(k)), 4096), strewn(on * exp2(floor(k) + 1.0), 4096), smoothstep(0.3, 0.7, fract(k)));
     let far = smoothstep(0.004, 0.012, pixel);
-    // How far over the ground, in metres: a tower.
-    let tower = smoothstep(40.0, 60.0, (p.y - shade(p.xz).y) / f.ground.w);
     // The patches, some four hundred metres wide, with a brush's edge.
     let wash = strewn(p.xz * 1.15 + 3.0, 4096);
-    let shaded = smoothstep(0.58, 0.64, wash.x) * far * (1.0 - tower);
-    var c = oiled(own, t * mix(1.0, 1.25, isRoof) * (1.0 - 0.62 * shaded) + (s.x - 0.5) * 0.06, mix(0.35, 0.75, wash.y), 0.0, 0.6, 0.0);
-    // A wall away from the sun glows in brick, lit by the street and by the
-    // houses across it. Only a part of the sky's blue stays in it.
-    let brick = own * vec3f(0.80, 0.43, 0.33) + 0.02 * f.inks[3].rgb;
-    c = mix(c, brick * mix(0.75, 1.05, up), (1.0 - isRoof) * (1.0 - smoothstep(0.27, 0.50, t)) * mix(mix(0.72, 0.50, tower), 0.40, shaded));
+    let shaded = smoothstep(0.58, 0.64, wash.x) * far;
+    var c = oiled(own, t * mix(1.0, 1.25, isRoof) * (1.0 - 0.45 * shaded) + (s.x - 0.5) * 0.06, mix(0.35, 0.75, wash.y), 0.0, 0.6, 0.0);
+    // A wall is one of two planes: warm where it looks to the sun, blue-grey
+    // where it looks away. The shade of its neighbours only dulls that, so
+    // each house has its corners. A landmark is told by its own light.
+    let to = dot(normalize(n.xz + vec2f(1e-4, 0.0)), normalize(f.sun.xz));
+    let sunlit = max(smoothstep(-0.12, 0.16, to) * mix(0.62, 1.0, smoothstep(0.12, 0.34, t)), smoothstep(0.34, 0.46, t));
+    // Brick houses keep some of their red in the shade.
+    let brick = 0.60 * smoothstep(0.40, 0.27, own.b / max(own.r, 0.01));
+    let grey = mix(vec3f(0.17, 0.25, 0.35) * (0.45 + 0.95 * luma(own)) + 0.10 * own, own * vec3f(0.80, 0.55, 0.52), brick);
+    let warm = min(own * vec3f(1.12, 0.98, 0.80) + 0.05 * f.inks[3].rgb, vec3f(1.0));
+    c = mix(mix(grey * mix(0.82, 1.12, up), warm, sunlit), c, isRoof);
     c = mix(c, min(c * vec3f(1.10, 1.03, 0.90) + 0.06 * f.inks[3].rgb, vec3f(1.0)), (1.0 - shaded) * far * isRoof);
-    c = mix(c, min(c * 1.12 + 0.10 * f.inks[3].rgb, vec3f(1.0)), tower * step(0.4, t));
     // Hairs down the walls, and a worn, light edge along their top.
     let hair = grain(vec2f(on.x * 260.0, on.y * 40.0)) * 0.6 + grain(vec2f(on.x * 90.0, on.y * 16.0)) * 0.4;
     c *= 1.0 + (hair - 0.5) * 0.30 * smoothstep(0.012, 0.004, pixel);
     let edge = (1.0 - isRoof) * smoothstep(0.86, 0.95, up + (hair - 0.5) * 0.16) * step(up, 0.9999);
     c = mix(c, min(c * 1.3 + 0.22 * f.inks[3].rgb, vec3f(1.0)), edge * 0.7);
     c = varied(c, vec3f(wash.yz, 0.0), 0.55);
-    return varied(c, s, f.style.z) * mix(0.62, 1.0, smoothstep(0.0, 0.45, up)) * mix(vec3f(1.0), vec3f(0.56, 0.58, 0.72), glass);
+    return varied(c, s, f.style.z) * mix(0.62, 1.0, smoothstep(0.0, 0.45, up)) * mix(vec3f(1.0), vec3f(0.76, 0.78, 0.86), glass);
 }
 
 /// Painted houses have no straight walls.
@@ -1817,8 +1828,8 @@ fn lumps(p: vec3f, times: f32) -> f32 {
 
 @fragment fn wipe_f(v: Pull) -> Solid {
     if (v.along > f.head.w || v.seen < 0.5) { discard; }
-    // Dark all along the run, frayed only further out.
-    let a = 0.97 * smoothstep(1.0, 0.84, abs(v.across) + 0.16 * (lumps(v.p, 0.8) - 0.35));
+    // One even edge all along the run, a little uneven only at its rim.
+    let a = 0.97 * smoothstep(1.0, 0.90, abs(v.across) + 0.06 * (lumps(v.p, 0.8) - 0.35));
     return solid(v.colour, a, v.p);
 }
 
@@ -1850,11 +1861,22 @@ fn lumps(p: vec3f, times: f32) -> f32 {
     return crisp(mix(c, f.inks[3].rgb, head * 0.6), a, v.p);
 }
 
-/// The run once more over the houses that hide it, dry and thin.
+/// The run where houses hide it, thinner, but with its edge as everywhere else.
+/// Drawn only where something nearer stands; a little closer than the run
+/// itself, so never over that.
+@vertex fn ghost_v(@location(0) a: vec4f, @location(1) side: vec4f, @location(2) up: vec4f, @location(3) c: vec4f) -> Pull {
+    let l = band(a, side, up, c, 1.60, 0.28);
+    return Pull(l.at, l.p, l.n, l.colour, l.along, l.seen, cos(up.w));
+}
+
 @fragment fn ghost_f(v: Pull) -> Solid {
-    if (v.along > f.head.w || v.seen < 0.5) { discard; }
-    let a = 0.84 * smoothstep(0.26, 0.50, lumps(v.p, 1.3) + 0.25 * (1.0 - abs(v.across))) * (1.0 - smoothstep(0.55, 0.82, abs(v.across)));
-    return Solid(vec4f(v.colour, a), vec4f(0.0));
+    // Its underside is hidden by its own top, not by a house.
+    if (v.along > f.head.w || v.seen < 0.5 || v.n.y < 0.0) { discard; }
+    let w = abs(v.across);
+    // Far off, where it is a pixel or two, more of it is the run.
+    let inner = mix(0.78, 0.57, smoothstep(1.0, 3.0, f.size.z / (distance(v.p, f.eye.xyz) * f.size.w * f.paint.w)));
+    let c = mix(v.colour * (0.90 + 0.22 * lumps(v.p, 0.5)), f.lineRim.rgb, smoothstep(inner, inner + 0.07, w));
+    return Solid(vec4f(c, 0.86 * smoothstep(1.0, 0.90, w)), vec4f(0.0));
 }
 
 /// Light that comes round an edge from behind: a warm stroke along ridges, tree

@@ -41,8 +41,8 @@ final class SceneShop: @unchecked Sendable {
     let writes: MTLDepthStencilState
     let reads: MTLDepthStencilState
     let ignores: MTLDepthStencilState
-    /// Only what something else hides.
-    let behind: MTLDepthStencilState
+    /// Only what something nearer hides.
+    let hidden: MTLDepthStencilState
     /// The clouds of a summer's day and the crowns of its trees, for every map.
     /// Drawn when they are first asked for.
     private var drawnOnce: (clouds: MTLTexture, crowns: MTLTexture)?
@@ -94,7 +94,7 @@ final class SceneShop: @unchecked Sendable {
         writes = try depth(.lessEqual, true)
         reads = try depth(.lessEqual, false)
         ignores = try depth(.always, false)
-        behind = try depth(.greater, false)
+        hidden = try depth(.greater, false)
 
         /// `floats` is how many numbers each of a corner's parts has.
         func pipeline(_ vertex: String, _ fragment: String, _ floats: [Int] = [], each: MTLVertexStepFunction = .perVertex, solid: Bool = false,
@@ -170,7 +170,7 @@ final class SceneShop: @unchecked Sendable {
             "hut": try pipeline("hut_v", "block_f", [4], solid: true),
             "wipe": try pipeline("wipe_v", "wipe_f", band, solid: true),
             "pull": try pipeline("pull_v", "pull_f", band, solid: true),
-            "ghost": try pipeline("pull_v", "ghost_f", band, solid: true, far: false),
+            "ghost": try pipeline("ghost_v", "ghost_f", band, solid: true, far: false),
             // A summer's day: its clouds, its trees and its ground are pictures.
             "clouds": try pipeline("whole_v", "clouds_f", to: [.rgba8Unorm]),
             "crowns": try pipeline("whole_v", "crowns_f", to: [.rgba8Unorm]),
@@ -743,16 +743,21 @@ extension SceneRenderer {
             begin("street", shop.reads, .none)
             fill(streets)
         }
-        for (name, shape) in [("trailEdge", set.trails), ("trail", set.trails), ("touch", set.touch), ("wipe", now.band)] {
+        for (name, shape) in [("trailEdge", set.trails), ("trail", set.trails), ("touch", set.touch)] {
             begin(name, shop.reads, .none)
             fill(shape)
         }
-        begin("pull", shop.writes, .none)
-        fill(now.band)
+        // Houses before the run, so that they hide the run and its edge alike.
         if let blocks = set.blocks {
             begin("hut", shop.writes, .none)
             fill(blocks)
-            begin("ghost", shop.ignores, .none)
+        }
+        begin("wipe", shop.reads, .none)
+        fill(now.band)
+        begin("pull", shop.writes, .none)
+        fill(now.band)
+        if set.blocks != nil {
+            begin("ghost", shop.hidden, .none)
             fill(now.band)
         }
         if set.plantCount > 0 {
@@ -802,7 +807,7 @@ extension SceneRenderer {
         }
         trees("crown", shop.writes)
         // Before the run itself, which covers those of its own far side.
-        begin("dashes", shop.behind)
+        begin("dashes", shop.hidden)
         fill(now.band, 1)
         if now.letterCount > 0 {
             begin("letter", shop.reads)
