@@ -10950,8 +10950,8 @@ The athlete asked for VO2 max and any other reading worth having, as signal and 
 - **VO2 max is kept because its change can be used, not its level.** Against a laboratory a Garmin was 4 to 10% off on average and too
   low in the highly trained, but gave nearly the same answer twice (ICC 0.99; Forerunner 245, 35 athletes, PMC12881131). Heat, hills
   and a wrist sensor move it for a while. No study was found that follows its change beside a laboratory's over months, or on trails.
-- **One answer on the page.** "Speed at the same heart rate" stays the answer to "are you getting fitter"; VO2 max stands under it and
-  says in one sentence whether it agrees. Where they differ it says to go by the speed; why is under "How this is worked out". It gives
+- **One answer on the page.** Pace at one heart rate stays the answer to "are you getting fitter"; VO2 max stands under it and
+  says in one sentence whether it agrees. Where they differ it says to go by the pace; why is under "How this is worked out". It gives
   one thing to do, and only when it applies: up, agreeing and no threshold tested since, test it again.
 - **When a change is said:** the first and last third differ by 2 points or more (3 when the readings span under nine months), by twice the
   usual scatter, and by what `MonthsChange` asks. Simulated for an estimate that wanders by 1 point over three weeks and is read three
@@ -10978,9 +10978,6 @@ The athlete asked for VO2 max and any other reading worth having, as signal and 
 
 ## 2026-12-28: Our own VO2 max, beside the watch's (feat/vo2max)
 
-- **Since the merge with "Zones over time"** the page's own answer is the pace at the top of zone 2 (`Fitness.Held`). The card agrees with
-  or differs from that sentence, only over the time its own readings are from, and our VO2 max is made of the same evened runs.
-  `scripts/vo2max-noise.mjs` was measured before that and not again.
 The owner asked for calculations that do not rest on Garmin's. One of the two routes earned its place. Figures: `scripts/vo2max-noise.mjs`,
 4,000 made-up runners whose true value is known, with economy 6% apart, their own heart-rate line, noise and summer heat.
 
@@ -10990,11 +10987,16 @@ The owner asked for calculations that do not rest on Garmin's. One of the two ro
   Garmin VO2 max, threshold, zone or training effect goes in. Level ground instead of a correction for grade; trail runs are left out.
 - **It is shown as a range, 0.93 to 1.2 times the estimate,** which held the truth for 8 in 10. The estimate read 5% low on average, 10% apart
   (one standard deviation); a highest heart rate 10 beats too low makes it 10% low. The width is mostly economy, which no run shows.
-- **It is not a second opinion on fitness.** With both heart rates fixed, it is speed at the same heart rate in other units, so it takes
-  that card's verdict and never makes one. The sentence therefore names one side to go by, ours, because it counts only level ground with a strap.
-- **Heat is the weak point, and it is the speed card's too.** `MonthsChange` says a change that is not there in 1 of 100 years without
-  heat, but in 24 of 100 when summer adds 5 beats and one end of the year is warm (19 of 100 quarters). `HeldTrend`
-  (feat/zones-over-time) evens out warm air. When both are merged ours must be fed from it.
+- **It is not a second opinion on fitness.** With both heart rates fixed it is the pace at one heart rate in other units: its line is
+  `HeldTrend`'s line, warm air evened out, and its verdict is that card's. So the card says "Your runs say the same." or "Your runs don't
+  show it: go by the pace at the top of zone 2." and never has a verdict of its own. The watch's change is read over the last year at
+  most, as that card's is, and not at all when its newest reading is over four weeks old. With no reading from the watch, ours stands alone.
+- **Heat.** The first version compared the first and last third of the runs and called a change that was not there in 24 of 100 years when
+  summer added 5 beats, 54 when it added 10. Fed from `HeldTrend`, the same runners (4,000, 44 strap runs in 400 days) are told of one in
+  0.1 of 100 at 5 beats and 1.3 at 10; without a thermometer 0.1 and 1.0; with 110 runs 0.1 and 5.0; without heat in none. The price
+  is a later word: a gain of 4 points over half a year is called in 65 of 100 at 5 beats, 94 with 110 runs, 43 at 10 beats; within three
+  months in 0.1 and 7. None was called the wrong way round. The level reads 4% low at 5 beats and 6% at 10; the range held 79 of 100.
+  Heat beyond 5 beats, and many runs in it, remains the weak point.
 - **Dropped: best efforts** (Daniels and Gilbert). An all-out race gave a good level (7% apart), but a run does not say whether it was all out:
   a mean heart rate over 90% of the highest seen let through 57 of 100 hard runs that were not, and over 94% still 27 while losing 30
   of 100 races. Two all-out races with no change between them lay over 4% apart 43 times in 100, so it has no trend either. With their
