@@ -1,6 +1,6 @@
 // The Mac's 3D view under the pointer. What it draws with is TerrainPainter's,
 // shared with the iPhone: drag to turn and tilt, scroll or pinch to come
-// closer, drag with Shift or the right button to move across the ground.
+// closer to what is under the pointer, drag with Shift or the right button to move across the ground.
 
 import AppKit
 import MetalKit
@@ -311,17 +311,23 @@ final class TerrainStage: NSView, MTKViewDelegate {
 
     override func rightMouseDragged(with event: NSEvent) { slide(event.deltaX, event.deltaY) }
 
+    /// The ground under the pointer stays under it.
+    private func hold(_ event: NSEvent, closer: Float = 1, turned: Float = 0) {
+        let p = convert(event.locationInWindow, from: nil), at = SIMD2(Float(p.x), Float(p.y)), width = self.width, height = self.height, model = self.model
+        change { $0.hold(at, to: at, closer: closer, turned: turned, farthest: 45, width: width, height: height, over: model) }
+    }
+
     override func scrollWheel(with event: NSEvent) {
         // A wheel counts its notches, a trackpad its points.
         let by = Float(event.scrollingDeltaY) * (event.hasPreciseScrollingDeltas ? 0.004 : 0.06)
         guard by != 0 else { return }
-        change { $0.pinch(exp(by), farthest: 45) }
+        hold(event, closer: exp(by))
     }
 
-    override func magnify(with event: NSEvent) { change { $0.pinch(max(0.2, 1 + Float(event.magnification)), farthest: 45) } }
+    override func magnify(with event: NSEvent) { hold(event, closer: max(0.2, 1 + Float(event.magnification))) }
 
     /// Degrees, against the clock.
-    override func rotate(with event: NSEvent) { change { $0.turn -= event.rotation * .pi / 180 } }
+    override func rotate(with event: NSEvent) { hold(event, turned: -event.rotation * .pi / 180) }
 
     private func action(_ name: String, _ act: @escaping @MainActor (TerrainStage) -> Void) -> NSAccessibilityCustomAction {
         NSAccessibilityCustomAction(name: name) { [weak self] in
