@@ -21,7 +21,8 @@ private struct Scene {
         let (sw, ne) = route.corners, box = try #require(TerrainBox(south: sw.lat, west: sw.lon, north: ne.lat, east: ne.lon))
         var heights: [Float] = []
         for r in 0..<box.rows { for c in 0..<box.columns { heights.append(height(Double(c) / Double(box.columns - 1), Double(r) / Double(box.rows - 1))) } }
-        model = try #require(TerrainModel(route: route, grid: TerrainGrid(box: box, heights: heights)))
+        let peaks = try Peak.inside(box, streets: PMTiles(file: mapPack.appendingPathComponent("streets.pmtiles")))
+        model = try #require(TerrainModel(route: route, grid: TerrainGrid(box: box, heights: heights), peaks: peaks))
         cover = try LandCover(model: model, streets: PMTiles(file: mapPack.appendingPathComponent("streets.pmtiles")),
                               trails: PMTiles(file: mapPack.appendingPathComponent("trails.pmtiles")))
         line = try #require(SceneLine(model, hideEnds: hideEnds))
@@ -403,6 +404,26 @@ struct SceneSignsTests {
             }
         }
         #expect(seen > 20 && moved > 0)
+    }
+
+    @Test("a peak's name is whole in the picture or not in it")
+    func peaks() throws {
+        let s = try Scene(), width: Float = 360, height: Float = 450, home = TerrainCamera.opening(s.model, width: width, height: height)
+        var seen = 0
+        for turn in 0..<12 {
+            for far in [0.3, 0.5, 0.75, 1] as [Float] {
+                var c = home
+                c.turn += Float(turn) * .pi / 6
+                c.distance *= far
+                for sign in SceneSigns.standing(s.model, camera: c, width: width, height: height, names: true, scale: 1, advance: advance)
+                where s.model.labels.contains(where: { $0.kind == .summit && $0.at == sign.at }) {
+                    let at = try #require(c.screen(sign.at, width: width, height: height))
+                    seen += 1
+                    #expect(at.y - sign.post - sign.lines.reduce(0) { $0 + $1.size * 1.2 } * sign.scale >= 0)
+                }
+            }
+        }
+        #expect(seen > 0)
     }
 
     @Test("on a model and on paper the plates are quiet: only their rim is the line's colour")

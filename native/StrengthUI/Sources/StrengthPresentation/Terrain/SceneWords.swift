@@ -349,12 +349,13 @@ public struct SceneSigns: Sendable {
             return (wide, lines.reduce(0) { $0 + $1.size * 1.3 } * each + post(l))
         }
         let places = TerrainLabels.layout(labels, sizes: sizes, camera: camera, model: model, width: width, height: height)
-        return zip(labels, places).compactMap { label, place in
+        return zip(zip(labels, sizes), places).compactMap { sized, place in
             guard let place else { return nil }
-            // Half a peak's name at the edge of the screen says nothing.
-            if label.kind == .summit || label.kind == .landmark, let x = camera.screen(label.at, width: width, height: height)?.x {
+            let (label, size) = sized
+            // Half a peak's name at the edge of the screen says nothing, cut from the side or from above.
+            if label.kind == .summit || label.kind == .landmark, let at = camera.screen(label.at, width: width, height: height) {
                 let half = (lines(label).map(advance).max() ?? 0) * each / 2
-                if x < half || x > width - half { return nil }
+                if at.x < half || at.x > width - half || at.y < size.height { return nil }
             }
             var shown = Shown(at: label.at, strength: place.hidden ? 0.35 : 1, lines: lines(label), post: post(label), scale: each)
             // Where the run begins stays readable while that place is in the picture.
