@@ -20159,10 +20159,28 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     assertEq((await status(P, easy)).checked.easy_day, "no_measured_threshold", "a strap and no threshold: nothing to hold it against");
     await asUser(P, `insert into zone_sets (user_id, anchor, method, value, measured_on, inputs) values ($1, 'aet_hr', 'hr_drift', 142, $2, '{}')`, [P, day(-10)]);
     const s = await status(P, easy);
-    assertEq([s.code, s.headline, s.support], ["easy_too_hard", "Harder than the plan's easy run: 25 min above your aerobic threshold.", "Of 45 min with heart rate, by strap."], "minutes, and no word about why");
+    assertEq([s.code, s.headline, s.support], ["easy_too_hard", "Harder than the plan's easy run: 25 min above zone 2.", "Of 45 min with heart rate, by strap."], "minutes, and no word about why");
     assertEq((await asService(`select coach_run_statuses($1, array[$2]::uuid[]) s`, [P, easy])).rows[0].s[0].headline, s.headline, "the coach reads the same words");
     const long = await status(P, await run(P, 0, 65, { up: 50, down: 50 }));
     assertEq([long.code, long.headline], ["as_planned", "The plan's long run, done: 1 h 05 min, 1 h 05 min planned."], "done as intended");
+  });
+
+  await check("run_status: easy by strap is by the zones of the run's own day, as its zone card is", async () => {
+    const [Z] = [6].map(u);
+    await db.exec(`insert into auth.users (id, email) values ('${Z}', 'status-6@example.test'); insert into user_config (user_id, tz) values ('${Z}', 'UTC');`);
+    for (let w = 1; w <= 6; w++) await run(Z, 40 + 7 * w, 60, { up: 50, down: 50 });
+    // Zone 2 ended at 150 then and ends at 160 now.
+    for (const [ago, value] of [[90, 150], [20, 160]]) {
+      await asUser(Z, `select set_zone_sets($1::jsonb, $2::date)`, [JSON.stringify([{ id: (await one(`select gen_random_uuid() id`)).id, anchor: "aet_hr", method: "by_hand", input: { bpm: value } }]), day(-ago)]);
+    }
+    const strap = async (ago, hr) => {
+      const id = await run(Z, ago, 60, { up: 50, down: 50 });
+      await db.query(`update activities set avg_hr = $2 where id = $1`, [id, hr]);
+      await asUser(Z, `insert into activity_annotations (user_id, activity_id, hr_source) values ($1, $2, 'chest_strap')`, [Z, id]);
+      return (await status(Z, id)).headline;
+    };
+    assertEq([await strap(39, 155), await strap(38, 145), await strap(3, 155)],
+      ["Run, as usual. 1 h.", "Easy run, as expected. 1 h.", "Easy run, as expected. 1 h."], "155 was zone 3 then and is zone 2 now");
   });
 
   await check("run status and readiness: another athlete and anon are refused; the service role reads the same; invoker, nothing stored", async () => {

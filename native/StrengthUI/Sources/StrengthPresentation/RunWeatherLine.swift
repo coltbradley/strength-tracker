@@ -127,6 +127,20 @@ public struct RunWeatherLine: Equatable, Sendable {
 
 /// One line before a planned run.
 public enum RunOutlookLine {
+    public typealias Reads = ConditionsReads & PlannedRunReads & TrainingWeekReads
+
+    /// What the forecast changes about this run. nil once it is done, and while running is on
+    /// hold: there is no hour left to choose. Both are asked only when there is something to say.
+    public static func read(_ reads: any Reads, run: PlannedRun, today: String) async -> String? {
+        let day = run.content.plannedOn
+        // Only of today and tomorrow is anything ever said.
+        guard let a = Dates.dayNumber(day), let b = Dates.dayNumber(today), (0...1).contains(a - b),
+              let said = text(await reads.runOutlook()?.value ?? [], day: day, today: today) else { return nil }
+        if await reads.finishedRun(for: run.id)?.value.activity != nil { return nil }
+        if day == today, PlanToday.hold(PlanToday.picture(await reads.picture()), day: day, titles: [run.content.title]) != nil { return nil }
+        return said
+    }
+
     /// nil unless the forecast changes something about running on `day`.
     public static func text(_ outlook: [RunOutlook], day: String, today: String) -> String? {
         guard let o = outlook.first(where: { $0.on == day }) else { return nil }

@@ -188,10 +188,10 @@ select w.activity_id, w.user_id, a.started_at,
  cross join lateral (select public.wbgt_c(w.temp_c + h.up, w.dew_c + h.up_dew, w.sun_wm2, w.wind_mps) as whole,
                             public.wbgt_c(w.early_temp_c + h.up, w.early_dew_c + h.up_dew, w.early_sun_wm2, w.early_wind_mps) as early,
                             public.wbgt_c(w.late_temp_c + h.up, w.late_dew_c + h.up_dew, w.late_sun_wm2, w.late_wind_mps) as late) g
- -- Days of the two weeks before with half an hour or more in real heat.
+ -- Days of the two weeks before, the athlete's own, with half an hour or more in real heat.
  cross join lateral (
-   select count(distinct (b.started_at at time zone 'UTC')::date)::int as n
-     from public.v_live_activities b join public.activity_weather x on x.activity_id = b.id and x.user_id = b.user_id
+   select count(distinct (b.started_at at time zone z.tz)::date)::int as n
+     from (select public.app_tz(w.user_id) as tz offset 0) z cross join public.v_live_activities b join public.activity_weather x on x.activity_id = b.id and x.user_id = b.user_id
     where b.user_id = w.user_id and b.started_at >= a.started_at - interval '14 days' and b.started_at < a.started_at and b.elapsed_s >= 1800
       and public.wbgt_c(x.temp_c - 0.0065 * coalesce(x.height_gap_m, 0), x.dew_c - 0.002 * coalesce(x.height_gap_m, 0), x.sun_wm2, x.wind_mps) >= 18) d;
 comment on view public.v_activity_conditions is
@@ -283,7 +283,7 @@ begin
            where a.user_id = p_user and a.sport in ('run', 'trail_run', 'track') and a.started_at > now() - interval '56 days'
            order by a.started_at desc limit 30) r;
   if v_hour is null then return null; end if;
-  select count(distinct (c.started_at at time zone 'UTC')::date)::int into v_heat_days
+  select count(distinct (c.started_at at time zone v_tz)::date)::int into v_heat_days
     from v_activity_conditions c join v_live_activities a on a.id = c.activity_id and a.user_id = c.user_id
    where c.user_id = p_user and c.started_at > now() - interval '14 days' and a.elapsed_s >= 1800 and c.wbgt_c >= 18;
 
@@ -345,12 +345,13 @@ grant execute on function public.run_heights(uuid[]), public.weather_due(int, uu
 --   slower     share of speed the heat cost (weather, else the watch's thermometer, else null)
 --   late_heat  how much of late_pct was the day getting hotter or cooler, in points; it is in late_pct already
 --   height_m   the mean height it was run at
+--   by_weather slower is the weather's, not the watch's
 drop function public.run_efforts(uuid, uuid[]);
 create function public.run_efforts(p_user uuid, p_activities uuid[])
 returns table (activity_id uuid, moving_s double precision, late_pct double precision,
                late_up_pct double precision, late_flat_pct double precision, late_down_pct double precision,
                beat_m double precision, beat_hr double precision, beat_s double precision, temp_c double precision,
-               slower double precision, late_heat double precision, height_m double precision)
+               slower double precision, late_heat double precision, height_m double precision, by_weather boolean)
 language sql stable
 set search_path = public, pg_temp
 as $$
@@ -416,7 +417,7 @@ as $$
     having sum(mv.dt) >= 900
   )
   select w.activity_id, w.total, (h.ratio * k.late - 1) * 100, (h.up * k.late - 1) * 100, (h.flat * k.late - 1) * 100, (h.down * k.late - 1) * 100,
-         b.metres, b.hr, b.s, b.c, coalesce(c.slower, public.heat_slower_by_watch(b.c)), (k.late - 1) * 100, t.m
+         b.metres, b.hr, b.s, b.c, coalesce(c.slower, public.heat_slower_by_watch(b.c)), (k.late - 1) * 100, t.m, c.slower is not null
     from whole w
     left join high t on t.activity_id = w.activity_id
     left join held h on h.activity_id = w.activity_id
@@ -431,9 +432,10 @@ grant execute on function public.run_efforts(uuid, uuid[]) to authenticated, ser
 
 -- run_statuses from its definition of 20261228210100. Changed: the ground per
 -- heartbeat is compared with the heat taken off, among runs whose heat differs
--- by 1.5 points at most and whose height differs by 500 m at most (VO2 max falls about 6% a km,
+-- by 3 points at most and whose height differs by 500 m at most (VO2 max falls about 6% a km,
 -- Wehrlin and Hallen 2006, and how much one has got used to it is not known). It was: 8 C on
 -- the watch, nothing taken off. Both findings say so when it mattered.
+-- It takes 2.5 of the usual spread to say it, not 2: it is asked again after every like run.
 create or replace function public.run_statuses(p_user uuid, p_activities uuid[]) returns jsonb
 language plpgsql stable
 set search_path = public, pg_temp
@@ -445,6 +447,7 @@ declare
   c_held_min constant float8 := 4;     -- points, late against early
   c_beat_min constant float8 := 3;     -- percent, the last 6 like runs
   c_beat_runs constant int := 6;
+  c_beat_z constant float8 := 2.5;     -- wider than c_z: it is asked again at every like run
   c_min_before constant int := 6;      -- like runs before
   c_weeks constant int := 12;          -- what "lately" is for the plain facts
   v_facts run_fact[];
@@ -481,6 +484,7 @@ declare
   v_support text;
   v_words text;
   v_heat boolean;
+  v_by text;
 begin
   perform public.guardrail_assert_caller(p_user);
   if coalesce(cardinality(p_activities), 0) = 0 then return v_out; end if;
@@ -729,19 +733,30 @@ begin
     else
       -- On a percent scale; the same heart rate within 8, what the heat cost taken off.
       -- That cost is only known to half of itself, so runs in very different heat stay apart.
-      select array_agg(100 * (ln((e.j ->> 'beat_m')::float8) + coalesce((e.j ->> 'slower')::float8, 0)) order by i.n),
-             coalesce(max((e.j ->> 'slower')::float8), 0) >= 0.01 into v_vals, v_heat
-        from jsonb_array_elements_text(to_jsonb(array[t.activity_id]) || (v_sel -> t.activity_id::text -> 'beat')) with ordinality i(id, n)
-       cross join lateral (select v_efforts -> i.id as j, v_efforts -> t.activity_id::text as own) e
-       where e.j ->> 'beat_m' is not null
-         and abs((e.j ->> 'beat_hr')::float8 - (e.own ->> 'beat_hr')::float8) <= 8
-         and coalesce(abs((e.j ->> 'slower')::float8 - (e.own ->> 'slower')::float8) <= 0.015, true)
-         and coalesce(abs((e.j ->> 'height_m')::float8 - (e.own ->> 'height_m')::float8) <= 500, true);
-      select * into s from public.stands_apart(v_vals[1:c_beat_runs + 16], c_beat_runs, c_min_before, c_beat_min, 1.5, c_z);
+      -- Every one by the weather, else every one by the watch: the two do not read alike.
+      -- Only where neither gives enough runs is a run of unknown heat taken as it was run
+      -- (without it a true gain is mostly missed: docs/decisions.md 2026-12-28); then the
+      -- heat is not said to be allowed for.
+      foreach v_by in array array['weather', 'watch', 'any'] loop
+        select array_agg(100 * (ln((e.j ->> 'beat_m')::float8) + coalesce(h.it, 0)) order by i.n),
+               max(h.it) >= 0.01 and bool_and(h.it is not null) into v_vals, v_heat
+          from jsonb_array_elements_text(to_jsonb(array[t.activity_id]) || (v_sel -> t.activity_id::text -> 'beat')) with ordinality i(id, n)
+         cross join lateral (select v_efforts -> i.id as j, v_efforts -> t.activity_id::text as own) e
+         cross join lateral (select case when v_by = 'watch' then public.heat_slower_by_watch((e.j ->> 'temp_c')::float8)
+                                         when v_by = 'any' or (e.j ->> 'by_weather')::boolean then (e.j ->> 'slower')::float8 end as it,
+                                    case when v_by = 'watch' then public.heat_slower_by_watch((e.own ->> 'temp_c')::float8)
+                                         when v_by = 'any' or (e.own ->> 'by_weather')::boolean then (e.own ->> 'slower')::float8 end as own) h
+         where e.j ->> 'beat_m' is not null
+           and abs((e.j ->> 'beat_hr')::float8 - (e.own ->> 'beat_hr')::float8) <= 8
+           and coalesce(abs(h.it - h.own) <= 0.03, v_by = 'any')
+           and coalesce(abs((e.j ->> 'height_m')::float8 - (e.own ->> 'height_m')::float8) <= 500, true);
+        exit when cardinality(v_vals) >= c_beat_runs + c_min_before;
+      end loop;
+      select * into s from public.stands_apart(v_vals[1:c_beat_runs + 16], c_beat_runs, c_min_before, c_beat_min, 1.5, c_beat_z);
       -- New: none of the five like runs before already said it.
       select bool_or(sa.apart and sign(sa.change) = sign(s.change)) into v_prev
         from generate_series(2, 6) k
-       cross join lateral public.stands_apart(v_vals[k:k + c_beat_runs + 15], c_beat_runs, c_min_before, c_beat_min, 1.5, c_z) sa;
+       cross join lateral public.stands_apart(v_vals[k:k + c_beat_runs + 15], c_beat_runs, c_min_before, c_beat_min, 1.5, c_beat_z) sa;
       if s.apart and not coalesce(v_prev, false) then
         v_words := format('%s ground per heartbeat: %s%% %s your last %s like runs.', case when s.change > 0 then 'More' else 'Less' end,
                           round(abs(s.change)::numeric), case when s.change > 0 then 'up over' else 'down over' end, c_beat_runs);
@@ -762,7 +777,7 @@ begin
         from public.activity_hr_zone_time(t.activity_id) h cross join lateral jsonb_array_elements(h.zones) z(value)
        where h.outcome = 'ok' and h.aet_method is not null and not coalesce(h.boundary_estimated, true);
       if s.over >= 600 and s.over >= 0.25 * s.total then
-        v_words := format('Harder than the plan''s %s run: %s above your aerobic threshold.', v_label, public.minutes_words(s.over / 60.0));
+        v_words := format('Harder than the plan''s %s run: %s above zone 2.', v_label, public.minutes_words(s.over / 60.0));
         v_found := v_found || jsonb_build_object('code', 'easy_too_hard', 'rank', 7, 'headline', v_words, 'short', v_words,
           'support', format('Of %s with heart rate, by strap.', public.minutes_words(s.total / 60.0)));
       else
@@ -793,9 +808,10 @@ begin
        where f.value ->> 'code' <> v_best ->> 'code' order by (f.value ->> 'rank')::int limit 1;
       if v_support is null or v_best ->> 'code' = 'spike' then v_support := v_best ->> 'support'; end if;
     else
-      -- Easy by the plan, their rating or a strap; never when they rated it hard.
+      -- Easy by the plan, their rating or a strap; never when they rated it hard. By
+      -- the zones of the run's own day, as its zone card (activity_hr_zone_time).
       select coalesce(a.perceived_rpe, 0) <= 6 and (v_label in ('easy', 'recovery') or a.perceived_rpe <= 4
-             or (t.strap and t.avg_hr < (select z.value from v_zone_sets z where z.user_id = p_user and z.anchor = 'aet_hr' and not coalesce(z.stale, false) limit 1)))
+             or (t.strap and t.avg_hr < (select z.value from public.zone_set_on(p_user, 'aet_hr', null, t.run_on) z)))
         into v_easy from v_live_activities a where a.id = t.activity_id and a.user_id = p_user;
       v_words := case when t.minutes >= 90 then 'Long run' when v_easy then 'Easy run' else 'Run' end;
       v_head := v_words || -- A planned key or long day that was not done at its length is only told.

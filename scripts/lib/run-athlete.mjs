@@ -133,7 +133,9 @@ const UNIT = { time: "s", distance: "m", altitude: "m", heart_rate: "bpm", tempe
 const array = (xs) => `{${xs.map((x) => (x === null ? "NULL" : x)).join(",")}}`;
 
 /** Writes the runs as an uploaded file does, ending `endsAgo` days ago; returns them with their ids. */
-export async function store(db, user, runs, { days = 365, endsAgo = 1, origin = "athlete_file", weather = true } = {}) {
+export async function store(db, user, runs, { days = 365, endsAgo = 1, origin = "athlete_file", weather = true, thermometer = true } = {}) {
+  // `weather` as a share: the other runs have no known place, by a draw of their own.
+  const place = draws(runs.length + 9).r;
   // As the athlete: only their own session records a confirmed annotation.
   await db.query(`select set_config('app.user_id', $1, false)`, [user]);
   for (const x of runs) {
@@ -143,11 +145,13 @@ export async function store(db, user, runs, { days = 365, endsAgo = 1, origin = 
        returning id`,
       [user, origin, x.trail ? "trail_run" : "run", days - 1 - x.day + endsAgo, x.elapsed, x.moving, x.metres, x.up, x.down, x.hr])).rows[0].id;
     for (const [channel, samples] of Object.entries(x.streams)) {
+      if (channel === "temperature" && !thermometer) continue;
       await db.query(`insert into activity_streams (activity_id, user_id, channel, unit, samples, sample_count, stride_s) values ($1, $2, $3, $4, $5::float8[], $6, 5)`,
         [x.id, user, channel, UNIT[channel], array(samples), samples.length]);
     }
     delete x.streams;
-    if (x.weather && weather) {
+    const placed = place() < Number(weather);
+    if (x.weather && placed) {
       const { temp, dew, sun, wind, rise } = x.weather, one = (v) => Math.round(v * 10) / 10;
       const early = one(temp - rise / 2), late = one(temp + rise / 2), least = (a) => Math.min(one(dew), a);
       await db.query(

@@ -60,6 +60,36 @@ struct RunWeatherTests {
         #expect(line(.init(on: next, kind: "heat", hour: 16, tempC: 29.2, slower: 0.043)) == nil && RunOutlookLine.text([], day: day, today: day) == nil)
     }
 
+    struct Ahead: ConditionsReads, PlannedRunReads, TrainingWeekReads {
+        var done = false
+        var hold = RunningHold.clear
+        func said<T: Sendable>(_ value: T) -> Cached<T> { Cached(value: value, fetchedAt: Date(), stale: nil) }
+        func runConditions(id: String) async -> Cached<RunConditions?>? { nil }
+        func runOutlook() async -> Cached<[RunOutlook]>? { await FixtureReads().runOutlook() }
+        func finishedRun(for id: String) async -> Cached<FinishedRun>? {
+            said(done ? FinishedRun(activity: FixtureReads.efforts.first, matchedBy: "day") : FinishedRun())
+        }
+        func picture() async -> Cached<TrainingPicture>? {
+            var picture = FixtureReads.picture
+            picture.runningHold = hold
+            return said(picture)
+        }
+        func today() async -> Cached<TrainingWeek>? { nil }
+        func week(offset: Int) async -> Cached<TrainingWeek>? { nil }
+    }
+
+    @Test("nothing is said before a run that is done, or while running is on hold")
+    func doneOrHeld() async throws {
+        let day = "2026-12-08"
+        var run = try #require(await FixtureRunningPlan.shared.state(week: 0).runs.first)
+        run.content.plannedOn = day
+        #expect(await RunOutlookLine.read(Ahead(), run: run, today: day)?.hasPrefix("Hot at 16:00") == true)
+        #expect(await RunOutlookLine.read(Ahead(done: true), run: run, today: day) == nil)
+        #expect(await RunOutlookLine.read(Ahead(hold: .held(Verdict(row: 4, sentence: "Hold running."))), run: run, today: day) == nil)
+        run.content.plannedOn = "2026-12-09"
+        #expect(await RunOutlookLine.read(Ahead(), run: run, today: day) == nil, "nothing is said of tomorrow")
+    }
+
     /// `WEATHER_DUMP=1` prints every word, for the pictures in a change's description.
     @Test("the demo's long day and its run to come")
     func demo() async throws {

@@ -649,11 +649,17 @@ about, never refused, edited or moved.
   figure.
 - The published cost is off by half either way for one person. The app learns the
   athlete's own (`HeldTrend.ownHeat`) and starts from the published one; runs are
-  only compared in SQL when their heat costs differ by 1.5 points at most.
+  only compared in SQL when their heat costs differ by 3 points at most.
+- Ground per heartbeat is compared among runs whose heat is all known by the weather, or
+  else all by the watch. Only when neither gives enough runs does a run of unknown heat
+  count, as it was run, and then the words do not say the heat was allowed for.
+- Hot days are days in the athlete's zone (`app_tz`), never UTC days. What a run is said
+  to have been is judged by the zones of its own day (`zone_set_on`).
 - Runs over 500 m higher or lower than those they would be held against are not
   compared. No correction is made for height.
 - A line about conditions appears only when they mattered: 2% of pace for a run
   done, 3% or poor air (index over 100) for one to come. A cool day says nothing.
+  Nor is the outlook shown once the run is done or while running is on hold (`RunOutlookLine.read`).
 
 ## What the watch works out
 
