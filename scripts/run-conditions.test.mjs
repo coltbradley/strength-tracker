@@ -162,6 +162,11 @@ test("the outlook: heat with the hours that halve it, smoke before heat, and not
   assert.equal(await outlook(hot, { height: 3000 }), null, "it is cool up there");
   assert.equal(await outlook(hot, { ago: "19 hours" }), null, "an old forecast says nothing");
   const smoke = await outlook(hot, { pm25: (tomorrow) => (tomorrow ? 80 : 5) });
-  assert.deepEqual([smoke.kind, smoke.aqi > 150, smoke.other_day_ok], ["air", true, true]);
+  assert.deepEqual([smoke.kind, smoke.aqi > 150, smoke.other_day_ok], ["air", true, false], "today is clean but hot: no better");
+  const past = (await one(`select extract(hour from now() at time zone 'UTC')::int h`)).h >= 16;
+  assert.equal((await outlook(() => 14, { pm25: (tomorrow) => (tomorrow ? 80 : 5) })).other_day_ok, !past, "today is clean and cool, while its hour is to come");
+  assert.equal((await outlook(() => 14, { pm25: (tomorrow) => (tomorrow ? 37 : 33) })).other_day_ok, false, "hardly cleaner is not better");
+  const both = await outlook(hot, { pm25: (tomorrow) => (tomorrow ? 80 : 5) });
+  assert.deepEqual([both.before, both.after], [null, null]);
   assert.equal((await one(`select run_outlook($1) o`, [await someone()])).o, null, "no forecast");
 });

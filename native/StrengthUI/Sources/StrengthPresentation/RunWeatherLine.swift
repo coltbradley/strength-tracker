@@ -62,6 +62,8 @@ public struct RunWeatherLine: Equatable, Sendable {
     /// Under 2% of pace nobody would notice, and the figure is not that sure.
     static let least = 0.02
     static let poorAir = 101.0
+    /// Hot days in two weeks before they are spoken of: a fifth off the cost.
+    static let usedToIt = 4
     public static let missing = "Without one its weather is not known."
 
     /// nil when conditions did not matter. `speed`: metres a second over the run.
@@ -79,7 +81,7 @@ public struct RunWeatherLine: Equatable, Sendable {
         if isHot {
             let off = min(0.5, known?.error ?? 0.5) * c.slower
             facts.append(Fact(label: "What the heat cost", value: "about \(percent(cost))", detail: "between \(percent(max(0, cost - off))) and \(percent(cost + off)) at the same effort"))
-            if c.heatDays > 0 { facts.append(Fact(label: "Used to it", value: TrendsText.count(c.heatDays, "hot day"), detail: "in the two weeks before; it takes some of the cost away")) }
+            if c.heatDays >= usedToIt { facts.append(Fact(label: "Used to heat", value: "\(c.heatDays) hot days", detail: "in the two weeks before, so it cost less")) }
         }
         if let air { facts.append(Fact(label: "Air quality", value: air, detail: nil)) }
         let whose = !isHot ? "" : known == nil ? "What heat costs is the average of many runners, until your own runs tell more. "
@@ -130,8 +132,10 @@ public enum RunOutlookLine {
         guard let o = outlook.first(where: { $0.on == day }) else { return nil }
         let isToday = day == today, hour = clock(o.hour)
         if o.kind == "air" {
-            let other = o.otherDayOk ? (isToday ? "tomorrow" : "today") : "another day"
-            return "Air quality \(isToday ? "is" : "will be") \(RunWeatherLine.word(o.aqi ?? 101)) (AQI \(Int((o.aqi ?? 101).rounded()))): run inside, or move it to \(other)."
+            // AirNow's advice for sensitive groups, for everyone: a runner breathes many times as much air.
+            let aqi = o.aqi ?? 101, what = aqi > 150 ? "run inside" : "keep it short and easy"
+            let other = o.otherDayOk ? ", or run \(isToday ? "tomorrow" : "today"), when it is better" : ""
+            return "Air quality \(isToday ? "is" : "will be") \(RunWeatherLine.word(aqi)) (AQI \(Int(aqi.rounded()))): \(what)\(other)."
         }
         guard o.kind == "heat" else { return nil }
         let way = o.before.map { "or start by \(clock($0))" } ?? o.after.map { "or start after \(clock($0))" } ?? "not by pace"

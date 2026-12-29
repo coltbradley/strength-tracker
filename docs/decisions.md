@@ -11147,6 +11147,11 @@ The owner asked for the weather during a run and to correct for it, with whateve
 - **Dropped:** a correction for height (how used to it someone is is unknown, and it swings the size); surface and technicality from the map (tags
   are patchy on trails, and trail and road are already apart); wind on road pace (a grid's wind is not the wind between houses, and out and back
   mostly cancels; it does count in WBGT); time of day (a small effect mixed up with heat and sleep); darkness (changes nothing we conclude).
+- **What the forecast line advises.** Air: the US index and the advice of AirNow's Air Quality Guide for Particle Pollution (US EPA): 101 to 150
+  "shorter and less intense", 151 to 200 "avoid long or intense outdoor activities; consider ... moving activities indoors". Both are its rows for
+  sensitive groups; for everyone else it asks for less only from 151 and for indoors from 201. We give the stricter row to
+  everyone, because running breathes in many times as much air. It says "or run tomorrow" only when that day's forecast is 100 or lower, 25 points
+  better and not hot. Heat: an earlier or later start is named only when it is still to come, halves the cost and the air is clean.
 - **Not covered:** a run without a stored route has no weather. Race day is not forecast from the race's place, because no place is stored
   for an event; near the race the line is about where the athlete has lately run.
 - **No new cron, key, function setting or tool.** The hourly sweep carries it where that job is set up, otherwise the next sync does.

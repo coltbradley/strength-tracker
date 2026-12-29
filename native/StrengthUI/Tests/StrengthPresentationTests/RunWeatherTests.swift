@@ -24,6 +24,8 @@ struct RunWeatherTests {
         #expect(hot.facts.map(\.label) == ["Air", "Dew point", "What the heat cost", "Air quality"])
         #expect(hot.facts[2].value == "about 3%" && hot.facts[2].detail == "between 2% and 5% at the same effort")
         #expect(hot.basis.hasPrefix("What heat costs is the average of many runners") && hot.basis.hasSuffix("from Open-Meteo.com."))
+        func used(_ days: Int) -> String? { RunWeatherLine.build(Self.day(30, slower: 0.04, days: days), speed: 2.8)?.facts.first { $0.label == "Used to heat" }?.value }
+        #expect(used(1) == nil && used(3) == nil && used(6) == "6 hot days")
         #expect(RunWeatherLine.build(Self.day(30, slower: 0.04, sun: 700), speed: nil)?.text == "30 °C in the sun: about 4% slower than on a cool day.")
         let smoke = try #require(RunWeatherLine.build(Self.day(12, slower: 0, aqi: 168), speed: 2.8))
         #expect(smoke.text == "Air quality was unhealthy (AQI 168)." && !smoke.basis.contains("heat"))
@@ -51,9 +53,10 @@ struct RunWeatherTests {
         #expect(line(.init(on: day, kind: "heat", hour: 16, tempC: 29.2, slower: 0.043, before: 8, after: 20)) == "Hot at 16:00, 29 °C: run by heart rate, or start by 8:00.")
         #expect(line(.init(on: day, kind: "heat", hour: 16, tempC: 29.2, slower: 0.043, after: 20)) == "Hot at 16:00, 29 °C: run by heart rate, or start after 20:00.")
         #expect(line(.init(on: day, kind: "heat", hour: 16, tempC: 29.2, slower: 0.043)) == "Hot at 16:00, 29 °C: run by heart rate, not by pace.")
-        #expect(line(.init(on: day, kind: "air", hour: 16, tempC: 20, slower: 0, aqi: 132, otherDayOk: true)) == "Air quality is poor (AQI 132): run inside, or move it to tomorrow.")
-        #expect(line(.init(on: next, kind: "air", hour: 16, tempC: 20, slower: 0, aqi: 160, otherDayOk: true), next) == "Air quality will be unhealthy (AQI 160): run inside, or move it to today.")
-        #expect(line(.init(on: next, kind: "air", hour: 16, tempC: 20, slower: 0, aqi: 160), next)?.hasSuffix("or move it to another day.") == true)
+        #expect(line(.init(on: day, kind: "air", hour: 16, tempC: 20, slower: 0, aqi: 132, otherDayOk: true)) == "Air quality is poor (AQI 132): keep it short and easy, or run tomorrow, when it is better.")
+        #expect(line(.init(on: next, kind: "air", hour: 16, tempC: 20, slower: 0, aqi: 160, otherDayOk: true), next) == "Air quality will be unhealthy (AQI 160): run inside, or run today, when it is better.")
+        #expect(line(.init(on: next, kind: "air", hour: 16, tempC: 20, slower: 0, aqi: 160), next) == "Air quality will be unhealthy (AQI 160): run inside.")
+        #expect(line(.init(on: day, kind: "air", hour: 16, tempC: 20, slower: 0, aqi: 150)) == "Air quality is poor (AQI 150): keep it short and easy.")
         #expect(line(.init(on: next, kind: "heat", hour: 16, tempC: 29.2, slower: 0.043)) == nil && RunOutlookLine.text([], day: day, today: day) == nil)
     }
 

@@ -251,7 +251,7 @@ $$;
 -- For today and tomorrow, at the hour the athlete usually starts: only what
 -- changes something. heat: 3% or more of speed, and until which hour it can be
 -- started, or from which, with half of that at most. air: an index over 100, and
--- whether the other day is clean. Null: nothing to say, or no fresh forecast.
+-- whether the other day is better. Null: nothing to say, or no fresh forecast.
 create function public.run_outlook(p_user uuid default auth.uid()) returns jsonb
 language plpgsql stable
 set search_path = public, pg_temp
@@ -303,15 +303,20 @@ begin
        group by s.hr
     ), it as (select * from starts where hr = v_at and n = v_long)
     select it.*,
-           (select max(s.hr) from starts s where s.hr < v_at and s.n = v_long and s.slower <= it.slower / 2
+           (select max(s.hr) from starts s where s.hr < v_at and s.n = v_long and s.slower <= it.slower / 2 and coalesce(s.aqi, 0) <= 100
+              and (v_day > v_now::date or s.hr > extract(hour from v_now)::int)
               and not exists (select 1 from starts b where b.hr < s.hr and b.slower > it.slower / 2)) as before,
-           (select min(s.hr) from starts s where s.hr > v_at and s.n = v_long and s.slower <= it.slower / 2) as after,
-           (select public.air_quality_index(avg(o.pm25), avg(o.ozone)) from one o where o.d = case when v_day = v_now::date then v_day + 1 else v_day - 1 end
-              and o.hr between v_hour and v_hour + v_long - 1) as other_aqi
+           (select min(s.hr) from starts s where s.hr > v_at and s.n = v_long and s.slower <= it.slower / 2 and coalesce(s.aqi, 0) <= 100) as after,
+           -- Moving it is only said when the other day is known to be clean, by a margin, and not hot; and today's usual hour is still to come.
+           (select count(*) = v_long and public.air_quality_index(avg(o.pm25), avg(o.ozone)) <= least(100, it.aqi - 25)
+                   and public.heat_slower(avg(public.wbgt_c(o.temp, o.dew, o.sun, o.wind)), v_heat_days) < 0.03
+              from one o where o.d = case when v_day = v_now::date then v_day + 1 else v_day - 1 end
+               and o.hr between v_hour and v_hour + v_long - 1
+               and (v_day = v_now::date or v_hour > extract(hour from v_now)::int)) as other_ok
       into h from it;
     continue when not found;
     if h.aqi > 100 then
-      v_out := v_out || jsonb_build_object('on', v_day, 'kind', 'air', 'hour', v_at, 'aqi', h.aqi, 'other_day_ok', coalesce(h.other_aqi <= 100, false),
+      v_out := v_out || jsonb_build_object('on', v_day, 'kind', 'air', 'hour', v_at, 'aqi', h.aqi, 'other_day_ok', coalesce(h.other_ok, false),
         'temp_c', round(h.temp::numeric, 1), 'dew_c', round(h.dew::numeric, 1), 'slower', round(h.slower::numeric, 4), 'before', null, 'after', null);
     elsif h.slower >= 0.03 then
       v_out := v_out || jsonb_build_object('on', v_day, 'kind', 'heat', 'hour', v_at, 'aqi', h.aqi, 'other_day_ok', false,
