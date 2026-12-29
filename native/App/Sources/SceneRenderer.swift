@@ -185,7 +185,7 @@ final class SceneShop: @unchecked Sendable {
             "dayLift": try pipeline("lift_v", "day_lift_f", [3, 3, 3], solid: true),
             "ribbonEdge": try pipeline("ribbon_edge_v", "line_edge_f", band, solid: true),
             "ribbon": try pipeline("ribbon_v", "ribbon_f", band, solid: true),
-            "dashes": try pipeline("ribbon_v", "dashes_f", band, solid: true),
+            "dashes": try pipeline("dashes_v", "dashes_f", band, solid: true),
             "daySign": try pipeline("sign_v", "day_sign_f", band, solid: true),
             "dayPrint": try pipeline("whole_v", "day_print_f", to: [SceneShop.shown]),
             "air": try pipeline("whole_v", "air_f"),

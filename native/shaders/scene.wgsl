@@ -2559,6 +2559,10 @@ struct Crown {
     return crisp(mix(v.colour * mix(0.80, 1.0, smoothstep(0.30, 0.55, t)), vec3f(1.0), head * 0.6), 1.0, v.p);
 }
 
+/// Laps lie over each other: only the first time over a place has dashes, or
+/// the others' would fill the gaps between them.
+@vertex fn dashes_v(@location(0) a: vec4f, @location(1) side: vec4f, @location(2) up: vec4f, @location(3) c: vec4f) -> Line { return band(a, side, up, c, step(abs(side.w), 0.5), 0.02); }
+
 @fragment fn dashes_f(v: Line) -> Solid {
     let along = v.along * f.route.w;
     // Seen from its end a stretch is short: fewer dashes there, never a scribble.
