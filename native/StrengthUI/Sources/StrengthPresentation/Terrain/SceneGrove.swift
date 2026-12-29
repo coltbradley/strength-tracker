@@ -19,8 +19,9 @@ enum SceneGrove {
         for k in stride(from: 0, to: out.count, by: 8) {
             let shape = PlantShape(rawValue: Int(out[k + 7])) ?? .cone
             let size = dice.next(), pick = dice.next(), at = SIMD2(out[k], out[k + 2])
-            let built = Float(cover.city.near.values[cover.index(at.x, at.y)]) / 255
-            var tall = (0.66 + 0.62 * Float(pow(Double(size), 1.3))) * (1 - 0.35 * built)
+            let built: Float = Float(cover.city.near.values[cover.index(at.x, at.y)]) / 255
+            let grew: Float = 0.66 + 0.62 * Float(pow(Double(size), 1.3))
+            var tall: Float = grew * (1 - 0.35 * built)
             switch shape {
             case .cone, .round:
                 // Below the high ground a summer wood is mostly leaf.
@@ -40,15 +41,21 @@ enum SceneGrove {
 
     /// Trees draw together, large in the middle and small at the rim. Only within a wood.
     private static func drawn(_ at: SIMD2<Float>, _ cover: LandCover) -> (at: SIMD2<Float>, size: Float) {
-        let cell = SIMD2((at.x / clump).rounded(.down), (at.y / clump).rounded(.down))
+        let cell = SIMD2<Float>((at.x / clump).rounded(.down), (at.y / clump).rounded(.down))
         // Its own dice, so that every tree of a clump knows the same middle.
-        var dice = Dice(UInt64(truncatingIfNeeded: (Int(cell.x) + 1_000) * 7_919 + (Int(cell.y) + 1_000) * 104_729))
+        let column: Int = (Int(cell.x) + 1_000) * 7_919, row: Int = (Int(cell.y) + 1_000) * 104_729
+        var dice = Dice(UInt64(truncatingIfNeeded: column + row))
         _ = dice.next()
-        let heart = (cell + 0.5 + (SIMD2(dice.next(), dice.next()) - 0.5) * 0.6) * clump
-        let to = at + (heart - at) * (0.12 + 0.34 * dice.next())
+        // Anywhere in the middle six tenths of its cell.
+        let x: Float = 0.2 + 0.6 * dice.next(), y: Float = 0.2 + 0.6 * dice.next()
+        let heart: SIMD2<Float> = (cell + SIMD2<Float>(x, y)) * clump
+        let share: Float = 0.12 + 0.34 * dice.next()
+        let to: SIMD2<Float> = at + (heart - at) * share
         guard cover.wood.values[cover.index(to.x, to.y)] > 128, cover.wood.values[cover.index(at.x, at.y)] > 128 else { return (at, 1) }
-        let rim = min(1, max(0, (flatLength(to - heart) / clump - 0.05) / 0.35))
-        return (to, (1.36 - 0.58 * rim * rim * (3 - 2 * rim)) * (0.80 + 0.35 * dice.next()))
+        let out: Float = flatLength(to - heart) / clump
+        let rim: Float = min(1, max(0, (out - 0.05) / 0.35))
+        let small: Float = 0.58 * rim * rim * (3 - 2 * rim), own: Float = 0.80 + 0.35 * dice.next()
+        return (to, (1.36 - small) * own)
     }
 
     /// In the order they were planted, so that the first of them are the same in a
@@ -57,18 +64,22 @@ enum SceneGrove {
         let cell = spacings[0]
         var near: [SIMD2<Int>: [SIMD2<Float>]] = [:], out: [Float] = []
         // A cactus's arms are on its picture already.
-        var left = (0..<(plants.count / 8)).filter { i in
-            PlantShape(rawValue: Int(plants[i * 8 + 7])) != .column || plants[i * 8 + 1] < (model.height(x: plants[i * 8], z: plants[i * 8 + 2]) ?? 0) + 0.01
+        var left: [Int] = (0..<(plants.count / 8)).filter { i -> Bool in
+            guard PlantShape(rawValue: Int(plants[i * 8 + 7])) == .column else { return true }
+            let ground: Float = model.height(x: plants[i * 8], z: plants[i * 8 + 2]) ?? 0
+            return plants[i * 8 + 1] < ground + 0.01
         }
         out.reserveCapacity(plants.count)
         for apart in spacings {
-            left.removeAll { i in
-                let p = SIMD2(plants[i * 8], plants[i * 8 + 2]), c = SIMD2(Int((p.x / cell).rounded(.down)), Int((p.y / cell).rounded(.down)))
+            left.removeAll { i -> Bool in
+                let p = SIMD2<Float>(plants[i * 8], plants[i * 8 + 2])
+                let c = SIMD2<Int>(Int((p.x / cell).rounded(.down)), Int((p.y / cell).rounded(.down)))
                 for x in -1...1 {
                     for z in -1...1 { for q in near[SIMD2(c.x + x, c.y + z)] ?? [] where flatLength(q - p) < apart { return false } }
                 }
                 near[c, default: []].append(p)
-                out += plants[(i * 8)..<(i * 8 + 6)] + [apart, plants[i * 8 + 7]]
+                out += plants[(i * 8)..<(i * 8 + 6)]
+                out += [apart, plants[i * 8 + 7]]
                 return true
             }
         }

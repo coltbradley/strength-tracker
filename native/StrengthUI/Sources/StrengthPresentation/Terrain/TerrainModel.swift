@@ -155,7 +155,9 @@ public struct TerrainModel: Sendable {
         guard let first = line.first?.first, let last = line.last?.last else { return nil }
         self.line = line
         around = Self.around(line) ?? SIMD3(0, 0, Self.size / 2)
-        lineLength = line.reduce(0) { all, piece in zip(piece, piece.dropFirst()).reduce(all) { $0 + Self.flat($1.0, $1.1) } }
+        var sum: Float = 0
+        for piece in line { for (a, b) in zip(piece, piece.dropFirst()) { sum += Self.flat(a, b) } }
+        lineLength = sum
         lanes = route.strands == nil ? [] : whole.map(\.lanes)
         legs = Self.legs(route, line, spot: spot)
         var tints: [TintKind: [(band: TintBand, line: [[SIMD3<Float>]])]] = [:], tintLanes: [TintKind: [[[Lane]]]] = [:]

@@ -491,8 +491,10 @@ struct SceneGroveTests {
     private static func wood(_ count: Int, _ model: TerrainModel) -> [Float] {
         var dice = Dice(5), out: [Float] = []
         for i in 0..<count {
-            let x = (dice.next() * 2 - 1) * model.reach.x * 0.9, z = (dice.next() * 2 - 1) * model.reach.z * 0.9
-            out += [x, model.height(x: x, z: z) ?? 0, z, 0.06, 1, Float(i % 4), 0.5, i % 3 == 0 ? 0 : 1]
+            let across: Float = dice.next() * 1.8 - 0.9, along: Float = dice.next() * 1.8 - 0.9
+            let x: Float = across * model.reach.x, z: Float = along * model.reach.z, y: Float = model.height(x: x, z: z) ?? 0
+            let kind: Float = i % 3 == 0 ? 0 : 1
+            out += [x, y, z, 0.06, 1, Float(i % 4), 0.5, kind]
         }
         return out
     }
@@ -521,13 +523,16 @@ struct SceneGroveTests {
 
     @Test("a summer wood says how far each tree is from the run, and none is spared: the shader makes them lower by that, not by where the camera is")
     func beside() throws {
-        let s = try Scene(), wood = SceneGrove.grown(Self.wood(3_000, s.model), s.model, try LandCover(model: s.model, streets: nil, trails: nil), .summer), out = ScenePaint.beside(wood, s.line, few: 0)
+        let s = try Scene(), cover = try LandCover(model: s.model, streets: nil, trails: nil)
+        let wood = SceneGrove.grown(Self.wood(3_000, s.model), s.model, cover, .summer), out = ScenePaint.beside(wood, s.line, few: 0)
         let line: [SIMD2<Float>] = s.line.pieces.joined().map { SIMD2($0.x, $0.z) }
         var near = 0
         for i in stride(from: 0, to: out.count, by: 8) {
-            let said = out[i + 7] - out[i + 7].rounded(.down), at = SIMD2<Float>(out[i], out[i + 2])
-            let away = line.reduce(Float(9)) { min($0, flatLength($1 - at)) }
-            #expect(abs(said - min(0.48, away)) < 0.03)
+            let said: Float = out[i + 7] - out[i + 7].rounded(.down), at = SIMD2<Float>(out[i], out[i + 2])
+            var away: Float = 9
+            for p in line { away = min(away, flatLength(p - at)) }
+            let off: Float = abs(said - min(0.48, away))
+            #expect(off < 0.03)
             if away < 0.1 { near += 1 }
         }
         #expect(near > 0)
