@@ -11141,7 +11141,11 @@ The owner asked for the weather during a run and to correct for it, with whateve
   5% gain was found for 20 of 36 runners before and 18 now. So **these verdicts did not get better or worse**: the old rule (runs within 8 C of each
   other) already kept hot and cool runs apart. Letting runs differ by 2.5 points of heat cost instead of 1.5 found the gain in 28 of 36
   but was wrong 38 times, so it stays at 1.5.
-- **Measured, pace at a heart rate** (`HeldRates`): @RATES@
+- **Measured, pace at a heart rate** (`HeldRates`): 1,000 made-up athletes a case. With hot, humid summers and nothing changed, a change was
+  said to 0.1% by the watch's thermometer and to 0.1% by the weather; a true 8% in half a year was found for 83% and 84%. With heat that costs the
+  athlete nothing: 0.1%. A third of the last months run in the mountains: none. So the weather **did not lower the share of wrong sentences here**:
+  `HeldTrend` with the watch had already brought it down (before it, `MonthsChange` was wrong for 24 of 100 with summer heat). What the weather adds is
+  humidity and sun, runs whose watch has no thermometer, and a figure that can be told on a run's page.
 - **Judged and kept:** air quality (it changes where or when to run), hot days in the last two weeks, height as a reason not to compare (500 m; VO2 max falls
   about 6% a km, Wehrlin and Hallén 2006). Already here: strap or wrist, treadmill, shoes, the night before, HRV.
 - **Dropped:** a correction for height (how used to it someone is is unknown, and it swings the size); surface and technicality from the map (tags
