@@ -453,7 +453,9 @@ struct FactView: View {
             if let detail = fact.detail { Text(kept: detail).font(Words.small).foregroundStyle(Theme.textDim) }
         }
         .foregroundStyle(Theme.text)
-        .accessibilityElement(children: .combine)
+        // Not combined from its texts: that takes the drawn ones, with their unbreakable spaces.
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel([fact.label, fact.value, fact.detail].compactMap { $0 }.joined(separator: ", "))
     }
 }
 

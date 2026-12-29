@@ -88,14 +88,28 @@ private struct Shape {
         func bump(_ v: Double, _ wide: Double) -> Double { exp(-v * v / wide / wide) }
         // Up a slope to and fro.
         let zig = bend((0..<14).map { P($0 % 2 == 0 ? -500 : 500, Double($0) * 130 - 900) }), river = (0...200).map { i -> P in let y = Double(i) * 40 - 4_000; return P(500 * sin(y / 700), y) }
-        var day: [P] = [], legs: [(SkiKind, Int, Int)] = []
-        for lap in 0..<18 {
-            let side = Double(lap % 3 - 1) * 260, from = day.count
-            day += bend([P(-300 + side * 0.2, -1_100), P(side, 1_100)], 60)
-            legs.append((.lift, from, day.count - 1))
-            let top = day.count - 1
-            day += (1...50).map { i in let u = Double(i) / 50; return P(side + (500 + side * 0.4) * sin(u * .pi) + 60 * sin(u * 40), 1_100 - 2_200 * u) }
-            legs.append((.run, top, day.count - 1))
+        func day(_ laps: Int) -> (way: [P], legs: [(SkiKind, Int, Int)]) {
+            var day: [P] = [], legs: [(SkiKind, Int, Int)] = []
+            for lap in 0..<laps {
+                let side = Double(lap % 3 - 1) * 260, from = day.count
+                day += bend([P(-300 + side * 0.2, -1_100), P(side, 1_100)], 60)
+                legs.append((.lift, from, day.count - 1))
+                let top = day.count - 1
+                day += (1...50).map { i in let u = Double(i) / 50; return P(side + (500 + side * 0.4) * sin(u * .pi) + 60 * sin(u * 40), 1_100 - 2_200 * u) }
+                legs.append((.run, top, day.count - 1))
+            }
+            return (day, legs)
+        }
+        let long = day(18)
+        // Six runs, two on each of three parts of a wide mountain; no run goes over all of it.
+        var way: [P] = [], parts: [(SkiKind, Int, Int)] = []
+        for lap in 0..<6 {
+            let x = Double(lap / 2 - 1) * 1_300, from = way.count
+            way += bend([P(x - 150, -550), P(x, 550)], 60)
+            parts.append((.lift, from, way.count - 1))
+            let top = way.count - 1, out = lap % 2 == 0 ? 320.0 : -320
+            way += (1...50).map { i in let u = Double(i) / 50; return P(x + out * sin(u * .pi) + 30 * sin(u * 30), 550 - 1_100 * u) }
+            parts.append((.run, top, way.count - 1))
         }
         let slope: (P) -> Double = { 900 + $0.y * 0.32 + 60 * sin($0.x / 300) }
         return [
@@ -108,7 +122,8 @@ private struct Shape {
             try Shape("loop", ring(4_000, 2_600)) { 400 + 200 * sin($0.x / 900) + 160 * cos($0.y / 800) },
             try Shape("laps", ring(75, 45, 1_200, 25)) { _ in 20 },
             try Shape("tiny", ring(220, 160)) { 100 + $0.x * 0.05 },
-            try Shape("ski day", day, legs: legs, slope),
+            try Shape("ski day", long.way, legs: long.legs, slope),
+            try Shape("wide ski day", way, legs: parts, slope),
             try Shape("city", bend([P(-1_500, -1_500), P(-1_500, 300), P(200, 300), P(200, -900), P(1_500, -900), P(1_500, 1_500), P(-400, 1_500), P(-400, 300)]), blocks: true) { 30 + 40 * sin($0.x / 900) },
             try Shape("flat", bend([P(-4_000, 0), P(-1_000, 1_800), P(2_000, 900), P(4_000, -1_500)])) { _ in 10 },
             try Shape("very long", bend((0..<40).map { P(Double($0) * 1_000 - 20_000, 3_500 * sin(Double($0) * 1.1)) }, 80)) { 600 + 500 * sin($0.x / 2_500) * cos($0.y / 2_100) },
@@ -129,17 +144,22 @@ struct Ride {
     /// How near and how far, and how low and how high, on the way.
     var near: ClosedRange<Float> = 0...0, high: ClosedRange<Float> = 0...0
 
-    static let names = "              secs hidden% longest outside%  turn/s turn/s2 tilt/s zoom/s ground p50  p95  turned back   distance    height"
+    /// The share of the time along with it that the dot is about the middle of the
+    /// picture, and how wide the line looks there in points, lying on the ground:
+    /// at its thinnest 5 % of the time, and at half of it.
+    var centred: Float = 1, thin: Float = 0, wide: Float = 0
+
+    static let names = "              secs hidden% longest outside%  turn/s turn/s2 tilt/s zoom/s ground p50  p95  turned back   distance    height  centred  line thin, half"
 
     func row(_ name: String) -> String {
         func f(_ v: Float, _ d: Int, _ w: Int) -> String { let t = String(format: "%.\(d)f", Double(v)); return String(repeating: " ", count: max(0, w - t.count)) + t }
         return name.padding(toLength: 14, withPad: " ", startingAt: 0) + f(seconds, 0, 4) + f(hidden * 100, 1, 8) + f(longest, 2, 8) + f(outside * 100, 1, 9) + f(turn, 1, 8) + f(turnChange, 1, 8)
-            + f(tilt, 1, 7) + f(zoom, 2, 7) + f(middle, 2, 11) + f(most, 2, 5) + f(turned, 0, 8) + f(Float(reversals), 0, 5) + f(near.lowerBound, 1, 10) + f(near.upperBound, 1, 5) + f(high.lowerBound, 0, 6) + f(high.upperBound, 0, 3)
+            + f(tilt, 1, 7) + f(zoom, 2, 7) + f(middle, 2, 11) + f(most, 2, 5) + f(turned, 0, 8) + f(Float(reversals), 0, 5) + f(near.lowerBound, 1, 10) + f(near.upperBound, 1, 5) + f(high.lowerBound, 0, 6) + f(high.upperBound, 0, 3) + f(centred * 100, 1, 8) + f(thin, 1, 6) + f(wide, 1, 6)
     }
 
     init(_ views: [SceneView], dots: [SIMD3<Float>?], along: [Bool], model: TerrainModel, sight: SceneSight, lens: FollowLens, fps: Float = 30) {
         seconds = Float(views.count) / fps
-        var run = 0, shown = 0, close = 0, gone = 0, out = 0
+        var run = 0, shown = 0, close = 0, gone = 0, out = 0, amid = 0, widths: [Float] = []
         let turns = views.map { v -> Float in let d = v.eye - v.target; return Float(atan2(Double(d.x), Double(d.z))) }
         let tilts = views.map { v -> Float in let d = v.eye - v.target; return Float(asin(Double(d.y / (d * d).sum().squareRoot()))) }
         let fars = views.map { v -> Float in let d = v.eye - v.target; return (d * d).sum().squareRoot() }
@@ -153,6 +173,15 @@ struct Ride {
             }
             if along[k] {
                 close += 1
+                if let p = v.place(dot, lens.shape), p.x >= 0.25, p.x <= 0.75, p.y >= 0.35, p.y <= 0.60 { amid += 1 }
+                let d = v.eye - dot, whole = v.eye - v.target
+                // Which way it runs there, and how that lies in the view.
+                let a = dots[max(0, k - 8)] ?? dot, b = dots[min(dots.count - 1, k + 8)] ?? dot, way = SIMD2(b.x - a.x, b.z - a.z), far = (d * d).sum().squareRoot(), long = flatLength(way)
+                if long > 0.0001 {
+                    let down = d.y / far, across = (way.y * d.x - way.x * d.z) / long / far
+                    let flat = down * down, side = across * across, part = ((flat + 0.3 * side) / (flat + side)).squareRoot()
+                    widths.append(7.5 * part * (whole * whole).sum().squareRoot() / far)
+                }
                 if !lens.holds(v.place(dot, lens.shape), slack: 0.015) { out += 1 }
                 if let p = v.place(dot, lens.shape) { strayed = max(strayed, max(max(lens.low.x - p.x, p.x - lens.top.x), max(lens.low.y - p.y, p.y - lens.top.y))) }
             }
@@ -161,6 +190,9 @@ struct Ride {
         if !on.isEmpty { (near, high) = (on.map { fars[$0] }.min()!...on.map { fars[$0] }.max()!, on.map { tilts[$0] * 57.3 }.min()!...on.map { tilts[$0] * 57.3 }.max()!) }
         hidden = Float(gone) / Float(max(1, shown))
         outside = Float(out) / Float(max(1, close))
+        centred = close == 0 ? 1 : Float(amid) / Float(close)
+        widths.sort()
+        if !widths.isEmpty { (thin, wide) = (widths[widths.count / 20], widths[widths.count / 2]) }
         let unit = 180 / Float.pi, round = 2 * Float.pi
         let speeds = zip(turns, turns.dropFirst()).map { a, b in ((b - a) - ((b - a) / round).rounded() * round) * fps * unit }
         turn = speeds.map(abs).max() ?? 0
@@ -211,7 +243,13 @@ struct FollowPathTests {
             #expect(r.outside < (s.name == "ski day" ? 0.015 : 0.0001) && r.strayed < 0.05, "\(s.name): outside")
             #expect(r.turn <= Calm.turn * 57.3 + 0.1 && r.turnChange <= Calm.turnChange * 57.3 && r.tilt <= Calm.tilt * 57.3 && r.zoom <= Calm.zoom, "\(s.name): too quick")
             #expect(r.reversals <= 2, "\(s.name): to and fro")
-            if ["flat", "laps", "tiny", "loop", "ski day"].contains(s.name) { #expect(abs(r.turned) > 40, "\(s.name): it goes round a little where nothing asks for it") }
+            // The dot is about the middle of the picture (laps over all of a mountain are too quick for that), and the line there never thin for long.
+            if ["ridge", "peak", "city", "wide ski day"].contains(s.name) {
+                #expect(r.centred >= 0.95, "\(s.name): the dot is at the edge")
+                // Small turns on a slope point every way, so a little less is asked there.
+                #expect(r.thin >= (s.name == "wide ski day" ? 0.70 : 0.75) * r.wide, "\(s.name): the line is thin")
+            }
+            if ["flat", "laps", "tiny", "loop", "ski day", "wide ski day"].contains(s.name) { #expect(abs(r.turned) > 40, "\(s.name): it goes round a little where nothing asks for it") }
         }
         print(table.joined(separator: "\n"))
     }
@@ -267,6 +305,7 @@ struct SkiFilmTests {
         var sizes: [SceneLook.Colour: Set<Float>] = [:]
         for i in stride(from: 0, to: band.count, by: 16) where band[i + 15] > 0 { sizes[SIMD3(band[i + 12], band[i + 13], band[i + 14]), default: []].insert(band[i + 15]) }
         #expect(Set(sizes.keys) == [look.line, look.lift] && sizes[look.lift]! == [4 + SceneLine.thin])
+        #expect(film.frames.filter { $0.head != nil }.allSatisfy { $0.scene(steps: 1).spark == 0.6 }, "the dot is larger: it is seen from far")
         #expect(film.ridden.contains(true) && film.ridden.contains(false))
         #expect(!s.line.band(look.line, on: s.model).corners.isEmpty)
         // With its ends hidden a day keeps its legs, in the right places.

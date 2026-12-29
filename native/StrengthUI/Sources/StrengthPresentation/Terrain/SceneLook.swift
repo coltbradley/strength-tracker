@@ -52,7 +52,7 @@ public struct SceneLook: Equatable, Sendable {
     var lawn = colour("#6f8a3c")
     public var line = colour("#ff5a1f")
     /// Where the line went up in a lift: up is never drawn like down.
-    public var lift = colour("#243a73")
+    public var lift = colour("#3d9bff")
     /// Beside the line, and beside that. No one edge keeps 3 to 1 on every
     /// ground: these two are so far apart that one of them always does.
     var lineEdge = colour("#1c1410")
@@ -198,6 +198,7 @@ public struct SceneLook: Equatable, Sendable {
         l.roof = colour("#fdf8f0")
         l.lawn = colour("#86b85a")
         l.line = colour("#ff4a1c")
+        l.lift = colour("#243a73")
         l.lineEdge = colour("#fffaf0")
         l.lineRim = colour("#5a2414")
         l.nameInk = colour("#3a2f2a")
@@ -223,6 +224,7 @@ public struct SceneLook: Equatable, Sendable {
         l.roof = colour("#ffffff")
         l.lawn = colour("#c9d6b0")
         l.line = colour("#e02a1e")
+        l.lift = colour("#243a73")
         l.lineEdge = colour("#fbf7ea")
         l.lineRim = colour("#23242c")
         l.nameInk = colour("#1c1c24")
