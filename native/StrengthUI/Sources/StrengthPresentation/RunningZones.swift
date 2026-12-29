@@ -66,6 +66,11 @@ public struct RunningZonesModel: Equatable, Sendable {
         public var id: Int
         /// "143 to 150 bpm", "about 6:01 /km lately": heart rate first.
         public var ranges: [String]
+
+        public init(id: Int, ranges: [String]) {
+            self.id = id
+            self.ranges = ranges
+        }
     }
     /// The pace run lately at the top of each zone (`FitnessLoad.inZones`).
     var lately: [Fitness.ZonePace] = []

@@ -24,9 +24,16 @@ public protocol RaceReads: Sendable {
 public protocol RaceWrites: Sendable {
     /// Adds the race, or changes it. Sent twice it is still one race: the id is
     /// the sender's own, made once when the form opens.
-    func saveRace(_ race: RaceEvent, isNew: Bool) async throws
+    /// `was` is the race as the form opened with it: only what differs from it is
+    /// sent, so a change made meanwhile somewhere else (the agent) stays.
+    func saveRace(_ race: RaceEvent, was: RaceEvent?, isNew: Bool) async throws
     /// Takes it away (`discarded_at`). Taken away already is done.
     func removeRace(id: String) async throws
+}
+
+public extension RaceWrites {
+    /// The whole race, whatever stood there.
+    func saveRace(_ race: RaceEvent, isNew: Bool) async throws { try await saveRace(race, was: nil, isNew: isNew) }
 }
 
 /// Why a race was not saved, in a sentence for the athlete.
@@ -76,19 +83,25 @@ public struct RaceEvent: Codable, Hashable, Sendable, Identifiable {
     }
 
     /// Every column, empty ones as null: an update must be able to clear one.
-    public func encode(to encoder: Encoder) throws {
+    public func encode(to encoder: Encoder) throws { try encode(to: encoder, unlike: nil) }
+
+    /// The columns that differ from `was`, or all of them.
+    func encode(to encoder: Encoder, unlike was: RaceEvent?) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
-        try c.encode(id, forKey: .id)
-        try c.encode(name, forKey: .name)
-        try c.encode(eventOn, forKey: .eventOn)
-        try c.encode(priority, forKey: .priority)
-        try c.encode(distanceKm, forKey: .distanceKm)
-        try c.encode(ascentM, forKey: .ascentM)
-        try c.encode(descentM, forKey: .descentM)
-        try c.encode(terrain, forKey: .terrain)
-        try c.encode(notes, forKey: .notes)
-        try c.encode(goalTimeS, forKey: .goalTimeS)
-        try c.encode(activityId, forKey: .activityId)
+        func put<V: Encodable & Equatable>(_ value: V, _ old: V?, _ key: CodingKeys) throws {
+            if was == nil || value != old { try c.encode(value, forKey: key) }
+        }
+        try put(id, was?.id, .id)
+        try put(name, was?.name, .name)
+        try put(eventOn, was?.eventOn, .eventOn)
+        try put(priority, was?.priority, .priority)
+        try put(distanceKm, was?.distanceKm, .distanceKm)
+        try put(ascentM, was?.ascentM, .ascentM)
+        try put(descentM, was?.descentM, .descentM)
+        try put(terrain, was?.terrain, .terrain)
+        try put(notes, was?.notes, .notes)
+        try put(goalTimeS, was?.goalTimeS, .goalTimeS)
+        try put(activityId, was?.activityId, .activityId)
     }
 }
 
