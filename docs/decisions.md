@@ -11004,3 +11004,49 @@ The owner asked for calculations that do not rest on Garmin's. One of the two ro
 - **On this device, not in a view.** The digests already hold the level running of every run and are read through
   `v_live_activities` under RLS. Going over a year of samples in SQL again would cost more and say the same. Nothing is stored on the server.
 - **Threshold:** `threshold_from_runs` and `threshold_opinions` (feat/zones-over-time) already set ours beside `watch_estimate`. No second one was made.
+
+## 2026-12-28: Running power, for what pace does not say
+
+- **Since the merge with "Zones over time"** pace and power on the first card are read at one heart rate, the top of zone 2 where enough runs
+  reach it; only where no pace can be told do the watts look for it alone. A critical power's zones follow the pace's rule: beside
+  heart-rate zones only threshold and harder are shown, apart, as "Power for hard running". A proposal is answered through the one
+  `RunningZonesWrites.answerZoneProposal`, and one that waits is a line on the first card.
+The athlete runs hills. Power is there for three things: the same heart rate over months with the hills counted, the best averages, and
+critical power, which sets the power zones, never as a figure to compare with anyone. Migration `20261229020000_running_power.sql`; `RunPower.swift`.
+
+- **What a watch's watts are.** An estimate from pace, slope, the weight typed into the watch and, by default, forecast wind. No
+  independent test of today's wrist power was found. An older accessory version repeated to about 8% outdoors (Cerezuela-Espejo, 2021); brands
+  differ by tens of per cent. So they are held only against the athlete's own past, from one source and one watch, and never
+  called exact.
+- **Power at the same heart rate** stands in one card with speed at the same heart rate, as the other view of it: speed reads only
+  level ground, power also climbs to 12.5%. Chest strap only; the watts are evened out by 40 s, as the heart lags; a minute of steady running
+  first; the first ten minutes, what is past 70, stops, walking and descents are left out. What a climb adds to the watts at one heart
+  rate is found within the athlete's own runs and taken out, so a hilly month is not a gain. Road and trail are never mixed. A change
+  is said by the same rule as the other lines (`MonthsChange`), and from 3%.
+- **What to do with it:** at a confirmed aerobic threshold (the top of zone 2) it gives the watts to stay under on an easy climb,
+  because the heart shows a climb a minute or more late. Without that threshold it says so and gives no figure.
+- **Our own estimate, and what it is for.** Watts worked out from speed, slope and body weight (Minetti's cost of running, the server's
+  `hill_cost`) are hill-adjusted pace times a constant: as a trend they say nothing that pace does not, and for a run without
+  power hill-adjusted pace is already the figure ("What a run says"). Uphill that cost agrees with what heart rate shows in millions of runs
+  (Strava, 2017); downhill it does not. So it is not shown as watts. It is the yardstick for the watch instead: the joules the watch
+  gives a level metre should not change. When they clearly have (`RunPower.scaled`, from 2%), the weight typed into the watch or its software
+  has changed, not the runner; the page says so and compares nothing. The two are never added together or drawn in one line.
+- **Critical power.** The nightly fit took the best 3 to 12 minutes whatever they were. From easy runs alone that was 22% too low
+  and called medium; and it never ran at all, for no screen chose a power source. Now it asks how hard the efforts were, by the heart
+  rate at their end against the third highest maximum of the year: hard short and long ones are fitted (`cp_bests`); firm 12 to 15
+  minutes give a lower bound (`cp_floor`, "Probably a little low"); easy running gives none. The noise band is 5%, twice that of speed.
+- **Confirm or decline** is on the zones page, for every proposed threshold. Until now there was no screen for it, so no engine or coach
+  proposal could ever be used. Confirming a critical power also chooses its source.
+- **How far off** (`RUNNERS=40 node --test scripts/running-power.test.mjs`, 40 made-up runners of each kind, watch off by 4% from day to day, heart by 2%; the
+  middle one, and 5th to 95th in 100): easy runs only, none for all 40. Hilly: 34 lower bounds, 6.6% low (14.3 low to right), 6 fits, 2.5% low.
+  Tempo: 38 lower bounds, 5.2% low (9.8 to 0.4 low). Intervals: 22 fits, 2.7% low (8.1 low to 1.6 high), 18 lower bounds, 6.4% low.
+  All out 3 and 12 minutes: 31 fits, 5.2% HIGH (2.5 low to 13.8 high), because the best of several runs is also the day the watch read
+  highest; 9 lower bounds, about right.
+- **How often the line is wrong** (`RunPowerMonthsTests`, 100 made-up half years of 20 runs, flat and hilly as they come, a watch off by 4% from day to day and 8% too high
+  uphill): a change said in 1 with none; found in 16 where the runner gained 8%, in 66 at 15%. It misses small gains rather than make them up. The watts now were
+  within 4.1% of the truth 95 times in 100. On one hilly course, with a watch a fifth too high downhill, they were 5% high.
+- **Left out, and why.** A power line on a single run: at like slopes the watts are worked out from pace and slope, so it repeats "How it
+  went". Watts for a race's climbs: no study was found that says what share of critical power holds for 50 km. Watts to the kilogram:
+  the watch has its own weight, and the other half would add its noise. Power against heart rate late in a run: the same as "harder for the
+  same speed". Downhill, walking and treadmill watts. A score. A tool for the coach: `v_zone_sets` already carries a confirmed critical power.
+- **Not proven:** anything on real files of this athlete; how much the watch reads hills too high or low; time on the hosted database.

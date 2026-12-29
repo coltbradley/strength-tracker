@@ -321,6 +321,16 @@ final class TerrainStage: UIView, UIGestureRecognizerDelegate, MTKViewDelegate {
         show()
     }
 
+    private func spot(_ g: UIGestureRecognizer) -> SIMD2<Float> {
+        let at = g.location(in: self)
+        return SIMD2(Float(at.x), Float(at.y))
+    }
+
+    /// The ground under two fingers stays under them.
+    private func hold(_ from: SIMD2<Float>, to: SIMD2<Float>, closer: Float = 1, turned: Float = 0) {
+        change { $0.hold(from, to: to, closer: closer, turned: turned, farthest: 45, width: width, height: height, over: model) }
+    }
+
     @objc private func turned(_ g: UIPanGestureRecognizer) {
         if g.state == .began { NotificationCenter.default.post(name: .mapMoved, object: nil) }
         let by = g.translation(in: self)
@@ -332,21 +342,22 @@ final class TerrainStage: UIView, UIGestureRecognizerDelegate, MTKViewDelegate {
         if g.state == .began { NotificationCenter.default.post(name: .mapMoved, object: nil) }
         let by = g.translation(in: self)
         g.setTranslation(.zero, in: self)
-        change { $0.slide(x: Float(by.x), y: Float(by.y), height: height, over: model) }
+        let at = spot(g)
+        hold(at - SIMD2(Float(by.x), Float(by.y)), to: at)
     }
 
     @objc private func pinched(_ g: UIPinchGestureRecognizer) {
         if g.state == .began { NotificationCenter.default.post(name: .mapMoved, object: nil) }
         let by = Float(g.scale)
         g.scale = 1
-        change { $0.pinch(by, farthest: 45) }
+        hold(spot(g), to: spot(g), closer: by)
     }
 
     @objc private func twisted(_ g: UIRotationGestureRecognizer) {
         if g.state == .began { NotificationCenter.default.post(name: .mapMoved, object: nil) }
         let by = Float(g.rotation)
         g.rotation = 0
-        change { $0.turn += by }
+        hold(spot(g), to: spot(g), turned: by)
     }
 
     @objc private func tappedTwice() { goHome() }

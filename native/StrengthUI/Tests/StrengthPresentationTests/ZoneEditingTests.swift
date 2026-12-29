@@ -211,15 +211,20 @@ struct PlannedRunZoneTests {
         let m = RunningZonesModel.build(own, timeZone: denver, lately: found.paces)
         #expect(m.zones[1].ranges.last == "about \(two.pace) lately" && m.latelyNote != nil)
         // The critical speed's paces stand apart, threshold and faster only.
-        #expect(m.hard?.rows.map(\.label) == ["Threshold", "Faster than threshold"] && !m.basis.joined().contains("critical speed"))
-        #expect(m.hard?.rows.contains { r in m.zones.contains { $0.ranges.contains(r.range) } } == false)
+        #expect(m.hard.map(\.title) == ["Paces for hard running"] && m.hard[0].rows.map(\.label) == ["Threshold", "Faster than threshold"] && !m.basis.joined().contains("critical speed"))
+        #expect(!m.hard[0].rows.contains { r in m.zones.contains { $0.ranges.contains(r.range) } })
+        // So do the critical power's.
+        var both = own
+        both.zones.power = FixtureZones.bands([0, 208, 229, 247, 265])
+        let w = RunningZonesModel.build(both, timeZone: denver)
+        #expect(w.hard.map(\.title) == ["Paces for hard running", "Power for hard running"] && w.zones.map(\.ranges.count) == [1, 1, 1, 1, 1])
         // A pace at an edge since moved is not that zone's.
         #expect(RunningZonesModel.build(own, timeZone: denver, lately: [.init(zone: 2, bpm: 140, speed: 2.8, isTrail: false)]).zones[1].ranges.count == 1)
         // Only pace zones: they are the zones.
         var bare = own
         bare.zones.hr = nil
         let p = RunningZonesModel.build(bare, timeZone: denver)
-        #expect(p.hard == nil && p.zones.count == 5 && p.zones[1].ranges[0].contains("/km") && p.basis.joined().contains("critical speed"))
+        #expect(p.hard.isEmpty && p.zones.count == 5 && p.zones[1].ranges[0].contains("/km") && p.basis.joined().contains("critical speed"))
     }
 
     @Test("a waiting proposal is one quiet line")

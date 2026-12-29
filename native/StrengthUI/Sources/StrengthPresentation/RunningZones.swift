@@ -2,7 +2,7 @@
 // thresholds, the zones they give, how each was measured, when it goes stale,
 // and the proposed updates waiting. Every value, zone edge and stale flag is
 // the server's. A proposal is only ever in `proposals`, and no zone is drawn
-// from one.
+// from one. Answering a proposal is the one thing written here, and it is the athlete's.
 
 import Foundation
 import StrengthCore
@@ -57,10 +57,10 @@ public struct RunningZonesModel: Equatable, Sendable {
     /// The pace run lately at the top of each zone (`FitnessLoad.inZones`).
     var lately: [Fitness.ZonePace] = []
     private var byHeart: Bool { tables.contains { $0.id == Self.heartTitle && !$0.rows.isEmpty } }
-    /// With heart-rate zones, a pace beside one is what was really run there, or nothing. Shares of a critical speed are zones only without them.
+    /// With heart-rate zones, a pace beside one is what was really run there, or nothing. Shares of a critical speed or power are zones only without them.
     public var zones: [Zone] {
         (1...5).compactMap { n in
-            var ranges = tables.compactMap { t in byHeart && t.id == Self.paceTitle ? nil : t.rows.first { $0.id == n }?.range }
+            var ranges = tables.compactMap { t in byHeart && t.id != Self.heartTitle ? nil : t.rows.first { $0.id == n }?.range }
             if byHeart, let p = lately.first(where: { $0.zone == n }), !ranges.isEmpty { ranges.insert("about \(p.pace) lately", at: 1) }
             return ranges.isEmpty ? nil : Zone(id: n, ranges: ranges)
         }
@@ -69,17 +69,20 @@ public struct RunningZonesModel: Equatable, Sendable {
         guard byHeart, let p = lately.first else { return nil }
         return "The pace is what your \(p.isTrail ? "trail runs" : "runs") lately show at the top of the zone, on level ground."
     }
-    /// What the critical speed gives, beside heart-rate zones: threshold and faster.
-    public var hard: ZoneTable? {
-        guard byHeart, let t = tables.first(where: { $0.id == Self.paceTitle }) else { return nil }
-        let rows = t.rows.filter { $0.id >= 4 }.map { ZoneTable.Row(id: $0.id, label: $0.id == 4 ? "Threshold" : "Faster than threshold", range: $0.range) }
-        return rows.isEmpty ? nil : ZoneTable(title: "Paces for hard running", rows: rows, lines: t.lines)
+    /// What the critical speed and the critical power give, beside heart-rate zones: threshold and harder.
+    public var hard: [ZoneTable] {
+        guard byHeart else { return [] }
+        return [(Self.paceTitle, "Paces for hard running", "Faster than threshold"), (Self.powerTitle, "Power for hard running", "Harder than threshold")].compactMap { id, title, over in
+            guard let t = tables.first(where: { $0.id == id }) else { return nil }
+            let rows = t.rows.filter { $0.id >= 4 }.map { ZoneTable.Row(id: $0.id, label: $0.id == 4 ? "Threshold" : over, range: $0.range) }
+            return rows.isEmpty ? nil : ZoneTable(title: title, rows: rows, lines: t.lines)
+        }
     }
-    static let heartTitle = "Heart rate zones", paceTitle = "Pace zones"
+    static let heartTitle = "Heart rate zones", paceTitle = "Pace zones", powerTitle = "Power zones"
     /// What they rest on, each thing said once.
     public var basis: [String] {
         var seen = Set<String>()
-        return tables.filter { !$0.rows.isEmpty && !(byHeart && $0.id == Self.paceTitle) || $0.id == Self.heartTitle && !zones.isEmpty }.flatMap(\.lines).filter { seen.insert($0).inserted }
+        return tables.filter { !$0.rows.isEmpty && !(byHeart && $0.id != Self.heartTitle) || $0.id == Self.heartTitle && !zones.isEmpty }.flatMap(\.lines).filter { seen.insert($0).inserted }
     }
     /// The one thing about them to see at once: which threshold is out of date.
     public var stale: String? {
@@ -100,7 +103,7 @@ public struct RunningZonesModel: Equatable, Sendable {
     }
 
     public static let proposalLabel = "Proposal, not in use"
-    public static let proposalNote = "Your zones stay as they are until you confirm one."
+    public static let proposalNote = "Your zones stay as they are until you confirm one. If you say not now, about the same value is not proposed again for 8 weeks."
 
     static let order = ["critical_speed", "aet_hr", "lthr", "critical_power"]
 
@@ -188,7 +191,7 @@ public struct RunningZonesModel: Equatable, Sendable {
 
     static func unset(_ anchor: String, _ d: RunningZones) -> ThresholdCard {
         let line = anchor == "critical_power" && d.zones.powerSource == nil
-            ? "You have not chosen a power source, so there is no critical power."
+            ? noPower
             : "No value is confirmed."
         let waiting = d.proposals.contains { $0.anchor == anchor } ? "A proposed value is waiting. It is not used." : nil
         return ThresholdCard(id: anchor, name: name(anchor), value: "Not set", isSet: false, isStale: false,
@@ -259,23 +262,28 @@ public struct RunningZonesModel: Equatable, Sendable {
         }
     }
 
+    /// Confirming one chooses its source, so nobody has to know what that is.
+    static let noPower = "It takes two runs with a hard quarter of an hour in them, with power from one watch. Then one is proposed, and you confirm it or not."
+    static let powerUse = "For climbs and wind, where pace says little. Not for downhill, walking or a treadmill."
+
     static func power(_ d: RunningZones) -> ZoneTable {
         let all = d.anchors.filter { $0.anchor == "critical_power" }, cp = all.first(where: \.inUse)
-        let none = d.zones.powerSource == nil ? "None: you have not chosen a power source."
+        let none = d.zones.powerSource == nil ? "None. \(noPower)"
             : "None until a critical power from \(ActivityDetailModel.powerSource(d.zones.powerSource) ?? "your power source") is confirmed."
         return table(
-            "Power zones", d.zones.power, none: none + (all.isEmpty ? waiting(d, ["critical_power"]) : ""),
+            powerTitle, d.zones.power, none: none + (all.isEmpty ? waiting(d, ["critical_power"]) : ""),
             range: { z in
                 guard let high = z.high else { return "\(EnduranceText.whole(z.low)) W and up" }
                 return z.low <= 0 ? "under \(EnduranceText.whole(high)) W" : "\(EnduranceText.whole(z.low)) to \(EnduranceText.whole(high - 1)) W"
             },
             lines: [cp.map { "From your critical power, \(value($0.anchor, $0.value)). \(source($0.anchor, $0.powerSource) ?? "")" },
-                    warning([cp].compactMap { $0 }), soft(d)]
+                    powerUse, warning([cp].compactMap { $0 }), soft(d, 2)]
         )
     }
 
-    static func soft(_ d: RunningZones) -> String? {
-        d.zones.noise?.csPct.map { "The edges are soft: \(TrainingDays.trimmed($0))% either way is ordinary variation." }
+    /// A watch's watts vary about twice as much as a speed does (`v_anchor_candidates`).
+    static func soft(_ d: RunningZones, _ times: Double = 1) -> String? {
+        d.zones.noise?.csPct.map { "The edges are soft: \(TrainingDays.trimmed($0 * times))% either way is ordinary variation." }
     }
 
     // MARK: Proposals

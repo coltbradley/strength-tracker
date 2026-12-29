@@ -76,7 +76,7 @@ struct RunningZonesView: View {
                         .frame(minHeight: 44)
                         .accessibilityIdentifier("change-zones")
                 }
-                if let hard = model.hard {
+                ForEach(model.hard) { hard in
                     CardFrame(title: hard.title) {
                         ZoneRows(rows: hard.rows.map { .init(id: $0.id, ranges: [$0.range]) }, names: Dictionary(uniqueKeysWithValues: hard.rows.map { ($0.id, $0.label) }))
                         ForEach(hard.lines, id: \.self) { NoteText($0) }

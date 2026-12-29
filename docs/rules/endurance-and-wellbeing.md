@@ -426,8 +426,19 @@ about, never refused, edited or moved.
 - One power source per athlete (`athlete_training_prefs.power_source`). CP,
   power zones, power domains and the CP candidate use only that source; a CP
   from the other source is kept, `in_use = false`, and never converted.
+  Confirming a CP chooses its source when none is chosen (an invoker trigger,
+  20261229020000), never over a choice and never from a proposal. The candidate
+  uses the chosen source, or the only one seen in 56 days; with two and no
+  choice there is none.
+- A critical power is only fitted (`cp_bests`) over efforts that were hard to the
+  end, by the heart rate of their last minute. From firm ones it is `cp_floor`, a
+  lower bound, low confidence, never proposed over a higher live value unless that
+  is over 12 weeks old. From easy running there is none: fitting that gave a
+  value 22% too low. `scripts/running-power.test.mjs` holds both to made-up runners.
+- Power at a heart rate (`RunPower`) is worked out on the device from one source
+  and one watch, chest strap only, and is only held against the athlete's own past.
 - `v_run_domain_time`, `v_run_best_efforts` and `v_anchor_candidates`
-  (20261208162000) read streams of runs started in the last 56 days only,
+  (20261208162000, 20261229020000) read streams of runs started in the last 56 days only,
   inside a per-run LATERAL, so a caller's user filter reaches the run before
   an array is unnested. Domain time resolves each boundary from the anchors
   of the run's own day (below) and names its basis; a run, a boundary or a sample that cannot be

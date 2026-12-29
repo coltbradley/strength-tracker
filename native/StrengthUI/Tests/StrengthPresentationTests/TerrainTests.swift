@@ -376,6 +376,8 @@ struct TerrainCameraTests {
             c.drag(x: Float(i % 7) * 20 - 40, y: Float(i % 5) * 60 - 160)
             c.pinch(i % 3 == 0 ? 0.6 : 1.5, farthest: 40)
             c.slide(x: Float(i % 11) * 30 - 150, y: Float(i % 13) * 20 - 100, height: height, over: m)
+            let finger = SIMD2(Float(i % 5) * width / 4, Float(i % 7) * height / 6)
+            c.hold(finger, to: finger + SIMD2(Float(i % 3) * 30 - 30, 10), closer: i % 2 == 0 ? 0.7 : 1.4, turned: 0.1, farthest: 40, width: width, height: height, over: m)
             let shown = c.above(m)
             #expect(shown.tilt <= 1.54 && shown.tilt > 0.2 && shown.distance >= 1.2 && shown.distance <= 40)
             #expect(abs(shown.target.x) <= 5 && abs(shown.target.z) <= 5)
@@ -390,6 +392,34 @@ struct TerrainCameraTests {
         c.slide(x: 40, y: 30, height: height, over: m)
         let at = try #require(c.screen(SIMD3(0, 0, 0), width: width, height: height))
         #expect(abs(at.x - width / 2 - 40) < 3 && abs(at.y - height / 2 - 30) < 5)
+    }
+
+    @Test("two fingers zoom, turn and move about the ground under them, not the middle")
+    func hold() throws {
+        let m = try model { x, y in Float(300 + 250 * sin(x * 7) * cos(y * 5)) }
+        for tilt in [Float(0.45), 0.9, 1.4] {
+            let start = TerrainCamera(target: SIMD3(0, m.height(x: 0, z: 0) ?? 0, 0), turn: 0.7, tilt: tilt, distance: 11).above(m)
+            for finger in [SIMD2(width * 0.2, height * 0.7), SIMD2(width * 0.8, height * 0.45), SIMD2(width / 2, height / 2)] {
+                let p = try #require(start.ground(at: finger, width: width, height: height, m))
+                var c = start
+                func off(_ to: SIMD2<Float>) throws -> Float {
+                    let at = try #require(c.screen(p, width: width, height: height))
+                    return max(abs(at.x - to.x), abs(at.y - to.y))
+                }
+                #expect(try off(finger) < 1)
+                for _ in 0..<12 { c.hold(finger, to: finger, closer: 1.06, farthest: 45, width: width, height: height, over: m) }
+                #expect(try off(finger) < 6 && c.distance < start.distance * 0.75)
+                for _ in 0..<12 { c.hold(finger, to: finger, turned: 0.03, farthest: 45, width: width, height: height, over: m) }
+                #expect(try off(finger) < 8 && abs(c.turn - start.turn - 0.36) < 1e-3)
+                let to = finger + SIMD2(20, 15)
+                c.hold(finger, to: to, farthest: 45, width: width, height: height, over: m)
+                #expect(try off(to) < 9)
+            }
+        }
+        // The sky holds nothing: then it is the middle.
+        var c = TerrainCamera(target: SIMD3(0, 0, 0), turn: 0, tilt: 0.25, distance: 9)
+        c.hold(SIMD2(width / 2, 0), to: SIMD2(width / 2, 0), closer: 1.5, farthest: 45, width: width, height: height, over: m)
+        #expect(abs(c.distance - 6) < 1e-3 && c.target.x == 0)
     }
 
     @Test("moving between views takes the short way round and ends exactly there")

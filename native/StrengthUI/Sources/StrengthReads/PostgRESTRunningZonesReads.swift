@@ -3,6 +3,9 @@
 // zones are never shown beside thresholds from another day.
 
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 extension PostgRESTAnalysisReads: RunningZonesReads {
     public func runningZones() async -> Cached<RunningZones>? {
