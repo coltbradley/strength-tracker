@@ -24,7 +24,7 @@ Deno.test("set_race: one sentence is enough, and the answer is where they stand"
   assertEquals(t.rpcCalls[0].args, {
     p_user: TEST_USER, p_name: "Spring 50", p_on: "2027-04-12", p_distance_km: 50, p_ascent_m: 2000,
     // What they did not say is passed as not said: descent is never copied from climb.
-    p_descent_m: null, p_terrain: null, p_priority: null, p_goal_time_s: null, p_activity: null, p_event: null, p_confirm: false,
+    p_descent_m: null, p_terrain: null, p_priority: null, p_goal_time_s: null, p_activity: null, p_event: null, p_confirm: false, p_just_finish: false,
   });
   assertEquals(t.rpcCalls[1].args, { p_user: TEST_USER, p_event: EVENT });
   assertEquals(t.calls, [], "no table is written or read here: the database function is the only writer");
@@ -47,12 +47,16 @@ Deno.test("set_race: each refusal says what to do", async () => {
     [{ outcome: "refused", reason: "no_such_run" }, "get_activities"],
     [{ outcome: "refused", reason: "run_on_another_day", run_on: "2026-05-02" }, "2026-05-02"],
     [{ outcome: "refused", reason: "already_run", on: "2026-05-02" }, "2026-05-02"],
+    [{ outcome: "refused", reason: "notes_full" }, "shorten"],
     [{ outcome: "refused", reason: "several_races", races: [{ event_id: EVENT }] }, EVENT],
   ] as const) {
     const res = await harness(registerSetRace, "set_race", written).run({ name: "X" });
     assertEquals(res.isError, true);
     assertStringIncludes(res.content[0].text, says);
   }
+  const both = harness(registerSetRace, "set_race", {});
+  assertEquals((await both.run({ on: "2027-04-12", goal_time_s: 20000, just_finish: true })).isError, true);
+  assertEquals(both.rpcCalls, [], "two goals: nothing is written");
   const bad = await harness(registerSetRace, "set_race", {}).run({ name: "X", on: "2027-02-30" });
   assertEquals(bad.isError, true, "a day that does not exist");
 });

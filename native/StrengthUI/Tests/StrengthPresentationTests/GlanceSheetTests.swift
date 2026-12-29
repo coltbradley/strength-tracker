@@ -15,8 +15,8 @@ private func run(_ at: String, _ minutes: Double?, _ km: Double?, _ sport: Strin
 private let twoWeeks = [run("2026-12-14", 40, 6), run("2026-12-16", 44, 6.5), run("2026-12-17", 40, 5.7), run("2026-12-19", 95, 14),
                         run("2026-12-21", 35, 5.4), run("2026-12-23", 48, 7), run("2026-12-24", 59, 9)]
 
-private func week(_ runs: [RunRecord] = twoWeeks, on day: String = today, workouts: Int? = 2, ski: [SkiDayRecord]? = []) -> GlanceSheet<GlanceWeek> {
-    GlanceSheet(owner: "a", readOn: day, zone: zone, part: GlanceWeek.build(RunHistory(today: day, runs: runs), workouts: workouts, ski: ski, timeZone: zone)!)
+private func week(_ runs: [RunRecord] = twoWeeks, on day: String = today, workouts: Int? = 2, ski: [SkiDayRecord]? = [], startsOn: Int = 1) -> GlanceSheet<GlanceWeek> {
+    GlanceSheet(owner: "a", readOn: day, zone: zone, part: GlanceWeek.build(RunHistory(today: day, runs: runs), workouts: workouts, ski: ski, timeZone: zone, startsOn: startsOn)!)
 }
 
 private func skied(_ day: String, _ down: Double?) -> SkiDayRecord {
@@ -33,7 +33,7 @@ struct GlanceWeekTests {
     @Test("the running card's own numbers, beside the same days of last week")
     func numbers() throws {
         let f = try #require(GlanceWeek.face(week(), on: today).shown)
-        let page = try #require(RunTotalsModel.build(RunHistory(today: today, runs: twoWeeks), timeZone: zone)?.page(.week))
+        let page = try #require(RunTotalsModel.build(RunHistory(today: today, runs: twoWeeks), timeZone: zone, startsOn: 1)?.page(.week))
         #expect(f.figures.map(\.pieces) == [page.time.pieces, page.distance.pieces] && f.figures.map(\.note) == [page.time.change, page.distance.change])
         #expect(f.figures[0].words == "142 min" && f.figures[0].note == "18 min more" && f.figures[1].note == "3.2 km more" && f.figures[1].noteByDay == "3.2 km more by Thu")
         #expect(f.shortNote == "18 min more by Thu" && f.counts == "3 runs · 2 workouts" && f.eyebrow == "This week" && f.place == .runs)
@@ -41,6 +41,15 @@ struct GlanceWeekTests {
         #expect(f.days[5].before == 1 && f.days[3].now == 59.0 / 95)
         #expect(f.spoken.hasPrefix(page.time.spoken) && f.spoken.contains("the outline behind them is last week. 2 workouts finished."))
         #expect(!f.spoken.contains("%"))
+    }
+
+    @Test("the week begins where the settings say, for the bars and until the next one begins")
+    func chosenStart() throws {
+        // Sunday 20 December opens this week, and Saturday 26 closes it.
+        let sheet = week(twoWeeks + [run("2026-12-20", 10, 2)], startsOn: 0), f = try #require(GlanceWeek.face(sheet, on: today).shown)
+        #expect(f.days.map(\.letter) == ["S", "M", "T", "W", "T", "F", "S"] && f.days[4].isLast && f.days[5].now == nil)
+        #expect(f.figures[0].words == "152 min" && f.counts == "4 runs · 2 workouts" && f.days[6].before == 1)
+        #expect(GlanceWeek.face(sheet, on: "2026-12-26").shown != nil && GlanceWeek.face(sheet, on: "2026-12-27").shown == nil)
     }
 
     @Test("miles where miles are chosen")

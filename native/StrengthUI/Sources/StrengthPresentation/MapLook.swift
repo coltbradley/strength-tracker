@@ -5,15 +5,18 @@
 import Foundation
 
 public enum MapLook: String, CaseIterable, Sendable, Identifiable {
-    case standard, poster, ink, sunlight
+    case standard
+    /// In 3D a model on a table and a drawing. On the flat map they are the park
+    /// poster and the ink map they began as, whose saved names they keep.
+    case tabletop = "poster", ink, sunlight
 
     public var id: String { rawValue }
 
     public var label: String {
         switch self {
         case .standard: "Standard"
-        case .poster: "Park poster"
-        case .ink: "Ink"
+        case .tabletop: "Tabletop"
+        case .ink: "Ink and wash"
         case .sunlight: "Sunlight"
         }
     }
@@ -36,11 +39,12 @@ public enum MapLook: String, CaseIterable, Sendable, Identifiable {
         "topo-\(self == .standard ? (dark ? "dark" : "light") : rawValue).json"
     }
 
-    /// Land, trail and route, for the picker's small picture.
-    public func swatch(phone dark: Bool) -> (land: String, hill: String, trail: String, route: String) {
+    /// Land, trail and route, for the picker's small picture; `solid` is the 3D view's.
+    public func swatch(phone dark: Bool, solid: Bool = false) -> (land: String, hill: String, trail: String, route: String) {
         switch self {
         case .standard: dark ? ("#1d201d", "#2f3a2c", "#ff8f66", "#f2c14e") : ("#f3f1ea", "#d9e4c8", "#9a1f0a", "#5b2bb0")
-        case .poster: ("#f2d9a6", "#86ad7b", "#96140f", "#ffffff")
+        case .tabletop where solid: ("#e4d5c5", "#b9c46a", "#f6e6c4", "#ff4a1c")
+        case .tabletop: ("#f2d9a6", "#86ad7b", "#96140f", "#ffffff")
         case .ink: ("#f8f3e6", "#e6dfce", "#000000", "#c8102e")
         case .sunlight: ("#ffffff", "#ffffff", "#000000", "#e00048")
         }
@@ -70,9 +74,11 @@ public enum MapPart: String, CaseIterable, Sendable, Identifiable {
 
     /// The switches for a map. Skiing has one only where the region has the
     /// file, and buildings and the air only in the 3D view: the flat map is a
-    /// map, with its streets.
-    public static func offered(ski: Bool, solid: Bool = false) -> [MapPart] {
-        allCases.filter { ($0 != .ski || ski) && (![.flakes, .buildings].contains($0) || solid) }
+    /// map, with its streets. A drawing and a model have no air and no height
+    /// lines.
+    public static func offered(ski: Bool, solid: Bool = false, look: MapLook = .standard) -> [MapPart] {
+        let isLight = !solid || SceneLook.isLight(look)
+        return allCases.filter { ($0 != .ski || ski) && (![.flakes, .buildings].contains($0) || solid) && (![.flakes, .contours].contains($0) || isLight) }
     }
 
     /// What nobody chose yet. On a ski day the summer's trails and their

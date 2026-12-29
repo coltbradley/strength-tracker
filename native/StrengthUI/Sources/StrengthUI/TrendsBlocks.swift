@@ -1,4 +1,4 @@
-// The six blocks of Trends (decision 2026-12-28): a question, a sentence, a
+// The blocks of Trends (decision 2026-12-28): a question, a sentence, a
 // picture and one way in. Each reads for itself, so lifting never waits on
 // running, and a read that fails says so in its own block. Every word and
 // number is decided in StrengthPresentation.
@@ -187,21 +187,6 @@ struct MoreButton: View {
 }
 
 // MARK: Lifts
-
-struct LiftsBlock: View {
-    let model: StrengthPanelModel
-    let weeks: Int
-    let openLift: ((String, String) -> Void)?
-
-    var body: some View {
-        if model.lifts.isEmpty {
-            NoteText(StrengthPanelModel.empty)
-        } else {
-            Text(StrengthPanelModel.about(weeks: weeks)).font(Words.plain).fixedSize(horizontal: false, vertical: true)
-            LiftRows(rows: model.lifts, openLift: openLift)
-        }
-    }
-}
 
 struct LiftRows: View {
     let rows: [LiftRow]

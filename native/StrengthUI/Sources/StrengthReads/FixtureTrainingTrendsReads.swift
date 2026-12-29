@@ -54,14 +54,27 @@ extension FixtureReads: TrainingTrendsReads {
     }
 
     public func strengthPanel(_ window: TrendWindow) async -> Cached<StrengthPanelData>? {
+        let charted = ["Barbell_Squat", "Romanian_Deadlift", "Barbell_Bench_Press"]
         var rows: [PrimaryLiftWeek] = []
-        for (id, base, step) in [("Barbell_Squat", 134.0, 0.3), ("Romanian_Deadlift", 108.0, 0.9), ("Barbell_Bench_Press", 104.0, -0.1)] {
-            for i in 0..<Self.trainedWeeks - 1 where !(13...15).contains(i) {
-                let kg = base + step * Double(i) + Double((i * 5) % 3)
+        for id in charted {
+            var weeks: [(i: Int, kg: Double, sessions: Int)] = []
+            for i in 0..<Self.trainedWeeks {
+                let from = Self.monday(i), to = Self.monday(i + 1), inside = Self.lifted.filter { $0.exerciseId == id && $0.performedAt >= from && $0.performedAt < to }
+                if let best = inside.map(\.bestE1rmKg).max() { weeks.append((i, best, inside.count)) }
+            }
+            // As the server counts: the middle of three weeks' bests, beside the same four weeks before.
+            func middle(_ i: Int) -> (kg: Double, n: Int)? {
+                let bests = weeks.filter { $0.i > i - 3 && $0.i <= i }.map(\.kg).sorted()
+                return bests.isEmpty ? nil : (bests.count == 2 ? (bests[0] + bests[1]) / 2 : bests[bests.count / 2], bests.count)
+            }
+            for w in weeks {
+                guard let now = middle(w.i) else { continue }
+                let then = weeks.contains { $0.i == w.i - 4 } ? middle(w.i - 4) : nil
+                let status = then.map { $0.n < 3 || now.n < 3 ? "not_enough_data" : now.kg > $0.kg * 1.05 ? "up" : now.kg < $0.kg * 0.95 ? "down" : "steady" }
                 rows.append(PrimaryLiftWeek(
-                    exerciseId: id, weekStart: Self.monday(i), bestE1rmKg: kg, e1rmSets: 5, sessions: 2, repPrs: i % 9 == 8 ? 1 : 0,
-                    medianE1rmKg: kg - 0.5, medianPoints: min(i + 1, 3), bandLowKg: (kg - 0.5) * 0.95, bandHighKg: (kg - 0.5) * 1.05,
-                    compareWeekStart: i >= 6 ? Self.monday(i - 4) : nil, status: i < 6 ? "not_enough_data" : step > 0.5 ? "up" : "steady"
+                    exerciseId: id, weekStart: Self.monday(w.i), bestE1rmKg: w.kg, e1rmSets: 5 * w.sessions, sessions: w.sessions, repPrs: w.i % 9 == 8 ? 1 : 0,
+                    medianE1rmKg: now.kg, medianPoints: now.n, bandLowKg: now.kg * 0.95, bandHighKg: now.kg * 1.05,
+                    compareWeekStart: then == nil ? nil : Self.monday(w.i - 4), status: status ?? "not_enough_data"
                 ))
             }
         }
@@ -84,7 +97,8 @@ extension FixtureReads: TrainingTrendsReads {
             benchmarks: [
                 point("Plank", "hold_time", 0, "seconds", "2026-10-22", 60), point("Plank", "hold_time", 0, "seconds", "2026-11-26", 75),
             ],
-            names: [ExerciseName(id: "Plank", name: "Plank")]
+            names: [ExerciseName(id: "Plank", name: "Plank")],
+            newest: charted.compactMap { id in Self.lifted.last { $0.exerciseId == id } }
         ))
     }
 

@@ -32,9 +32,8 @@ public struct LiftChartView: View {
                     PointMark(x: .value("Day", x(picked)), y: .value(chart.title, picked.value)).symbolSize(110).foregroundStyle(Theme.text)
                 }
             }
-            .chartXScale(domain: Double(chart.days.lowerBound)...Double(chart.days.upperBound))
             .chartYScale(domain: chart.values)
-            .chartXAxis { months }
+            .chartAxis(chart.ticks.map { AxisName(at: Double($0.day), label: $0.label) }, in: Double(chart.days.lowerBound)...Double(chart.days.upperBound), isSmall: true)
             .chartYAxis { loads }
             .chartXSelection(value: $day)
             .frame(height: height)
@@ -70,17 +69,6 @@ public struct LiftChartView: View {
                 .annotation(position: .bottom, spacing: 4) {
                     Text("Best").font(Words.smallStrong).foregroundStyle(Theme.text)
                 }
-        }
-    }
-
-    @AxisContentBuilder var months: some AxisContent {
-        AxisMarks(values: chart.ticks.map { Double($0.day) }) { value in
-            AxisGridLine().foregroundStyle(Theme.ruleHair)
-            AxisValueLabel(anchor: .topLeading) {
-                if let day = value.as(Double.self), let tick = chart.ticks.first(where: { Double($0.day) == day }) {
-                    Text(tick.label).font(Words.small).foregroundStyle(Theme.textDim)
-                }
-            }
         }
     }
 

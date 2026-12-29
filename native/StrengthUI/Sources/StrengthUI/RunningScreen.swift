@@ -1,6 +1,7 @@
-// Fitness: speed at the same heart rate, heart rate over long runs, and best
-// efforts, over the months chosen. Read-only; the numbers and words are decided
-// in StrengthPresentation (Fitness.swift). Each card is a fact of its own.
+// "Running": are you getting fitter, how much, and how hard, in that order, over
+// one range. Read-only; the numbers and words are decided in StrengthPresentation
+// (Fitness.swift, LegsTrend.swift, RunIntensityTrend.swift). Each part reads for
+// itself, so the weeks do not wait for the runs to be read.
 
 #if canImport(SwiftUI)
 import Charts
@@ -10,19 +11,20 @@ import StrengthReads
 import StrengthStyle
 import SwiftUI
 
-public struct FitnessScreen: View {
-    let reads: any FitnessReads
+public struct RunningScreen: View {
+    let reads: any TrainingTrendsReads & FitnessReads
     let timeZone: TimeZone
     let today: String
     let reload: Int
     let openRun: (String) -> Void
     let openClimbs: () -> Void
-    let openZones: (() -> Void)?
-    @AppStorage(FitnessRange.key) private var range = FitnessRange.half
+    let openZones: () -> Void
+    @AppStorage(LookBack.running.key) private var range = LookBack.running.start
     @State private var progress = FitnessProgress()
 
-    public init(reads: any FitnessReads, timeZone: TimeZone, today: String, reload: Int, openRun: @escaping (String) -> Void, openClimbs: @escaping () -> Void,
-                openZones: (() -> Void)? = nil) {
+    /// `today` is the athlete's local date.
+    public init(reads: any TrainingTrendsReads & FitnessReads, timeZone: TimeZone, today: String, reload: Int, openRun: @escaping (String) -> Void,
+                openClimbs: @escaping () -> Void, openZones: @escaping () -> Void) {
         self.reads = reads
         self.timeZone = timeZone
         self.today = today
@@ -33,23 +35,46 @@ public struct FitnessScreen: View {
     }
 
     public var body: some View {
-        let reads = reads, range = range, today = today, zone = timeZone, progress = progress
-        ReadView(reload: reload * 10 + range.number, timeZone: timeZone,
-                 load: { await FitnessLoad.fitness(reads, range: range, today: today, timeZone: zone) { done, all in progress.hear(done, all) } }) { page in
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    if page.runs == 0 { NoteText(Fitness.empty) } else { cards(page.model) }
-                    CardLink(Climbs.title, action: openClimbs).screenCard().accessibilityIdentifier("open-climbs")
-                    if let note = page.note(isReading: progress.isReading) { NoteText(note) }
-                    MeaningFold(lines: [page.model.hearts] + Fitness.meaning)
+        // The range is part of every key, so changing it reads each part again.
+        let reads = reads, window = range.window(today), key = range.key(reload)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text(Fitness.title).font(Words.title).foregroundStyle(Theme.text).accessibilityAddTraits(.isHeader)
+                fitness
+                CardFrame(title: "How far and how hilly") {
+                    BlockRead(reload: key, timeZone: timeZone, holds: 480, load: { await reads.legsTrend(window) }) { LegsCard(model: LegsTrendModel.build($0)) }
                 }
-                .padding(16)
-                .frame(maxWidth: 760, alignment: .leading)
-                .frame(maxWidth: .infinity)
+                CardFrame(title: "How hard the runs were") {
+                    BlockRead(reload: key, timeZone: timeZone, holds: 240, load: { await reads.runIntensity(window) }) { data in
+                        IntensityCard(model: RunIntensityModel.build(data, timeZone: timeZone))
+                    }
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    CardLink("Your thresholds and zones", action: openZones).accessibilityIdentifier("open-zones")
+                    Divider()
+                    CardLink(Climbs.title, action: openClimbs).accessibilityIdentifier("open-climbs")
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .screenCard()
+            }
+            .padding(16)
+            .frame(maxWidth: 760, alignment: .leading)
+            .frame(maxWidth: .infinity)
+        }
+        .safeAreaInset(edge: .top, spacing: 0) { LookBackBar(page: LookBack.running, range: $range, progress: progress) }
+        .screenTitle("Running")
+    }
+
+    private var fitness: some View {
+        let reads = reads, range = range, today = today, zone = timeZone, progress = progress
+        return BlockRead(reload: range.key(reload), timeZone: timeZone, holds: 320,
+                         load: { await FitnessLoad.fitness(reads, range: range, today: today, timeZone: zone) { done, all in progress.hear(done, all) } }) { page in
+            VStack(alignment: .leading, spacing: 16) {
+                if page.runs == 0 { NoteText(Fitness.empty) } else { cards(page.model) }
+                if let note = page.note(isReading: progress.isReading) { NoteText(note) }
+                if page.runs > 0 { MeaningFold(lines: [page.model.hearts] + Fitness.meaning) }
             }
         }
-        .safeAreaInset(edge: .top, spacing: 0) { FitnessRangeBar(range: $range, progress: progress) }
-        .screenTitle(Fitness.title)
     }
 
     @ViewBuilder private func cards(_ f: Fitness) -> some View {
@@ -61,15 +86,9 @@ public struct FitnessScreen: View {
         }
         if !f.distances.isEmpty || !f.times.isEmpty { CardFrame(title: Fitness.effortsTitle) { BestEfforts(fitness: f, open: openRun) } }
         if let fact = f.criticalSpeed {
-            VStack(alignment: .leading, spacing: 10) {
-                FactView(fact: fact, prominent: true)
-                if let openZones {
-                    Divider()
-                    CardLink("Your thresholds and zones", action: openZones).accessibilityIdentifier("fitness-zones")
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .screenCard()
+            FactView(fact: fact, prominent: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .screenCard()
         }
     }
 }
@@ -84,41 +103,12 @@ public struct FitnessScreen: View {
     }
 }
 
-/// Always in reach, over the page.
-struct FitnessRangeBar: View {
-    @Binding var range: FitnessRange
-    let progress: FitnessProgress
-    @Environment(\.screenColors) private var colors
-    @Environment(\.dynamicTypeSize) private var typeSize
-
-    var body: some View {
-        VStack(spacing: 0) {
-            Group {
-                if typeSize.isAccessibilitySize { choices.pickerStyle(.menu) } else { choices.pickerStyle(.segmented) }
-            }
-            .labelsHidden()
-            .frame(maxWidth: 560, minHeight: 44)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 4)
-            if let text = progress.text { NoteText(text).padding(.horizontal, 16).padding(.bottom, 6) }
-            Divider()
-        }
-        .frame(maxWidth: .infinity)
-        .background(colors?.page ?? Theme.paper)
-    }
-
-    private var choices: some View {
-        Picker("How far back", selection: $range) {
-            ForEach(FitnessRange.allCases) { Text($0.title).tag($0) }
-        }
-        .accessibilityIdentifier("fitness-range")
-    }
-}
-
+/// One name for it on every page.
 struct MeaningFold: View {
+    static let title = "How this is worked out"
     let lines: [String]
     var body: some View {
-        FoldSection("How this is worked out", line: nil, fold: .list("fitness-meaning")) {
+        FoldSection(Self.title, line: nil, fold: .list("fitness-meaning")) {
             VStack(alignment: .leading, spacing: 8) { ForEach(lines, id: \.self) { NoteText($0) } }
         }
     }
@@ -156,6 +146,7 @@ private struct MonthsChart: View {
                 }
             }
             .monthAxis(trend.axis)
+            .sideLabelRoom()
             .frame(height: 170)
             .chartSpoken(trend.spoken)
             NoteText(trend.key + (trend.levels.isEmpty ? "" : " The lines are the averages of the first and the last third of this time."))
@@ -223,13 +214,15 @@ struct RunLine: View {
         Button(action: action) {
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(title).font(Words.noteStrong)
-                    Text(text).font(Words.note).foregroundStyle(Theme.textDim).monospacedDigit()
+                    Text(kept: title).font(Words.noteStrong)
+                    Text(kept: text).font(Words.note).foregroundStyle(Theme.textDim).monospacedDigit()
                 }
                 .multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right").font(Words.small).foregroundStyle(Theme.textDim).accessibilityHidden(true)
             }
+            // Two lines of text fill the 44 points: without this, one row runs into the next.
+            .padding(.vertical, 6)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .contentShape(Rectangle())
         }
@@ -239,17 +232,4 @@ struct RunLine: View {
     }
 }
 
-extension View {
-    func monthAxis(_ axis: MonthAxis) -> some View {
-        chartXScale(domain: axis.domain)
-            .chartXAxis {
-                AxisMarks(values: axis.ticks.map { Double($0.day) }) { value in
-                    AxisGridLine()
-                    AxisValueLabel(anchor: .topLeading) {
-                        if let day = value.as(Double.self), let tick = axis.ticks.first(where: { Double($0.day) == day }) { Text(tick.label).font(Words.note) }
-                    }
-                }
-            }
-    }
-}
 #endif

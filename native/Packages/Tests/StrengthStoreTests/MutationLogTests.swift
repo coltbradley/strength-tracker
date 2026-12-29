@@ -287,6 +287,39 @@ func makeSet(_ id: String = UUID().uuidString.lowercased(), session: String = "s
         #expect(w.checkin.episodeId == nil && w.checkin.trainingImpact == nil)
     }
 
+    @Test func aPainNumberIsWrittenOnlyWhenGivenAndOnlyOfAPainWithAPlace() throws {
+        func writes(_ pain: PainAnswer, tags: [String] = ["pain"], phase: PainPhase = .post) -> PainCheckInsert? {
+            Injuries.checkinWrites(ownerId: "o", now: "2026-12-06T08:00:00.000Z", today: "2026-12-06", note: nil, tags: tags, energy: 3,
+                                   pain: pain, phase: phase, injuries: [injury("a", opened: "2026-10-01")]).painCheck
+        }
+        let known = writes(PainAnswer(region: "Knee", side: .left, number: 0))
+        #expect(known?.episodeId == "a" && known?.pain == 0 && known?.phase == .post, "a 0 given is a 0")
+        #expect(writes(PainAnswer(region: "Knee", side: .left, number: 2), phase: .nextMorning)?.phase == .nextMorning)
+        #expect(writes(PainAnswer(region: "Knee", side: .left)) == nil, "not said is not a 0")
+        #expect(writes(PainAnswer(number: 5)) == nil)
+        #expect(writes(PainAnswer(region: "Knee", side: .left, number: 5), tags: ["great"]) == nil)
+    }
+
+    @Test func aPainNumberWaitsForTheInjuryItIsAbout() throws {
+        let log = try MutationLog.inMemory(ownerId: "o")
+        let new = Injuries.checkinWrites(ownerId: "o", now: "2026-12-06T08:00:00.000Z", today: "2026-12-06", note: nil, tags: ["pain"], energy: nil,
+                                         pain: PainAnswer(region: "Knee", side: .left, number: 4), injuries: [])
+        try SessionWrites.checkIn(log, episode: new.episode, checkin: new.checkin, painCheck: new.painCheck)
+        let again = Injuries.checkinWrites(ownerId: "o", now: "2026-12-06T18:00:00.000Z", today: "2026-12-06", note: nil, tags: ["pain"], energy: nil,
+                                           pain: PainAnswer(region: "Knee", side: .left, number: 2), injuries: Injuries.withPending([], log: log))
+        #expect(again.episode == nil)
+        try SessionWrites.checkIn(log, episode: nil, checkin: again.checkin, painCheck: again.painCheck)
+        let all = try log.all(), opened = try #require(all.first { $0.name == .insertEpisode })
+        #expect(all.map(\.name) == [.insertEpisode, .insertCheckin, .recordPainCheck, .insertCheckin, .recordPainCheck])
+        #expect(all.filter { $0.name == .recordPainCheck }.allSatisfy { $0.dependencies == [opened.mutationId] })
+        let sent = try #require(MutationEnvelopes.mutation(for: all[2], replacementSetId: nil))
+        #expect(sent.name == "record_pain_check" && Set(sent.args.keys) == ["id", "episode_id", "phase", "nrs_0_10", "captured_at"])
+
+        var wrong = try #require(again.painCheck)
+        wrong.pain = 11
+        #expect(throws: SetWriteRefused.self) { try SessionWrites.checkIn(log, episode: nil, checkin: again.checkin, painCheck: wrong) }
+    }
+
     @Test func stillThereAsksAboutEarlierDaysOnlyThreeAtMost() {
         let list = [injury("a", opened: "2026-12-06"), injury("b", opened: "2026-11-01", last: "2026-12-05"),
                     injury("c", opened: "2026-11-02"), injury("d", opened: "2026-11-03"), injury("e", opened: "2026-11-04"),

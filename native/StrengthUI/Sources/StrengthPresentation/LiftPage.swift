@@ -99,8 +99,7 @@ public struct LiftChart: Equatable, Sendable {
         let room = max((high - low) * 0.15, high * 0.02, 1)
         let ticks = days.compactMap { day -> Tick? in
             let name = Dates.day(fromNumber: day)
-            // A month that starts at the very edge has no room for its name.
-            guard name.hasSuffix("-01"), days.upperBound - day > 9 else { return nil }
+            guard name.hasSuffix("-01") else { return nil }
             return Tick(day: day, label: String(Dates.shortDay(name).suffix(3)))
         }
         var spoken = "\(title). \(TrendsText.count(points.count, "session")) in the last \(LiftPage.weeksCharted) weeks, from \(first.words) to \(newest.words)."

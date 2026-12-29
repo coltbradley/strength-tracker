@@ -6,13 +6,32 @@ import Foundation
 extension FixtureReads: RecordReads {
     /// (exercise, first top set, kg a session).
     private static let climb: [(id: String, kg: Double, step: Double)] = [
-        ("Barbell_Squat", 120, 1.25), ("Barbell_Bench_Press", 85, 0.5), ("Barbell_Deadlift", 155, 1.25), ("Romanian_Deadlift", 100, 0.75),
+        ("Barbell_Squat", 114.5, 1.75), ("Barbell_Bench_Press", 85, 0.5), ("Barbell_Deadlift", 155, 1.25), ("Romanian_Deadlift", 100, 0.75),
     ]
 
     /// The day of every sample session that has sets, oldest first.
     private static let trained: [(id: String, day: String)] =
         points.filter { $0.exerciseId == "Barbell_Squat" }.map { ($0.sessionId, String($0.performedAt.prefix(10))) }
         + [("s-0", "2026-11-27"), ("s-1", "2026-12-01"), ("s-2", "2026-12-03"), ("ts-1", "2026-12-07")]
+
+    /// Each lift's best estimate of each session, half a year of them: the one history that every
+    /// page of the sample is made from, so a lift never has two answers. Three weeks off in
+    /// between, and a squat that came back a little lower.
+    static let lifted: [BestE1rmPoint] = {
+        let before: [(id: String, kg: Double, step: Double)] = [
+            ("Barbell_Squat", 133, 0.4), ("Barbell_Bench_Press", 104, 0.1), ("Barbell_Deadlift", 172, 0.6), ("Romanian_Deadlift", 112, 0.4),
+        ]
+        let early = (0..<10).flatMap { i in
+            before.map { lift in
+                BestE1rmPoint(exerciseId: lift.id, sessionId: "fx-early-\(i)", performedAt: "\(PostgRESTAnalysisReads.day(monday(i), minus: -1))T17:00:00+00:00",
+                              bestE1rmKg: lift.kg + lift.step * Double(i) + [0, 1.5, 0.5][i % 3])
+            }
+        }
+        let hinges = trained.enumerated().map { i, s in
+            BestE1rmPoint(exerciseId: "Romanian_Deadlift", sessionId: s.id, performedAt: "\(s.day)T17:40:00+00:00", bestE1rmKg: 116 + 0.9 * Double(i))
+        }
+        return (early + points + hinges).sorted { $0.performedAt < $1.performedAt }
+    }()
 
     private static func sets(of session: String) -> [LoggedRow] {
         guard let i = trained.firstIndex(where: { $0.id == session }) else { return [] }
@@ -47,10 +66,7 @@ extension FixtureReads: RecordReads {
 
     public func lift(id: String, chartedFrom: String, weeksFrom: String) async -> Cached<LiftRecord>? {
         let sets = Self.trained.flatMap { Self.sets(of: $0.id) }.filter { $0.exerciseId == id }.sorted { $0.performedAt > $1.performedAt }
-        let deadlifts = Self.trained.enumerated().map { i, s in
-            BestE1rmPoint(exerciseId: "Romanian_Deadlift", sessionId: s.id, performedAt: "\(s.day)T17:40:00+00:00", bestE1rmKg: 116 + 0.9 * Double(i))
-        }
-        let recent = (Self.points + deadlifts).filter { $0.exerciseId == id }.sorted { $0.performedAt > $1.performedAt }
+        let recent = Self.lifted.filter { $0.exerciseId == id && $0.performedAt >= chartedFrom }.sorted { $0.performedAt > $1.performedAt }
         var weeks: [String: Int] = [:]
         let monday = PostgRESTAnalysisReads.day("2026-12-07", minus: 7 * 11)
         for w in 0..<12 {

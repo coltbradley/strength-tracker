@@ -1,37 +1,10 @@
-// The Fitness page: a few separate facts over some months, each from the runs
+// The first part of the Running page: a few separate facts over some months, each from the runs
 // that can carry it. No score, and nothing here is added to anything else.
 // Rules and how often a sentence is wrong: docs/decisions.md, 2026-12-28.
 
 import Foundation
 import StrengthCore
 import StrengthReads
-
-public enum FitnessRange: String, CaseIterable, Identifiable, Sendable {
-    case quarter, half, year, all
-    public static let key = "fitness-range"
-    public var id: String { rawValue }
-    public var title: String {
-        switch self {
-        case .quarter: "3 months"
-        case .half: "6 months"
-        case .year: "1 year"
-        case .all: "All"
-        }
-    }
-    /// Tells one from another where a page asks to be read again.
-    public var number: Int { Self.allCases.firstIndex(of: self) ?? 0 }
-    /// The first local day of it; nil for all.
-    public func since(_ today: String) -> String? {
-        let days: Int
-        switch self {
-        case .quarter: days = 91
-        case .half: days = 182
-        case .year: days = 365
-        case .all: return nil
-        }
-        return Dates.dayNumber(today).map { Dates.day(fromNumber: $0 - days + 1) }
-    }
-}
 
 public struct Fitness: Equatable, Sendable {
     /// One run.
@@ -98,7 +71,7 @@ public struct Fitness: Equatable, Sendable {
     /// Six minutes on the level near that heart rate, and how near.
     static let enough = 360.0, near = 7.5
 
-    public static let title = "Fitness"
+    public static let title = "Are you getting fitter?"
     public static let speedTitle = "Speed at the same heart rate"
     public static let driftTitle = "Heart rate over long runs"
     public static let effortsTitle = "Best efforts"
@@ -115,7 +88,7 @@ public struct Fitness: Equatable, Sendable {
     ]
 
     /// `runs` are those of the range, `digests` what is known of them.
-    public static func build(_ digests: [FitnessDigest], runs: [LongRun], anchors: [RunAnchor] = [], range: FitnessRange, today: String, timeZone: TimeZone) -> Fitness {
+    public static func build(_ digests: [FitnessDigest], runs: [LongRun], anchors: [RunAnchor] = [], range: LookBack, today: String, timeZone: TimeZone) -> Fitness {
         let made = Dictionary(digests.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         let since = range.since(today).flatMap(Dates.dayNumber) ?? .min
         let all = runs.compactMap { r -> Run? in
@@ -217,11 +190,15 @@ public struct Fitness: Equatable, Sendable {
 
     // MARK: long runs
 
-    static func less(_ share: Double) -> String {
+    /// "4% harder": fewer metres to a heartbeat late than early, for the same speed on slopes that are alike.
+    static func harder(_ share: Double) -> String {
         let n = Int((abs(share) * 100).rounded())
-        return n == 0 ? "as far" : "\(n)% \(share > 0 ? "less far" : "farther")"
+        return n == 0 ? "as hard" : "\(n)% \(share > 0 ? "harder" : "less hard")"
     }
-    private static func beside(_ share: Double) -> String { less(share) + (less(share) == "as far" ? " as early in it" : " than early in it") }
+    private static func worked(_ share: Double) -> String {
+        let words = harder(share)
+        return words == "as hard" ? "as hard late on as early, for the same speed" : "\(words) for the same speed late on"
+    }
 
     private static func drift(_ long: [(run: Run, value: Double)], _ today: String, _ zone: TimeZone) -> Trend {
         let dots = long.map { Dot(id: $0.run.run.id, day: $0.run.day, value: $0.value * 100) }
@@ -229,13 +206,13 @@ public struct Fitness: Equatable, Sendable {
         let change = MonthsChange.of(dots.map { .init(day: $0.day, value: $0.value) }, least: 3)
         let sentence: String
         if let c = change, c.isClear {
-            sentence = "Late in a long run each heartbeat now takes you \(beside(c.late.mean / 100)). At the start of this time it was \(beside(c.early.mean / 100))."
+            sentence = "In your latest long runs your heart worked about \(worked(c.late.mean / 100)). At the start of this time it was about \(harder(c.early.mean / 100))."
         } else {
-            sentence = "Late in a long run each heartbeat takes you \(beside(usual / 100)), on average over \(TrendsText.count(dots.count, "run"))."
+            sentence = "Your heart worked about \(worked(usual / 100)), on average over \(TrendsText.count(dots.count, "long run"))."
                 + (change == nil ? "" : " No clear change over this time.")
         }
-        let rows = long.reversed().enumerated().map { WeekText(monday: $0, title: $1.run.when(today), text: "\(less($1.value)), \(EnduranceText.distance($1.run.run.distanceM ?? 0))") }
-        return Trend(sentence: sentence, key: "Each dot is one long run: how much less far a heartbeat took you in its last third than in its first, on slopes that are alike. Nearer to 0 held better.",
+        let rows = long.reversed().enumerated().map { WeekText(monday: $0, title: $1.run.when(today), text: "\(harder($1.value)), \(EnduranceText.distance($1.run.run.distanceM ?? 0))") }
+        return Trend(sentence: sentence, key: "Each dot is one long run: how much harder your heart worked in its last third than in its first, for the same speed on slopes that are alike. Nearer to 0 held better.",
                      dots: dots, levels: levels(change), axis: MonthAxis(dots.map(\.day)), rows: rows,
                      spoken: "\(driftTitle), \(TrendsText.count(dots.count, "run")). \(sentence)")
     }
@@ -263,7 +240,7 @@ public struct Fitness: Equatable, Sendable {
     }
 }
 
-/// Months along the bottom of any span of days, few enough to be read.
+/// Every month of any span of days; which names have room is AxisLabels'.
 public struct MonthAxis: Equatable, Sendable {
     public var domain: ClosedRange<Double>
     public var ticks: [WeekAxis.Tick]
@@ -277,9 +254,7 @@ public struct MonthAxis: Equatable, Sendable {
             guard let n = Dates.dayNumber(String(format: "%04d-%02d-01", c.year, c.month)), Double(n) < domain.upperBound else { break }
             firsts.append(n)
         }
-        let step = [1, 2, 3, 6, 12, 24].first { firsts.count / $0 <= 6 } ?? 24
-        let room = domain.upperBound - Double(last - first) / 12
-        ticks = firsts.filter { let m = Dates.civil($0); return (m.month - 1 + 12 * (m.year % 2)) % step == 0 && Double($0) < room }.map {
+        ticks = firsts.map {
             let m = Dates.civil($0), name = String(Dates.shortDay(Dates.day(fromNumber: $0)).suffix(3))
             return WeekAxis.Tick(day: $0, label: m.month == 1 ? "\(m.year)" : name)
         }

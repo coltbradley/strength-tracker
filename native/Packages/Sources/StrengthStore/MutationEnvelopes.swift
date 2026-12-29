@@ -16,6 +16,7 @@ public enum MutationEnvelopes {
         "log_set": 1, "void_set": 1, "set_set_note": 1, "skip_entries": 1,
         "apply_plan_edit": 1, "swap_day_order": 1, "create_planned_workout": 1,
         "set_exercise_pref": 1,
+        "record_pain_check": 1,
         "log_bodyweight": 1, "edit_bodyweight": 1, "delete_bodyweight": 1,
         "rename_activity": 1, "rename_session": 1, "rename_planned_workout": 1,
     ]
@@ -81,6 +82,11 @@ public enum MutationEnvelopes {
             // (mutationOps.ts: `defined({ ...p })` keeps null). `user_id`
             // must be the caller; the server refuses another account's.
             return ("set_exercise_pref", a)
+        case .recordPainCheck:
+            // The queued row without its owner: the server takes that from the caller.
+            var args = a
+            args["user_id"] = nil
+            return ("record_pain_check", args)
         case .logBodyweight, .editBodyweight, .deleteBodyweight:
             // The queued row IS the args ({id, measured_at, weight_kg};
             // {id, weight_kg}; {id}), exactly the keys the server allows.

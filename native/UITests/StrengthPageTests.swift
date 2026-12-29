@@ -46,7 +46,7 @@ final class StrengthPageTests: XCTestCase {
         if !isLarge {
             app.buttons["4 weeks"].tap()
             shot(app, "strength-4-weeks-\(name)")
-            app.buttons["12 weeks"].tap()
+            app.buttons["3 months"].tap()
             lift.tap()
             XCTAssertTrue(app.navigationBars["Strength"].waitForNonExistence(timeout: 5))
             app.navigationBars.buttons.firstMatch.tap()
@@ -69,6 +69,8 @@ final class StrengthPageTests: XCTestCase {
         let block = app.buttons.matching(identifier: "open-block").element(boundBy: 1)
         for _ in 0..<30 where !(block.exists && block.isHittable) { app.swipeDown(velocity: .slow) }
         XCTAssertGreaterThanOrEqual(block.frame.height, 43.9)
+        // From when to when, and one result.
+        XCTAssertTrue(block.label.contains(" to ") && block.label.contains("Up"), block.label)
         block.tap()
         XCTAssertTrue(app.navigationBars["Accumulation"].waitForExistence(timeout: 8))
         XCTAssertTrue(app.buttons["block-lift"].firstMatch.waitForExistence(timeout: 8))

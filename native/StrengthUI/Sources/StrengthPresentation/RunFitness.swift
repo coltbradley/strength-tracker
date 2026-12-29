@@ -1,4 +1,4 @@
-// One past run worked down to what the Fitness page and "Your climbs" ask of it
+// One past run worked down to what the Running page and Climbs ask of it
 // (docs/decisions.md, 2026-12-28, "Fitness"). Like slopes, what is standing
 // still and what is left out are RunLikeSlope.swift's; a climb is
 // RunGrade.swift's; where metres run lie on the line is Endurance.swift's.

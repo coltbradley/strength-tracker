@@ -196,19 +196,27 @@ public enum SessionWrites {
         try log.append([NewMutation(name: .insertCheckin, payload: c, sessionId: nil, entityId: c.id)])
     }
 
-    /// A check-in with pain: its new episode (when it matches none) and the
-    /// check-in, in that order, in one transaction (the check-in depends on it).
-    public static func checkIn(_ log: MutationLog, episode: SymptomEpisodeInsert?, checkin c: CheckinInsert) throws {
+    /// A check-in with pain: its new episode (when it matches none), the
+    /// check-in and how much it hurts, in that order, in one transaction (both
+    /// wait for the episode, also for one still queued from before).
+    public static func checkIn(_ log: MutationLog, episode: SymptomEpisodeInsert?, checkin c: CheckinInsert,
+                               painCheck: PainCheckInsert? = nil) throws {
         guard !c.isEmpty else { throw SetWriteRefused("Say something, pick a tag or an energy to check in.") }
         if let e = c.energy, !(1...5).contains(e) { throw SetWriteRefused("Energy is 1 to 5.") }
-        guard c.userId == log.ownerId, episode == nil || episode!.userId == log.ownerId else {
+        if let p = painCheck?.pain, !(0...10).contains(p) { throw SetWriteRefused("Pain is 0 to 10.") }
+        guard c.userId == log.ownerId, episode == nil || episode!.userId == log.ownerId, painCheck == nil || painCheck!.userId == log.ownerId else {
             throw SetWriteRefused("This check-in belongs to another account.")
         }
         var batch: [NewMutation] = []
         if let episode {
             batch.append(try NewMutation(name: .insertEpisode, payload: episode, sessionId: nil, entityId: episode.id))
         }
-        batch.append(try NewMutation(name: .insertCheckin, payload: c, dependsOn: batch.map(\.id), sessionId: nil, entityId: c.id))
+        let opened = batch.map(\.id)
+        batch.append(try NewMutation(name: .insertCheckin, payload: c, dependsOn: opened, sessionId: nil, entityId: c.id))
+        if let painCheck {
+            let queued = try log.all().filter { $0.name == .insertEpisode && $0.entityId == painCheck.episodeId && $0.state != .acked }.map(\.mutationId)
+            batch.append(try NewMutation(name: .recordPainCheck, payload: painCheck, dependsOn: opened + queued, sessionId: nil, entityId: painCheck.id))
+        }
         try log.append(batch)
     }
 

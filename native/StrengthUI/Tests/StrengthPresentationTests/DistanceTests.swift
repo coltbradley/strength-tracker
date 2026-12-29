@@ -58,7 +58,7 @@ struct DistanceTests {
     @Test("a run: its facts, laps, climbs, charts and lists")
     func run() async throws {
         let d = try await detail("a-trail"), m = try inMiles(d), activity = try #require(d.activity)
-        func fact(_ label: String) -> Fact? { m.facts.first { $0.label == label } }
+        func fact(_ label: String) -> Fact? { (m.lead + m.facts).first { $0.label == label } }
         #expect(fact("Distance")?.value.hasSuffix(" mi") == true && fact("Pace")?.value == "9:55 /mi", "6:10 /km turned into miles would be 9:56")
         #expect(fact("Descent") == Fact(label: "Descent", value: "↓4,429 ft", detail: "from altitude, smoothed: 4,478 ft"))
         // The watch's own laps, only worded.

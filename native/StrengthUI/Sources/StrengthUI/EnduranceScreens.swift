@@ -221,6 +221,9 @@ struct ActivityDetailView: View {
     let reads: any EnduranceReads
     let timeZone: TimeZone
     @State private var ground: SameGround?
+    @State private var status: RunStatus?
+    /// What the status leaves for "How it went"; nil until it answered, or could not.
+    @State private var left: RunStatusLeft?
     /// The older run beside this one on the map.
     @State private var racing: String?
     /// The moment under the finger on the charts, shared with the route.
@@ -235,29 +238,35 @@ struct ActivityDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 ActivityHeader(model: model)
-                RunStatusView(reads: reads, id: id)
+                LeadFacts(facts: model.lead)
+                if let status { RunStatusText(status: status) }
                 switch showing {
                 case .overview:
                     line
                     // Under the map: it comes a moment later, and would push the map away.
-                    RunStoryView(id: id, reads: reads as? any RunStoryReads, timeZone: timeZone, above: 20)
+                    RunStoryView(id: id, reads: reads as? any RunStoryReads, left: left, timeZone: timeZone, above: 20)
                     if let ground { SameGroundView(ground: ground, racing: $racing) }
                     FactGrid(facts: model.facts)
                     if let fuel = model.fuel, let reads = reads as? any FuelReads { RunFuelView(subject: fuel, reads: reads, timeZone: timeZone) }
                     if model.isRun { RunFormCard(id: id, reads: reads, timeZone: timeZone, at: $at) }
                     ActivityNotes(notes: model.notes)
                     RaceRunEntry(reads: reads, id: id, timeZone: timeZone).racePages(reads, timeZone)
+                    if model.isRun { FitnessDoorLink(door: .running) }
                 case .workout:
                     if let reps = model.reps { RepSessionView(session: reps, isTrack: model.isTrack, id: id, reads: reads, timeZone: timeZone, state: repState) }
                 case .charts:
                     // The place under the finger, where there is one to show.
                     if model.route != nil { line }
                     if !model.charts.isEmpty { ActivityChartsView(model: model, at: $at) }
-                    ZoneTimeView(model: model.zoneTime)
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Time by intensity").font(Words.strong)
-                        if !model.intensity.isEmpty { FactGrid(facts: model.intensity) }
-                        Text(model.intensityBasis).font(Words.plain).foregroundStyle(Theme.textDim)
+                    // One answer to one question: by intensity only where there are no zones to say it by.
+                    if model.zoneTime.rows.isEmpty, !model.intensity.isEmpty {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Time by intensity").font(Words.strong)
+                            FactGrid(facts: model.intensity)
+                            Text(model.intensityBasis).font(Words.plain).foregroundStyle(Theme.textDim)
+                        }
+                    } else {
+                        ZoneTimeView(model: model.zoneTime)
                     }
                 case .splits:
                     SplitsOrLaps(splits: model.splits, laps: model.laps, choice: $choice, go: goer)
@@ -265,6 +274,7 @@ struct ActivityDetailView: View {
                         VStack(alignment: .leading, spacing: 8) {
                             Text("Biggest climbs").font(Words.strong)
                             ForEach(model.climbs) { FactView(fact: $0, prominent: false) }
+                            if model.isRun { FitnessDoorLink(door: .climbs) }
                         }
                     }
                 }
@@ -275,8 +285,16 @@ struct ActivityDetailView: View {
         }
         // Each part starts at its top: kept, the place in a long part is past the end of a short one, and the page is empty.
         .id(showing)
+        .fitnessPages(reads, timeZone)
         .background { colors?.page.ignoresSafeArea() }
         .safeAreaInset(edge: .top, spacing: 0) { partPicker }
+        .task(id: id) {
+            guard left == nil else { return }
+            let answer = model.isRun ? await reads.runStatus(id: id) : nil
+            guard !Task.isCancelled else { return }
+            status = answer?.value
+            left = RunStatusLeft(status)
+        }
         // Beside the page, which does not wait for it. Without an answer there is no such part.
         .task(id: id) {
             guard ground == nil, let timeline = model.timeline, let routes = reads as? (any EnduranceReads & RouteMapReads) else { return }
@@ -334,6 +352,20 @@ struct ActivityDetailView: View {
 
     private var timeline: RouteTimeline? {
         model.timeline?.racing(ground?.rivals.first { $0.id == racing })
+    }
+}
+
+/// The three figures under a title, side by side while there is room.
+struct LeadFacts: View {
+    let facts: [Fact]
+    @ScaledMetric(relativeTo: .title3) private var least: CGFloat = 100
+
+    var body: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: least), spacing: 12, alignment: .topLeading)], alignment: .leading, spacing: 12) {
+            ForEach(facts) { FactView(fact: $0, prominent: true) }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("activity-lead")
     }
 }
 
@@ -406,8 +438,8 @@ struct FactView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(fact.label).font(Words.small).foregroundStyle(Theme.textDim)
-            Text(fact.value).font(prominent ? Words.heading : Words.body).monospacedDigit()
-            if let detail = fact.detail { Text(detail).font(Words.small).foregroundStyle(Theme.textDim) }
+            Text(kept: fact.value).font(prominent ? Words.heading : Words.body).monospacedDigit()
+            if let detail = fact.detail { Text(kept: detail).font(Words.small).foregroundStyle(Theme.textDim) }
         }
         .foregroundStyle(Theme.text)
         .accessibilityElement(children: .combine)
@@ -591,17 +623,9 @@ private struct ChannelPlot: View, Equatable {
                     .lineStyle(StrokeStyle(lineWidth: 1.5))
             }
         }
-        .chartXScale(domain: 0...end)
         .chartYScale(domain: .automatic(includesZero: false))
         .chartYAxis(.hidden)
-        .chartXAxis {
-            AxisMarks { value in
-                AxisGridLine()
-                AxisValueLabel {
-                    if let t = value.as(Double.self) { Text(EnduranceText.duration(t)) }
-                }
-            }
-        }
+        .durationAxis(to: end)
         .chartXSelection(value: $at)
     }
 }

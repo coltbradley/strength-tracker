@@ -21,29 +21,28 @@ extension EnvironmentValues {
     }
 }
 
-/// The whole card. `raceId`: the race of the page it stands on, else the next
-/// one. `hold`: how well recent long runs were held, from "How it went".
+/// The whole card. `raceId`: the race of the page it stands on, else the next one.
 public struct OnTrackCard: View {
     let reads: any Sendable
     let timeZone: TimeZone
     let today: String
     let reload: Int
     let raceId: String?
-    let hold: [OnTrackHold]
 
     @Environment(\.trackWeekStart) private var weekStart
     /// What was chosen to compare with, on this device.
     @AppStorage("on-track-beside") private var choice = ""
     @State private var answer: Cached<BuildUpData>?
     @State private var model: OnTrack?
+    /// How the long runs held late, once it was read: it comes after the card.
+    @State private var hold: [OnTrackHold] = []
 
-    public init(reads: any Sendable, timeZone: TimeZone, today: String, reload: Int, raceId: String? = nil, hold: [OnTrackHold] = []) {
+    public init(reads: any Sendable, timeZone: TimeZone, today: String, reload: Int, raceId: String? = nil) {
         self.reads = reads
         self.timeZone = timeZone
         self.today = today
         self.reload = reload
         self.raceId = raceId
-        self.hold = hold
     }
 
     private struct Made: Equatable {
@@ -53,7 +52,6 @@ public struct OnTrackCard: View {
         var weekStart: Int
         var today: String
         var raceId: String?
-        var hold: [OnTrackHold]
     }
 
     public var body: some View {
@@ -73,11 +71,17 @@ public struct OnTrackCard: View {
             let new = await read()
             if let new, !Task.isCancelled { answer = new }
         }
-        .task(id: Made(at: answer?.fetchedAt, isStale: answer?.stale != nil, choice: choice, weekStart: weekStart, today: today, raceId: raceId, hold: hold)) {
+        .task(id: Made(at: answer?.fetchedAt, isStale: answer?.stale != nil, choice: choice, weekStart: weekStart, today: today, raceId: raceId)) {
             guard let data = answer?.value else { return }
-            let made = await OnTrack.make(OnTrackFacts(data: data, today: today, timeZone: timeZone, weekStartsOn: weekStart, raceId: raceId,
-                                                       choice: choice, hold: hold))
-            if !Task.isCancelled { model = made }
+            let facts = OnTrackFacts(data: data, today: today, timeZone: timeZone, weekStartsOn: weekStart, raceId: raceId, choice: choice, hold: hold)
+            let made = await OnTrack.make(facts)
+            guard !Task.isCancelled else { return }
+            model = made
+            guard let reads = reads as? any OnTrackReads, let more = await OnTrack.held(facts, reads) else { return }
+            let whole = await OnTrack.make(more)
+            guard !Task.isCancelled else { return }
+            hold = more.hold
+            model = whole
         }
     }
 }
@@ -90,7 +94,7 @@ struct OnTrackFace: View {
     var body: some View {
         CardFrame(title: model.title) {
             if let old { NoteText(old) }
-            Text(model.headline).font(Words.strong).fixedSize(horizontal: false, vertical: true)
+            Text(kept: model.headline).font(Words.strong).fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("on-track-headline")
             NoteText(model.context)
             if let offer = model.offer {
@@ -108,9 +112,8 @@ struct OnTrackFace: View {
             }
             if let same = model.same { NoteText(same) }
             if let key = model.key { Text(key).font(Words.small).foregroundStyle(Theme.textDim).accessibilityHidden(true) }
-            if let next = model.next { Text(next).font(Words.plain).fixedSize(horizontal: false, vertical: true) }
+            if let next = model.next { Text(kept: next).font(Words.plain).fixedSize(horizontal: false, vertical: true) }
             if let note = model.note { NoteText(note) }
-            if let invite = model.invite { Text(invite).font(Words.plain).fixedSize(horizontal: false, vertical: true) }
             if !model.options.isEmpty { compare }
         }
     }
@@ -155,10 +158,10 @@ private struct OnTrackLineView: View {
     private var words: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(line.title).font(Words.noteStrong).foregroundStyle(Theme.textDim)
-            Text(line.now).font(Words.strong)
-            if let beside = line.beside { Text(beside).font(Words.plain) }
-            if let ask = line.ask { Text(ask).font(Words.plain) }
-            if let detail = line.detail { Text(detail).font(Words.note).foregroundStyle(Theme.textDim) }
+            Text(kept: line.now).font(Words.strong)
+            if let beside = line.beside { Text(kept: beside).font(Words.plain) }
+            if let ask = line.ask { Text(kept: ask).font(Words.plain) }
+            if let detail = line.detail { Text(kept: detail).font(Words.note).foregroundStyle(Theme.textDim) }
         }
         .monospacedDigit()
         .fixedSize(horizontal: false, vertical: true)
@@ -199,6 +202,16 @@ private struct OnTrackPicture: View {
 
 // MARK: Today
 
+/// From the card to the race it is about: its goal, its plan and "Edit race".
+private struct OpenRaceLink: View {
+    let race: String
+    @Environment(\.openRace) private var openRace
+
+    var body: some View {
+        if let openRace { Button("Open race") { openRace(race) }.buttonStyle(KeyButtonStyle()).accessibilityIdentifier("on-track-open-race") }
+    }
+}
+
 /// One line when a race is within reach, and the card behind it.
 public struct OnTrackRow: View {
     let reads: (any Sendable)?
@@ -225,7 +238,7 @@ public struct OnTrackRow: View {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(model.title).font(Words.strong).foregroundStyle(Theme.text)
-                            Text(model.headline).font(Words.note).foregroundStyle(Theme.textDim)
+                            if let brief = model.brief { Text(brief).font(Words.note).foregroundStyle(Theme.textDim) }
                         }
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
@@ -240,7 +253,14 @@ public struct OnTrackRow: View {
                 .accessibilityIdentifier("on-track-row")
                 .sheet(isPresented: $isOpen) {
                     NavigationStack {
-                        ScrollView { OnTrackCard(reads: reads, timeZone: timeZone, today: today, reload: reload).padding(16) }
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 16) {
+                                OnTrackCard(reads: reads, timeZone: timeZone, today: today, reload: reload)
+                                if let race = model.raceId { OpenRaceLink(race: race) }
+                            }
+                            .padding(16)
+                        }
+                            .racePages(reads, timeZone, today: today)
                             .background(Theme.paper)
                             .screenTitle("On track")
                             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { isOpen = false } } }

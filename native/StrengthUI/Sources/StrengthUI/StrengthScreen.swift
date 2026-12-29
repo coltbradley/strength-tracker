@@ -19,7 +19,7 @@ public struct StrengthScreen: View {
     let openLift: (String, String) -> Void
     let openLifts: () -> Void
     let openBlock: (BlockRow) -> Void
-    @AppStorage(StrengthRange.key) private var range = StrengthRange.twelve
+    @AppStorage(LookBack.strength.key) private var range = LookBack.strength.start
     @State private var showsRules = false
 
     /// `today` is the athlete's local date. `openLift` gets an exercise's id and name.
@@ -38,7 +38,7 @@ public struct StrengthScreen: View {
     public var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                StrengthRangePicker(range: $range)
+                LookBackPicker(LookBack.strength, range: $range)
                 lifts
                 balance
                 pacing
@@ -53,28 +53,22 @@ public struct StrengthScreen: View {
         .screenTitle("Strength")
     }
 
+    /// The name of the page it opens.
+    #if os(macOS)
+    private static let liftsTitle = "All lifts"
+    #else
+    private static let liftsTitle = "Lifts and records"
+    #endif
+
     private var lifts: some View {
         let reads = reads, window = MainLifts.window(today)
         return CardFrame(title: MainLifts.title) {
             NoteText(MainLifts.about)
             BlockRead(reload: reload, timeZone: timeZone, holds: 320, load: { await reads.strengthPanel(window) }) { data in
-                let model = MainLifts.build(data, weeks: range.rawValue, unit: unit)
-                if model.rows.isEmpty {
-                    NoteText(StrengthPanelModel.empty)
-                } else {
-                    if let lead = model.lead { Text(lead).font(Words.plainStrong).fixedSize(horizontal: false, vertical: true) }
-                    if model.hasLines { LiftKey() }
-                    ForEach(model.rows) { row in
-                        Divider()
-                        Button { openLift(row.id, row.name) } label: { MainLiftView(row: row).contentShape(Rectangle()) }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel(row.spoken)
-                            .accessibilityIdentifier("main-lift")
-                    }
-                }
+                MainLiftList(model: MainLifts.build(data, range: range, unit: unit), hasBest: true, openLift: openLift)
             }
             Divider()
-            CardLink("All lifts", action: openLifts).accessibilityIdentifier("open-lift-trends")
+            CardLink(Self.liftsTitle, action: openLifts).accessibilityIdentifier("open-lift-trends")
         }
     }
 
@@ -83,12 +77,12 @@ public struct StrengthScreen: View {
         return CardFrame(title: SetBalance.title) {
             NoteText(SetBalance.about)
             BlockRead(reload: reload, timeZone: timeZone, holds: 240, load: { await reads.patternSets(window) }) { data in
-                if let model = SetBalance.build(data, weeks: range.rawValue) {
+                if let model = SetBalance.build(data, weeks: range.weeks) {
                     ForEach(model.pairs) { pair in
                         if pair.id != model.pairs.first?.id { Divider() }
                         BalanceView(pair: pair)
                     }
-                    NoteText("Each bar is a week. Stronger colour: the \(range.label) you chose.")
+                    NoteText("Each bar is a week. Stronger colour: the \(range.title) you chose.")
                 } else {
                     NoteText(SetBalance.empty)
                 }
@@ -100,7 +94,7 @@ public struct StrengthScreen: View {
         let reads = reads, window = Pacing.window(today)
         return CardFrame(title: Pacing.title) {
             BlockRead(reload: reload, timeZone: timeZone, holds: 240, load: { await reads.pacing(window) }) { data in
-                if let model = Pacing.build(data, weeks: range.rawValue, timeZone: timeZone) {
+                if let model = Pacing.build(data, weeks: range.weeks, timeZone: timeZone) {
                     PacingRows(model: model)
                 } else {
                     NoteText(Pacing.empty)
@@ -114,7 +108,7 @@ public struct StrengthScreen: View {
         return CardFrame(title: BlockRow.title) {
             BlockRead(reload: reload, timeZone: timeZone, holds: 150, load: { await reads.strengthBlocks() }) { data in
                 if data.isEmpty { NoteText(BlockRow.noSeason) }
-                BlockList(rows: BlockRow.build(data, today: today), open: openBlock)
+                BlockList(rows: BlockRow.build(data, today: today), reads: reads, timeZone: timeZone, unit: unit, today: today, reload: reload, open: openBlock)
             }
         }
     }
@@ -131,7 +125,7 @@ public struct StrengthScreen: View {
 
     private var rules: some View {
         VStack(alignment: .leading, spacing: 8) {
-            MoreButton(closed: "How this is worked out", open: "How this is worked out", isOpen: $showsRules)
+            MoreButton(closed: MeaningFold.title, open: MeaningFold.title, isOpen: $showsRules)
                 .accessibilityIdentifier("strength-rules")
             if showsRules {
                 RuleList(title: MainLifts.title, lines: MainLifts.counted)
@@ -207,7 +201,7 @@ private struct BlockReportPage: View {
                 }
                 changes
                 VStack(alignment: .leading, spacing: 8) {
-                    MoreButton(closed: "How this is worked out", open: "How this is worked out", isOpen: $showsRules)
+                    MoreButton(closed: MeaningFold.title, open: MeaningFold.title, isOpen: $showsRules)
                     if showsRules { ForEach(BlockReport.counted, id: \.self) { NoteText($0) } }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -224,7 +218,7 @@ private struct BlockReportPage: View {
             if model.rows.isEmpty {
                 NoteText("No lifting in this block.")
             } else {
-                NoteText("Estimated max at the start and at the end.")
+                NoteText(BlockReport.about)
                 ForEach(all ? model.rows : Array(model.rows.prefix(BlockReport.shown))) { row in
                     Divider()
                     Button { openLift(row.id, row.name) } label: {
@@ -251,37 +245,15 @@ private struct BlockReportPage: View {
 
     private var changes: some View {
         let reads = reads
-        return CardFrame(title: ChangeRow.title) {
-            BlockRead(reload: reload, timeZone: timeZone, holds: 100, load: { await reads.strengthChanges() }) { data in
-                let rows = ChangeRow.build(data, during: (model.from, model.to), unit: unit, today: today)
-                if rows.isEmpty { NoteText("No changes were made in this block.") } else { ChangeRows(rows: rows) }
-            }
+        // A block without a change has no card about changes.
+        return BlockRead(reload: reload, timeZone: timeZone, holds: 44, load: { await reads.strengthChanges() }) { data in
+            let rows = ChangeRow.build(data, during: (model.from, model.to), unit: unit, today: today)
+            if !rows.isEmpty { CardFrame(title: ChangeRow.title) { ChangeRows(rows: rows) } }
         }
     }
 }
 
 // MARK: Pieces
-
-private struct StrengthRangePicker: View {
-    @Binding var range: StrengthRange
-    @Environment(\.dynamicTypeSize) private var size
-
-    var body: some View {
-        // Three names have no room side by side in the largest type.
-        if size.isAccessibilitySize {
-            picker.pickerStyle(.menu).tint(Theme.accent).fingerHeight()
-        } else {
-            picker.pickerStyle(.segmented).labelsHidden().fingerHeight()
-        }
-    }
-
-    private var picker: some View {
-        Picker("How far back", selection: $range) {
-            ForEach(StrengthRange.allCases) { Text($0.label).tag($0) }
-        }
-        .accessibilityIdentifier("strength-range")
-    }
-}
 
 private struct RuleList: View {
     let title: String
@@ -289,6 +261,31 @@ private struct RuleList: View {
     var body: some View {
         Text(title).font(Words.plainStrong).foregroundStyle(Theme.text).padding(.top, 4)
         ForEach(lines, id: \.self) { NoteText($0) }
+    }
+}
+
+/// Each main lift: where it is now, what moved and since when. On Trends and on
+/// the Strength page, which draws each one's best ever too.
+struct MainLiftList: View {
+    let model: MainLifts
+    var hasBest = false
+    let openLift: ((String, String) -> Void)?
+
+    var body: some View {
+        if model.rows.isEmpty { NoteText(MainLifts.empty) }
+        if let lead = model.lead { Text(lead).font(Words.plainStrong).fixedSize(horizontal: false, vertical: true) }
+        if hasBest, model.hasLines { LiftKey() }
+        ForEach(model.rows) { row in
+            if row.id != model.rows.first?.id || model.lead != nil || hasBest { Divider() }
+            if let openLift {
+                Button { openLift(row.id, row.name) } label: { MainLiftView(row: row, hasBest: hasBest).contentShape(Rectangle()) }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(row.spoken)
+                    .accessibilityIdentifier("main-lift")
+            } else {
+                MainLiftView(row: row, hasBest: hasBest).accessibilityElement(children: .ignore).accessibilityLabel(row.spoken)
+            }
+        }
     }
 }
 
@@ -326,12 +323,13 @@ private struct BestLine: View {
 
 private struct MainLiftView: View {
     let row: MainLifts.Row
+    let hasBest: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             PairLine { Text(row.name).font(Words.strong) } right: { Text(row.value).font(Words.strong).monospacedDigit() }
             if row.line.count > 1 {
-                Sparkline(points: row.line).background { if let best = row.bestAt { BestLine(at: best) } }
+                Sparkline(points: row.line).background { if hasBest, let best = row.bestAt { BestLine(at: best) } }
             }
             PairLine {
                 Text(row.change).font(row.isSaid ? Words.plainStrong : Words.note).foregroundStyle(row.isSaid ? Theme.text : Theme.textDim)
@@ -456,6 +454,11 @@ private struct RestBar: View {
 
 private struct BlockList: View {
     let rows: [BlockRow]
+    let reads: any StrengthPageReads
+    let timeZone: TimeZone
+    let unit: LoadUnit
+    let today: String
+    let reload: Int
     let open: (BlockRow) -> Void
     @State private var all = false
 
@@ -468,6 +471,7 @@ private struct BlockList: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(row.name).font(Words.plainStrong)
                             Text(row.when).font(Words.note).foregroundStyle(Theme.textDim)
+                            BlockResult(choice: row.choice, reads: reads, timeZone: timeZone, unit: unit, today: today, reload: reload)
                         }
                         .multilineTextAlignment(.leading)
                         Spacer(minLength: 12)
@@ -482,6 +486,27 @@ private struct BlockList: View {
             }
         }
         if rows.count > BlockRow.shown { MoreButton(closed: "Earlier blocks", open: "Show fewer", isOpen: $all) }
+    }
+}
+
+/// What a block did, in the first line of its report. Its place is kept until it is read.
+private struct BlockResult: View {
+    let choice: BlockChoice
+    let reads: any StrengthPageReads
+    let timeZone: TimeZone
+    let unit: LoadUnit
+    let today: String
+    let reload: Int
+    @State private var said: String?
+
+    var body: some View {
+        Text(said ?? " ").font(Words.note).fixedSize(horizontal: false, vertical: true)
+            .accessibilityHidden(said == nil)
+            .task(id: reload) {
+                let answer = await reads.blockReport(choice)
+                guard !Task.isCancelled else { return }
+                said = answer.map { BlockReport.build($0.value, unit: unit, today: today, timeZone: timeZone).result } ?? TrendsText.failed
+            }
     }
 }
 

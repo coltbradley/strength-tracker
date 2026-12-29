@@ -13,7 +13,7 @@ import StrengthStyle
 import SwiftUI
 
 public struct WellnessScreen: View {
-    let reads: any EnduranceReads
+    let reads: any EnduranceReads & InjuryTimelineReads
     let timeZone: TimeZone
     let unit: LoadUnit
     let now: Date
@@ -23,6 +23,8 @@ public struct WellnessScreen: View {
     @AppStorage("body-span") private var span = BodySpan.today
     @State private var context: ContextRead = .waiting
     @State private var isExplaining = false
+    /// "Open injury: Left calf, since Mon 5 Oct".
+    @State private var openInjury: String?
     @Environment(\.screenColors) private var colors
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -35,7 +37,7 @@ public struct WellnessScreen: View {
         }
     }
 
-    public init(reads: any EnduranceReads, timeZone: TimeZone, unit: LoadUnit, now: Date, reload: Int, openInjuries: (() -> Void)? = nil) {
+    public init(reads: any EnduranceReads & InjuryTimelineReads, timeZone: TimeZone, unit: LoadUnit, now: Date, reload: Int, openInjuries: (() -> Void)? = nil) {
         self.reads = reads
         self.timeZone = timeZone
         self.unit = unit
@@ -53,6 +55,10 @@ public struct WellnessScreen: View {
         ReadView(reload: reload, timeZone: timeZone, load: { await reads.wellness(since: since, weighedSince: weighedSince) }) { snapshot in
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
+                    // On the first look at the page, whatever range is chosen under it.
+                    if let openInjury, let openInjuries {
+                        CardLink(openInjury, action: openInjuries).screenCard().accessibilityIdentifier("open-injury")
+                    }
                     BodyPages(snapshot: snapshot, context: context.value, isContextMissing: context == .missing, today: day.today,
                               span: span, unit: unit, timeZone: timeZone)
                     if let openInjuries { CardLink(InjuryTimeline.title, action: openInjuries).accessibilityIdentifier("open-injuries") }
@@ -74,6 +80,13 @@ public struct WellnessScreen: View {
             } else {
                 context = .missing
             }
+        }
+        .task(id: reload) {
+            // The injuries page's own first read, so opening it is not another.
+            let answer = await reads.injuryTimeline(LookBack.injuries.start.window(day.today))
+            guard !Task.isCancelled else { return }
+            // Not known is not "none": what was there stays.
+            if let answer { openInjury = InjuryTimeline.open(answer.value) }
         }
         .sheet(isPresented: $isExplaining) { BodyMeaningPage() }
         .screenTitle("Body")
@@ -342,9 +355,9 @@ private struct NightsChart: View {
                     RuleMark(x: .value("Day", picked.middle)).foregroundStyle(Theme.text).lineStyle(StrokeStyle(lineWidth: 1))
                 }
             }
-            .chartXScale(domain: Double(chart.days.lowerBound)...Double(chart.days.upperBound + 1))
             .chartYScale(domain: chart.values)
-            .chartXAxis { along }
+            .chartAxis(chart.along.map { AxisName(at: $0.at, label: $0.text) }, in: Double(chart.days.lowerBound)...Double(chart.days.upperBound + 1),
+                       mark: chart.days.count > 7 ? .tick : .none, isCentred: true, isSmall: true)
             .chartYAxis { up }
             .chartLegend(.hidden)
             .chartXSelection(value: $at)
@@ -410,17 +423,6 @@ private struct NightsChart: View {
             PointMark(x: .value("Day", Double(day) + 0.5), y: .value("Value", chart.values.lowerBound))
                 .symbolSize(0)
                 .annotation(position: .top, spacing: 2) { Text("none").font(Words.small).foregroundStyle(Theme.textDim) }
-        }
-    }
-
-    @AxisContentBuilder private var along: some AxisContent {
-        AxisMarks(values: chart.along.map(\.at)) { value in
-            if chart.days.count > 7 { AxisTick() }
-            AxisValueLabel {
-                if let x = value.as(Double.self), let tick = chart.along.first(where: { $0.at == x }) {
-                    Text(tick.text).font(Words.small).foregroundStyle(Theme.textDim)
-                }
-            }
         }
     }
 

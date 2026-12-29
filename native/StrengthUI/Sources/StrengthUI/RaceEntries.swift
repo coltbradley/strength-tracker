@@ -33,12 +33,19 @@ struct RacesCard: View {
     @State private var found: Found?
     @State private var form: RaceForm?
     @State private var showsAll = false
+    @Environment(\.openRace) private var openRace
 
     var body: some View {
         VStack(spacing: 0) {
             if let desk = reads as? any RaceDesk {
                 Group {
-                    if let found { card(found) } else { Color.clear.frame(height: 0) }
+                    if let found {
+                        card(found)
+                        // With a race to come this is on its page, and one line leads there.
+                        if found.list?.ahead.isEmpty ?? true { OnTrackCard(reads: reads, timeZone: timeZone, today: today, reload: reload).padding(.horizontal, 16) }
+                    } else {
+                        Color.clear.frame(height: 0)
+                    }
                 }
                 .task(id: reload + RaceChanges.shared.count) { await read(desk) }
                 .sheet(item: $form) { RaceFormSheet(writes: desk, form: $0) }
@@ -64,9 +71,17 @@ struct RacesCard: View {
     }
 
     private func card(_ found: Found) -> some View {
-        CardFrame(title: "Races") {
+        let isComing = found.list?.ahead.isEmpty == false
+        return CardFrame(title: "Races") {
+            if !isComing {
+                NoteText("No race is coming up. Add the one you train for, to see your weeks beside what it asks.")
+                add(found).buttonStyle(PrimaryButtonStyle())
+            }
             if let list = found.list {
                 if !list.ahead.isEmpty { RaceRows(rows: list.ahead) }
+                if let next = list.ahead.first, let openRace {
+                    CardLink("Your last 6 weeks, for \(next.title)") { openRace(next.id) }.accessibilityIdentifier("open-on-track")
+                }
                 if !list.past.isEmpty {
                     if !list.ahead.isEmpty { Text("Run").font(Words.noteStrong).foregroundStyle(Theme.textDim) }
                     RaceRows(rows: showsAll ? list.past : Array(list.past.prefix(RaceList.shown)))
@@ -74,12 +89,8 @@ struct RacesCard: View {
                         Button("Show all \(list.past.count)") { showsAll = true }.buttonStyle(LinkButtonStyle())
                     }
                 }
-            } else {
-                NoteText("Add the race you train for, and see here how your build goes.")
             }
-            Button("Add a race") { form = RaceForm(draft: .next(id: RaceForm.newId(), today: today, races: found.races)) }
-                .buttonStyle(LinkButtonStyle())
-                .accessibilityIdentifier("race-add")
+            if isComing { add(found).buttonStyle(LinkButtonStyle()) }
             if !found.guesses.isEmpty {
                 Divider()
                 Text(RaceGuess.title).font(Words.strong)
@@ -102,6 +113,11 @@ struct RacesCard: View {
             }
         }
         .padding([.horizontal, .bottom], 16)
+    }
+
+    private func add(_ found: Found) -> some View {
+        Button("Add a race") { form = RaceForm(draft: .next(id: RaceForm.newId(), today: today, races: found.races)) }
+            .accessibilityIdentifier("race-add")
     }
 
     private func pick(_ id: String, _ found: Found) {

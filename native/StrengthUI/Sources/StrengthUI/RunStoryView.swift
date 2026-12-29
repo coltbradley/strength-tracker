@@ -15,31 +15,41 @@ import SwiftUI
 struct RunStoryView: View {
     let id: String
     let reads: (any RunStoryReads)?
-    /// A sentence from elsewhere to lead with, so two parts of the app never say two things.
-    var headline: String?
+    /// What the page's status leaves to say. nil while the page still waits for that answer.
+    var left: RunStatusLeft? = .everything
     let timeZone: TimeZone
     /// The space its page leaves above it, taken back while there is no story.
     var above: CGFloat = 0
+    @State private var run: LongRun?
+    @State private var past: [RunStorySummary]?
     @State private var story: RunStory?
-    /// The sentence waits for the runs before this one: they decide what is worth a word.
+    /// The story shown knows both: the runs before it, which decide what is worth a word, and what the status left.
     @State private var isSettled = false
+
+    private struct Made: Equatable {
+        var run: String?
+        var past: Int?
+        var left: RunStatusLeft?
+    }
 
     var body: some View {
         // A VStack, so the task has something to hang on before there is a story.
         VStack(alignment: .leading, spacing: 0) {
-            if let story { RunStoryCard(story: story, isSettled: isSettled || headline != nil) }
+            if let story { RunStoryCard(story: story, isSettled: isSettled) }
         }
         .padding(.top, story == nil ? -above : 0)
-        .task(id: "\(id) \(headline ?? "")") {
-            guard let reads, let run = await RunStoryLoad.run(id, reads) else { return }
-            let first = await RunStoryLoad.story(run, headline: headline, timeZone: timeZone)
-            guard !Task.isCancelled, let first else { return }
-            if story == nil { story = first }
-            let past = await RunStoryLoad.past(before: run, reads)
-            let whole = await RunStoryLoad.story(run, past: past, headline: headline, timeZone: timeZone)
+        .task(id: id) {
+            guard let reads, let found = await RunStoryLoad.run(id, reads), !Task.isCancelled else { return }
+            run = found
+            let before = await RunStoryLoad.past(before: found, reads)
+            if !Task.isCancelled { past = before }
+        }
+        .task(id: Made(run: run?.id, past: past?.count, left: left)) {
+            guard let run else { return }
+            let made = await RunStoryLoad.story(run, past: past ?? [], left: left ?? .everything, timeZone: timeZone)
             guard !Task.isCancelled else { return }
-            story = whole
-            isSettled = true
+            story = made
+            isSettled = past != nil && left != nil
         }
     }
 }
@@ -61,9 +71,7 @@ struct RunStoryCard: View {
                 NoteText("Reading your other long runs to compare.")
             }
             RunStoryPicture(story: story, picked: picked, at: $at)
-            key
-            Readout(picked: story.parts.first { $0.monday == picked?.id }, headline: story.timeLine, weeks: story.parts)
-                .accessibilityIdentifier("run-story-part")
+            reading
             if isSettled, let maybe = story.maybe { NoteText(maybe) }
             DisclosureGroup {
                 RunStoryMore(story: story).padding(.top, 8)
@@ -75,6 +83,26 @@ struct RunStoryCard: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("run-story")
+    }
+
+    /// The part under the finger stands in the place of the key and the time, so
+    /// the page neither moves nor keeps a gap for it.
+    private var reading: some View {
+        let part = story.parts.first { $0.monday == picked?.id }
+        return ZStack(alignment: .topLeading) {
+            ForEach(story.parts.map(\.line), id: \.self) { Text(kept: $0).hidden() }
+            VStack(alignment: .leading, spacing: 10) {
+                key
+                Text(kept: story.timeLine)
+            }
+            .opacity(part == nil ? 1 : 0)
+            .accessibilityHidden(part != nil)
+            if let part { Text(kept: part.line) }
+        }
+        .font(Words.plain).monospacedDigit().fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("run-story-part")
     }
 
     private var key: some View {
@@ -149,7 +177,6 @@ private struct RunStoryPicture: View {
                 PointMark(x: .value("Distance", stop.at), y: .value("Stop", foot)).symbolSize(24).foregroundStyle(Theme.text)
             }
         }
-        .chartXScale(domain: 0...story.end)
         .chartYScale(domain: -depth...(foot + hill + 2))
         .chartYAxis {
             AxisMarks(position: .leading, values: [0.0, -20.0]) { value in
@@ -159,15 +186,7 @@ private struct RunStoryPicture: View {
                 }
             }
         }
-        .chartXAxis {
-            AxisMarks(values: .automatic(desiredCount: 4)) { value in
-                AxisValueLabel {
-                    if let far = value.as(Double.self) {
-                        Text(far == 0 ? "0 \(DistanceUnit.current.symbol)" : "\(Int(far))").font(Typeface.fixed(11)).foregroundStyle(Theme.textDim)
-                    }
-                }
-            }
-        }
+        .chartAxis(steps: [1, 2, 5, 10, 20, 50], in: 0...max(story.end, 0.1), mark: .none) { $0 == 0 ? "0 \(DistanceUnit.current.symbol)" : "\(Int($0))" }
         .chartXSelection(value: $at)
         .frame(height: 230)
         .chartSpoken(story.spoken)
@@ -183,7 +202,7 @@ private struct RunStoryMore: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            block("Behind the sentence") { ForEach(story.lines.flatMap(\.facts)) { FactView(fact: $0, prominent: false) } }
+            block(story.lines.isEmpty ? "Early against late" : "Behind the sentence") { ForEach(story.evidence) { FactView(fact: $0, prominent: false) } }
             if !story.rows.isEmpty {
                 block("Early, middle, late") {
                     table

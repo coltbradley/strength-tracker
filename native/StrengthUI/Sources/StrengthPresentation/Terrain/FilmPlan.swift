@@ -314,7 +314,7 @@ public struct FilmPlan: Sendable {
     /// How low the camera stands with the whole run in sight, and how near it comes.
     static let far: Float = 0.42, close: Float = 5.6
     /// How high it stands at the end: the shape of the run is plain and the hills still have sides.
-    static let heroTilt: Float = 50 * .pi / 180
+    static let heroTilt: Float = 46 * .pi / 180
     /// Where the whole run lies: clear of the title above it and the numbers below.
     static let room = (low: SIMD2<Float>(0.055, 0.20), top: SIMD2<Float>(0.945, 0.665))
     /// The title and the numbers, in points: no name stands there.

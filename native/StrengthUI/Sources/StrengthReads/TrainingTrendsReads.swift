@@ -223,6 +223,9 @@ public struct StrengthPanelData: Codable, Sendable, Equatable {
     public var benchmarks: [BenchmarkPoint]
     /// Names of the benchmarks' exercises.
     public var names: [ExerciseName]
+    /// Each estimated-max lift's sessions since the oldest of their newest weeks: its
+    /// newest is what it stands at now. nil in a copy saved before this was read.
+    public var newest: [BestE1rmPoint]?
 }
 
 // MARK: Worth noticing

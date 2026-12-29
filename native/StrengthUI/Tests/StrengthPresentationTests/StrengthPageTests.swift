@@ -61,7 +61,8 @@ struct LiftMoveTests {
     func lead() {
         #expect(LiftMove.lead([("Squat", .up), ("Bench", .same), ("Row", .down)]) == "Up: Squat. Down: Row.")
         #expect(LiftMove.lead([("Bench", .same), ("Row", .small)]) == "No big change in any lift.")
-        #expect(LiftMove.lead([("Bench", .unknown)]) == nil)
+        #expect(LiftMove.lead([("Squat", .up), ("Row", .down)], over: "4 weeks") == "Up over 4 weeks: Squat. Down over 4 weeks: Row.")
+        #expect(LiftMove.lead([("Bench", .unknown)], over: "4 weeks") == nil)
     }
 }
 
@@ -80,44 +81,101 @@ struct MainLiftsTests {
     @Test("now, since the weeks chosen, and its own best")
     func up() throws {
         let kg = (0..<20).map { 130 + Double($0) * 1.5 + [0, 1, -1][$0 % 3] }
-        let row = try #require(MainLifts.build(Self.panel(kg), weeks: 12, unit: .kg).rows.first)
-        #expect(row.isSaid && row.change.hasPrefix("Up ") && row.change.hasSuffix("since mid-September"), "\(row.change)")
+        let row = try #require(MainLifts.build(Self.panel(kg), range: .quarter, unit: .kg).rows.first)
+        #expect(row.isSaid && row.change.hasPrefix("Up ") && row.change.hasSuffix("since early September"), "\(row.change)")
         #expect(row.best == "Your best" || row.best?.hasPrefix("Best ") == true)
-        #expect(row.line.count == 13 && row.bestAt != nil)
+        #expect(row.line.count == 14 && row.bestAt != nil)
         #expect(row.line.allSatisfy { $0.y <= (row.bestAt ?? 0) + 1e-9 })
         // Four weeks back is another comparison, and a shorter line.
-        let near = try #require(MainLifts.build(Self.panel(kg), weeks: 4, unit: .kg).rows.first)
+        let near = try #require(MainLifts.build(Self.panel(kg), range: .month, unit: .kg).rows.first)
         #expect(near.line.count == 5 && near.change != row.change)
     }
 
     @Test("the best may be from long before the weeks drawn")
     func best() throws {
         let kg = [170.0] + (0..<40).map { 140 + Double($0 % 3) }
-        let model = MainLifts.build(Self.panel(kg), weeks: 12, unit: .kg), row = try #require(model.rows.first)
+        let model = MainLifts.build(Self.panel(kg), range: .quarter, unit: .kg), row = try #require(model.rows.first)
         #expect(row.best == "Best 170 kg" && abs((row.bestAt ?? 0) - 1) < 1e-9)
-        #expect(row.change.hasPrefix("About the same as in") && !row.isSaid && model.lead == "No big change in any lift.")
+        #expect(row.change.hasPrefix("About the same as in") && !row.isSaid && model.lead == "No big change in any lift over 3 months.")
     }
 
     @Test("pounds are the app's own")
     func pounds() throws {
-        let row = try #require(MainLifts.build(Self.panel((0..<20).map { 130 + Double($0) * 1.5 }), weeks: 12, unit: .lb).rows.first)
+        let row = try #require(MainLifts.build(Self.panel((0..<20).map { 130 + Double($0) * 1.5 }), range: .quarter, unit: .lb).rows.first)
         #expect(row.value.hasSuffix(" lb") && row.change.contains(" lb"))
     }
 
     @Test("little to go on is said, and a lift left alone is not judged")
     func silence() throws {
-        let few = try #require(MainLifts.build(Self.panel([100, 120]), weeks: 4, unit: .kg).rows.first)
+        let few = try #require(MainLifts.build(Self.panel([100, 120]), range: .month, unit: .kg).rows.first)
         #expect(few.change == "Too few weeks to compare" && !few.isSaid)
-        let old = try #require(MainLifts.build(Self.panel((0..<14).map { 100 + Double($0) * 3 } + [nil, nil, nil, nil, nil]), weeks: 4, unit: .kg).rows.first)
+        let old = try #require(MainLifts.build(Self.panel((0..<14).map { 100 + Double($0) * 3 } + [nil, nil, nil, nil, nil]), range: .month, unit: .kg).rows.first)
         #expect(old.change.hasPrefix("Last in ") && !old.isSaid)
-        let none = MainLifts.build(Self.panel([]), weeks: 4, unit: .kg)
+        let none = MainLifts.build(Self.panel([]), range: .month, unit: .kg)
         #expect(none.rows.first?.value == "No estimate" && none.lead == nil && !none.hasLines)
     }
 
     @Test("a missing week breaks the line")
     func gap() throws {
-        let row = try #require(MainLifts.build(Self.panel([100, 101, 102, nil, 103, 104]), weeks: 8, unit: .kg).rows.first)
+        let row = try #require(MainLifts.build(Self.panel([100, 101, 102, nil, 103, 104]), range: .quarter, unit: .kg).rows.first)
         #expect(row.line.map(\.stretch) == [0, 0, 0, 1, 1])
+    }
+
+    /// The best of a week and its newest session are two numbers: every page has the second.
+    @Test("a lift's current max is its newest session's, as on its own page")
+    func newest() throws {
+        var d = Self.panel((0..<20).map { 130 + Double($0) })
+        func session(_ id: String, _ at: String, _ kg: Double) -> BestE1rmPoint { BestE1rmPoint(exerciseId: "s", sessionId: id, performedAt: at, bestE1rmKg: kg) }
+        d.newest = [session("b", "2026-12-08T17:00:00+00:00", 146), session("a", "2026-12-07T17:00:00+00:00", 149)]
+        let row = try #require(MainLifts.build(d, range: .quarter, unit: .kg).rows.first)
+        #expect(row.value == "146 kg" && row.best == "Best 149 kg")
+        var facts = LiftFacts()
+        facts.estimates = try d.newest!.map { LiftEstimate(sessionId: $0.sessionId, at: try #require(Dates.instant($0.performedAt)), kg: $0.bestE1rmKg) }
+        let page = LiftPage.estimated(facts, .kg, PageDays(today: today, timeZone: utc))
+        #expect(page.0?.figure == row.value)
+        // One answer for either page, whichever sessions the copy has.
+        d.newest = nil
+        #expect(MainLifts.build(d, range: .quarter, unit: .kg).rows.first?.value == "149 kg")
+    }
+
+    @Test("a copy saved before the sessions were read still opens")
+    func oldCopy() throws {
+        var saved = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(Self.panel([100, 101]))) as? [String: Any])
+        saved["newest"] = nil
+        #expect(try JSONDecoder().decode(StrengthPanelData.self, from: JSONSerialization.data(withJSONObject: saved)).newest == nil)
+    }
+
+    @Test("a closed card says it in a line")
+    func line() {
+        #expect(MainLifts.build(Self.panel([100, 101]), range: .month, unit: .kg).line == "Back Squat 101 kg")
+        #expect(MainLifts(lead: nil, rows: []).line == MainLifts.empty)
+    }
+}
+
+@Suite("How far back a page looks")
+struct LookBackTests {
+    static let pages = [LookBack.strength, LookBack.running, LookBack.climbs, LookBack.load, LookBack.injuries]
+
+    /// "How hard the runs were" was not read again when another time was chosen.
+    @Test("another choice is another read, and so is a refresh")
+    func keys() {
+        let keys = (0..<30).flatMap { reload in LookBack.allCases.map { $0.key(reload) } }
+        #expect(Set(keys).count == keys.count)
+    }
+
+    @Test("each page starts with one of its own choices, in one order, and has its own place on the device")
+    func offered() {
+        for p in Self.pages { #expect(p.choices.contains(p.start) && p.choices == LookBack.allCases.filter(p.choices.contains)) }
+        #expect(Set(Self.pages.map(\.key)).count == Self.pages.count)
+    }
+
+    @Test("what an older version stored is not a choice any more")
+    func old() { for stored in ["half", "12", "26"] { #expect(LookBack(rawValue: stored) == nil) } }
+
+    @Test("balance and rest are read as far back as Strength can ask")
+    func reach() {
+        let longest = LookBack.strength.choices.map(\.weeks).max() ?? 0
+        #expect(Pacing.window(today).weeks >= longest && SetBalance.window(today).weeks >= longest)
     }
 }
 
@@ -223,7 +281,7 @@ struct BlockReportTests {
     func lifts() async throws {
         let r = try await Self.report(), by = Dictionary(uniqueKeysWithValues: r.rows.map { ($0.id, $0) })
         #expect(by["Barbell_Squat"]?.isSaid == true && by["Barbell_Squat"]?.change.hasPrefix("Up ") == true)
-        #expect(by["Barbell_Bench_Press"]?.change == "About the same")
+        #expect(by["Barbell_Bench_Press"]?.isSaid == false && by["Barbell_Bench_Press"]?.change == "+2.4 kg")
         #expect(by["Split_Squat"]?.change == "9 reps, then 12 reps, at 48 kg")
         #expect(r.bodyweight?.change.hasPrefix("Up ") == true, "\(String(describing: r.bodyweight))")
     }
@@ -238,7 +296,34 @@ struct BlockReportTests {
     func fallback() {
         #expect(BlockRow.build([], today: today).map(\.choice) == [.days(from: "2026-09-16", to: today)])
         let rows = BlockRow.build([BlockRun(id: "z", phaseId: "p", name: "Later", startedOn: "2026-12-20"), BlockRun(id: "a", phaseId: "p", name: "Base", startedOn: "2026-11-30")], today: today)
-        #expect(rows.map(\.when) == ["Now, since Mon 30 Nov"])
+        #expect(rows.map(\.when) == ["Since Mon 30 Nov"])
+    }
+
+    @Test("each block says from when to when, and one result")
+    func rows() async throws {
+        let runs = [BlockRun(id: "b", phaseId: "p2", name: "Build", startedOn: "2026-11-30", nextOn: "2027-01-10"), BlockRun(id: "a", phaseId: "p", name: "Base", startedOn: "2026-10-12", nextOn: "2026-11-30")]
+        #expect(BlockRow.build(runs, today: today).map(\.when) == ["Since Mon 30 Nov", "Mon 12 Oct to Sun 29 Nov"])
+        #expect(try await Self.report().result.hasPrefix("Up: "))
+        // Nothing to compare yet: how much was done.
+        let early = try await Self.report(.run(phaseId: "ph-2", startedOn: "2026-11-30"))
+        #expect(early.result == "No big change in any lift.")
+        var none = early
+        none.lead = nil
+        #expect(none.result == early.done && !early.done.isEmpty)
+    }
+
+    @Test("the sample's squat has one answer: the lift's page, Strength, its line and a block agree")
+    func oneHistory() async throws {
+        let reads = FixtureReads(), panel = try #require(await reads.strengthPanel(MainLifts.window(today))).value
+        let squat = try #require(MainLifts.build(panel, range: .quarter, unit: .kg).rows.first { $0.id == "Barbell_Squat" })
+        let page = try #require(await reads.lift(id: "Barbell_Squat", chartedFrom: "2026-06-08", weeksFrom: "2026-09-21")).value
+        #expect(squat.value == DisplayLoad.formatLoadWithUnit(try #require(page.recent.first).bestE1rmKg, .kg) && squat.best == "Your best")
+        let best = try #require(page.best).bestE1rmKg
+        for block in ["ph-0", "ph-1", "ph-2"] {
+            let d = try #require(await reads.blockReport(.run(phaseId: block, startedOn: ""))).value
+            #expect(d.bests.filter { $0.exerciseId == "Barbell_Squat" }.allSatisfy { p in p.bestE1rmKg <= best && page.recent.contains(p) }, "\(block)")
+        }
+        for lift in FixtureReads.madeUpBests where lift.exerciseId == "Barbell_Squat" { #expect((lift.e1rmKg ?? 0) <= best) }
     }
 
     @Test("a change's facts are the frozen ones, with no verdict")
@@ -246,7 +331,8 @@ struct BlockReportTests {
         let d = try #require(await FixtureReads().strengthChanges()).value, rows = ChangeRow.build(d, unit: .kg, today: today)
         #expect(rows.map(\.id) == ["ch-3", "ch-2", "ch-1"])
         #expect(rows[0].facts.isEmpty && rows[0].state == "To be measured on Sun 20 Dec.")
-        #expect(rows[1].facts == ["Barbell Squat: best estimate 143.5 kg before, 151 kg after, higher.", "Barbell Bench Press: best estimate 105 kg before, 104 kg after, about the same.",
+        #expect(rows[1].facts == ["Barbell Squat: best estimate 146.2 kg in the 28 days before, 150 kg in the 7 days after, about the same.",
+                                  "Barbell Bench Press: best estimate 104.2 kg in the 28 days before, 105.4 kg in the 7 days after, about the same.",
                                   "Barbell Squat at 122.5 kg: hardest set rated 9 before, 8 since."], "\(rows[1].facts)")
         #expect(rows[2].facts == ["Of 12 sets after it, 11 reached the planned reps."])
         #expect(ChangeRow.build(d, during: ("2026-10-12", "2026-11-29"), unit: .kg, today: today).map(\.id) == ["ch-2", "ch-1"])

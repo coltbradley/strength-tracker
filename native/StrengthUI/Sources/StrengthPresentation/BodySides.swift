@@ -416,9 +416,7 @@ extension BodyChart {
         case .month:
             return stride(from: days.upperBound - 28, through: days.upperBound, by: 7).map { Tick(at: Double($0) + 0.5, text: date($0)) }
         case .quarter, .year:
-            let firsts = days.filter { Dates.day(fromNumber: $0).hasSuffix("-01") }
-            let shown = span == .year ? firsts.filter { ["01", "04", "07", "10"].contains(Dates.day(fromNumber: $0).dropFirst(5).prefix(2)) } : firsts
-            return shown.map { Tick(at: Double($0), text: "\(date($0))") }
+            return days.filter { Dates.day(fromNumber: $0).hasSuffix("-01") }.map { Tick(at: Double($0), text: "\(date($0))") }
         }
     }
 }

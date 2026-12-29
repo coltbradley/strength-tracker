@@ -9,6 +9,13 @@ final class FixtureRaces: @unchecked Sendable {
     private let lock = NSLock()
     /// nil is one that was taken away.
     private var changed: [String: RaceEvent?] = [:]
+    /// The day "On track" was last asked for: its races are counted from it.
+    private var asked = "2026-12-08"
+
+    var today: String {
+        get { lock.withLock { asked } }
+        set { lock.withLock { asked = newValue } }
+    }
 
     func set(_ id: String, _ event: RaceEvent?) { lock.withLock { changed[id] = .some(event) } }
 
@@ -29,7 +36,7 @@ extension FixtureReads: RaceWrites {
 }
 
 extension FixtureReads: RaceReads {
-    public func races() async -> Cached<[RaceEntry]>? { wrap(FixtureRaces.shared.all(Self.raceEntries, runs: Self.raceRuns)) }
+    public func races() async -> Cached<[RaceEntry]>? { wrap(FixtureRaces.shared.all(Self.raceEntries + Self.onTrackRaces, runs: Self.raceRuns)) }
 
     public func raceRecord(id: String) async -> Cached<RaceRecord>? {
         let record: RaceRecord
@@ -87,7 +94,7 @@ extension FixtureReads: RaceReads {
                                  lessons: "Walked the steepest climb and lost nothing by it."),
             run: routeEfforts.first { $0.id == "r-1" }),
         RaceEntry(event: RaceEvent(id: "race-next", name: "Spring 5 km", eventOn: "2027-03-28", distanceKm: 5, ascentM: 40, descentM: 40, terrain: "road",
-                                   notes: "Goal: 0:25:00")),
+                                   goalTimeS: 1_500)),
     ]
 
     static let nextRacePlan = RacePlan(pacing: [

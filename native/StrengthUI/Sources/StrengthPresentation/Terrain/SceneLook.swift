@@ -60,8 +60,27 @@ public struct SceneLook: Equatable, Sendable {
     /// How strong the height lines are.
     var contours: Float = 1
 
-    /// Falling snow over snow, and the land's own over anything else. Paper has none.
+    /// Falling snow over snow, and the land's own over anything else.
     public var flakes = Scenery.Flakes.none
+
+    /// What the picture is made of; the shader knows them by these numbers.
+    enum Style: Float { case light = 0, ink = 1, model = 2 }
+    var style = Style.light
+    /// How much clouds shade a model's ground. None are seen over it.
+    var cloudShade: Float = 0
+    /// Ink: the paper, the ink, the washes of woods, of shade and of the sky.
+    /// Model: the table, the wall behind it, two layers of soil, snow.
+    var inks = [Colour](repeating: .zero, count: 5)
+    /// Of the line's usual width.
+    var lineWide: Float = 1
+
+    /// A picture of light and air. The others have no sky, haze, rays or
+    /// flakes, and none of the passes that draw them.
+    public var isLight: Bool { style == .light }
+    /// A model is cut from its land; the shader makes its four sides, 256 pieces each.
+    public var hasSides: Bool { style == .model }
+    public static let sideCorners = 4 * 256 * 6
+    static func isLight(_ look: MapLook) -> Bool { look == .standard || look == .sunlight }
 
     /// The colours of steepness that read on this ground: only paper is light.
     public static func gradesAreDark(_ look: MapLook) -> Bool { look != .ink }
@@ -72,16 +91,14 @@ public struct SceneLook: Equatable, Sendable {
         switch look {
         // Sunlight is a flat map's: over hills the light is the point.
         case .standard, .sunlight: out = dark ? dusk : golden
-        case .poster: out = poster
+        case .tabletop: out = model
         case .ink: out = ink
         }
         var land = setting.place.scenery
-        // Paper is white as it is.
-        if setting.isSnowy, look != .ink { land.snow = 1 }
+        if setting.isSnowy { land.snow = 1 }
         out.land = land
         out.ground = land.ground(look)
-        // Paper is lit alike everywhere.
-        guard look != .ink else { return out }
+        guard out.isLight else { return styled(out, setting) }
         out.flakes = land.snow > 0 ? .snow : land.air.flakes
         out.sun *= land.cast.sun
         out.sky *= land.cast.sky
@@ -128,62 +145,89 @@ public struct SceneLook: Equatable, Sendable {
         return l
     }()
 
-    /// Few flat colours and a teal sky, after the old park posters.
-    static let poster: SceneLook = {
+    /// The same for a drawing and a model: lit alike everywhere, with no air.
+    private static func styled(_ look: SceneLook, _ setting: Setting) -> SceneLook {
+        var l = look
+        l.land.air = Scenery.Air(clouds: 0, cloudUp: l.land.air.cloudUp, fogTop: -9, haze: 0, shafts: 0, flakes: .none)
+        let isInk = l.style == .ink
+        if setting.isPale {
+            l.ground.open = [colour("#f6f0e2"), colour("#f6f0e2")]
+            if !isInk { (l.trail, l.trailEdge) = (colour("#7a5638"), SIMD4(colour("#fffaf0"), 0.6)) }
+        }
+        guard setting.isSnowy else { return l }
+        if isInk {
+            l.inks = ["#fbfaf5", "#222a3a", "#a5bcc6", "#b4c3dc", "#bdd2e2"].map(colour)
+            // Snow lies on the trees: hardly any wash on them.
+            l.ground.plants = l.ground.plants.map { _ in colour("#a5bcc6") * 0.2 + 0.8 }
+            (l.trail, l.trailEdge) = (colour("#ffffff"), SIMD4(colour("#53698a"), 0.7))
+        } else {
+            l.inks = ["#b9c7d6", "#e6edf3", "#7d6558", "#a98f7e", "#ffffff"].map(colour)
+            l.ground = Scenery.modelSnow
+            (l.trail, l.trailEdge) = (colour("#ffffff"), SIMD4(colour("#6f97c8"), 0.7))
+        }
+        return l
+    }
+
+    /// The sun low behind the left shoulder of someone who opens the map, so the
+    /// hills throw their shadows across the view and not at it.
+    func lit(for model: TerrainModel) -> SceneLook {
+        guard !isLight else { return self }
+        // One shape for the phone, the Mac and a film, so that they share the ground.
+        let view = TerrainCamera.opening(model, width: 393, height: 760), d = view.target - view.position
+        let flat = TerrainModel.unit(SIMD3(d.x, 0, d.z)), sun = SIMD3(flat.z, 0, -flat.x) * 0.94 - flat * 0.34
+        var l = self
+        l.sunAzimuth = Float(atan2(Double(sun.x), Double(-sun.z))) * 180 / .pi
+        return l
+    }
+
+    /// A model of card, wood and paint on a table, as an architect makes one.
+    static let model: SceneLook = {
         var l = golden
-        l.ground = Scenery.forest.ground(.poster)
-        l.sun = colour("#ffe0a6")
-        l.power = 2.9
-        l.sky = colour("#7fb4b8")
-        l.bounce = colour("#d8a36a")
-        l.ambient = 1.15
-        l.rays = 0.16
-        l.haze = 0.71
-        l.cool = colour("#5f9aa3")
-        l.back = ["#2f7f8c", "#2f7f8c", "#5fa29f", "#f2d9a6", "#f7e6bb", "#eec48c", "#7fb7ae", "#2f7f8c"].map(colour)
-        l.trail = colour("#fbeecb")
-        l.paving = colour("#d99a63")
-        l.street = SIMD4(colour("#8a5a4a"), 1)
-        l.walls = [colour("#f0d4a4"), colour("#c96f47")]
-        l.roof = colour("#f2dcb0")
-        l.landmarkCalm = 0.3
-        l.lawn = colour("#6f9a6a")
-        l.trailEdge = SIMD4(colour("#7a3a1c"), 0.5)
-        l.line = colour("#ffffff")
-        l.lineEdge = colour("#5c1109")
+        l.style = .model
+        l.sunHeight = 24
+        l.rays = 0
+        l.cloudShade = 0.45
+        l.lineWide = 1.15
+        l.inks = ["#d9c7b4", "#f3e8dc", "#7a543c", "#b98a62", "#fbfcff"].map(colour)
+        l.trail = colour("#f6e6c4")
+        l.trailEdge = SIMD4(colour("#6d5a3c"), 0.5)
+        l.paving = colour("#e6d8c4")
+        l.street = SIMD4(colour("#a99c92"), 1)
+        l.walls = [colour("#fbf3e6"), colour("#eeb796")]
+        l.roof = colour("#fdf8f0")
+        l.lawn = colour("#86b85a")
+        l.line = colour("#ff4a1c")
+        l.lineEdge = colour("#fffaf0")
+        l.lineRim = colour("#5a2414")
+        l.nameInk = colour("#3a2f2a")
+        l.nameEdge = SIMD4(colour("#fffaf0"), 0.94)
+        l.signInk = l.nameInk
+        l.signEdge = l.nameEdge
         return l
     }()
 
-    /// Paper and ink: the height lines carry it, and only the run has a colour.
+    /// A pen drawing with a few thin washes: only the run has a full colour.
     static let ink: SceneLook = {
         var l = golden
-        l.ground = Scenery.forest.ground(.ink)
-        l.sun = colour("#fff3da")
-        l.power = 2.6
-        l.sky = colour("#d8dcd8")
-        l.bounce = colour("#cfc3a8")
-        l.ambient = 1.35
-        l.exposure = 1.1
-        l.rays = 0.06
-        l.haze = 0.71
-        l.cool = colour("#b9b4a6")
-        l.back = ["#b9b4a4", "#c6c0ae", "#d9d2bf", "#efe8d6", "#f8f3e6", "#f3ecdb", "#e2dccb", "#c9c6ba"].map(colour)
-        l.trail = colour("#2a2823")
-        l.paving = colour("#e6dfcf")
-        l.street = SIMD4(colour("#a59f92"), 1)
-        l.walls = [colour("#efe9da"), colour("#cfc8b8")]
-        l.roof = colour("#faf6ea")
-        l.landmarkCalm = 0.9
-        l.lawn = colour("#cfd3b8")
-        l.trailEdge = SIMD4(colour("#f8f3e6"), 0.55)
-        l.nameInk = colour("#060505")
-        l.nameEdge = SIMD4(colour("#fffaf0"), 0.96)
-        l.signInk = colour("#1c1b18")
-        l.signEdge = SIMD4(colour("#f8f3e6"), 0.95)
-        l.line = colour("#d8132f")
+        l.style = .ink
+        l.sunHeight = 24
+        l.rays = 0
+        l.lineWide = 1.05
+        l.inks = ["#f8f3e6", "#23242c", "#9dbd92", "#b9bccb", "#c3d3da"].map(colour)
+        l.trail = colour("#4a4640")
+        l.trailEdge = SIMD4(colour("#f8f3e6"), 0.6)
+        l.paving = colour("#efe4d2")
+        l.street = SIMD4(colour("#d2c4ab"), 1)
+        l.walls = [colour("#ffffff"), colour("#e8ddc8")]
+        l.roof = colour("#ffffff")
+        l.lawn = colour("#c9d6b0")
+        l.line = colour("#e02a1e")
         l.lineEdge = colour("#fbf7ea")
-        l.lineRim = colour("#0a0908")
-        l.contours = 2.2
+        l.lineRim = colour("#23242c")
+        l.nameInk = colour("#1c1c24")
+        l.nameEdge = SIMD4(colour("#fbf7ea"), 0.94)
+        l.signInk = l.nameInk
+        l.signEdge = l.nameEdge
         return l
     }()
 

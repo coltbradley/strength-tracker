@@ -110,14 +110,17 @@ public struct RaceScreen: View {
                 content(page)
             } else {
                 ContentUnavailableView("No such race", systemImage: "flag.checkered",
-                                       description: Text("It was taken away, or there is no main race to come. Races are on the Season page."))
+                                       description: Text("It was taken away, or there is no main race to come. Every race is under Races and season."))
             }
         }
+        // Here, so that the page without a race stands on the app's own ground too.
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background { (colors?.page ?? Theme.paper).ignoresSafeArea() }
         .screenTitle("Race")
         .racePages(reads, timeZone, today: today)
         #if os(iOS)
         // Without its own ground the back button lies on top of what scrolls under it.
-        .toolbarBackground(colors.map { AnyShapeStyle($0.page) } ?? AnyShapeStyle(.background), for: .navigationBar)
+        .toolbarBackground(colors?.page ?? Theme.paper, for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
         .navigationDestination(item: $pushedRun) { ActivityScreen(reads: reads, id: $0, timeZone: timeZone, reload: reload) }
         #endif
@@ -140,25 +143,24 @@ public struct RaceScreen: View {
             // A wide window keeps the page at its left, as the activity pages do.
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .background { colors?.page.ignoresSafeArea() }
     }
 
     private func header(_ page: RacePage) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(page.title).font(Words.title).accessibilityAddTraits(.isHeader)
-                Text(page.day).font(Words.plain)
-                Text(page.kind).font(Words.plain).foregroundStyle(Theme.textDim)
+                Text(kept: page.day).font(Words.plain)
+                Text(kept: page.kind).font(Words.plain).foregroundStyle(Theme.textDim)
             }
             .fixedSize(horizontal: false, vertical: true)
             VStack(alignment: .leading, spacing: 0) {
-                Text(page.figure).font(Words.figure).monospacedDigit()
-                if !page.figureNote.isEmpty { Text(page.figureNote).font(Words.plain).foregroundStyle(Theme.textDim) }
+                Text(kept: page.figure).font(Words.figure).monospacedDigit()
+                if !page.figureNote.isEmpty { Text(kept: page.figureNote).font(Words.plain).foregroundStyle(Theme.textDim) }
             }
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("race-figure")
             FactGrid(facts: page.facts)
-            if let notes = page.notes { Text(notes).font(Words.plain).fixedSize(horizontal: false, vertical: true) }
+            if let notes = page.notes { Text(kept: notes).font(Words.plain).fixedSize(horizontal: false, vertical: true) }
         }
         .foregroundStyle(Theme.text)
     }
@@ -173,7 +175,7 @@ public struct RaceScreen: View {
                 ForEach(page.sessions) { s in
                     VStack(alignment: .leading, spacing: 2) {
                         Text(s.day).font(Words.small).foregroundStyle(Theme.textDim)
-                        Text(s.title).font(Words.strong)
+                        Text(kept: s.title).font(Words.strong)
                         if let detail = s.detail { NoteText(detail) }
                     }
                     .accessibilityElement(children: .combine)
@@ -189,16 +191,16 @@ public struct RaceScreen: View {
                 ForEach(page.sections) { s in
                     if s.id != page.sections.first?.id { Divider() }
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(s.title).font(Words.strong)
-                        if !s.effort.isEmpty { Text(s.effort).font(Words.plain) }
-                        if let went = s.went { Text("You: \(went)").font(Words.plain) }
+                        Text(kept: s.title).font(Words.strong)
+                        if !s.effort.isEmpty { Text(kept: s.effort).font(Words.plain) }
+                        if let went = s.went { Text(kept: "You: \(went)").font(Words.plain) }
                         if let note = s.note { NoteText(note) }
                     }
                     .monospacedDigit()
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityElement(children: .combine)
                 }
-                if let notes = page.planNotes { Text(notes).font(Words.plain).fixedSize(horizontal: false, vertical: true) }
+                if let notes = page.planNotes { Text(kept: notes).font(Words.plain).fixedSize(horizontal: false, vertical: true) }
                 if let note = page.planNote { NoteText(note) }
             }
         }
@@ -209,7 +211,7 @@ public struct RaceScreen: View {
             ForEach(facts) { fact in
                 VStack(alignment: .leading, spacing: 2) {
                     Text(fact.label).font(Words.small).foregroundStyle(Theme.textDim)
-                    Text(fact.value).font(Words.plain)
+                    Text(kept: fact.value).font(Words.plain)
                     if let detail = fact.detail { NoteText(detail) }
                 }
                 .fixedSize(horizontal: false, vertical: true)
@@ -234,11 +236,11 @@ public struct RaceScreen: View {
                 ForEach(page.splits) { s in
                     HStack(alignment: .firstTextBaseline) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(s.title).font(Words.plain)
+                            Text(kept: s.title).font(Words.plain)
                             if let note = s.note { NoteText(note) }
                         }
                         Spacer(minLength: 12)
-                        Text(s.time).font(Words.strong).monospacedDigit()
+                        Text(kept: s.time).font(Words.strong).monospacedDigit()
                     }
                     .accessibilityElement(children: .combine)
                 }
@@ -334,9 +336,9 @@ private struct RaceLapCard: View {
                     .accessibilityHidden(true)
                     ForEach(showsAll ? laps : Array(laps.prefix(Self.few))) { lap in
                         GridRow {
-                            Text(lap.end).accessibilityLabel(lap.spoken)
-                            Text(lap.time).accessibilityHidden(true)
-                            Text(lap.pace).accessibilityHidden(true)
+                            Text(kept: lap.end).accessibilityLabel(lap.spoken)
+                            Text(kept: lap.time).accessibilityHidden(true)
+                            Text(kept: lap.pace).accessibilityHidden(true)
                             Text(lap.heart).accessibilityHidden(true)
                             Text(lap.clock).accessibilityHidden(true)
                         }
@@ -355,6 +357,7 @@ private struct RaceLapCard: View {
 struct RaceRows: View {
     let rows: [RaceRow]
     @Environment(\.openRace) private var openRace
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -364,12 +367,14 @@ struct RaceRows: View {
                     HStack(alignment: .firstTextBaseline, spacing: 12) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(row.title).font(Words.strong)
-                            Text(row.day).font(Words.plain)
+                            // Beside the name a large time is cut and leaves the date no room.
+                            if typeSize.isAccessibilitySize { Text(kept: row.value).font(Words.strong).monospacedDigit() }
+                            Text(kept: row.day).font(Words.plain)
                             if let detail = row.detail { NoteText(detail) }
                         }
                         .multilineTextAlignment(.leading)
                         Spacer(minLength: 0)
-                        Text(row.value).font(Words.strong).monospacedDigit()
+                        if !typeSize.isAccessibilitySize { Text(kept: row.value).font(Words.strong).monospacedDigit().fixedSize() }
                         Image(systemName: "chevron.right").foregroundStyle(Theme.textDim).accessibilityHidden(true)
                     }
                     .foregroundStyle(Theme.text)

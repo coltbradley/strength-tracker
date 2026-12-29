@@ -157,6 +157,44 @@ struct SceneGroundTests {
 
 @Suite("Scene line and names")
 struct SceneLineTests {
+    @Test("strands come together round a tight bend and never turn back on themselves there")
+    func tightBend() throws {
+        let m = try Scene { _, _ in 300 }.model, half = max(0.010, Float(RouteStrands.open * 2.8) * m.unitsPerMetre), step = half * 0.4
+        // Straight on, round within half the width of the line, and back beside it.
+        var way = (0..<60).map { SIMD3<Float>(Float($0 - 60) * step, 0, 0) }
+        way += (0...6).map { let a = Float($0) / 6 * .pi; return SIMD3(sine(a) * half / 2, 0, (1 - cosine(a)) * half / 2) }
+        way += (1...60).map { SIMD3(-Float($0) * step, 0, half) }
+        func worst(_ line: [SceneLine.Drawn]) -> Float {
+            let at = line.indices.map { i -> SIMD2<Float> in
+                let d = line[min(i + 1, line.count - 1)].at - line[max(i - 1, 0)].at, n = max(1e-9, flatLength(SIMD2(d.x, d.z)))
+                return SIMD2(line[i].at.x, line[i].at.z) + SIMD2(-d.z, d.x) / n * line[i].lane * 2 * half
+            }
+            return line.indices.dropFirst().map { i in
+                let d = line[i].at - line[i - 1].at, by = at[i] - at[i - 1]
+                return (d.x * by.x + d.z * by.y) / max(1e-9, flatLength(SIMD2(d.x, d.z)))
+            }.min() ?? 0
+        }
+        for lane in [Float(1), -1] {
+            let line = way.map { SceneLine.Drawn(at: $0, lane: lane, wide: 0.64) }, calm = SceneLine.smooth(line, m)
+            if lane > 0 { #expect(worst(line) < -half * 0.3) }
+            #expect(worst(calm) > -half * 0.1)
+            #expect(calm.count == line.count && calm.first?.at.x == line.first?.at.x && calm.last?.at.x == line.last?.at.x)
+            // Away from the bend nothing changes.
+            #expect(abs(calm[20].lane - lane) < 1e-3 && abs(calm[20].at.x - line[20].at.x) < 1e-3)
+        }
+        let once = way.map { SceneLine.Drawn(at: $0) }
+        #expect(SceneLine.smooth(once, m) == once)
+    }
+
+    #if DEBUG
+    @Test("the city run by hand is a run that ends on ground it began on")
+    func cityRun() throws {
+        let detail = FixtureReads.cityDetail, route = try #require(detail.route.flatMap(RouteDrawing.init))
+        #expect(abs(route.lengths.compactMap(\.last).reduce(0, +) - (detail.activity?.distanceM ?? 0)) < 200)
+        #expect(route.passes() != nil && !FixtureReads.hasCity)
+    }
+    #endif
+
     @Test("the band lies on the ground and faces outward")
     func band() throws {
         let s = try Scene()
@@ -306,9 +344,20 @@ struct SceneFrameTests {
         }
     }
 
+    @Test("a drawing and a model are lit from the left of the view that opens, wherever the run lies; light keeps its own sun")
+    func leftSun() throws {
+        let model = try Scene().model
+        #expect(SceneLook.golden.lit(for: model) == .golden)
+        for look in [SceneLook.ink, .model] {
+            let sun = look.lit(for: model).sunward, camera = TerrainCamera.opening(model, width: 393, height: 760)
+            let ahead = TerrainModel.unit(camera.target - camera.position), left = TerrainModel.unit(TerrainModel.cross(SIMD3(0, 1, 0), ahead))
+            #expect((sun * left).sum() > 0.7 && sun.y > 0.3 && sun.y < 0.5)
+        }
+    }
+
     @Test("every look of the map has a light of its own, whole colours, and a line that stands out")
     func looks() {
-        let all = [SceneLook.of(.standard, dark: false), .of(.standard, dark: true), .of(.poster, dark: false), .of(.ink, dark: false)]
+        let all = [SceneLook.of(.standard, dark: false), .of(.standard, dark: true), .of(.tabletop, dark: false), .of(.ink, dark: false)]
         for (i, look) in all.enumerated() {
             #expect(look.back.count == SceneLook.heights.count)
             #expect(!all[(i + 1)...].contains(look))
@@ -318,7 +367,7 @@ struct SceneFrameTests {
         }
         #expect(SceneLook.heights == SceneLook.heights.sorted())
         for land in Scenery.all {
-            for ground in [land.ground(.standard), land.ground(.poster), land.ground(.ink)] {
+            for ground in [land.ground(.standard), land.ground(.tabletop), land.ground(.ink)] {
                 let counts = [ground.open.count, ground.wood.count, ground.rock.count, ground.scrub.count, ground.sand.count, ground.plants.count]
                 #expect(counts == [2, 2, 2, 2, 2, 8])
                 // A colour that could not be read shows as pink.

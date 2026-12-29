@@ -19,21 +19,23 @@ public enum HeartSource: Equatable, Sendable {
 
     public var isStrap: Bool { if case .strap = self { true } else { false } }
 
-    /// What the athlete said wins. Else beat-to-beat times through the run, or left
-    /// against right on the ground, mean a strap: a sign, not a proof, for a few
+    /// The app's one definition, and the server's (`run_facts.strap`); both are held to
+    /// vectors/server/heart_strap.json. What the athlete said wins. Else beat-to-beat times,
+    /// or left against right on the ground, mean a strap: a sign, not a proof, for a few
     /// watches write beat times of their own and a pod at the waist has the balance.
     /// Without either it was probably the wrist, or a strap with its beat times switched off.
-    static func of(_ run: LongRun) -> HeartSource {
-        switch run.hrSource {
-        case "chest_strap": return .strap(said: true)
-        case "none": return .none
-        case let said?: return .other(ActivityDetailModel.hrSources[said] ?? said)
-        case nil: break
+    static func of(said: String?, beats: Bool, balance: Bool) -> HeartSource {
+        switch said {
+        case "chest_strap": .strap(said: true)
+        case "none": .none
+        case let said?: .other(ActivityDetailModel.hrSources[said] ?? said)
+        case nil: beats || balance ? .strap(said: false) : .probablyWrist
         }
-        guard run.streams.isEmpty || run.streams.contains(where: { $0.channel == "heart_rate" }) else { return .none }
-        // A series that stops after a while proves little; the store keeps 20,000 beats at most.
-        let enough = min(19_000, (run.elapsedS ?? run.movingS ?? .infinity) / 2)
-        return Double(run.beats ?? 0) >= enough || run.hasBalance ? .strap(said: false) : .probablyWrist
+    }
+
+    static func of(_ run: LongRun) -> HeartSource {
+        if run.hrSource == nil, !run.streams.isEmpty, !run.streams.contains(where: { $0.channel == "heart_rate" }) { return .none }
+        return of(said: run.hrSource, beats: (run.beats ?? 0) > 0, balance: run.hasBalance)
     }
 
     var note: String? {
@@ -51,7 +53,7 @@ public enum HeartSource: Equatable, Sendable {
 /// What a past long run is remembered by. Small, and kept.
 public struct RunStorySummary: Codable, Equatable, Sendable, Identifiable {
     /// Another way of measuring makes them all again.
-    static let version = 1
+    static let version = 2
     public var id: String
     public var startedAt: String
     public var metres: Double
@@ -190,8 +192,10 @@ public struct RunStory: Equatable, Sendable {
         public var line: String
     }
 
-    /// One sentence, or two.
+    /// One sentence, or two. None where the run's status has said it (`RunStatusLeft`).
     public var lines: [Line]
+    /// What the sentence rests on, said or not.
+    public var evidence: [Fact]
     /// What it fits, when it slowed. Never a finding.
     public var maybe: String?
     public var sections: [Section]
@@ -243,23 +247,32 @@ public struct RunStory: Equatable, Sendable {
     // MARK: build
 
     /// nil when there is nothing to tell a story from, as with laps alone. `past` are the long runs
-    /// before this one; `headline` is a sentence from elsewhere to lead with.
-    public static func build(_ run: LongRun, past: [RunStorySummary] = [], headline: String? = nil, timeZone: TimeZone) -> RunStory? {
+    /// before this one; `left` is what the run's status leaves to say.
+    public static func build(_ run: LongRun, past: [RunStorySummary] = [], left: RunStatusLeft = .everything, timeZone: TimeZone) -> RunStory? {
         guard run.isLong, let p = RunPieces(run) else { return nil }
-        return RunStory(run, p, past, headline, timeZone)
+        return RunStory(run, p, past, left, timeZone)
     }
 
-    private init(_ run: LongRun, _ p: RunPieces, _ past: [RunStorySummary], _ headline: String?, _ zone: TimeZone) {
+    /// Where the status found the end of the run to be as this person's like runs end.
+    static let asUsual = "Late on, your pace was about what it usually is on runs like this."
+
+    private init(_ run: LongRun, _ p: RunPieces, _ past: [RunStorySummary], _ left: RunStatusLeft, _ zone: TimeZone) {
         let unit = DistanceUnit.current, usual = UsualSpread(past: past), along = p.along
         heart = HeartSource.of(run)
         let found = Finding(p, usual, along, isStrap: heart.isStrap)
         end = unit.far(p.metres)
 
-        // The sentences.
-        lines = [Line(text: headline ?? found.sentence, facts: Self.evidence(p, found))]
-        // Beside a sentence from elsewhere nothing more is claimed: it may see the run otherwise.
-        if headline == nil, let beat = found.beatSentence { lines.append(Line(text: beat.text, facts: beat.facts)) }
-        maybe = headline == nil && found.isSlower ? Self.maybe(run, found) : nil
+        // The sentences, as far as the status leaves them.
+        evidence = Self.evidence(p, found)
+        switch left.late {
+        case .open: lines = [Line(text: found.sentence, facts: evidence)]
+        case .usual: lines = [Line(text: found.sentence == Finding.steady ? Finding.steady : Self.asUsual, facts: evidence)]
+        case .said: lines = []
+        }
+        if left.late != .said, !left.saysBeats, let beat = found.beatSentence { lines.append(beat) }
+        if let beat = found.beatSentence { evidence += beat.facts }
+        // What is usual needs no reason.
+        maybe = left.late == .open && found.isSlower ? Self.maybe(run, found) : nil
 
         sections = Self.sections(p, along, heart)
         ground = Self.ground(p)
@@ -312,7 +325,8 @@ public struct RunStory: Equatable, Sendable {
         var most: RunPieces.Slope?
         /// Metres into the run.
         var turn: Double?
-        var sentence = "You held steady."
+        static let steady = "You held steady."
+        var sentence = Self.steady
         var beatSentence: Line?
 
         static func word(_ s: RunPieces.Slope) -> String { s == .up ? "uphill" : s == .flat ? "on the flat" : "downhill" }

@@ -146,18 +146,6 @@ struct SeasonTests {
         #expect(DayState.of(day("u", "2026-12-09"), done: done, today: today) == .upcoming)
         #expect(DayState.of(day("n", "2026-12-01", count: nil), done: done, today: today) == .notDone)
     }
-
-    @Test("calendar rows are dated, ordered and titled")
-    func rows() {
-        let cal = PlanCalendar(days: [
-            PlannedDay(id: "b", programId: "p", dayIndex: 1, label: "", scheduledDate: "2026-12-09", skippedAt: nil, exerciseCount: 2),
-            PlannedDay(id: "a", programId: "p", dayIndex: 0, label: "Lower", scheduledDate: "2026-12-08", skippedAt: nil, exerciseCount: 2),
-            PlannedDay(id: "x", programId: "p", dayIndex: 2, label: "Undated", scheduledDate: nil, skippedAt: nil, exerciseCount: 2),
-        ], doneDayIds: [])
-        let rows = PlanCalendarModel.rows(cal, today: "2026-12-07")
-        #expect(rows.map(\.id) == ["a", "b"])
-        #expect(rows.map(\.title) == ["Lower", "Day 2"])
-    }
 }
 
 @Suite("Freshness")

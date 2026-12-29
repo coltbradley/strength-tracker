@@ -7,14 +7,6 @@ import Foundation
 import StrengthCore
 import StrengthReads
 
-/// How far back the page looks: one choice for every card, kept on the device.
-public enum StrengthRange: Int, CaseIterable, Sendable, Identifiable {
-    case four = 4, eight = 8, twelve = 12
-    public static let key = "strength-weeks"
-    public var id: Int { rawValue }
-    public var label: String { "\(rawValue) weeks" }
-}
-
 /// Whether a lift moved. Up and down are the app's own 5% (`v_primary_lift_trend`),
 /// which the coach says too, and more than the lift swings by itself.
 public enum LiftMove: Equatable, Sendable {
@@ -69,14 +61,16 @@ public enum LiftMove: Equatable, Sendable {
         return DisplayLoad.formatTyped(abs(shown(b) - shown(a)), unit)
     }
 
-    /// "Up: Back Squat. Down: Bench Press."; nil when nothing can be said to have moved.
-    static func lead(_ moves: [(name: String, move: LiftMove)]) -> String? {
+    /// "Up over 3 months: Back Squat. Down over 3 months: Bench Press."; nil when
+    /// nothing can be said to have moved. Without `over`, what surrounds it says when.
+    static func lead(_ moves: [(name: String, move: LiftMove)], over: String? = nil) -> String? {
+        let time = over.map { " over \($0)" } ?? ""
         let said = [("Up", LiftMove.up), ("Down", .down)].compactMap { word, move -> String? in
             let names = moves.filter { $0.move == move }.map(\.name)
-            return names.isEmpty ? nil : "\(word): \(TrendsText.list(names, shown: 5))."
+            return names.isEmpty ? nil : "\(word)\(time): \(TrendsText.list(names, shown: 5))."
         }
         if !said.isEmpty { return said.joined(separator: " ") }
-        return moves.contains { $0.move != .unknown } ? "No big change in any lift." : nil
+        return moves.contains { $0.move != .unknown } ? "No big change in any lift\(time)." : nil
     }
 }
 
@@ -86,7 +80,7 @@ public struct MainLifts: Equatable, Sendable {
     public struct Row: Identifiable, Equatable, Sendable {
         public var id: String
         public var name: String
-        /// "150 kg", the newest estimate.
+        /// "150 kg", from the newest session, as on the lift's own page.
         public var value: String
         /// "Up 6 kg since mid-September".
         public var change: String
@@ -102,9 +96,12 @@ public struct MainLifts: Equatable, Sendable {
     public var lead: String?
     public var rows: [Row]
     public var hasLines: Bool { rows.contains { !$0.line.isEmpty } }
+    /// All of it in a line, for a closed card.
+    public var line: String { lead ?? (rows.isEmpty ? Self.empty : rows.map { "\($0.name) \($0.value)" }.joined(separator: " · ")) }
 
     public static let title = "Main lifts"
-    public static let about = "Estimated max, from your best sets of 1 to 8 reps."
+    public static let about = "Estimated max from your newest session, from sets of 1 to 8 reps."
+    public static let empty = "No main lifts yet. They come from the main lifts in your plan, or the ones you train most in sets of 1 to 8."
     public static let counted = [
         "Each comparison is between the middle of three weeks' best sets, now and then, so one good or bad day doesn't decide it.",
         "“Up” or “down” takes more than 5% and more than that lift usually swings from week to week.",
@@ -114,9 +111,12 @@ public struct MainLifts: Equatable, Sendable {
     /// All there is of the lifts: the best can be from any year.
     public static func window(_ today: String) -> TrendWindow { .ending(today, weeks: 1040) }
 
-    public static func build(_ d: StrengthPanelData, weeks: Int, unit: LoadUnit) -> MainLifts {
+    /// One answer for Trends and the Strength page: both pass the range chosen for either.
+    public static func build(_ d: StrengthPanelData, range: LookBack, unit: LoadUnit) -> MainLifts {
+        let weeks = range.weeks
         let today = d.window.today, now = Dates.weekStart(today).flatMap(Dates.dayNumber) ?? 0, from = now - 7 * weeks
         let by = Dictionary(grouping: d.weeks, by: \.exerciseId)
+        let sessions = Dictionary(grouping: d.newest ?? [], by: \.exerciseId).compactMapValues { all in all.max { $0.performedAt < $1.performedAt }?.bestE1rmKg }
         struct Drawn { var row: Row; var series: [(day: Int, value: Double)]; var move: LiftMove }
         let all = d.lifts.map { lift -> Drawn in
             guard lift.chart == "e1rm" else { return Drawn(row: fixed(lift, d.fixed, from, today, unit), series: [], move: .unknown) }
@@ -127,6 +127,8 @@ public struct MainLifts: Equatable, Sendable {
                 return Drawn(row: Row(id: lift.exerciseId, name: lift.exerciseName, value: "No estimate", change: "No sets of 1 to 8 reps with weight", isSaid: false, line: []),
                              series: [], move: .unknown)
             }
+            // Without its sessions (an older saved copy), the best of the newest week.
+            let newest = sessions[lift.exerciseId] ?? last.kg, top = max(best.kg, newest)
             // The view's own comparison, with the chosen weeks in place of its four.
             let then = known.last { $0.day <= last.day - 7 * weeks }
             let isOld = now - last.day >= 28
@@ -135,11 +137,13 @@ public struct MainLifts: Equatable, Sendable {
             let since = then.map { TrendsText.partOfMonth($0.row.weekStart, today: today) }
             let change = isOld ? "Last in \(TrendsText.partOfMonth(last.row.weekStart, today: today))"
                 : LiftMove.words(move, from: a, to: b, since: since, unit: unit) ?? "Too few weeks to compare"
-            let row = Row(id: lift.exerciseId, name: lift.exerciseName, value: DisplayLoad.formatLoadWithUnit(last.kg, unit), change: change, isSaid: move.isSaid,
-                          best: last.kg >= best.kg ? "Your best" : "Best \(DisplayLoad.formatLoadWithUnit(best.kg, unit))", line: [])
-            let shown = known.filter { $0.day >= from }.map { (day: $0.day, value: $0.kg) }
+            let row = Row(id: lift.exerciseId, name: lift.exerciseName, value: DisplayLoad.formatLoadWithUnit(newest, unit), change: change, isSaid: move.isSaid,
+                          best: newest >= top ? "Your best" : "Best \(DisplayLoad.formatLoadWithUnit(top, unit))", line: [])
+            var shown = known.filter { $0.day >= from }.map { (day: $0.day, value: $0.kg) }
+            // One week alone at the start, before a gap, is no line: it looked like a stray full stop.
+            if shown.count > 2, shown[1].day - shown[0].day > 7, zip(shown, shown.dropFirst()).contains(where: { $1.day - $0.day <= 7 }) { shown.removeFirst() }
             // The best goes last, only to share the scale.
-            return Drawn(row: row, series: shown.count > 1 ? shown + [(day: now, value: best.kg)] : [], move: move)
+            return Drawn(row: row, series: shown.count > 1 ? shown + [(day: now, value: top)] : [], move: move)
         }
         let lines = LiftRow.draw(all.map(\.series), from: from, to: now)
         let rows = zip(all, lines).map { drawn, line -> Row in
@@ -154,18 +158,18 @@ public struct MainLifts: Equatable, Sendable {
             }
             return row
         }
-        return MainLifts(lead: LiftMove.lead(all.map { ($0.row.name, $0.move) }), rows: rows)
+        return MainLifts(lead: LiftMove.lead(all.map { ($0.row.name, $0.move) }, over: range.title), rows: rows)
     }
 
     /// A lift without an estimate: the most reps or seconds at the weight it is done at.
     private static func fixed(_ lift: PrimaryLift, _ all: [BenchmarkPoint], _ from: Int, _ today: String, _ unit: LoadUnit) -> Row {
         let points = all.filter { $0.exerciseId == lift.exerciseId && $0.kind == lift.fixedKind && $0.loadKg == lift.fixedLoadKg }
         let recent = points.filter { (Dates.dayNumber($0.localDate) ?? 0) >= from }
-        guard let row = StrengthPanelModel.series(recent, name: lift.exerciseName, today, unit) else {
+        guard let row = OneWeight.series(recent, name: lift.exerciseName, today, unit) else {
             return Row(id: lift.exerciseId, name: lift.exerciseName, value: "No sets", change: "None at its usual weight in this time", isSaid: false, line: [])
         }
         let best = points.max { ($0.bestValue ?? 0) < ($1.bestValue ?? 0) }, last = recent.max { ($0.localDate, $0.bestValue ?? 0) < ($1.localDate, $1.bestValue ?? 0) }
-        let words = best.flatMap { StrengthPanelModel.series([$0], name: "", today, unit)?.value }
+        let words = best.flatMap { OneWeight.series([$0], name: "", today, unit)?.value }
         return Row(id: lift.exerciseId, name: lift.exerciseName, value: row.value,
                    change: [row.status, row.was.map { "was \($0)" }].compactMap { $0 }.joined(separator: " · "), isSaid: false,
                    best: (best?.bestValue ?? 0) <= (last?.bestValue ?? 0) ? "Your best" : words.map { "Best \($0)" }, line: [])

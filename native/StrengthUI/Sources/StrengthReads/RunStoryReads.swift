@@ -136,7 +136,7 @@ extension PostgRESTAnalysisReads: RunStoryReads {
             run.carbsG = note?.carbsG
             run.carbsGPerH = note?.carbsGPerH
             run.beats = found.first { $0.channel == "rr" }?.sampleCount
-            run.hasBalance = found.contains { $0.channel == "gct_balance" }
+            run.hasBalance = found.contains { $0.channel == "gct_balance" && $0.sampleCount > 0 }
             run.streams = try await streams
             return run
         }
