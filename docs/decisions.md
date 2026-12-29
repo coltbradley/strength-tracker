@@ -11178,3 +11178,14 @@ The owner chose both from samples and asked for depth in the painted one and fin
 - **The route lies on a dark stroke in Hand-painted.** Without it the contrast test found it lost on many grounds. Houses are drawn before
   the route, so the stroke and the route show through a roof together.
 - **Not known yet:** what they cost a phone per frame. That is measured on a device before a release.
+
+## 2026-12-29: A film of a run by the water looks from over the water (feat/city-shore)
+
+- **Why.** A run along a shore was often seen from inland, with half a picture of roofs under the running numbers.
+- **The rule** (`FilmShore`). In the first half of the film it counts the water in the lower half of the picture. The film sets out from the side
+  with the most, if that is at least 10 points of the picture more than the usual way has.
+- **What it must keep:** every limit of a calm camera, the dot about the middle 95% of the time, and the line at its thinnest 5% of the time at 70% of
+  its middle width. A side that breaks one is passed over for the next best, three at most.
+- **When nothing changes:** no water, no clear gain, or a quarter of the picture is water already. Going round for more then lost a bridge on the skyline.
+- **The sun's glow** wins over a little more water, if a side within 20 degrees of the best has it.
+- **Cost:** under half a second more to plan a film here, and next to nothing away from water.

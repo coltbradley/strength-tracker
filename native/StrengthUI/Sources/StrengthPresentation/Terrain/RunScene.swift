@@ -93,6 +93,7 @@ public struct SceneDressing: Sendable {
     public let names: [PaintedName]
     /// What stands on the ground (`SceneGround.plants`).
     public let plants: [Float]
+    let water: Mask
     /// The corners each is drawn with: a wood of conifers alone needs fewer.
     public var plantCorners: Int { stride(from: 7, to: plants.count, by: 8).contains { plants[$0] >= 1 } ? 54 : 36 }
     let model: TerrainModel
@@ -113,6 +114,7 @@ public struct SceneDressing: Sendable {
         self.look = look
         self.line = line
         model = scene.model
+        water = scene.cover.water
         route = SceneDressing.thin(line)
         let paths = !off.contains(.trails), tracks = !off.contains(.tracks)
         names = off.contains(.names) ? [] : PaintedName.choose(scene.cover, scene.model, followed: scene.followed, line: line, paths: paths, tracks: tracks, advance: advance)
