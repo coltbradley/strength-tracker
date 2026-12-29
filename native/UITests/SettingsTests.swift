@@ -23,14 +23,20 @@ final class SettingsTests: XCTestCase {
         let autoRest = app.switches["settings-auto-rest"].firstMatch
         // All of it: a switch cut off by the screen's edge counts as hittable, and the tap misses.
         func isInView(_ e: XCUIElement) -> Bool { e.exists && e.isHittable && e.frame.maxY < app.frame.maxY - 40 }
-        for _ in 0..<6 where !isInView(autoRest) { app.swipeUp(velocity: .slow) }
+        for _ in 0..<6 {
+            guard !isInView(autoRest) else { break }
+            app.swipeUp(velocity: .slow)
+        }
         XCTAssertEqual(autoRest.value as? String, "1")
         // The switch is at the row's trailing edge; the row's middle is its label.
         autoRest.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
         XCTAssertEqual(autoRest.value as? String, "0")
         // What is saved here, with its size, and that the log is not among it.
         let storage = app.buttons["settings-storage"].firstMatch
-        for _ in 0..<8 where !isInView(storage) { app.swipeUp(velocity: .slow) }
+        for _ in 0..<8 {
+            guard !isInView(storage) else { break }
+            app.swipeUp(velocity: .slow)
+        }
         storage.tap()
         XCTAssertTrue(app.navigationBars["Saved on this phone"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.descendants(matching: .any)["storage-never"].firstMatch.waitForExistence(timeout: 5))

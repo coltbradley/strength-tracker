@@ -37,7 +37,8 @@ final class TrainingScreensTests: XCTestCase {
 
     private func reveal(_ e: XCUIElement, _ app: XCUIApplication, swipes: Int = 25) {
         _ = e.waitForExistence(timeout: 1)
-        for _ in 0..<swipes where !clear(e, app) {
+        for _ in 0..<swipes {
+            guard !clear(e, app) else { break }
             let bar = app.navigationBars.firstMatch
             if e.exists, bar.exists, e.frame.minY < bar.frame.maxY { app.swipeDown(velocity: .slow) } else { app.swipeUp() }
         }

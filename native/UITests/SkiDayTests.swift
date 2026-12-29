@@ -63,7 +63,10 @@ final class SkiDayTests: XCTestCase {
     }
 
     private func reach(_ e: XCUIElement, in app: XCUIApplication) {
-        for _ in 0..<8 where !(e.exists && e.isHittable) { app.swipeUp() }
+        for _ in 0..<8 {
+            guard !(e.exists && e.isHittable) else { break }
+            app.swipeUp()
+        }
         XCTAssertTrue(e.exists && e.isHittable, "\(e) out of reach")
     }
 
@@ -134,16 +137,25 @@ final class SkiDayTests: XCTestCase {
         let names = app.switches["ski-part-dayNames"].firstMatch, parts = app.scrollViews["ski-picture-sheet"]
         XCTAssertTrue(parts.waitForExistence(timeout: 5))
         shot(app, "ski-parts", theme)
-        for _ in 0..<4 where !(names.isHittable && names.frame.maxY < app.frame.maxY - 40) { parts.swipeUp() }
+        for _ in 0..<4 {
+            guard !(names.isHittable && names.frame.maxY < app.frame.maxY - 40) else { break }
+            parts.swipeUp()
+        }
         XCTAssertEqual(names.value as? String, "1")
         names.switches.firstMatch.tap()
         XCTAssertEqual(names.value as? String, "0")
         shows("Names of your runs and lifts")
-        for _ in 0..<3 where !app.buttons["Frost"].firstMatch.isHittable { parts.swipeDown() }
+        for _ in 0..<3 {
+            guard !app.buttons["Frost"].firstMatch.isHittable else { break }
+            parts.swipeDown()
+        }
         tapWhenReady(app.buttons["Frost"].firstMatch)
         shows("Frost, without")
         // Back on, for whoever opens the map next.
-        for _ in 0..<4 where !(names.isHittable && names.frame.maxY < app.frame.maxY - 40) { parts.swipeUp() }
+        for _ in 0..<4 {
+            guard !(names.isHittable && names.frame.maxY < app.frame.maxY - 40) else { break }
+            parts.swipeUp()
+        }
         names.switches.firstMatch.tap()
         XCTAssertEqual(names.value as? String, "1")
         app.buttons["Close"].firstMatch.tap()
@@ -164,7 +176,10 @@ final class SkiDayTests: XCTestCase {
         let part = app.switches["map-part-ski"].firstMatch
         let sheet = app.scrollViews["map-look-sheet"]
         XCTAssertTrue(sheet.waitForExistence(timeout: 5))
-        for _ in 0..<4 where !(part.exists && part.isHittable) { sheet.swipeUp() }
+        for _ in 0..<4 {
+            guard !(part.exists && part.isHittable) else { break }
+            sheet.swipeUp()
+        }
         XCTAssertEqual(part.value as? String, "1")
         part.switches.firstMatch.tap()
         XCTAssertEqual(part.value as? String, "0")

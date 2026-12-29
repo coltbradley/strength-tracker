@@ -35,7 +35,10 @@ final class CoachMemoryTests: XCTestCase {
 
     @discardableResult
     private func scrollTo(_ e: XCUIElement, _ app: XCUIApplication) -> XCUIElement {
-        for _ in 0..<6 where !(e.exists && e.isHittable) { app.swipeUp() }
+        for _ in 0..<6 {
+            guard !(e.exists && e.isHittable) else { break }
+            app.swipeUp()
+        }
         XCTAssertTrue(e.exists, "\(e) missing")
         return e
     }

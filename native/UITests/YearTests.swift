@@ -30,7 +30,8 @@ final class YearTests: XCTestCase {
     }
 
     private func reach(_ e: XCUIElement, in app: XCUIApplication) {
-        for _ in 0..<20 where !(e.exists && e.isHittable) {
+        for _ in 0..<20 {
+            guard !(e.exists && e.isHittable) else { break }
             if e.exists, e.frame.midY < app.frame.midY { app.swipeDown(velocity: .slow) } else { app.swipeUp(velocity: .slow) }
         }
         XCTAssertTrue(e.exists && e.isHittable, "\(e) out of reach")

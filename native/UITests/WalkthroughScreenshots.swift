@@ -61,12 +61,18 @@ final class WalkthroughScreenshots: XCTestCase {
         // It is asked under the workout, never over it.
         XCTAssertTrue(app.buttons["start-pw-fixture-1"].isHittable, "the workout starts without scrolling")
         XCTAssertTrue(app.buttons["proposal-yes"].waitForExistence(timeout: 5))
-        for _ in 0..<5 where !app.buttons["proposal-yes"].isHittable { app.swipeUp(velocity: .slow) }
+        for _ in 0..<5 {
+            guard !app.buttons["proposal-yes"].isHittable else { break }
+            app.swipeUp(velocity: .slow)
+        }
         shot(app, "02a-injury-proposal", mode)
         tapWhenReady(app.buttons["proposal-yes"])
         XCTAssertTrue(app.buttons["proposal-yes"].waitForNonExistence(timeout: 5))
 
-        for _ in 0..<5 where !app.buttons["check-in"].isHittable { app.swipeDown(velocity: .slow) }
+        for _ in 0..<5 {
+            guard !app.buttons["check-in"].isHittable else { break }
+            app.swipeDown(velocity: .slow)
+        }
         tapWhenReady(app.buttons["check-in"])
         tapWhenReady(app.buttons["Still there"])   // the open left-knee episode
         XCTAssertTrue(app.staticTexts["pain-match"].waitForExistence(timeout: 5))
@@ -200,7 +206,10 @@ final class WalkthroughScreenshots: XCTestCase {
         let confirm = app.buttons["skip-confirm"]
         XCTAssertTrue(confirm.waitForExistence(timeout: 5))
         var place = CGRect.null
-        for _ in 0..<12 where confirm.frame != place { place = confirm.frame; Thread.sleep(forTimeInterval: 0.5) }
+        for _ in 0..<12 {
+            guard confirm.frame != place else { break }
+            place = confirm.frame; Thread.sleep(forTimeInterval: 0.5)
+        }
         confirm.tap()
         XCTAssertTrue(confirm.waitForNonExistence(timeout: 5), "the skip was not taken")
 
@@ -242,7 +251,10 @@ final class WalkthroughScreenshots: XCTestCase {
         let goal = app.buttons["goal-row"]
         XCTAssertTrue(goal.waitForExistence(timeout: 5))
         shot(app, "15-lift", mode)
-        for _ in 0..<3 where !goal.isHittable { app.swipeUp() }
+        for _ in 0..<3 {
+            guard !goal.isHittable else { break }
+            app.swipeUp()
+        }
         goal.tap()
         XCTAssertTrue(app.staticTexts["135 kg"].waitForExistence(timeout: 5))
         if !app.buttons["goal-unpin"].isHittable { app.swipeUp() }
@@ -262,7 +274,10 @@ final class WalkthroughScreenshots: XCTestCase {
         let run = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Long trail run'")).firstMatch
         XCTAssertTrue(app.buttons["add-activity"].waitForExistence(timeout: 5))
         shot(app, "17-runs", mode)
-        for _ in 0..<6 where !(run.waitForExistence(timeout: 2) && run.isHittable) { app.swipeUp() }
+        for _ in 0..<6 {
+            guard !(run.waitForExistence(timeout: 2) && run.isHittable) else { break }
+            app.swipeUp()
+        }
         run.tap()
         let map = app.buttons["run-map"]
         XCTAssertTrue(map.waitForExistence(timeout: 5), "no map on the run: \(app.debugDescription)")
@@ -281,7 +296,10 @@ final class WalkthroughScreenshots: XCTestCase {
 
         // A track run as the workout it was: its reps race, and one says more.
         let track = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Track'")).firstMatch
-        for _ in 0..<6 where !(track.waitForExistence(timeout: 2) && track.isHittable) { app.swipeUp() }
+        for _ in 0..<6 {
+            guard !(track.waitForExistence(timeout: 2) && track.isHittable) else { break }
+            app.swipeUp()
+        }
         track.tap()
         XCTAssertTrue(app.staticTexts["2 × 800 m, 4 × 400 m"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Strength"].exists, "an opened page has the screen to itself")
@@ -290,7 +308,10 @@ final class WalkthroughScreenshots: XCTestCase {
         sleep(3)
         shot(app, "19b-track-race", mode)
         let rep = app.buttons["rep-1"]
-        for _ in 0..<3 where !(rep.waitForExistence(timeout: 2) && rep.isHittable) { app.swipeUp() }
+        for _ in 0..<3 {
+            guard !(rep.waitForExistence(timeout: 2) && rep.isHittable) else { break }
+            app.swipeUp()
+        }
         rep.tap()
         shot(app, "19c-track-rep", mode)
         app.navigationBars.buttons.firstMatch.tap()
@@ -303,7 +324,10 @@ final class WalkthroughScreenshots: XCTestCase {
         let upper = rows.matching(NSPredicate(format: "label CONTAINS 'Upper A'"))
         XCTAssertTrue(upper.firstMatch.waitForExistence(timeout: 5), "no past session listed")
         // The oldest of them: the one just finished may still be above it.
-        for _ in 0..<4 where !upper.element(boundBy: upper.count - 1).isHittable { app.swipeUp() }
+        for _ in 0..<4 {
+            guard !upper.element(boundBy: upper.count - 1).isHittable else { break }
+            app.swipeUp()
+        }
         let past = upper.element(boundBy: upper.count - 1)
         tapWhenReady(past)
         XCTAssertTrue(app.staticTexts["Left knee felt fine, stopped a rep early."].waitForExistence(timeout: 5))
@@ -314,14 +338,20 @@ final class WalkthroughScreenshots: XCTestCase {
         shot(app, "16b-share-picture", mode)
         app.buttons["picture-close"].tap()
         // A lift's "Lift history" leads to its page.
-        for _ in 0..<3 where !app.buttons["session-lift-ex-squat"].isHittable { app.swipeUp() }
+        for _ in 0..<3 {
+            guard !app.buttons["session-lift-ex-squat"].isHittable else { break }
+            app.swipeUp()
+        }
         app.buttons["session-lift-ex-squat"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["lift-lead"].firstMatch.waitForExistence(timeout: 5))
 
         // The week as one page, from Trends.
         tapWhenReady(app.buttons["tab-trends"])
         let review = app.buttons["open-week-review"]
-        for _ in 0..<12 where !(review.waitForExistence(timeout: 1) && review.isHittable) { app.swipeUp() }
+        for _ in 0..<12 {
+            guard !(review.waitForExistence(timeout: 1) && review.isHittable) else { break }
+            app.swipeUp()
+        }
         review.tap()
         XCTAssertTrue(app.staticTexts["What you did"].waitForExistence(timeout: 8))
         shot(app, "20-week-review", mode)

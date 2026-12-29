@@ -19,7 +19,10 @@ final class StrengthPageTests: XCTestCase {
 
     private func reveal(_ e: XCUIElement, _ app: XCUIApplication) {
         _ = e.waitForExistence(timeout: 2)
-        for _ in 0..<45 where !(e.exists && e.isHittable && e.frame.maxY < app.frame.maxY - 90) { app.swipeUp(velocity: .slow) }
+        for _ in 0..<45 {
+            guard !(e.exists && e.isHittable && e.frame.maxY < app.frame.maxY - 90) else { break }
+            app.swipeUp(velocity: .slow)
+        }
         XCTAssertTrue(e.exists && e.isHittable, "\(e) out of reach")
         XCTAssertLessThanOrEqual(e.frame.maxX, app.frame.maxX + 0.5)
     }
@@ -67,7 +70,10 @@ final class StrengthPageTests: XCTestCase {
         shot(app, "strength-rules-\(name)")
 
         let block = app.buttons.matching(identifier: "open-block").element(boundBy: 1)
-        for _ in 0..<30 where !(block.exists && block.isHittable) { app.swipeDown(velocity: .slow) }
+        for _ in 0..<30 {
+            guard !(block.exists && block.isHittable) else { break }
+            app.swipeDown(velocity: .slow)
+        }
         XCTAssertGreaterThanOrEqual(block.frame.height, 43.9)
         // From when to when, and one result.
         XCTAssertTrue(block.label.contains(" to ") && block.label.contains("Up"), block.label)

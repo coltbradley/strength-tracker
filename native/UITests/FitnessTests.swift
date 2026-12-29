@@ -79,7 +79,8 @@ final class FitnessTests: XCTestCase {
 
     private func reach(_ e: XCUIElement, in app: XCUIApplication) {
         // Down the page, then back up: what is looked for can stand above where the page was left.
-        for i in 0..<72 where !(e.waitForExistence(timeout: 1) && e.isHittable) {
+        for i in 0..<72 {
+            guard !(e.waitForExistence(timeout: 1) && e.isHittable) else { break }
             if i < 36 { app.swipeUp(velocity: .slow) } else { app.swipeDown(velocity: .slow) }
         }
         XCTAssertTrue(e.exists && e.isHittable, "\(e) out of reach")

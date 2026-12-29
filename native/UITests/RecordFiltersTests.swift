@@ -33,10 +33,16 @@ final class RecordFiltersTests: XCTestCase {
         XCTAssertTrue(app.buttons["All"].isSelected)
         XCTAssertTrue(activities.firstMatch.waitForExistence(timeout: 8))
         XCTAssertTrue(app.descendants(matching: .any)["record-week"].firstMatch.exists)
-        for _ in 0..<6 where !workouts.firstMatch.exists { app.swipeUp() }
+        for _ in 0..<6 {
+            guard !workouts.firstMatch.exists else { break }
+            app.swipeUp()
+        }
         XCTAssertTrue(workouts.firstMatch.waitForExistence(timeout: 5), "workouts and runs are in one list")
         XCTAssertFalse(app.buttons["filters-clear"].exists)
-        for _ in 0..<6 where !app.textFields["record-search"].isHittable { app.swipeDown() }
+        for _ in 0..<6 {
+            guard !app.textFields["record-search"].isHittable else { break }
+            app.swipeDown()
+        }
         shot(app, "record-all", theme)
 
         // Strength: the goals at the top, and the workouts with one lift.
@@ -90,7 +96,10 @@ final class RecordFiltersTests: XCTestCase {
         // An opened page has no filters, and only the way back.
         tapWhenReady(app.buttons["filters-clear"])
         let run = app.buttons["activity-a-trail"]
-        for _ in 0..<8 where !(run.waitForExistence(timeout: 2) && run.isHittable) { app.swipeUp() }
+        for _ in 0..<8 {
+            guard !(run.waitForExistence(timeout: 2) && run.isHittable) else { break }
+            app.swipeUp()
+        }
         tapWhenReady(run)
         XCTAssertTrue(app.buttons["Overview"].waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons["Endurance"].exists || app.buttons["record-dates"].exists)

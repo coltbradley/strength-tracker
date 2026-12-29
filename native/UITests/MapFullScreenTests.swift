@@ -97,7 +97,10 @@ final class MapFullScreenTests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
 
         let run = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Long trail run'")).firstMatch
-        for _ in 0..<6 where !(run.waitForExistence(timeout: 2) && run.isHittable) { app.swipeUp() }
+        for _ in 0..<6 {
+            guard !(run.waitForExistence(timeout: 2) && run.isHittable) else { break }
+            app.swipeUp()
+        }
         tapWhenReady(run)
         tapWhenReady(app.buttons["run-map"])
         let full = app.buttons["map-full-screen"], done = app.buttons["Done"]

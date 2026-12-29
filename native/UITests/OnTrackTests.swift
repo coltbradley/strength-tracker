@@ -95,7 +95,8 @@ final class OnTrackTests: XCTestCase {
     private func reach(_ e: XCUIElement, in app: XCUIApplication) {
         // A long page makes its cards as they come into sight.
         _ = e.waitForExistence(timeout: 2)
-        for _ in 0..<45 where !(e.exists && e.isHittable) {
+        for _ in 0..<45 {
+            guard !(e.exists && e.isHittable) else { break }
             if e.exists, e.frame.midY < app.frame.midY { app.swipeDown(velocity: .slow) } else { app.swipeUp(velocity: .slow) }
         }
         XCTAssertTrue(e.exists && e.isHittable, "\(e) out of reach")

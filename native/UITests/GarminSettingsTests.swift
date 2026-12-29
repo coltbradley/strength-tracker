@@ -12,7 +12,10 @@ final class GarminSettingsTests: XCTestCase {
         app.buttons["Settings"].tap()
         let row = app.buttons["settings-garmin"].firstMatch
         XCTAssertTrue(app.buttons["settings-done"].waitForExistence(timeout: 5))
-        for _ in 0..<5 where !(row.exists && row.isHittable) { app.swipeUp() }
+        for _ in 0..<5 {
+            guard !(row.exists && row.isHittable) else { break }
+            app.swipeUp()
+        }
         row.tap()
         XCTAssertTrue(app.navigationBars["Garmin"].waitForExistence(timeout: 5))
         let shot = XCTAttachment(screenshot: app.screenshot())
@@ -37,7 +40,10 @@ final class GarminSettingsTests: XCTestCase {
         XCTAssertTrue(row.firstMatch.waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["garmin-sync"].isEnabled)
         let disconnect = app.buttons["garmin-disconnect"]
-        for _ in 0..<3 where !(disconnect.exists && disconnect.isHittable) { app.swipeUp() }
+        for _ in 0..<3 {
+            guard !(disconnect.exists && disconnect.isHittable) else { break }
+            app.swipeUp()
+        }
         disconnect.tap()
         XCTAssertTrue(app.staticTexts["Disconnect Garmin?"].waitForExistence(timeout: 5))
     }

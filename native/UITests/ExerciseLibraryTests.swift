@@ -42,7 +42,10 @@ final class ExerciseLibraryTests: XCTestCase {
         tap(app.buttons["new-exercise-muscle"])
         tap(app.buttons["Biceps"])
         shot(app, "new-exercise")
-        for _ in 0..<3 where !app.buttons["new-exercise-save"].isHittable { app.swipeUp() }
+        for _ in 0..<3 {
+            guard !app.buttons["new-exercise-save"].isHittable else { break }
+            app.swipeUp()
+        }
         tap(app.buttons["new-exercise-save"])
         let title = app.staticTexts["focus-title"]
         XCTAssertTrue(title.waitForExistence(timeout: 5))
