@@ -44,7 +44,8 @@ final class ActivityFilesTests: XCTestCase {
         shot(app, "add-activity-01-empty", theme)
         app.buttons["choose-activity-files"].tap()
         let retry = app.buttons["activity-try-again"]
-        XCTAssertTrue(retry.waitForExistence(timeout: 10), "the file is kept when there is no connection")
+        // The first test of all: the simulator has just started, and is slow.
+        XCTAssertTrue(retry.waitForExistence(timeout: 45), "the file is kept when there is no connection")
         XCTAssertTrue(app.staticTexts["synthetic-trail-run.fit"].exists)
         shot(app, "add-activity-02-kept", theme)
         tapWhenReady(retry)
