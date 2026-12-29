@@ -300,7 +300,7 @@ public struct ZoneTimeModel: Equatable, Sendable {
         switch z.outcome {
         case "ok": break
         case "no_heart_rate": return only("Not evaluable: no heart rate was recorded through this activity.")
-        case "no_anchor": return only("Not evaluable: you have no confirmed top of zone 2 or lactate threshold to set zones from.")
+        case "no_anchor": return only("Not evaluable: you have no confirmed top of zone 2 or threshold heart rate to set zones from.")
         case "blocked":
             guard let aet = z.aetBpm, let lthr = z.lthrBpm else { fallthrough }
             return only("Not evaluable. \(tooClose(aet, lthr))")
@@ -319,10 +319,10 @@ public struct ZoneTimeModel: Equatable, Sendable {
         return ZoneTimeModel(rows: rows, lines: lines)
     }
 
-    static let estimatedLine = "The line between zones 2 and 3 is estimated at 90% of your lactate threshold until the top of zone 2 is set."
-    static let noUpperZones = "There is no zone 4 or 5 until a lactate threshold is set."
+    static let estimatedLine = "The line between zones 2 and 3 is estimated at 90% of your threshold heart rate until the top of zone 2 is set."
+    static let noUpperZones = "There is no zone 4 or 5 until a threshold heart rate is set."
     static func tooClose(_ aet: Int, _ lthr: Int) -> String {
-        "Zone 2 would end at \(Int(HeartZone.top(2, Double(aet)))) bpm, too close to your lactate threshold (\(lthr) bpm) to set zones between them. Check both."
+        "Zone 2 would end at \(Int(HeartZone.top(2, Double(aet)))) bpm, too close to your threshold heart rate (\(lthr) bpm) to set zones between them. Check both."
     }
 
     /// The upper bound belongs to the next zone, so the last beat shown is one below it.
@@ -332,15 +332,15 @@ public struct ZoneTimeModel: Equatable, Sendable {
     }
 
     static func basis(_ z: HRZoneTime, isRun: Bool) -> String {
-        func dated(_ how: String, _ day: String?) -> String {
-            day.map { "\(how) \(Dates.shortDay($0)) \($0.prefix(4))" } ?? how
+        func how(_ method: String?, _ day: String?) -> String {
+            let said = RunningZonesModel.how(method, day.map { "\(Dates.shortDay($0)) \($0.prefix(4))" })
+            return said.prefix(1).lowercased() + said.dropFirst()
         }
         let anchors = [
-            // 180 minus age is an estimate, not a test.
-            z.aetBpm.map { "top of zone 2 \(Int(HeartZone.top(2, Double($0)))) bpm (\(dated(z.aetMethod == "maf" ? "estimated from your age" : "measured", z.aetMeasuredOn)))" },
-            z.lthrBpm.map { "lactate \($0) bpm (\(dated("measured", z.lthrMeasuredOn)))" },
+            z.aetBpm.map { "top of zone 2 \(Int(HeartZone.top(2, Double($0)))) bpm (\(how(z.aetMethod, z.aetMeasuredOn)))" },
+            z.lthrBpm.map { "threshold heart rate \($0) bpm (\(how(z.lthrMethod, z.lthrMeasuredOn)))" },
         ].compactMap { $0 }
-        var out = ["In the zones you had that day: \(anchors.joined(separator: ", "))."]
+        var out = ["In the zones for that day: \(anchors.joined(separator: ", "))."]
         if z.zonesDiffer == true { out.append("They have changed since.") }
         if z.boundaryEstimated == true {
             out.append(estimatedLine)
@@ -546,13 +546,13 @@ public struct ActivityDetailModel: Equatable, Sendable {
         guard let d else { return "Read for runs of the last 56 days with recorded samples." }
         let lower = switch d.lowerBasis {
         case "aet_hr": "Lower edge: the top of your zone 2."
-        case "lthr_default": "Lower edge: 90% of your lactate threshold heart rate, until the top of zone 2 is set."
+        case "lthr_default": "Lower edge: 90% of your threshold heart rate, until the top of zone 2 is set."
         default: "Lower edge: no heart rate or no threshold set."
         }
         let upper = switch d.upperBasis {
         case "power": "Upper edge: power against your critical power."
-        case "speed": "Upper edge: speed against your critical speed."
-        case "hr_proxy": "Upper edge: heart rate, a stand-in for critical power or speed."
+        case "speed": "Upper edge: speed against your threshold pace."
+        case "hr_proxy": "Upper edge: heart rate, a stand-in for critical power or threshold pace."
         default: "Upper edge: no threshold set."
         }
         return "\(lower) \(upper)"

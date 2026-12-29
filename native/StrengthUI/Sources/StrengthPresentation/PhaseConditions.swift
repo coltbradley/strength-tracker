@@ -104,7 +104,7 @@ struct PhaseConditions {
             return "No reported pain" + (g.maxPain.map { " above \($0)/10" } ?? "") + (g.days.map { " in the last \(TrendsText.count($0, "day"))" } ?? "")
         case "retest_not_regressed":
             let test = switch g.test {
-            case "critical_speed": "A critical speed retest"
+            case "critical_speed": "A threshold pace retest"
             case "time_trial": "A repeated time trial"
             default: "A retest"
             }

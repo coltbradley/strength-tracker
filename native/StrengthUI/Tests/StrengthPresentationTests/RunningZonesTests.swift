@@ -34,7 +34,7 @@ struct RunningZonesTests {
     @Test("no thresholds: each is not set, no table has rows, and each says why")
     func none() {
         let m = model()
-        #expect(m.thresholds.map(\.name) == ["Critical speed", "Top of zone 2", "Lactate threshold", "Critical power"])
+        #expect(m.thresholds.map(\.name) == ["Threshold pace", "Top of zone 2", "Threshold heart rate", "Critical power"])
         #expect(m.thresholds.allSatisfy { $0.value == "Not set" && !$0.isSet && $0.staleness == nil })
         #expect(m.tables.allSatisfy { $0.rows.isEmpty && $0.lines.count == 1 })
         #expect(m.tables[2].lines == ["None. \(RunningZonesModel.noPower)"])
@@ -56,16 +56,16 @@ struct RunningZonesTests {
         let m = model(speed: bands([0, 3.2, 3.5, 3.8, 4.1]), [
             anchor("critical_speed", 4, stale: "running_gap_since", gap: 21), anchor("lthr", 168, stale: "older_than_12_weeks", age: 100),
         ])
-        #expect(m.thresholds[0].isStale && m.thresholds[0].staleness == "Stale: 21 days without a run since it was measured. Worth a retest.")
+        #expect(m.thresholds[0].isStale && m.thresholds[0].staleness == "Stale: 21 days without a run since then. Worth a retest.")
         #expect(m.thresholds[2].staleness?.contains("100 days old") == true)
-        #expect(m.tables[1].lines.contains("Your critical speed is stale, so these zones may be out of date."))
+        #expect(m.tables[1].lines.contains("Your threshold pace is stale, so these zones may be out of date."))
     }
 
     @Test("heart rate zones are the server's edges, name both thresholds, and never overlap by a beat")
     func heartRate() {
         let m = model(hr: bands([0, 126, 140, 160, 168]), [anchor("aet_hr", 140), anchor("lthr", 168)])
         #expect(m.tables[0].rows.map(\.range) == ["under 126 bpm", "126 to 139 bpm", "140 to 159 bpm", "160 to 167 bpm", "168 bpm and up"])
-        #expect(m.tables[0].lines.first == "From the top of your zone 2, 139 bpm, and your lactate threshold, 168 bpm.")
+        #expect(m.tables[0].lines.first == "From the top of your zone 2, 139 bpm, and your threshold heart rate, 168 bpm.")
         #expect(m.tables[0].lines.last == "The edges are soft: 3 bpm either way is ordinary variation.")
     }
 
@@ -82,7 +82,7 @@ struct RunningZonesTests {
     func blocked() {
         let m = model(hr: ZoneSetVerdict(outcome: "block", zones: nil), [anchor("aet_hr", 162), anchor("lthr", 168)])
         #expect(m.tables[0].rows.isEmpty)
-        #expect(m.tables[0].lines == ["Zone 2 would end at 161 bpm, too close to your lactate threshold (168 bpm) to set zones between them. Check both."])
+        #expect(m.tables[0].lines == ["Zone 2 would end at 161 bpm, too close to your threshold heart rate (168 bpm) to set zones between them. Check both."])
         #expect(m.thresholds[1].isSet && m.thresholds[2].isSet)
     }
 
@@ -107,7 +107,7 @@ struct RunningZonesTests {
         #expect(m.proposals[1].lines.contains("Proposed by the coach Sat 5 Dec 2026."))
         #expect(m.thresholds[0].value == "Not set" && m.thresholds[0].lines.contains("A proposed value is waiting. It is not used."))
         #expect(m.thresholds[2].value == "168 bpm")
-        #expect(m.tables[1].rows.isEmpty && m.tables[1].lines == ["None until a critical speed is confirmed. A proposed value is waiting, and sets no zones."])
+        #expect(m.tables[1].rows.isEmpty && m.tables[1].lines == ["None until a threshold pace is confirmed. A proposed value is waiting, and sets no zones."])
     }
 
     @Test("pace zones run slow to fast")

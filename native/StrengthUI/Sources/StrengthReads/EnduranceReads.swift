@@ -407,13 +407,14 @@ public struct HRZoneTime: Codable, Hashable, Sendable {
     public var aetMethod: String?
     public var aetMeasuredOn: String?
     public var lthrBpm: Int?
+    public var lthrMethod: String?
     public var lthrMeasuredOn: String?
     /// The zones of today have other edges; nil in an older saved copy.
     public var zonesDiffer: Bool?
 
     public init(outcome: String, totalS: Int, uncoveredS: Int, zones: [HRZone] = [], boundaryEstimated: Bool? = nil,
                 aetBpm: Int? = nil, aetMethod: String? = nil, aetMeasuredOn: String? = nil,
-                lthrBpm: Int? = nil, lthrMeasuredOn: String? = nil) {
+                lthrBpm: Int? = nil, lthrMethod: String? = nil, lthrMeasuredOn: String? = nil) {
         self.outcome = outcome
         self.totalS = totalS
         self.uncoveredS = uncoveredS
@@ -423,6 +424,7 @@ public struct HRZoneTime: Codable, Hashable, Sendable {
         self.aetMethod = aetMethod
         self.aetMeasuredOn = aetMeasuredOn
         self.lthrBpm = lthrBpm
+        self.lthrMethod = lthrMethod
         self.lthrMeasuredOn = lthrMeasuredOn
     }
 
@@ -430,7 +432,7 @@ public struct HRZoneTime: Codable, Hashable, Sendable {
         case outcome, zones
         case totalS = "total_s", uncoveredS = "uncovered_s", boundaryEstimated = "boundary_estimated"
         case aetBpm = "aet_bpm", aetMethod = "aet_method", aetMeasuredOn = "aet_measured_on"
-        case lthrBpm = "lthr_bpm", lthrMeasuredOn = "lthr_measured_on", zonesDiffer = "zones_differ"
+        case lthrBpm = "lthr_bpm", lthrMethod = "lthr_method", lthrMeasuredOn = "lthr_measured_on", zonesDiffer = "zones_differ"
     }
 }
 

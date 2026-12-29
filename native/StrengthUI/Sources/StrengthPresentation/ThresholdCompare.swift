@@ -16,13 +16,15 @@ public struct ThresholdCompare: Equatable, Sendable {
         public var detail: String
         public var inUse: Bool
         public var canTake: Bool
+        /// Waits for an answer, so it can be left too.
+        public var canLeave = false
     }
     public var rows: [Row]
     public var sentence: String
     /// The watch's own proposal, while it waits.
     public var waiting: String?
 
-    public static let title = "Threshold, worked out twice"
+    public static let title = "Threshold heart rate, worked out twice"
     public static let note = "Yours is worked out from your own hard runs, without the watch's threshold, zones or training effect."
 
     /// nil until the watch has given a figure: ours alone is with the other thresholds.
@@ -30,7 +32,7 @@ public struct ThresholdCompare: Equatable, Sendable {
         guard let o, let watch = o.watch else { return nil }
         func bpm(_ v: Double) -> Int { Int(v.rounded()) }
         let theirs = Row(source: .watch, title: "Your watch", value: "\(bpm(watch.value)) bpm", detail: "Its own estimate, read \(Dates.longDay(watch.measuredOn)). It does not say how it was measured.",
-                         inUse: watch.inUse, canTake: watch.waiting && !watch.inUse)
+                         inUse: watch.inUse, canTake: watch.waiting && !watch.inUse, canLeave: watch.waiting)
         guard let ours = o.ours else {
             return ThresholdCompare(rows: [Row(source: .ours, title: "Your own runs", value: "Not known yet", detail: "It takes a race of 30 to 60 minutes, or a 30-minute time trial.", inUse: false, canTake: false), theirs],
                                     sentence: "Your own runs cannot check the watch yet.", waiting: watch.waiting ? watch.id : nil)

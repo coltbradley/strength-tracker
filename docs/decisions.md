@@ -11178,3 +11178,17 @@ The owner chose both from samples and asked for depth in the painted one and fin
 - **The route lies on a dark stroke in Hand-painted.** Without it the contrast test found it lost on many grounds. Houses are drawn before
   the route, so the stroke and the route show through a roof together.
 - **Not known yet:** what they cost a phone per frame. That is measured on a device before a release.
+
+## 2026-12-29: Zones are never made up, and never vanish (fix/zone-edits)
+
+- **Only what was moved is saved.** With a top of zone 2 and no threshold heart rate, changing the pace alone also wrote the top of zone 2 "by
+  hand" and a threshold of 159 nobody had given. The sheet now remembers each edge it opened with and sends only the thresholds the athlete
+  moved. An edge that is only filled in says "about 159 bpm, not set"; edges 1 and 3 wait for the threshold they belong to.
+- **A suggestion is taken by a function** (`answer_zone_proposal`), not by a bare update: a watch threshold of 160 beside a zone 2 to 155 left
+  no zones at all. It shares its lock and its check (`zone_sets_check`) with `set_zone_sets`, and refuses in words that name the numbers that
+  would do. A start of zone 4 (or 2) set by hand stays with the new threshold. The check covers every day from the chosen one to today.
+- **A first threshold does not blank older days.** Before its own day a set only stands in; where it contradicts what was in force then, it is
+  left out for that day.
+- **The watch's figure can be left** ("Not now"), and taking our own leaves it. While it waited, nothing newer was proposed.
+- **One place says how a threshold was come by** (`RunningZonesModel.how`). Hand-set and estimated ones are never called measured. The words are
+  "threshold heart rate" and "threshold pace"; "lactate threshold" and "critical speed" are gone from the app's screens.
