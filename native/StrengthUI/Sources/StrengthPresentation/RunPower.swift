@@ -305,7 +305,7 @@ public struct PowerTrend: Equatable, Sendable {
     /// Read under "How this is worked out".
     public static let meaning = [
         "Power is your watch's own estimate, from pace, slope and the weight it was told. It is not exact, so it is only held against your own, from one watch and one source. With another watch the line starts again.",
-        "A check of our own stands beside it: how many joules the watch gives for the same level ground, with small slopes counted by what they cost. When that has changed over this time, the watch has changed and not you, and the watts are not compared.",
+        "A check of our own stands beside it: how much work the watch counts for the same level ground, with small slopes counted by what they cost. When that has changed over this time, the watch has changed and not you, and the watts are not compared.",
         "Power at the same heart rate is read after the first ten minutes and within the first 70, from level ground up to 12.5% uphill, on steady running. What your own runs show hills to add or take away is taken out. Downhill, walking and treadmills are left out: there the watts say little.",
     ]
 }
