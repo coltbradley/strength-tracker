@@ -146,8 +146,8 @@ struct PlannedRunSheet: View {
         }
         asked = true
         // Last, and only where the runs are already on this phone: one line is not worth reading a year for.
-        guard zones != nil, PlannedRunZone.wantsPace(run.content) else { return }
-        if let found = await FitnessLoad.inZones(source, today: today, timeZone: answers.0, atMost: 5), !Task.isCancelled { lately = found.paces }
+        guard zones != nil, let zone = answers.0, PlannedRunZone.wantsPace(run.content) else { return }
+        if let found = await FitnessLoad.inZones(source, today: today, timeZone: zone, atMost: 5), !Task.isCancelled { lately = found.paces }
     }
 }
 
