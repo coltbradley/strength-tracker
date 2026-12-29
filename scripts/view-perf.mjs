@@ -335,7 +335,7 @@ function tp6Sql(U) {
     (${U}, 'critical_power', 'cp_efforts', 300, 'native', current_date - 20, '{}');
   -- Zones over time: a revision a month for three years, which every run's day is looked up in.
   insert into zone_sets (user_id, anchor, method, value, measured_on, starts_on, inputs, confirmed_at, created_at)
-  select ${U}, a.anchor, 'by_hand', a.value + i % 3, current_date - 30 * i, current_date - 30 * i, '{}', now(), now()
+  select ${U}, a.anchor, 'by_hand', a.value + i % 3, current_date - 1 - 30 * i, current_date - 1 - 30 * i, '{}', now(), now()
     from generate_series(36, 0, -1) i, (values ('aet_hr', 143), ('lthr', 170)) a(anchor, value);
   insert into activities (user_id, source, external_id, sport, started_at, elapsed_s, moving_s, distance_m)
   select ${U}, 'manual', 'tm' || i, 'treadmill running', now() - (i * interval '7 days') - interval '50 hours', 2700, 2700, 8100
