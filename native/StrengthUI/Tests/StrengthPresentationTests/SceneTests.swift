@@ -16,12 +16,13 @@ private struct Scene {
     var cover: LandCover
     var line: SceneLine
 
-    init(_ height: (Double, Double) -> Float = { x, y in Float(400 + 250 * sin(x * 5) * cos(y * 4)) }, hideEnds: Bool = false) throws {
-        let route = try #require(RouteDrawing(ActivityRoute(segments: [FixtureReads.demoRun], kmMarkers: FixtureReads.demoKm, trimRadiusM: 200)))
+    init(_ height: (Double, Double) -> Float = { x, y in Float(400 + 250 * sin(x * 5) * cos(y * 4)) }, hideEnds: Bool = false, route given: RouteDrawing? = nil) throws {
+        let route = try given ?? #require(RouteDrawing(ActivityRoute(segments: [FixtureReads.demoRun], kmMarkers: FixtureReads.demoKm, trimRadiusM: 200)))
         let (sw, ne) = route.corners, box = try #require(TerrainBox(south: sw.lat, west: sw.lon, north: ne.lat, east: ne.lon))
         var heights: [Float] = []
         for r in 0..<box.rows { for c in 0..<box.columns { heights.append(height(Double(c) / Double(box.columns - 1), Double(r) / Double(box.rows - 1))) } }
-        model = try #require(TerrainModel(route: route, grid: TerrainGrid(box: box, heights: heights)))
+        let peaks = try Peak.inside(box, streets: PMTiles(file: mapPack.appendingPathComponent("streets.pmtiles")))
+        model = try #require(TerrainModel(route: route, grid: TerrainGrid(box: box, heights: heights), peaks: peaks))
         cover = try LandCover(model: model, streets: PMTiles(file: mapPack.appendingPathComponent("streets.pmtiles")),
                               trails: PMTiles(file: mapPack.appendingPathComponent("trails.pmtiles")))
         line = try #require(SceneLine(model, hideEnds: hideEnds))
@@ -234,6 +235,71 @@ struct SceneLineTests {
         #expect(abs(less.metres / small.metres - Double(SceneLine.leastShare)) < 0.05)
     }
 
+    @Test("a picture without the ends of the way has no sign that says where they are")
+    func endSigns() throws {
+        let whole = try Scene(), cut = try Scene(hideEnds: true), hidden = SceneLine.hiddenM * whole.model.unitsPerMetre
+        let ends = [whole.model.line.first!.first!, whole.model.line.last!.last!]
+        var kinds: Set<String> = []
+        for turn in 0..<8 {
+            var c = TerrainCamera.opening(whole.model, width: 360, height: 450)
+            c.turn += Float(turn) * .pi / 4
+            func signs(_ line: SceneLine) -> [SceneSigns.Shown] {
+                SceneSigns.standing(whole.model, camera: c, width: 360, height: 450, names: true, line: line, scale: 1, advance: advance)
+            }
+            kinds.formUnion(signs(whole.line).flatMap(\.lines).map(\.text))
+            for sign in signs(cut.line) {
+                let said = sign.lines.map(\.text).joined()
+                #expect(!said.contains("Start") && !said.contains("Finish"))
+                if said.allSatisfy(\.isNumber) { #expect(ends.allSatisfy { TerrainModel.flat($0, sign.at) >= hidden }) }
+            }
+        }
+        #expect(kinds.contains { $0.contains("Start") || $0.contains("Finish") })
+    }
+
+    @Test("paint leaves the ends off with the line, and no more than that")
+    func paintedEnds() async throws {
+        let run = try #require(await FixtureReads().activity(id: "a-trail")).value, route = ActivityDetailModel.build(run, timeZone: .gmt)?.route
+        let whole = try Scene(route: route), cut = try Scene(hideEnds: true, route: route), m = whole.model, near = SceneLine.hiddenM * m.unitsPerMetre * 1.05
+        #expect(!m.tints.isEmpty)
+        func metres(_ parts: [SceneLine.Part]) -> Float {
+            parts.flatMap(\.lines).reduce(0) { $0 + zip($1, $1.dropFirst()).reduce(0) { $0 + TerrainModel.flat($1.0.at, $1.1.at) } }
+        }
+        for kind in m.tints.keys {
+            let paint: (TintBand) -> SceneLook.Colour = { SceneLook.colour($0.hex(dark: false)) }
+            let all = whole.line.parts(m, kind, paint), some = cut.line.parts(m, kind, paint), kept = cut.line.pieces.flatMap { $0 }
+            #expect(metres(all) == metres(SceneLine.parts(m, kind, paint)))
+            #expect(metres(some) < metres(all) && metres(some) > metres(all) - near * 4)
+            for p in some.flatMap(\.lines).flatMap({ $0 }) {
+                #expect(kept.contains { TerrainModel.flat($0, p.at) < 40 * m.unitsPerMetre }, "\(kind) is painted where the line was left off")
+            }
+        }
+    }
+
+    @Test("a view given to a smaller window shows the same ground, above its words")
+    func given() throws {
+        let s = try Scene(), old = (width: Float(393), height: Float(700), covered: Float(0)), new = (width: Float(300), height: Float(375), covered: Float(0.4))
+        let c = TerrainCamera.opening(s.model, width: old.width, height: old.height), small = c.placed(in: new, from: old)
+        let middle = try #require(SceneView(small).place(c.target, new.width / new.height))
+        #expect(abs(middle.x - 0.5) < 0.02 && abs(middle.y - 0.3) < 0.03)
+        let side = c.target + SIMD3(cos(c.turn), 0, -sin(c.turn)) * 0.5
+        let a = try #require(SceneView(c).place(side, old.width / old.height)), b = try #require(SceneView(small).place(side, new.width / new.height))
+        #expect(abs(a.x - b.x) < 0.03)
+        let back = small.placed(in: new, from: new)
+        #expect(TerrainModel.flat(back.target, small.target) < 1e-4 && abs(back.distance - small.distance) < 1e-4)
+    }
+
+    @Test("over words at the foot, the whole run opens in the part that is seen")
+    func covered() throws {
+        let s = try Scene(), wide: Float = 400
+        for (high, covered) in [(Float(500), Float(0.45)), (400, 0.4), (711, 0.35)] {
+            let view = SceneView(TerrainCamera.opening(s.model, width: wide, height: high, covered: covered))
+            let seen = s.line.pieces.flatMap { $0 }.compactMap { view.place($0, wide / high) }
+            #expect(seen.allSatisfy { $0.x > 0 && $0.x < 1 && $0.y > 0 && $0.y < 1 - covered }, "\(high)")
+            let top = seen.map(\.y).min()!, foot = seen.map(\.y).max()!, across = seen.map(\.x).max()! - seen.map(\.x).min()!
+            #expect(foot - top > (1 - covered) * 0.45 || across > 0.6, "\(high): too small")
+        }
+    }
+
     @Test("names lie beside gentle trails, and nothing runs through them")
     func names() throws {
         let s = try Scene { _, _ in 100 }
@@ -338,6 +404,26 @@ struct SceneSignsTests {
             }
         }
         #expect(seen > 20 && moved > 0)
+    }
+
+    @Test("a peak's name is whole in the picture or not in it")
+    func peaks() throws {
+        let s = try Scene(), width: Float = 360, height: Float = 450, home = TerrainCamera.opening(s.model, width: width, height: height)
+        var seen = 0
+        for turn in 0..<12 {
+            for far in [0.3, 0.5, 0.75, 1] as [Float] {
+                var c = home
+                c.turn += Float(turn) * .pi / 6
+                c.distance *= far
+                for sign in SceneSigns.standing(s.model, camera: c, width: width, height: height, names: true, scale: 1, advance: advance)
+                where s.model.labels.contains(where: { $0.kind == .summit && $0.at == sign.at }) {
+                    let at = try #require(c.screen(sign.at, width: width, height: height))
+                    seen += 1
+                    #expect(at.y - sign.post - sign.lines.reduce(0) { $0 + $1.size * 1.2 } * sign.scale >= 0)
+                }
+            }
+        }
+        #expect(seen > 0)
     }
 
     @Test("on a model and on paper the plates are quiet: only their rim is the line's colour")

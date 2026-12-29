@@ -52,7 +52,7 @@
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Shows where you are on the map. Your position stays on this phone and is not kept.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>Saves the film you made of a run to your photos.</string>
+	<string>Saves the film or picture you made of a run to your photos.</string>
 	<key>NSHealthShareUsageDescription</key>
 	<string>This app does not read your Health data. It only saves the workouts you finish here.</string>
 	<key>NSHealthUpdateUsageDescription</key>

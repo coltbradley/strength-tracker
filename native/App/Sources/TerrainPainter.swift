@@ -136,21 +136,66 @@ final class TerrainPainter {
         }
     }
 
-    private func moment(_ camera: TerrainCamera, _ width: Float, _ height: Float, _ type: CGFloat, _ shop: SceneShop) throws -> SceneMoment {
+    /// The run's line and the names on the ground, for what is worn now.
+    private func prepare(_ shop: SceneShop) throws {
         let line = worn.dressing.line, look = worn.base.look
         if band == nil {
-            let parts = tint.map { SceneLine.parts(model, $0) { SceneLook.colour($0.hex(dark: gradesAreDark)) } } ?? []
+            let parts = tint.map { line.parts(model, $0) { SceneLook.colour($0.hex(dark: gradesAreDark)) } } ?? []
             band = try SceneSet.shape(shop, line.band(look.line, lift: look.lift, over: parts, on: model))
         }
         if letters == nil {
             let corners = PaintedName.letters(worn.dressing.names, words: worn.words)
             letters = (try shop.buffer(corners), corners.count / 6)
         }
+    }
+
+    /// One picture to keep, sharper than the screen, of what the screen shows.
+    func still(_ camera: TerrainCamera, width: Float, height: Float, wide: Int, type: CGFloat) async throws -> CGImage {
+        guard width > 80, height > 80 else { throw SceneFailure.stopped }
+        let shop = try SceneShop.open(), high = Int((Float(wide) * height / width).rounded()), set = worn, look = set.base.look
+        try prepare(shop)
+        let shown = SceneSigns.standing(model, camera: camera, width: width, height: height, names: set.showsNames, landmarks: set.base.hasCity,
+                                        line: set.dressing.line, scale: Float(min(1.55, type)), advance: SceneType.advance)
+        var frame = SceneFrame(view: SceneView(camera), width: Float(wide), height: Float(high), pixelsPerPoint: Float(wide) / width)
+        frame.seconds = Float(drift)
+        frame.airSteps = 32
+        frame.raySteps = 32
+        set.dressing.sight(&frame, signs: shown)
+        // The names that show, but none that was only on its way in or out.
+        frame.names = names.shown.count == frame.names.count ? names.shown.map { $0 > 0.5 ? 1 : 0 } : frame.names.map(NameFade.film)
+        frame.contours = set.showsContours
+        frame.hills = set.showsHills
+        frame.flakes = set.showsFlakes
+        let now = SceneMoment(frame: frame, band: band!, letters: letters!.buffer, letterCount: letters!.count, signs: SceneSigns.corners(shown, words: set.words, look: look))
+        let targets = try SceneTargets(shop, width: wide, height: high)
+        let picture = try shop.texture(SceneShop.shown, wide, high, usage: [.renderTarget, .shaderRead], storage: .private)
+        let row = (wide * 4 + 255) / 256 * 256
+        guard let bytes = shop.device.makeBuffer(length: row * high, options: .storageModeShared), let commands = shop.queue.makeCommandBuffer() else { throw SceneFailure.noMemory }
+        try SceneRenderer.draw(now, set, in: targets, to: picture, commands, shop)
+        guard let blit = commands.makeBlitCommandEncoder() else { throw SceneFailure.noMemory }
+        blit.copy(from: picture, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(x: 0, y: 0, z: 0), sourceSize: MTLSize(width: wide, height: high, depth: 1),
+                  to: bytes, destinationOffset: 0, destinationBytesPerRow: row, destinationBytesPerImage: row * high)
+        blit.endEncoding()
+        let isGood = await withCheckedContinuation { (answer: CheckedContinuation<Bool, Never>) in
+            commands.addCompletedHandler { @Sendable done in answer.resume(returning: done.status == .completed) }
+            commands.commit()
+        }
+        guard isGood else { throw SceneFailure.stopped }
+        let info = CGBitmapInfo.byteOrder32Little.union(CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipFirst.rawValue))
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB), let data = CGDataProvider(data: Data(bytes: bytes.contents(), count: row * high) as CFData),
+              let image = CGImage(width: wide, height: high, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: row, space: space, bitmapInfo: info,
+                                  provider: data, decode: nil, shouldInterpolate: true, intent: .defaultIntent) else { throw SceneFailure.noMemory }
+        return image
+    }
+
+    private func moment(_ camera: TerrainCamera, _ width: Float, _ height: Float, _ type: CGFloat, _ shop: SceneShop) throws -> SceneMoment {
+        let look = worn.base.look
+        try prepare(shop)
         var standing: [SceneSigns.Shown] = []
         if stale {
             // Up to where the names would cover the hills.
             let scale = min(1.55, type)
-            let shown = SceneSigns.standing(model, camera: camera, width: width, height: height, names: worn.showsNames, landmarks: worn.base.hasCity, scale: Float(scale), advance: SceneType.advance)
+            let shown = SceneSigns.standing(model, camera: camera, width: width, height: height, names: worn.showsNames, landmarks: worn.base.hasCity, line: worn.dressing.line, scale: Float(scale), advance: SceneType.advance)
             signs = SceneSigns.corners(shown, words: worn.words, look: look)
             standing = shown
         }

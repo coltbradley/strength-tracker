@@ -124,7 +124,7 @@ targets:
           - productions.graphite.strength.garmin.refresh
           - productions.graphite.strength.garmin.catchup
         # "Save Video" in the share sheet of a run's film.
-        NSPhotoLibraryAddUsageDescription: Saves the film you made of a run to your photos.
+        NSPhotoLibraryAddUsageDescription: Saves the film or picture you made of a run to your photos.
         # Workouts are saved to Apple Health when the lifter switches it on
         # (ST-162). Asking without the update text is a crash. Nothing is read;
         # App Store Connect wants both texts from an app that links HealthKit.

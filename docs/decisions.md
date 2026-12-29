@@ -11294,3 +11294,23 @@ Build 20 has the same grid. `TrendsScrollTests` goes down and up the whole page 
 - **`EvenGrid`** (StrengthUI) measures all it holds, once, and takes the place of every `LazyVGrid` in that package. The sums are `EvenColumns`, tested.
 - **What it costs:** all cards of a page are read when it opens, not as they come into view. There are seven at most, and nothing moves later.
 - **Long lists** (Record, the exercise library, the coach) stay lazy: they are single columns of rows.
+
+## 2026-12-29: A still picture of a run or ski day (feat/route-picture)
+
+Asked for: a still of the route to share, with the map placed by hand, different data and different styles, one of them neutral.
+
+- **The map is placed in the picture itself.** The page is the picture, smaller; a finger drags, pinches and turns the map under the words as on the
+  open map, and the still is drawn from the same camera. From the open 3D map it starts at the view that was there.
+- **Five layouts, three shapes.** Plain is the neutral one: the same light or dark card beside every look. On the map, Big number and Poster take their
+  colours from the look (`PictureInk`, contrast tested). Map only has no words. The map keeps at least a
+  third of the height clear of words and shade: numbers give way first. Which number is the big one is the person's choice.
+- **The line alone needs no map files,** so every activity with a route can have a picture. A ski day's lifts are thin and its runs solid there too.
+- **Start and finish are left off each time,** as on a film, and that choice is not remembered. The signs that would tell where they are go too,
+  and so does the paint: coloured by pace or heart rate the 3D line was drawn whole over the cut one, which the review found
+  (`SceneLine.parts`, tested for every colouring). The figures stay those of the whole run.
+- **A ski day's figures are what was skied.** Its distance and descent include the lifts' share, so they are left out.
+- **Splits are drawn taller for faster** and say so, for a bar that is tall when slow reads as a good one.
+- **Signs on the map are sized by the picture,** not by the phone's text size, so the same run gives the same picture on any phone. The map's credit is
+  5 points, under the 11 every other text keeps (`Typeface.fixed(least:)`), and a story leaves its foot free for other apps' buttons.
+- **Nothing is kept or sent:** the file is written for the share sheet and removed when that closes. 1,440 pixels wide, sharper than the screen shows it.
+- **Not in it:** the painted trail map, and the Mac app.
