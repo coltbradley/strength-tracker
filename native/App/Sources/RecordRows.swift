@@ -261,11 +261,13 @@ struct RecordLinkFace: View {
     let title: String
     let symbol: String
     @Environment(\.dynamicTypeSize) private var size
+    // One box for every symbol, so that the names under or beside them line up.
+    @ScaledMetric(relativeTo: .body) private var box: CGFloat = 24
 
     var body: some View {
         let layout = size.isAccessibilitySize ? AnyLayout(HStackLayout(spacing: Tokens.s6)) : AnyLayout(VStackLayout(spacing: Tokens.s2))
         layout {
-            Image(systemName: symbol).font(Words.body).foregroundStyle(Theme.accent).accessibilityHidden(true)
+            Image(systemName: symbol).font(Words.body).foregroundStyle(Theme.accent).frame(minWidth: box).frame(height: box).accessibilityHidden(true)
             Text(title).font(Words.noteStrong).foregroundStyle(Theme.text)
             if size.isAccessibilitySize { Spacer(minLength: 0) }
         }

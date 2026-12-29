@@ -431,7 +431,7 @@ struct KeyItem<Swatch: View>: View {
     var body: some View {
         HStack(spacing: 5) {
             swatch.frame(width: 16, height: 10)
-            Text(label).font(Words.note).foregroundStyle(Theme.textDim)
+            Text(label).font(Words.note).foregroundStyle(Theme.textDim).fixedSize(horizontal: false, vertical: true)
         }
     }
 }

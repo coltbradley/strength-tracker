@@ -595,8 +595,9 @@ struct FuelHistoryView: View {
                     .symbolSize(90)
                     .foregroundStyle(p.hadTrouble ? Theme.danger : Theme.accent)
             }
-            .chartXScale(domain: .automatic(includesZero: false))
-            .chartYScale(domain: .automatic(includesZero: true))
+            // Room for a whole mark at each edge.
+            .chartXScale(domain: .automatic(includesZero: false), range: .plotDimension(startPadding: 8, endPadding: 8))
+            .chartYScale(domain: .automatic(includesZero: true), range: .plotDimension(startPadding: 6, endPadding: 6))
             .chartXAxis {
                 AxisMarks(values: .automatic(desiredCount: 3)) { value in
                     AxisGridLine().foregroundStyle(Theme.ruleHair)

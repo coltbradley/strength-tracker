@@ -144,6 +144,13 @@ public struct TerrainCamera: Equatable, Sendable {
         return out
     }
 
+    /// The phone was turned: the ground stays as large as it was, but never
+    /// smaller than where the whole of the way fills the new shape.
+    public func turned(from old: Float, to new: Float, home: TerrainCamera) -> TerrainCamera {
+        let same = resized(from: old, to: new)
+        return same.distance > home.distance ? home : same
+    }
+
     /// Tilted up until it clears the ground beneath it.
     public func above(_ model: TerrainModel) -> TerrainCamera {
         var out = self

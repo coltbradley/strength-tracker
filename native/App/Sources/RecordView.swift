@@ -262,7 +262,7 @@ struct RecordView: View {
         return VStack(alignment: .leading, spacing: Tokens.s6) {
             if hasStrength || runs.zone != nil {
                 layout {
-                    if hasStrength { RecordLink(title: hasEndurance ? "Lifts" : LiftsPage.title, symbol: "dumbbell", id: "open-lifts") { open = .lifts } }
+                    if hasStrength { RecordLink(title: "Lifts", symbol: "dumbbell", id: "open-lifts") { open = .lifts } }
                     if !hasEndurance { RecordLink(title: "Exercise library", symbol: "books.vertical", id: "open-library") { open = .library } }
                     if hasMap, let reads = runs.reads, let zone = runs.zone { MapLink(reads: reads, timeZone: zone) }
                     if hasSki { RecordLink(title: "Ski season", symbol: "figure.skiing.downhill", id: "ski-season") { open = .skiSeason } }
