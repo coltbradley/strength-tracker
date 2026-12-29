@@ -416,11 +416,11 @@ struct SceneFrameTests {
 
 @Suite("Film")
 struct FilmTests {
-    @Test("nineteen seconds that open and close on the whole line and its numbers")
+    @Test("twenty-one seconds that open and close on the whole line and its numbers")
     func story() throws {
         let film = try Scene().film()
-        #expect(film.frames.count == 570)
-        let first = film.frames[0], last = film.frames[569]
+        #expect(film.frames.count == 630)
+        let first = film.frames[0], last = film.frames[film.frames.count - 1]
         #expect(first.drawn == 1 && first.totals == 1 && first.title == 1 && first.running == 0)
         #expect(last.drawn == 1 && last.totals == 1 && last.running == 0 && last.head == nil)
         let middle = film.frames[250]
@@ -442,10 +442,10 @@ struct FilmTests {
                 }
             }
             for eye in eyes { if let h = s.model.height(x: eye.x, z: eye.z) { #expect(eye.y > h + 0.1) } }
-            for f in [film.frames[0], film.frames[569]] {
+            for f in [film.frames[0], film.frames[film.frames.count - 1]] {
                 for p in s.line.pieces.flatMap({ $0 }) {
                     let at = try #require(f.view.place(p, FilmPlan.width / FilmPlan.height))
-                    #expect(at.x > 0 && at.x < 1 && at.y > 0.15 && at.y < 0.68)
+                    #expect(at.x > 0 && at.x < 1 && at.y > 0.165 && at.y < 0.71)
                 }
             }
         }
@@ -492,7 +492,7 @@ struct FilmTests {
                         cards[i + 8] == 0 && abs(cards[i + 2] * Float(SceneWords.width) - place.x) < 0.01 && abs(cards[i + 3] * Float(words.height) - place.y) < 0.01
                     }
                     #expect(at.count == 1, "picture \(k)")
-                    for i in at { #expect(cards[i + 7] == 1 && cards[i] >= 0 && cards[i + 20] <= FilmPlan.width && cards[i + 20] - cards[i] > 250) }
+                    for i in at { #expect(cards[i + 7] == 1 && cards[i] >= 0 && cards[i + 20] <= FilmPlan.width && cards[i + 20] - cards[i] > 200) }
                 }
             }
         }
@@ -523,7 +523,7 @@ struct RunSceneTests {
     func parts() async throws {
         let detail = try #require(await FixtureReads().activity(id: "a-trail")?.value)
         let route = try #require(ActivityDetailModel.build(detail, timeZone: .gmt)?.route), card = try #require(route.card)
-        #expect(card.activity == "a-trail" && card.title == "Long trail run" && card.metres != nil && card.day != nil)
+        #expect(card.activity == "a-trail" && card.title == "Long trail run" && card.figures.map(\.kind) == [.distance, .climbed] && card.day != nil)
         var other = route
         other.card?.title = "Another name"
         #expect(RunScene.content(route, map: "a") != RunScene.content(other, map: "a"))

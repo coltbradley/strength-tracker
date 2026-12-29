@@ -408,11 +408,10 @@ public struct ActivityDetailModel: Equatable, Sendable {
                 route?.grades = RouteGrades.build(line, profile)
             }
         }
-        // A film counts up distance and climb, which on a ski day are partly lifts.
-        if !skis {
-            route?.card = RunCard(activity: a.id, title: ActivityListModel.title(a), day: Dates.instant(a.startedAt).map { Dates.shortDay(Dates.localDate($0, timeZone)) },
-                                  metres: a.distanceM, climbed: a.ascentM)
-        }
+        // Distance and climb are partly lifts on a ski day, so its film counts what was skied.
+        let day = Dates.instant(a.startedAt).map { Dates.shortDay(Dates.localDate($0, timeZone)) }
+        route?.card = skis ? RunCard(activity: a.id, title: ActivityListModel.title(a), day: day, figures: SkiDay.filmed(a, d))
+            : RunCard(activity: a.id, title: ActivityListModel.title(a), day: day, metres: a.distanceM, climbed: a.ascentM)
         var model = ActivityDetailModel(
             id: a.id, title: ActivityListModel.title(a), subtitle: subtitle(a, timeZone),
             origin: "From \(Origin.line(a, d.copies))", rating: rating(a, timeZone),

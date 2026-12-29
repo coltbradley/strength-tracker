@@ -32,7 +32,7 @@ struct RunMap: View {
             if let region, let folder = packs.folder(region) {
                 map(folder, SkiSigns(region: region.skiSigns))
                     .fullScreenCover(isPresented: $open) { FullMap(route: route, folder: folder, region: region, picked: picked, timeline: asked.timeline, at: asked.at) }
-                if let card = route.card { FilmHere(activity: card.activity) }
+                FilmHere(route: route, folder: folder)
                 // An earlier version is showing: the new one is offered under it.
                 if !region.isHere { MapOffer(region: region) }
             } else {
@@ -135,6 +135,7 @@ struct FullMap: View {
             menu
         }
         .keepsMap(folder)
+        .makesFilms(of: route, in: folder, terrain)
         .onDisappear { pageAt.wrappedValue = at }
         .onChange(of: cover.isBare) { _, isBare in tools.map?.compassView.isHidden = isBare }
         .sheet(isPresented: $choosing) {
@@ -177,6 +178,9 @@ struct FullMap: View {
                 }
             }
             Spacer(minLength: 0)
+            if shows == .solid, terrain.isFree, at != nil {
+                FollowButton { terrain.isFree = false }.frame(maxWidth: .infinity, alignment: .trailing)
+            }
             MapControls(tools: tools, tint: tint, ground: shows, isSideways: isSideways)
             MapCredits(folder: folder).frame(maxWidth: .infinity, alignment: .trailing)
         }
@@ -184,13 +188,12 @@ struct FullMap: View {
 
     @ViewBuilder private var menu: some View {
         Section {
+            // Over any ground: a film needs the heights on the phone, not the 3D view.
+            if let card = route?.card, FilmExporter.canFilm(in: folder) {
+                let isReady = FilmExporter.shared.film(of: card.activity) != nil
+                Button(isReady ? FilmText.ready : FilmText.share, systemImage: isReady ? "play.fill" : "film") { terrain.askForFilm(card) }
+            }
             if shows == .solid, terrain.scale != nil {
-                if let card = route?.card {
-                    let made = FilmExporter.shared.film(of: card.activity)
-                    Button(made == nil ? FilmText.share : FilmText.ready, systemImage: made == nil ? "film" : "play.fill") {
-                        if let made { terrain.film = SharedFilm(url: made) } else { terrain.filming = true }
-                    }
-                }
                 Button(TerrainText.whole, systemImage: "arrow.counterclockwise") { terrain.returns += 1 }
             }
             if !tints.isEmpty { TintItem(tools: tools, tints: tints, skis: timeline?.skis ?? false) }
@@ -213,7 +216,7 @@ struct FullMap: View {
     }
 
     private func panel(_ timeline: RouteTimeline, _ isSideways: Bool) -> some View {
-        PlayheadBar(timeline: timeline, at: $at, picked: picked, isOnMap: true, isSlim: isSideways)
+        PlayheadBar(timeline: timeline, at: $at, picked: picked, isOnMap: true, isSlim: isSideways, terrain: terrain)
             .padding(.horizontal, Theme.gutter)
             .padding(.vertical, Tokens.s2)
             .background(Theme.paper)
@@ -230,6 +233,28 @@ struct FullMap: View {
             TopoMap(route: route, here: here, rival: rival, pass: pass, folder: folder, signs: SkiSigns(region: region.skiSigns), moves: true, tint: tint?.kind, picked: picked, tools: tools, tapped: { cover.tap() })
                 .accessibilityIdentifier("full-map")
         }
+    }
+}
+
+/// Gives a 3D view that a finger moved back to the playhead.
+private struct FollowButton: View {
+    let act: () -> Void
+
+    var body: some View {
+        Button(action: act) {
+            Label("Follow", systemImage: "scope")
+                .font(Typeface.map(16, .bold))
+                .foregroundStyle(Theme.text)
+                .padding(.horizontal, Tokens.s8)
+                .frame(minHeight: Theme.minTarget)
+                .background(Theme.raised, in: Capsule())
+                .overlay(Capsule().stroke(Theme.rule, lineWidth: 1))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("The map goes along with the marker again")
+        .accessibilityIdentifier("terrain-follow")
+        .padding(Tokens.s4)
     }
 }
 

@@ -11057,3 +11057,58 @@ critical power, which sets the power zones, never as a figure to compare with an
   the watch has its own weight, and the other half would add its noise. Power against heart rate late in a run: the same as "harder for the
   same speed". Downhill, walking and treadmill watts. A score. A tool for the coach: `v_zone_sets` already carries a confirmed critical power.
 - **Not proven:** anything on real files of this athlete; how much the watch reads hills too high or low; time on the hosted database.
+
+## 2026-12-28: The camera goes along with the dot (iPhone)
+
+- **The dot is always in sight,** in the films and while the playhead plays over the 3D view. Before, the turn was the same small
+  one for every run, a hill in the way only raised the camera, and nobody asked whether the dot could be seen: behind a ridge it
+  was gone for six seconds.
+- **The whole way is chosen before the first picture** (`FollowPath`). A search over turn, tilt and distance looks ahead over the
+  whole run, against the ground, the trees, the buildings and the landmarks that are drawn (`SceneSight`), and picks the calmest
+  turn that sees everything. So a turn begins long before the hill it goes round, and nothing is corrected on the way. The same
+  run always gets the same way, or pieces of a film made at different times would not fit.
+- **It need not stay behind the runner.** An out and back, laps and switchbacks do not swing it. Where nothing asks for a turn it
+  drifts round at 2.4 degrees a second.
+- **Limits** (`Calm`): turning 12 degrees a second and mostly 2.4, changing by at most 7 a second; tilting 5 a second; coming closer
+  or going away 35% a second; what it looks at moves at most 0.22 heights of the picture a second. No roll. Why these: steady
+  movement is comfortable and a change of it is not (Meta's guide to locomotion comfort); moving pictures make people sick most
+  when they go to and fro every 2.5 to 5 seconds (Diels and Howarth 2013), so it turns back only when it must; drums meant to
+  make people sick turn at 60 degrees a second; and RED's guide to panning
+  lets a thing take 7 seconds to cross the picture, but leaves out a shot that follows something. Ours follows the dot, and at its
+  limit the ground goes by about two and a half times as fast as that guide. The numbers are our own choice within that.
+- **A film is 19 to 30 seconds long.** A run that moves a lot over its map is shown for longer, not faster. The length comes from
+  the route alone, so the film's pieces are known before there is a model.
+- **In the 3D view a finger ends it.** From then on the map is the person's until "Follow", or until the playhead is played again.
+  A playhead dragged by hand leaves the view alone until the dot would be hidden or near the edge; the view then comes after it
+  slowly. With Reduce Motion it never turns: a fade to a view that sees the dot, three seconds apart at least.
+- **Turned to its side and back,** the phone keeps the same ground in the middle at the same size, and the way is planned anew
+  from there.
+
+## 2026-12-28: Films of ski days (iPhone)
+
+- **A ski day's film counts descent and runs,** the figures of its own page, and only while skiing: nothing moves on a lift. Away
+  from the lifts it counts climb and descent. `RunCard` holds a list of figures, so another kind of film is another list.
+- **Lifts pass quickly and are not cut,** so the eye keeps its place: 0.45 to 0.7 parts of time each, a run 0.9 to 2.4. A run skied
+  again gets 0.6 of that, the longest of the day 1.3 times. All of it is then fitted into 30 seconds at most.
+- **A lift is thin and dark blue (pale on a dark phone), a run thick and in the colour of the line,** on the ground, in the 3D view and in the height profile.
+  Ridden ten times it is still one cable: only a run grows wider and opens where the same ground is gone over again.
+- **For laps on one slope the camera holds the whole slope** and drifts round it; it does not go up and down with each lap. The first and the
+  last picture have the route in their middle, by where most of it lies and not only by its ends.
+- **A film can be asked for on the activity's page** ("Make a film") and over any of the open map's grounds
+  (`TerrainAsks.askForFilm`), without the 3D view. Without heights on the phone the page does not offer it.
+
+## 2026-12-28: A film breathes with the run and ends in a picture (iPhone)
+
+- **The camera comes closer and lower where something happens,** on a big climb, at the summit and beside a landmark, and stands
+  back and higher where the way turns round or runs level (`FilmStory`). It is read from the line alone and smoothed, never from
+  the noise of the heights. A run's film also goes a little slower where it is close.
+- **The last picture is chosen from thirty sides, 40 to 52 degrees up,** for the whole route being in sight, large, between the title and the
+  numbers, with the summit behind it and the light from the side. The camera eases into it and then stands still for 2.7 seconds.
+- **The limits stay,** except that tilting may now reach 8 degrees a second and no longer 5: rising into the last picture needs it.
+- **The shortest film is 21 seconds and no longer 19,** for the longer end.
+- **Seen from above there is no horizon,** so the sky is drawn down to the ground's upper edge and falls to a deep blue at the foot.
+  The fog that lies round the block from low down is gone from up there, because it was a grey sheet under everything.
+- **The ground ends on one even curve,** land, water, trees and houses alike. In Tabletop and Ink and wash it keeps its straight cut.
+- **The title stands at the top and the numbers at the foot,** clear of the ground, and no name lies across the route in the first and the last
+  picture. The credit has all its words, at 10 points at the bottom edge.
+- **A wood has the shape of its hill:** lighter where that faces the sun.
