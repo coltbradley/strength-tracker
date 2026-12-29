@@ -36,6 +36,8 @@ final class ExerciseLibraryTests: XCTestCase {
         app.textFields["exercise-search"].typeText("Dumbell Curls")
         tap(app.buttons["new-exercise"])
         XCTAssertTrue(app.textFields["new-exercise-name"].waitForExistence(timeout: 5))
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertFalse(app.keyboards.firstMatch.exists, "the search field below still has the keyboard")
         XCTAssertFalse(app.buttons["new-exercise-save"].isEnabled, "what it uses and its muscle are not guessed")
         tap(app.buttons["new-exercise-equipment"])
         tap(app.buttons["Dumbbell"])
