@@ -58,6 +58,19 @@ struct WatchVO2MaxTests {
         #expect(try build(readings(from: 50, to: 50, days: 85), pace(from: 330, to: 300), .quarter).beside == nil)
     }
 
+    @Test("a change the pace card is only sure of over a longer time bears the watch out, if the shorter one leans that way")
+    func longer() throws {
+        func held(_ year: Int, _ half: Int) -> Fitness.Held {
+            var h = pace(from: 330, to: 330 + year)
+            h.steps.insert(.init(id: 182, when: "", pace: "", change: "", isClear: false, by: half), at: 0)
+            return h
+        }
+        let up = readings(from: 47, to: 54, days: 176), flat = readings(from: 50, to: 50, days: 176)
+        #expect(try build(up, held(-23, -16)).beside == "Your runs say the same.")
+        for h in [held(-23, 4), held(23, 4), held(0, -16)] { #expect(try build(up, h).beside?.hasPrefix("Your runs don't show it") == true) }
+        #expect(try build(flat, held(-23, -16)).beside == nil && build(flat, held(0, -16)).beside == "Your runs say the same.")
+    }
+
     @Test("our own line stands without the watch's, and says nothing of a change")
     func alone() throws {
         let runs = (0..<30).map { OwnVO2Max.Steady.Run(day: 20_000 + $0 * 7, speed: 3) }

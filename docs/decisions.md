@@ -10990,7 +10990,9 @@ The owner asked for calculations that do not rest on Garmin's. One of the two ro
 - **It is not a second opinion on fitness.** With both heart rates fixed it is the pace at one heart rate in other units: its line is
   `HeldTrend`'s line, warm air evened out, and its verdict is that card's. So the card says "Your runs say the same." or "Your runs don't
   show it: go by the pace at the top of zone 2." and never has a verdict of its own. The watch's change is read over the last year at
-  most, as that card's is, and not at all when its newest reading is over four weeks old. With no reading from the watch, ours stands alone.
+  most, as that card's is, against that card's change over the same time. Where that card is only sure over a longer time ("faster than a
+  year ago") and the shorter one leans the same way, that counts as the same. It is not held against the runs at
+  all when its newest reading is over four weeks old. With no reading from the watch, ours stands alone.
 - **Heat.** The first version compared the first and last third of the runs and called a change that was not there in 24 of 100 years when
   summer added 5 beats, 54 when it added 10. Fed from `HeldTrend`, the same runners (4,000, 44 strap runs in 400 days) are told of one in
   0.1 of 100 at 5 beats and 1.3 at 10; without a thermometer 0.1 and 1.0; with 110 runs 0.1 and 5.0; without heat in none. The price

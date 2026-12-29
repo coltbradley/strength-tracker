@@ -86,8 +86,14 @@ public struct WatchVO2Max: Equatable, Sendable {
         }
         let isOld = (Dates.dayNumber(today) ?? newest.day) - newest.day > old
         // Of the page's own answer, what falls in the time the readings are from.
-        let steps = pace?.steps.filter { $0.id <= days + 30 } ?? [], quicker = steps.last(where: \.isClear).map { $0.by < 0 }
-        let beside = change == nil || isOld ? nil : Self.beside(up, quicker, isCompared: !steps.isEmpty, isAtEdge: pace?.isAtEdge == true)
+        let steps = pace?.steps.filter { $0.id <= days + 30 } ?? []
+        var quicker = steps.last(where: \.isClear).map { $0.by < 0 }
+        // That card may only be sure over a longer time. It then bears the watch out where the shorter one leans the same way.
+        let longer = quicker == nil ? pace?.steps.last { $0.id > days + 30 && $0.isClear }.map { $0.by < 0 } : nil
+        if let up, longer == up, let last = steps.last, last.by != 0, (last.by < 0) == up { quicker = up }
+        // Under "faster than a year ago", that the last months are alike would only puzzle.
+        let isQuiet = up == nil && longer != nil
+        let beside = change == nil || isOld || isQuiet ? nil : Self.beside(up, quicker, isCompared: !steps.isEmpty, isAtEdge: pace?.isAtEdge == true)
         // Not when one was tested since it rose; the watch's own figure and an age are no test.
         let rose = change?.late.days.lowerBound ?? .max
         let isTested = anchors.contains { !["watch_estimate", "maf"].contains($0.method) && (Dates.dayNumber($0.measuredOn) ?? .min) >= rose }
