@@ -138,7 +138,7 @@ public struct RunIntensityModel: Equatable, Sendable {
     }
 
     static let anchorNames = [
-        "critical_speed": "Critical speed", "aet_hr": "Aerobic threshold", "lthr": "Lactate threshold", "critical_power": "Critical power",
+        "critical_speed": "Critical speed", "aet_hr": "Top of zone 2", "lthr": "Lactate threshold", "critical_power": "Critical power",
     ]
     static let methods = [
         "time_trials": "from time trials", "training_bests": "from training bests", "race": "from a race",

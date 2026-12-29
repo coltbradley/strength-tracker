@@ -12,7 +12,7 @@ public struct PlannedRunZone: Equatable, Sendable {
     public var kind: Kind
     /// "Easy: zone 2 or below".
     public var title: String
-    /// "Under 146 bpm. On the flat, slower than 5:52 /km."
+    /// "Up to 145 bpm. On the flat, slower than 5:52 /km."
     public var text: String
 
     public static let source = "From the zones you have now. What your coach wrote comes first."
@@ -37,9 +37,9 @@ public struct PlannedRunZone: Equatable, Sendable {
         switch kind {
         case .easy:
             title = "Easy: zone 2 or below"
-            let top = band(zones?.hr, 2)?.high
+            let top = HeartZone.tops(zones?.hr)[2]
             // The pace really run there; shares of a critical speed only where no heart rate says anything.
-            parts = [top.map { "Under \(Int($0.rounded())) bpm." },
+            parts = [top.map { "Up to \(Int($0)) bpm." },
                      top.map { t in lately.first { $0.zone == 2 && $0.bpm == t }.map { "Lately that is slower than about \($0.pace) on the flat." } }
                          ?? band(zones?.speed, 2)?.high.flatMap(EnduranceText.pace).map { "On the flat, slower than \($0)." }]
         case .threshold:
@@ -63,7 +63,7 @@ public struct PlannedRunZone: Equatable, Sendable {
         return held(kind, done.zones, isStrap: HeartSource.of(said: done.hrSource, beats: done.hasBeats ?? false, balance: done.hasBalance ?? false).isStrap)
     }
 
-    /// "Under 146 bpm for 41 of 50 min." nil without a chest strap, or too little heart rate to say.
+    /// "Up to 145 bpm for 41 of 50 min." nil without a chest strap, or too little heart rate to say.
     public static func held(_ kind: Kind, _ z: HRZoneTime?, isStrap: Bool) -> String? {
         guard isStrap, let z, z.outcome == "ok", z.zones.count >= 2 else { return nil }
         let known = z.totalS - z.uncoveredS
@@ -71,9 +71,9 @@ public struct PlannedRunZone: Equatable, Sendable {
         func minutes(_ s: Int) -> Int { Int((Double(s) / 60).rounded()) }
         switch kind {
         case .easy:
-            guard let top = z.zones.first(where: { $0.zone == 2 })?.high else { return nil }
+            guard let top = z.zones.first(where: { $0.zone == 2 })?.high.map({ Int(HeartZone.top(2, $0)) }) else { return nil }
             let under = z.zones.filter { $0.zone <= 2 }.reduce(0) { $0 + $1.seconds }
-            return minutes(under) == minutes(known) ? "Under \(Int(top.rounded())) bpm all the way." : "Under \(Int(top.rounded())) bpm for \(minutes(under)) of \(minutes(known)) min."
+            return minutes(under) == minutes(known) ? "Up to \(top) bpm all the way." : "Up to \(top) bpm for \(minutes(under)) of \(minutes(known)) min."
         case .threshold:
             guard let four = z.zones.first(where: { $0.zone == 4 }) else { return nil }
             // Warming up belongs to it, so no share is made of it.

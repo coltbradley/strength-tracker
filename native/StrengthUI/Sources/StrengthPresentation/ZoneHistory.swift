@@ -59,7 +59,8 @@ public struct ZoneHistory: Equatable, Sendable {
         func chart(_ kind: Chart.Kind, _ of: (ZoneChange) -> ZoneSetVerdict?) -> Chart? {
             let edges = all.map { c -> [Int: Double] in
                 guard let v = of(c), v.outcome == "ok" else { return [:] }
-                return Dictionary((v.zones ?? []).compactMap { z in z.high.map { (z.zone, kind == .heart ? $0 : unit.seconds($0)) } }, uniquingKeysWith: { a, _ in a })
+                if kind == .heart { return HeartZone.tops(v) }
+                return Dictionary((v.zones ?? []).compactMap { z in z.high.map { (z.zone, unit.seconds($0)) } }, uniquingKeysWith: { a, _ in a })
             }
             var steps: [Step] = [], moved: [Int] = []
             for i in all.indices {

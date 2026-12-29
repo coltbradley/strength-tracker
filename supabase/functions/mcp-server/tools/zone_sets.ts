@@ -82,6 +82,11 @@ interface ZoneChange {
 }
 /** Where zones 1 to 4 end; null without zones. */
 const ends = (v: ZoneVerdict | null): number[] | null => v?.zones?.flatMap((z) => (z.high === null ? [] : [z.high])) ?? null;
+/** By heart rate, the last beat still in the zone, as the app says it; zone 4 ends at the threshold itself. */
+const heartEnds = (v: ZoneVerdict | null): number[] | null =>
+  v?.zones?.flatMap((z) => (z.high === null ? [] : [z.zone === 4 ? z.high : z.high - 1])) ?? null;
+const EDGE_READING = "A stored HR edge (zones.hr, an aet_hr value) is the first beat of the next zone. The app shows the last beat " +
+  "still in the zone, one less: an aet_hr of 151 is \"zone 2 ends at 150\". Say it that way. An lthr is said as it is.";
 
 interface Verdict {
   outcome: string;
@@ -140,7 +145,7 @@ export function registerGetZoneSets(server: McpServer, db: Db, ctx: RequestConte
             zones: z ? { hr: z.hr ?? null, speed: z.speed ?? null, power: z.power ?? null, noise: z.noise ?? null } : null,
             history: ((must(timeline, "history") ?? []) as ZoneChange[]).map((c) => ({
               from: c.from,
-              hr_zone_ends_bpm: ends(c.hr),
+              hr_zone_ends_bpm: heartEnds(c.hr),
               speed_zone_ends_mps: ends(c.speed),
               power_zone_ends_w: ends(c.power),
               changed: c.anchors.filter((a) => c.changed.includes(a.zone_set_id))
@@ -148,7 +153,7 @@ export function registerGetZoneSets(server: McpServer, db: Db, ctx: RequestConte
             })),
           },
           metadata: {
-            note: ANCHOR_READING + " Proposals are NOT anchors until the athlete confirms them in the app.",
+            note: ANCHOR_READING + " " + EDGE_READING + " Proposals are NOT anchors until the athlete confirms them in the app.",
           },
         });
       }),
@@ -196,7 +201,8 @@ export function resolveInput(method: string, a: Record<string, unknown>): Record
         case "critical_power":
           return has("watts") ? { watts: a.watts } : null;
         default:
-          return has("bpm") ? { bpm: a.bpm, ...(a.zone_floor === undefined ? {} : { zone_floor: a.zone_floor }) } : null;
+          // The athlete names the last beat in zone 2; the edge kept is the beat after it.
+          return has("bpm") ? { bpm: (a.bpm as number) + (a.anchor === "aet_hr" ? 1 : 0), ...(a.zone_floor === undefined ? {} : { zone_floor: a.zone_floor }) } : null;
       }
     default:
       return null;
@@ -242,8 +248,8 @@ export function registerProposeZoneSet(server: McpServer, db: Db, ctx: RequestCo
         "under 5% means that HR is at or below AeT) or maf (180 - age, only " +
         "when they have no LTHR); critical_power by cp_efforts (2-3 efforts of " +
         "3-12 min from ONE power source). When they want to SET a zone " +
-        "themselves, use by_hand with the number they name (aet_hr is where " +
-        "zone 2 ends, lthr where zone 4 ends; zone_floor is where that zone " +
+        "themselves, use by_hand with the number they name (aet_hr: the last beat " +
+        "in zone 2, and the server keeps the next one as the edge; lthr where zone 4 ends; zone_floor is where that zone " +
         "starts, only if they say), or max_hr for both heart-rate anchors from " +
         "their highest heart rate (a rough guide; say so). They can also edit " +
         "their zones in the app, under Running, Your zones. The value is computed by the " +
@@ -382,7 +388,7 @@ export function registerProposeZoneSet(server: McpServer, db: Db, ctx: RequestCo
             provenance_note: duplicate
               ? "The identical proposal already waiting keeps the provenance it was stored with."
               : provenance.note,
-            note: "Proposed, NOT confirmed. It is not the athlete's anchor until they confirm it in the app; " +
+            note: (anchor === "aet_hr" ? EDGE_READING + " " : "") + "Proposed, NOT confirmed. It is not the athlete's anchor until they confirm it in the app; " +
               "confirming replaces current_anchor. You cannot confirm it.",
           },
         });

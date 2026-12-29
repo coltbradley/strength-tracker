@@ -10924,6 +10924,11 @@ page: Program has them, and there they can be opened.
   where the runs say 6:01, so they stand apart as "Paces for hard running", threshold and faster; the change picture, a planned easy run and the
   coach's tool text follow the same rule. Without heart-rate zones the pace zones stay the zones. A planned run shows the pace only when the
   runs are already on the phone.
+- **One number for where a zone ends.** An edge is stored as the first beat of the next zone (151). Everything said, charted or proposed is
+  the last beat still in the zone (150), as the list of zones shows it: `HeartZone.top`, the one function for it. The pace and power
+  at the top of zone 2 are worked out at that beat too, not only labelled with it. The app calls the aerobic threshold "top of
+  zone 2" for the same reason. Zone 4 ends at the threshold, which keeps its own number (168). The coach's tool takes and gives the
+  last beat as well, and keeps the edge one higher.
 - **Our own threshold, and the watch's beside it.** `threshold_from_runs` is the one function for the threshold heart rate worked out
   from the athlete's own races of 30 to 60 minutes and 30-minute trials. Of the watch it uses measured heart rate and time only: a race's
   average heart rate is the device's average of its own beats. The top of zone 2 comes from the drift of steady flat runs, critical speed

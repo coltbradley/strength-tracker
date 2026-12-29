@@ -8,9 +8,22 @@ import Foundation
 import StrengthCore
 import StrengthReads
 
+/// Zones are kept half open: `high` is the first beat of the next one. What is
+/// said, charted or proposed is the beat a runner keeps to: the last one still
+/// in the zone. Zone 4 ends at the threshold, which keeps its own number.
+public enum HeartZone {
+    public static func top(_ zone: Int, _ high: Double) -> Double { zone == 4 ? high.rounded() : high.rounded() - 1 }
+    static func tops(_ v: ZoneSetVerdict?) -> [Int: Double] {
+        guard let v, v.outcome == "ok" else { return [:] }
+        return Dictionary((v.zones ?? []).compactMap { z in z.high.map { (z.zone, top(z.zone, $0)) } }, uniquingKeysWith: { a, _ in a })
+    }
+}
+
 public struct ThresholdCard: Identifiable, Equatable, Sendable {
     public var id: String
     public var name: String
+    /// "your lactate threshold", "the top of your zone 2".
+    var said: String
     /// "168 bpm", "Not set".
     public var value: String
     public var isSet: Bool
@@ -86,8 +99,8 @@ public struct RunningZonesModel: Equatable, Sendable {
     }
     /// The one thing about them to see at once: which threshold is out of date.
     public var stale: String? {
-        let old = thresholds.filter(\.isStale).map { $0.name.lowercased() }
-        return old.isEmpty || zones.isEmpty ? nil : "Your \(old.joined(separator: " and ")) \(old.count == 1 ? "is" : "are") out of date, so these may be too. Worth a retest."
+        let old = thresholds.filter(\.isStale).map(\.said)
+        return old.isEmpty || zones.isEmpty ? nil : "\(Self.sentence(old)) \(old.count == 1 ? "is" : "are") out of date, so these may be too. Worth a retest."
     }
     public static let none = "No zones yet. Set them from your highest heart rate or your own numbers, or confirm a threshold your runs suggest."
 
@@ -118,7 +131,7 @@ public struct RunningZonesModel: Equatable, Sendable {
             proposals: d.proposals.filter { $0.id != d.opinions?.watch?.id }.map { proposal($0, timeZone) }, thresholds: cards,
             tables: [heartRate(d), pace(d), power(d)],
             // Of the edges as they are: one moved a moment ago has no pace yet.
-            lately: lately.filter { p in d.zones.hr?.zones?.contains { $0.zone == p.zone && $0.high == p.bpm } == true }
+            lately: lately.filter { p in HeartZone.tops(d.zones.hr)[p.zone] == p.bpm }
         )
     }
 
@@ -126,12 +139,17 @@ public struct RunningZonesModel: Equatable, Sendable {
 
     static func name(_ anchor: String) -> String { RunIntensityModel.anchorNames[anchor] ?? "A threshold this version does not know" }
 
+    static func said(_ anchor: String) -> String { anchor == "aet_hr" ? "the top of your zone 2" : "your \(name(anchor).lowercased())" }
+
+    static func sentence(_ some: [String]) -> String { some.joined(separator: " and ").capitalizedFirst }
+
     static func value(_ anchor: String, _ v: Double?) -> String {
         guard let v else { return "unknown" }
         return switch anchor {
         case "critical_speed": EnduranceText.pace(v) ?? "unknown"
         case "critical_power": "\(EnduranceText.whole(v)) W"
-        case "aet_hr", "lthr": "\(EnduranceText.whole(v)) bpm"
+        case "aet_hr": "\(EnduranceText.whole(HeartZone.top(2, v))) bpm"
+        case "lthr": "\(EnduranceText.whole(v)) bpm"
         default: "unknown"
         }
     }
@@ -163,7 +181,7 @@ public struct RunningZonesModel: Equatable, Sendable {
         default: "Entered by you\(confirmed)."
         }
         return ThresholdCard(
-            id: a.id, name: name(a.anchor), value: value(a.anchor, a.value), isSet: true, isStale: a.stale,
+            id: a.id, name: name(a.anchor), said: said(a.anchor), value: value(a.anchor, a.value), isSet: true, isStale: a.stale,
             lines: [
                 a.inUse ? nil : "Kept but not used: it is not from the power source you chose.",
                 how(a.method, a.confidence, a.measuredOn), source(a.anchor, a.powerSource), reserve(a.dPrimeM, a.wPrimeJ), origin,
@@ -194,7 +212,7 @@ public struct RunningZonesModel: Equatable, Sendable {
             ? noPower
             : "No value is confirmed."
         let waiting = d.proposals.contains { $0.anchor == anchor } ? "A proposed value is waiting. It is not used." : nil
-        return ThresholdCard(id: anchor, name: name(anchor), value: "Not set", isSet: false, isStale: false,
+        return ThresholdCard(id: anchor, name: name(anchor), said: said(anchor), value: "Not set", isSet: false, isStale: false,
                              lines: [line, waiting].compactMap { $0 }, staleness: nil)
     }
 
@@ -211,9 +229,9 @@ public struct RunningZonesModel: Equatable, Sendable {
 
     /// A stale threshold still sets the zones; the zones say so.
     static func warning(_ used: [ZoneAnchor]) -> String? {
-        let stale = used.filter(\.stale).map { name($0.anchor).lowercased() }
+        let stale = used.filter(\.stale).map { said($0.anchor) }
         if stale.isEmpty { return nil }
-        return "Your \(stale.joined(separator: " and ")) \(stale.count == 1 ? "is" : "are") stale, so these zones may be out of date."
+        return "\(sentence(stale)) \(stale.count == 1 ? "is" : "are") stale, so these zones may be out of date."
     }
 
     static func waiting(_ d: RunningZones, _ anchors: [String]) -> String {
@@ -226,14 +244,14 @@ public struct RunningZonesModel: Equatable, Sendable {
         if let v = d.zones.hr, v.outcome != "ok", let low = aet?.value, let high = lthr?.value {
             return ZoneTable(title: title, rows: [], lines: [ZoneTimeModel.tooClose(Int(low.rounded()), Int(high.rounded()))])
         }
-        let basis = [aet, lthr].compactMap { $0 }.map { "\(name($0.anchor).lowercased()), \(value($0.anchor, $0.value))" }
+        let basis = [aet, lthr].compactMap { $0 }.map { "\(said($0.anchor)), \(value($0.anchor, $0.value))" }
         return table(
             title, d.zones.hr,
-            none: "None until an aerobic or a lactate threshold is confirmed.\(waiting(d, ["aet_hr", "lthr"]))",
+            none: "None until the top of zone 2 or a lactate threshold is confirmed.\(waiting(d, ["aet_hr", "lthr"]))",
             range: { ZoneTimeModel.range(HRZone(zone: $0.zone, low: $0.low, high: $0.high, seconds: 0)) },
             lines: [
-                basis.isEmpty ? nil : "From your \(basis.joined(separator: ", and your ")).",
-                aet?.method == "maf" ? "Your aerobic threshold is estimated from your age, not measured." : nil,
+                basis.isEmpty ? nil : "From \(basis.joined(separator: ", and ")).",
+                aet?.method == "maf" ? "The top of your zone 2 is estimated from your age, not measured." : nil,
                 d.zones.hr?.estimated == true ? ZoneTimeModel.estimatedLine : nil,
                 lthr == nil ? ZoneTimeModel.noUpperZones : nil,
                 warning([aet, lthr].compactMap { $0 }),

@@ -245,7 +245,7 @@ public struct PowerTrend: Equatable, Sendable {
         let cp = anchors.first { $0.anchor == "critical_power" && $0.inUse }
         guard !all.isEmpty || cp != nil else { return nil }
         // The page's pace and these watts are of one heart rate, the top of zone 2 where enough runs reach it. Without a pace the watts look for it alone, for climbs count for them.
-        let top = anchors.first { $0.anchor == "aet_hr" && $0.inUse }?.value
+        let top = anchors.first { $0.anchor == "aet_hr" && $0.inUse }?.value.map { HeartZone.top(2, $0) }
         let alone = held == nil ? top.flatMap { RunPower.atHeart($0, digests, runs: runs, timeZone: timeZone) }.flatMap { $0.points.count >= Fitness.fewest ? $0 : nil } : nil
         let isTop = held?.isAtEdge == true || alone != nil
         let found = alone ?? RunPower.atHeart(held?.bpm, digests, runs: runs, timeZone: timeZone)
@@ -255,7 +255,7 @@ public struct PowerTrend: Equatable, Sendable {
             if isTop, top != nil, let now = found.now, let up = found.uphill {
                 out.act = "On an easy climb, stay under about \(Int(((now + up) / 5).rounded(.down)) * 5) W. Your heart takes a minute or more to show what the watts show at once."
             } else if top == nil {
-                out.act = "Once your aerobic threshold is confirmed, this can say what watts to stay under on an easy climb."
+                out.act = "Once the top of your zone 2 is confirmed, this can say what watts to stay under on an easy climb."
             }
         }
         if !all.isEmpty, cp == nil || ["cp_floor", "cp_bests"].contains(cp?.method) {
