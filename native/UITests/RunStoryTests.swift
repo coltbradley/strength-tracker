@@ -19,7 +19,10 @@ final class RunStoryTests: XCTestCase {
     }
 
     private func reach(_ e: XCUIElement, in app: XCUIApplication) {
-        for _ in 0..<14 where !(e.exists && e.isHittable) { app.swipeUp() }
+        for _ in 0..<14 {
+            guard !(e.exists && e.isHittable) else { break }
+            app.swipeUp()
+        }
         XCTAssertTrue(e.exists && e.isHittable, "\(e) out of reach")
     }
 

@@ -56,7 +56,10 @@ final class ActivityFilesTests: XCTestCase {
         app.navigationBars.buttons.firstMatch.tap()
         XCTAssertTrue(app.buttons["add-activity"].waitForExistence(timeout: 5))
         let row = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Trail run' AND label CONTAINS '3.6 km'")).firstMatch
-        for _ in 0..<4 where !row.exists { app.swipeUp() }
+        for _ in 0..<4 {
+            guard !row.exists else { break }
+            app.swipeUp()
+        }
         XCTAssertTrue(row.exists, "the list was read again")
         app.terminate()
 

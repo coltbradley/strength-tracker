@@ -78,14 +78,25 @@ final class RunTerrainTests: XCTestCase {
         tapWhenReady(app.buttons["Endurance"])
         // Below the newer days, and a list makes a row only once it is near the screen.
         let run = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Long trail run'")).firstMatch
-        for _ in 0..<6 where !(run.waitForExistence(timeout: 2) && run.isHittable) { app.swipeUp() }
+        for _ in 0..<6 {
+            guard !(run.waitForExistence(timeout: 2) && run.isHittable) else { break }
+            app.swipeUp()
+        }
         tapWhenReady(run)
         if racing {
             let older = app.buttons["same-ground-r-1"]
-            for _ in 0..<4 where !(older.waitForExistence(timeout: 3) && older.isHittable) { app.swipeUp() }
+            for _ in 0..<4 {
+                guard !(older.waitForExistence(timeout: 3) && older.isHittable) else { break }
+                app.swipeUp()
+            }
             tapWhenReady(older)
             shot(app, "same-ground", theme)
-            for _ in 0..<4 where !app.buttons["run-map"].isHittable { app.swipeDown() }
+            for _ in 0..<4 {
+                // All of it below the bar with the parts: its middle is what is pressed.
+                let map = app.buttons["run-map"]
+                guard !(map.exists && map.frame.minY >= 210) else { break }
+                app.swipeDown()
+            }
         }
         tapWhenReady(app.buttons["run-map"])
         return app

@@ -34,7 +34,8 @@ final class ProgramMonthTests: XCTestCase {
 
     private func reveal(_ e: XCUIElement, _ app: XCUIApplication) {
         XCTAssertTrue(e.waitForExistence(timeout: 8), "\(e) missing")
-        for _ in 0..<20 where !e.isHittable {
+        for _ in 0..<20 {
+            guard !e.isHittable else { break }
             if e.frame.minY < 120 { app.swipeDown() } else { app.swipeUp() }
         }
         XCTAssertTrue(e.isHittable, "\(e) cannot be reached")

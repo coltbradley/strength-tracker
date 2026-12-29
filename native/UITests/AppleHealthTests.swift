@@ -11,7 +11,10 @@ final class AppleHealthTests: XCTestCase {
         XCTAssertTrue(settings.waitForExistence(timeout: 10))
         settings.tap()
         let health = app.switches["settings-apple-health"]
-        for _ in 0..<4 where !health.waitForExistence(timeout: 2) { app.swipeUp() }
+        for _ in 0..<4 {
+            guard !health.waitForExistence(timeout: 2) else { break }
+            app.swipeUp()
+        }
         XCTAssertTrue(health.exists)
         XCTAssertEqual(health.value as? String, "0")
     }

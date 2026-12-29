@@ -28,7 +28,10 @@ final class RunFuelTests: XCTestCase {
     }
 
     private func reach(_ e: XCUIElement, in app: XCUIApplication) {
-        for _ in 0..<14 where !(e.exists && e.isHittable) { app.swipeUp() }
+        for _ in 0..<14 {
+            guard !(e.exists && e.isHittable) else { break }
+            app.swipeUp()
+        }
         XCTAssertTrue(e.exists && e.isHittable, "\(e) out of reach")
     }
 
@@ -50,7 +53,8 @@ final class RunFuelTests: XCTestCase {
         let enter = app.buttons["fuel-enter"]
         reach(enter, in: app)
         // Clear of the part switch, which lies over the top of the page.
-        for _ in 0..<4 where enter.frame.minY < 260 {
+        for _ in 0..<4 {
+            guard enter.frame.minY < 260 else { break }
             let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
             from.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.65)))
         }

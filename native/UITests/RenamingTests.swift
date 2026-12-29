@@ -46,7 +46,10 @@ final class RenamingTests: XCTestCase {
         app.launch()
 
         let today = ready(app.buttons["done-activity-a-ski"])
-        for _ in 0..<8 where !today.isHittable { app.swipeUp() }
+        for _ in 0..<8 {
+            guard !today.isHittable else { break }
+            app.swipeUp()
+        }
         today.tap()
         let was = ready(app.staticTexts["activity-title"].firstMatch).label
         rename(app, "activity-rename", to: "First tracks", shot: "rename-activity", theme)

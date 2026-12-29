@@ -19,7 +19,10 @@ final class PlanEditorTests: XCTestCase {
 
     func tap(_ e: XCUIElement, _ app: XCUIApplication? = nil) {
         if !e.waitForExistence(timeout: 8), let app {
-            for _ in 0..<4 where !e.exists { app.swipeUp() }
+            for _ in 0..<4 {
+                guard !e.exists else { break }
+                app.swipeUp()
+            }
         }
         XCTAssertTrue(e.waitForExistence(timeout: 4), "\(e) missing")
         if let app, !e.isHittable { app.swipeUp() }
