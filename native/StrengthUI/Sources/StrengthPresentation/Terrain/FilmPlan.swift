@@ -255,9 +255,17 @@ public struct FilmPlan: Sendable {
             for _ in 0..<8 {
                 let view = lens.view(c), at = view.places(sample, width / height)
                 guard let left = at.map(\.x).min(), let right = at.map(\.x).max(), let top = at.map(\.y).min(), let foot = at.map(\.y).max() else { break }
-                let window = view.window(width / height), most = at.reduce(0) { $0 + $1.x } / Float(at.count), x = (left + right) / 4 + most / 2
-                c.target += window.right * ((2 * x - 1) * c.distance) - window.up * ((top + foot - room.low.y - room.top.y) * c.distance)
-                c.distance = min(26, max(5, c.distance * max(2 * max(right - x, x - left) / (room.top.x - room.low.x), (foot - top) / (room.top.y - room.low.y))))
+                // In small steps: the Mac's compiler gives up on these as one.
+                let window = view.window(width / height)
+                let most: Float = at.reduce(Float(0)) { $0 + $1.x } / Float(at.count)
+                let x: Float = (left + right) / 4 + most / 2
+                let across: Float = (2 * x - 1) * c.distance
+                let down: Float = (top + foot - room.low.y - room.top.y) * c.distance
+                c.target += window.right * across
+                c.target -= window.up * down
+                let wide: Float = 2 * max(right - x, x - left) / (room.top.x - room.low.x)
+                let tall: Float = (foot - top) / (room.top.y - room.low.y)
+                c.distance = min(26, max(5, c.distance * max(wide, tall)))
             }
             // Never from inside a hill.
             while c.tilt < 1, let ground = sight.ground(c.position.x, c.position.z), c.position.y < ground + 0.35 { c.tilt += 0.03 }
