@@ -20181,6 +20181,11 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     };
     assertEq([await strap(39, 155), await strap(38, 145), await strap(3, 155)],
       ["Run, as usual. 1 h.", "Easy run, as expected. 1 h.", "Easy run, as expected. 1 h."], "155 was zone 3 then and is zone 2 now");
+    // Reps with jogs between them: a low average, and nobody's easy run.
+    const reps = await run(Z, 2, 60, { up: 5, down: 5 });
+    await db.query(`update activities set avg_hr = 145, sport = 'track' where id = $1`, [reps]);
+    await asUser(Z, `insert into activity_annotations (user_id, activity_id, hr_source) values ($1, $2, 'chest_strap')`, [Z, reps]);
+    assertEq((await status(Z, reps)).headline, "Run, as usual. 1 h.", "a track session is not called easy by its average");
   });
 
   await check("run status and readiness: another athlete and anon are refused; the service role reads the same; invoker, nothing stored", async () => {

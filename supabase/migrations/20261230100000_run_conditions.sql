@@ -811,7 +811,8 @@ begin
       -- Easy by the plan, their rating or a strap; never when they rated it hard. By
       -- the zones of the run's own day, as its zone card (activity_hr_zone_time).
       select coalesce(a.perceived_rpe, 0) <= 6 and (v_label in ('easy', 'recovery') or a.perceived_rpe <= 4
-             or (t.strap and t.avg_hr < (select z.value from public.zone_set_on(p_user, 'aet_hr', null, t.run_on) z)))
+             -- On a track the jogs between reps bring the average down: it does not say easy.
+             or (t.strap and a.sport <> 'track' and t.avg_hr < (select z.value from public.zone_set_on(p_user, 'aet_hr', null, t.run_on) z)))
         into v_easy from v_live_activities a where a.id = t.activity_id and a.user_id = p_user;
       v_words := case when t.minutes >= 90 then 'Long run' when v_easy then 'Easy run' else 'Run' end;
       v_head := v_words || -- A planned key or long day that was not done at its length is only told.
