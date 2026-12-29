@@ -173,12 +173,19 @@ jobs:
   # The app is built with a placeholder server and key. The UI tests run in the
   # app's offline demo modes and must never reach a real project.
   iphone-app:
-    name: iPhone app build + UI tests (simulator)
+    name: iPhone app build + UI tests (simulator, part ${{ matrix.part }} of 4)
     permissions:
       contents: read
     runs-on: macos-26
-    # Every screen in light and dark: about 75 minutes with the maps and films
-    # (a good run was cut off at 75 on 2026-12-28). Only a hang takes longer.
+    # Every screen in light and dark, a quarter of the tests on each of four
+    # machines: one alone was cut off at 110 minutes on 2026-12-29 with 22 of 88
+    # done. native/scripts/ui-test-part.sh reads the tests from the sources, so a
+    # new one is always in one of the parts. A public repository pays nothing for
+    # these machines. One part failing does not stop the others.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
     timeout-minutes: 110
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
@@ -226,9 +233,13 @@ jobs:
       - name: UI tests
         run: |
           cd native
+          scripts/ui-test-part.sh ${{ matrix.part }} 4 > "$RUNNER_TEMP/part"
+          only=()
+          while read -r one; do only+=("$one"); done < "$RUNNER_TEMP/part"
+          echo "${#only[@]} tests in this part"
           xcodebuild -project StrengthApp.xcodeproj -scheme StrengthApp \
             -destination "platform=iOS Simulator,id=$SIMULATOR" -derivedDataPath "$RUNNER_TEMP/ios" \
-            CODE_SIGNING_ALLOWED=NO test-without-building
+            CODE_SIGNING_ALLOWED=NO "${only[@]}" test-without-building
       # The walkthrough's pictures (made-up data only), so a session without a
       # Mac can see the screens it changed.
       - name: Collect the walkthrough screenshots
@@ -239,7 +250,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
-          name: walkthrough-screenshots
+          name: walkthrough-screenshots-${{ matrix.part }}
           path: ${{ runner.temp }}/screens
           retention-days: 7
           if-no-files-found: warn
