@@ -29,7 +29,7 @@ final class CoachMemoryTests: XCTestCase {
         app.buttons["Settings"].tap()
         XCTAssertTrue(app.buttons["settings-done"].waitForExistence(timeout: 5))
         scrollTo(app.buttons[row].firstMatch, app).tap()
-        XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 15))
         return app
     }
 

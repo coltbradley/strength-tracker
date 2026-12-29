@@ -11110,8 +11110,15 @@ critical power, which sets the power zones, never as a figure to compare with an
   The fog that lies round the block from low down is gone from up there, because it was a grey sheet under everything.
 - **The ground ends on one even curve,** land, water, trees and houses alike. In Tabletop and Ink and wash it keeps its straight cut.
 - **The title stands at the top and the numbers at the foot,** clear of the ground, and no name lies across the route in the first and the last
-  picture. The credit has all its words, at 10 points at the bottom edge.
+  picture. The credit has all its words, at 9 points at the bottom edge.
 - **A wood has the shape of its hill:** lighter where that faces the sun.
+- **The dot stays about the middle,** 35 to 60% down and 25 to 75% across, at least 95% of the time while the camera follows.
+  Before, any place clear of the words was as good as another, so the dot lay at the upper edge with half a picture of roofs below it.
+- **The line must also look wide enough at the dot.** It lies on the ground, so it is thin where it runs across a low view; the camera
+  then stands higher, and comes nearer where the dot is on the far side. At its thinnest 5% of the time it is three quarters of its
+  middle width or more.
+- **On a ski day the dot is 1.6 times as large,** because the camera has to stand further back from a day that covers a mountain in seconds. In
+  golden hour a lift is a light blue: the dark one was lost on the trees.
 
 ## 2026-12-28: Weather of a run, and one correction for heat (feat/run-conditions)
 

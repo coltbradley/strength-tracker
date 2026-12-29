@@ -74,6 +74,8 @@ public struct SceneFrame: Sendable {
     public var head = SIMD3<Float>(0, 0, 0)
     /// Points across on the screen, at the place the camera looks at.
     var linePoints: Float = Self.usualPoints
+    /// How much larger than usual the light at the end of the line is.
+    public var spark: Float = 0
     /// How strongly each name on the ground shows (NameSight).
     public var names: [Float] = []
     public var airSteps = 16
@@ -125,7 +127,7 @@ public struct SceneFrame: Sendable {
             ("clouds", SIMD4(top + look.land.air.cloudUp, look.land.air.clouds, look.exposure, look.land.snow)),
             ("flakes", SIMD4(flakes ? look.flakes.much : 0, look.flakes.falls, look.flakes.drifts, look.flakes.size)),
             ("flakeC", of(look.flakes.colour, look.flakes.glow)),
-            ("lineEdge", of(look.lineEdge)),
+            ("lineEdge", of(look.lineEdge, spark)),
             ("lineRim", of(look.lineRim)),
             ("trail", of(look.trail, 1)),
             ("trailEdge", look.trailEdge),
