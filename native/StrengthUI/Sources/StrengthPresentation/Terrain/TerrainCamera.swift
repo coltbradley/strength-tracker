@@ -175,7 +175,8 @@ public struct TerrainCamera: Equatable, Sendable {
     /// Three quarters from above with the whole run in sight. Of the views from
     /// the southern side, the one that comes closest wins, and one that looks
     /// up at the hills rather than down from them wins over one that does not.
-    public static func opening(_ model: TerrainModel, width: Float, height: Float) -> TerrainCamera {
+    /// `covered` is how much of the foot of the picture is under something else.
+    public static func opening(_ model: TerrainModel, width: Float, height: Float, covered: Float = 0) -> TerrainCamera {
         let points = model.line.flatMap { $0 }
         func middle(_ of: (SIMD3<Float>) -> Float) -> Float {
             let all = points.map(of)
@@ -184,7 +185,7 @@ public struct TerrainCamera: Equatable, Sendable {
         let target = SIMD3(middle { $0.x }, middle { $0.y }, middle { $0.z })
         // A long run needs no more than this many points to be framed.
         let sample = stride(from: 0, to: points.count, by: max(1, points.count / 200)).map { points[$0] } + points.suffix(1)
-        let slope = model.fall
+        let slope = model.fall, free = height * (1 - covered), top = (height - free) / 2
         var best: (camera: TerrainCamera, score: Float)?
         for degrees in stride(from: Float(-60), through: 60, by: 15) {
             var camera = TerrainCamera(target: target, turn: degrees * .pi / 180, tilt: 36 * .pi / 180, distance: 60)
@@ -194,7 +195,7 @@ public struct TerrainCamera: Equatable, Sendable {
                 let fits = sample.allSatisfy { p in
                     guard let at = camera.screen(p, width: width, height: height) else { return false }
                     // Room for the labels above the line and the words below it.
-                    return at.x > width * 0.09 && at.x < width * 0.91 && at.y > height * 0.16 && at.y < height * 0.83
+                    return at.x > width * 0.09 && at.x < width * 0.91 && at.y > top + free * 0.16 && at.y < top + free * 0.83
                 }
                 if fits { far = camera.distance } else { near = camera.distance }
             }
@@ -205,7 +206,10 @@ public struct TerrainCamera: Equatable, Sendable {
             let score = far * (1 - 0.15 * (slope * front).sum()) * (abs(degrees) < 20 ? 1.1 : 1) * (1.2 - 0.2 * cosine(camera.turn - 0.7))
             if best == nil || score < best!.score { best = (camera, score) }
         }
-        return (best?.camera ?? TerrainCamera(target: target, turn: 0.5, tilt: 0.8, distance: 25)).above(model)
+        var out = (best?.camera ?? TerrainCamera(target: target, turn: 0.5, tilt: 0.8, distance: 25)).above(model)
+        // Up into the part that is seen.
+        if covered > 0 { out.target -= out.up * (top * pointSize(at: out.distance, height: height)) }
+        return out
     }
 
     /// Whether the ground hides a point from the camera.

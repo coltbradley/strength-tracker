@@ -25,6 +25,8 @@ public struct SceneLine: Sendable {
     /// A ski day's runs, lifts and climbs in order; none on any other.
     let legs: [Leg]
     private let unitsPerMetre: Float
+    /// Its first and last part were left off.
+    public private(set) var hidesEnds = false
     /// Where a film comes closer and where it stands back (FilmStory), -1 to 1 along it.
     private(set) var story: [Float] = []
 
@@ -68,6 +70,7 @@ public struct SceneLine: Sendable {
         }
         self = hideEnds ? whole.withoutEnds(model) : whole
         guard !pieces.isEmpty else { return nil }
+        hidesEnds = hideEnds
         story = told(model)
     }
 

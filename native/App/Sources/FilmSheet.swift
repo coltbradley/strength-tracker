@@ -229,12 +229,13 @@ private struct ChipSightView: UIViewRepresentable {
 }
 
 extension View {
-    /// The film's sheet and the film, for a map of any kind: put up by `askForFilm`.
+    /// The film's sheet, the film and the page of a still picture, for a map of any kind: put up by `askForFilm`.
     @ViewBuilder func makesFilms(of route: RouteDrawing?, in folder: URL, _ asks: TerrainAsks) -> some View {
         @Bindable var asks = asks
         if let route {
             sheet(isPresented: $asks.filming) { FilmSheet(route: route, folder: folder, base: asks.base) }
                 .filmViewer($asks.film)
+                .makesPictures(of: route, in: folder, asks)
         } else {
             self
         }
@@ -255,7 +256,8 @@ struct FilmHere: View {
             Button { asks.askForFilm(card) } label: { Label(isReady ? FilmText.ready : FilmText.ask, systemImage: isReady ? "play.fill" : "film") }
                 .buttonStyle(LinkButtonStyle())
                 .accessibilityIdentifier("film-here")
-                .makesFilms(of: route, in: folder, asks)
+                .sheet(isPresented: $asks.filming) { FilmSheet(route: route, folder: folder, base: asks.base) }
+                .filmViewer($asks.film)
         }
     }
 }

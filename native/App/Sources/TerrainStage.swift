@@ -18,12 +18,21 @@ struct TerrainView: UIViewRepresentable {
     /// A finger moved the map.
     let taken: () -> Void
     let tapped: () -> Void
+    /// Whoever takes a picture of this view, and the part of its foot that will be under words.
+    var seat: TerrainSeat?
+    var covered: Float = 0
 
-    func makeUIView(context: Context) -> TerrainStage { TerrainStage(set, tint: tint, gradesAreDark: gradesAreDark, returns: returns) }
+    func makeUIView(context: Context) -> TerrainStage {
+        let stage = TerrainStage(set, tint: tint, gradesAreDark: gradesAreDark, returns: returns, start: seat?.start)
+        stage.covered = covered
+        seat?.stage = stage
+        return stage
+    }
 
     func updateUIView(_ view: TerrainStage, context: Context) {
         view.tapped = tapped
         view.taken = taken
+        view.covered = covered
         view.wear(set, tint: tint, gradesAreDark: gradesAreDark)
         view.follow(play, isFree: isFree)
         view.whole(returns)
@@ -31,6 +40,16 @@ struct TerrainView: UIViewRepresentable {
     }
 
     static func dismantleUIView(_ view: TerrainStage, coordinator: ()) { view.close() }
+}
+
+/// Where a view can be found by whoever takes a picture of it.
+@MainActor final class TerrainSeat {
+    fileprivate(set) weak var stage: TerrainStage?
+    /// Where another view of the same ground was looking from, and how high it was.
+    var start: (camera: TerrainCamera, height: Float)?
+
+    /// Its view now, for another to start from; none while nobody moved it.
+    var view: (camera: TerrainCamera, height: Float)? { stage?.placed }
 }
 
 /// The model, its light and the camera a finger moves.
@@ -50,6 +69,11 @@ final class TerrainStage: UIView, UIGestureRecognizerDelegate, MTKViewDelegate {
     private var marked: RouteDrawing.Place?
     private var rival: RouteDrawing.Place?
     private var camera: TerrainCamera?
+    /// Of its height, how much of the foot is under words; the whole run is shown above that.
+    var covered: Float = 0 {
+        didSet { if covered != oldValue, camera != nil, isWhole { goHome() } }
+    }
+    private var start: (camera: TerrainCamera, height: Float)?
     /// Nobody moved the view since the whole run was shown.
     private var isWhole = true
     /// The size it was last laid out in, and where its middle was in the window.
@@ -86,7 +110,8 @@ final class TerrainStage: UIView, UIGestureRecognizerDelegate, MTKViewDelegate {
     private var width: Float { Float(bounds.width) }
     private var height: Float { Float(bounds.height) }
 
-    init(_ set: SceneSet, tint: TintKind?, gradesAreDark: Bool, returns: Int) {
+    init(_ set: SceneSet, tint: TintKind?, gradesAreDark: Bool, returns: Int, start: (camera: TerrainCamera, height: Float)? = nil) {
+        self.start = start
         painter = TerrainPainter(set, tint: tint, gradesAreDark: gradesAreDark)
         self.returns = returns
         super.init(frame: .zero)
@@ -138,7 +163,7 @@ final class TerrainStage: UIView, UIGestureRecognizerDelegate, MTKViewDelegate {
         // iOS ends an app that draws while it is not in front.
         guard window != nil, UIApplication.shared.applicationState != .background, let camera = camera?.above(model) else { return }
         // The names follow the text size of the phone.
-        painter.draw(camera, width: width, height: height, type: UIFontMetrics(forTextStyle: .caption1).scaledValue(for: 1), atOnce: isResizing) { [weak self] shown in
+        painter.draw(camera, width: width, height: height, type: Self.type, atOnce: isResizing) { [weak self] shown in
             // The UI test takes its picture once everything it shows was drawn.
             guard let self, self.painter.worn === shown, self.accessibilityValue == nil else { return }
             self.accessibilityValue = "Drawn"
@@ -266,9 +291,10 @@ final class TerrainStage: UIView, UIGestureRecognizerDelegate, MTKViewDelegate {
         guard width > 80, height > 80 else { return }
         let wasShown = refit()
         if camera == nil {
-            let first = home
-            camera = first
-            if !UIAccessibility.isReduceMotionEnabled {
+            let first = home, given = start.map { $0.camera.turned(from: $0.height, to: height, home: first) }
+            camera = given ?? first
+            isWhole = given == nil
+            if given == nil, !UIAccessibility.isReduceMotionEnabled {
                 // A short approach, so it is seen to be solid.
                 var far = first
                 far.turn -= 0.5
@@ -311,7 +337,23 @@ final class TerrainStage: UIView, UIGestureRecognizerDelegate, MTKViewDelegate {
         return true
     }
 
-    private var home: TerrainCamera { TerrainCamera.opening(model, width: width, height: height) }
+    private var home: TerrainCamera { TerrainCamera.opening(model, width: width, height: height, covered: covered) }
+
+    /// None before it is laid out, or while it shows the whole run as it would by itself.
+    var placed: (camera: TerrainCamera, height: Float)? {
+        guard !isWhole, height > 80, let camera else { return nil }
+        return (camera, height)
+    }
+
+    var hidesEnds: Bool { painter.worn.dressing.line.hidesEnds }
+
+    /// What is seen now, so many pixels wide, without the playhead's marks.
+    func still(wide: Int) async throws -> CGImage {
+        guard let camera = move?.to ?? camera else { throw SceneFailure.stopped }
+        return try await painter.still(camera.above(model), width: width, height: height, wide: wide, type: Self.type)
+    }
+
+    private static var type: CGFloat { UIFontMetrics(forTextStyle: .caption1).scaledValue(for: 1) }
 
     func whole(_ count: Int) {
         guard count != returns else { return }

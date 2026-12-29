@@ -234,6 +234,39 @@ struct SceneLineTests {
         #expect(abs(less.metres / small.metres - Double(SceneLine.leastShare)) < 0.05)
     }
 
+    @Test("a picture without the ends of the way has no sign that says where they are")
+    func endSigns() throws {
+        let whole = try Scene(), cut = try Scene(hideEnds: true), hidden = SceneLine.hiddenM * whole.model.unitsPerMetre
+        let ends = [whole.model.line.first!.first!, whole.model.line.last!.last!]
+        var kinds: Set<String> = []
+        for turn in 0..<8 {
+            var c = TerrainCamera.opening(whole.model, width: 360, height: 450)
+            c.turn += Float(turn) * .pi / 4
+            func signs(_ line: SceneLine) -> [SceneSigns.Shown] {
+                SceneSigns.standing(whole.model, camera: c, width: 360, height: 450, names: true, line: line, scale: 1, advance: advance)
+            }
+            kinds.formUnion(signs(whole.line).flatMap(\.lines).map(\.text))
+            for sign in signs(cut.line) {
+                let said = sign.lines.map(\.text).joined()
+                #expect(!said.contains("Start") && !said.contains("Finish"))
+                if said.allSatisfy(\.isNumber) { #expect(ends.allSatisfy { TerrainModel.flat($0, sign.at) >= hidden }) }
+            }
+        }
+        #expect(kinds.contains { $0.contains("Start") || $0.contains("Finish") })
+    }
+
+    @Test("over words at the foot, the whole run opens in the part that is seen")
+    func covered() throws {
+        let s = try Scene(), wide: Float = 400
+        for (high, covered) in [(Float(500), Float(0.45)), (400, 0.4), (711, 0.35)] {
+            let view = SceneView(TerrainCamera.opening(s.model, width: wide, height: high, covered: covered))
+            let seen = s.line.pieces.flatMap { $0 }.compactMap { view.place($0, wide / high) }
+            #expect(seen.allSatisfy { $0.x > 0 && $0.x < 1 && $0.y > 0 && $0.y < 1 - covered }, "\(high)")
+            let top = seen.map(\.y).min()!, foot = seen.map(\.y).max()!, across = seen.map(\.x).max()! - seen.map(\.x).min()!
+            #expect(foot - top > (1 - covered) * 0.45 || across > 0.6, "\(high): too small")
+        }
+    }
+
     @Test("names lie beside gentle trails, and nothing runs through them")
     func names() throws {
         let s = try Scene { _, _ in 100 }

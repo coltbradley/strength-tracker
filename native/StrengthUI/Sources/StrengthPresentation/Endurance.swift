@@ -436,6 +436,9 @@ public struct ActivityDetailModel: Equatable, Sendable {
             model.timeline = RouteTimeline(a, d, route: route, charts: charts.charts, timeZone: timeZone)
             model.route?.tints = model.timeline?.tints(grades: route.grades, zones: d.hrZones) ?? [RouteTint(route.grades)].compactMap { $0 }
             model.route?.strands = route.passes()
+            let long = Dates.instant(a.startedAt).map { Dates.localDate($0, timeZone) }.map { "\(Dates.shortDay($0)) \($0.prefix(4))" }
+            model.route?.picture = RoutePicture(a, day: long, card: route.card?.figures ?? [])
+            model.route?.picture?.add(model.timeline, model.splits)
         }
         return model
     }
@@ -758,6 +761,8 @@ public struct RouteDrawing: Equatable, Sendable {
     public internal(set) var strands: RouteStrands?
     /// What a film of this run says about it.
     public internal(set) var card: RunCard?
+    /// What a still picture of it can say.
+    public internal(set) var picture: RoutePicture?
     /// Metres in one unit of the square.
     var metresPerUnit: Double
     /// Every kilometre marker the server gave, in both units, found on the line, in order: metres run, which
