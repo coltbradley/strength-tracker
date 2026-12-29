@@ -74,8 +74,8 @@ public enum ScenePaint {
 
     /// Beside the run a wood is lower, by how wide the line is just then: each
     /// plant's kind also says how far it stands from it, up to half a unit. A
-    /// few stand as tall as they are, so that no strip is cut.
-    static func beside(_ plants: [Float], _ line: SceneLine) -> [Float] {
+    /// `few` in sixteen stand as tall as they are, so that no strip is cut.
+    static func beside(_ plants: [Float], _ line: SceneLine, few: Int = 2) -> [Float] {
         let cell: Float = 0.12, far: Float = 0.48
         var near: [SIMD2<Int>: [SIMD2<Float>]] = [:]
         func at(_ p: SIMD2<Float>) -> SIMD2<Int> { SIMD2(Int((p.x / cell).rounded(.down)), Int((p.y / cell).rounded(.down))) }
@@ -92,7 +92,7 @@ public enum ScenePaint {
         for i in stride(from: 0, to: plants.count, by: 8) {
             let p = SIMD2(plants[i], plants[i + 2]), c = at(p)
             var least = far
-            if (i / 8 * 7) % 16 >= 2 {
+            if (i / 8 * 7) % 16 >= few {
                 for x in -4...4 {
                     for z in -4...4 { for q in near[SIMD2(c.x + x, c.y + z)] ?? [] { least = min(least, flatLength(q - p)) } }
                 }

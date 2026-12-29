@@ -1,12 +1,12 @@
 // The painted map itself: snow in soft steps of light, a wood of small trees,
 // lakes with the sun on them, clouds, and air that fades what is far. Golden
 // hour and Frost are the ones the owner chose (docs/decisions.md, 2026-12-28);
-// Tabletop and Ink and wash are the 3D view's looks (SceneLook) on this map.
+// the others are the 3D view's looks (SceneLook) on this map.
 
 import Foundation
 
 public enum PaintedLook: String, CaseIterable, Sendable, Identifiable {
-    case golden, frost, tabletop, ink, painted
+    case golden, frost, tabletop, ink, painted, summer
 
     public var id: String { rawValue }
     public var label: String {
@@ -16,6 +16,7 @@ public enum PaintedLook: String, CaseIterable, Sendable, Identifiable {
         case .tabletop: "Tabletop"
         case .ink: "Ink and wash"
         case .painted: "Hand-painted"
+        case .summer: "Summer's day"
         }
     }
 }
@@ -70,6 +71,12 @@ struct PaintedStyle: Sendable {
                                 air: c("#f4bd9c"), glint: c("#ffe4b4"), shadow: c("#4a86bc"), beam: c("#ffe4b4"),
                                 steps: 3, softness: 0.35, lit: -0.35, sun: SIMD2(0.92, 0.22), treeSize: 1.2, mist: 0.55, clearFor: 7_500, beams: 0.3, glows: true, boards: all("#d9785a", "#5a2f5a"), window: c("#ffdc98"),
                                 ink: "#2c1f3d", track: "#d92a12", trackCore: "#ff8a5c", cable: "#2c1f3d", plate: "#781840", hasStrokes: true)
+        case .summer:
+            return PaintedStyle(floor: all("#3f7678", "#6aa384"), snow: all("#9cc3e4", "#fffdf5"), lake: all("#d3ecf2", "#3d9dbb", "#6cc9bd"),
+                                tree: all("#3f7678", "#86bfa0", "#4c8a74", "#a9cbb8"), cloud: all("#93b1d2", "#fffcf2"), sky: all("#4f9fd0", "#a9d8ea", "#fdf3da"),
+                                air: c("#c4e2ee"), glint: c("#fffdf5"), shadow: c("#86aed6"), beam: c("#fffcf2"),
+                                steps: 4, softness: 0.35, lit: -0.25, sun: SIMD2(0.80, 0.40), treeSize: 1.2, mist: 0.35, clearFor: 9_000, beams: 0, glows: false, boards: all("#dda583", "#8c6f78"), window: c("#7fa3c8"),
+                                ink: "#1c3d63", track: "#d92a1c", trackCore: "#ff7a68", cable: "#1c3d63", plate: "#a11d33")
         case .ink:
             return PaintedStyle(floor: all("#a3b8bd", "#ccd8d6"), snow: all("#c3d0e4", "#fbfaf5"), lake: all("#dbe8ee", "#8dbcd0", "#b7d6e2"),
                                 tree: all("#2c3648", "#c4d2d2", "#38445a", "#dbe3e0"), cloud: all("#dfe6ea", "#fbfaf5"), sky: all("#bdd2e2", "#dfe8ea", "#fbfaf5"),

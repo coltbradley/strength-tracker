@@ -70,10 +70,11 @@ final class TerrainPainter {
         return true
     }
 
-    /// Fewer of a painting's strokes while things move or the phone is warm.
+    /// Fewer of a painting's strokes, and less of what is only close up on a
+    /// summer's day, while things move or the phone is warm.
     /// True while their number changes, which takes a few pictures.
     func count(_ seconds: Float, isMoving: Bool) -> Bool {
-        guard worn.base.look.isPainted else { return false }
+        guard worn.base.look.hasStrokes else { return false }
         let phone = ProcessInfo.processInfo
         let isSpent = phone.isLowPowerModeEnabled || phone.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue
         return strokes.step(seconds, to: StrokeCount.wanted(isMoving: isMoving, isSpent: isSpent))

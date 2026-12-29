@@ -64,15 +64,17 @@ public struct SceneLook: Equatable, Sendable {
     public var flakes = Scenery.Flakes.none
 
     /// What the picture is made of; the shader knows them by these numbers.
-    enum Style: Float { case light = 0, ink = 1, model = 2, paint = 3 }
+    enum Style: Float { case light = 0, ink = 1, model = 2, paint = 3, summer = 5 }
     var style = Style.light
     /// How much clouds shade a model's ground. None are seen over it.
     var cloudShade: Float = 0
     /// Ink: the paper, the ink, the washes of woods, of shade and of the sky.
     /// Model: the table, the wall behind it, two layers of soil, snow.
     /// Paint: its shade, the sky's light in that, the haze, the sun's glow, snow.
+    /// Summer: meadow, wood, rock and snow in the shade, snow in the sun (its sky
+    /// and water are in `back` and `bounce`; scene.wgsl says which is which).
     var inks = [Colour](repeating: .zero, count: 5)
-    /// Paint: how much its strokes differ in colour.
+    /// Paint: how much its strokes differ in colour. Summer: 1 where the tops are bare rock.
     var variety: Float = 0
     /// Of the line's usual width.
     var lineWide: Float = 1
@@ -85,15 +87,19 @@ public struct SceneLook: Equatable, Sendable {
     public var isLight: Bool { style == .light }
     /// Clouds, or their shade on the ground.
     public var hasAir: Bool { isLight || cloudShade > 0 }
-    /// A model is cut from its land; the shader makes its four sides, 256 pieces each.
-    public var hasSides: Bool { style == .model }
+    /// A model is cut from its land, and a summer's day lies over open air; the
+    /// shader makes its four sides, 256 pieces each.
+    public var hasSides: Bool { style == .model || style == .summer }
     /// Its ground, its trees and the run are strokes of a brush (`SceneFrame.tiles`).
     public var isPainted: Bool { style == .paint }
+    public var isSummer: Bool { style == .summer }
+    /// Has something close up that goes first when a phone has too much to do (`StrokeCount`).
+    public var hasStrokes: Bool { isPainted || isSummer }
     public static let sideCorners = 4 * 256 * 6
     static func isLight(_ look: MapLook) -> Bool { look == .standard || look == .sunlight }
 
-    /// The colours of steepness that read on this ground: only paper is light.
-    public static func gradesAreDark(_ look: MapLook) -> Bool { look != .ink }
+    /// The colours of steepness that read on this ground: paper and summer's meadows are light.
+    public static func gradesAreDark(_ look: MapLook) -> Bool { look != .ink && look != .summer }
 
     /// The look someone chose for their maps, as light on this land.
     public static func of(_ look: MapLook, dark: Bool, _ setting: Setting = Setting()) -> SceneLook {
@@ -104,6 +110,7 @@ public struct SceneLook: Equatable, Sendable {
         case .tabletop: out = model
         case .ink: out = ink
         case .painted: out = paint
+        case .summer: out = summer
         }
         var land = setting.place.scenery
         if setting.isSnowy { land.snow = 1 }
@@ -162,6 +169,7 @@ public struct SceneLook: Equatable, Sendable {
         var l = look
         l.land.air = Scenery.Air(clouds: 0, cloudUp: l.land.air.cloudUp, fogTop: -9, haze: 0, shafts: 0, flakes: .none)
         if l.style == .paint { return painted(l, setting) }
+        if l.isSummer { return summery(l, setting) }
         let isInk = l.style == .ink
         if setting.isPale {
             l.ground.open = [colour("#f6f0e2"), colour("#f6f0e2")]
@@ -286,6 +294,52 @@ public struct SceneLook: Equatable, Sendable {
         l.ground = Scenery.paintedSnow
         l.paving = colour("#dcb09c")
         l.trail = colour("#fff6e6")
+        return l
+    }
+
+    /// Clear light over meadows, with the shade of clouds that stand far behind the land.
+    static let summer: SceneLook = {
+        var l = golden
+        l.style = .summer
+        l.sunHeight = 24
+        l.rays = 0
+        l.lineWide = 1.4
+        l.back = ["#c4b08e", "#a4cbdc", "#d2d47f", "#93b1d2", "#d3ecf2", "#2f86c0", "#fffcf2", "#6cc9bd"].map(colour)
+        l.inks = ["#4f8f68", "#37706a", "#8c9bac", "#a3c6e2", "#fffdf5"].map(colour)
+        l.bounce = colour("#2b7ba4")
+        l.trail = colour("#fff6dc")
+        l.trailEdge = SIMD4(colour("#2b7ba4"), 0)
+        l.paving = colour("#eadfc4")
+        l.street = SIMD4(colour("#cfc8b8"), 0.9)
+        l.walls = [colour("#fff1d2"), colour("#9fb2cc")]
+        l.roof = colour("#dda583")
+        l.lawn = colour("#a9bf62")
+        l.line = colour("#ea3323")
+        l.lift = colour("#2a6df0")
+        l.lineEdge = colour("#fffdf4")
+        l.lineRim = colour("#1c3d63")
+        l.nameInk = colour("#ffffff")
+        l.nameEdge = SIMD4(colour("#1c3d63"), 1)
+        l.signInk = l.nameInk
+        l.signEdge = l.nameEdge
+        return l
+    }()
+
+    private static func summery(_ look: SceneLook, _ setting: Setting) -> SceneLook {
+        var l = look
+        if setting.place == .highMountain, !setting.isSnowy { l.variety = 1 }
+        if setting.isPale {
+            l.ground.open = [colour("#f4ecd8"), colour("#f7f1e2")]
+            l.inks[0] = colour("#a9b9cc")
+            l.back[2] = colour("#fffaf0")
+            (l.trail, l.trailEdge) = (colour("#8a5a3a"), SIMD4(colour("#fffaf0"), 0.5))
+        }
+        guard setting.isSnowy else { return l }
+        l.back = ["#c4b08e", "#9cc6e0", "#a9cbb8", "#93b1d2", "#d3ecf2", "#2f86c0", "#fffcf2", "#6cc9bd"].map(colour)
+        l.inks[1] = colour("#3f7678")
+        l.ground = Scenery.summerSnow
+        l.lift = colour("#3f5f8c")
+        (l.trail, l.trailEdge) = (colour("#ffffff"), SIMD4(colour("#6f97c8"), 0.6))
         return l
     }
 

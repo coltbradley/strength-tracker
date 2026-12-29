@@ -65,6 +65,8 @@ public struct TerrainModel: Sendable {
 
     /// What clouds and fog keep clear of (`around`).
     let around: SIMD3<Float>
+    /// The line, on the model.
+    let lineLength: Float
     let box: TerrainBox
     /// Heights in the model's units; NaN in a gap.
     let tops: [Float]
@@ -153,6 +155,7 @@ public struct TerrainModel: Sendable {
         guard let first = line.first?.first, let last = line.last?.last else { return nil }
         self.line = line
         around = Self.around(line) ?? SIMD3(0, 0, Self.size / 2)
+        lineLength = line.reduce(0) { all, piece in zip(piece, piece.dropFirst()).reduce(all) { $0 + Self.flat($1.0, $1.1) } }
         lanes = route.strands == nil ? [] : whole.map(\.lanes)
         var tints: [TintKind: [(band: TintBand, line: [[SIMD3<Float>]])]] = [:], tintLanes: [TintKind: [[[Lane]]]] = [:]
         for tint in route.tints where tints[tint.kind] == nil {

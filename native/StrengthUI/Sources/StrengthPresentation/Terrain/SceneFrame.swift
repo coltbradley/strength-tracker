@@ -97,6 +97,18 @@ public struct SceneFrame: Sendable {
         SceneFrame(view: SceneView(eye: SIMD3(0, 12, 12), target: SIMD3(0, 0, 0), angle: TerrainCamera.view), width: Float(width), height: Float(height), pixelsPerPoint: 1)
     }
 
+    /// The pictures of a summer's day that every map shares, in pixels.
+    public static let cloudsSize = SIMD2(4_096, 1_176), crownsSize = SIMD2(2_048, 256)
+
+    /// For a pass that knows nothing but how large its picture is.
+    public static func plain(width: Int, height: Int) -> [SIMD4<Float>] {
+        var out = [SIMD4<Float>](repeating: .zero, count: sizeAt + 1)
+        out[sizeAt] = SIMD4(Float(width), Float(height), 0, 0)
+        return out
+    }
+    /// Where `size` lies in `fields`.
+    static let sizeAt = 11
+
     /// Named and in order as `Frame` in native/shaders/scene.wgsl.
     func fields(_ model: TerrainModel, _ look: SceneLook) -> [(String, SIMD4<Float>)] {
         let shape = width / height, clip = view.clip(shape), window = view.window(shape)
@@ -142,7 +154,7 @@ public struct SceneFrame: Sendable {
             ("earth", SIMD4(look.ground.tint.x, look.ground.tint.y, look.land.layers, look.land.speckle)),
         ]
         out += [("paving", of(look.paving)), ("street", look.street), ("wallA", of(look.walls[0])), ("wallB", of(look.walls[1])), ("roof", of(look.roof, look.lamps)), ("lawn", of(look.lawn))]
-        out += [("route", SIMD4(model.around.x, model.around.y, model.around.z, 0))]
+        out += [("route", SIMD4(model.around.x, model.around.y, model.around.z, model.lineLength))]
         out += look.ground.plants.enumerated().map { ("plants\($0)", of($1)) }
         let plant = look.land.plants
         out += [("plantA", SIMD4(plant.lower.x, plant.upper.x, plant.lower.y, plant.upper.y)), ("plantB", SIMD4(plant.overlap, plant.stretch.x, plant.stretch.y, look.land.air.billows))]

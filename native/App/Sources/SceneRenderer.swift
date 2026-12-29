@@ -12,7 +12,8 @@ import StrengthPresentation
 enum SceneFailure: Error { case noMetal, noShaders, noMemory, stopped }
 
 /// What every scene shares: the graphics chip, the compiled shaders, the grain.
-/// Nothing in it changes once it is made, so any thread may use it.
+/// Nothing in it changes once it is made, but for the pictures of a summer's day,
+/// which have the lock: any thread may use it.
 final class SceneShop: @unchecked Sendable {
     static let solid = MTLPixelFormat.rgba16Float, near = MTLPixelFormat.rg16Float, depth = MTLPixelFormat.depth32Float
     static let shown = MTLPixelFormat.bgra8Unorm_srgb
@@ -40,6 +41,11 @@ final class SceneShop: @unchecked Sendable {
     let writes: MTLDepthStencilState
     let reads: MTLDepthStencilState
     let ignores: MTLDepthStencilState
+    /// Only what something else hides.
+    let behind: MTLDepthStencilState
+    /// The clouds of a summer's day and the crowns of its trees, for every map.
+    /// Drawn when they are first asked for.
+    private var drawnOnce: (clouds: MTLTexture, crowns: MTLTexture)?
     private let pipelines: [String: MTLRenderPipelineState]
 
     private init() throws {
@@ -88,6 +94,7 @@ final class SceneShop: @unchecked Sendable {
         writes = try depth(.lessEqual, true)
         reads = try depth(.lessEqual, false)
         ignores = try depth(.always, false)
+        behind = try depth(.greater, false)
 
         /// `floats` is how many numbers each of a corner's parts has.
         func pipeline(_ vertex: String, _ fragment: String, _ floats: [Int] = [], each: MTLVertexStepFunction = .perVertex, solid: Bool = false,
@@ -162,6 +169,23 @@ final class SceneShop: @unchecked Sendable {
             "wipe": try pipeline("wipe_v", "wipe_f", band, solid: true),
             "pull": try pipeline("pull_v", "pull_f", band, solid: true),
             "ghost": try pipeline("pull_v", "ghost_f", band, solid: true, far: false),
+            // A summer's day: its clouds, its trees and its ground are pictures.
+            "clouds": try pipeline("whole_v", "clouds_f", to: [.rgba8Unorm]),
+            "crowns": try pipeline("whole_v", "crowns_f", to: [.rgba8Unorm]),
+            "survey": try pipeline("whole_v", "survey_f", to: [.rgba8Unorm, .rgba8Unorm]),
+            "field": try pipeline("whole_v", "field_f", to: [.rgba8Unorm_srgb]),
+            "crownFoot": try pipeline("crown_foot_v", "crown_foot_f", strip, each: .perInstance, solid: true),
+            "daySky": try pipeline("whole_v", "day_sky_f", solid: true),
+            "dayGround": try pipeline("ground_v", "day_ground_f", [3], solid: true),
+            "daySide": try pipeline("side_v", "day_side_f", solid: true),
+            "crown": try pipeline("crown_v", "crown_f", strip, each: .perInstance, solid: true, cover: true),
+            "cottage": try pipeline("block_v", "cottage_f", [4], solid: true),
+            "dayLift": try pipeline("lift_v", "day_lift_f", [3, 3, 3], solid: true),
+            "ribbonEdge": try pipeline("ribbon_edge_v", "line_edge_f", band, solid: true),
+            "ribbon": try pipeline("ribbon_v", "ribbon_f", band, solid: true),
+            "dashes": try pipeline("ribbon_v", "dashes_f", band, solid: true),
+            "daySign": try pipeline("sign_v", "day_sign_f", band, solid: true),
+            "dayPrint": try pipeline("whole_v", "day_print_f", to: [SceneShop.shown]),
             "air": try pipeline("whole_v", "air_f"),
             "soft": try pipeline("whole_v", "soft_f"),
             "rays": try pipeline("whole_v", "rays_f"),
@@ -173,6 +197,36 @@ final class SceneShop: @unchecked Sendable {
     }
 
     func pipeline(_ name: String) -> MTLRenderPipelineState { pipelines[name]! }
+
+    /// What `clouds_f` and `crowns_f` draw. The first map of a summer's day draws
+    /// them, the others have them.
+    func summer() throws -> (clouds: MTLTexture, crowns: MTLTexture) {
+        Self.lock.lock()
+        defer { Self.lock.unlock() }
+        if let drawnOnce { return drawnOnce }
+        guard let commands = queue.makeCommandBuffer() else { throw SceneFailure.noMemory }
+        func picture(_ name: String, _ size: SIMD2<Int>) throws -> MTLTexture {
+            let t = try texture(.rgba8Unorm, size.x, size.y, usage: [.shaderRead, .renderTarget], mips: true, storage: .private)
+            let pass = MTLRenderPassDescriptor()
+            pass.colorAttachments[0].texture = t
+            pass.colorAttachments[0].loadAction = .dontCare
+            pass.colorAttachments[0].storeAction = .store
+            guard let e = commands.makeRenderCommandEncoder(descriptor: pass) else { throw SceneFailure.noMemory }
+            var numbers = SceneFrame.plain(width: size.x, height: size.y)
+            e.setFragmentBytes(&numbers, length: numbers.count * 16, index: 0)
+            e.setRenderPipelineState(pipeline(name))
+            e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+            e.endEncoding()
+            guard let blit = commands.makeBlitCommandEncoder() else { throw SceneFailure.noMemory }
+            blit.generateMipmaps(for: t)
+            blit.endEncoding()
+            return t
+        }
+        let made = (clouds: try picture("clouds", SceneFrame.cloudsSize), crowns: try picture("crowns", SceneFrame.crownsSize))
+        commands.commit()
+        drawnOnce = made
+        return made
+    }
 
     func buffer<T>(_ values: [T]) throws -> MTLBuffer {
         guard !values.isEmpty else {
@@ -229,6 +283,7 @@ final class SceneBase: @unchecked Sendable {
     /// A painting's first coat, half as large: strokes made anew take their
     /// colour from it, not from other strokes.
     fileprivate let coat: MTLTexture?
+    fileprivate let summer: (clouds: MTLTexture, crowns: MTLTexture)?
 
     /// `other` is the same ground in another look, or with other parts turned off.
     init(_ shop: SceneShop, _ scene: RunScene, _ look: SceneLook, off: Set<MapPart> = [], sharing other: SceneBase? = nil) throws {
@@ -251,12 +306,19 @@ final class SceneBase: @unchecked Sendable {
         // once, not in every picture.
         let (width, height) = Self.size(model)
         colour = try shop.texture(.rgba8Unorm_srgb, width, height, usage: [.shaderRead, .renderTarget], mips: true, storage: .private)
-        light = try shop.texture(look.isPainted ? .rgba8Unorm : .rg8Unorm, width, height, usage: [.shaderRead, .renderTarget], mips: true, storage: .private)
+        light = try shop.texture(look.isPainted || look.isSummer ? .rgba8Unorm : .rg8Unorm, width, height, usage: [.shaderRead, .renderTarget], mips: true, storage: .private)
         coat = look.isPainted ? try shop.texture(.rgba8Unorm_srgb, max(1, width / 2), max(1, height / 2), mips: true, storage: .private) : nil
         if look.isPainted {
+            summer = nil
             try paint(shop, width, height)
             return
         }
+        if look.isSummer {
+            summer = try shop.summer()
+            try survey(shop, width, height)
+            return
+        }
+        summer = nil
         let pass = MTLRenderPassDescriptor()
         for (i, target) in [colour, light].enumerated() {
             pass.colorAttachments[i].texture = target
@@ -284,32 +346,61 @@ final class SceneBase: @unchecked Sendable {
         commands.commit()
     }
 
+    /// For a pass over the whole ground, into one level of each of these pictures.
+    private func encoder(_ shop: SceneShop, _ commands: MTLCommandBuffer, _ targets: [MTLTexture], _ level: Int, _ frame: SceneFrame) throws -> MTLRenderCommandEncoder {
+        let pass = MTLRenderPassDescriptor()
+        for (i, target) in targets.enumerated() {
+            pass.colorAttachments[i].texture = target
+            pass.colorAttachments[i].level = level
+            pass.colorAttachments[i].loadAction = .dontCare
+            pass.colorAttachments[i].storeAction = .store
+        }
+        guard let e = commands.makeRenderCommandEncoder(descriptor: pass) else { throw SceneFailure.noMemory }
+        var numbers = frame.numbers(scene.model, look)
+        e.setVertexBytes(&numbers, length: numbers.count * 16, index: 0)
+        e.setFragmentBytes(&numbers, length: numbers.count * 16, index: 0)
+        for (i, texture) in [(1, shade), (2, shop.grain), (3, cover), (11, more), (14, tint), (15, open)] {
+            e.setVertexTexture(texture, index: i)
+            e.setFragmentTexture(texture, index: i)
+        }
+        for (i, sampler) in [(12, shop.held), (13, shop.tiled)] {
+            e.setVertexSamplerState(sampler, index: i)
+            e.setFragmentSamplerState(sampler, index: i)
+        }
+        return e
+    }
+
+    /// A summer's day: what grows where and how the light falls, then every level
+    /// of the picture painted by itself, in washes as wide on the screen as another's.
+    private func survey(_ shop: SceneShop, _ width: Int, _ height: Int) throws {
+        let under = try shop.texture(.rgba8Unorm, width, height, usage: [.shaderRead, .renderTarget], mips: true, storage: .private)
+        guard let commands = shop.queue.makeCommandBuffer() else { throw SceneFailure.noMemory }
+        let first = try encoder(shop, commands, [under, light], 0, SceneFrame.baking(width: width, height: height))
+        first.setRenderPipelineState(shop.pipeline("survey"))
+        first.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        first.endEncoding()
+        guard let blit = commands.makeBlitCommandEncoder() else { throw SceneFailure.noMemory }
+        blit.generateMipmaps(for: under)
+        blit.generateMipmaps(for: light)
+        blit.endEncoding()
+        for level in 0..<colour.mipmapLevelCount {
+            let e = try encoder(shop, commands, [colour], level, SceneFrame.baking(width: max(1, width >> level), height: max(1, height >> level)))
+            e.setFragmentTexture(under, index: 4)
+            e.setFragmentTexture(light, index: 5)
+            e.setRenderPipelineState(shop.pipeline("field"))
+            e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+            e.endEncoding()
+        }
+        commands.commit()
+    }
+
     /// A first coat, then strokes over it in every level of the picture, each as
     /// long on the screen as another's: painted once, they cost a picture nothing.
     private func paint(_ shop: SceneShop, _ width: Int, _ height: Int) throws {
         let under = try shop.texture(.rgba8Unorm_srgb, width, height, usage: [.shaderRead, .renderTarget], mips: true, storage: .private)
         guard let commands = shop.queue.makeCommandBuffer() else { throw SceneFailure.noMemory }
         func encoder(_ targets: [MTLTexture], level: Int, _ frame: SceneFrame) throws -> MTLRenderCommandEncoder {
-            let pass = MTLRenderPassDescriptor()
-            for (i, target) in targets.enumerated() {
-                pass.colorAttachments[i].texture = target
-                pass.colorAttachments[i].level = level
-                pass.colorAttachments[i].loadAction = .dontCare
-                pass.colorAttachments[i].storeAction = .store
-            }
-            guard let e = commands.makeRenderCommandEncoder(descriptor: pass) else { throw SceneFailure.noMemory }
-            var numbers = frame.numbers(scene.model, look)
-            e.setVertexBytes(&numbers, length: numbers.count * 16, index: 0)
-            e.setFragmentBytes(&numbers, length: numbers.count * 16, index: 0)
-            for (i, texture) in [(1, shade), (2, shop.grain), (3, cover), (11, more), (14, tint), (15, open)] {
-                e.setVertexTexture(texture, index: i)
-                e.setFragmentTexture(texture, index: i)
-            }
-            for (i, sampler) in [(12, shop.held), (13, shop.tiled)] {
-                e.setVertexSamplerState(sampler, index: i)
-                e.setFragmentSamplerState(sampler, index: i)
-            }
-            return e
+            try self.encoder(shop, commands, targets, level, frame)
         }
         let first = try encoder([under, light], level: 0, SceneFrame.baking(width: width, height: height))
         first.setRenderPipelineState(shop.pipeline("coat"))
@@ -412,7 +503,8 @@ final class SceneSet: @unchecked Sendable {
         e.setVertexBytes(&numbers, length: numbers.count * 16, index: 0)
         e.setVertexTexture(base.shade, index: 1)
         e.setVertexSamplerState(shop.held, index: 12)
-        if plantCount > 0 {
+        // A summer's trees are as large as the camera is far: their shade is not drawn here.
+        if plantCount > 0, !base.look.isSummer {
             e.setRenderPipelineState(shop.pipeline("plantFoot"))
             e.setVertexBuffer(plants, offset: 0, index: SceneShop.vertices)
             e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: plantCount)
@@ -533,16 +625,23 @@ enum SceneRenderer {
             e.setVertexBuffer(shape.corners, offset: 0, index: SceneShop.vertices)
             e.drawIndexedPrimitives(type: .triangle, indexCount: shape.count, indexType: .uint32, indexBuffer: shape.triangles, indexBufferOffset: 0, instanceCount: times)
         }
-        begin("sky", shop.ignores)
+        let isSummer = set.base.look.isSummer
+        if let summer = set.base.summer {
+            e.setFragmentTexture(summer.clouds, index: 17)
+            e.setFragmentTexture(summer.crowns, index: 18)
+        }
+        begin(isSummer ? "daySky" : "sky", shop.ignores)
         e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
-        begin("ground", shop.writes, cull: .back)
+        begin(isSummer ? "dayGround" : "ground", shop.writes, cull: .back)
         fill(SceneSet.Shape(corners: set.base.ground, triangles: set.base.triangles, count: set.base.count))
         if set.base.look.hasSides {
-            begin("side", shop.writes)
+            begin(isSummer ? "daySide" : "side", shop.writes)
             e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: SceneLook.sideCorners)
         }
         if set.base.look.isPainted {
             try paint(now, set, e, shop, { begin($0, $1, cull: $2) }, { fill($0) })
+        } else if isSummer {
+            summer(now, set, e, shop, { begin($0, $1) }, { fill($0, times: $1) })
         } else {
             // Streets lie under all that stands; blocks hide them and each other.
             if let streets = set.streets {
@@ -579,7 +678,7 @@ enum SceneRenderer {
             fill(now.band)
         }
         if !now.signs.isEmpty {
-            begin("sign", shop.ignores)
+            begin(isSummer ? "daySign" : "sign", shop.ignores)
             e.setVertexBuffer(try shop.buffer(now.signs), offset: 0, index: SceneShop.vertices)
             e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: now.signs.count / 16)
         }
@@ -609,7 +708,7 @@ enum SceneRenderer {
         }
         // The others have no air.
         guard set.base.look.isLight else {
-            try whole("print", to: picture, [(7, t.solid), (8, t.near)], then: cards)
+            try whole(isSummer ? "dayPrint" : "print", to: picture, [(7, t.solid), (8, t.near)], then: cards)
             return
         }
         try whole("air", to: t.air, [(8, t.near)])
@@ -671,6 +770,47 @@ extension SceneRenderer {
             e.setVertexBuffer(now.letters, offset: 0, index: SceneShop.vertices)
             e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: now.letterCount)
         }
+    }
+}
+
+extension SceneRenderer {
+    /// A summer's day: the run lies where it is, and where something stands before
+    /// it there are quiet dashes over that.
+    private static func summer(_ now: SceneMoment, _ set: SceneSet, _ e: MTLRenderCommandEncoder, _ shop: SceneShop,
+                               _ begin: (String, MTLDepthStencilState) -> Void, _ fill: (SceneSet.Shape, Int) -> Void) {
+        if let streets = set.streets {
+            begin("street", shop.reads)
+            fill(streets, 1)
+        }
+        for (name, shape) in [("trailEdge", set.trails), ("trail", set.trails), ("touch", set.touch)] {
+            begin(name, shop.reads)
+            fill(shape, 1)
+        }
+        func trees(_ name: String, _ depth: MTLDepthStencilState) {
+            guard set.plantCount > 0 else { return }
+            begin(name, depth)
+            e.setVertexBuffer(set.plants, offset: 0, index: SceneShop.vertices)
+            e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: set.plantCount)
+        }
+        trees("crownFoot", shop.reads)
+        for (name, shape) in [("cottage", set.blocks), ("dayLift", set.solids)] {
+            guard let shape else { continue }
+            begin(name, shop.writes)
+            fill(shape, 1)
+        }
+        trees("crown", shop.writes)
+        // Before the run itself, which covers those of its own far side.
+        begin("dashes", shop.behind)
+        fill(now.band, 1)
+        if now.letterCount > 0 {
+            begin("letter", shop.reads)
+            e.setVertexBuffer(now.letters, offset: 0, index: SceneShop.vertices)
+            e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: now.letterCount)
+        }
+        begin("ribbonEdge", shop.reads)
+        fill(now.band, 2)
+        begin("ribbon", shop.writes)
+        fill(now.band, 1)
     }
 }
 

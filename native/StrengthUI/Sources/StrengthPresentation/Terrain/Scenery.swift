@@ -103,9 +103,9 @@ public struct Scenery: Equatable, Sendable {
         }
 
         /// One colour of each, for a model and a drawing.
-        static func flat(open: String, wood: String, rock: String, scrub: String, sand: String, water: String, plants: [String]) -> Ground {
+        static func flat(open: String, or other: String? = nil, wood: String, rock: String, scrub: String, sand: String, water: String, plants: [String]) -> Ground {
             func two(_ c: String) -> [String] { [c, c] }
-            return Ground(open: two(open), wood: two(wood), rock: two(rock), scrub: two(scrub), sand: two(sand), water: water, plants: plants, tint: SIMD2(0, 0))
+            return Ground(open: [open, other ?? open], wood: two(wood), rock: two(rock), scrub: two(scrub), sand: two(sand), water: water, plants: plants, tint: SIMD2(0, 0))
         }
     }
 
