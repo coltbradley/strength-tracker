@@ -2,6 +2,7 @@
 // Mac's TerrainStage: they move the camera and say when to draw.
 
 import MetalKit
+import os
 import StrengthPresentation
 
 @MainActor
@@ -13,6 +14,7 @@ final class TerrainPainter {
     /// The clouds' own time: it stands still when they do.
     var drift: CFTimeInterval = 0
     var names = NameFade()
+    private var strokes = StrokeCount()
 
     private var tint: TintKind?
     private var gradesAreDark: Bool
@@ -20,10 +22,15 @@ final class TerrainPainter {
     private var band: SceneSet.Shape?
     private var letters: (buffer: MTLBuffer, count: Int)?
     private var signs: [Float] = []
+    #if DEBUG
+    private let times = FrameTimes()
+    #endif
     /// Pictures the graphics chip has not finished yet.
     private let room = DispatchSemaphore(value: 2)
 
     var model: TerrainModel { worn.base.scene.model }
+    /// Whether anything in the picture moves by itself.
+    var hasAir: Bool { worn.base.look.hasAir }
 
     init(_ set: SceneSet, tint: TintKind?, gradesAreDark: Bool) {
         worn = set
@@ -37,6 +44,16 @@ final class TerrainPainter {
         view.enableSetNeedsDisplay = false
         // Its size is set by the stage: by itself it takes the screen's.
         view.autoResizeDrawable = false
+        #if DEBUG
+        if FrameTimes.isShown {
+            #if os(macOS)
+            view.wantsLayer = true
+            view.layer?.addSublayer(times.label)
+            #else
+            view.layer.addSublayer(times.label)
+            #endif
+        }
+        #endif
     }
 
     /// Whether this is anything new.
@@ -51,6 +68,15 @@ final class TerrainPainter {
         gradesAreDark = nowDark
         band = nil
         return true
+    }
+
+    /// Fewer of a painting's strokes while things move or the phone is warm.
+    /// True while their number changes, which takes a few pictures.
+    func count(_ seconds: Float, isMoving: Bool) -> Bool {
+        guard worn.base.look.isPainted else { return false }
+        let phone = ProcessInfo.processInfo
+        let isSpent = phone.isLowPowerModeEnabled || phone.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue
+        return strokes.step(seconds, to: StrokeCount.wanted(isMoving: isMoving, isSpent: isSpent))
     }
 
     func resized() {
@@ -82,8 +108,14 @@ final class TerrainPainter {
             try SceneRenderer.draw(now, worn, in: targets!, to: drawable.texture, commands, shop)
             stale = false
             let shown = worn, room = self.room
+            #if DEBUG
+            let times = self.times, name = "\(worn.base.look.name) \(worn.base.look.land.place.rawValue)"
+            #endif
             commands.addCompletedHandler { @Sendable done in
                 room.signal()
+                #if DEBUG
+                times.add(done.gpuEndTime - done.gpuStartTime, name)
+                #endif
                 let isGood = done.status == .completed
                 DispatchQueue.main.async { if isGood { drawn(shown) } }
             }
@@ -129,9 +161,48 @@ final class TerrainPainter {
             names.wanted = frame.names
         }
         frame.names = names.shown
+        frame.strokes = strokes.now
         frame.contours = worn.showsContours
         frame.hills = worn.showsHills
         frame.flakes = worn.showsFlakes
         return SceneMoment(frame: frame, band: band!, letters: letters!.buffer, letterCount: letters!.count, signs: signs)
     }
 }
+
+#if DEBUG
+/// How long the graphics chip works on each picture, by look and land. For
+/// Instruments as signposts, in the log once in 60 pictures, and with the
+/// launch argument -frame-times in the view's corner.
+final class FrameTimes: @unchecked Sendable {
+    static let isShown = ProcessInfo.processInfo.arguments.contains("-frame-times")
+    private static let log = Logger(subsystem: "Strength", category: "3D view"), posts = OSSignposter(subsystem: "Strength", category: "3D view")
+
+    let label: CATextLayer = {
+        let l = CATextLayer()
+        l.frame = CGRect(x: 8, y: 120, width: 260, height: 18)
+        l.fontSize = 13
+        l.contentsScale = 2
+        l.foregroundColor = CGColor(red: 1, green: 1, blue: 1, alpha: 1)
+        l.backgroundColor = CGColor(red: 0, green: 0, blue: 0, alpha: 0.6)
+        return l
+    }()
+    private let lock = NSLock()
+    private var name = ""
+    private var last: [Double] = []
+
+    func add(_ seconds: Double, _ name: String) {
+        lock.lock()
+        if name != self.name { (self.name, last) = (name, []) }
+        last.append(seconds * 1_000)
+        let all = last
+        if all.count == 60 { last = [] }
+        lock.unlock()
+        Self.posts.emitEvent("picture", "\(name, privacy: .public) \(seconds * 1_000, format: .fixed(precision: 2)) ms")
+        guard all.count == 60 else { return }
+        let text = String(format: "%@: %.1f ms, worst %.1f", name, all.reduce(0, +) / 60, all.max() ?? 0)
+        Self.log.debug("\(text, privacy: .public)")
+        guard Self.isShown else { return }
+        DispatchQueue.main.async { [weak self] in self?.label.string = text }
+    }
+}
+#endif

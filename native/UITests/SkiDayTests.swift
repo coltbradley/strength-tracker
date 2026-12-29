@@ -139,7 +139,8 @@ final class SkiDayTests: XCTestCase {
         names.switches.firstMatch.tap()
         XCTAssertEqual(names.value as? String, "0")
         shows("Names of your runs and lifts")
-        for _ in 0..<3 where !app.buttons["Frost"].firstMatch.isHittable { parts.swipeDown() }
+        for _ in 0..<3 where !app.buttons["ski-picture-look"].firstMatch.isHittable { parts.swipeDown() }
+        tapWhenReady(app.buttons["ski-picture-look"].firstMatch)
         tapWhenReady(app.buttons["Frost"].firstMatch)
         shows("Frost, without")
         // Back on, for whoever opens the map next.

@@ -11166,3 +11166,15 @@ The owner asked for the weather during a run and to correct for it, with whateve
 - **Not covered:** a run without a stored route has no weather. Race day is not forecast from the race's place, because no place is stored
   for an event; near the race the line is about where the athlete has lately run.
 - **No new cron, key, function setting or tool.** The hourly sweep carries it where that job is set up, otherwise the next sync does.
+
+## 2026-12-29: Two more looks of the 3D map, Hand-painted and Paper relief (feat/scene-styles)
+
+The owner chose both from samples and asked for depth in the painted one and finer steps in the paper one.
+
+- **They are looks of the 3D view, its films and the trail map picture.** The flat map uses Standard there and says so in a note.
+- **Hand-painted** is brush strokes that lie on the ground, the trees and the walls, not a filter over the picture, so the route still goes behind a wood
+  or a hill. In a town, walls to the sun are cream and walls away from it blue-grey.
+- **Paper relief** is 22 to 28 sheets of card, more on higher land. Ski pistes stay smooth, because a stepped piste reads as a cliff.
+- **The route lies on a dark stroke in Hand-painted.** Without it the contrast test found it lost on many grounds. Houses are drawn before
+  the route, so the stroke and the route show through a roof together.
+- **Not known yet:** what they cost a phone per frame. That is measured on a device before a release.

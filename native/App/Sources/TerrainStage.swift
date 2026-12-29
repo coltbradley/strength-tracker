@@ -359,7 +359,7 @@ final class TerrainStage: UIView, UIGestureRecognizerDelegate, MTKViewDelegate {
     @objc private func tick(_ link: CADisplayLink) {
         let now = CACurrentMediaTime()
         // The clouds slow down and stand still once the map has been left alone.
-        let breeze = min(1, max(0, (Self.driftsFor - (now - lastTouch)) / 4)), drifts = self.drifts && breeze > 0
+        let breeze = min(1, max(0, (Self.driftsFor - (now - lastTouch)) / 4)), drifts = self.drifts && painter.hasAir && breeze > 0
         if let move {
             let share = (now - move.start) / move.length
             camera = move.from.toward(move.to, Float(share))
@@ -386,9 +386,10 @@ final class TerrainStage: UIView, UIGestureRecognizerDelegate, MTKViewDelegate {
         link.preferredFrameRateRange = moves ? CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60) : CAFrameRateRange(minimum: 15, maximum: 30, preferred: 30)
         if drifts { painter.drift += min(0.1, now - lastTick) * breeze }
         painter.names.step(Float(now - lastTick), atOnce: UIAccessibility.isReduceMotionEnabled)
+        let counts = painter.count(Float(now - lastTick), isMoving: moves)
         lastTick = now
-        if painter.stale || drifts || painter.names.isMoving { view.draw() }
-        if !painter.stale, !drifts, !painter.names.isMoving, move == nil, along == nil, after == nil, !moves { stopClock() }
+        if painter.stale || drifts || painter.names.isMoving || counts { view.draw() }
+        if !painter.stale, !drifts, !painter.names.isMoving, !counts, move == nil, along == nil, after == nil, !moves { stopClock() }
     }
 
     @objc private func circumstancesChanged(_ note: Notification) {

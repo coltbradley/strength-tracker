@@ -41,7 +41,16 @@ struct MapLookTests {
             #expect(SceneLook.of(.sunlight, dark: phone) == SceneLook.of(.standard, dark: phone))
         }
         #expect(SceneLook.gradesAreDark(.sunlight) == SceneLook.gradesAreDark(.standard))
-        #expect(MapLook.allCases.filter { $0.note != nil } == [.sunlight])
+        #expect(MapLook.allCases.filter { $0.note != nil } == [.painted, .paper, .sunlight])
+    }
+
+    @Test("Hand-painted and Paper relief are looks of the 3D view; the flat map is the standard one, light or dark as the phone", arguments: [MapLook.painted, .paper])
+    func onlySolid(_ look: MapLook) {
+        for phone in [true, false] {
+            #expect(look.file(phone: phone) == MapLook.standard.file(phone: phone) && look.isDark(phone: phone) == phone)
+            #expect(look.swatch(phone: phone) == MapLook.standard.swatch(phone: phone))
+            #expect(SceneLook.of(look, dark: phone).isPainted == (look == .painted) && SceneLook.of(look, dark: phone).isPaper == (look == .paper))
+        }
     }
 
     @Test("in the sun the run shows on every lift and piste: its colour or its white edge does", arguments: SkiSigns.allCases)
@@ -61,12 +70,12 @@ struct MapLookTests {
     func saved3D() {
         #expect(MapLook(rawValue: "poster") == .tabletop && MapLook.tabletop.file(phone: true) == "topo-poster.json")
         #expect(MapLook(rawValue: "ink") == .ink && MapLook.ink.label == "Ink and wash")
-        #expect(MapLook.allCases.map(\.label) == ["Standard", "Tabletop", "Ink and wash", "Sunlight"])
+        #expect(MapLook.allCases.map(\.label) == ["Standard", "Tabletop", "Ink and wash", "Hand-painted", "Paper relief", "Sunlight"])
     }
 
     @Test("a drawing and a model offer no switch that would do nothing, and the flat map keeps them all")
     func offered() {
-        for look in [MapLook.tabletop, .ink] {
+        for look in [MapLook.tabletop, .ink, .painted, .paper] {
             let solid = MapPart.offered(ski: true, solid: true, look: look)
             #expect(!solid.contains(.contours) && !solid.contains(.flakes) && solid.contains(.hills) && solid.contains(.buildings))
             #expect(MapPart.offered(ski: true, look: look) == MapPart.offered(ski: true))
