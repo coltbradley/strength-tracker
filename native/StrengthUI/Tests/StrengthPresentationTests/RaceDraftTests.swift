@@ -32,6 +32,9 @@ struct RaceDraftTests {
     func link() throws {
         let entered = RaceEvent(id: "e", name: "Ridge Ultra", eventOn: "2026-09-12", priority: "A", distanceKm: 50, notes: "Goal: just finish\nBring poles")
         let e = try saved(RaceDraft.from(ultra, id: "new", races: [RaceEntry(event: entered)], timeZone: utc, unit: .km))
+        // The run's own figures are a change to the race as it was entered; a new race has nothing before it.
+        #expect(RaceDraft.from(ultra, id: "new", races: [RaceEntry(event: entered)], timeZone: utc, unit: .km).was == entered)
+        #expect(RaceDraft.from(ultra, id: "new", races: [], timeZone: utc, unit: .km).was == nil && RaceDraft.change(entered).was == entered)
         #expect(RaceDraft.change(entered).title == "Edit race" && RaceDraft.from(ultra, id: "n", races: [], timeZone: utc).title == "This was a race")
         #expect(e.id == "e" && e.name == "Ridge Ultra" && e.distanceKm == 50 && e.ascentM == 2_411 && e.activityId == "u" && e.notes == entered.notes)
         var taken = entered
