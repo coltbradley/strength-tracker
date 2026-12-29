@@ -246,6 +246,17 @@ public struct FollowPath: Sendable {
         return v.indices.map { SIMD3(x[$0], y[$0], z[$0]) }
     }
 
+    /// How wide the line looks at the dot, of its full width: it lies on the
+    /// ground, a little over half as high as wide, so it is thin where it runs
+    /// across a low view, and where the dot is further off than what is looked at.
+    static func shown(_ way: SIMD2<Float>, _ dot: SIMD3<Float>, _ camera: TerrainCamera) -> Float {
+        let d = camera.position - dot, long = max(0.1, (d * d).sum().squareRoot())
+        let down = d.y / long, across = (way.y * d.x - way.x * d.z) / long
+        let flat = down * down, side = across * across
+        let part = ((flat + 0.3 * side) / max(0.0001, flat + side)).squareRoot()
+        return part * camera.distance / long
+    }
+
     private struct Plan {
         let shot: FollowShot
         let sight: SceneSight
@@ -300,7 +311,7 @@ public struct FollowPath: Sendable {
                 }
             }
             if shot.lens.core != nil, shot.isShown[k] {
-                let thin = max(0, Self.wide - shown(k, camera)) * z
+                let thin = max(0, Self.wide - FollowPath.shown(ways[k], shot.dots[k], camera)) * z
                 out += 60 * thin * thin
             }
             let high = (camera.tilt - heights[k]) * z / 0.45
@@ -318,17 +329,6 @@ public struct FollowPath: Sendable {
 
         /// How wide the line should look at the dot, of its full width.
         static let wide: Float = 0.76
-
-        /// How wide it looks there: it lies on the ground, a little over half as
-        /// high as wide, so it is thin where it runs across a low view, and
-        /// where the dot is further off than what is looked at.
-        private func shown(_ k: Int, _ camera: TerrainCamera) -> Float {
-            let d = camera.position - shot.dots[k], long = max(0.1, (d * d).sum().squareRoot())
-            let down = d.y / long, across = (ways[k].y * d.x - ways[k].x * d.z) / long
-            let flat = down * down, side = across * across
-            let part = ((flat + 0.3 * side) / max(0.0001, flat + side)).squareRoot()
-            return part * camera.distance / long
-        }
 
         /// How far beyond the middle of the run the dot is, 0 to 1, seen from this way round.
         private func beyond(_ now: FollowPath) -> [Float] {
