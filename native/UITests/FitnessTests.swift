@@ -61,7 +61,7 @@ final class FitnessTests: XCTestCase {
         let e = app.buttons[id]
         reach(e, in: app)
         XCTAssertGreaterThanOrEqual(e.frame.height, 44)
-        e.tap()
+        e.tapAtRest()
     }
 
     private func fits(_ e: XCUIElement, _ app: XCUIApplication) {

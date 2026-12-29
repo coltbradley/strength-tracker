@@ -49,7 +49,7 @@ final class YearTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(entry.frame.height, 44)
         shot(app, "year-entry", more.isEmpty ? theme : "large")
         reach(entry, in: app)
-        entry.tap()
+        entry.tapAtRest()
         XCTAssertTrue(app.buttons["year-month-1"].waitForExistence(timeout: 8))
         return app
     }
@@ -67,7 +67,7 @@ final class YearTests: XCTestCase {
         let day = app.buttons["year-day-2026-03-02"]
         reach(day, in: app)
         XCTAssertGreaterThanOrEqual(day.frame.height, 44)
-        day.tap()
+        day.tapAtRest()
         XCTAssertEqual(app.staticTexts["year-open-day"].label, "Mon 2 Mar")
         shot(app, "year-month", theme)
 

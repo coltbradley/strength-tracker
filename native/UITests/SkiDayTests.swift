@@ -23,7 +23,7 @@ final class SkiDayTests: XCTestCase {
         XCTAssertTrue(ask.waitForExistence(timeout: 8))
         XCTAssertEqual(ask.label, "Make a film")
         reach(ask, in: app)
-        ask.tap()
+        ask.tapAtRest()
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'film of this ski day'")).firstMatch.waitForExistence(timeout: 8))
         shot(app, "ski-film-sheet", "light")
         tapWhenReady(app.buttons["film-make"])

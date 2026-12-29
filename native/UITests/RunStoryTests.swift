@@ -42,7 +42,7 @@ final class RunStoryTests: XCTestCase {
         let row = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Long day in the hills'")).firstMatch
         _ = row.waitForExistence(timeout: 8)
         reach(row, in: app)
-        row.tap()
+        row.tapAtRest()
 
         let said = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'most of all downhill'")).firstMatch
         XCTAssertTrue(said.waitForExistence(timeout: 15))

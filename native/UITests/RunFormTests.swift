@@ -18,7 +18,7 @@ final class RunFormTests: XCTestCase {
         tapWhenReady(app.buttons["Endurance"])
         let run = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Long trail run'")).firstMatch
         reach(run, in: app)
-        run.tap()
+        run.tapAtRest()
 
         let open = app.buttons["open-run-form"]
         reach(open, in: app)
@@ -42,7 +42,7 @@ final class RunFormTests: XCTestCase {
 
         let months = app.buttons["open-form-months"]
         reach(months, in: app)
-        months.tap()
+        months.tapAtRest()
         XCTAssertTrue(app.descendants(matching: .any)["form-trend-cadence"].firstMatch.waitForExistence(timeout: 8))
         shot(app, "form-months", theme)
         app.terminate()

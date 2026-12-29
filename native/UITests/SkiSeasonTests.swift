@@ -61,7 +61,7 @@ final class SkiSeasonTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(entry.frame.height, 44)
         shot(app, "ski-season-entry", more.isEmpty ? theme : "large")
         reach(entry, in: app)
-        entry.tap()
+        entry.tapAtRest()
         XCTAssertTrue(app.staticTexts["ski-season-count"].waitForExistence(timeout: 8))
         return app
     }
