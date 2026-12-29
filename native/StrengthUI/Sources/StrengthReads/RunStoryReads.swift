@@ -31,6 +31,8 @@ public struct LongRun: Codable, Sendable, Equatable, Identifiable {
     public var hrSource: String?
     public var carbsG: Double?
     public var carbsGPerH: Double?
+    /// What recorded it, as the file names it; nil when that is not known.
+    public var device: String?
     /// Beats in the file's own beat-to-beat series; nil without one.
     public var beats: Int?
     /// Left against right on the ground was measured, which a strap or a pod does and a watch does not.

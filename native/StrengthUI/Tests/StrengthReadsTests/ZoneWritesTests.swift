@@ -21,14 +21,16 @@ struct ZoneWritesTests {
     @Test("a proposal is answered only while it waits, and names no day of its own")
     func answers() async throws {
         let server = StubServer()
-        server.route("zone_sets", 204, "")
+        server.route("zone_sets", 200, #"[{"id":"z"}]"#)
         try await makeReads(server).answerZoneProposal(id: "z", takes: true)
-        #expect(server.query("zone_sets") == ["id": ["eq.z"], "confirmed_at": ["is.null"], "dismissed_at": ["is.null"]])
+        #expect(server.query("zone_sets") == ["select": ["id"], "id": ["eq.z"], "confirmed_at": ["is.null"], "dismissed_at": ["is.null"]])
         func keys() throws -> [String] { Array(try #require(JSONSerialization.jsonObject(with: server.requests.last!.httpBody!) as? [String: String]).keys) }
         #expect(server.requests.last?.httpMethod == "PATCH")
         #expect(try keys() == ["confirmed_at"])
         try await makeReads(server).answerZoneProposal(id: "z", takes: false)
         #expect(try keys() == ["dismissed_at"])
+        server.route("zone_sets", 200, "[]")
+        await #expect(throws: ZoneWriteError("This proposal was already answered, or taken back.")) { try await makeReads(server).answerZoneProposal(id: "z", takes: true) }
     }
 
     @Test("the server's reason is passed on; anything else is not")

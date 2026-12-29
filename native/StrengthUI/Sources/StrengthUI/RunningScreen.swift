@@ -72,31 +72,46 @@ public struct RunningScreen: View {
             VStack(alignment: .leading, spacing: 16) {
                 if page.runs == 0 { NoteText(Fitness.empty) } else { cards(page.model) }
                 if let note = page.note(isReading: progress.isReading) { NoteText(note) }
-                if page.runs > 0 { MeaningFold(lines: [page.model.hearts] + Fitness.meaning) }
+                if page.runs > 0 { MeaningFold(lines: [page.model.hearts] + Fitness.meaning + (page.model.power == nil ? [] : PowerTrend.meaning)) }
             }
         }
     }
 
+    /// A change to the zones that waits; it is answered on the zones page.
+    @ViewBuilder private func suggestion(_ f: Fitness) -> some View {
+        if let suggestion = f.suggestion {
+            Divider()
+            CardLink(suggestion, action: openZones).accessibilityIdentifier("zone-suggestion")
+        }
+    }
+
     @ViewBuilder private func cards(_ f: Fitness) -> some View {
-        if f.held.isEmpty { CardFrame(title: Fitness.heldTitle) { NoteText(f.heldMissing) } }
+        if f.held.isEmpty {
+            CardFrame(title: Fitness.heldTitle) {
+                NoteText(f.heldMissing)
+                suggestion(f)
+            }
+            if let watts = f.power?.trend { CardFrame(title: Fitness.wattsTitle) { MonthsChart(trend: watts, id: "fitness-power", unit: .watts, act: f.power?.act, open: openRun) } }
+        }
         ForEach(f.held) { h in
-            CardFrame(title: h.title) {
-                HeldPaceCard(held: h, open: openRun)
-                if h.kind == .easy, let suggestion = f.suggestion {
-                    Divider()
-                    CardLink(suggestion, action: openZones).accessibilityIdentifier("zone-suggestion")
-                }
+            let watts = h.kind == .easy ? f.power?.trend : nil
+            CardFrame(title: watts == nil ? h.title : h.isAtEdge ? Fitness.edgeTitle : Fitness.heartTitle) {
+                SameHeart(held: h, watts: watts, act: f.power?.act, open: openRun)
+                if h.kind == .easy { suggestion(f) }
             }
         }
         if let watch = f.watch { WatchVO2MaxCard(model: watch) }
         CardFrame(title: Fitness.driftTitle) {
-            if let t = f.drift { MonthsChart(trend: t, id: "fitness-drift", open: openRun) } else { NoteText(f.driftMissing) }
+            if let t = f.drift { MonthsChart(trend: t, id: "fitness-drift", unit: .share, open: openRun) } else { NoteText(f.driftMissing) }
         }
-        if !f.distances.isEmpty || !f.times.isEmpty { CardFrame(title: Fitness.effortsTitle) { BestEfforts(fitness: f, open: openRun) } }
-        if let fact = f.criticalSpeed {
-            FactView(fact: fact, prominent: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .screenCard()
+        if !f.distances.isEmpty || !f.times.isEmpty || f.power?.bests.isEmpty == false { CardFrame(title: Fitness.effortsTitle) { BestEfforts(fitness: f, open: openRun) } }
+        if !f.criticals.isEmpty || f.power?.criticalAct != nil {
+            VStack(alignment: .leading, spacing: 12) {
+                ForEach(f.criticals) { FactView(fact: $0, prominent: true) }
+                if let act = f.power?.criticalAct { NoteText(act) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .screenCard()
         }
     }
 }
@@ -122,16 +137,58 @@ struct MeaningFold: View {
     }
 }
 
+/// Pace on the level and power on the hills are two answers to one question, so one card holds both.
+private struct SameHeart: View {
+    let held: Fitness.Held
+    let watts: Fitness.Trend?
+    let act: String?
+    let open: (String) -> Void
+    @State private var isPower = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if watts != nil {
+                Picker("Shown as", selection: $isPower) {
+                    Text("Pace, on the level").tag(false)
+                    Text(PowerTrend.choice).tag(true)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(minHeight: 44)
+                .accessibilityIdentifier("same-heart-by")
+            }
+            if watts == nil || !isPower {
+                HeldPaceCard(held: held, open: open)
+            } else if let watts {
+                MonthsChart(trend: watts, id: "fitness-power", unit: .watts, act: act, open: open)
+            }
+        }
+    }
+}
+
 /// A sentence, one dot a run, and the runs as a list that opens them.
 private struct MonthsChart: View {
     let trend: Fitness.Trend
     let id: String
+    enum Unit {
+        case share, watts
+        func text(_ v: Double) -> String {
+            switch self {
+            case .share: "\(Int(v.rounded()))%"
+            case .watts: "\(Int(v.rounded())) W"
+            }
+        }
+    }
+    let unit: Unit
+    /// What to do with it, under what it says.
+    var act: String?
     let open: (String) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(trend.sentence).font(Words.plainStrong).monospacedDigit().fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier(id)
+            if let act { Text(act).font(Words.plain).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("\(id)-act") }
             Chart {
                 ForEach(trend.dots) { d in
                     PointMark(x: .value("Day", Double(d.day)), y: .value("Run", d.value)).symbolSize(32).foregroundStyle(TrendInk.run.opacity(trend.levels.isEmpty ? 1 : 0.55))
@@ -142,13 +199,13 @@ private struct MonthsChart: View {
                         .foregroundStyle(Theme.text)
                 }
             }
-            // Holding better is higher.
-            .chartYScale(domain: .automatic(includesZero: true, reversed: true))
+            // Holding better and more watts are higher.
+            .chartYScale(domain: .automatic(includesZero: unit == .share, reversed: unit == .share))
             .chartYAxis {
                 AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { value in
                     AxisGridLine()
                     AxisValueLabel {
-                        if let v = value.as(Double.self) { Text("\(Int(v.rounded()))%").font(Words.note) }
+                        if let v = value.as(Double.self) { Text(unit.text(v)).font(Words.note) }
                     }
                 }
             }
@@ -171,19 +228,22 @@ private struct MonthsChart: View {
 private struct BestEfforts: View {
     let fitness: Fitness
     let open: (String) -> Void
-    @State private var isByTime = false
+    enum By: String { case distance, time, power }
+    @State private var by = By.distance
+    private var isPower: Bool { by == .power }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Picker("Best efforts by", selection: $isByTime) {
-                Text("By distance").tag(false)
-                Text("By time").tag(true)
+            Picker("Best efforts by", selection: $by) {
+                Text("By distance").tag(By.distance)
+                Text("By time").tag(By.time)
+                if fitness.power?.bests.isEmpty == false { Text("By power").tag(By.power) }
             }
             .pickerStyle(.segmented)
             .labelsHidden()
             .frame(minHeight: 44)
             .accessibilityIdentifier("efforts-by")
-            ForEach(isByTime ? fitness.times : fitness.distances) { b in
+            ForEach(isPower ? fitness.power?.bests ?? [] : by == .time ? fitness.times : fitness.distances) { b in
                 Button { open(b.activityId) } label: {
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(alignment: .firstTextBaseline) {
@@ -207,7 +267,7 @@ private struct BestEfforts: View {
                 .accessibilityIdentifier("effort-\(b.id)")
                 Divider()
             }
-            NoteText(Fitness.effortsNote)
+            NoteText(isPower ? PowerTrend.bestsNote : Fitness.effortsNote)
         }
     }
 }
