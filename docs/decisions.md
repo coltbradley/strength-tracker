@@ -11179,6 +11179,23 @@ The owner chose both from samples and asked for depth in the painted one and fin
   the route, so the stroke and the route show through a roof together.
 - **Not known yet:** what they cost a phone per frame. That is measured on a device before a release.
 
+## 2026-12-29: A film of a run by the water looks from over the water (feat/city-shore)
+
+- **Why.** A run along a shore was often seen from inland, with half a picture of roofs under the running numbers.
+- **The rule** (`FilmShore`). In the first half of the film it counts the water in the lower half of the picture. The film sets out from the side
+  with the most, if that is at least 10 points of the picture more than the usual way has.
+- **What it must keep:** every limit of a calm camera, the dot about the middle 95% of the time, and the line at its thinnest 5% of the time at 70% of
+  its middle width. A side that breaks one is passed over for the next best, three at most.
+- **When nothing changes:** no water, no clear gain, or a quarter of the picture is water already. Going round for more then lost a bridge on the skyline.
+- **The sun's glow** wins over a little more water, if a side within 20 degrees of the best has it.
+- **Cost:** under half a second more to plan a film here, and next to nothing away from water.
+
+## 2026-12-29: The iPhone app's screen tests run in four parts (feat/build21)
+
+All 88 no longer fit one machine: it was cut off at 110 minutes twice, with 35 and 22 of them done, so most screens were only ever tested on the
+owner's laptop. `swift.yml` now gives a quarter to each of four machines. `native/scripts/ui-test-part.sh` reads the tests from the sources and
+fails if it lists another number than are written, so none is left out unseen. Which changes start the workflow, its pins and its rights are as they were.
+
 ## 2026-12-29: Summer's day, a look of the 3D map (iPhone)
 
 - **What it is.** Broad washes of colour with one clear shade each, trees as round crowns, a deep blue sky and white towers of cloud
@@ -11186,6 +11203,8 @@ The owner chose both from samples and asked for depth in the painted one and fin
   is light, height and sky, and a flat map has none of them.
 - **The line keeps every look's rules.** Even and thick, cream then dark blue round it, muted dashes where the land hides it, lifts blue,
   quiet plates. White names have a dark blue edge, because a summit's name often stands on a white cloud.
+- **A film's words stand on deep blue** in this look, not on brown: its air is pale, and a title may lie on a cloud. Laps behind a hill are
+  dashed once, not once for each lap, or the dashes would fill each other's gaps.
 - **The clouds are one picture that goes all the way round,** 4096 by 1176, with a tower in view from every side. It is drawn once for
   the whole app, stands still, and is only read afterwards. It is drawn behind everything, so no cloud can lie over the land. A film
   and the view share it, so a film's sky turns with its camera.

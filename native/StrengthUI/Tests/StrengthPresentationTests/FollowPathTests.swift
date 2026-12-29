@@ -18,7 +18,7 @@ private struct Shape {
     var length: Float
     var route: RouteDrawing
 
-    init(_ name: String, _ way: [P], legs: [(SkiKind, Int, Int)] = [], blocks: Bool = false, _ height: (P) -> Double) throws {
+    init(_ name: String, _ way: [P], legs: [(SkiKind, Int, Int)] = [], blocks: Bool = false, water: ((P) -> Bool)? = nil, _ height: (P) -> Double) throws {
         self.name = name
         var text = "", last = (0, 0)
         func put(_ v: Int) {
@@ -67,7 +67,19 @@ private struct Shape {
                 }
             }
         }
-        sight = SceneSight(model, plants: [], shapes: [(corners, triangles, 4)], look: nil)
+        sight = SceneSight(model, plants: [], shapes: [(corners, triangles, 4)], look: nil, water: water.map { wet in
+            var mask = Mask(200, 200)
+            for r in 0..<200 {
+                for c in 0..<200 {
+                    let u: Double = (Double(c) + 0.5) / 200 * Double(box.columns - 1)
+                    let v: Double = (Double(r) + 0.5) / 200 * Double(box.rows - 1)
+                    let lon: Double = (box.west + u * box.cell) * 360 - 180
+                    let lat: Double = Mercator.lat(box.north + v * box.cell)
+                    if wet(P(lon, lat) * 111_320) { mask.values[r * 200 + c] = 255 }
+                }
+            }
+            return mask
+        })
     }
 
     func film() -> FilmPlan {
@@ -369,6 +381,77 @@ struct FilmEndTests {
         let clock = ContinuousClock(), many = clock.measure { _ = s.film() }, usual = clock.measure { _ = few.film() }
         print("6,000 points \(many), usual \(usual)")
         #expect(many < usual * 3 + .seconds(1))
+    }
+}
+
+@Suite("A film by the water")
+struct FilmShoreTests {
+    /// Out along a straight coast and back further inland; the sea lies that way.
+    private func coast(_ sea: P, _ name: String, water: Bool = true) throws -> Shape {
+        let along = P(-sea.y, sea.x)
+        func at(_ u: Double, _ inland: Double) -> P { along * u - sea * inland }
+        let way = Shape.bend([at(-2_400, 100), at(2_400, 100), at(2_400, 1_300), at(-2_400, 1_300)])
+        return try Shape(name, way, water: water ? { ($0 * sea).sum() > 60 } : nil) { p in
+            let inland: Double = -(p * sea).sum(), wave: Double = sin((p * along).sum() / 500)
+            guard inland >= 0 else { return 0 }
+            return min(60, inland * 0.04) + 5 * wave
+        }
+    }
+
+    @Test("along a straight coast on any side it looks from over the water, as calmly as ever")
+    func coasts() throws {
+        for (name, sea) in [("north", P(0, 1)), ("east", P(1, 0)), ("south", P(0, -1)), ("west", P(-1, 0))] {
+            let clock = ContinuousClock(), dry = try coast(sea, name, water: false), wet = try coast(sea, name)
+            var before: FilmPlan?, after: FilmPlan?
+            let usual = clock.measure { before = dry.film() }, longer = clock.measure { after = wet.film() }
+            let film = try #require(after), old = try #require(before), r = ride(film, wet)
+            let times = film.frames.indices.filter { film.frames[$0].head != nil && film.frames[$0].seconds > 5.5 && $0 < film.frames.count / 2 }
+            func share(_ f: FilmPlan) -> Float {
+                var sum: Float = 0
+                for k in times { sum += FilmShore.water(f.frames[k].view, wet.sight) }
+                return sum / Float(times.count)
+            }
+            // North is where z is least.
+            var seaward: Float = 0
+            for k in times {
+                let v = film.frames[k].view, d = v.eye - v.target
+                let out: Float = d.x * Float(sea.x) - d.z * Float(sea.y)
+                seaward += out / flatLength(SIMD2(d.x, d.z)) / Float(times.count)
+            }
+            print("coast \(name): water \(share(old)) before, \(share(film)) now, planned in \(usual) and \(longer)")
+            print(r.row(name))
+            #expect(share(film) > 0.12 && share(film) >= share(old), "\(name)")
+            #expect(seaward > 0.3, "\(name): it stands on the land side")
+            #expect(r.hidden < 0.01 && r.outside == 0 && r.centred >= 0.95 && r.thin >= 0.7 * r.wide, "\(name): \(r)")
+            #expect(r.turn <= Calm.turn * 57.3 + 0.1 && r.turnChange <= Calm.turnChange * 57.3 && r.tilt <= Calm.tilt * 57.3 && r.zoom <= Calm.zoom && r.reversals <= 2, "\(name): \(r)")
+        }
+    }
+
+    @Test("where the water is in sight already a film stays as it is")
+    func enough() throws {
+        // All of it is water: as much from every side, and more than enough.
+        let s = try #require(try Shape.all().first { $0.name == "loop" }), before = s.film()
+        var mask = Mask(100, 100), wet = s
+        for i in mask.values.indices { mask.values[i] = 255 }
+        wet.sight = SceneSight(s.model, plants: [], shapes: [], look: nil, water: mask)
+        #expect(FilmShore.water(before.frames[before.frames.count / 3].view, wet.sight) > FilmShore.enough)
+        #expect(wet.film().frames == before.frames)
+    }
+
+    @Test("without a clear gain in water nothing changes, on a ridge, round a peak and on ski days")
+    func unchanged() throws {
+        let some = try Shape.all().filter { ["ridge", "peak", "ski day", "wide ski day"].contains($0.name) }
+        #expect(some.count == 4)
+        for s in some {
+            let before = s.film()
+            // A lake in a corner, beside the run: enough to be looked at, too little to go round for.
+            var mask = Mask(100, 100)
+            for r in 0..<16 { for c in 0..<16 { mask.values[r * 100 + c] = 255 } }
+            var wet = s
+            wet.sight = SceneSight(s.model, plants: [], shapes: [], look: nil, water: mask)
+            #expect(wet.sight.hasWater && !s.sight.hasWater)
+            #expect(wet.film().frames == before.frames, "\(s.name)")
+        }
     }
 }
 

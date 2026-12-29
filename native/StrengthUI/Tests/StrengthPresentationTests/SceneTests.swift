@@ -393,7 +393,12 @@ struct ScenePaintTests {
         // The first stands as tall as it is.
         let out = ScenePaint.beside(plant(0) + plant(0) + plant(0.02) + plant(5), s.line), kinds = (0..<4).map { out[$0 * 8 + 7] }
         #expect(kinds[0] == 2.48 && kinds[1] < 2.01 && kinds[2] < 2.03 && kinds[3] == 2.48)
-        #expect(out.enumerated().allSatisfy { $0.offset % 8 == 7 || $0.element == [plant(0), plant(0), plant(0.02), plant(5)][$0.offset / 8][$0.offset % 8] })
+        let was: [[Float]] = [plant(0), plant(0), plant(0.02), plant(5)]
+        for (i, one) in was.enumerated() {
+            let from: Int = i * 8
+            let now: [Float] = Array(out[from..<(from + 7)]), then: [Float] = Array(one[0..<7])
+            #expect(now == then)
+        }
     }
 
     @Test("strokes come and go a few at a time: fewer in motion or on a warm phone, all of them at rest")
@@ -410,7 +415,10 @@ struct ScenePaintTests {
     func levels() {
         #expect(ScenePaint.count(width: 2_048, height: 1_500) > 0 && ScenePaint.count(width: 16, height: 16) == 0)
         for (w, h) in [(2_048, 1_500), (1_024, 750), (64, 47)] {
-            #expect(Float(ScenePaint.count(width: w, height: h) / ScenePaint.coats) * ScenePaint.stroke * ScenePaint.stroke * ScenePaint.gap * ScenePaint.gap >= Float(w * h))
+            let strokes: Float = Float(ScenePaint.count(width: w, height: h) / ScenePaint.coats)
+            let side: Float = ScenePaint.stroke * ScenePaint.gap
+            let covered: Float = strokes * side * side, screen: Float = Float(w * h)
+            #expect(covered >= screen)
         }
     }
 }
@@ -549,7 +557,12 @@ struct ScenePaperTests {
     func few() {
         let plants = (0..<100).flatMap { n in (0..<8).map { Float(n * 8 + $0) } }, some = SceneDressing.few(plants)
         #expect(some.count == 30 * 8)
-        #expect(stride(from: 0, to: some.count, by: 8).allSatisfy { i in Int(some[i]) % 8 == 0 && Array(some[i..<i + 8]) == Array(plants[Int(some[i])..<Int(some[i]) + 8]) })
+        for i in stride(from: 0, to: some.count, by: 8) {
+            let was: Int = Int(some[i])
+            let now: [Float] = Array(some[i..<(i + 8)]), then: [Float] = Array(plants[was..<(was + 8)])
+            #expect(was % 8 == 0)
+            #expect(now == then)
+        }
         #expect(SceneDressing.few([]).isEmpty)
     }
 }
