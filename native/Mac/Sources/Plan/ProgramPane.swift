@@ -36,7 +36,7 @@ struct ProgramPane: View {
         // Not a Group: that would hand the task to each branch, and read twice.
         ZStack {
             if let desk {
-                PlanDeskView(desk: desk, timeZone: timeZone, weather: reads as? any ConditionsReads, today: today).id(distance)
+                PlanDeskView(desk: desk, timeZone: timeZone, weather: reads as? any RunOutlookLine.Reads, today: today, reload: reload).id(distance)
             } else {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -70,8 +70,9 @@ enum PlanSide: Equatable {
 struct PlanDeskView: View {
     let desk: PlanDesk
     let timeZone: TimeZone
-    let weather: (any ConditionsReads)?
+    let weather: (any RunOutlookLine.Reads)?
     let today: String
+    let reload: Int
     @State private var side: PlanSide?
 
     var body: some View {
@@ -136,7 +137,7 @@ struct PlanDeskView: View {
     private func panel(_ side: PlanSide) -> some View {
         HStack(spacing: 0) {
             Rectangle().fill(Theme.rule).frame(width: 1)
-            PlanPanel(side: side, desk: desk, timeZone: timeZone, weather: weather, today: today, close: close)
+            PlanPanel(side: side, desk: desk, timeZone: timeZone, weather: weather, today: today, reload: reload, close: close)
                 .frame(width: side == .saved ? 300 : 500)
         }
     }
@@ -146,8 +147,9 @@ struct PlanPanel: View {
     let side: PlanSide
     let desk: PlanDesk
     let timeZone: TimeZone
-    let weather: (any ConditionsReads)?
+    let weather: (any RunOutlookLine.Reads)?
     let today: String
+    let reload: Int
     let close: () -> Void
 
     var body: some View {
@@ -173,7 +175,7 @@ struct PlanPanel: View {
             }
         case .run(let run):
             VStack(alignment: .leading, spacing: Tokens.s8) {
-                RunOutlookView(reads: weather, day: run.content.plannedOn, today: today)
+                RunOutlookView(reads: weather, run: run, today: today, reload: "\(reload)")
                 PlanRunView(page: PlannedRunPage.build(run, zone: timeZone))
             }
         case .draft(let id):

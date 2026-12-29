@@ -97,6 +97,21 @@ test("the view: the run's own height above sea, its hot days, and no place", asy
   assert.equal(Number(cold.slower), 0, "a cool day costs nothing");
 });
 
+test("hot days are the athlete's own days: an evening and the next morning in California are two", async () => {
+  const user = await someone(), tz = "America/Los_Angeles";
+  await db.query(`update user_config set tz = $2 where user_id = $1`, [user, tz]);
+  const at = (ago, hour) => `(date_trunc('day', now() at time zone '${tz}') - interval '${ago} days' + interval '${hour} hours') at time zone '${tz}'`;
+  // 18:00, and 06:00 the next day: one day by UTC.
+  await run(user, at(3, 18), { temp: 30, dew: 20, sun: 500 });
+  await run(user, at(2, 6), { temp: 30, dew: 20, sun: 500 });
+  const last = await run(user, at(1, 7), { temp: 10, dew: 5 });
+  assert.equal((await one(`select heat_days from v_activity_conditions where activity_id = $1`, [last])).heat_days, 2);
+  await db.query(`insert into area_forecast (user_id, source, fetched_at, hours) select $1, 'open_meteo_forecast', now(),
+    jsonb_agg(jsonb_build_object('at', date_trunc('hour', now()) + h * interval '1 hour', 'temp_c', 32, 'dew_c', 20, 'wind_mps', 2, 'sun_wm2', 0)) from generate_series(-24, 71) h`, [user]);
+  const said = (await one(`select run_outlook($1) o`, [user])).o;
+  near(said.at(-1).slower, (await one(`select heat_slower(wbgt_c(32, 20, 0, 2), 2) s`)).s, 1e-4, "and before the next run");
+});
+
 test("what is asked next: outdoor runs that are over, newest first, one athlete's or everyone's, until done", async () => {
   await db.exec(`delete from activity_weather; delete from activities`);
   const a = await someone(), b = await someone();

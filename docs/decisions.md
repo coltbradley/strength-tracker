@@ -11147,7 +11147,7 @@ The owner asked for the weather during a run and to correct for it, with whateve
   after 1.8% of runs before and 2.0% now. Ground per heartbeat was wrong 15 times before and 20 now; the rest is long runs against long runs. A true
   5% gain was found for 20 of 36 runners before and 18 now. So **these verdicts did not get better or worse**: the old rule (runs within 8 C of each
   other) already kept hot and cool runs apart. Letting runs differ by 2.5 points of heat cost instead of 1.5 found the gain in 28 of 36
-  but was wrong 38 times, so it stays at 1.5.
+  but was wrong 38 times. (Changed on 2026-12-29, below.)
 - **Measured, pace at a heart rate** (`HeldRates`): 1,000 made-up athletes a case. With hot, humid summers and nothing changed, a change was
   said to 0.1% by the watch's thermometer and to 0.1% by the weather; a true 8% in half a year was found for 83% and 84%. With heat that costs the
   athlete nothing: 0.1%. A third of the last months run in the mountains: none. So the weather **did not lower the share of wrong sentences here**:
@@ -11166,6 +11166,29 @@ The owner asked for the weather during a run and to correct for it, with whateve
 - **Not covered:** a run without a stored route has no weather. Race day is not forecast from the race's place, because no place is stored
   for an event; near the race the line is about where the athlete has lately run.
 - **No new cron, key, function setting or tool.** The hourly sweep carries it where that job is set up, otherwise the next sync does.
+- **2026-12-29, after a review (fix/weather-days).** "Easy run, as expected" went by today's zones and now goes by those of the run's day. Hot days
+  were counted by UTC day and are now the athlete's own. The outlook is not shown for a run that is done or on hold.
+- **2026-12-29, ground per heartbeat.** A run whose heat nobody knew counted as a cool one, and where it is hot all year (27 C) most runners were
+  told of a change that was not there. Now a change must be 2.5 of the usual spread, not 2, because the question is asked again after every run;
+  runs may differ by 3 points of heat cost, not 1.5; and runs are held against runs of known heat while there are enough of them.
+  Measured on 36 runners the settings were not chosen on (`SEED=5000`; the steady year also with `DAYS=545`), before and now:
+
+  | nothing changed | runs that claim any change | per heartbeat | runners told so per heartbeat |
+  |---|---|---|---|
+  | hot all year (a whole year each) | 2.2% / 1.8% | 0.9% / 0.5% | 28 / 23 of 36 |
+  | hot summers, heat known | 1.4% / 1.6% | 0.3% / 0.4% | 8 / 10 |
+  | hot summers, weather for 6 in 10, else the watch | 1.3% / 1.2% | 0.1% / 0.1% | 5 / 3 |
+  | hot summers, weather for 6 in 10, no thermometer | 2.1% / 2.3% | 1.0% / 1.1% | 22 / 24 |
+  | hot summers, heat never known | 2.8% / 2.3% | 1.7% / 1.2% | 28 / 24 |
+
+  A true 5% gain in ground per heartbeat, found within the 125 days after it, before and now, of 36: hot all year 30 and 27; hot summers 11 and 13;
+  weather or watch 7 and 14; weather for 6 in 10 and no thermometer 8 and 13.
+- **Known heat only, judged and not taken alone.** With weather for 6 runs in 10 and no thermometer, holding known runs against known runs only found a
+  true 5% gain for 11 of 60 runners, against 25 when unknown runs may fill in, and with no heat known for none at all, against 22
+  (a copy of the rule in a script, same spread and window). So unknown runs still count where there is nothing better. Those two cases stay a
+  little over 2% a run.
+- **Still true:** over a whole year most runners in a steadily hot place are told once of a change that is not there, by one finding or another
+  (36 of 36, before and now). A rate per run says little about a year of runs.
 
 ## 2026-12-29: Two more looks of the 3D map, Hand-painted and Paper relief (feat/scene-styles)
 

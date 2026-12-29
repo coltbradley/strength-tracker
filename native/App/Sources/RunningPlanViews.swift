@@ -483,7 +483,9 @@ struct RunningTodayCard: View {
             Text(verbatim: run.title).font(Typeface.sans(22, .bold, relativeTo: .title2)).foregroundStyle(Theme.text)
             if let facts = run.facts { Text(facts).font(Typeface.sans(15)).foregroundStyle(Theme.textDim) }
             // On a hold there is no run to choose an hour for.
-            if today.hold == nil { RunOutlookView(reads: RunReads.source(for: model), day: run.planned.content.plannedOn, today: model.localDate) }
+            if today.hold == nil {
+                RunOutlookView(reads: RunReads.source(for: model), run: run.planned, today: model.localDate, reload: model.readKey)
+            }
             ForEach(run.steps) { PlannedStepRow(step: $0) }
             ForEach(Array(run.words.enumerated()), id: \.offset) { _, words in
                 Text(verbatim: words).font(Typeface.sans(16)).foregroundStyle(Theme.text)
