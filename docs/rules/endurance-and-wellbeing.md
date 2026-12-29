@@ -462,6 +462,10 @@ about, never refused, edited or moved.
   `by_hand` and `max_hr` are low confidence and the engine never proposes
   them. `zone_floor` is where the zone below the anchor's edge starts, sent by
   the editor so that what was shown is what counts.
+- A heart-rate edge is stored as the first beat of the next zone; every place
+  that says, charts or proposes where a zone ends gives the last beat still in
+  it (`HeartZone.top`; 151 is said as 150). Zone 4 ends at the threshold, said
+  as it is. Coach tools take and give the same last beat.
 - The athlete's threshold heart rate is ours: `threshold_from_runs(user)` is the
   one function that says it, from their own races and 30-minute trials, and it
   reads no watch maker's threshold, zones, training effect or VO2 max. The

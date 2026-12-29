@@ -85,9 +85,9 @@ extension Fitness {
             self.threshold = threshold
         }
         init(_ zones: AthleteZones?) {
-            let bands = zones?.hr.flatMap { $0.outcome == "ok" ? $0.zones : nil } ?? []
-            easy = bands.first { $0.zone == 2 }?.high
-            threshold = bands.first { $0.zone == 4 }?.high
+            let tops = HeartZone.tops(zones?.hr)
+            easy = tops[2]
+            threshold = tops[4]
         }
     }
 
@@ -169,16 +169,16 @@ extension Fitness {
 
     /// The pace lately at the top of each zone, where enough runs came near it in the last six weeks. All on one kind of ground.
     static func paces(_ straps: [Run], zones: AthleteZones?, today: Int) -> [ZonePace] {
-        let bands = zones?.hr.flatMap { $0.outcome == "ok" ? $0.zones : nil } ?? [], ground = Grounds(said(straps, today))
+        let tops = HeartZone.tops(zones?.hr), ground = Grounds(said(straps, today))
         guard let edge = HeartEdges(zones).easy, let easy = ground.easy(edge) else { return [] }
         func now(_ zone: Int, _ bpm: Double, _ points: [HeldTrend.Point]) -> ZonePace? {
             HeldTrend(points, today: today)?.now.map { ZonePace(zone: zone, bpm: bpm, speed: $0.speed, isTrail: easy.found.isTrail) }
         }
         let two = easy.isAtEdge ? now(2, edge, easy.found.points) : nil
-        let others = bands.compactMap { z in z.zone == 2 ? nil : z.high.flatMap { now(z.zone, $0, ground.at($0, near, isTrail: easy.found.isTrail)) } }
+        let others = tops.compactMap { zone, bpm in zone == 2 ? nil : now(zone, bpm, ground.at(bpm, near, isTrail: easy.found.isTrail)) }
         // A harder zone run slower comes from too few or too odd runs, and says nothing.
         var out = two.map { [$0] } ?? []
-        for p in others.sorted(by: { abs($0.zone - 2) < abs($1.zone - 2) }) where out.allSatisfy({ ($0.zone < p.zone) == ($0.speed < p.speed) }) { out.append(p) }
+        for p in others.sorted(by: { (abs($0.zone - 2), $0.zone) < (abs($1.zone - 2), $1.zone) }) where out.allSatisfy({ ($0.zone < p.zone) == ($0.speed < p.speed) }) { out.append(p) }
         return out.sorted { $0.zone < $1.zone }
     }
 

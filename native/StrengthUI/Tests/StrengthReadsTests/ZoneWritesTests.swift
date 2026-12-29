@@ -36,8 +36,8 @@ struct ZoneWritesTests {
     @Test("the server's reason is passed on; anything else is not")
     func refused() async {
         let server = StubServer()
-        server.route("set_zone_sets", 400, #"{"code":"23514","message":"Zone 2 ends at 160 bpm, at or above the start of zone 4 (157 bpm)."}"#)
-        await #expect(throws: ZoneWriteError("Zone 2 ends at 160 bpm, at or above the start of zone 4 (157 bpm).")) { try await makeReads(server).setZones([edit], from: "2026-12-01") }
+        server.route("set_zone_sets", 400, #"{"code":"23514","message":"There is no zone 3 left: zone 2 ends at 159 bpm, and zone 4 starts at 157 bpm."}"#)
+        await #expect(throws: ZoneWriteError("There is no zone 3 left: zone 2 ends at 159 bpm, and zone 4 starts at 157 bpm.")) { try await makeReads(server).setZones([edit], from: "2026-12-01") }
         server.route("set_zone_sets", 500, #"{"message":"boom"}"#)
         await #expect(throws: ZoneWriteError("The server could not do that just now. Try again in a moment.")) { try await makeReads(server).setZones([edit], from: "2026-12-01") }
         server.offline = true

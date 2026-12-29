@@ -448,7 +448,7 @@ struct RunIntensityTests {
             anchor("critical_power", "cp_bests", 290, used: false), anchor("aet_hr", "hr_drift", 146, stale: "running_gap_since"),
             anchor("critical_speed", "training_bests", 4),
         ])
-        #expect(m.anchors.map(\.value) == ["4:10 /km", "146 bpm"])
+        #expect(m.anchors.map(\.value) == ["4:10 /km", "145 bpm"])
         #expect(m.anchors[0].detail == "Probably a little low · from training bests · measured Sat 12 Sep")
         #expect(m.anchors[1].detail?.hasSuffix("stale: a break of 14 or more days since") == true)
         #expect(m.anchorNote?.contains("not used") == true)

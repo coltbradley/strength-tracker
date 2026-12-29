@@ -86,7 +86,7 @@ struct Athlete: Sendable {
 
 @Suite("Pace at the top of zone 2")
 struct FitnessHeldTests {
-    /// Zone 2 ends at 145, threshold is 165.
+    /// Zone 3 starts at 145, threshold is 165.
     static let zones = AthleteZones(powerSource: nil, hr: FixtureZones.bands([0, 130, 145, 157, 165]), speed: nil, power: nil, noise: nil)
 
     private func page(_ a: Athlete, _ seed: Int = 3, zones: AthleteZones? = zones, range: LookBack = .year, today day: String = today,
@@ -100,7 +100,7 @@ struct FitnessHeldTests {
     func gain() throws {
         let h = try #require(page(Athlete(gain: 0.1)).held.first)
         #expect(h.title == Fitness.heldTitle && h.saysChange)
-        #expect(h.sentence.hasPrefix("At 145 bpm you now run ") && h.sentence.contains(" s faster than a year ago."), "\(h.sentence)")
+        #expect(h.sentence.hasPrefix("At 144 bpm you now run ") && h.sentence.contains(" s faster than a year ago."), "\(h.sentence)")
         #expect(h.steps.contains { $0.when == "6 months ago" && $0.isClear && $0.change.hasSuffix("s faster now") })
         #expect(!h.lines.isEmpty && h.lines[0].levels.allSatisfy { $0.quick < $0.value && $0.value < $0.slow })
         #expect(h.dots.count == h.rows.count)
@@ -141,7 +141,7 @@ struct FitnessHeldTests {
         #expect(without.title == Fitness.heldTitleElse && without.sentence.hasPrefix("At 140 bpm") && without.note?.contains("Few of your runs") != true)
         let low = AthleteZones(powerSource: nil, hr: FixtureZones.bands([0, 100, 112, 157, 165]), speed: nil, power: nil, noise: nil)
         let far = try #require(page(Athlete(), zones: low).held.first)
-        #expect(far.title == Fitness.heldTitleElse && far.note?.contains("top of your zone 2, 112 bpm") == true)
+        #expect(far.title == Fitness.heldTitleElse && far.note?.contains("top of your zone 2, 111 bpm") == true)
     }
 
     @Test("only zones that enough recent runs come near have a pace, and a harder one is never slower")
@@ -151,7 +151,7 @@ struct FitnessHeldTests {
             return Fitness.inZones(digests, runs: runs, zones: zones, since: 0, today: day, timeZone: utc).paces
         }
         let now = paces()
-        #expect(now.contains { $0.zone == 2 && $0.bpm == 145 } && !now.contains { $0.zone >= 4 }, "\(now)")
+        #expect(now.contains { $0.zone == 2 && $0.bpm == 144 } && !now.contains { $0.zone >= 4 }, "\(now)")
         #expect(zip(now, now.dropFirst()).allSatisfy { $0.speed < $1.speed })
         #expect(paces("2027-03-01").isEmpty)
         // Zone 2 far below what is run: nothing is said of it.

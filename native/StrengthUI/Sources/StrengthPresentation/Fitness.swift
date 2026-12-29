@@ -108,7 +108,8 @@ public struct Fitness: Equatable, Sendable {
         // On a trail the ground, and not the lungs, decides how fast one runs.
         if let h = out.held.first, !h.isTrail {
             let metres = DistanceUnit.current.metres
-            out.steady = .init(bpm: h.bpm, runs: h.dots.map { .init(day: $0.day, speed: metres / $0.value) })
+            out.steady = .init(bpm: h.bpm, runs: h.dots.map { .init(day: $0.day, speed: metres / $0.value) },
+                               lines: h.lines.map { $0.levels.map { .init(day: $0.day, speed: metres / $0.value) } })
         }
         let long = straps.compactMap { r in r.digest.perBeat.map { (r, $0 - (r.run.heat?.lateSlower ?? 0)) } }
         if long.count >= fewest { out.drift = drift(long, today, timeZone) }

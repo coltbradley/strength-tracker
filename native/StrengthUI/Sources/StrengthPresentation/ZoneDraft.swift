@@ -8,7 +8,7 @@ import StrengthCore
 import StrengthReads
 
 public struct ZoneDraft: Equatable, Sendable {
-    /// Where zones 1 to 4 end, in bpm.
+    /// The first beat past zones 1 to 4, as they are stored; `end` is what is shown.
     public private(set) var edges: [Int]
     /// The highest heart rate the edges were filled in from; nil once one is moved by hand.
     public private(set) var highest: Int?
@@ -49,7 +49,10 @@ public struct ZoneDraft: Equatable, Sendable {
         ids = Dictionary(uniqueKeysWithValues: ["aet_hr", "lthr", "critical_speed"].map { ($0, id()) })
     }
 
-    /// Moves the end of a zone, 1 to 4. The two between follow the two that are measured.
+    /// The last beat still in zone 1, 2 or 3; for 4 the threshold.
+    public func end(_ zone: Int) -> Int { Int(HeartZone.top(zone, Double(edges[zone - 1]))) }
+
+    /// Moves the end of a zone, 1 to 4, to a stored edge. The two between follow the two that are measured.
     public mutating func move(_ zone: Int, to bpm: Int) {
         let i = zone - 1
         guard edges.indices.contains(i), Self.beats.contains(bpm) else { return }
@@ -78,7 +81,7 @@ public struct ZoneDraft: Equatable, Sendable {
     public var problem: String? {
         if !movesHeart && !movesPace { return "Nothing is changed yet." }
         for i in 1..<4 where edges[i] <= edges[i - 1] {
-            return "Zone \(i + 1) ends at \(edges[i]) bpm, which is not above the end of zone \(i) (\(edges[i - 1]) bpm)."
+            return "There is no zone \(i + 1) left: zone \(i) ends at \(end(i)) bpm, and \(i == 3 ? "your threshold is" : "zone \(i + 1) at") \(end(i + 1)) bpm."
         }
         return nil
     }

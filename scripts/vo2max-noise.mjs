@@ -33,7 +33,7 @@ show("  no heat", level({ heat: 0 }));
 show("  heat of 10 beats", level({ heat: 10 }));
 for (const off of [-15, -10, 0, 10]) show(`  highest heart rate off by ${off}`, level({}, (p) => p.top + off));
 
-// MonthsChange.swift's rule, as the speed card uses it.
+// The first rule, MonthsChange.swift's, which heat fools. The app now reads HeldTrend; its figures come from OwnVO2MaxTests.swift.
 function clear(r, y) {
   const w = (r.at(-1).d - r[0].d) / 3, E = y.filter((_, i) => r[i].d - r[0].d <= w), L = y.filter((_, i) => r.at(-1).d - r[i].d <= w);
   if (E.length < 4 || L.length < 4) return 0;

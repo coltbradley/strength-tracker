@@ -26,6 +26,8 @@ struct ZoneDraftTests {
         d.move(2, to: 146)
         #expect(d.edges == [131, 146, 157, 165] && d.problem == nil)
         #expect(d.edits == [ZoneEdit(id: "id", anchor: "aet_hr", method: "by_hand", input: ["bpm": 146, "zone_floor": 131])])
+        // Every number shown is a beat of the row it is about.
+        #expect((1...4).map(d.end) == [130, 145, 156, 165])
         #expect(d.rows.map(\.range) == ["under 131 bpm", "131 to 145 bpm", "146 to 156 bpm", "157 to 164 bpm", "165 bpm and up"])
     }
 
@@ -41,7 +43,7 @@ struct ZoneDraftTests {
     func order() {
         var d = ZoneDraft(zones(), today: today)
         d.move(2, to: 160)
-        #expect(d.problem == "Zone 3 ends at 157 bpm, which is not above the end of zone 2 (160 bpm).")
+        #expect(d.problem == "There is no zone 3 left: zone 2 ends at 159 bpm, and zone 3 at 156 bpm.")
     }
 
     @Test("filled in from the highest heart rate it says so to the server; moved after, it is by hand")
@@ -120,12 +122,14 @@ struct ZoneHistoryTests {
     @Test("each edge is a step over time, and each change says what and why")
     func demo() throws {
         let h = try #require(ZoneHistory.build(FixtureReads.zoneTimeline, today: today))
-        #expect(h.sentence == "The top of your zone 2 went from 147 to 151 bpm since Sun 12 Apr 2026.")
+        #expect(h.sentence == "The top of your zone 2 went from 146 to 150 bpm since Sun 12 Apr 2026.")
         let heart = try #require(h.charts.first), end = try #require(Dates.dayNumber(today))
         // Two stretches of each of four edges: the third change moved only the pace.
         #expect(heart.steps.count == 8 && heart.moved.count == 1 && heart.steps.filter { $0.to > end }.count == 4)
         // The critical speed's shares are never drawn as zone 2's pace.
         #expect(h.charts.map(\.kind) == [.heart])
+        // The list on the same page says "134 to 150 bpm".
+        #expect(heart.steps.first { heart.names[$0.id] == "Zone 2 ends" }?.value == 150 && heart.steps.first { heart.names[$0.id] == "Threshold" }?.value == 168)
         #expect(Set(heart.names.values) == ["Zone 2 ends", "Threshold"])
         #expect(h.entries.map(\.day) == ["Sun 1 Nov 2026", "Mon 31 Aug 2026", "Sun 12 Apr 2026"])
         #expect(h.entries[1].lines == ["Lactate threshold 163 to 168 bpm, from a 30-minute time trial."])
@@ -155,10 +159,10 @@ struct PlannedRunZoneTests {
     @Test("an easy run and a threshold run get their range, nothing else does")
     func meant() {
         // Never the critical speed's share as zone 2's pace, nor a pace at another heart rate.
-        #expect(PlannedRunZone.build(run("Easy", ["easy"]), zones: zones)?.text == "Under 140 bpm.")
-        let two = Fitness.ZonePace(zone: 2, bpm: 140, speed: 1_000 / 361, isTrail: false), old = Fitness.ZonePace(zone: 2, bpm: 138, speed: 2.7, isTrail: false)
-        #expect(PlannedRunZone.build(run("Easy", ["easy"]), zones: zones, lately: [two])?.text == "Under 140 bpm. Lately that is slower than about 6:01 /km on the flat.")
-        #expect(PlannedRunZone.build(run("Easy", ["easy"]), zones: zones, lately: [old])?.text == "Under 140 bpm.")
+        #expect(PlannedRunZone.build(run("Easy", ["easy"]), zones: zones)?.text == "Up to 139 bpm.")
+        let two = Fitness.ZonePace(zone: 2, bpm: 139, speed: 1_000 / 361, isTrail: false), old = Fitness.ZonePace(zone: 2, bpm: 138, speed: 2.7, isTrail: false)
+        #expect(PlannedRunZone.build(run("Easy", ["easy"]), zones: zones, lately: [two])?.text == "Up to 139 bpm. Lately that is slower than about 6:01 /km on the flat.")
+        #expect(PlannedRunZone.build(run("Easy", ["easy"]), zones: zones, lately: [old])?.text == "Up to 139 bpm.")
         #expect(PlannedRunZone.build(run("Easy", ["easy"]), zones: AthleteZones(powerSource: nil, hr: nil, speed: zones.speed, power: nil, noise: nil))?.text == "On the flat, slower than 4:44 /km.")
         #expect(PlannedRunZone.build(run("3 x 10 min threshold", ["key"]), zones: zones)?.text == "157 to 164 bpm once you are into it. On the flat, 4:23 to 4:05 /km.")
         #expect(PlannedRunZone.build(run("Long run", ["long"]), zones: zones) == nil)
@@ -176,8 +180,8 @@ struct PlannedRunZoneTests {
     @Test("afterwards, how long it was held, only with a chest strap")
     func held() {
         let time = FixtureReads.zoneTime(3_000, 0, [1_800, 660, 540, 0, 0])
-        #expect(PlannedRunZone.held(.easy, time, isStrap: true) == "Under 140 bpm for 41 of 50 min.")
-        #expect(PlannedRunZone.held(.easy, FixtureReads.zoneTime(3_000, 0, [2_000, 1_000, 0, 0, 0]), isStrap: true) == "Under 140 bpm all the way.")
+        #expect(PlannedRunZone.held(.easy, time, isStrap: true) == "Up to 139 bpm for 41 of 50 min.")
+        #expect(PlannedRunZone.held(.easy, FixtureReads.zoneTime(3_000, 0, [2_000, 1_000, 0, 0, 0]), isStrap: true) == "Up to 139 bpm all the way.")
         #expect(PlannedRunZone.held(.threshold, FixtureReads.zoneTime(3_000, 0, [1_000, 200, 500, 1_080, 220]), isStrap: true) == "18 min in zone 4, and 4 min above it.")
         #expect(PlannedRunZone.held(.easy, time, isStrap: false) == nil)
         #expect(PlannedRunZone.held(.easy, FixtureReads.zoneTime(3_000, 1_500, [1_000, 500, 0, 0, 0]), isStrap: true) == nil)
@@ -229,6 +233,6 @@ struct PlannedRunZoneTests {
 
     @Test("a waiting proposal is one quiet line")
     func suggestion() {
-        #expect(RunningZonesModel.suggestion(FixtureReads.zones) == "Your recent runs suggest that your zone 2 ends at 149 bpm.")
+        #expect(RunningZonesModel.suggestion(FixtureReads.zones) == "Your recent runs suggest that your zone 2 ends at 148 bpm.")
     }
 }

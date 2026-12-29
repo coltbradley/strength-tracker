@@ -22,9 +22,24 @@ public struct SceneLine: Sendable {
     }
     /// Metres on the ground.
     public let metres: Double
+    /// A ski day's runs, lifts and climbs in order; none on any other.
+    let legs: [Leg]
     private let unitsPerMetre: Float
+    /// Where a film comes closer and where it stands back (FilmStory), -1 to 1 along it.
+    private(set) var story: [Float] = []
 
-    init(pieces: [[SIMD3<Float>]], drawn: [[Drawn]] = [], unitsPerMetre: Float) {
+    struct Leg: Equatable, Sendable {
+        var id: Int
+        var kind: SkiKind
+        /// Of the whole line.
+        var from: Float
+        var to: Float
+        /// How long a film shows it.
+        var seconds: Float
+    }
+
+    init(pieces: [[SIMD3<Float>]], drawn: [[Drawn]] = [], unitsPerMetre: Float, legs: [Leg] = []) {
+        self.legs = legs
         self.pieces = pieces.filter { $0.count > 1 }
         self.drawn = drawn.isEmpty ? self.pieces.map { $0.map { Drawn(at: $0) } } : drawn.filter { $0.count > 1 }
         var far: Float = 0, along: [[Float]] = []
@@ -44,9 +59,16 @@ public struct SceneLine: Sendable {
     /// The whole run, or with more of each end left off.
     public init?(_ model: TerrainModel, hideEnds: Bool = false) {
         let calm = model.line.map { Self.calm($0, model) }
-        let whole = SceneLine(pieces: calm, drawn: zip(model.line, model.lanes).map { Self.drawn($0, $1, model) }, unitsPerMetre: model.unitsPerMetre)
+        let drawn = zip(model.line, model.lanes).map { Self.drawn($0, $1, model) }
+        var whole = SceneLine(pieces: calm, drawn: drawn, unitsPerMetre: model.unitsPerMetre)
+        if !model.legs.isEmpty {
+            let along = whole.along
+            whole = SceneLine(pieces: calm, drawn: drawn, unitsPerMetre: model.unitsPerMetre,
+                              legs: model.legs.map { Leg(id: $0.id, kind: $0.kind, from: along[$0.from.x][$0.from.y], to: along[$0.to.x][$0.to.y], seconds: $0.seconds) })
+        }
         self = hideEnds ? whole.withoutEnds(model) : whole
         guard !pieces.isEmpty else { return nil }
+        story = told(model)
     }
 
     /// Bends rounded off sideways, then laid back on the ground.
@@ -141,8 +163,18 @@ public struct SceneLine: Sendable {
             }
         }
         func kept<T>(_ parts: [[T]]) -> [[T]] { zip(parts, along).map { part, along in zip(part, along).filter { $0.1 >= from && $0.1 <= to }.map(\.0) } }
-        return SceneLine(pieces: kept(pieces), drawn: kept(drawn), unitsPerMetre: model.unitsPerMetre)
+        let left = legs.compactMap { leg -> Leg? in
+            let a = max(leg.from, from), b = min(leg.to, to)
+            guard b > a else { return nil }
+            var out = leg
+            (out.from, out.to) = ((a - from) / (to - from), (b - from) / (to - from))
+            out.seconds *= (b - a) / (leg.to - leg.from)
+            return out
+        }
+        return SceneLine(pieces: kept(pieces), drawn: kept(drawn), unitsPerMetre: model.unitsPerMetre, legs: left)
     }
+
+    func kind(_ share: Float) -> SkiKind? { legs.first { $0.from <= share && share <= $0.to }?.kind }
 
     /// The point this share of the way along.
     func point(_ share: Float) -> SIMD3<Float> {
@@ -174,21 +206,27 @@ public struct SceneLine: Sendable {
     // MARK: shapes
 
     static let around = 8
+    /// How wide a lift is, of a single line.
+    static let thin: Float = 0.55
 
     /// The run as a rounded band, sixteen numbers a corner: the middle and how
     /// far along; the direction across, along the slope, and how far beside the
     /// middle its strand lies; the direction up and the angle round the band;
     /// the colour and how wide, of a single line: 0 at the very ends, 2 more in
-    /// the parts painted by steepness and the lifts, which lie over it.
-    public func band(_ colour: SceneLook.Colour, over parts: [Part] = [], on model: TerrainModel) -> (corners: [Float], triangles: [UInt32]) {
+    /// the parts painted by steepness, which lie over it. What was ridden up on a
+    /// ski day is thin and in the colour `lift`, and 4 more: one cable however
+    /// often it was ridden.
+    public func band(_ colour: SceneLook.Colour, lift: SceneLook.Colour? = nil, over parts: [Part] = [], on model: TerrainModel) -> (corners: [Float], triangles: [UInt32]) {
         var corners: [Float] = [], triangles: [UInt32] = []
-        func add(_ line: [Drawn], _ along: [Float], _ colour: SceneLook.Colour, over: Float) {
+        let lifts = lift == nil ? [] : legs.filter { $0.kind == .lift }
+        func add(_ line: [Drawn], _ along: [Float], _ own: SceneLook.Colour, over: Float) {
             let points = line.map(\.at)
             guard points.count > 1 else { return }
             let first = UInt32(corners.count / 16), last = points.count - 1
             // One ring more at each end, drawn together to a point.
             for i in -1...points.count {
-                let at = min(last, max(0, i)), p = points[at]
+                let at = min(last, max(0, i)), p = points[at], isRidden = lifts.contains { $0.from < along[at] && along[at] < $0.to }
+                let colour = isRidden ? lift ?? own : own, wide = isRidden ? 4 + Self.thin : over + line[at].wide
                 let ahead = TerrainModel.unit(points[min(at + 1, last)] - points[max(at - 1, 0)])
                 var side = TerrainModel.cross(ahead, SIMD3(0, 1, 0))
                 side = (side * side).sum() > 1e-6 ? TerrainModel.unit(side) : SIMD3(1, 0, 0)
@@ -201,7 +239,7 @@ public struct SceneLine: Sendable {
                 for k in 0..<Self.around {
                     let a = 2 * Float.pi * Float(k) / Float(Self.around)
                     corners += [p.x, p.y, p.z, along[at], side.x, side.y, side.z, line[at].lane, up.x, up.y, up.z, a,
-                                colour.x, colour.y, colour.z, i < 0 || i > last ? 0 : over + line[at].wide]
+                                colour.x, colour.y, colour.z, i < 0 || i > last ? 0 : wide]
                 }
             }
             let n = UInt32(Self.around)
@@ -224,13 +262,6 @@ public struct SceneLine: Sendable {
                 lanes.count == line.count ? drawn(line, lanes, model) : line.map { Drawn(at: $0) }
             })
         }
-    }
-
-    /// The lifts of a ski day, in a colour of their own: up is never drawn like down.
-    public static func lifts(_ model: TerrainModel, _ look: SceneLook) -> [Part] {
-        model.ridden.isEmpty ? [] : [Part(colour: look.lift, lines: model.ridden.map { line, lanes in
-            lanes.count == line.count ? drawn(line, lanes, model) : line.map { Drawn(at: $0) }
-        })]
     }
 
     public struct Part: Sendable {

@@ -141,6 +141,22 @@ fn corner(xz: vec2f) -> vec2f {
     return (xz / f.ground.xy * 0.5 + 0.5) * (1.0 - 1.0 / n) + 0.5 / n;
 }
 
+/// How near the end of the ground: 1 there, on an even curve without corners.
+/// Everything on it ends along the same one.
+fn rim(xz: vec2f) -> f32 {
+    let e = pow(abs(xz) / f.ground.xy, vec2f(6.0));
+    return pow(e.x + e.y, 1.0 / 6.0);
+}
+
+/// Where nothing stands any more. A model is cut straight.
+fn ended(xz: vec2f) -> bool {
+    let e = abs(xz) / f.ground.xy;
+    return select(rim(xz) > 0.94, max(e.x, e.y) > EDGE, isStyled());
+}
+
+/// How far the camera looks down, 0 as low as it follows and 1 from high above.
+fn above() -> f32 { return smoothstep(0.50, 0.74, dot(normalize(f.eye.xyz - f.look.xyz), vec3f(0.0, 1.0, 0.0))); }
+
 fn shade(xz: vec2f) -> vec4f { return textureSampleLevel(shadeT, held, corner(xz), 0.0); }
 
 /// What `SceneGround.open` writes for level ground.
@@ -285,8 +301,12 @@ struct Baked {
 // MARK: solid things
 
 @fragment fn sky_f(v: Whole) -> Solid {
-    let d = ray(v.uv);
-    if (isStyled()) { return Solid(vec4f(backdrop(d, v.uv), 1.0), vec4f(0.0)); }
+    let to = ray(v.uv);
+    // From high above there is no horizon in the picture: the sky is drawn down
+    // to its upper edge, and falls away to its deepest colour at its foot.
+    if (isStyled()) { return Solid(vec4f(backdrop(to, v.uv), 1.0), vec4f(0.0)); }
+    let high = above();
+    let d = normalize(vec3f(to.x, to.y + high * 0.80 * pow(1.0 - v.uv.y, 1.4), to.z));
     var c = f.back0.rgb;
     c = mix(c, f.back1.rgb, smoothstep(f.back0.w, f.back1.w, d.y));
     c = mix(c, f.back2.rgb, smoothstep(f.back1.w, f.back2.w, d.y));
@@ -303,6 +323,16 @@ struct Baked {
     veil = smoothstep(0.44, 0.62, veil) * smoothstep(-0.10, 0.04, d.y) * smoothstep(0.75, 0.15, d.y);
     let warm = smoothstep(0.0, 0.9, pow(g, 5.0) * 0.8 + 0.35 * noise(vec3f(q.x * 3.1, 0.6, q.y * 6.0 + 0.10)).y);
     c = mix(c, mix(c * vec3f(0.72, 0.62, 0.70), f.sunC.rgb * vec3f(1.0, 0.82, 0.72), warm), veil * 0.75);
+    // Paper is as light below as above.
+    if (high > 0.0 && f.paint.x < 2.0) {
+        c *= mix(vec3f(1.0), vec3f(0.30, 0.30, 0.46), high * smoothstep(-0.15, -0.85, d.y));
+        // The ground stands in its own light, warmer towards the sun.
+        if (to.y < 0.0) {
+            let p = f.eye.xyz + to * (-f.eye.y / to.y);
+            let sunward = dot(normalize(p.xz), normalize(f.disc.xz)) * 0.5 + 0.5;
+            c += f.sunC.rgb * vec3f(1.0, 0.62, 0.50) * high * mix(0.05, 0.42, sunward * sunward) * exp(-max(0.0, rim(p.xz) - 0.94) * 5.0);
+        }
+    }
     return Solid(vec4f(c, 1.0), vec4f(0.0));
 }
 
@@ -367,9 +397,7 @@ fn lake(p: vec3f, uv: vec2f, sun: f32) -> vec3f {
     let wet = smoothstep(0.35, 0.65, textureSampleLevel(coverT, held, uv, 0.0).z);
     // Not on paper, the one look with height lines this strong.
     if (wet > 0.0 && f.paint.x < 2.0) { c = mix(c, lake(v.p, uv, sun), wet); }
-    let e = abs(v.p.xz) / f.ground.xy;
-    let gone = smoothstep(0.90, 1.0, max(e.x, e.y) + (grain(v.p.xz * 3.0) - 0.5) * 0.07);
-    return solid(c, 1.0 - gone, v.p);
+    return solid(c, 1.0 - smoothstep(0.89, 0.995, rim(v.p.xz)), v.p);
 }
 
 struct Tree {
@@ -438,10 +466,11 @@ struct Tree {
     // Beside snow a wood is darker.
     open *= 1.0 - 0.18 * f.clouds.w;
     let tip = corner == 2u && wide == 0.0;
+    let size = place.w * select(1.0 - smoothstep(0.88, 0.96, rim(place.xz)), 1.0, isStyled());
     let turn = f32(side + select(0u, 1u, corner == 1u)) * 1.0471976 + kind.x;
     let out = vec2f(cos(turn), -sin(turn));
     let local = vec3f(out * wide, y).xzy;
-    let p = place.xyz + local * place.w * stretch;
+    let p = place.xyz + local * size * stretch;
     let half_side = f32(side) * 1.0471976 + 0.5235988 + kind.x;
     let n = normalize(vec3f(select(out, vec2f(cos(half_side), -sin(half_side)), tip), lean).xzy);
     var tint = f.plants[u32(kind.y) & 7u].rgb;
@@ -453,13 +482,18 @@ struct Tree {
     let snow = f.clouds.w * select(1.0, 0.0, isInk());
     let white = snow * 0.62 * smoothstep(0.55, 1.05, kind.z * 0.55 + n.y * 0.7);
     tint = mix(tint, tint * vec3f(0.42, 0.62, 0.86), snow);
+    // A wood keeps the shape of its hill: lighter where that faces the sun.
+    let hill = shade(place.xz);
+    let up = sqrt(max(0.0, 1.0 - hill.z * hill.z - hill.w * hill.w));
+    let slope = mix(1.0, clamp(facing(vec3f(hill.z, up, hill.w)) / facing(vec3f(0.0, 1.0, 0.0)), 0.62, 1.6), 0.75 * f.paint.y);
     let reach = mix(0.18, 1.0, lit(place.xyz + vec3f(0.0, y * place.w * 1.3 + 0.02, 0.0)));
-    return Tree(f.clip * vec4f(p, 1.0), p, mix(tint, vec3f(0.88, 0.93, 1.0), white), light(n, reach * under(place.xyz)), open);
+    return Tree(f.clip * vec4f(p, 1.0), p, mix(tint, vec3f(0.88, 0.93, 1.0), white), light(n, reach * under(place.xyz)) * select(slope, 1.0, isStyled()), open);
 }
 
 @fragment fn tree_f(v: Tree) -> Solid {
     if (isStyled()) { return stood(v.colour, v.light, v.open, v.p); }
-    return solid(tone(v.colour * v.light) * v.open, 1.0, v.p);
+    // Never black, not even in a hill's shadow.
+    return solid(tone(v.colour * max(v.light, vec3f(0.80, 0.84, 0.98))) * v.open, 1.0, v.p);
 }
 
 // MARK: where things stand, once
@@ -518,8 +552,7 @@ struct Lift {
 }
 
 @fragment fn lift_f(v: Lift) -> Solid {
-    let e = abs(v.p.xz) / f.ground.xy;
-    if (max(e.x, e.y) > 0.95) { discard; }
+    if (ended(v.p.xz)) { discard; }
     if (isStyled()) { return thing(v.colour, normalize(v.n), 1.0, 0.0, v.p); }
     let l = light(normalize(v.n), mix(0.5, 1.0, lit(v.p + vec3f(0.0, 0.02, 0.0))) * under(v.p));
     return solid(tone(v.colour * max(l, vec3f(0.62))), 1.0, v.p);
@@ -549,10 +582,12 @@ fn strip(middle: vec2f, side: vec2f, across: f32, width: f32) -> Strip {
 
 fn worn(v: Strip, c: vec4f) -> Solid {
     let l = light(vec3f(0.0, 1.0, 0.0), lit(v.p + vec3f(0.0, 0.012, 0.0)) * under(v.p));
-    let e = abs(v.p.xz) / f.ground.xy;
     let soft = 1.0 - smoothstep(1.0 - fwidth(v.across) * 1.2, 1.0, abs(v.across));
-    if (isStyled()) { return solid(path(c.rgb, v.p), c.a * v.faint * soft * (1.0 - step(EDGE - 0.005, max(e.x, e.y))), v.p); }
-    return solid(painted(c.rgb, l), c.a * v.faint * soft * (1.0 - smoothstep(0.86, 0.95, max(e.x, e.y))), v.p);
+    if (isStyled()) {
+        let e = abs(v.p.xz) / f.ground.xy;
+        return solid(path(c.rgb, v.p), c.a * v.faint * soft * (1.0 - step(EDGE - 0.005, max(e.x, e.y))), v.p);
+    }
+    return solid(painted(c.rgb, l), c.a * v.faint * soft * (1.0 - smoothstep(0.86, 0.95, rim(v.p.xz))), v.p);
 }
 
 @fragment fn trail_edge_f(v: Strip) -> Solid { return worn(v, f.trailEdge); }
@@ -586,12 +621,13 @@ struct Block {
     let way = a.w - up * 4096.0 - tone * 512.0;
     let turn = way * 0.024543693;
     let n = select(vec3f(cos(turn), 0.0, sin(turn)), vec3f(0.0, 1.0, 0.0), way > 255.5);
-    return Block(f.clip * vec4f(a.xyz, 1.0), a.xyz, up, n, tone);
+    // Lower and lower towards the end of the ground.
+    let p = vec3f(a.x, mix(a.y, shade(a.xz).y - 0.01, select(smoothstep(0.86, 0.94, rim(a.xz)), 0.0, isStyled())), a.z);
+    return Block(f.clip * vec4f(p, 1.0), p, up, n, tone);
 }
 
 @fragment fn block_f(v: Block) -> Solid {
-    let e = abs(v.p.xz) / f.ground.xy;
-    if (max(e.x, e.y) > 0.95) { discard; }
+    if (ended(v.p.xz)) { discard; }
     let roof = step(0.5, v.n.y);
     if (isStyled()) { return house(v, roof); }
     // From afar a block is smaller than a pixel or two: there its sides and its
@@ -703,12 +739,14 @@ fn seen(at: vec3f) -> f32 {
 
 /// `side.w` is how many widths of the line this strand lies beside the first
 /// time over the same ground, `up.w` the angle round the band, `c.w` how wide
-/// the strand is, 2 more for a part painted over the line. From afar the
-/// strands are one line, a little wider each time (RouteStrands.shutWidth).
+/// the strand is, 2 more for a part painted over the line, 4 more for a lift.
+/// From afar the strands are one line, a little wider each time
+/// (RouteStrands.shutWidth); a lift is as thin as it is, near and far.
 fn band(a: vec4f, side: vec4f, up: vec4f, c: vec4f, more: f32, by: f32) -> Line {
-    let over = step(1.5, c.w);
-    let wide = c.w - 2.0 * over;
-    let shut = select(0.0, 2.7 - 1.7 * wide, wide > 0.0);
+    let lift = step(3.5, c.w);
+    let over = step(1.5, c.w) - lift;
+    let wide = c.w - 2.0 * over - 4.0 * lift;
+    let shut = select(0.0, mix(2.7 - 1.7 * wide, wide, lift), wide > 0.0);
     // Thin before they are apart, so that the whole never swells on the way.
     let r = f.size.z * mix(shut, wide, min(1.0, 2.0 * f.ahead.w)) * (1.0 + 0.1 * over);
     let n = side.xyz * cos(up.w) + up.xyz * sin(up.w);
@@ -844,6 +882,8 @@ fn dither(p: vec2f) -> f32 {
     let toward = 0.5 + 1.6 * pow(max(0.0, dot(d, normalize(f.disc.xyz + f.sun.xyz)) * 0.5 + 0.5), 4.0);
     let rim = pow(max(0.0, dot(d, f.disc.xyz)), 6.0);
     let warm = f.sunC.rgb * 1.15;
+    // From above, the sea of fog would be a grey sheet under everything.
+    let sea = 1.0 - above();
     for (var k = 0; k < count; k++) {
         let p = f.eye.xyz + d * at;
         at += step_;
@@ -871,7 +911,7 @@ fn dither(p: vec2f) -> f32 {
         let room = back * free;
         var cloud = 0.0;
         if (room > 0.0) { cloud = cumulus(p, room, true); }
-        let density = (fog * 3.4 * free + cloud * 3.6 + thin) * edge;
+        let density = (fog * 3.4 * free * sea + cloud * 3.6 * mix(0.35, 1.0, sea) + thin * sea) * edge;
         if (density < 0.002) { continue; }
         var reach = 1.0;
         if (inside) { reach = smoothstep(-0.05, 0.12, p.y - m.x); }

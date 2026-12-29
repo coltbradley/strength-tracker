@@ -428,7 +428,7 @@ begin
       return public.gr_verdict('zones.aet_bands', 'block',
         case when p_z4_low is null
           then format('AeT %s bpm is at or above 0.95 x LTHR (%s bpm); check both anchors.', round(p_aet), v_z3_high)
-          else format('Zone 2 ends at %s bpm, at or above the start of zone 4 (%s bpm).', round(p_aet), v_z3_high) end);
+          else format('There is no zone 3 left: zone 2 ends at %s bpm, and zone 4 starts at %s bpm.', round(p_aet) - 1, v_z3_high) end);
     end if;
   end if;
   v_zones := jsonb_build_array(

@@ -36,26 +36,65 @@ struct WatchVO2MaxTests {
 
         let both = try build(up, quicker)
         #expect(both.sentence == "Your watch says up about 4: around 48 then, 52 now.", "\(both.sentence)")
-        #expect(both.beside == "Your pace at the same heart rate agrees." && both.next == "Time to test your threshold again.")
+        #expect(both.beside == "Your runs say the same." && both.next == "Time to test your threshold again.")
         let fell = try build(down, slower)
         #expect(fell.sentence.hasPrefix("Your watch says down about 4") && fell.beside == both.beside && fell.next == nil)
 
         for (r, s) in [(up, slower), (down, quicker)] {
             let m = try build(r, s)
-            #expect(m.beside?.contains("went the other way. Go by that") == true)
+            #expect(m.beside == "Your runs don't show it: go by the pace at the top of zone 2.")
             #expect(m.next == nil, "no advice from the one not to go by")
         }
-        for r in [up, down] { #expect(try build(r, same).beside?.contains("as a hint") == true) }
+        for r in [up, down] { #expect(try build(r, same).beside == "Your runs don't show it: go by the pace at the top of zone 2.") }
         for s in [nil, pace(from: 330, to: 300, runs: 3)] { #expect(try build(up, s).beside?.contains("Too few runs with a chest strap to check") == true) }
-        #expect(try build(flat, quicker).beside?.contains("got better. Go by that") == true)
-        #expect(try build(flat, slower).beside?.contains("got worse") == true)
+        #expect(try build(flat, quicker).beside == "Your runs show a gain: go by the pace at the top of zone 2.")
+        #expect(try build(flat, slower).beside?.hasPrefix("Your runs show a loss") == true)
         let quiet = try build(flat, same)
-        #expect(quiet.sentence == "Your watch says no clear change: around 50." && quiet.beside == nil && quiet.next == nil)
+        #expect(quiet.sentence == "Your watch says no clear change: around 50." && quiet.beside == "Your runs say the same." && quiet.next == nil)
     }
 
     @Test("a year's gain is not held against a quarter's readings")
     func sameTime() throws {
         #expect(try build(readings(from: 50, to: 50, days: 85), pace(from: 330, to: 300), .quarter).beside == nil)
+    }
+
+    @Test("a change the pace card is only sure of over a longer time bears the watch out, if the shorter one leans that way")
+    func longer() throws {
+        func held(_ year: Int, _ half: Int) -> Fitness.Held {
+            var h = pace(from: 330, to: 330 + year)
+            h.steps.insert(.init(id: 182, when: "", pace: "", change: "", isClear: false, by: half), at: 0)
+            return h
+        }
+        let up = readings(from: 47, to: 54, days: 176), flat = readings(from: 50, to: 50, days: 176)
+        #expect(try build(up, held(-23, -16)).beside == "Your runs say the same.")
+        for h in [held(-23, 4), held(23, 4), held(0, -16)] { #expect(try build(up, h).beside?.hasPrefix("Your runs don't show it") == true) }
+        #expect(try build(flat, held(-23, -16)).beside == nil && build(flat, held(0, -16)).beside == "Your runs say the same.")
+    }
+
+    @Test("our own line stands without the watch's, and says nothing of a change")
+    func alone() throws {
+        let runs = (0..<30).map { OwnVO2Max.Steady.Run(day: 20_000 + $0 * 7, speed: 3) }
+        let peaks = [190.0, 188].map { bpm -> LongRun in
+            var r = LongRun(id: "\(bpm)", sport: "run", startedAt: "2026-10-01T06:00:00Z")
+            r.maxHr = bpm
+            r.hrSource = "chest_strap"
+            return r
+        }
+        func card(_ n: Int, _ heart: FitnessHeart?) -> WatchVO2Max? {
+            let r = Array(runs.prefix(n))
+            return WatchVO2Max.build([], pace: pace(from: 330, to: 300), steady: .init(bpm: 150, runs: r, lines: [r]), heart: heart, range: .year, today: today)
+        }
+        let heart = FitnessHeart(resting: [Double](repeating: 50, count: 20), peaks: peaks)
+        let c = try #require(card(30, heart))
+        #expect(c.sentence == "Probably 50 to 65, from 30 runs." && c.ours.contains("not a lab test") && c.own.count == 1 && c.beside == nil && c.next == nil, "\(c.sentence)")
+        #expect(c.key == "The line is ours, from your runs.")
+        #expect(card(7, heart) == nil && card(30, nil) == nil)
+    }
+
+    @Test("old readings are not held against runs of today")
+    func oldReadings() throws {
+        let m = try build(readings(from: 47, to: 53, ending: 60), pace(from: 330, to: 300))
+        #expect(m.beside == nil && m.next == nil && m.last != nil)
     }
 
     @Test("a move inside the usual wobble, or under two points, is not said")
@@ -108,9 +147,9 @@ struct WatchVO2MaxTests {
     func page() async throws {
         let f = try #require(await FitnessLoad.fitness(FixtureReads(), range: .year, today: today, timeZone: TimeZone(identifier: "UTC")!)).value.model
         let v = try #require(f.watch)
-        #expect(v.sentence.hasPrefix("Your watch says up about") && v.beside == "Our own estimate agrees." && !v.own.isEmpty && v.ours.contains("not a lab test"), "\(v.sentence) \(v.beside ?? "")")
+        #expect(v.sentence.hasPrefix("Your watch says up about") && v.beside == "Your runs say the same." && !v.own.isEmpty && v.ours.contains("not a lab test"), "\(v.sentence) \(v.beside ?? "")")
         #expect(!Fitness.meaning.joined().contains("VO2 max is not here"))
-        let said = ([v.sentence, v.beside, v.next, v.spoken, WatchVO2Max.key].compactMap { $0 } + WatchVO2Max.meaning).joined(separator: " ").lowercased()
+        let said = ([v.sentence, v.beside, v.next, v.spoken, v.key].compactMap { $0 } + WatchVO2Max.meaning).joined(separator: " ").lowercased()
         for word in ["score", "readiness", "fitness age", "excellent", "poor", "superior"] { #expect(!said.contains(word), "\(word)") }
     }
 

@@ -34,7 +34,7 @@ struct RunningZonesTests {
     @Test("no thresholds: each is not set, no table has rows, and each says why")
     func none() {
         let m = model()
-        #expect(m.thresholds.map(\.name) == ["Critical speed", "Aerobic threshold", "Lactate threshold", "Critical power"])
+        #expect(m.thresholds.map(\.name) == ["Critical speed", "Top of zone 2", "Lactate threshold", "Critical power"])
         #expect(m.thresholds.allSatisfy { $0.value == "Not set" && !$0.isSet && $0.staleness == nil })
         #expect(m.tables.allSatisfy { $0.rows.isEmpty && $0.lines.count == 1 })
         #expect(m.tables[2].lines == ["None. \(RunningZonesModel.noPower)"])
@@ -65,7 +65,7 @@ struct RunningZonesTests {
     func heartRate() {
         let m = model(hr: bands([0, 126, 140, 160, 168]), [anchor("aet_hr", 140), anchor("lthr", 168)])
         #expect(m.tables[0].rows.map(\.range) == ["under 126 bpm", "126 to 139 bpm", "140 to 159 bpm", "160 to 167 bpm", "168 bpm and up"])
-        #expect(m.tables[0].lines.first == "From your aerobic threshold, 140 bpm, and your lactate threshold, 168 bpm.")
+        #expect(m.tables[0].lines.first == "From the top of your zone 2, 139 bpm, and your lactate threshold, 168 bpm.")
         #expect(m.tables[0].lines.last == "The edges are soft: 3 bpm either way is ordinary variation.")
     }
 
@@ -74,7 +74,7 @@ struct RunningZonesTests {
         #expect(model(hr: bands([0, 143, 151, 160, 168], estimated: true), [anchor("lthr", 168)]).tables[0].lines.contains(ZoneTimeModel.estimatedLine))
         let maf = model(hr: bands([0, 130, 145], estimated: false), [anchor("aet_hr", 145, method: "maf")])
         #expect(maf.tables[0].lines.contains(ZoneTimeModel.noUpperZones))
-        #expect(maf.tables[0].lines.contains("Your aerobic threshold is estimated from your age, not measured."))
+        #expect(maf.tables[0].lines.contains("The top of your zone 2 is estimated from your age, not measured."))
         #expect(maf.thresholds[1].lines[0].hasPrefix("Estimated from your age (180 minus age), "))
     }
 
@@ -82,7 +82,7 @@ struct RunningZonesTests {
     func blocked() {
         let m = model(hr: ZoneSetVerdict(outcome: "block", zones: nil), [anchor("aet_hr", 162), anchor("lthr", 168)])
         #expect(m.tables[0].rows.isEmpty)
-        #expect(m.tables[0].lines == ["Your aerobic threshold (162 bpm) is too close to your lactate threshold (168 bpm) to set zones between them. Check both."])
+        #expect(m.tables[0].lines == ["Zone 2 would end at 161 bpm, too close to your lactate threshold (168 bpm) to set zones between them. Check both."])
         #expect(m.thresholds[1].isSet && m.thresholds[2].isSet)
     }
 

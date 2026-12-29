@@ -121,6 +121,28 @@ final class RunTerrainTests: XCTestCase {
         Thread.sleep(forTimeInterval: 1)
         shot(app, "terrain-turned", theme)
 
+        // The map is the person's now, until it is asked to go along again.
+        let follow = app.buttons["terrain-follow"]
+        XCTAssertTrue(follow.waitForExistence(timeout: 5))
+        XCTAssertGreaterThanOrEqual(follow.frame.height, 44)
+        follow.tap()
+        XCTAssertTrue(follow.waitForNonExistence(timeout: 5))
+        app.buttons.matching(identifier: "playhead-play").allElementsBoundByIndex.first(where: \.isHittable)?.tap()
+        Thread.sleep(forTimeInterval: 6)
+        shot(app, "terrain-follows", theme)
+
+        // It goes on with the phone on its side, and a finger still turns the map there.
+        app.chooseOnMap("Turn the map sideways")
+        Thread.sleep(forTimeInterval: 3)
+        shot(app, "terrain-follows-sideways", theme)
+        XCTAssertFalse(follow.exists)
+        terrain.swipeLeft()
+        XCTAssertTrue(follow.waitForExistence(timeout: 5))
+        shot(app, "terrain-turned-sideways", theme)
+        app.chooseOnMap("Turn the map upright")
+        Thread.sleep(forTimeInterval: 2)
+        app.buttons.matching(identifier: "playhead-play").allElementsBoundByIndex.first { $0.isHittable && $0.label == "Pause" }?.tap()
+
         app.chooseOnMap("Colour the route by", "Steepness")
         app.chooseOnMap("Show the whole run")
         Thread.sleep(forTimeInterval: 2)
@@ -142,6 +164,7 @@ final class RunTerrainTests: XCTestCase {
         app.buttons["map-2d"].tap()
         XCTAssertTrue(terrain.waitForNonExistence(timeout: 5))
         XCTAssertTrue(app.mapMenuHas("Show where I am"))
+        XCTAssertTrue(app.mapMenuHas("Share film"), "a film needs no 3D view")
         app.buttons["Done"].tap()
         app.terminate()
     }

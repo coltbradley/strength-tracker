@@ -215,7 +215,8 @@ Deno.test("TP-6 resolveInput: each method's numbers go to the server in the shap
   assertEquals(resolveInput("cp_efforts", { power_efforts: [{ watts: 300, seconds: 600 }] }),
     { efforts: [{ watts: 300, seconds: 600 }] });
   assertEquals(resolveInput("maf", {}), null);
-  assertEquals(resolveInput("by_hand", { anchor: "aet_hr", bpm: 146, zone_floor: 128 }), { bpm: 146, zone_floor: 128 });
+  assertEquals(resolveInput("by_hand", { anchor: "aet_hr", bpm: 146, zone_floor: 128 }), { bpm: 147, zone_floor: 128 }, "146 is the last beat in zone 2");
+  assertEquals(resolveInput("by_hand", { anchor: "lthr", bpm: 168 }), { bpm: 168 });
   assertEquals(resolveInput("by_hand", { anchor: "critical_speed", pace_s_per_km: 250 }), { speed_mps: 4 });
   assertEquals(resolveInput("by_hand", { anchor: "critical_speed", bpm: 146 }), null, "a pace, not a heart rate");
   assertEquals(resolveInput("max_hr", { max_bpm: 190 }), { max_bpm: 190 });
@@ -240,7 +241,7 @@ Deno.test("TP-6 get_zone_sets: anchors, waiting proposals and zones, for the own
   assertEquals(body.data.anchors.length, 1);
   assertEquals(body.data.proposals_waiting.length, 1);
   assertEquals(body.data.history, [{
-    from: "2026-11-01", hr_zone_ends_bpm: [126], speed_zone_ends_mps: null, power_zone_ends_w: null,
+    from: "2026-11-01", hr_zone_ends_bpm: [125], speed_zone_ends_mps: null, power_zone_ends_w: null,
     changed: [{ anchor: "aet_hr", method: "by_hand", value: 148, proposed_by: "athlete" }],
   }], "each change once, with what was new");
   assertEquals(t.rpcCalls.find((c) => c.name === "zone_set_timeline")!.args, { p_user: TEST_USER });
@@ -253,8 +254,8 @@ Deno.test("TP-6 get_zone_sets: anchors, waiting proposals and zones, for the own
 });
 
 Deno.test("zones over time propose_zone_set: a zone the athlete names is a proposal by hand, with where it starts", async () => {
-  const t = harness({}, () => ({ data: ok({ anchor: "aet_hr", method: "by_hand", value: 146, zone_floor: 128, confidence: "low" }) }));
+  const t = harness({}, () => ({ data: ok({ anchor: "aet_hr", method: "by_hand", value: 147, zone_floor: 128, confidence: "low" }) }));
   await t.run({ anchor: "aet_hr", method: "by_hand", bpm: 146, zone_floor: 128 });
   const ins = t.calls.find((c) => c.table === "zone_sets" && c.insert)!.insert as Record<string, unknown>;
-  assertEquals([ins.method, ins.value, ins.zone_floor, ins.proposed_by, ins.confirmed_at], ["by_hand", 146, 128, "coach", null]);
+  assertEquals([ins.method, ins.value, ins.zone_floor, ins.proposed_by, ins.confirmed_at], ["by_hand", 147, 128, "coach", null]);
 });

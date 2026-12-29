@@ -33,7 +33,7 @@ public struct RunningZonesScreen: View {
     public var body: some View {
         let reads = reads
         ReadView(reload: reload * 1_000 + changes, timeZone: timeZone, load: { await reads.runningZones() }) { data in
-            let held = lately?.held.flatMap { h in data.zones.hr?.zones?.contains { $0.zone == 2 && $0.high == h.bpm } == true ? h : nil }
+            let held = lately?.held.flatMap { h in data.zones.hr?.zones?.contains { $0.zone == 2 && $0.high.map { HeartZone.top(2, $0) } == h.bpm } == true ? h : nil }
             RunningZonesView(data: data, model: RunningZonesModel.build(data, timeZone: timeZone, lately: lately?.paces ?? []),
                              history: data.timeline.flatMap { ZoneHistory.build($0, today: today) }, held: held, today: today, writes: reads) { changes += 1 }
         }
@@ -396,7 +396,7 @@ struct ZoneSheet: View {
 
     private func edge(_ title: String, _ zone: Int) -> some View {
         Stepper(value: Binding(get: { draft.edges[zone - 1] }, set: { draft.move(zone, to: $0) }), in: ZoneDraft.beats) {
-            LabeledContent(title, value: "\(draft.edges[zone - 1]) bpm")
+            LabeledContent(title, value: "\(draft.end(zone)) bpm")
         }
         .monospacedDigit()
         .accessibilityIdentifier("zone-edge-\(zone)")

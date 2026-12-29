@@ -18,9 +18,9 @@ struct WatchVO2MaxCard: View {
                 if let beside = model.beside { Text(beside).font(Words.plain).fixedSize(horizontal: false, vertical: true) }
                 if let next = model.next { Text(next).font(Words.plain).fixedSize(horizontal: false, vertical: true) }
                 // Without a line there is nothing to see in a few dots.
-                if !model.line.isEmpty {
+                if !model.line.isEmpty || !model.own.isEmpty {
                     chart
-                    NoteText(WatchVO2Max.key + (model.own.isEmpty ? "" : WatchVO2Max.ownKey))
+                    NoteText(model.key)
                 }
                 NoteText(model.ours)
                 if let last = model.last { NoteText(last) }
@@ -42,10 +42,12 @@ struct WatchVO2MaxCard: View {
                     .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
                     .foregroundStyle(TrendInk.run)
             }
-            ForEach(model.own) { p in
-                LineMark(x: .value("Day", Double(p.day)), y: .value("Average", p.mean), series: .value("Whose", "ours"))
-                    .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round, dash: [6, 5]))
-                    .foregroundStyle(Theme.text)
+            ForEach(Array(model.own.enumerated()), id: \.offset) { i, line in
+                ForEach(line) { p in
+                    LineMark(x: .value("Day", Double(p.day)), y: .value("Average", p.mean), series: .value("Whose", "ours \(i)"))
+                        .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round, dash: [6, 5]))
+                        .foregroundStyle(Theme.text)
+                }
             }
         }
         .chartYScale(domain: .automatic(includesZero: false))
