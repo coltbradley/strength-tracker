@@ -37,6 +37,8 @@ public struct LongRun: Codable, Sendable, Equatable, Identifiable {
     public var hasBalance = false
     /// The highest heart rate the file recorded, where it was read.
     public var maxHr: Double?
+    /// What the weather cost it; nil where that is not known.
+    public var heat: RunHeatCost?
     /// Empty for a run that is too short, or that only has laps.
     public var streams: [ActivityStream] = []
 
@@ -133,12 +135,14 @@ extension PostgRESTAnalysisReads: RunStoryReads {
             async let signs = get([ChannelRow].self, "activity_streams", [
                 ("select", "channel,sample_count"), ("activity_id", "eq.\(id)"), ("channel", "in.(rr,gct_balance)"),
             ])
+            async let heat = heatCosts([id])
             let note = try await said.first, found = try await signs
             run.hrSource = note?.hrSource
             run.carbsG = note?.carbsG
             run.carbsGPerH = note?.carbsGPerH
             run.beats = found.first { $0.channel == "rr" }?.sampleCount
             run.hasBalance = found.contains { $0.channel == "gct_balance" && $0.sampleCount > 0 }
+            run.heat = try await heat[id]
             run.streams = try await streams
             return run
         }

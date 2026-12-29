@@ -81,10 +81,10 @@ public struct Fitness: Equatable, Sendable {
     /// Read under "How this is worked out".
     public static let meaning = [
         "Heart rate is only used from runs where a chest strap was worn: you said so, or the file has beat-to-beat times. A watch on the wrist is too far off to compare months by.",
-        "Pace at a heart rate is read on ground under 2.5% steep, after the first ten minutes and within the first 70, without stops. Road and trail are never mixed. Warm air by the watch, and how far into the run it was, are taken off as far as your own runs bear them out.",
+        "Pace at a heart rate is read on ground under 2.5% steep, after the first ten minutes and within the first 70, without stops. Road and trail are never mixed. Heat, and how far into the run it was, are taken off as far as your own runs bear them out. Heat is the temperature, humidity, sun and wind of the hours you ran, from a weather service, or the watch's thermometer where the place is not known. Runs more than 500 m higher or lower than you mostly run are left out: thin air slows everyone, and how used to it you were is not known.",
         "The heart rate is the top of your zone 2 as it is now, for all the months, so a zone that is moved never looks like a change of pace.",
         "Tired legs, coffee and rough ground move it too, so single dots say little. How much your form comes and goes is learned from your own runs, and the band is as wide as that asks. A change is only said when it is at least 1.5% and more than twice what your runs leave open. In made-up years of runs, someone who does not change heard of one at most 1 or 2 times in 100. A gain of 8% over six months was found in about 9 of 10, one of 5% in half by the end of a year. With less than a year of runs it takes longer, and the size said is on the small side.",
-        "Over long runs, the last third is held against the first on slopes that are alike, as on a run's own page. A long run is an hour and a half or more.",
+        "Over long runs, the last third is held against the first on slopes that are alike, as on a run's own page, less what a day that grew hotter or cooler explains. A long run is an hour and a half or more.",
         "Over long runs, a change is only said when the first and last third of this time differ by more than your runs usually differ from each other, and by more than chance would give 1 time in 100.",
     ] + WatchVO2Max.meaning
 
@@ -103,7 +103,7 @@ public struct Fitness: Equatable, Sendable {
             let metres = DistanceUnit.current.metres
             out.steady = .init(bpm: h.bpm, runs: h.dots.map { .init(day: $0.day, speed: metres / $0.value) })
         }
-        let long = straps.compactMap { r in r.digest.perBeat.map { (r, $0) } }
+        let long = straps.compactMap { r in r.digest.perBeat.map { (r, $0 - (r.run.heat?.lateSlower ?? 0)) } }
         if long.count >= fewest { out.drift = drift(long, today, timeZone) }
         (out.distances, out.times) = bests(all, today)
         out.criticalSpeed = RunIntensityModel.anchorFacts(anchors.filter { $0.anchor == "critical_speed" }).0.first

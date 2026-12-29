@@ -8,6 +8,7 @@
 
 import StrengthPresentation
 import StrengthReads
+import StrengthUI
 import SwiftUI
 import UIKit
 
@@ -460,6 +461,7 @@ struct RunHoldLine: View {
 /// Today's planned run, and on a hold the message to send (frames P3 and P4).
 struct RunningTodayCard: View {
     let today: PlanToday
+    @Environment(AppModel.self) private var model
     @State private var copied = false
     @State private var open: PlannedRun?
 
@@ -480,6 +482,8 @@ struct RunningTodayCard: View {
                 .accessibilityIdentifier("today-run")
             Text(verbatim: run.title).font(Typeface.sans(22, .bold, relativeTo: .title2)).foregroundStyle(Theme.text)
             if let facts = run.facts { Text(facts).font(Typeface.sans(15)).foregroundStyle(Theme.textDim) }
+            // On a hold there is no run to choose an hour for.
+            if today.hold == nil { RunOutlookView(reads: RunReads.source(for: model), day: run.planned.content.plannedOn, today: model.localDate) }
             ForEach(run.steps) { PlannedStepRow(step: $0) }
             ForEach(Array(run.words.enumerated()), id: \.offset) { _, words in
                 Text(verbatim: words).font(Typeface.sans(16)).foregroundStyle(Theme.text)

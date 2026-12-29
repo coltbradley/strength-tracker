@@ -224,6 +224,8 @@ struct ActivityDetailView: View {
     @State private var status: RunStatus?
     /// What the status leaves for "How it went"; nil until it answered, or could not.
     @State private var left: RunStatusLeft?
+    @State private var weather: RunConditions?
+    @State private var ownHeat: OwnHeat?
     /// The older run beside this one on the map.
     @State private var racing: String?
     /// The moment under the finger on the charts, shared with the route.
@@ -240,13 +242,14 @@ struct ActivityDetailView: View {
                 ActivityHeader(model: model)
                 LeadFacts(facts: model.lead)
                 if let status { RunStatusText(status: status) }
+                if let weather, let line = RunWeatherLine.build(weather, speed: model.speed, own: ownHeat) { RunWeatherView(line: line) }
                 switch showing {
                 case .overview:
                     line
                     // Under the map: it comes a moment later, and would push the map away.
                     RunStoryView(id: id, reads: reads as? any RunStoryReads, left: left, timeZone: timeZone, above: 20)
                     if let ground { SameGroundView(ground: ground, racing: $racing) }
-                    FactGrid(facts: model.facts)
+                    FactGrid(facts: model.facts + (weather.map { [RunWeatherLine.fact($0)] } ?? []))
                     if let fuel = model.fuel, let reads = reads as? any FuelReads { RunFuelView(subject: fuel, reads: reads, timeZone: timeZone) }
                     if model.isRun { RunFormCard(id: id, reads: reads, timeZone: timeZone, at: $at) }
                     ActivityNotes(notes: model.notes)
@@ -294,6 +297,14 @@ struct ActivityDetailView: View {
             guard !Task.isCancelled else { return }
             status = answer?.value
             left = RunStatusLeft(status)
+        }
+        .task(id: id) {
+            guard weather == nil, model.isRun, let reads = reads as? any ConditionsReads, let found = await reads.runConditions(id: id)?.value else { return }
+            // Only a hot run needs to know how this athlete takes heat, and before the line is shown: it would change under the eye.
+            if found.slower > 0, let fitness = reads as? any FitnessReads {
+                ownHeat = await FitnessLoad.ownHeat(fitness, today: Dates.localDate(Date(), timeZone), timeZone: timeZone)
+            }
+            if !Task.isCancelled { weather = found }
         }
         // Beside the page, which does not wait for it. Without an answer there is no such part.
         .task(id: id) {

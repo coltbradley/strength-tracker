@@ -56,6 +56,8 @@ extension Fitness {
         public var isAtEdge: Bool
         public var bpm: Double
         public var isTrail: Bool
+        /// How the athlete takes heat beside the usual runner.
+        public var heat: OwnHeat
     }
 
     /// The pace run lately at the top of a zone: the only pace ever said of a heart-rate zone.
@@ -106,7 +108,7 @@ extension Fitness {
             guard n >= enough else { return nil }
             func mean(_ x: (FitnessDigest.Level) -> Double) -> Double { near.reduce(0) { $0 + $1.seconds * x($1) } / n }
             let off = mean { $0.bpm } - bpm
-            return .init(id: r.run.id, day: r.day, speed: near.reduce(0) { $0 + $1.metres } / n * exp(-beat * off), seconds: n, air: r.digest.air, off: off, minute: mean { $0.minute ?? 30 })
+            return .init(id: r.run.id, day: r.day, speed: near.reduce(0) { $0 + $1.metres } / n * exp(-beat * off), seconds: n, heat: RunHeat.share(r.run.heat, watch: r.digest.air), off: off, minute: mean { $0.minute ?? 30 })
         }
     }
 
@@ -121,10 +123,19 @@ extension Fitness {
         return nil
     }
 
+    /// Thin air costs about 6% a kilometre up, less once one is used to it, and no run says how used: a run over 500 m
+    /// above or below where this athlete mostly runs says nothing here.
+    static func atUsualHeight(_ runs: [Run]) -> [Run] {
+        let known = runs.compactMap(\.run.heat?.height).sorted()
+        guard known.count >= fewest else { return runs }
+        let usual = known[known.count / 2]
+        return runs.filter { abs(($0.run.heat?.height ?? usual) - usual) <= 500 }
+    }
+
     /// The runs by the ground they were on: road and trail are never mixed.
     struct Grounds {
         var kinds: [Bool: [Run]]
-        init(_ straps: [Run]) { kinds = Dictionary(grouping: straps.filter { !Sport.isIndoor($0.run.sport) }) { $0.run.sport == "trail_run" } }
+        init(_ straps: [Run]) { kinds = Dictionary(grouping: Fitness.atUsualHeight(straps.filter { !Sport.isIndoor($0.run.sport) })) { $0.run.sport == "trail_run" } }
         var all: [Run] { (kinds[false] ?? []) + (kinds[true] ?? []) }
         func at(_ bpm: Double, _ reach: Double, isTrail: Bool) -> [HeldTrend.Point] { points(kinds[isTrail] ?? [], at: bpm, reach: reach) }
         /// The kind of ground with the most to say.
@@ -252,8 +263,8 @@ extension Fitness {
         let rows = dots.reversed().enumerated().map { i, d in WeekText(monday: i, title: byId[d.id]?.when(todayText) ?? "", text: unit.pace(seconds: d.value)) }
         return Held(kind: kind, title: title, sentence: sentence, note: more.isEmpty ? nil : more.joined(separator: " "), steps: steps, dots: dots, lines: lines,
                     axis: MonthAxis(dots.map(\.day)), rows: rows,
-                    key: "Each dot is one \(found.isTrail ? "trail run" : "road run") at \(heart), evened out for warm air. The band is where your pace most likely was. Higher is faster.",
-                    spoken: "\(title), \(TrendsText.count(dots.count, "run")). \(sentence)", saysChange: !clear.isEmpty, isAtEdge: isAtEdge, bpm: found.bpm, isTrail: found.isTrail)
+                    key: "Each dot is one \(found.isTrail ? "trail run" : "road run") at \(heart), evened out for the heat. The band is where your pace most likely was. Higher is faster.",
+                    spoken: "\(title), \(TrendsText.count(dots.count, "run")). \(sentence)", saysChange: !clear.isEmpty, isAtEdge: isAtEdge, bpm: found.bpm, isTrail: found.isTrail, heat: t.ownHeat)
     }
 
     /// "June".

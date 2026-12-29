@@ -601,6 +601,40 @@ about, never refused, edited or moved.
 - Decision and measured error rates: `docs/decisions.md` 2026-12-28 "What a run
   says, and where the person stands for the race".
 
+## Weather of a run
+
+- `activity_weather` is evidence from outside, written only by `endurance-sync`
+  (`weather.ts`) and never deleted by it: what a weather service answered for the
+  run's own hours, with its source, how far its grid point was and when it was
+  asked. No row is "not known", never "mild". An outdoor run without a stored
+  route has no place and gets no weather; a place is never guessed.
+- **What leaves the server** is the middle of the stored route's box (its ends are
+  already cut off) to 0.1 degree, and whole UTC days. No time of day, person,
+  activity or app. No coordinate is logged, stored with the answer or reported, and an
+  error never quotes a URL (`weather.test.ts`). Only `endurance-sync` names
+  `activity_weather`, `area_forecast` and `weather_fetches` (check);
+  everyone else reads `v_activity_conditions`, which has no place and no grid
+  distance.
+- A 429 or a failing service is left alone by every run of the sync until the time it
+  gave, an hour at least (`weather_sources`). The next source is another service,
+  never another way into the same one. Open-Meteo's data is CC BY 4.0: its name
+  stands wherever its figures do.
+- Weather is asked for after the sync has answered (`weatherAfter`). It may never
+  delay a sync, fail one or be counted in its result.
+- **There is one correction for heat**, `heat_slower(wbgt_c(...), heat_days)` in SQL.
+  `v_activity_conditions.slower` carries it, and `run_efforts`, `run_statuses`, `race_readiness`
+  and the app's `RunHeat.share` take it from there. Where no weather is known it is
+  `heat_slower_by_watch`, on both sides (`vectors/server/run_heat.json`); without
+  either it is unknown, never 0. Never write another, and never store a corrected
+  figure.
+- The published cost is off by half either way for one person. The app learns the
+  athlete's own (`HeldTrend.ownHeat`) and starts from the published one; runs are
+  only compared in SQL when their heat costs differ by 1.5 points at most.
+- Runs over 500 m higher or lower than those they would be held against are not
+  compared. No correction is made for height.
+- A line about conditions appears only when they mattered: 2% of pace for a run
+  done, 3% or poor air (index over 100) for one to come. A cool day says nothing.
+
 ## What the watch works out
 
 - `wellness_daily.vo2max_running` is Garmin's estimate on a day it made a new

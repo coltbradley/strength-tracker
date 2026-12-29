@@ -259,7 +259,7 @@ public struct RunStory: Equatable, Sendable {
     private init(_ run: LongRun, _ p: RunPieces, _ past: [RunStorySummary], _ left: RunStatusLeft, _ zone: TimeZone) {
         let unit = DistanceUnit.current, usual = UsualSpread(past: past), along = p.along
         heart = HeartSource.of(run)
-        let found = Finding(p, usual, along, isStrap: heart.isStrap)
+        let found = Finding(p, usual, along, isStrap: heart.isStrap, heat: run.heat?.lateSlower ?? 0)
         end = unit.far(p.metres)
 
         // The sentences, as far as the status leaves them.
@@ -331,7 +331,7 @@ public struct RunStory: Equatable, Sendable {
 
         static func word(_ s: RunPieces.Slope) -> String { s == .up ? "uphill" : s == .flat ? "on the flat" : "downhill" }
 
-        init(_ p: RunPieces, _ usual: UsualSpread, _ along: RunPieces.Along?, isStrap: Bool) {
+        init(_ p: RunPieces, _ usual: UsualSpread, _ along: RunPieces.Along?, isStrap: Bool, heat: Double) {
             all = p.change(.pace)
             parts = RunPieces.Slope.allCases.compactMap { s in p.change(.pace, s).map { (s, $0) } }
             guard let all else {
@@ -356,7 +356,7 @@ public struct RunStory: Equatable, Sendable {
             } else if all.ratio - 1 >= usual.bar(nil) {
                 sentence = "Your pace went up and down too much to say whether you slowed."
             }
-            if isStrap { beats(p, usual) }
+            if isStrap { beats(p, usual, heat) }
         }
 
         private mutating func slower(_ p: RunPieces, _ along: RunPieces.Along?) {
@@ -391,10 +391,11 @@ public struct RunStory: Equatable, Sendable {
 
         /// The app's one measure of this: the fall in ground per beat, as a share of the
         /// first (`v_anchor_candidates` has it for its flat, steady test runs), here at like slopes.
-        private mutating func beats(_ p: RunPieces, _ usual: UsualSpread) {
+        private mutating func beats(_ p: RunPieces, _ usual: UsualSpread, _ heat: Double) {
             guard let c = p.change(.beats), let h = p.change(.heart), c.isClear else { return }
             let less = 1 - 1 / c.ratio, moved = h.late - h.early
-            guard less >= usual.beatBar else { return }
+            // What a day that grew hotter explains is no news of the runner.
+            guard less - heat >= usual.beatBar else { return }
             let how = RunStory.percent(less)
             let text = moved <= -4 ? "Your heart rate fell too, but each beat still took you \(how) less far."
                 : moved < 4 ? "Same heartbeats, less ground: each beat took you \(how) less far."
@@ -451,7 +452,8 @@ public struct RunStory: Equatable, Sendable {
         let fuel = run.carbsG.map { g in
             "You wrote down \(EnduranceText.whole(g)) g of carbs\(run.carbsGPerH.map { ", \(EnduranceText.whole($0)) an hour" } ?? "")."
         } ?? "No fuel is written down for it."
-        return "That fits \(legs) or low fuel. The run alone can't say which. \(fuel)"
+        let warmer = run.heat.map { $0.lateSlower >= 0.01 ? "It grew hotter, which explains about \(percent($0.lateSlower)) of it. " : "" } ?? ""
+        return "\(warmer)\(warmer.isEmpty ? "That" : "The rest") fits \(legs) or low fuel. The run alone can't say which. \(fuel)"
     }
 
     // MARK: the picture

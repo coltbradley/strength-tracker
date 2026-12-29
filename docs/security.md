@@ -212,6 +212,12 @@ row made before the migration is untouched. Decision: decisions.md 2026-12-09
   drilled (`docs/deploy.md`, "Backups and the restore drill"). The owner fills
   in the platform's schedule, PITR and where the copy lives there.
 
+- **A weather service learns where someone runs.** `endurance-sync` sends the middle of a stored
+  route's box to 0.1 degree (about 10 km) and whole UTC days, from our server, with a generic client
+  name and no key. The service sees that someone asked about that square on those days, and may keep
+  it (Open-Meteo says 90 days). In thinly peopled country a square is a smaller crowd. The answer is
+  stored without the place (`docs/rules/endurance-and-wellbeing.md`, "Weather of a run").
+
 ## Backups and the personal export
 
 - **A backup copy is everything.** It holds every user's data and the

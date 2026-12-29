@@ -55,6 +55,11 @@ public enum FitnessLoad {
         return Fitness.inZones(found.digests, runs: wanted, zones: own.zones, since: first, today: today, timeZone: timeZone)
     }
 
+    /// How the athlete takes heat, from runs already on this device; nil before there are enough of them.
+    public static func ownHeat(_ reads: any FitnessReads, today: String, timeZone: TimeZone) async -> OwnHeat? {
+        await inZones(reads, today: today, timeZone: timeZone, atMost: 5)?.held?.heat
+    }
+
     public static func climbs(_ reads: any FitnessReads, range: LookBack, today: String, timeZone: TimeZone, progress: @escaping @Sendable (Int, Int) -> Void = { _, _ in }) async -> Cached<FitnessPage<Climbs>>? {
         async let lines = reads.fitnessRoutes()
         guard let runs = await reads.fitnessRuns(since: range.since(today)), let routes = await lines else { return nil }
