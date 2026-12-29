@@ -15,6 +15,8 @@
 --                         the one confirmed last. Before the first, the first.
 --   zone_set_zones_on, zone_set_timeline   the zones of a day, and each change.
 --   set_zone_sets         the athlete's edit: all its thresholds or none.
+--   answer_zone_proposal  the athlete takes a suggestion or leaves it.
+--   zone_sets_check       both refuse what would leave no heart-rate zones.
 --   activity_hr_zone_time, v_run_domain_time   by the zones of the run's own
 --                         day; p_now and v_run_domain_time_zones: by today's.
 
@@ -117,11 +119,11 @@ begin
   -- #189: the provenance columns too.
   if (new.id, new.user_id, new.anchor, new.method, new.value, new.d_prime_m, new.w_prime_j,
       new.power_source, new.measured_on, new.inputs, new.note, new.proposed_by, new.created_at,
-      new.state_doc_sha256, new.state_version, new.prompt_version, new.model_id, new.zone_floor)
+      new.state_doc_sha256, new.state_version, new.prompt_version, new.model_id)
      is distinct from
      (old.id, old.user_id, old.anchor, old.method, old.value, old.d_prime_m, old.w_prime_j,
       old.power_source, old.measured_on, old.inputs, old.note, old.proposed_by, old.created_at,
-      old.state_doc_sha256, old.state_version, old.prompt_version, old.model_id, old.zone_floor) then
+      old.state_doc_sha256, old.state_version, old.prompt_version, old.model_id) then
     raise exception 'a zone set is fixed once written; write a new one to revise it'
       using errcode = '23514';
   end if;
@@ -129,6 +131,11 @@ begin
   if new.starts_on is distinct from old.starts_on
      and not (old.confirmed_at is null and old.dismissed_at is null and new.confirmed_at is not null) then
     raise exception 'the day a zone set counts from is fixed; write a new one to change it' using errcode = '23514';
+  end if;
+  -- A suggestion that names no start takes over the athlete's own, on being taken (answer_zone_proposal).
+  if new.zone_floor is distinct from old.zone_floor
+     and not (old.zone_floor is null and old.confirmed_at is null and old.dismissed_at is null and new.confirmed_at is not null) then
+    raise exception 'a zone set is fixed once written; write a new one to revise it' using errcode = '23514';
   end if;
   if old.dismissed_at is not null or old.superseded_at is not null then
     if (new.confirmed_at, new.confirmed_by, new.dismissed_at, new.superseded_at)
@@ -614,6 +621,9 @@ declare
   v_anchors jsonb;
   v_z2_low numeric;
   v_z4_low numeric;
+  v_width numeric;
+  v_hr jsonb;
+  v_drop text;
 begin
   perform public.guardrail_assert_caller(p_user);
   select p.power_source into v_src from athlete_training_prefs p where p.user_id = p_user;
@@ -634,11 +644,25 @@ begin
                  (s.anchor <> 'critical_power' or v_src is not null) as in_use
             from (values ('aet_hr', null), ('lthr', null), ('critical_speed', null), ('critical_power', v_src)) k(anchor, source)
            cross join lateral public.zone_set_on(p_user, k.anchor, k.source, p_day) s) z;
+  v_width := public.guardrail_param(p_user, 'zones.aet_bands', 'z2_width_pct');
+  if v_aet is not null or v_lthr is not null then
+    v_hr := public.gr_hr_zones(v_lthr, v_aet, v_width, v_z2_low, v_z4_low);
+  end if;
+  if v_hr ->> 'outcome' <> 'ok' and v_aet is not null and v_lthr is not null then
+    -- One that starts later only stands in for what was not known yet: where the two do not fit, it is left out.
+    select x ->> 'anchor' into v_drop from jsonb_array_elements(v_anchors) x
+     where x ->> 'anchor' in ('aet_hr', 'lthr') and (x ->> 'from')::date > p_day
+     order by (x ->> 'from')::date desc, x ->> 'anchor' desc limit 1;
+    if v_drop is not null then
+      v_hr := case v_drop when 'lthr' then public.gr_hr_zones(null, v_aet, v_width, v_z2_low, null)
+                          else public.gr_hr_zones(v_lthr, null, v_width, null, v_z4_low) end;
+      select coalesce(jsonb_agg(x), '[]'::jsonb) into v_anchors from jsonb_array_elements(v_anchors) x where x ->> 'anchor' <> v_drop;
+    end if;
+  end if;
   return jsonb_build_object(
     'power_source', v_src,
     'anchors', v_anchors,
-    'hr', case when v_aet is not null or v_lthr is not null
-               then public.gr_hr_zones(v_lthr, v_aet, public.guardrail_param(p_user, 'zones.aet_bands', 'z2_width_pct'), v_z2_low, v_z4_low) end,
+    'hr', v_hr,
     'speed', case when v_cs is not null then public.gr_zones('speed', v_cs) end,
     'power', case when v_cp is not null then public.gr_zones('power', v_cp, array[v_src]) end,
     'noise', jsonb_build_object(
@@ -744,6 +768,83 @@ comment on function public.threshold_opinions(uuid) is
   'The threshold heart rate two ways: ours (threshold_from_runs) and the watch''s newest (watch_estimate), whether they agree within '
   'zones.change_threshold, and which is in use. For the athlete''s own screen; no tool reads it. SECURITY INVOKER.';
 
+-- Where the athlete had set the zone below this threshold to start, for a new value that says nothing of
+-- it; NULL when it was a share. Refused, not dropped, when the two cannot go together.
+create function public.zone_floor_kept(p_user uuid, p_anchor text, p_value numeric)
+returns numeric language plpgsql stable set search_path = public, pg_temp
+as $$
+declare
+  v_floor numeric;
+begin
+  select z.zone_floor into v_floor from zone_sets z
+   where z.user_id = p_user and z.anchor = p_anchor and p_anchor in ('aet_hr', 'lthr') and z.method <> 'max_hr'
+     and z.confirmed_at is not null and z.superseded_at is null;
+  if v_floor >= round(p_value) then
+    raise exception '%', case p_anchor
+      when 'lthr' then format('You set zone 4 to start at %s bpm, and it has to start below a threshold heart rate of %s bpm. '
+                              'First set the end of zone 3 to %s bpm or lower.', v_floor, round(p_value), round(p_value) - 2)
+      else format('You set zone 2 to start at %s bpm, and it would end at %s bpm. First set the end of zone 1 to %s bpm or lower.',
+                  v_floor, round(p_value) - 1, round(p_value) - 2) end
+      using errcode = '23514';
+  end if;
+  return v_floor;
+end
+$$;
+
+-- Zones never vanish by an edit or an answer: on each day from p_from on they hold, or the change is
+-- refused with what to change. An end is said as the last beat in the zone, as the app shows it.
+create function public.zone_sets_check(p_user uuid, p_from date)
+returns void language plpgsql stable set search_path = public, pg_temp
+as $$
+declare
+  v_today date := (now() at time zone public.app_tz(p_user))::date;
+  v_day date;
+  v_z jsonb;
+  v_aet numeric;
+  v_lthr numeric;
+  v_floor numeric;
+  v_z4 numeric;
+  v_why text;
+begin
+  for v_day in
+    select d from (select p_from as d union select v_today
+                   union select public.zone_set_from(z) from zone_sets z
+                          where z.user_id = p_user and z.anchor in ('aet_hr', 'lthr') and z.confirmed_at is not null) x
+     where d between p_from and v_today order by d desc
+  loop
+    v_z := public.zone_set_zones_on(p_user, v_day);
+    continue when v_z -> 'hr' ->> 'outcome' is null;
+    select round(max((x ->> 'value')::numeric) filter (where x ->> 'anchor' = 'aet_hr')),
+           round(max((x ->> 'value')::numeric) filter (where x ->> 'anchor' = 'lthr')),
+           max((x ->> 'zone_floor')::numeric) filter (where x ->> 'anchor' = 'lthr')
+      into v_aet, v_lthr, v_floor from jsonb_array_elements(v_z -> 'anchors') x;
+    v_z4 := coalesce(v_floor, round(v_lthr * 0.95));
+    v_why := null;
+    if v_z -> 'hr' ->> 'outcome' <> 'ok' then
+      v_why := case
+        when v_aet is null or v_lthr is null then v_z -> 'hr' ->> 'reason'
+        when v_floor is not null then
+          format('Zone 2 ends at %s bpm, and you set zone 4 to start at %s bpm, so nothing is left for zone 3. Change one first: '
+                 'zone 2 has to end at %s bpm or lower, or zone 3 at %s bpm or higher.', v_aet - 1, v_z4, v_z4 - 2, v_aet)
+        else
+          format('Zone 2 ends at %s bpm. With a threshold heart rate of %s bpm, zone 4 starts at %s bpm, so nothing is left for zone 3. '
+                 'Change one first: zone 2 has to end at %s bpm or lower, or the threshold heart rate has to be %s bpm or higher.',
+                 v_aet - 1, v_lthr, v_z4, v_z4 - 2, ceil((v_aet + 0.5) / 0.95)) end;
+    elsif exists (select 1 from jsonb_array_elements(v_z -> 'hr' -> 'zones') b where (b ->> 'high')::numeric <= (b ->> 'low')::numeric) then
+      v_why := format('You set zone 4 to start at %s bpm. With a threshold heart rate of %s bpm zone 2 starts at %s bpm, so nothing is left for '
+                      'zones 2 and 3. First set the end of zone 3 to %s bpm or higher.', v_z4, v_lthr, round(v_lthr * 0.85), round(v_lthr * 0.85) + 1);
+    end if;
+    if v_why is not null then
+      raise exception '%', case when v_day < v_today then format('For runs from %s: %s Or choose a later day.', to_char(v_day, 'FMDD Mon YYYY'), v_why) else v_why end
+        using errcode = '23514';
+    end if;
+  end loop;
+end
+$$;
+comment on function public.zone_sets_check(uuid, date) is
+  'Refuses (23514, in words for the athlete) when the heart-rate zones do not hold on some day from p_from to today. Called by '
+  'set_zone_sets and answer_zone_proposal, under their lock and after their writes. SECURITY INVOKER.';
+
 create function public.set_zone_sets(p_sets jsonb, p_starts_on date default null)
 returns jsonb language plpgsql set search_path = public, pg_temp
 as $$
@@ -785,17 +886,59 @@ begin
       raise exception '%', v_r ->> 'reason' using errcode = '23514';
     end if;
     insert into zone_sets (id, user_id, anchor, method, value, zone_floor, power_source, measured_on, starts_on, inputs, note, proposed_by, confirmed_at)
-    values ((v ->> 'id')::uuid, v_user, v ->> 'anchor', v_method, (v_r ->> 'value')::numeric, (v_r ->> 'zone_floor')::numeric,
+    values ((v ->> 'id')::uuid, v_user, v ->> 'anchor', v_method, (v_r ->> 'value')::numeric,
+            case when v ->> 'method' = 'from_runs' then public.zone_floor_kept(v_user, v ->> 'anchor', (v_r ->> 'value')::numeric) else (v_r ->> 'zone_floor')::numeric end,
             v ->> 'power_source', v_on, v_from, v_input, nullif(btrim(v ->> 'note'), ''), 'athlete', now());
-  end loop;
-  foreach v in array array[public.zone_set_zones_on(v_user, v_from), public.zone_set_zones(v_user)] loop
-    if v -> 'hr' ->> 'outcome' <> 'ok' then
-      raise exception '%', v -> 'hr' ->> 'reason' using errcode = '23514';
+    if v ->> 'method' = 'from_runs' then
+      -- Their own is the answer to the watch's: it no longer waits.
+      update zone_sets z set dismissed_at = now()
+       where z.user_id = v_user and z.anchor = 'lthr' and z.method = 'watch_estimate' and z.confirmed_at is null and z.dismissed_at is null;
     end if;
   end loop;
-  return v;
+  if exists (select 1 from jsonb_array_elements(p_sets) x where x ->> 'anchor' in ('aet_hr', 'lthr')) then
+    perform public.zone_sets_check(v_user, v_from);
+  end if;
+  return public.zone_set_zones(v_user);
 end
 $$;
+
+-- The athlete's answer to a suggestion, from today: taken by the same lock and check as an edit, or left.
+-- The same answer sent again is done already. RLS and guard_zone_set decide whose it is.
+create function public.answer_zone_proposal(p_id uuid, p_takes boolean)
+returns void language plpgsql set search_path = public, pg_temp
+as $$
+declare
+  v_user uuid := auth.uid();
+  v zone_sets;
+begin
+  if v_user is null then
+    raise exception 'only the athlete answers a zone proposal' using errcode = '42501';
+  end if;
+  if p_id is null or p_takes is null then
+    raise exception 'give the proposal and the answer' using errcode = '22023';
+  end if;
+  perform pg_advisory_xact_lock(hashtextextended('zone_sets:' || v_user::text, 0));
+  select * into v from zone_sets z where z.id = p_id and z.user_id = v_user;
+  if v.id is null or v.proposed_by = 'athlete' or v.superseded_at is not null
+     or (p_takes and v.dismissed_at is not null) or (not p_takes and v.confirmed_at is not null) then
+    raise exception 'This proposal was already answered, or taken back.' using errcode = '23514';
+  end if;
+  if v.confirmed_at is not null or v.dismissed_at is not null then
+    return;
+  end if;
+  if not p_takes then
+    update zone_sets set dismissed_at = now() where id = p_id;
+    return;
+  end if;
+  update zone_sets set confirmed_at = now(), zone_floor = coalesce(v.zone_floor, public.zone_floor_kept(v_user, v.anchor, v.value)) where id = p_id;
+  if v.anchor in ('aet_hr', 'lthr') then
+    perform public.zone_sets_check(v_user, (now() at time zone public.app_tz(v_user))::date);
+  end if;
+end
+$$;
+comment on function public.answer_zone_proposal(uuid, boolean) is
+  'The athlete takes a waiting zone proposal (it counts from today) or leaves it. Refused in words when it would leave no heart-rate zones; '
+  'a start of a zone they set by hand is kept. Idempotent. SECURITY INVOKER; authenticated only, so no tool can answer.';
 comment on function public.set_zone_sets(jsonb, date) is
   'The athlete''s own edit of their zones: each threshold a new confirmed zone_sets row from a chosen day, all or none, idempotent by '
   'the ids given. Values through zone_set_resolve. SECURITY INVOKER; authenticated only, so no tool can set zones.';
@@ -1018,12 +1161,14 @@ comment on view public.v_run_domain_time is
 -- 6. GRANTS, SYNC ----------------------------------------------------------------------
 revoke all on function public.zone_set_from(public.zone_sets), public.zone_set_on(uuid, text, text, date),
   public.zone_set_zones_on(uuid, date), public.zone_set_timeline(uuid), public.set_zone_sets(jsonb, date),
+  public.zone_floor_kept(uuid, text, numeric), public.zone_sets_check(uuid, date), public.answer_zone_proposal(uuid, boolean),
   public.activity_hr_zone_time(uuid, boolean) from public, anon, authenticated, service_role;
 grant execute on function public.zone_set_from(public.zone_sets), public.zone_set_on(uuid, text, text, date),
   public.zone_set_zones_on(uuid, date), public.zone_set_timeline(uuid), public.activity_hr_zone_time(uuid, boolean) to authenticated, service_role;
 revoke all on function public.threshold_from_runs(uuid), public.threshold_opinions(uuid) from public, anon, authenticated, service_role;
 grant execute on function public.threshold_from_runs(uuid) to authenticated, service_role;
-grant execute on function public.set_zone_sets(jsonb, date), public.threshold_opinions(uuid) to authenticated;
+grant execute on function public.set_zone_sets(jsonb, date), public.answer_zone_proposal(uuid, boolean), public.threshold_opinions(uuid),
+  public.zone_floor_kept(uuid, text, numeric), public.zone_sets_check(uuid, date) to authenticated;
 revoke all on public.v_run_domain_time_zones from public, anon, authenticated, service_role;
 grant select on public.v_run_domain_time_zones to authenticated, service_role;
 

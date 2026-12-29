@@ -8,7 +8,8 @@ public protocol RunningZonesWrites: Sendable {
     /// All of `edits` or none, from `day` (YYYY-MM-DD, today at the latest).
     /// Sent twice it is still one change: the ids are the sender's own.
     func setZones(_ edits: [ZoneEdit], from day: String) async throws
-    /// Takes a proposal, from today, or leaves it. Answered already is done.
+    /// Takes a proposal, from today, or leaves it. The same answer again is done already.
+    /// Refused in words when the zones would contradict each other; they stay as they are.
     func answerZoneProposal(id: String, takes: Bool) async throws
 }
 
@@ -96,9 +97,11 @@ final class FixtureZones: @unchecked Sendable {
                     put(ZoneChangeAnchor(id: e.id, anchor: e.anchor, method: ours.method, value: ours.value, proposedBy: "athlete"), floor: nil)
                     kept.opinions?.ours?.inUse = true
                     kept.opinions?.watch?.inUse = false
+                    // Their own is the answer to the watch's.
+                    kept.opinions?.watch?.waiting = false
                     continue
                 }
-                if e.anchor == "lthr" { 
+                if e.anchor == "lthr" {
                     kept.opinions?.ours?.inUse = false
                     kept.opinions?.watch?.inUse = false
                 }
@@ -131,6 +134,7 @@ final class FixtureZones: @unchecked Sendable {
     }
 
     private func put(_ a: ZoneChangeAnchor, floor: Double?) {
+        let byHand = kept.anchors.contains { $0.anchor == a.anchor && $0.method == "by_hand" }
         kept.anchors.removeAll { $0.anchor == a.anchor }
         kept.anchors.append(ZoneAnchor(id: a.id, anchor: a.anchor, method: a.method, confidence: "low", value: a.value, dPrimeM: nil, wPrimeJ: nil, powerSource: nil, inUse: true,
                                        measuredOn: "2026-12-08", ageDays: 0, longestGapDays: nil, stale: false, staleReason: nil, note: nil, proposedBy: a.proposedBy ?? "athlete",
@@ -141,6 +145,8 @@ final class FixtureZones: @unchecked Sendable {
             return
         }
         var e = kept.zones.hr?.zones?.map(\.low) ?? [0, 126, 140, 157, 165]
+        // A start set by hand outlives a new number.
+        let floor = floor ?? (byHand ? e[a.anchor == "aet_hr" ? 1 : 3] : nil)
         if a.anchor == "aet_hr" { (e[1], e[2]) = (floor ?? (v * 0.9).rounded(), v) } else { (e[3], e[4]) = (floor ?? (v * 0.95).rounded(), v) }
         kept.zones.hr = Self.bands(e, estimated: a.anchor == "aet_hr" ? false : kept.zones.hr?.estimated)
     }

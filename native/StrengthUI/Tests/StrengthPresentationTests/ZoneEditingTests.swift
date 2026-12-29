@@ -70,6 +70,66 @@ struct ZoneDraftTests {
         }
     }
 
+    /// The top of zone 2 at 140 and a threshold pace, and no threshold heart rate: three bands, the third open.
+    private func noThreshold() -> RunningZones {
+        var z = zones(anchors: ["aet_hr", "critical_speed"])
+        z.zones.hr = FixtureZones.bands([0, 126, 140])
+        return z
+    }
+
+    @Test("only what the athlete touched is written: a pace alone never makes up a threshold")
+    func onlyTouched() {
+        var d = ZoneDraft(noThreshold(), today: today)
+        #expect(d.edits.isEmpty && d.problem == "Nothing is changed yet.", "an untouched sheet: \(d.edits)")
+        d.pace = 240
+        #expect(d.edits.map(\.anchor) == ["critical_speed"] && d.problem == nil, "\(d.edits)")
+        var top = ZoneDraft(noThreshold(), today: today)
+        top.move(2, to: 146)
+        #expect(top.edits.map(\.anchor) == ["aet_hr"], "\(top.edits)")
+        // A threshold alone: the end of zone 2 is the server's estimate, and stays one.
+        var low = ZoneDraft(zones([0, 140, 149, 157, 165], anchors: ["lthr"]), today: today)
+        #expect(low.edits.isEmpty && low.problem == "Nothing is changed yet.", "\(low.edits)")
+        low.move(4, to: 170)
+        #expect(low.edits.map(\.anchor) == ["lthr"], "\(low.edits)")
+        // No zones at all: nothing is saved by opening the sheet.
+        let none = ZoneDraft(zones(anchors: []), today: today)
+        #expect(none.edits.isEmpty && none.problem == "Nothing is changed yet.", "\(none.edits)")
+    }
+
+    @Test("an estimate is shown as one, follows what is known, and is saved once it is moved")
+    func estimates() {
+        var d = ZoneDraft(noThreshold(), today: today)
+        #expect(d.label(2) == "139 bpm" && d.label(4) == "about 159 bpm, not set" && d.estimates?.contains("no threshold heart rate") == true)
+        #expect(d.rows.map(\.range) == ["under 126 bpm", "126 to 139 bpm", "140 bpm and up"], "the zones there are")
+        #expect(d.canMove(1) && !d.canMove(3))
+        d.move(3, to: 150)
+        #expect(d.edits.isEmpty, "the start of zone 4 belongs to a threshold")
+        d.move(4, to: 166)
+        #expect(d.edits.map(\.anchor) == ["lthr"] && d.estimates == nil && d.rows.count == 5 && d.label(4) == "166 bpm")
+        // Moved and moved back it was still said; a threshold that is there and ends where it did is no change.
+        var back = ZoneDraft(noThreshold(), today: today)
+        back.move(4, to: 160)
+        back.move(4, to: 159)
+        #expect(back.edits.map(\.input["bpm"]) == [159])
+        back = ZoneDraft(zones(), today: today)
+        back.move(4, to: 170)
+        back.move(4, to: 165)
+        #expect(back.edits.isEmpty && back.problem == "Nothing is changed yet.")
+        // The server's estimate below a threshold: 85 and 90% of it.
+        var low = ZoneDraft(zones([0, 140, 149, 157, 165], anchors: ["lthr"]), today: today)
+        low.move(4, to: 170)
+        #expect(low.edges == [145, 153, 162, 170] && low.label(2) == "about 152 bpm, not set")
+        // Zones that contradict each other hold up no pace, and one edge mends them.
+        var bad = zones()
+        bad.zones.hr = ZoneSetVerdict(outcome: "block", zones: nil)
+        bad.anchors[0].value = 160
+        var mend = ZoneDraft(bad, today: today)
+        mend.pace = 240
+        #expect(mend.problem == nil && mend.edits.map(\.anchor) == ["critical_speed"])
+        mend.move(2, to: 150)
+        #expect(mend.problem == nil && mend.edits.map(\.anchor) == ["aet_hr", "critical_speed"])
+    }
+
     @Test("what counts from when is said before saving")
     func counts() {
         var d = ZoneDraft(zones(), today: today)
@@ -77,8 +137,7 @@ struct ZoneDraftTests {
         d.from = "2026-11-02"
         #expect(d.counts.hasPrefix("Runs from Mon 2 Nov 2026 count"))
         let first = ZoneDraft(zones(anchors: []), today: today)
-        #expect(first.counts == "You had no zones, so all your runs count in these." && first.edges.count == 4 && first.problem == nil)
-        #expect(first.edits.map(\.anchor) == ["aet_hr", "lthr"])
+        #expect(first.counts == "You had no zones, so all your runs count in these." && first.edges.count == 4)
     }
 
     @Test("the demo takes an edit and a proposal, and keeps the change")
@@ -107,6 +166,19 @@ struct ThresholdCompareTests {
         #expect(ThresholdCompare.build(o) == nil && ThresholdCompare.build(nil) == nil)
     }
 
+    @Test("the watch's figure can be left, and taking ours leaves it too")
+    func leave() throws {
+        let c = try #require(ThresholdCompare.build(FixtureReads.zones.opinions))
+        #expect(c.rows.map(\.canLeave) == [false, true])
+        var store = FixtureZones()
+        store.answer("z-w", takes: false)
+        #expect(ThresholdCompare.build(store.now.opinions)?.rows.allSatisfy { !$0.canLeave && !($0.source == .watch && $0.canTake) } == true)
+        #expect(ThresholdCompare.build(store.now.opinions)?.waiting == nil && store.now.opinions?.ours?.inUse == true)
+        store = FixtureZones()
+        store.set([ZoneEdit(id: "o", anchor: "lthr", method: "from_runs", input: [:])], from: today)
+        #expect(store.now.opinions?.watch?.waiting == false)
+    }
+
     @Test("the demo takes the watch's and goes back to ours")
     func demo() {
         let store = FixtureZones()
@@ -132,8 +204,8 @@ struct ZoneHistoryTests {
         #expect(heart.steps.first { heart.names[$0.id] == "Zone 2 ends" }?.value == 150 && heart.steps.first { heart.names[$0.id] == "Threshold" }?.value == 168)
         #expect(Set(heart.names.values) == ["Zone 2 ends", "Threshold"])
         #expect(h.entries.map(\.day) == ["Sun 1 Nov 2026", "Mon 31 Aug 2026", "Sun 12 Apr 2026"])
-        #expect(h.entries[1].lines == ["Lactate threshold 163 to 168 bpm, from a 30-minute time trial."])
-        #expect(h.entries[2].lines == ["Lactate threshold 163 bpm, from your highest heart rate.", "Critical speed 4:34 /km, from a race."])
+        #expect(h.entries[1].lines == ["Threshold heart rate 163 to 168 bpm, from a 30-minute time trial."])
+        #expect(h.entries[2].lines == ["Threshold heart rate 163 bpm, from your highest heart rate.", "Threshold pace 4:34 /km, from a race."])
     }
 
     @Test("one set is no history, and one taken back is said")
@@ -201,7 +273,7 @@ struct PlannedRunZoneTests {
     @Test("only a threshold out of date is said beside the zones")
     func stale() {
         let m = RunningZonesModel.build(FixtureReads.zones, timeZone: denver)
-        #expect(m.stale == "Your lactate threshold is out of date, so these may be too. Worth a retest." && m.zones.count == 5)
+        #expect(m.stale == "Your threshold heart rate is out of date, so these may be too. Worth a retest." && m.zones.count == 5)
     }
 
     @Test("one pace for the top of zone 2, on every page and in every range")
@@ -215,7 +287,7 @@ struct PlannedRunZoneTests {
         let m = RunningZonesModel.build(own, timeZone: denver, lately: found.paces)
         #expect(m.zones[1].ranges.last == "about \(two.pace) lately" && m.latelyNote != nil)
         // The critical speed's paces stand apart, threshold and faster only.
-        #expect(m.hard.map(\.title) == ["Paces for hard running"] && m.hard[0].rows.map(\.label) == ["Threshold", "Faster than threshold"] && !m.basis.joined().contains("critical speed"))
+        #expect(m.hard.map(\.title) == ["Paces for hard running"] && m.hard[0].rows.map(\.label) == ["Threshold", "Faster than threshold"] && !m.basis.joined().contains("threshold pace"))
         #expect(!m.hard[0].rows.contains { r in m.zones.contains { $0.ranges.contains(r.range) } })
         // So do the critical power's.
         var both = own
@@ -228,7 +300,7 @@ struct PlannedRunZoneTests {
         var bare = own
         bare.zones.hr = nil
         let p = RunningZonesModel.build(bare, timeZone: denver)
-        #expect(p.hard.isEmpty && p.zones.count == 5 && p.zones[1].ranges[0].contains("/km") && p.basis.joined().contains("critical speed"))
+        #expect(p.hard.isEmpty && p.zones.count == 5 && p.zones[1].ranges[0].contains("/km") && p.basis.joined().contains("threshold pace"))
     }
 
     @Test("a waiting proposal is one quiet line")

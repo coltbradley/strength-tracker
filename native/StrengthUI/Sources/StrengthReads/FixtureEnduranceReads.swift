@@ -122,7 +122,7 @@ extension FixtureReads: EnduranceReads {
             outcome: "ok", totalS: total, uncoveredS: uncovered,
             zones: seconds.indices.map { HRZone(zone: $0 + 1, low: low[$0], high: $0 < 4 ? low[$0 + 1] : nil, seconds: seconds[$0]) },
             boundaryEstimated: false, aetBpm: 140, aetMethod: "hr_drift", aetMeasuredOn: "2026-11-21",
-            lthrBpm: 165, lthrMeasuredOn: "2026-10-24"
+            lthrBpm: 165, lthrMethod: "race_effort", lthrMeasuredOn: "2026-10-24"
         )
     }
 

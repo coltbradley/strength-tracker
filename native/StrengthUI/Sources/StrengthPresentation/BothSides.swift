@@ -38,7 +38,7 @@ public struct BothSides: Equatable, Sendable {
         let hilly = EnduranceText.height(Kinds.hillyMetres)
         return [
             "A leg day is a session with more than 3 working sets for the legs or hips.",
-            "A hard run is one you rated 7 or more, one on a track, or one whose average heart rate was nearer your lactate threshold than your aerobic one. A long run is over 90 minutes. A hilly run has \(hilly) or more of climbing or descent.",
+            "A hard run is one you rated 7 or more, one on a track, or one whose average heart rate was nearer your threshold than the top of your zone 2. A long run is over 90 minutes. A hilly run has \(hilly) or more of climbing or descent.",
             "An easy run is none of these, and at least 20 minutes. A run with neither a rating nor a heart rate to go by is left out, and so is a missing rating or night.",
             "Pace at the same heart rate is every run's pace moved to your middle heart rate. Treadmill, trail and hillier runs are left out of it. A lower heart rate is not always good news: it can also drop in very hard training.",
             "A lift's recent level is the middle of its best sets over the 8 weeks before. A day planned lighter counts as weaker here.",

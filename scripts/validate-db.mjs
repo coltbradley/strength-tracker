@@ -12025,7 +12025,9 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     assertEq([est.outcome, est.boundary_estimated, est.zones.map((z) => z.low), inZone(est)],
       ["ok", true, [0, 146, 155, 163, 172], [0, 10, 0, 0, 0]], "LTHR alone: 0.90 x LTHR, said to be estimated");
     await anchor(ZH, "aet_hr", "lab", 165);
-    const [b] = await zoneTime(ZH, h);
+    // Both began today: on the run's own day one only stands in, and is left out.
+    assertEq((await zoneTime(ZH, h))[0].outcome, "ok", "an older day keeps zones");
+    const [b] = (await asUser(ZH, `select * from activity_hr_zone_time($1::uuid, true)`, [h])).rows;
     assertEq([b.outcome, b.zones, b.aet_bpm, b.lthr_bpm, b.boundary_estimated], ["blocked", [], 165, 172, null], "AeT at or above 0.95 x LTHR");
     assert(b.blocked_reason.includes("165") && b.blocked_reason.includes("163"), `the rule's reason: ${b.blocked_reason}`);
   });
@@ -12146,6 +12148,120 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     const live = (await asUser(T, `select method, value from v_zone_sets where user_id = $1 and anchor = 'lthr'`, [T])).rows[0];
     assertEq([live.method, num(live.value)], ["race_effort", num(o.ours.value)], "ours is taken with its own method, not a number that was sent");
     assertEq((await both()).ours.in_use, true, "and is in use");
+  });
+
+  const answer = (who, id, takes) => asUser(who, `select answer_zone_proposal($1::uuid, $2)`, [id, takes]);
+  const hr = async (who) => (await asUser(who, `select zone_set_zones($1::uuid) -> 'hr' as z`, [who])).rows[0].z;
+  const ends = async (who) => (await hr(who))?.zones?.map((x) => num(x.high));
+  const messageOf = async (fn) => {
+    try {
+      await fn();
+      return null;
+    } catch (e) {
+      return e.message;
+    }
+  };
+  let athletes = 0;
+  const athlete = async () => {
+    const id = `00000000-0000-4000-8000-0000003b29${String(++athletes).padStart(2, "0")}`;
+    await db.exec(`insert into auth.users (id, email) values ('${id}', 'zfix${athletes}@example.test'); insert into user_config (user_id, tz) values ('${id}', 'UTC');`);
+    return id;
+  };
+  const mine = (who, n, anchor, bpm, floor) => ({ ...hand(1, anchor, bpm, floor), id: `${who.slice(0, 24)}${n}${who.slice(25)}` });
+
+  await check("answering a suggestion: one that contradicts the zones is refused in words, and the zones stay", async () => {
+    const A = await athlete();
+    await set(A, [mine(A, 1, "aet_hr", 155)]);
+    assertEq(await ends(A), [140, 155, null], "zones 1 to 3");
+    const p = await propose(A, "lthr", "watch_estimate", 160);
+    const why = await messageOf(() => answer(A, p, true));
+    assertEq(why, "Zone 2 ends at 154 bpm. With a threshold heart rate of 160 bpm, zone 4 starts at 152 bpm, so nothing is left for zone 3. "
+      + "Change one first: zone 2 has to end at 150 bpm or lower, or the threshold heart rate has to be 164 bpm or higher.", "what to change");
+    assertEq(await codeOf(() => answer(A, p, true)), "23514", "a refusal the app shows");
+    assertEq([await ends(A), (await asUser(A, `select count(*)::int as n from v_zone_set_proposals`)).rows[0].n], [[140, 155, null], 1], "nothing moved; it still waits");
+    // What it says to do is enough, at both ends.
+    await set(A, [mine(A, 2, "aet_hr", 151)]);
+    await answer(A, p, true);
+    assertEq(await ends(A), [136, 151, 152, 160, null], "taken once zone 2 ends at 150");
+    const B = await athlete();
+    await set(B, [mine(B, 1, "aet_hr", 155)]);
+    await answer(B, await propose(B, "lthr", "watch_estimate", 164), true);
+    assertEq(await ends(B), [140, 155, 156, 164, null], "or a threshold of 164");
+    // The other way round: the top of zone 2 is what is suggested.
+    const q = await propose(B, "aet_hr", "hr_drift", 158);
+    assertEq((await messageOf(() => answer(B, q, true)))?.startsWith("Zone 2 ends at 157 bpm. With a threshold heart rate of 164 bpm"), true, "the same check");
+    assertEq(await ends(B), [140, 155, 156, 164, null], "and the zones stay");
+  });
+
+  await check("answering a suggestion: a start of zone 4 set by hand outlives a new threshold, or is named in the refusal", async () => {
+    const A = await athlete();
+    await set(A, [mine(A, 1, "aet_hr", 145, 130), mine(A, 2, "lthr", 168, 155)]);
+    await answer(A, await propose(A, "lthr", "watch_estimate", 172), true);
+    assertEq(await ends(A), [130, 145, 155, 172, null], "zone 4 still starts at 155");
+    await answer(A, await propose(A, "aet_hr", "hr_drift", 148), true);
+    assertEq(await ends(A), [130, 148, 155, 172, null], "and zone 2 at 130");
+    const low = await propose(A, "lthr", "race_effort", 154);
+    assertEq(await messageOf(() => answer(A, low, true)), "You set zone 4 to start at 155 bpm, and it has to start below a threshold heart rate of 154 bpm. "
+      + "First set the end of zone 3 to 152 bpm or lower.", "said, not dropped");
+    assertEq(await ends(A), [130, 148, 155, 172, null], "nothing moved");
+    // No top of zone 2 of their own: a threshold far above the hand-set start would leave no zone 2.
+    const B = await athlete();
+    await set(B, [mine(B, 1, "lthr", 168, 155)]);
+    const high = await propose(B, "lthr", "watch_estimate", 190);
+    assertEq(await messageOf(() => answer(B, high, true)), "You set zone 4 to start at 155 bpm. With a threshold heart rate of 190 bpm zone 2 starts at 162 bpm, so nothing is left for zones 2 and 3. "
+      + "First set the end of zone 3 to 163 bpm or higher.", "zones never turn over");
+    assertEq((await hr(B)).zones.every((z) => z.high === null || num(z.high) > num(z.low)), true, "none ends before it starts");
+  });
+
+  await check("answering a suggestion: left it is dismissed and a newer one may come; the owner alone, once, and sent again it is the same", async () => {
+    const A = await athlete(), B = await athlete();
+    const ask = async (v) => (await asService(`select propose_watch_threshold('${A}', ${v}) as p`)).rows[0].p;
+    assertEq([await ask(168), await ask(180)], [true, false], "one waits: no newer one");
+    const [w] = (await asUser(A, `select zone_set_id as id from v_zone_set_proposals`)).rows;
+    assertEq(await codeOf(() => answer(B, w.id, false)), "23514", "not another's: the same answer as for one that does not exist");
+    assertEq(await codeOf(() => asService(`select answer_zone_proposal('${w.id}'::uuid, true)`)), "42501", "no tool answers");
+    await answer(A, w.id, false);
+    await answer(A, w.id, false);
+    assertEq(await messageOf(() => answer(A, w.id, true)), "This proposal was already answered, or taken back.", "the other answer comes too late");
+    assertEq(await ask(180), true, "a newer one is proposed");
+    const [n] = (await asUser(A, `select zone_set_id as id from v_zone_set_proposals`)).rows;
+    await answer(A, n.id, true);
+    await answer(A, n.id, true);
+    assertEq((await asUser(A, `select value from v_zone_sets where anchor = 'lthr'`)).rows.map((x) => num(x.value)), [180], "taken once");
+    const f = (await db.query(`select prosecdef, has_function_privilege('authenticated', oid, 'execute') as authed, has_function_privilege('anon', oid, 'execute') as anon,
+        has_function_privilege('service_role', oid, 'execute') as svc from pg_proc where proname = 'answer_zone_proposal'`)).rows;
+    assertEq(f, [{ prosecdef: false, authed: true, anon: false, svc: false }], "invoker, the athlete's alone");
+  });
+
+  await check("answering a suggestion: taking our own threshold dismisses the watch's that waits", async () => {
+    const A = await athlete();
+    const race = (await db.query(`insert into activities (user_id, source, external_id, sport, started_at, elapsed_s, avg_hr, distance_m)
+      values ($1, 'manual', 'zfix-race', 'run', now() - interval '9 days', 2700, 171, 10000) returning id`, [A])).rows[0].id;
+    await db.query(`insert into events (user_id, kind, name, event_on, priority, activity_id) values ($1, 'race', 'Ten', current_date - 9, 'B', $2)`, [A, race]);
+    const w = await propose(A, "lthr", "watch_estimate", 181), other = await propose(A, "aet_hr", "hr_drift", 140);
+    await set(A, [{ id: mine(A, 4, "lthr", 1).id, anchor: "lthr", method: "from_runs" }]);
+    assertEq((await db.query(`select id, dismissed_at is not null as gone from zone_sets where id = any($1) order by gone`, [[w, other]])).rows,
+      [{ id: other, gone: false }, { id: w, gone: true }], "the watch's, and nothing else");
+  });
+
+  await check("zones never vanish: a first threshold does not blank older days it only stands in for; a pace edit is not held up by old zones", async () => {
+    const A = await athlete();
+    await set(A, [mine(A, 1, "aet_hr", 155)], day(-60));
+    await set(A, [mine(A, 2, "aet_hr", 145)], day(-10));
+    await answer(A, await propose(A, "lthr", "watch_estimate", 160), true);
+    const on = async (d) => (await asUser(A, `select zone_set_zones_on($1::uuid, $2::date) -> 'hr' as z`, [A, d])).rows[0].z;
+    assertEq([(await on(day(-30))).outcome, (await on(day(-30))).zones.map((x) => num(x.high))], ["ok", [140, 155, null]], "the zones it had");
+    assertEq(await ends(A), [131, 145, 152, 160, null], "and today's have the threshold");
+    // Set from a day on which it does contradict: refused, with the day.
+    assertEq((await messageOf(() => set(A, [mine(A, 3, "lthr", 160)], day(-30))))?.startsWith("For runs from "), true, "the day is named");
+    // Written before the check was there: a pace can still be changed, and the zones mended.
+    const B = await athlete();
+    await anchor(B, "aet_hr", "lab", 155);
+    await anchor(B, "lthr", "tt_30min", 160);
+    assertEq((await hr(B)).outcome, "block", "the old fault");
+    await set(B, [{ id: mine(B, 4, "x", 1).id, anchor: "critical_speed", method: "by_hand", input: { speed_mps: 4 } }]);
+    await set(B, [mine(B, 5, "aet_hr", 150)]);
+    assertEq(await ends(B), [135, 150, 152, 160, null], "mended by one edge");
   });
 }
 

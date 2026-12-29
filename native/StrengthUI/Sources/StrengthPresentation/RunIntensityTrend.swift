@@ -124,7 +124,7 @@ public struct RunIntensityModel: Equatable, Sendable {
                 ? "stale: a break of 14 or more days since" : "stale: more than 12 weeks old"
             let source = a.anchor == "critical_power" ? ActivityDetailModel.powerSource(a.powerSource) : nil
             return Fact(label: anchorNames[a.anchor] ?? a.anchor, value: value,
-                        detail: [sureness(a.method, a.confidence), source, methods[a.method] ?? a.method, "\(a.method == "watch_estimate" ? "read" : "measured") \(Dates.shortDay(a.measuredOn))", stale]
+                        detail: [sureness(a.method, a.confidence), source, RunningZonesModel.how(a.method, Dates.shortDay(a.measuredOn)), stale]
                             .compactMap { $0 }.joined(separator: " · "))
         }
         let unused = all.count - used.count
@@ -138,13 +138,13 @@ public struct RunIntensityModel: Equatable, Sendable {
     }
 
     static let anchorNames = [
-        "critical_speed": "Critical speed", "aet_hr": "Top of zone 2", "lthr": "Lactate threshold", "critical_power": "Critical power",
+        "critical_speed": "Threshold pace", "aet_hr": "Top of zone 2", "lthr": "Threshold heart rate", "critical_power": "Critical power",
     ]
+    /// Of what was measured; the others have words of their own (`RunningZonesModel.how`).
     static let methods = [
         "time_trials": "from time trials", "training_bests": "from training bests", "race": "from a race",
         "lab": "from a lab test", "dfa_a1": "from heart rate variability on a run", "hr_drift": "from a drift test",
-        "maf": "from 180 minus age", "tt_30min": "from a 30-minute time trial", "race_effort": "from a race effort", "watch_estimate": "estimated by your Garmin watch",
+        "tt_30min": "from a 30-minute time trial", "race_effort": "from a race effort",
         "cp_efforts": "from hard 3 to 12 minute efforts", "cp_bests": "from training bests", "cp_floor": "from firm stretches of 12 to 15 minutes",
-        "by_hand": "by hand", "max_hr": "from your highest heart rate",
     ]
 }
