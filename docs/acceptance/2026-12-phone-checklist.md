@@ -1159,7 +1159,7 @@ These have no phone step. Receipts come from `node scripts/acceptance/receipts.m
   - Result:
 
 - [ ] **BE-100** `operator` coach_enabled anonymous execution grant residue
-  - How: After the migration deploys, run the read-only has_function_privilege query in docs/superpowers/plans/2026-12-09-coach-allowlist-and-grant.md against production: anon false, authenticated and service_role true.
+  - How: After the migration deploys, run the read-only has_function_privilege query in docs/superpowers/archive/plans/2026-12-09-coach-allowlist-and-grant.md against production: anon false, authenticated and service_role true.
   - Register: Unneeded anon execute removed without preventing intended authenticated visibility.
   - Result:
 

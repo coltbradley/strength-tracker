@@ -1,5 +1,5 @@
 ---
-status: active
+status: done
 ---
 
 # Who may edit a shared exercise-library row: options for the owner
@@ -11,8 +11,8 @@ status: active
   BE-022 and ST-20. Then implement it with the tests in section 4 and update register entry BE-022
   in the same change. Archive this file after that.
 - **Tracking:** Linear ST-20 (labels `security`, `needs-colt`); register BE-022 (source MCP-1);
-  plan [`2026-10-03-feedback-backend.md#be-022`](../plans/2026-10-03-feedback-backend.md#be-022);
-  audit D-3 ([`D-functions.md`](../../audits/2026-12-08-full-audit/D-functions.md)).
+  plan [`2026-10-03-feedback-backend.md#be-022`](../../plans/2026-10-03-feedback-backend.md#be-022);
+  audit D-3 ([`D-functions.md`](../../../audits/2026-12-08-full-audit/D-functions.md)).
 - **Evidence:** read at `origin/main` 9ead8cb. Line numbers below are at that revision. The
   register's own evidence lines (`manage_exercises.ts:46`, `:295`) are from c3df56e and have since
   moved to `:49` and `:272`/`:319`.

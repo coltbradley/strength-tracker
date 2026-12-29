@@ -1,5 +1,18 @@
 # Owner setup checklist, 2026-12-06
 
+Where the steps stand (2026-12-29, from Linear). The steps keep their numbers
+because `scripts/owner-setup.sh` uses them.
+
+| Step | State |
+| --- | --- |
+| 1. Production deploys (ST-2) | Done. Kept for replacing the token |
+| 2. Retire intervals.icu (ST-102) | Closed 2026-12-07, nothing to do |
+| 3. Garmin key into Vault (ST-94) | Open in Linear, with the Starter application in step 7 |
+| 4. Protect `main` (ST-66) | Done: the ruleset is applied, without required checks |
+| 5. Apple (ST-86) | Done. Check the three `APNS_*` secrets if iPhones get no alerts |
+| 6. Garmin on the Mac mini (ST-96) | Built. The history backfill is still open in Linear (ST-144) |
+
+
 ## Run `scripts/owner-setup.sh`
 
 From the repo on the Mac:
@@ -31,13 +44,13 @@ exact commands. Never paste a secret into a chat, an issue or a commit. Each
 step says what to tell the agent afterwards so it can verify. The ordered plan
 is `2026-12-08-forward-plan.md`.
 
-## 1. Fix production deploys (ST-2): do first
+## 1. Production deploys (ST-2): done, use this if the token stops working
 
-Production runs the 2026-10-01 app against the 2026-12-06 database because the
-deploy's Supabase token is invalid.
+The deploy's Supabase token was invalid, and a new one fixed it. If a deploy
+fails at sign-in again, repeat these steps.
 
 1. Open https://supabase.com/dashboard/account/tokens and click
-   **Generate new token**. Name it `github-deploy-2026-12`, then copy it.
+   **Generate new token**. Name it `github-deploy-<year>-<month>`, then copy it.
 2. Save it as the GitHub secret straight from the clipboard, then clear the
    clipboard:
 
@@ -61,7 +74,7 @@ deploy's Supabase token is invalid.
 
    Then repeat step 3.
 5. Tell the agent "deploy ran". It checks that `build.json` names `main` and
-   that the Edge Functions are current, then starts the acceptance kit (ST-76).
+   that the Edge Functions are current.
 
 ## 2. Retire intervals.icu (ST-102): before 2026-12-31
 

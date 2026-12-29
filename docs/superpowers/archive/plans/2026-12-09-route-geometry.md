@@ -1,5 +1,5 @@
 ---
-status: active
+status: done
 ---
 
 # Route geometry: one simplified, privacy-trimmed route per activity (ST-178)

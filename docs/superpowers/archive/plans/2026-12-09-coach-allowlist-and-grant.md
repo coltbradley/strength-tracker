@@ -1,5 +1,5 @@
 ---
-status: active
+status: done
 ---
 
 # Coach tool allowlist and the coach_enabled anon grant (ST-39, ST-55)

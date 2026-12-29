@@ -13,7 +13,7 @@ status: active
   download engine, the overlay projection and local views. Current state:
   `native/README.md`.
 - **Tracking:** Linear project "Native apps on a local-first core" (team ST).
-- **Spike plan:** `docs/superpowers/plans/2026-12-06-sync-spike.md`
+- **Spike plan:** `docs/superpowers/archive/plans/2026-12-06-sync-spike.md`
 - **Evidence:** four research and review passes on 2026-12-06 (competitor apps,
   sync engines, Apple platform, adversarial review against this repo). Their
   sources are listed at the end.

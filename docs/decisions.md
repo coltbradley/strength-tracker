@@ -8100,7 +8100,7 @@ MODERATE and fixed. Section 10's questions:
 
 Implements the owner's choice of option B in "Owner decisions, taken as
 recommended" above, from the options memo
-`docs/superpowers/specs/2026-12-08-st20-shared-exercise-edits-options.md`.
+`docs/superpowers/archive/specs/2026-12-08-st20-shared-exercise-edits-options.md`.
 Register BE-022 (source MCP-1). Branch `feat/library-editors-gate`.
 
 **What changed.**
@@ -8164,7 +8164,7 @@ set. Deriving editors from `updated_by`, which nothing may branch on.
 
 Register `BE-037` and `BE-043`, deferred since 2026-10-03, done after the
 owner's go. Spec:
-`docs/superpowers/plans/2026-12-09-mcp-tz-cache-and-feedback-idempotency.md`.
+`docs/superpowers/archive/plans/2026-12-09-mcp-tz-cache-and-feedback-idempotency.md`.
 Branch `fix/mcp-tz-cache-feedback-idempotency`.
 
 **Timezone (supersedes the isolate-lifetime cache in "2026-08-27 'today' is
@@ -8214,7 +8214,7 @@ in `supabase/functions/coach/lib/disabledTools.ts`, each entry with the reason
 it was reviewed in. The eight reviewed-off tools are still named
 `enabled: false` too. This is the review AGENTS.md asks for before the coach's
 disabled tools change ("not to be changed casually"); the owner approved it
-on 2026-12-09. Spec: `docs/superpowers/plans/2026-12-09-coach-allowlist-and-grant.md`.
+on 2026-12-09. Spec: `docs/superpowers/archive/plans/2026-12-09-coach-allowlist-and-grant.md`.
 
 **Why:** under the deny-list a tool the MCP server registered was on for the
 in-app coach unless someone remembered to turn it off. ST-140 made that loud
@@ -8344,7 +8344,7 @@ chain.
 
 Linear ST-178 builds the owner's ST-177 decision ("GPS routes (ST-177)" in
 "Owner decisions, taken as recommended" above). Plan:
-`docs/superpowers/plans/2026-12-09-route-geometry.md`. Branch
+`docs/superpowers/archive/plans/2026-12-09-route-geometry.md`. Branch
 `feat/route-geometry`. Migration `20261209270000`.
 
 - **One table, owner-only.** `activity_routes`, one row per canonical activity

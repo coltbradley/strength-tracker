@@ -1,5 +1,5 @@
 ---
-status: active
+status: done
 ---
 
 # CI and deploy workflow hygiene (ST-49 / BE-087, ST-50 / BE-089)

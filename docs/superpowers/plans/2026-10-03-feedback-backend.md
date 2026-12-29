@@ -534,7 +534,7 @@ Acceptance assertions:
 
 Decision boundary: Colt chooses open shared edits, operator allowlist, or private copy flow; preserve actor and ownership invariant.
 
-- [x] Produce a concrete comparison of current behavior and the proposed alternatives, with what each preserves/gives up and the assertions above as acceptance criteria. Done in [the ST-20 options memo](../specs/2026-12-08-st20-shared-exercise-edits-options.md) (2026-12-08).
+- [x] Produce a concrete comparison of current behavior and the proposed alternatives, with what each preserves/gives up and the assertions above as acceptance criteria. Done in [the ST-20 options memo](../archive/specs/2026-12-08-st20-shared-exercise-edits-options.md) (2026-12-08).
 - [x] Record Colt's choice in `docs/decisions.md`, including affected source aliases. Option B, recorded 2026-12-09 ("Owner decisions, taken as recommended"; implementation entry "Shared exercise edits need a listed library editor", MCP-1, BE-022).
 - [x] If behavior changes, specify its failing regression in `supabase/functions/mcp-server/tools/manage_exercises.test.ts` and update this task to an approved implementation boundary. The regressions are in `tools/library_editors.test.ts` (RED witnessed without the gate); `update_exercise` refuses shared rows unless the caller is in `LIBRARY_EDITORS`, which names nobody by default.
 
@@ -735,7 +735,7 @@ Activation gate: Existing roadmap/feature gate or bounded later hardening scope,
 
 Proposed work: If timezone edits become product flow, add TTL/invalidation and multi-user regression; retain documented present behavior.
 
-- [x] Record a scoped spec for the acceptance assertions above, including all missing-data, ownership and failure behavior: [`2026-12-09-mcp-tz-cache-and-feedback-idempotency.md`](2026-12-09-mcp-tz-cache-and-feedback-idempotency.md), Part 1.
+- [x] Record a scoped spec for the acceptance assertions above, including all missing-data, ownership and failure behavior: [`2026-12-09-mcp-tz-cache-and-feedback-idempotency.md`](../archive/plans/2026-12-09-mcp-tz-cache-and-feedback-idempotency.md), Part 1.
 - [x] Verify the cited roadmap/activation gate before scheduling product implementation. The owner gave the go on 2026-12-09 (ST-37).
 - [x] Interfaces and failing regressions: `appTz(db)` caches per request, keyed by the `Db` handle, with each entry checked against its owner. The bound is the next request. Seven `BE-037:` tests in `dates.test.ts`.
 
@@ -905,7 +905,7 @@ Activation gate: Existing roadmap/feature gate or bounded later hardening scope,
 
 Proposed work: When retries are supported, add explicit request UUID scoped per owner; no fuzzy title suppression.
 
-- [x] Record a scoped spec for the acceptance assertions above, including all missing-data, ownership and failure behavior: [`2026-12-09-mcp-tz-cache-and-feedback-idempotency.md`](2026-12-09-mcp-tz-cache-and-feedback-idempotency.md), Part 2.
+- [x] Record a scoped spec for the acceptance assertions above, including all missing-data, ownership and failure behavior: [`2026-12-09-mcp-tz-cache-and-feedback-idempotency.md`](../archive/plans/2026-12-09-mcp-tz-cache-and-feedback-idempotency.md), Part 2.
 - [x] Verify the cited roadmap/activation gate before scheduling product implementation. The owner gave the go on 2026-12-09 (ST-38).
 - [x] Interfaces and failing regressions: `submit_feedback` takes an optional `operation_id` (UUID), backed by `feedback.operation_id` and `unique (user_id, operation_id)`. The insert runs first. A conflict on that constraint replays the owner's own row when the content matches, and is refused when it does not. Ten `BE-043:` tests in `feedback.test.ts`, plus a validate-db constraint check.
 
@@ -1151,7 +1151,7 @@ Acceptance assertions:
 
 - New registered MCP tool is disabled for coach until reviewed/added..
 
-Implementation boundary: ST-39, spec `docs/superpowers/plans/2026-12-09-coach-allowlist-and-grant.md` (branch `fix/coach-allowlist-anon-grant`). The connector toolset is off by default; the 59 reviewed tools are on, each with its reason; the 8 disabled tools are named off. The coach's surface is unchanged.
+Implementation boundary: ST-39, spec `docs/superpowers/archive/plans/2026-12-09-coach-allowlist-and-grant.md` (branch `fix/coach-allowlist-anon-grant`). The connector toolset is off by default; the 59 reviewed tools are on, each with its reason; the 8 disabled tools are named off. The coach's surface is unchanged.
 
 - [x] Record a scoped spec for the acceptance assertions above, including all missing-data, ownership and failure behavior.
 - [x] Verify the cited roadmap/activation gate before scheduling product implementation. Owner go, 2026-12-09 (ST-39).
@@ -1519,7 +1519,7 @@ Proposed work: Reject malformed shape as provider failure and validate row rejec
 
 ### BE-076: Provider reads no deadline and serial
 
-Status: `completed_code` (2026-12-09, ST-43 to ST-46; [spec](2026-12-09-endurance-sync-hardening.md)). Sources: `G12-F06, A-77`.
+Status: `completed_code` (2026-12-09, ST-43 to ST-46; [spec](../archive/plans/2026-12-09-endurance-sync-hardening.md)). Sources: `G12-F06, A-77`.
 
 Files:
 
@@ -1545,7 +1545,7 @@ Proposed work: Bound per-provider fetch and page work; isolate provider timeout 
 
 ### BE-077: Endurance credential bookkeeping still swallows errors
 
-Status: `completed_code` (2026-12-09, ST-43 to ST-46; [spec](2026-12-09-endurance-sync-hardening.md)). Sources: `G12-F07, A-22, EDGE-14`.
+Status: `completed_code` (2026-12-09, ST-43 to ST-46; [spec](../archive/plans/2026-12-09-endurance-sync-hardening.md)). Sources: `G12-F07, A-22, EDGE-14`.
 
 Files:
 
@@ -1570,7 +1570,7 @@ Proposed work: Check bookkeeping write results and report partial data-versus-st
 
 ### BE-078: Endurance request size/malformed JSON/default routes
 
-Status: `completed_code` (2026-12-09, ST-43 to ST-46; [spec](2026-12-09-endurance-sync-hardening.md)). Sources: `G12-F08, G12-F11, A-142`.
+Status: `completed_code` (2026-12-09, ST-43 to ST-46; [spec](../archive/plans/2026-12-09-endurance-sync-hardening.md)). Sources: `G12-F08, G12-F11, A-142`.
 
 Files:
 
@@ -1595,7 +1595,7 @@ Proposed work: Bound body reader, whitelist routes, validate optional JSON and e
 
 ### BE-079: Endurance backfill window and request frequency unbounded
 
-Status: `completed_code` (2026-12-09, ST-43 to ST-46; [spec](2026-12-09-endurance-sync-hardening.md)). Sources: `G12-F09, A-157`.
+Status: `completed_code` (2026-12-09, ST-43 to ST-46; [spec](../archive/plans/2026-12-09-endurance-sync-hardening.md)). Sources: `G12-F09, A-157`.
 
 Files:
 
@@ -1949,7 +1949,7 @@ Acceptance assertions:
 
 - Unneeded anon execute removed without preventing intended authenticated visibility..
 
-Implementation boundary: ST-55, spec `docs/superpowers/plans/2026-12-09-coach-allowlist-and-grant.md` part 2 (branch `fix/coach-allowlist-anon-grant`). Revoke EXECUTE from public and anon; grant authenticated and service_role explicitly.
+Implementation boundary: ST-55, spec `docs/superpowers/archive/plans/2026-12-09-coach-allowlist-and-grant.md` part 2 (branch `fix/coach-allowlist-anon-grant`). Revoke EXECUTE from public and anon; grant authenticated and service_role explicitly.
 
 - [x] Record a scoped spec for the acceptance assertions above, including all missing-data, ownership and failure behavior.
 - [x] Verify the cited roadmap/activation gate before scheduling product implementation. Owner go, 2026-12-09 (ST-55).

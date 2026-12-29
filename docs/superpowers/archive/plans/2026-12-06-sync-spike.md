@@ -1,5 +1,5 @@
 ---
-status: active
+status: done
 ---
 
 # Sync spike: local-first core on the real schema
