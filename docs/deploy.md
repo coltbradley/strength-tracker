@@ -664,7 +664,7 @@ After `20261228110000_full_routes.sql` every route is made again: run it once mo
 iPhone do it (from the build of that day on, after a Garmin sync, five files at a time).
 
 What the routes answer besides that (ST-43 to ST-46,
-`docs/superpowers/plans/2026-12-09-endurance-sync-hardening.md`), with no
+`docs/superpowers/archive/plans/2026-12-09-endurance-sync-hardening.md`), with no
 setting to change:
 
 - Any path but `/sweep`, `/poll`, `/backfill`, `/upload`, `/plan-files`,

@@ -10410,7 +10410,7 @@
       "source_evidence": [
         "supabase/functions/mcp-server/tools/manage_exercises.ts:46 non-custom row returns from visibility gate.",
         "supabase/functions/mcp-server/tools/manage_exercises.ts:295 permanent caller may patch shared fields; coach is refused.",
-        "docs/superpowers/specs/2026-12-08-st20-shared-exercise-edits-options.md: options memo for the owner decision (ST-20, 2026-12-08, at 9ead8cb); no behaviour change.",
+        "docs/superpowers/archive/specs/2026-12-08-st20-shared-exercise-edits-options.md: options memo for the owner decision (ST-20, 2026-12-08, at 9ead8cb); no behaviour change.",
         "ST-20 (2026-12-09, feat/library-editors-gate; owner chose option B): supabase/functions/mcp-server/lib/libraryEditors.ts parses the LIBRARY_EDITORS secret (comma-separated user UUIDs; each entry trimmed and lower-cased; a non-UUID entry names no one; unset, empty or junk is nobody) and assertMayEditLibraryRow refuses a non-custom row for an unlisted caller. tools/manage_exercises.ts update_exercise calls it after the canSeeExercise visibility check and before any write; the ephemeral refusal still runs first. update_exercise is the only MCP write to a shared row (delete_exercise refuses all shared rows, add_exercise inserts custom only, every other exercises access is a read). RLS already blocked clients: exercises_update_own_custom is the only UPDATE policy (USING source = 'custom' and an owner row; WITH CHECK source = 'custom'); no migration. Decision: docs/decisions.md 2026-12-09 \"Shared exercise edits need a listed library editor\"."
       ],
       "test_evidence": [
@@ -11316,7 +11316,7 @@
       "status": "completed_code",
       "source_evidence": [
         "supabase/functions/mcp-server/lib/dates.ts:80 Map keyed by user with no TTL; config refresh on isolate cold start only.",
-        "ST-37 (2026-12-09): supabase/functions/mcp-server/lib/dates.ts:91 the zone is cached per REQUEST in a WeakMap keyed by the Db handle lib/handler.ts builds per POST (dbFor), each entry recording the ownerId it was read for (a lookup for another owner is a miss, :114). The module-scope Map<ownerId, tz> with no TTL is gone. Bound: a committed change to user_config.tz or the app_config default is used by every MCP request that starts after the commit; only a request already running keeps the zone it read (at most one request, capped by the edge wall-clock limit). A failed read or unusable zone is not cached (:120); concurrent callers in one request share one read. Spec: docs/superpowers/plans/2026-12-09-mcp-tz-cache-and-feedback-idempotency.md."
+        "ST-37 (2026-12-09): supabase/functions/mcp-server/lib/dates.ts:91 the zone is cached per REQUEST in a WeakMap keyed by the Db handle lib/handler.ts builds per POST (dbFor), each entry recording the ownerId it was read for (a lookup for another owner is a miss, :114). The module-scope Map<ownerId, tz> with no TTL is gone. Bound: a committed change to user_config.tz or the app_config default is used by every MCP request that starts after the commit; only a request already running keeps the zone it read (at most one request, capped by the edge wall-clock limit). A failed read or unusable zone is not cached (:120); concurrent callers in one request share one read. Spec: docs/superpowers/archive/plans/2026-12-09-mcp-tz-cache-and-feedback-idempotency.md."
       ],
       "test_evidence": [
         "deno check index.ts and deno test --allow-env --allow-net in mcp-server: 220 passed, 0 failed (2026-10-03).",
@@ -11327,7 +11327,7 @@
       "files": [
         "supabase/functions/mcp-server/lib/dates.ts",
         "supabase/functions/mcp-server/lib/dates.test.ts",
-        "docs/superpowers/plans/2026-12-09-mcp-tz-cache-and-feedback-idempotency.md"
+        "docs/superpowers/archive/plans/2026-12-09-mcp-tz-cache-and-feedback-idempotency.md"
       ],
       "acceptance": [
         "Same-user timezone change seen within specified bound; identities remain isolated."
@@ -11749,7 +11749,7 @@
       "status": "completed_code",
       "source_evidence": [
         "supabase/functions/mcp-server/tools/feedback.ts:82 server-generated insert with no request UUID/dedup receipt.",
-        "ST-38 (2026-12-09): supabase/functions/mcp-server/tools/feedback.ts:188 submit_feedback takes an optional operation_id (UUID). feedbackRow (:35) emits every column, operation_id null when absent. The insert runs first; only a 23505 naming feedback_operation_unique (:20, :213) reads this owner's row for the key (replayFeedback, :58). The same report returns the stored id with replayed: true; a different report under the key is a ToolError (:88), never merged. No title-based suppression. supabase/migrations/20261209200000_feedback_operation_id.sql adds feedback.operation_id uuid (nullable, no default) and unique (user_id, operation_id); feedback stays in sync.never_sync, so no sync.stream_changed. Spec: docs/superpowers/plans/2026-12-09-mcp-tz-cache-and-feedback-idempotency.md."
+        "ST-38 (2026-12-09): supabase/functions/mcp-server/tools/feedback.ts:188 submit_feedback takes an optional operation_id (UUID). feedbackRow (:35) emits every column, operation_id null when absent. The insert runs first; only a 23505 naming feedback_operation_unique (:20, :213) reads this owner's row for the key (replayFeedback, :58). The same report returns the stored id with replayed: true; a different report under the key is a ToolError (:88), never merged. No title-based suppression. supabase/migrations/20261209200000_feedback_operation_id.sql adds feedback.operation_id uuid (nullable, no default) and unique (user_id, operation_id); feedback stays in sync.never_sync, so no sync.stream_changed. Spec: docs/superpowers/archive/plans/2026-12-09-mcp-tz-cache-and-feedback-idempotency.md."
       ],
       "test_evidence": [
         "deno check index.ts and deno test --allow-env --allow-net in mcp-server: 220 passed, 0 failed (2026-10-03).",
@@ -11761,7 +11761,7 @@
         "supabase/functions/mcp-server/tools/feedback.ts",
         "supabase/functions/mcp-server/tools/feedback.test.ts",
         "supabase/migrations/20261209200000_feedback_operation_id.sql",
-        "docs/superpowers/plans/2026-12-09-mcp-tz-cache-and-feedback-idempotency.md"
+        "docs/superpowers/archive/plans/2026-12-09-mcp-tz-cache-and-feedback-idempotency.md"
       ],
       "acceptance": [
         "Identical request UUID replay returns same feedback ID; separate intentional reports survive."
@@ -12569,7 +12569,7 @@
       "source_evidence": [
         "supabase/functions/coach/index.ts:1181 configs disables named tools while new tools are exposed by default.",
         "ST-140 (2026-12-08): the coach's disabled tools moved to supabase/functions/coach/lib/disabledTools.ts; mcp-server lib/coachSurface.test.ts fails on a disabled name that is not a registered tool and on any destructiveHint tool that is neither disabled nor in COACH_REVIEWED_DESTRUCTIVE_TOOLS. Non-destructive new tools are still on by default, so the positive allowlist remains deferred.",
-        "ST-39 (2026-12-09, fix/coach-allowlist-anon-grant): supabase/functions/coach/lib/disabledTools.ts coachToolset() sends the connector default_config {enabled:false}, every COACH_ALLOWED_TOOLS entry enabled:true (59 tools, each with its review reason) and every COACH_DISABLED_TOOLS entry enabled:false (8, each with its reason); supabase/functions/coach/index.ts sends it. A tool the MCP server registers later is off for the in-app coach until listed. The allowlist equals the 59 tools the coach had under the deny-list (67 registered minus 8): origin/main's request and this request, read with the connector's resolution over the real tools/list, offer identical sets, and an unlisted probe tool is on under the old request and off under the new. refuseIfEphemeral code refusals unchanged. Decision: docs/decisions.md 2026-12-09 \"the in-app coach's tools are a reviewed allowlist\"; spec docs/superpowers/plans/2026-12-09-coach-allowlist-and-grant.md."
+        "ST-39 (2026-12-09, fix/coach-allowlist-anon-grant): supabase/functions/coach/lib/disabledTools.ts coachToolset() sends the connector default_config {enabled:false}, every COACH_ALLOWED_TOOLS entry enabled:true (59 tools, each with its review reason) and every COACH_DISABLED_TOOLS entry enabled:false (8, each with its reason); supabase/functions/coach/index.ts sends it. A tool the MCP server registers later is off for the in-app coach until listed. The allowlist equals the 59 tools the coach had under the deny-list (67 registered minus 8): origin/main's request and this request, read with the connector's resolution over the real tools/list, offer identical sets, and an unlisted probe tool is on under the old request and off under the new. refuseIfEphemeral code refusals unchanged. Decision: docs/decisions.md 2026-12-09 \"the in-app coach's tools are a reviewed allowlist\"; spec docs/superpowers/archive/plans/2026-12-09-coach-allowlist-and-grant.md."
       ],
       "test_evidence": [
         "deno check index.ts and deno test in coach: 47 passed, 0 failed (2026-10-03).",
@@ -14024,7 +14024,7 @@
       "source_evidence": [
         "supabase/functions/endurance-sync/providers.ts:65 fetch lacks timeout; second provider runs after first at supabase/functions/endurance-sync/index.ts:253.",
         "ST-186 (2026-12-08): supabase/functions/endurance-sync/providers.ts (the intervals.icu and Strava adapters) was removed by 5133b38 when the Garmin Personal API replaced both (decisions.md 2026-12-06: intervals.icu and Strava dropped). Every Garmin call now carries AbortSignal.timeout(30 s) (supabase/functions/endurance-sync/garmin.ts:24, used at :99 and :135), the wellness stage has a 60 s budget (ingest.ts:442; sync.test.ts:742 \"a slow Garmin stops the wellness stage within one request of its budget\"), and with one API provider the serial second-provider wait no longer exists. Not re-triaged here: no test drives a hanging activity listing or download.",
-        "2026-12-09 (ST-43): every Garmin request runs under its stage's deadline as well as its own 30 s timeout (supabase/functions/endurance-sync/garmin.ts:56 startDeadline, :65 requestSignal, GarminClient.setDeadline :198; the token exchange and the 401 re-mint too). runGarmin gives each stage the smaller of its budget and what is left of a 120 s run budget (ingest.ts:573 RUN_BUDGET_MS, :575 ACTIVITY_BUDGET_MS 40 s, WELLNESS_BUDGET_MS 60 s, :577 WEIGHT_BUDGET_MS 15 s; beginStage :1043). A request the deadline cuts off is a retryable GarminDeadlineError (garmin.ts:49) recorded like any retryable failure: the stage stops, its pending start is kept, later stages still run. A deadline passing between downloads (our side slow, not Garmin) defers the rest without an error (ingest.ts:1169, log garmin_stage_deadline :1252). The sweep runs athletes in a pool of four (handler.ts:70 SWEEP_CONCURRENCY, :230 pooled, :206 sweepOne), each under its own run deadline and with its own result. The Mac's hourly pull and backfill pass carry their own budgets (scripts/garmin-mac/pull.ts:60 PULL_LIMITS, :49 BACKFILL_LIMITS). Spec: docs/superpowers/plans/2026-12-09-endurance-sync-hardening.md."
+        "2026-12-09 (ST-43): every Garmin request runs under its stage's deadline as well as its own 30 s timeout (supabase/functions/endurance-sync/garmin.ts:56 startDeadline, :65 requestSignal, GarminClient.setDeadline :198; the token exchange and the 401 re-mint too). runGarmin gives each stage the smaller of its budget and what is left of a 120 s run budget (ingest.ts:573 RUN_BUDGET_MS, :575 ACTIVITY_BUDGET_MS 40 s, WELLNESS_BUDGET_MS 60 s, :577 WEIGHT_BUDGET_MS 15 s; beginStage :1043). A request the deadline cuts off is a retryable GarminDeadlineError (garmin.ts:49) recorded like any retryable failure: the stage stops, its pending start is kept, later stages still run. A deadline passing between downloads (our side slow, not Garmin) defers the rest without an error (ingest.ts:1169, log garmin_stage_deadline :1252). The sweep runs athletes in a pool of four (handler.ts:70 SWEEP_CONCURRENCY, :230 pooled, :206 sweepOne), each under its own run deadline and with its own result. The Mac's hourly pull and backfill pass carry their own budgets (scripts/garmin-mac/pull.ts:60 PULL_LIMITS, :49 BACKFILL_LIMITS). Spec: docs/superpowers/archive/plans/2026-12-09-endurance-sync-hardening.md."
       ],
       "test_evidence": [
         "deno check index.ts and deno test normalize.test.ts in endurance-sync: 9 passed, 0 failed (2026-10-03).",
@@ -14039,7 +14039,7 @@
         "supabase/functions/endurance-sync/handler.ts",
         "supabase/functions/endurance-sync/hardening.test.ts",
         "scripts/garmin-mac/pull.ts",
-        "docs/superpowers/plans/2026-12-09-endurance-sync-hardening.md"
+        "docs/superpowers/archive/plans/2026-12-09-endurance-sync-hardening.md"
       ],
       "acceptance": [
         "Hanging provider produces bounded retryable failure and does not prevent other provider result."
@@ -14101,7 +14101,7 @@
       "status": "completed_code",
       "source_evidence": [
         "supabase/functions/endurance-sync/index.ts:168 success status update result ignored; failure update at 191 also ignored.",
-        "2026-12-09 (ST-44): every integration_status write in a run, and the token cache save and drop, goes through one checked helper that never throws (supabase/functions/endurance-sync/ingest.ts:975 bookkeep, :963 noteBookkeeping, bearer's cacheFailed :765). A failed write is reported in bookkeeping_errors (and to Sentry when ours), its fields are re-sent with the run's outcome write (the repair), and the run is `partial` (:1471): retryable, status_saved saying whether the outcome landed, last_error recorded and last_success_at never stamped (:1452), so v_integration_health shows it failing until a clean run. /poll and /backfill answer 503 for partial (handler.ts:95). The sweep's own failure record is checked, not .catch(() => {}) (handler.ts:206 sweepOne). Token-cache failures carry no error text (a failed encrypt can quote the bearer). The Mac backfill treats partial like a retryable failure (scripts/garmin-mac/pull.ts:138, :196). Spec: docs/superpowers/plans/2026-12-09-endurance-sync-hardening.md."
+        "2026-12-09 (ST-44): every integration_status write in a run, and the token cache save and drop, goes through one checked helper that never throws (supabase/functions/endurance-sync/ingest.ts:975 bookkeep, :963 noteBookkeeping, bearer's cacheFailed :765). A failed write is reported in bookkeeping_errors (and to Sentry when ours), its fields are re-sent with the run's outcome write (the repair), and the run is `partial` (:1471): retryable, status_saved saying whether the outcome landed, last_error recorded and last_success_at never stamped (:1452), so v_integration_health shows it failing until a clean run. /poll and /backfill answer 503 for partial (handler.ts:95). The sweep's own failure record is checked, not .catch(() => {}) (handler.ts:206 sweepOne). Token-cache failures carry no error text (a failed encrypt can quote the bearer). The Mac backfill treats partial like a retryable failure (scripts/garmin-mac/pull.ts:138, :196). Spec: docs/superpowers/archive/plans/2026-12-09-endurance-sync-hardening.md."
       ],
       "test_evidence": [
         "deno check index.ts and deno test normalize.test.ts in endurance-sync: 9 passed, 0 failed (2026-10-03).",
@@ -14115,7 +14115,7 @@
         "supabase/functions/endurance-sync/handler.ts",
         "supabase/functions/endurance-sync/hardening.test.ts",
         "scripts/garmin-mac/pull.ts",
-        "docs/superpowers/plans/2026-12-09-endurance-sync-hardening.md"
+        "docs/superpowers/archive/plans/2026-12-09-endurance-sync-hardening.md"
       ],
       "acceptance": [
         "Failed status write never presents fully successful sync; retained imports not duplicated on retry."
@@ -14180,7 +14180,7 @@
       "status": "completed_code",
       "source_evidence": [
         "supabase/functions/endurance-sync/index.ts:207 every POST except suffix backfill becomes poll; req.json unbounded and malformed body catch ignored at 211.",
-        "2026-12-09 (ST-45): only known routes exist (supabase/functions/endurance-sync/handler.ts:87 routeOf: /sweep, /poll, /backfill, /upload, /mac, /mac/file); any other path is 404 before sign-in, the budget or Garmin, and the function root no longer runs a poll. /poll and /backfill bodies are read to 4 KiB (:72 OPTIONS_MAX_BYTES, :107 readOptions: a declared Content-Length over it is 413 before reading, a streamed body over it is 413), must be empty or a UTF-8 JSON object (400 otherwise), /poll takes no fields and /backfill only since (:175 runOptions), all before the run claims its slot or calls Garmin. /upload, /mac and /mac/file were already bounded; /sweep never reads its body. Spec: docs/superpowers/plans/2026-12-09-endurance-sync-hardening.md."
+        "2026-12-09 (ST-45): only known routes exist (supabase/functions/endurance-sync/handler.ts:87 routeOf: /sweep, /poll, /backfill, /upload, /mac, /mac/file); any other path is 404 before sign-in, the budget or Garmin, and the function root no longer runs a poll. /poll and /backfill bodies are read to 4 KiB (:72 OPTIONS_MAX_BYTES, :107 readOptions: a declared Content-Length over it is 413 before reading, a streamed body over it is 413), must be empty or a UTF-8 JSON object (400 otherwise), /poll takes no fields and /backfill only since (:175 runOptions), all before the run claims its slot or calls Garmin. /upload, /mac and /mac/file were already bounded; /sweep never reads its body. Spec: docs/superpowers/archive/plans/2026-12-09-endurance-sync-hardening.md."
       ],
       "test_evidence": [
         "deno check index.ts and deno test normalize.test.ts in endurance-sync: 9 passed, 0 failed (2026-10-03).",
@@ -14192,7 +14192,7 @@
         "supabase/functions/endurance-sync/index.ts",
         "supabase/functions/endurance-sync/handler.ts",
         "supabase/functions/endurance-sync/hardening.test.ts",
-        "docs/superpowers/plans/2026-12-09-endurance-sync-hardening.md"
+        "docs/superpowers/archive/plans/2026-12-09-endurance-sync-hardening.md"
       ],
       "acceptance": [
         "Unknown POST path returns 404; malformed/oversized backfill returns 400/413 before fetch; bodyless poll supported."
@@ -14256,7 +14256,7 @@
       "status": "completed_code",
       "source_evidence": [
         "supabase/functions/endurance-sync/index.ts:225 arbitrary parsed past/future since accepted; no per-user lock/rate budget.",
-        "2026-12-09 (ST-46): a /backfill since must be a real day or zoned ISO instant whose UTC day lies between 400 days back (FLOOR_DAYS) and tomorrow (supabase/functions/endurance-sync/handler.ts:154 parseSince, backfillWindow); outside is 400 naming the window, no longer clamped; no since is the 400-day default. scripts/garmin-mac/pull.ts:88 parseArgs refuses a --since outside 2000-01-01..tomorrow. Frequency: ST-141 (#193) already caps each athlete at 200 requests a local day across /poll, /backfill and /upload, and overlap dedup makes a sequential repeat cheap. What was missing was synchronized repeats (N concurrent runs each mint, list and download the same activities, and race checkpoint writes): one server run per athlete at a time now, by an atomic claim on integration_status.last_attempt_at (ingest.ts:904, store.ts:226 claimRun: insert-if-missing then one conditional UPDATE) with a 150 s lease (ingest.ts:584 RUN_LEASE_MS); the rest are 429 busy with Retry-After and call no one (handler.ts:372). The sweep claims too. Spec: docs/superpowers/plans/2026-12-09-endurance-sync-hardening.md."
+        "2026-12-09 (ST-46): a /backfill since must be a real day or zoned ISO instant whose UTC day lies between 400 days back (FLOOR_DAYS) and tomorrow (supabase/functions/endurance-sync/handler.ts:154 parseSince, backfillWindow); outside is 400 naming the window, no longer clamped; no since is the 400-day default. scripts/garmin-mac/pull.ts:88 parseArgs refuses a --since outside 2000-01-01..tomorrow. Frequency: ST-141 (#193) already caps each athlete at 200 requests a local day across /poll, /backfill and /upload, and overlap dedup makes a sequential repeat cheap. What was missing was synchronized repeats (N concurrent runs each mint, list and download the same activities, and race checkpoint writes): one server run per athlete at a time now, by an atomic claim on integration_status.last_attempt_at (ingest.ts:904, store.ts:226 claimRun: insert-if-missing then one conditional UPDATE) with a 150 s lease (ingest.ts:584 RUN_LEASE_MS); the rest are 429 busy with Retry-After and call no one (handler.ts:372). The sweep claims too. Spec: docs/superpowers/archive/plans/2026-12-09-endurance-sync-hardening.md."
       ],
       "test_evidence": [
         "deno check index.ts and deno test normalize.test.ts in endurance-sync: 9 passed, 0 failed (2026-10-03).",
@@ -14271,7 +14271,7 @@
         "supabase/functions/endurance-sync/store.ts",
         "supabase/functions/endurance-sync/hardening.test.ts",
         "scripts/garmin-mac/pull.ts",
-        "docs/superpowers/plans/2026-12-09-endurance-sync-hardening.md"
+        "docs/superpowers/archive/plans/2026-12-09-endurance-sync-hardening.md"
       ],
       "acceptance": [
         "Out-of-range since refused and synchronized repeats cannot exhaust provider quota; authorized bounded backfill works."
@@ -14866,7 +14866,7 @@
           "title": "workflow hygiene (unpinned actions, wide permissions, `latest` CLI)"
         }
       ],
-      "notes": "P3 preventive hygiene, no exploitation observed. 2026-12-09: implemented on chore/ci-workflow-hygiene (spec docs/superpowers/plans/2026-12-09-ci-workflow-hygiene.md). Deno v2.x, Node 22 and the runner images still float within a major, recorded there as deliberate.",
+      "notes": "P3 preventive hygiene, no exploitation observed. 2026-12-09: implemented on chore/ci-workflow-hygiene (spec docs/superpowers/archive/plans/2026-12-09-ci-workflow-hygiene.md). Deno v2.x, Node 22 and the runner images still float within a major, recorded there as deliberate.",
       "phase_gate": null,
       "area": "backend",
       "implementation_boundary": "Pin actions to commit SHAs with release comments, keep the CLI at 3.5.0 and every deploy flag, scope the token per job, document the upgrade process. Job order, gates, needs, concurrency and flags unchanged.",
@@ -15002,7 +15002,7 @@
           "title": "CI/doc gaps"
         }
       ],
-      "notes": "Backend release gating consequence is BE-083, not duplicated here. 2026-12-09: implemented on chore/ci-workflow-hygiene (spec docs/superpowers/plans/2026-12-09-ci-workflow-hygiene.md).",
+      "notes": "Backend release gating consequence is BE-083, not duplicated here. 2026-12-09: implemented on chore/ci-workflow-hygiene (spec docs/superpowers/archive/plans/2026-12-09-ci-workflow-hygiene.md).",
       "phase_gate": null,
       "area": "backend",
       "implementation_boundary": "Frozen deno resolution and a lockfile guard in ci.yml without changing the check/test commands deploy.yml repeats; the pure coach-eval tests in the database job; per-PR cancelling concurrency that never cancels push, dispatch or deploy runs.",
@@ -15743,7 +15743,7 @@
       "status": "completed_code",
       "source_evidence": [
         "supabase/migrations/20260907020000_coach_access.sql:75 SECURITY INVOKER function; anon revoke at 94 does not remove inherited PUBLIC execute.",
-        "ST-55 (2026-12-09, fix/coach-allowlist-anon-grant): on the replayed chain before the fix, coach_enabled(uuid)'s ACL was {=X/postgres,postgres=X/postgres,authenticated=X/postgres} and has_function_privilege was true for anon, authenticated and service_role (anon through PUBLIC). supabase/migrations/20261209210000_coach_enabled_not_anon.sql revokes EXECUTE from public and anon and grants it to authenticated and service_role. Nothing in the PWA, native apps or Edge Functions calls coach_enabled (they read coach_access directly); scripts/view-perf.mjs runs it as authenticated. Production privilege NOT checked: no production credentials on this branch; the read-only query is in docs/superpowers/plans/2026-12-09-coach-allowlist-and-grant.md."
+        "ST-55 (2026-12-09, fix/coach-allowlist-anon-grant): on the replayed chain before the fix, coach_enabled(uuid)'s ACL was {=X/postgres,postgres=X/postgres,authenticated=X/postgres} and has_function_privilege was true for anon, authenticated and service_role (anon through PUBLIC). supabase/migrations/20261209210000_coach_enabled_not_anon.sql revokes EXECUTE from public and anon and grants it to authenticated and service_role. Nothing in the PWA, native apps or Edge Functions calls coach_enabled (they read coach_access directly); scripts/view-perf.mjs runs it as authenticated. Production privilege NOT checked: no production credentials on this branch; the read-only query is in docs/superpowers/archive/plans/2026-12-09-coach-allowlist-and-grant.md."
       ],
       "test_evidence": [
         "node scripts/validate-db.mjs: all checks passed; node scripts/check-selects.mjs: 568 selected columns exist (2026-10-03).",

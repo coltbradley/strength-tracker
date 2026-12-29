@@ -87,7 +87,7 @@ export function isoDateInTz(instant: Date, tz: string): string {
 // moved lifter's "today" disagreed with the views' app_tz(user_id) until a
 // cold start. Per request costs one app_tz RPC per request that needs a date,
 // shared by every caller inside it. Spec:
-// docs/superpowers/plans/2026-12-09-mcp-tz-cache-and-feedback-idempotency.md.
+// docs/superpowers/archive/plans/2026-12-09-mcp-tz-cache-and-feedback-idempotency.md.
 const tzByRequest = new WeakMap<Db, { ownerId: string; tz: Promise<string> }>();
 
 async function readAppTz(db: Db): Promise<string> {

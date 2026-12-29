@@ -1,5 +1,5 @@
 ---
-status: active
+status: done
 ---
 
 # endurance-sync hardening: provider deadlines, checked bookkeeping, bounded requests and window

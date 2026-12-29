@@ -104,4 +104,4 @@ backfill log.
 server run per athlete on top of ST-141's daily budget. Its register entry,
 BE-079, moved to `completed_code` in the same change, with BE-076 to BE-078
 (provider deadlines, checked bookkeeping, known routes and bounded bodies),
-which have no ledger rows ([spec](../superpowers/plans/2026-12-09-endurance-sync-hardening.md)).
+which have no ledger rows ([spec](../superpowers/archive/plans/2026-12-09-endurance-sync-hardening.md)).

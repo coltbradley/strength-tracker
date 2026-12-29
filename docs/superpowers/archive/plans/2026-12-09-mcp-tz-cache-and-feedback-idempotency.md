@@ -1,5 +1,5 @@
 ---
-status: active
+status: done
 ---
 
 # MCP timezone cache bound and feedback idempotency (ST-37, ST-38)

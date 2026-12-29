@@ -1,4 +1,4 @@
-// endurance-sync hardening (docs/superpowers/plans/2026-12-09-endurance-sync-hardening.md):
+// endurance-sync hardening (docs/superpowers/archive/plans/2026-12-09-endurance-sync-hardening.md):
 //   BE-076 provider deadlines, BE-077 checked bookkeeping, BE-078 routes and
 //   bounded bodies, BE-079 the backfill window and one run per athlete, and
 //   the sweep leaving a rejected key alone until it changes.
