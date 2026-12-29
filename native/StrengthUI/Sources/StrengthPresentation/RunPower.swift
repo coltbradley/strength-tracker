@@ -21,10 +21,12 @@ public enum RunPower {
     /// Level seconds it takes to say how many joules the watch gives a metre.
     static let scaleSeconds = 360.0
 
+    /// Joules to a kilogram and metre on the level, Minetti 2002.
+    private static let onLevel = 3.6
     /// What a metre at a slope costs beside a level one: Minetti 2002, floor 0.8, as the server's `hill_cost`.
     static func cost(_ slope: Double) -> Double {
         let i = min(0.45, max(-0.45, slope)), up = 155.4 * pow(i, 5) - 30.4 * pow(i, 4) - 43.3 * pow(i, 3)
-        return max(0.8, (up + 46.3 * i * i + 19.5 * i + 3.6) / 3.6)
+        return max(0.8, (up + 46.3 * i * i + 19.5 * i + onLevel) / onLevel)
     }
 
     // MARK: one run
@@ -303,7 +305,7 @@ public struct PowerTrend: Equatable, Sendable {
     /// Read under "How this is worked out".
     public static let meaning = [
         "Power is your watch's own estimate, from pace, slope and the weight it was told. It is not exact, so it is only held against your own, from one watch and one source. With another watch the line starts again.",
-        "A check of our own stands beside it: how many joules the watch gives a level metre, with small slopes counted by what they cost. When that has changed over this time, the watch has changed and not you, and the watts are not compared.",
+        "A check of our own stands beside it: how many joules the watch gives for the same level ground, with small slopes counted by what they cost. When that has changed over this time, the watch has changed and not you, and the watts are not compared.",
         "Power at the same heart rate is read after the first ten minutes and within the first 70, from level ground up to 12.5% uphill, on steady running. What your own runs show hills to add or take away is taken out. Downhill, walking and treadmills are left out: there the watts say little.",
     ]
 }
