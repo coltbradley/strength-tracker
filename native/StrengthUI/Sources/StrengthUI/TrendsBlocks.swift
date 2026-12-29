@@ -427,7 +427,7 @@ struct WeekSizeBlock: View {
         .chartXSelection(value: $day)
         .frame(height: 130)
         .chartSpoken(model.spoken)
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 90), alignment: .leading)], alignment: .leading, spacing: 4) {
+        EvenGrid.key(minimum: 90) {
             ForEach(model.parts) { part in KeyItem(label: part.label) { Rectangle().fill(ink(part)) } }
             if !model.bands.isEmpty { KeyItem(label: "Your usual") { Rectangle().fill(Theme.textDim.opacity(0.25)) } }
             if !model.unknown.isEmpty { KeyItem(label: "Unrated") { Text("?") } }

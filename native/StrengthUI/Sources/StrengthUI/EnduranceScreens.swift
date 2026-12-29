@@ -372,7 +372,7 @@ struct LeadFacts: View {
     @ScaledMetric(relativeTo: .title3) private var least: CGFloat = 100
 
     var body: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: least), spacing: 12, alignment: .topLeading)], alignment: .leading, spacing: 12) {
+        EvenGrid(minimum: least, spacing: 12, rowSpacing: 12) {
             ForEach(facts) { FactView(fact: $0, prominent: true) }
         }
         .accessibilityElement(children: .contain)
@@ -437,7 +437,7 @@ struct ZoneTimeView: View {
 struct FactGrid: View {
     let facts: [Fact]
     var body: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 170), spacing: 16, alignment: .topLeading)], alignment: .leading, spacing: 14) {
+        EvenGrid(minimum: 170, spacing: 16, rowSpacing: 14) {
             ForEach(facts) { FactView(fact: $0, prominent: true) }
         }
     }

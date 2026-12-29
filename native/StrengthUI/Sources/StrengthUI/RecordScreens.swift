@@ -306,7 +306,7 @@ struct SessionPageView: View {
                     if let note = read.note { Text(note).font(Words.body).foregroundStyle(Theme.text).padding(.top, Tokens.s4) }
                 }
                 if read.isEmpty { Text(RecordWords.noSetsInSession).font(Words.body).foregroundStyle(Theme.textDim) }
-                LazyVGrid(columns: cardColumns(minimum: 330), alignment: .leading, spacing: 16) {
+                EvenGrid.cards(minimum: 330) {
                     ForEach(read.page.lifts) { lift in
                         SessionLiftCard(lift: lift, name: read.names[lift.id]) { openLift(lift.id, read.names[lift.id]) }
                     }

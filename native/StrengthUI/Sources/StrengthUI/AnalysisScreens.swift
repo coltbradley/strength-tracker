@@ -36,7 +36,7 @@ public struct TrendsScreen: View {
     public var body: some View {
         let reads = reads, weeks = weeks
         ScrollView {
-            LazyVGrid(columns: cardColumns(minimum: 420), spacing: 16) {
+            EvenGrid.cards(minimum: 420) {
                 CardFrame(title: "Estimated max") {
                     BlockRead(reload: reload, timeZone: timeZone, load: { await reads.liftTrends(weeks: weeks) }) { data in
                         let rows = LiftTrends.rows(data, timeZone: timeZone, unit: unit, today: today)

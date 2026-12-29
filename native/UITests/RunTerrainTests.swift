@@ -147,6 +147,8 @@ final class RunTerrainTests: XCTestCase {
         Thread.sleep(forTimeInterval: 3)
         shot(app, "terrain-follows-sideways", theme)
         XCTAssertFalse(follow.exists)
+        // On a slow machine the run is over by now, and a map at rest follows nothing.
+        app.buttons.matching(identifier: "playhead-play").allElementsBoundByIndex.first { $0.isHittable && $0.label != "Pause" }?.tap()
         terrain.swipeLeft()
         XCTAssertTrue(follow.waitForExistence(timeout: 5))
         shot(app, "terrain-turned-sideways", theme)

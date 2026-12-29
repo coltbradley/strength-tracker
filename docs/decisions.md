@@ -11283,3 +11283,14 @@ still called "now" in December. Thirty made-up runs of someone who stays the sam
   Under snow the wood is one calm tone from afar.
 - **Cost, counted and not measured:** one pass with everything solid and one to finish, as Hand-painted, and fewer corners and reads
   than it. The iPhone has the last word. The cheaper step is the one Hand-painted has (`StrokeCount`): after slow frames the dabs seen close up go.
+
+## 2026-12-29: No lazy grid inside a page that scrolls (feat/build21)
+
+Trends stood still for good in two of eight test runs, each time as its Body card came into view: the main thread never came to rest again. Its
+cards stood in a `LazyVGrid`, which guesses the height of what is out of sight and corrects the place on the page when a card grows as its read
+arrives; the two can chase each other without end. That is the likely cause, read from the recordings and the code, not traced in a debugger.
+Build 20 has the same grid. `TrendsScrollTests` goes down and up the whole page six times, in both themes, to show whether it is gone.
+
+- **`EvenGrid`** (StrengthUI) measures all it holds, once, and takes the place of every `LazyVGrid` in that package. The sums are `EvenColumns`, tested.
+- **What it costs:** all cards of a page are read when it opens, not as they come into view. There are seven at most, and nothing moves later.
+- **Long lists** (Record, the exercise library, the coach) stay lazy: they are single columns of rows.

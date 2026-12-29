@@ -82,7 +82,7 @@ public struct InjuryTimelineScreen: View {
             .weekAxis(m.axis)
             .frame(height: 110)
             .chartSpoken(InjuryTimeline.loadTitle)
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), alignment: .leading)], alignment: .leading, spacing: 4) {
+            EvenGrid.key() {
                 ForEach(m.impacts.reversed()) { i in
                     KeyItem(label: i.label) {
                         Rectangle().fill(i == .unsaid ? Theme.controlOutline : Theme.text).frame(width: 8, height: 3.3 * Self.height(i)).frame(height: 10, alignment: .bottom)

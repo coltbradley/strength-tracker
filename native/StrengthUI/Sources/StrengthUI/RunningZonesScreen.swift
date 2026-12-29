@@ -85,7 +85,7 @@ struct RunningZonesView: View {
                 if let compare = ThresholdCompare.build(data.opinions) { CardFrame(title: ThresholdCompare.title) { CompareRows(compare: compare, writes: writes, today: today, changed: changed) } }
                 if let history { CardFrame(title: ZoneHistory.title) { ZoneHistoryView(history: history, held: held) } }
                 FoldSection("Where each comes from", line: nil, fold: .list("zone-thresholds")) {
-                    LazyVGrid(columns: cardColumns(minimum: 340), spacing: 16) { ForEach(model.thresholds) { threshold($0) } }
+                    EvenGrid.cards(minimum: 340) { ForEach(model.thresholds) { threshold($0) } }
                 }
             }
             .foregroundStyle(Theme.text)
