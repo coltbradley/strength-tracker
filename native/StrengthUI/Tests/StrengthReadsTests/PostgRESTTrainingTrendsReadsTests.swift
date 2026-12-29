@@ -76,13 +76,17 @@ struct PostgRESTTrainingTrendsReadsTests {
         server.route("v_primary_lifts", 200, #"[{"exercise_id":"a","exercise_name":"A","slot":1,"pinned":false,"chart":"fixed_load","fixed_kind":"unilateral","fixed_load_kg":48},{"exercise_id":"b","exercise_name":"B","slot":null,"pinned":true,"chart":"e1rm","fixed_kind":null,"fixed_load_kg":null}]"#)
         server.route("v_strength_benchmark_points", 200, #"[{"exercise_id":"a","kind":"unilateral","load_kg":48.0,"measure":"reps","session_id":"s1","local_date":"2026-12-01","best_value":12}]"#)
         server.route("exercises", 200, #"[{"id":"a","name":"A"}]"#)
+        server.route("v_primary_lift_trend", 200, #"[{"exercise_id":"b","week_start":"2026-12-07","best_e1rm_kg":101.0,"e1rm_sets":3,"sessions":2,"rep_prs":0,"median_e1rm_kg":101.0,"median_points":1,"band_low_kg":null,"band_high_kg":null,"compare_week_start":null,"status":"not_enough_data"}]"#)
+        server.route("v_session_best_e1rm", 200, #"[{"exercise_id":"b","session_id":"s9","performed_at":"2026-12-08T17:00:00+00:00","best_e1rm_kg":99.5}]"#)
         let got = try #require(await makeReads(server).strengthPanel(window))
+        // Only the newest week's sessions, a day early for every time zone.
+        #expect(got.value.newest?.map(\.bestE1rmKg) == [99.5] && server.query("v_session_best_e1rm")["performed_at"] == ["gte.2026-12-06T00:00:00Z"])
         #expect(got.value.fixed.first?.loadKg == 48 && got.value.names.map(\.name) == ["A"])
         #expect(server.query("v_primary_lift_trend")["week_start"] == ["gte.2026-06-15"])
         let points = server.requests.filter { $0.url!.lastPathComponent == "v_strength_benchmark_points" }.map { $0.url!.absoluteString.removingPercentEncoding! }
         #expect(points.contains { $0.contains("kind=in.(hold_time,unilateral,hop_test)") && $0.contains("local_date=gte.2026-09-16") })
         #expect(points.contains { $0.contains(#"exercise_id=in.("a")"#) && $0.contains("local_date=gte.2026-06-15") })
-        #expect(Set(server.tables) == ["v_primary_lifts", "v_primary_lift_trend", "v_strength_benchmark_points", "exercises"])
+        #expect(Set(server.tables) == ["v_primary_lifts", "v_primary_lift_trend", "v_strength_benchmark_points", "exercises", "v_session_best_e1rm"])
     }
 
     /// Answers a row for each id asked for, and `lifts` benchmark exercises.
@@ -168,16 +172,14 @@ struct PostgRESTTrainingTrendsReadsTests {
         #expect(old.stale == .offline && old.value.today == "2026-12-08")
     }
 
-    @Test("running intensity reads runs, efforts with a pace, and live anchors")
+    @Test("running intensity reads runs and live anchors")
     func intensity() async throws {
         let server = StubServer()
         server.route("v_run_domain_time", 200, #"[{"activity_id":"a","started_at":"2026-12-05T07:00:00+00:00","sport":"run","moderate_s":0,"heavy_s":0,"severe_s":0,"not_evaluable_s":null,"lower_basis":null,"upper_basis":null}]"#)
-        server.route("v_run_best_efforts", 200, #"[{"activity_id":"a","started_at":"2026-12-05T07:00:00+00:00","sport":"run","duration_s":600,"best_speed_mps":3.912}]"#)
         server.route("v_zone_sets", 200, #"[{"anchor":"lthr","method":"tt_30min","confidence":"high","value":168.000,"power_source":null,"in_use":true,"measured_on":"2026-11-01","stale":false,"stale_reason":null}]"#)
         let got = try #require(await makeReads(server).runIntensity(window))
         #expect(got.value.runs.first?.notEvaluableS == nil)
-        #expect(got.value.efforts.first?.bestSpeedMps == 3.912 && got.value.anchors.first?.value == 168)
-        #expect(server.query("v_run_best_efforts")["best_speed_mps"] == ["not.is.null"])
+        #expect(got.value.anchors.first?.value == 168)
     }
 
     @Test("noticing asks for recent flags and this week's records, then their names")

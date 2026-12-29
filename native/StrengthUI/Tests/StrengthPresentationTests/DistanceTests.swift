@@ -58,7 +58,7 @@ struct DistanceTests {
     @Test("a run: its facts, laps, climbs, charts and lists")
     func run() async throws {
         let d = try await detail("a-trail"), m = try inMiles(d), activity = try #require(d.activity)
-        func fact(_ label: String) -> Fact? { m.facts.first { $0.label == label } }
+        func fact(_ label: String) -> Fact? { (m.lead + m.facts).first { $0.label == label } }
         #expect(fact("Distance")?.value.hasSuffix(" mi") == true && fact("Pace")?.value == "9:55 /mi", "6:10 /km turned into miles would be 9:56")
         #expect(fact("Descent") == Fact(label: "Descent", value: "↓4,429 ft", detail: "from altitude, smoothed: 4,478 ft"))
         // The watch's own laps, only worded.
@@ -116,7 +116,7 @@ struct DistanceTests {
         }
         #expect(m.timeline.map { l in miles { l.moment(at: 500).facts.first?.value.hasSuffix(" mph") } } == true)
         let season = try #require(miles { SkiSeason.build([SkiDayRecord(activity: d.activity!)], timeZone: utc) }.first)
-        #expect(season.headlines.first?.value == "7,480 ft" && season.top?.speed == "39 mph" && season.days.first?.height == "↓7,480 ft")
+        #expect(season.headlines.first?.value == "7,480 ft" && season.top?.value == "39 mph" && season.days.first?.height == "↓7,480 ft")
         #expect(season.days.first?.spoken.contains("7,480 ft down") == true)
     }
 
@@ -190,7 +190,7 @@ struct DistanceTests {
         #expect(try JSONDecoder().decode(FilmSpec.self, from: JSONEncoder().encode(mi)).unit == .mi)
         #expect(mi.inItsUnit { EnduranceText.distance(1_609.344) } == "1.0 mi" && miles { km.inItsUnit { EnduranceText.distance(1_600) } } == "1.6 km")
 
-        let texts = FilmPlan.Texts(title: "Run", day: nil, metres: 24_349, climbed: 1_221.4, credit: [], unit: .mi), items = FilmPlan.items(texts)
+        let texts = FilmPlan.Texts(title: "Run", day: nil, figures: [.init(.distance, 24_349), .init(.climbed, 1_221.4)], credit: [], unit: .mi), items = FilmPlan.items(texts)
         #expect(["mi", "ft up"].allSatisfy { items.contains(FilmPlan.small($0)) } && ["mi", "ft"].allSatisfy { items.contains(FilmPlan.total($0)) })
         #expect(!items.contains(FilmPlan.small("km")) && !items.contains(FilmPlan.total("m")))
         #expect(FilmPlan.kilometres(24_349, .mi) == "15.1" && FilmPlan.metres(1_221.4, .mi) == "4,007")

@@ -10,12 +10,17 @@ import SwiftUI
 
 struct TrendsTab: View {
     enum Page: Hashable, Identifiable {
-        case lift(OpenLift), lifts, load, running, body, season, review, year, bothSides
+        case lift(OpenLift), strength, running, body, season, review, year, bothSides, race(String)
         var id: Self { self }
     }
 
     @Environment(AppModel.self) private var model
+    @Environment(\.tabIsShown) private var tabIsShown
+    @AppStorage("body-span") private var bodySpan = BodySpan.today
     @State private var page: Page?
+    /// Asked for by a widget, on a stack of its own.
+    @State private var arriving: Page?
+    @State private var stack = 0
 
     /// The made-up season has its own today, or its planned days are all past.
     static var now: Date {
@@ -30,8 +35,8 @@ struct TrendsTab: View {
             let day = AccountDay(Self.now, zone)
             let unit = model.settings.unit
             TrainingTrendsScreen(reads: reads, timeZone: zone, unit: unit, today: day.today, reload: reload,
-                                 openLift: { page = .lift(OpenLift(id: $0, name: $1)) }, openLifts: { page = .lifts },
-                                 openLoad: { page = .load }, openRunning: { page = .running }, openBody: { page = .body },
+                                 openLift: { page = .lift(OpenLift(id: $0, name: $1)) }, openStrength: { page = .strength },
+                                 openRunning: { page = .running }, openBody: { page = .body },
                                  openSeason: { page = .season }, openReview: { page = .review }, openYear: { page = .year },
                                  openBothSides: { page = .bothSides })
                 .paperBar()
@@ -39,21 +44,39 @@ struct TrendsTab: View {
                     Group {
                         switch page {
                         case .lift(let lift): LiftView(exerciseId: lift.id, name: lift.name)
-                        case .lifts: AllLiftsPage(reads: reads, zone: zone, unit: unit, today: day.today, reload: reload)
-                        case .load: TrainingLoadScreen(reads: reads, timeZone: zone, today: day.today, reload: reload)
+                        case .strength: StrengthPlace(reads: reads, zone: zone, unit: unit, today: day.today, reload: reload)
                         case .running: RunningPage(reads: reads, zone: zone, today: day.today, reload: reload)
-                        case .body:
-                            WellnessScreen(reads: reads, timeZone: zone, unit: unit, now: Self.now, reload: reload)
+                        case .body: BodyPlace(reads: reads, zone: zone, unit: unit, today: day.today, reload: reload)
                         case .season:
-                            SeasonScreen(reads: reads, timeZone: zone, unit: unit, today: day.today,
-                                         calendarFrom: day.adding(-14), calendarTo: day.adding(28), reload: reload)
+                            SeasonPlace(reads: reads, zone: zone, unit: unit, day: day, reload: reload)
                         case .review: WeekReviewPlace(reads: reads, zone: zone, reload: reload)
                         case .year: YearView()
+                        case .race(let id):
+                            if let desk = reads as? any RaceDesk { RaceScreen(reads: desk, id: id, timeZone: zone, today: day.today, reload: reload) }
                         case .bothSides: BothSidesScreen(reads: reads, timeZone: zone, today: day.today, reload: reload)
                         }
                     }
                     .openedPage()
                 }
+                .onChange(of: arriving, initial: true) { _, place in
+                    guard let place else { return }
+                    page = place
+                    arriving = nil
+                }
+        }
+        .id(stack)
+        .onChange(of: tabIsShown ? Asks.shared.place : nil, initial: true) { _, place in
+            switch place {
+            case .race(let id)?: arriving = .race(id)
+            case .races?: arriving = .season // Its first card is the races, with "Add a race".
+            case .body?:
+                bodySpan = .today
+                arriving = .body
+            default: return
+            }
+            page = nil
+            stack += 1
+            Asks.shared.place = nil
         }
         // A race's page, under Season, has its run's map.
         .routeMaps()
@@ -67,7 +90,54 @@ struct OpenLift: Hashable, Identifiable {
 
 /// These open a page of their own, so each holds what it opened: a second
 /// one set on the tab would replace the first instead of going on top.
-private struct AllLiftsPage: View {
+private struct SeasonPlace: View {
+    let reads: RunReads.Source
+    let zone: TimeZone
+    let unit: LoadUnit
+    let day: AccountDay
+    let reload: Int
+    @State private var block: BlockRow?
+
+    var body: some View {
+        SeasonScreen(reads: reads, timeZone: zone, unit: unit, today: day.today, reload: reload,
+                     openBlock: { block = $0 })
+            .navigationDestination(item: $block) {
+                BlockPlace(block: $0, reads: reads, zone: zone, unit: unit, today: day.today, reload: reload).openedPage()
+            }
+    }
+}
+
+private struct StrengthPlace: View {
+    private enum Page: Hashable, Identifiable {
+        case lift(OpenLift), lifts, block(BlockRow)
+        var id: Self { self }
+    }
+
+    let reads: RunReads.Source
+    let zone: TimeZone
+    let unit: LoadUnit
+    let today: String
+    let reload: Int
+    @State private var page: Page?
+
+    var body: some View {
+        StrengthScreen(reads: reads, timeZone: zone, unit: unit, today: today, reload: reload,
+                       openLift: { page = .lift(OpenLift(id: $0, name: $1)) }, openLifts: { page = .lifts }, openBlock: { page = .block($0) })
+            .navigationDestination(item: $page) { page in
+                Group {
+                    switch page {
+                    case .lift(let lift): LiftView(exerciseId: lift.id, name: lift.name)
+                    case .lifts: LiftsPlace(weights: LiftsPage.Weights(reads: reads, zone: zone, today: today, reload: reload))
+                    case .block(let block): BlockPlace(block: block, reads: reads, zone: zone, unit: unit, today: today, reload: reload)
+                    }
+                }
+                .openedPage()
+            }
+    }
+}
+
+private struct BlockPlace: View {
+    let block: BlockRow
     let reads: RunReads.Source
     let zone: TimeZone
     let unit: LoadUnit
@@ -76,8 +146,8 @@ private struct AllLiftsPage: View {
     @State private var lift: OpenLift?
 
     var body: some View {
-        TrendsScreen(reads: reads, timeZone: zone, unit: unit, today: today, weeks: 26, reload: reload,
-                     openLift: { lift = OpenLift(id: $0, name: $1) })
+        BlockReportScreen(reads: reads, name: block.name, choice: block.choice, timeZone: zone, unit: unit, today: today, reload: reload,
+                          openLift: { lift = OpenLift(id: $0, name: $1) })
             .navigationDestination(item: $lift) { LiftView(exerciseId: $0.id, name: $0.name).openedPage() }
     }
 }
@@ -97,21 +167,53 @@ private struct WeekReviewPlace: View {
     }
 }
 
+struct ClimbsPlace: View {
+    let reads: RunReads.Source
+    let zone: TimeZone
+    let today: String
+    let reload: Int
+    @State private var run: String?
+
+    var body: some View {
+        ClimbsScreen(reads: reads, timeZone: zone, today: today, reload: reload, openRun: { run = $0 })
+            .navigationDestination(item: $run) { ActivityScreen(reads: reads, id: $0, timeZone: zone, reload: reload).openedPage() }
+    }
+}
+
+private struct BodyPlace: View {
+    let reads: RunReads.Source
+    let zone: TimeZone
+    let unit: LoadUnit
+    let today: String
+    let reload: Int
+    @State private var injuries = false
+
+    var body: some View {
+        WellnessScreen(reads: reads, timeZone: zone, unit: unit, now: TrendsTab.now, reload: reload, openInjuries: { injuries = true })
+            .navigationDestination(isPresented: $injuries) { InjuryTimelineScreen(reads: reads, timeZone: zone, today: today, reload: reload).openedPage() }
+    }
+}
+
+/// Running, and what it leads to: a run, the climbs, the zones.
 private struct RunningPage: View {
     let reads: RunReads.Source
     let zone: TimeZone
     let today: String
     let reload: Int
     @State private var zones = false
+    @State private var climbs = false
+    @State private var run: String?
 
     var body: some View {
-        RunningTrendsScreen(reads: reads, timeZone: zone, today: today, reload: reload, openZones: { zones = true })
+        RunningScreen(reads: reads, timeZone: zone, today: today, reload: reload, openRun: { run = $0 }, openClimbs: { climbs = true }, openZones: { zones = true })
             .navigationDestination(isPresented: $zones) { RunningZonesScreen(reads: reads, timeZone: zone, reload: reload).openedPage() }
+            .navigationDestination(isPresented: $climbs) { ClimbsPlace(reads: reads, zone: zone, today: today, reload: reload).openedPage() }
+            .navigationDestination(item: $run) { ActivityScreen(reads: reads, id: $0, timeZone: zone, reload: reload).openedPage() }
     }
 }
 
-private extension View {
-    func paperBar() -> some View {
+extension View {
+    fileprivate func paperBar() -> some View {
         toolbarBackground(Theme.paper, for: .navigationBar).toolbarBackground(.visible, for: .navigationBar)
     }
 

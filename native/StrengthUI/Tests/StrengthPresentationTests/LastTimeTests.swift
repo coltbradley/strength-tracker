@@ -77,7 +77,7 @@ private func words(_ now: [(Double, Int)], _ before: [(Double, Int)], entry: Str
 
     @Test("first only when all of the past was read, unknown otherwise") func honest() {
         let now = session("now", "2026-12-28", [(110, 5)])
-        #expect(read(now, LiftPast(sets: now)) == .against(LastTime(headline: "First time")))
+        #expect(read(now, LiftPast(sets: now)) == .against(LastTime(headline: "First time", way: .first)))
         #expect(read(now, nil) == .unknown)
         #expect(read(now, LiftPast(sets: now, isPartial: true)) == .unknown, "a saved copy may lack it")
         #expect(read(now, LiftPast(sets: now, isCutOff: true)) == .unknown)
@@ -118,5 +118,52 @@ private func words(_ now: [(Double, Int)], _ before: [(Double, Int)], entry: Str
         #expect(at((111, 5), (110, 5)) == 0.2 && at((109, 9), (110, 5)) == -0.2)
         #expect(at((200, 5), (110, 5)) == 1 && at((50, 5), (110, 5)) == -1 && at((10, 5), (0, 5)) == 1)
         #expect(at((110, 7), (110, 5)) == 0.4)
+    }
+
+    // MARK: The whole workout in a line
+
+    private func way(_ now: [(Double, Int)], _ before: [(Double, Int)], seconds: Bool = false) -> LastTime.Way? {
+        read(session("now", "2026-12-28", now, seconds: seconds), LiftPast(sets: session("old", "2026-12-21", before, seconds: seconds))).lastTime?.way
+    }
+
+    private func line(_ ways: [LastTime.Way?], bests: Int = 0, unknown: Int = 0) -> String? {
+        var all: [String: LastTime.Answer] = [:]
+        for (i, w) in ways.enumerated() { all["lift\(i)"] = .against(LastTime(headline: nil, way: w)) }
+        for i in 0..<unknown { all["unread\(i)"] = .unknown }
+        all["ticked"] = .nothing
+        let marked = (0..<max(bests, 1)).map { ("lift\($0)", $0 < bests ? [5, 8] : []) }
+        return LastTime.summary(all, bests: Dictionary(uniqueKeysWithValues: marked))
+    }
+
+    @Test("a lift is up, the same or lower by its best set, and neither when it gave one for the other") func ways() {
+        #expect(way([(112.5, 5)], [(110, 5)]) == .up && way([(110, 6)], [(110, 5)]) == .up && way([(112.5, 6)], [(110, 5)]) == .up)
+        #expect(way([(105, 5)], [(110, 5)]) == .lower && way([(110, 4)], [(110, 5)]) == .lower)
+        #expect(way([(112.5, 4)], [(110, 5)]) == .heavierForFewer && way([(100, 8)], [(110, 5)]) == .lighterForMore)
+        // Bodyweight, holds and carries.
+        #expect(way([(0, 12)], [(0, 10)]) == .up && way([(0, 40)], [(0, 45)], seconds: true) == .lower)
+        #expect(way([(28, 30)], [(24, 40)], seconds: true) == .heavierForShorter && way([(20, 50)], [(24, 40)], seconds: true) == .lighterForLonger)
+    }
+
+    @Test("fewer sets, by plan or not, are not lower; as many sets are told apart by all their reps") func setCounts() {
+        #expect(way([(110, 5)], [(110, 5), (110, 5), (110, 5)]) == .same && way([(110, 5), (110, 5)], [(110, 5)]) == .same)
+        #expect(way([(110, 5), (110, 5)], [(110, 5), (110, 4)]) == .up && way([(110, 5), (110, 3)], [(110, 5), (110, 4)]) == .lower)
+        #expect(way([(110, 5), (100, 8)], [(110, 5), (100, 6)]) == .same, "same best set")
+    }
+
+    @Test("the line counts lifts, and names what is counted once") func summary() {
+        #expect(line([.up, .up, .same, .up], bests: 1) == "3 lifts up on last time, 1 the same · 1 new best")
+        #expect(line([.up]) == "1 lift up on last time")
+        #expect(line([.same, .same]) == "2 lifts the same as last time")
+        #expect(line([.lower, .up, .first, .heavierForFewer], bests: 2)
+            == "1 lift up on last time, 1 heavier for fewer reps, 1 lower, 1 for the first time · 2 new bests")
+        #expect(line([.lighterForMore, .lower]) == "1 lift lighter for more reps than last time, 1 lower")
+        #expect(line([.lower, .lower, .lower, .lower]) == "4 lifts lower than last time", "a deload week is stated, not judged")
+    }
+
+    @Test("nothing to compare is nothing said, and what was not compared is not counted") func quiet() {
+        #expect(line([]) == nil && line([.first, .first]) == nil && line([], unknown: 3) == nil)
+        #expect(line([.up, nil], unknown: 1) == "1 lift up on last time")
+        #expect(line([.first], bests: 1) == "1 new best")
+        #expect(LastTime.summary([:], bests: [:]) == nil)
     }
 }

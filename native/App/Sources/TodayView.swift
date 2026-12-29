@@ -2,6 +2,7 @@ import CoreBridge
 import StrengthPresentation
 import StrengthStore
 import StrengthSync
+import StrengthUI
 import SwiftUI
 
 /// TRAIN: the date, the week strip, today's workout with its Start, and all of
@@ -62,7 +63,10 @@ struct TodayView: View {
                 }
                 if canStart && plan != nil { startElse }
                 if let run { RunningTodayCard(today: run) }
-                DoneActivityRows(items: done.days[model.localDate] ?? [], source: done.source, zone: done.zone)
+                DoneActivityRows(items: done.days[model.localDate] ?? [], source: done.source, zone: done.zone, status: done.status)
+                if model.activeSession == nil, let last = done.yesterday(model.localDate) {
+                    DoneActivityRows(items: [last], source: done.source, zone: done.zone, title: "Recorded yesterday", status: done.status)
+                }
                 if model.activeSession == nil { WeekReviewRow(zone: done.zone) }
                 OnTrackToday(zone: done.zone)
                 InjuryProposalCard()
@@ -101,7 +105,10 @@ struct TodayView: View {
             await done.load(model)
             keepGlance()
         }
+        .task(id: "\(done.owner ?? "")|\(model.localDate)|\(done.newest ?? "")|status") { await done.loadStatus() }
         .task(id: "\(model.account?.ownerId ?? "")|\(model.localDate)|line") { await side.load(model) }
+        // The question is on a widget too, until it is answered.
+        .onChange(of: facts.fuelRun) { keepGlance() }
         .task(id: Asks.shared.start) { await startAsked() }
         // The overnight sweep: on open, and again when the day changes (it
         // stands down then while a live session is held; AppModel.reconcile).
@@ -459,7 +466,8 @@ struct TodayView: View {
         model.glance.soon(model, GlanceKeeper.Shown(
             owner: account.ownerId, day: model.localDate, week: week, unit: model.settings.unit,
             weekStartsOn: model.settings[SettingKeys.weekStartsOn], plan: plan.value, lifts: rx, finished: finishedOnThisPhone,
-            runs: running.answer?.value, today: run, isHoldAsked: running.askedHold, recorded: done.zone == nil ? nil : done.days))
+            runs: running.answer?.value, today: run, isHoldAsked: running.askedHold, recorded: done.zone == nil ? nil : done.days,
+            fuel: facts.fuelRun))
     }
 
     /// "Start today's workout", asked of Siri or a shortcut: the same start as

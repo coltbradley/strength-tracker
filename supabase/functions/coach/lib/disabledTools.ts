@@ -69,6 +69,7 @@ export const COACH_ALLOWED_TOOLS = {
   get_training_state: "Read: coach_state, the document the per-turn block renders.",
   get_fuelling: "Read: fuelling and protein, every figure a model read.",
   get_block_review: "Read: one block's evidence, a model read, and the reviews already filed.",
+  get_race_readiness: "Read: where they stand for their race, a model read; writes nothing.",
   list_feedback: "Read: the lifter's own filed feedback.",
 
   // Additive writes. Each adds or closes the lifter's own row; none deletes or
@@ -104,6 +105,8 @@ export const COACH_ALLOWED_TOOLS = {
   repeat_planned_workout:
     "Schedules a day again. confirm_change on a confirmed program is refused for this token.",
   set_goal: "Replaces the lifter's own goal for one exercise.",
+  set_race:
+    "As harmless as set_goal: the athlete's own race, a plain fact. Nothing is deleted, another account is never touched, and a value they gave before changes only with confirm_change.",
   set_training_max: "Adds a max; history is kept and a max logged sets used is never overwritten.",
   set_exercise_note: "Replaces the lifter's own standing note for one movement.",
 } as const satisfies Record<string, string>;
@@ -162,6 +165,7 @@ export const COACH_REVIEWED_DESTRUCTIVE_TOOLS = [
   "update_planned_workout",
   "repeat_planned_workout",
   "set_goal",
+  "set_race",
   "set_training_max",
   "set_exercise_note",
 ] as const satisfies readonly (keyof typeof COACH_ALLOWED_TOOLS)[];

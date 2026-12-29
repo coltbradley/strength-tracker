@@ -6,6 +6,7 @@
 // yesterday's are never shown as today's. Past `through` it knows nothing.
 
 import Foundation
+import StrengthReads
 
 public struct GlanceSnapshot: Codable, Equatable, Sendable {
     /// A file of any other version is not read. Raise it when a field changes its meaning.
@@ -25,9 +26,11 @@ public struct GlanceSnapshot: Codable, Equatable, Sendable {
     public var days: [GlanceDay]
     /// The workout open on this phone, and the day it was begun.
     public var open: GlanceOpen?
+    /// A long run whose fuel nobody has said yet, by Today's own rule.
+    public var fuel: GlanceFuel?
 
     public init(owner: String, savedAt: Date, from: String, through: String, weekStartsOn: Int, hasProgram: Bool,
-                days: [GlanceDay], open: GlanceOpen? = nil) {
+                days: [GlanceDay], open: GlanceOpen? = nil, fuel: GlanceFuel? = nil) {
         self.owner = owner
         self.savedAt = savedAt
         self.from = from
@@ -36,6 +39,7 @@ public struct GlanceSnapshot: Codable, Equatable, Sendable {
         self.hasProgram = hasProgram
         self.days = days.filter { $0.day >= from && $0.day <= through && !$0.isEmpty }.sorted { $0.day < $1.day }
         self.open = open
+        self.fuel = fuel
     }
 
     public func day(_ day: String) -> GlanceDay { days.first { $0.day == day } ?? GlanceDay(day: day) }
@@ -71,6 +75,18 @@ public struct GlanceOpen: Codable, Equatable, Sendable {
     public init(title: String, day: String) {
         self.title = GlanceSnapshot.line(title)
         self.day = day
+    }
+}
+
+/// Today's question about a long run (`TodayLine.fuel`), and the last day it is asked.
+public struct GlanceFuel: Codable, Equatable, Sendable {
+    public var ask: String
+    public var through: String
+
+    public init?(_ run: FuelRun?) {
+        guard let run, let day = Dates.dayNumber(run.localDate) else { return nil }
+        ask = run.question
+        through = Dates.day(fromNumber: day + 1)
     }
 }
 
@@ -176,13 +192,17 @@ public struct GlanceFile: Sendable {
     }
 
     public func write(_ s: GlanceSnapshot) throws {
+        try Self.write(JSONEncoder().encode(s), to: url)
+    }
+
+    static func write(_ data: Data, to url: URL) throws {
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         var options: Data.WritingOptions = .atomic
         #if os(iOS)
         // Closed until the phone's first unlock; a Lock Screen widget reads it after that.
         options.insert(.completeFileProtectionUntilFirstUserAuthentication)
         #endif
-        try JSONEncoder().encode(s).write(to: url, options: options)
+        try data.write(to: url, options: options)
         #if canImport(Darwin)
         var kept = url, values = URLResourceValues()
         values.isExcludedFromBackup = true
@@ -191,7 +211,9 @@ public struct GlanceFile: Sendable {
     }
 
     /// Sign-out and a change of account. Emptied where it cannot be removed.
-    public func delete() throws {
+    public func delete() throws { try Self.delete(url) }
+
+    static func delete(_ url: URL) throws {
         guard FileManager.default.fileExists(atPath: url.path) else { return }
         do { try FileManager.default.removeItem(at: url) } catch { try Data().write(to: url) }
     }

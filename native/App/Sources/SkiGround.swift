@@ -15,7 +15,7 @@ extension SkiGround {
                 let at = route.place(p)
                 return [at.lon, at.lat]
             }
-            return ["type": "Feature", "properties": ["leg": kind, "lane": piece.lane, "wide": piece.wide] as [String: Any],
+            return ["type": "Feature", "properties": piece.properties.merging(["leg": kind]) { $1 },
                     "geometry": ["type": "LineString", "coordinates": line] as [String: Any]]
         }
     }
@@ -29,8 +29,16 @@ extension SkiGround {
             return MLNPolylineFeature(coordinates: at, count: UInt(at.count))
         }
         source.shape = lines.isEmpty ? nil : MLNShapeCollectionFeature(shapes: lines)
-        for id in SkiStyle.dayLayers {
-            (style.layer(withIdentifier: id) as? MLNLineStyleLayer)?.lineOpacity = NSExpression(forConstantValue: lines.isEmpty ? 1 : 0.35)
+    }
+
+    /// How strongly the route's lines show: a ski day stands back behind the run brought out of it, and
+    /// the other times over the same ground behind the one the playhead is on.
+    @MainActor static func fade(picked: Bool, pass: RoutePass?, of route: RouteDrawing?, in style: MLNStyle) {
+        let isDay = route?.legs.isEmpty == false
+        guard isDay || route?.strands != nil else { return }
+        let shown = NSExpression(mglJSONObject: picked ? RouteStrands.behind(latitude: route?.corners.southWest.lat ?? 0) : RouteStrands.faded(pass))
+        for id in (isDay ? SkiStyle.dayLayers : ["route-edge", "route"]) + TintKind.allCases.flatMap(TintLayer.ids) {
+            (style.layer(withIdentifier: id) as? MLNLineStyleLayer)?.lineOpacity = shown
         }
     }
 

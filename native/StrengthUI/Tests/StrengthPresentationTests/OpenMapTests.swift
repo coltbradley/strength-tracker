@@ -183,4 +183,15 @@ struct OpenMapTests {
         #expect(abs((back.target - old.target).max()) < 0.001 && abs((back.target - old.target).min()) < 0.001)
         #expect(old.resized(from: 0, to: 874) == old)
     }
+
+    @Test("turned upright, the ground is never left smaller than the whole of the way needs")
+    func turned() {
+        let home = TerrainCamera(target: SIMD3(0, 0, 0), turn: 0.4, tilt: 0.6, distance: 10)
+        var far = home
+        far.distance = 12
+        #expect(far.turned(from: 230, to: 370, home: home) == home)
+        // Looked at from close by, it stays as it was.
+        far.distance = 3
+        #expect(far.turned(from: 230, to: 370, home: home) == far.resized(from: 230, to: 370))
+    }
 }

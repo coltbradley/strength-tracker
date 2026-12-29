@@ -151,10 +151,32 @@ struct RunStoryTests {
         #expect(UsualSpread(past: Self.past([1, 1.3, 0.8])).bar(nil) == UsualSpread.least, "three runs are too few to know")
     }
 
-    @Test("a sentence from elsewhere leads, alone")
-    func headline() throws {
-        let s = try #require(RunStory.build(longRun(Self.faded), headline: "You held steady.", timeZone: utc))
-        #expect(s.lines.map(\.text) == ["You held steady."] && s.maybe == nil && !s.lines[0].facts.isEmpty)
+    @Test("one verdict a run: what the status said is not said again, and what it found usual is no change")
+    func left() throws {
+        var run = longRun(Self.faded)
+        run.beats = 20_000
+        func status(_ code: String, also: [String] = [], held: String? = nil) -> RunStatusLeft {
+            RunStatusLeft(RunStatus(activityId: "x", on: "2026-12-26", code: code, headline: "H", also: also, held: held))
+        }
+        func story(_ left: RunStatusLeft) throws -> RunStory { try #require(RunStory.build(run, left: left, timeZone: utc)) }
+        let open = try story(RunStatusLeft(nil)), alone = try story(.everything)
+        #expect(open.lines.count == 2 && open.maybe != nil && open == alone, "offline: as it is by itself")
+        for code in ["faded", "held"] {
+            for left in [status(code), status("longest", also: [code])] {
+                let s = try story(left)
+                #expect(s.lines.isEmpty && s.maybe == nil && s.sections == open.sections && s.evidence == open.evidence)
+                #expect(!s.spoken.contains("slower late"))
+            }
+        }
+        // Under the spike rule's own words the second finding is not shown, so the story still says it.
+        #expect(try story(status("spike", also: ["faded"])).lines == open.lines)
+        let usual = try story(status("quiet", held: "within_usual"))
+        #expect(usual.lines.map(\.text) == [RunStory.asUsual, open.lines[1].text] && usual.maybe == nil)
+        #expect(try #require(RunStory.build(longRun(Self.even), left: status("quiet", held: "within_usual"), timeZone: utc)).lines[0].text == "You held steady.")
+        // Beats over weeks said above: the beats of this run alone would read as the opposite.
+        #expect(try story(status("beat_up")).lines == Array(open.lines.prefix(1)))
+        // Too few like runs, or a race: nothing was found, so the story speaks.
+        for left in [status("quiet", held: "too_few_like_runs"), status("race"), status("longest", held: "samples_cannot_say")] { #expect(left == .everything) }
     }
 
     @Test("only a strap's heartbeats are compared; the athlete's word wins over the file's")
@@ -166,13 +188,30 @@ struct RunStoryTests {
         let strap = try story(Self.faded) { $0.beats = 20_000 }
         #expect(strap.heart == .strap(said: false) && strap.rows.contains { $0.label == "Ground per beat" })
         #expect(strap.lines.count == 2 && strap.lines[1].text.contains("less far"))
-        #expect(try story(Self.faded) { $0.beats = 40 }.heart == .probablyWrist, "a few beats prove nothing")
+        #expect(try story(Self.faded) { $0.beats = 0 }.heart == .probablyWrist)
         #expect(try story(Self.faded) { $0.hasBalance = true }.heart.isStrap)
         #expect(try story(Self.faded) { $0.beats = 20_000; $0.hrSource = "wrist" }.heart == .other("wrist"))
         #expect(try story(Self.faded) { $0.hrSource = "chest_strap" }.heart == .strap(said: true))
         let without = try story(Self.faded) { $0.streams.removeAll { $0.channel == "heart_rate" } }
         #expect(without.heart == .none && without.lines[0].text == none.lines[0].text)
         #expect(without.sections.allSatisfy { $0.heart == nil })
+    }
+
+    /// The server is held to the same file (scripts/run-status.test.mjs).
+    @Test("whose heart rate is a strap's: the one definition")
+    func strap() throws {
+        struct Case: Decodable { var tag: String; var said: String?; var beats: Bool; var balance: Bool; var strap: Bool }
+        struct File: Decodable { var cases: [Case] }
+        let cases = try JSONDecoder().decode(File.self, from: ServerVectors.data("heart_strap")).cases
+        #expect(cases.count == 7)
+        for x in cases {
+            #expect(HeartSource.of(said: x.said, beats: x.beats, balance: x.balance).isStrap == x.strap, "\(x.tag)")
+            var run = longRun(Self.faded)
+            (run.hrSource, run.beats, run.hasBalance) = (x.said, x.beats ? 1 : nil, x.balance)
+            #expect(HeartSource.of(run).isStrap == x.strap, "\(x.tag)")
+            let form = RunFormData(run: nil, streams: x.balance ? [ActivityStream(channel: "gct_balance", samples: [50])] : [], hasBeats: x.beats, hrSource: x.said)
+            #expect(RunForm.heartFrom(form).isStrap == x.strap, "\(x.tag)")
+        }
     }
 
     @Test("strap runs are only set beside strap runs")
@@ -234,7 +273,7 @@ struct RunStoryTests {
         let reads = FixtureReads(), run = try #require(await RunStoryLoad.run("a-long", reads))
         let past = await RunStoryLoad.past(before: run, reads)
         #expect(past.count == 6 && past.filter(\.hasStrap).count == 4)
-        let s = try #require(await RunStoryLoad.story(run, past: past, headline: nil, timeZone: utc))
+        let s = try #require(await RunStoryLoad.story(run, past: past, timeZone: utc))
         #expect(s.lines[0].text.contains("most of all downhill"))
         #expect(s.beside.count >= 3)
         let hilly = await RunStoryLoad.run("r-1", reads), ski = await RunStoryLoad.run("a-ski", reads)

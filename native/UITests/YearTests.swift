@@ -30,7 +30,8 @@ final class YearTests: XCTestCase {
     }
 
     private func reach(_ e: XCUIElement, in app: XCUIApplication) {
-        for _ in 0..<20 where !(e.exists && e.isHittable) {
+        for _ in 0..<20 {
+            guard !(e.exists && e.isHittable) else { break }
             if e.exists, e.frame.midY < app.frame.midY { app.swipeDown(velocity: .slow) } else { app.swipeUp(velocity: .slow) }
         }
         XCTAssertTrue(e.exists && e.isHittable, "\(e) out of reach")
@@ -48,7 +49,7 @@ final class YearTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(entry.frame.height, 44)
         shot(app, "year-entry", more.isEmpty ? theme : "large")
         reach(entry, in: app)
-        entry.tap()
+        entry.tapAtRest()
         XCTAssertTrue(app.buttons["year-month-1"].waitForExistence(timeout: 8))
         return app
     }
@@ -66,7 +67,7 @@ final class YearTests: XCTestCase {
         let day = app.buttons["year-day-2026-03-02"]
         reach(day, in: app)
         XCTAssertGreaterThanOrEqual(day.frame.height, 44)
-        day.tap()
+        day.tapAtRest()
         XCTAssertEqual(app.staticTexts["year-open-day"].label, "Mon 2 Mar")
         shot(app, "year-month", theme)
 

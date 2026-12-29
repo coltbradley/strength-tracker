@@ -14,6 +14,7 @@ struct RunMap: View {
     private var route: RouteDrawing { asked.route }
     private var picked: Int? { asked.picked }
     private var here: RouteDrawing.Point? { asked.at.wrappedValue.flatMap { asked.timeline?.place(at: $0) } }
+    private var pass: RoutePass? { asked.at.wrappedValue.flatMap { asked.timeline?.pass(at: $0) } }
     /// The older run beside this one.
     private var rival: RouteDrawing.Place? { asked.at.wrappedValue.flatMap { asked.timeline?.rivalPlace(at: $0) } }
 
@@ -31,7 +32,7 @@ struct RunMap: View {
             if let region, let folder = packs.folder(region) {
                 map(folder, SkiSigns(region: region.skiSigns))
                     .fullScreenCover(isPresented: $open) { FullMap(route: route, folder: folder, region: region, picked: picked, timeline: asked.timeline, at: asked.at) }
-                if let card = route.card { FilmHere(activity: card.activity) }
+                FilmHere(route: route, folder: folder)
                 // An earlier version is showing: the new one is offered under it.
                 if !region.isHere { MapOffer(region: region) }
             } else {
@@ -82,7 +83,7 @@ extension RunMap {
                     .frame(maxWidth: .infinity).frame(height: 260)
                     .background(Theme.raised)
             default:
-                TopoMap(route: route, here: here, rival: rival, folder: folder, signs: signs, moves: false, picked: picked)
+                TopoMap(route: route, here: here, rival: rival, pass: pass, folder: folder, signs: signs, moves: false, picked: picked)
                     .allowsHitTesting(false)
                     .frame(maxWidth: .infinity).frame(height: 320)
             }
@@ -134,6 +135,7 @@ struct FullMap: View {
             menu
         }
         .keepsMap(folder)
+        .makesFilms(of: route, in: folder, terrain)
         .onDisappear { pageAt.wrappedValue = at }
         .onChange(of: cover.isBare) { _, isBare in tools.map?.compassView.isHidden = isBare }
         .sheet(isPresented: $choosing) {
@@ -147,6 +149,7 @@ struct FullMap: View {
 
     private var playheadIsAway: Bool { timeline != nil && tools.playheadIsAway }
     private var here: RouteDrawing.Point? { at.flatMap { timeline?.place(at: $0) } }
+    private var pass: RoutePass? { at.flatMap { timeline?.pass(at: $0) } }
     private var rival: RouteDrawing.Place? { at.flatMap { timeline?.rivalPlace(at: $0) } }
     /// One run brought out of the day has the map's whole attention.
     private var tints: [RouteTint] { picked == nil ? route?.tints ?? [] : [] }
@@ -175,6 +178,9 @@ struct FullMap: View {
                 }
             }
             Spacer(minLength: 0)
+            if shows == .solid, terrain.isFree, at != nil {
+                FollowButton { terrain.isFree = false }.frame(maxWidth: .infinity, alignment: .trailing)
+            }
             MapControls(tools: tools, tint: tint, ground: shows, isSideways: isSideways)
             MapCredits(folder: folder).frame(maxWidth: .infinity, alignment: .trailing)
         }
@@ -182,13 +188,12 @@ struct FullMap: View {
 
     @ViewBuilder private var menu: some View {
         Section {
+            // Over any ground: a film needs the heights on the phone, not the 3D view.
+            if let card = route?.card, FilmExporter.canFilm(in: folder) {
+                let isReady = FilmExporter.shared.film(of: card.activity) != nil
+                Button(isReady ? FilmText.ready : FilmText.share, systemImage: isReady ? "play.fill" : "film") { terrain.askForFilm(card) }
+            }
             if shows == .solid, terrain.scale != nil {
-                if let card = route?.card {
-                    let made = FilmExporter.shared.film(of: card.activity)
-                    Button(made == nil ? FilmText.share : FilmText.ready, systemImage: made == nil ? "film" : "play.fill") {
-                        if let made { terrain.film = SharedFilm(url: made) } else { terrain.filming = true }
-                    }
-                }
                 Button(TerrainText.whole, systemImage: "arrow.counterclockwise") { terrain.returns += 1 }
             }
             if !tints.isEmpty { TintItem(tools: tools, tints: tints, skis: timeline?.skis ?? false) }
@@ -211,7 +216,7 @@ struct FullMap: View {
     }
 
     private func panel(_ timeline: RouteTimeline, _ isSideways: Bool) -> some View {
-        PlayheadBar(timeline: timeline, at: $at, picked: picked, isOnMap: true, isSlim: isSideways)
+        PlayheadBar(timeline: timeline, at: $at, picked: picked, isOnMap: true, isSlim: isSideways, terrain: terrain)
             .padding(.horizontal, Theme.gutter)
             .padding(.vertical, Tokens.s2)
             .background(Theme.paper)
@@ -225,9 +230,31 @@ struct FullMap: View {
         } else if shows == .solid, let route {
             RunTerrain(route: route, folder: folder, tint: tint?.kind, here: here, rival: rival, asks: terrain, tapped: { cover.tap() })
         } else {
-            TopoMap(route: route, here: here, rival: rival, folder: folder, signs: SkiSigns(region: region.skiSigns), moves: true, tint: tint?.kind, picked: picked, tools: tools, tapped: { cover.tap() })
+            TopoMap(route: route, here: here, rival: rival, pass: pass, folder: folder, signs: SkiSigns(region: region.skiSigns), moves: true, tint: tint?.kind, picked: picked, tools: tools, tapped: { cover.tap() })
                 .accessibilityIdentifier("full-map")
         }
+    }
+}
+
+/// Gives a 3D view that a finger moved back to the playhead.
+private struct FollowButton: View {
+    let act: () -> Void
+
+    var body: some View {
+        Button(action: act) {
+            Label("Follow", systemImage: "scope")
+                .font(Typeface.map(16, .bold))
+                .foregroundStyle(Theme.text)
+                .padding(.horizontal, Tokens.s8)
+                .frame(minHeight: Theme.minTarget)
+                .background(Theme.raised, in: Capsule())
+                .overlay(Capsule().stroke(Theme.rule, lineWidth: 1))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("The map goes along with the marker again")
+        .accessibilityIdentifier("terrain-follow")
+        .padding(Tokens.s4)
     }
 }
 
@@ -273,6 +300,8 @@ struct TopoMap: UIViewRepresentable {
     let route: RouteDrawing?
     let here: RouteDrawing.Point?
     var rival: RouteDrawing.Place?
+    /// Which time over the same ground that is.
+    var pass: RoutePass?
     let folder: URL
     /// The trail signs of the region's ski runs.
     let signs: SkiSigns
@@ -310,6 +339,7 @@ struct TopoMap: UIViewRepresentable {
         view.paint(tint: tint)
         view.bring(out: picked)
         if let route { view.mark(here.map(route.place), rival: rival) }
+        view.follow(pass)
     }
 
     /// The shipped style with this phone's files and this run put into it.
@@ -323,10 +353,10 @@ struct TopoMap: UIViewRepresentable {
             // The colours lie over the plain line, which shows where nothing is known.
             let bands = route.tints.flatMap { tint in
                 tint.lines.flatMap { line in line.pieces(route).map { ($0, tint.bands[line.band].id) } }.map { piece, band in
-                    feature("LineString", piece.line.map(pair), ["tint": tint.kind.rawValue, "band": band, "lane": piece.lane, "wide": piece.wide])
+                    feature("LineString", piece.line.map(pair), piece.properties.merging(["tint": tint.kind.rawValue, "band": band]) { $1 })
                 }
             }
-            sources["route"] = collection(route.pieces.map { feature("LineString", $0.line.map(pair), ["lane": $0.lane, "wide": $0.wide]) } + bands + SkiGround.legs(route))
+            sources["route"] = collection(route.pieces.map { feature("LineString", $0.line.map(pair), $0.properties) } + bands + SkiGround.legs(route))
             sources["km"] = collection(route.markers.map { feature("Point", pair($0.at), ["km": $0.number]) })
         }
         json["sources"] = sources
@@ -335,7 +365,9 @@ struct TopoMap: UIViewRepresentable {
         }
         if let file = SkiGround.file(in: folder) { json = SkiStyle.withRegion(json, address: file.absoluteString, signs: signs) }
         if let route, !route.legs.isEmpty { json = SkiStyle.withDay(json) }
-        if route?.strands != nil, let layers = json["layers"] as? [[String: Any]] { json["layers"] = RouteStrands.worn(layers) }
+        if let route, route.strands != nil, let layers = json["layers"] as? [[String: Any]] {
+            json["layers"] = RouteStrands.worn(layers, latitude: route.corners.southWest.lat)
+        }
         guard let data = try? JSONSerialization.data(withJSONObject: json) else { return Self.blank }
         return String(decoding: data, as: UTF8.self)
     }
@@ -388,6 +420,7 @@ final class MapBox: UIView, MLNMapViewDelegate {
     private var rival: RouteDrawing.Place?
     private var tint: TintKind?
     private var picked: Int?
+    private var pass: RoutePass?
     private let tools: MapTools?
 
     init(style: String, file: String, dark: Bool, off: Set<MapPart>, moves: Bool, route: RouteDrawing?, folder: URL, signs: SkiSigns, tint: TintKind?, picked: Int?, tools: MapTools?) {
@@ -511,6 +544,7 @@ final class MapBox: UIView, MLNMapViewDelegate {
         MapSymbols.add(to: style, dark: dark)
         SkiGround.addMarks(signs, to: style)
         SkiGround.bring(out: picked, of: route, in: style)
+        fade(style)
         addRival(style)
         draw(style)
         colour(style)
@@ -558,13 +592,24 @@ final class MapBox: UIView, MLNMapViewDelegate {
     func bring(out now: Int?) {
         guard now != picked else { return }
         picked = now
-        if let style = map.style { SkiGround.bring(out: now, of: route, in: style) }
+        guard let style = map.style else { return }
+        SkiGround.bring(out: now, of: route, in: style)
+        fade(style)
     }
 
     func mapView(_ mapView: MLNMapView, regionWillChangeWith reason: MLNCameraChangeReason, animated: Bool) {
         guard !reason.isDisjoint(with: [.gesturePan, .gesturePinch, .gestureRotate, .gestureZoomIn, .gestureZoomOut, .gestureOneFingerZoom, .gestureTilt]) else { return }
         NotificationCenter.default.post(name: .mapMoved, object: nil)
     }
+
+    /// The other times over the ground the playhead is on stand back.
+    func follow(_ now: RoutePass?) {
+        guard now != pass else { return }
+        pass = now
+        if let style = map.style { fade(style) }
+    }
+
+    private func fade(_ style: MLNStyle) { SkiGround.fade(picked: picked != nil, pass: pass, of: route, in: style) }
 
     // MARK: the phone's position, only ever after a tap on the locate button
 

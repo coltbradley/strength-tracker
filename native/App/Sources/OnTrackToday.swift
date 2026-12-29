@@ -11,6 +11,8 @@ struct OnTrackToday: View {
     var body: some View {
         if let zone, model.activeSession == nil {
             OnTrackRow(reads: RunReads.source(for: model), timeZone: zone, today: model.localDate, reload: model.localRevision)
+                // A race opened from it has its run's map.
+                .routeMaps()
         }
     }
 }

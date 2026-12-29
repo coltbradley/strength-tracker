@@ -8,11 +8,13 @@ import UIKit
 struct FilmSheet: View {
     let route: RouteDrawing
     let folder: URL
-    let base: SceneBase?
-    let look: MapLook
-    let isDark: Bool
+    /// The 3D view's, when there is one; else the film builds its own.
+    var base: SceneBase?
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var scheme
+    /// The 3D view's look, whichever map is open.
+    @AppStorage(MapChoice.look) private var look = MapLook.standard
     @State private var film = FilmExporter.shared
     /// On each time: leaving the ends in is a choice for one film.
     @State private var hidesEnds = true
@@ -51,7 +53,7 @@ struct FilmSheet: View {
     }
 
     @ViewBuilder private var ask: some View {
-        Text(FilmText.about)
+        Text(FilmText.about(FilmExporter.seconds(route), skis: !route.legs.isEmpty))
         VStack(alignment: .leading, spacing: Tokens.s4) {
             Toggle(FilmText.hide, isOn: $hidesEnds)
                 .font(Typeface.sans(16, .bold))
@@ -62,7 +64,7 @@ struct FilmSheet: View {
         }
         if film.stage == .failed { Text(FilmText.failed).foregroundStyle(Theme.danger) }
         Button(FilmText.make) {
-            film.start(route, folder: folder, base: base, look: look, isDark: isDark, hidesEnds: hidesEnds)
+            film.start(route, folder: folder, base: base, look: look, isDark: scheme == .dark, hidesEnds: hidesEnds)
         }
         .buttonStyle(PrimaryButtonStyle())
         .accessibilityIdentifier("film-make")
@@ -226,18 +228,34 @@ private struct ChipSightView: UIViewRepresentable {
     func updateUIView(_ view: UIView, context: Context) {}
 }
 
-/// "Film ready" on the page of the run or ski day it was made of.
+extension View {
+    /// The film's sheet and the film, for a map of any kind: put up by `askForFilm`.
+    @ViewBuilder func makesFilms(of route: RouteDrawing?, in folder: URL, _ asks: TerrainAsks) -> some View {
+        @Bindable var asks = asks
+        if let route {
+            sheet(isPresented: $asks.filming) { FilmSheet(route: route, folder: folder, base: asks.base) }
+                .filmViewer($asks.film)
+        } else {
+            self
+        }
+    }
+}
+
+/// A film of this run or ski day, on its own page: to make, or ready to play.
+/// Nothing where this phone has no heights to make it from.
 struct FilmHere: View {
-    let activity: String
+    let route: RouteDrawing
+    let folder: URL
     @State private var film = FilmExporter.shared
-    @State private var showing: SharedFilm?
+    @State private var asks = TerrainAsks()
 
     var body: some View {
-        if let url = film.film(of: activity) {
-            Button { showing = SharedFilm(url: url) } label: { Label(FilmText.ready, systemImage: "play.fill") }
+        if let card = route.card, FilmExporter.canFilm(in: folder) {
+            let isReady = film.film(of: card.activity) != nil
+            Button { asks.askForFilm(card) } label: { Label(isReady ? FilmText.ready : FilmText.ask, systemImage: isReady ? "play.fill" : "film") }
                 .buttonStyle(LinkButtonStyle())
                 .accessibilityIdentifier("film-here")
-                .filmViewer($showing)
+                .makesFilms(of: route, in: folder, asks)
         }
     }
 }
@@ -257,7 +275,8 @@ private struct FilmViewer: View {
             VStack(spacing: Tokens.s8) {
                 VideoPlayer(player: player)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Color.black)
+                    // Not up under the bar: its title is dark by day.
+                    .background(Color.black, ignoresSafeAreaEdges: [])
                     .accessibilityIdentifier("film-player")
                 Button(FilmText.share) {
                     player?.pause()

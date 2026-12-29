@@ -93,6 +93,18 @@ struct RacePageTests {
         #expect(stopped.figure == "Did not finish" && stopped.facts.map(\.value) == ["31 km"])
     }
 
+    @Test("a goal the agent set is on the page, and one from an older note too")
+    func goal() throws {
+        var race = hill
+        race.event.goalTimeS = 34_200
+        #expect(try build(facts(race)).facts.contains { $0.label == "Goal" && $0.value == "9:30:00" })
+        (race.event.goalTimeS, race.event.notes) = (nil, "Goal: just finish\nBring poles")
+        let page = try build(facts(race))
+        #expect(page.facts.contains { $0.label == "Goal" && $0.value == "Just finish" } && page.notes == "Bring poles")
+        race.event.notes = "Goal: 9:30:00"
+        #expect(try build(facts(race)).facts.contains { $0.value == "9:30:00" })
+    }
+
     @Test("a part that failed is named, but not while saved copies stand in")
     func missing() throws {
         var f = facts(hill)

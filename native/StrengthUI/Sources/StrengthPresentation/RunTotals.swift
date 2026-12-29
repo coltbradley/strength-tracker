@@ -1,11 +1,13 @@
 // Time run and distance run. `RunTotals` is the one place that adds up runs or
 // words such a sum: from single runs, or from a week the server has added up.
 // It rounds as `v_legs_weekly` does (minutes to a tenth, distance to 10 metres),
-// so a week reads the same on every page.
+// so a Monday week reads the same on every page.
 //
 // A run is a road, trail, treadmill or track run (`is_running_sport`). Its time
-// is moving time, or the whole time when the watch gave no moving time. Weeks
-// begin on Monday and days are the account's, as in every weekly view.
+// is moving time, or the whole time when the watch gave no moving time. Days
+// are the account's, and weeks begin on the day chosen in the settings: these
+// sums are made here from single runs. A week the server adds up (`v_legs_weekly`)
+// always begins on Monday, whatever is chosen.
 
 import Foundation
 import StrengthCore
@@ -56,7 +58,7 @@ public struct RunTotals: Equatable, Sendable {
     public var distance: String? { metres.map { Self.words(Self.distance($0)) } }
 
     /// A figure in pieces, so that a number can stand larger than its unit.
-    public struct Piece: Equatable, Sendable {
+    public struct Piece: Codable, Equatable, Sendable {
         public var number: String
         public var unit: String
     }
@@ -156,7 +158,7 @@ public struct RunTotalsModel: Equatable, Sendable {
         /// A day's letter stands under the middle of its bar.
         public var isByDay: Bool
 
-        /// "This week: 72 min · 12.3 km · 2 runs", while its card is closed.
+        /// "4 weeks: 640 min · 98.2 km · 12 runs", all of it in a line.
         public func line(_ range: RunRange) -> String {
             "\(range.label): " + [RunTotals.words(time.pieces), RunTotals.words(distance.pieces), TrendsText.count(totals.runs, "run")].joined(separator: " · ")
         }
@@ -173,14 +175,14 @@ public struct RunTotalsModel: Equatable, Sendable {
     private var pages: [RunRange: Page]
     public func page(_ range: RunRange) -> Page? { pages[range] }
 
-    /// nil when there is no run at all.
-    public static func build(_ h: RunHistory, timeZone: TimeZone) -> RunTotalsModel? {
+    /// nil when there is no run at all. `startsOn`: the first day of a week, 0 for Sunday.
+    public static func build(_ h: RunHistory, timeZone: TimeZone, startsOn: Int) -> RunTotalsModel? {
         guard let today = Dates.dayNumber(h.today) else { return nil }
         let runs = h.runs.compactMap { r in Dates.instant(r.startedAt).flatMap { Dates.dayNumber(Dates.localDate($0, timeZone)) }.map { (day: $0, run: r) } }
             .filter { $0.day <= today && Sport.isRun($0.run.sport) }
         guard !runs.isEmpty else { return nil }
         let days = Dictionary(grouping: runs, by: \.day).mapValues { $0.map(\.run) }
-        return RunTotalsModel(pages: Dictionary(uniqueKeysWithValues: RunRange.allCases.map { ($0, page($0, days, today)) }))
+        return RunTotalsModel(pages: Dictionary(uniqueKeysWithValues: RunRange.allCases.map { ($0, page($0, days, today, startsOn)) }))
     }
 
     // MARK: Which days
@@ -194,17 +196,19 @@ public struct RunTotalsModel: Equatable, Sendable {
         var name: String
         /// First day to the day after the last, to draw.
         var domain: ClosedRange<Int>
+        var startsOn: Int
 
-        init(_ range: RunRange, _ today: Int) {
+        init(_ range: RunRange, _ today: Int, startsOn: Int) {
+            self.startsOn = startsOn
             (now, before, domain, isWhole, name) = (today...today, today...today, today...today + 1, true, "")
             func number(_ day: String) -> Int { Dates.dayNumber(day) ?? today }
-            let monday = Dates.weekStart(Dates.day(fromNumber: today)).map(number) ?? today
+            let begun = ProgramWeek.start(today, startsOn)
             func weeks(_ n: Int, _ earlier: String) {
-                let first = monday - 7 * (n - 1)
+                let first = begun - 7 * (n - 1)
                 now = first...today
                 before = first - 7 * n...today - 7 * n
-                domain = first...monday + 7
-                isWhole = today == monday + 6
+                domain = first...begun + 7
+                isWhole = today == begun + 6
                 name = isWhole ? earlier : "the same days of \(earlier)"
             }
             switch range {
@@ -228,8 +232,7 @@ public struct RunTotalsModel: Equatable, Sendable {
         func bars(byDay: Bool) -> [(from: Int, to: Int)] {
             var out: [(Int, Int)] = [], from = now.lowerBound
             while from <= now.upperBound {
-                let monday = Dates.weekStart(Dates.day(fromNumber: from)).flatMap(Dates.dayNumber) ?? from
-                let to = byDay ? from + 1 : min(monday + 7, domain.upperBound)
+                let to = byDay ? from + 1 : min(ProgramWeek.start(from, startsOn) + 7, domain.upperBound)
                 out.append((from, to))
                 from = to
             }
@@ -239,8 +242,8 @@ public struct RunTotalsModel: Equatable, Sendable {
 
     // MARK: One range
 
-    private static func page(_ range: RunRange, _ runs: [Int: [RunRecord]], _ today: Int) -> Page {
-        let days = Days(range, today), byDay = range == .week
+    private static func page(_ range: RunRange, _ runs: [Int: [RunRecord]], _ today: Int, _ startsOn: Int) -> Page {
+        let days = Days(range, today, startsOn: startsOn), byDay = range == .week
         func totals(_ span: ClosedRange<Int>) -> RunTotals { RunTotals(span.flatMap { runs[$0] ?? [] }) }
         let now = totals(days.now), before = totals(days.before)
         let bars = days.bars(byDay: byDay).map { b in (b.from, b.to, totals(b.from...min(b.to - 1, today))) }
@@ -259,7 +262,7 @@ public struct RunTotalsModel: Equatable, Sendable {
             let texts = bars.map { from, to, t in
                 let floor = missing(t) > 0 ? " + \(TrendsText.count(missing(t), "run")) without \(what)" : ""
                 let words = t.runs == 0 ? "no runs" : "\(pieces(t, hours: false).map { RunTotals.words($0) + floor } ?? "\(what) unknown") · \(TrendsText.count(t.runs, "run"))"
-                return WeekText(monday: from, title: name(from, byDay, isLast: to > today, today), text: words)
+                return WeekText(monday: from, title: name(from, byDay, isLast: to > today, today, startsOn), text: words)
             }
             let number = shown[0].unit.isEmpty ? "unknown" : RunTotals.words(shown)
             let spoken = ["\(label), \(range.label.lowercased())\(days.isWhole ? "" : " so far"): \(number)", left.map { "Plus \($0.replacingOccurrences(of: "+ ", with: ""))" },
@@ -323,11 +326,11 @@ public struct RunTotalsModel: Equatable, Sendable {
         return [TrendsText.count(t.runs, "run"), climb].compactMap { $0 }.joined(separator: " · ")
     }
 
-    private static func name(_ from: Int, _ byDay: Bool, isLast: Bool, _ today: Int) -> String {
+    private static func name(_ from: Int, _ byDay: Bool, isLast: Bool, _ today: Int, _ startsOn: Int) -> String {
         let day = Dates.shortDay(Dates.day(fromNumber: from))
         if byDay { return from == today ? "\(day), so far" : day }
         // A year may begin in the middle of a week.
-        guard Dates.weekStart(Dates.day(fromNumber: from)) == Dates.day(fromNumber: from) else { return "From \(day)" }
+        guard ProgramWeek.start(from, startsOn) == from else { return "From \(day)" }
         return TrendsText.week(from, partialTo: isLast ? Dates.day(fromNumber: today) : nil)
     }
 
@@ -338,17 +341,18 @@ public struct RunTotalsModel: Equatable, Sendable {
         return ([title] + [texts.last?.line, most.map { "The most: \($0.line)" }].compactMap { $0 }).joined(separator: ". ")
     }
 
+    /// "M" for a Monday.
+    static func letter(_ day: Int) -> String { String(Dates.shortDay(Dates.day(fromNumber: day)).prefix(1)) }
+
     private static func ticks(_ range: RunRange, _ days: Days) -> [Tick] {
         let first = days.domain.lowerBound, end = days.domain.upperBound
         switch range {
-        case .week: return zip(first..<end, ["M", "T", "W", "T", "F", "S", "S"]).map { Tick(at: Double($0) + 0.5, label: $1) }
+        case .week: return (first..<end).map { Tick(at: Double($0) + 0.5, label: letter($0)) }
         case .month:
             return stride(from: first, to: end, by: 7).map { Tick(at: Double($0), label: Dates.shortDay(Dates.day(fromNumber: $0)).split(separator: " ").dropFirst().joined(separator: " ")) }
         case .quarter, .year:
-            // Only a month with room for its name, and every other one of a year.
-            let months = (first..<end).filter { Dates.day(fromNumber: $0).hasSuffix("-01") && end - $0 > (end - first) / 14 }
-            return stride(from: 0, to: months.count, by: range == .year ? 2 : 1).map {
-                Tick(at: Double(months[$0]), label: String(Dates.shortDay(Dates.day(fromNumber: months[$0])).suffix(3)))
+            return (first..<end).filter { Dates.day(fromNumber: $0).hasSuffix("-01") }.map {
+                Tick(at: Double($0), label: String(Dates.shortDay(Dates.day(fromNumber: $0)).suffix(3)))
             }
         }
     }

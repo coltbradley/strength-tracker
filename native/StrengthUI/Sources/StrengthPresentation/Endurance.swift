@@ -357,6 +357,9 @@ public struct ActivityDetailModel: Equatable, Sendable {
     public var subtitle: String
     public var origin: String
     public var rating: String
+    /// Time, distance and, where the source has it, climb: the three under the title.
+    public var lead: [Fact] = []
+    /// The rest of the figures; none of `lead` again.
     public var facts: [Fact]
     public var charts: [ChannelChart]
     /// The biggest climbs, in the order they were run. Empty when there was
@@ -404,15 +407,14 @@ public struct ActivityDetailModel: Equatable, Sendable {
                 route?.grades = RouteGrades.build(line, profile)
             }
         }
-        // A film counts up distance and climb, which on a ski day are partly lifts.
-        if !skis {
-            route?.card = RunCard(activity: a.id, title: ActivityListModel.title(a), day: Dates.instant(a.startedAt).map { Dates.shortDay(Dates.localDate($0, timeZone)) },
-                                  metres: a.distanceM, climbed: a.ascentM)
-        }
+        // Distance and climb are partly lifts on a ski day, so its film counts what was skied.
+        let day = Dates.instant(a.startedAt).map { Dates.shortDay(Dates.localDate($0, timeZone)) }
+        route?.card = skis ? RunCard(activity: a.id, title: ActivityListModel.title(a), day: day, figures: SkiDay.filmed(a, d))
+            : RunCard(activity: a.id, title: ActivityListModel.title(a), day: day, metres: a.distanceM, climbed: a.ascentM)
         var model = ActivityDetailModel(
             id: a.id, title: ActivityListModel.title(a), subtitle: subtitle(a, timeZone),
             origin: "From \(Origin.line(a, d.copies))", rating: rating(a, timeZone),
-            facts: facts(a, d), charts: charts.charts, chartEnd: charts.end, laps: d.laps.map(lap),
+            lead: lead(a), facts: facts(a, d), charts: charts.charts, chartEnd: charts.end, laps: d.laps.map(lap),
             zoneTime: .build(d.hrZones, isRun: Sport.isRun(a.sport)),
             intensity: intensity(d.domains), intensityBasis: basis(a, d.domains), notes: notes(d),
             route: route, routeCaption: routeCaption(a, route, d.route)
@@ -457,7 +459,7 @@ public struct ActivityDetailModel: Equatable, Sendable {
         return "RPE \(rpe) · recorded \(when), \(gap) after"
     }
 
-    static func facts(_ a: Activity, _ d: ActivityDetail) -> [Fact] {
+    static func lead(_ a: Activity) -> [Fact] {
         let indoor = Sport.isIndoor(a.sport)
         var out: [Fact] = []
         let time = a.elapsedS ?? a.movingS
@@ -465,6 +467,13 @@ public struct ActivityDetailModel: Equatable, Sendable {
                         detail: a.elapsedS == nil ? nil : a.movingS.map { "moving \(EnduranceText.duration($0))" }))
         out.append(Fact(label: "Distance", value: a.distanceM.map(EnduranceText.distance) ?? "unknown",
                         detail: indoor && a.distanceM != nil ? "indoor, estimated by the watch" : nil))
+        if let up = a.ascentM { out.append(Fact(label: "Ascent", value: "↑\(EnduranceText.height(up))", detail: nil)) }
+        return out
+    }
+
+    static func facts(_ a: Activity, _ d: ActivityDetail) -> [Fact] {
+        let indoor = Sport.isIndoor(a.sport)
+        var out: [Fact] = []
         if Sport.isOnFoot(a.sport), let m = a.distanceM, let s = a.movingS ?? a.elapsedS, s > 0, let pace = EnduranceText.pace(m / s) {
             let moving = a.movingS != nil ? "average, moving" : "average, stops included"
             out.append(Fact(label: "Pace", value: pace,
@@ -480,7 +489,11 @@ public struct ActivityDetailModel: Equatable, Sendable {
         }
         // Garmin's own figure and the one from the altitude stream, side by
         // side; neither replaces the other.
-        out.append(climb("Ascent", "↑", a.ascentM, d.descent?.computedAscentM, indoor))
+        if a.ascentM == nil {
+            out.append(climb("Ascent", "↑", nil, d.descent?.computedAscentM, indoor))
+        } else if let smoothed = d.descent?.computedAscentM {
+            out.append(Fact(label: "Ascent, smoothed", value: "↑\(EnduranceText.height(smoothed))", detail: "worked out from altitude"))
+        }
         out.append(climb("Descent", "↓", a.descentM, d.descent?.computedDescentM, indoor))
         return out
     }
@@ -727,7 +740,9 @@ public struct RouteDrawing: Equatable, Sendable {
         public var id: Int { number }
     }
 
-    public var lines: [[Point]]
+    public let lines: [[Point]]
+    /// Metres along its line at every point, so that a place is found without walking there.
+    let lengths: [[Double]]
     public var markers: [Marker]
     /// How steep each part was, or nil when it is not known.
     public internal(set) var grades: RouteGrades?
@@ -802,7 +817,15 @@ public struct RouteDrawing: Equatable, Sendable {
             guard m.count == 3, let km = Int(exactly: m[0].rounded()), km % every(route.kmMarkers.count) == 0 else { return nil }
             return Marker(number: km, at: place(m[1], m[2]))
         }
-        metresPerUnit = size * 6_371_008.8 * .pi / 180
+        let unitM = size * 6_371_008.8 * .pi / 180
+        metresPerUnit = unitM
+        lengths = lines.map { line in
+            var along = 0.0
+            return line.indices.map { i in
+                if i > 0 { along += hypot(line[i].x - line[i - 1].x, line[i].y - line[i - 1].y) * unitM }
+                return along
+            }
+        }
         anchors = []
         for m in route.kmMarkers where m.count == 3 {
             if let a = anchor(metres: m[0] * 1000, at: place(m[1], m[2])) { anchors.append(a) }
@@ -853,14 +876,24 @@ public struct RouteDrawing: Equatable, Sendable {
 
     /// Where the line is after `metres` run, or nil when it cannot be told.
     func point(atMetres metres: Double) -> Point? {
-        guard let at = position(atMetres: metres) else { return nil }
-        var left = at.along / metresPerUnit
-        for (a, b) in zip(lines[at.line], lines[at.line].dropFirst()) {
-            let length = hypot(b.x - a.x, b.y - a.y)
-            if left <= length { return Self.between(a, b, length > 0 ? left / length : 0) }
-            left -= length
+        guard let at = position(atMetres: metres), at.along <= lengths[at.line].last ?? 0 else { return nil }
+        return point(at.line, at.along)
+    }
+
+    /// The first point of a line that is at least so many metres along it, never the very first.
+    private func after(_ line: Int, _ along: Double) -> Int {
+        var low = 1, high = lengths[line].count - 1
+        while low < high {
+            let middle = (low + high) / 2
+            if lengths[line][middle] < along { low = middle + 1 } else { high = middle }
         }
-        return nil
+        return low
+    }
+
+    /// Where a line is after so many metres of its own, held to its ends.
+    func point(_ line: Int, _ along: Double) -> Point {
+        let i = after(line, along), from = lengths[line][i - 1], long = lengths[line][i] - from
+        return Self.between(lines[line][i - 1], lines[line][i], long > 0 ? min(1, max(0, (along - from) / long)) : 0)
     }
 
     private static func between(_ a: Point, _ b: Point, _ f: Double) -> Point {
@@ -874,15 +907,13 @@ public struct RouteDrawing: Equatable, Sendable {
 
     /// The part of a line between two distances along it.
     func piece(_ line: Int, _ from: Double, _ to: Double) -> [Point] {
-        var out: [Point] = [], along = 0.0
-        for (a, b) in zip(lines[line], lines[line].dropFirst()) {
-            let length = hypot(b.x - a.x, b.y - a.y) * metresPerUnit
-            defer { along += length }
-            guard length > 0, along + length >= from, along <= to else { continue }
-            if out.isEmpty { out.append(Self.between(a, b, max(0, (from - along) / length))) }
-            out.append(Self.between(a, b, min(1, (to - along) / length)))
+        guard to >= from, from <= lengths[line].last ?? 0, to >= 0 else { return [] }
+        var out = [point(line, from)], i = after(line, from)
+        while i < lines[line].count, lengths[line][i] < to {
+            if lengths[line][i] > from { out.append(lines[line][i]) }
+            i += 1
         }
-        return out
+        return out + [point(line, to)]
     }
 
     /// Which line and how many metres along it, which can be past its end.

@@ -16,7 +16,7 @@ extension PostgRESTAnalysisReads: RaceReads {
                 ("order", "event_on.desc,event_id.asc"),
             ])
             let events = try await pages([RaceEvent].self, "events", [
-                ("select", "id,name,event_on,priority,distance_km,ascent_m,descent_m,terrain,notes,activity_id"),
+                ("select", "id,name,event_on,priority,distance_km,ascent_m,descent_m,terrain,notes,goal_time_s,activity_id"),
                 ("kind", "eq.race"), ("discarded_at", "is.null"), ("order", "event_on.asc,id.asc"),
             ])
             let runs = try await countedRuns(of: Set(events.compactMap(\.activityId)).sorted())
@@ -108,13 +108,21 @@ extension PostgRESTAnalysisReads: RaceWrites {
         }
     }
 
-    public func saveRace(_ race: RaceEvent, isNew: Bool) async throws {
+    private struct ChangedRace: Encodable {
+        var race: RaceEvent, was: RaceEvent?
+        func encode(to encoder: Encoder) throws { try race.encode(to: encoder, unlike: was) }
+    }
+
+    public func saveRace(_ race: RaceEvent, was: RaceEvent?, isNew: Bool) async throws {
+        var was = was
         if isNew {
             let made = try await writeRace([], "POST", JSONEncoder().encode(NewRace(race: race)), "resolution=ignore-duplicates,return=representation")
             if made { return }
             // An earlier try landed unseen. What was changed since goes on top.
+            was = nil
         }
-        guard try await writeRace(Self.liveRace(race.id), "PATCH", JSONEncoder().encode(race), "return=representation") else {
+        if race == was { return }
+        guard try await writeRace(Self.liveRace(race.id), "PATCH", JSONEncoder().encode(ChangedRace(race: race, was: was)), "return=representation") else {
             throw RaceWriteError("This race was taken away somewhere else.")
         }
     }

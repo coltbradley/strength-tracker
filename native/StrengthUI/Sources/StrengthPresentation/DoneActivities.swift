@@ -34,4 +34,10 @@ public enum DoneActivities {
         }
         return out
     }
+
+    /// Yesterday's run, where something was found in it: the one row Today keeps for a day more.
+    public static func yesterday(_ days: [String: [DoneActivity]], _ status: RunStatus?, today: String) -> DoneActivity? {
+        guard let status, RunStatusLine.finding(status) != nil, let n = Dates.dayNumber(today) else { return nil }
+        return days[Dates.day(fromNumber: n - 1)]?.first { $0.id == status.activityId }
+    }
 }

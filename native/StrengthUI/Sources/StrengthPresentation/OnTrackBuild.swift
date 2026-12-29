@@ -16,6 +16,20 @@ extension OnTrack {
         guard let work = OnTrackWork(f), !work.runs.isEmpty else { return nil }
         return work.model()
     }
+
+    /// The same facts with how the long runs of both stretches held late. Asked for once the
+    /// weeks are known, and only for a race that is decided late. nil: nothing to add.
+    public static func held(_ f: OnTrackFacts, _ reads: any OnTrackReads) async -> OnTrackFacts? {
+        guard let work = OnTrackWork(f), measures(work.race).contains(.hold) else { return nil }
+        let runs = work.testing()
+        guard !runs.isEmpty, let answer = await reads.held(runs.map(\.id)) else { return nil }
+        let days = Dictionary(runs.map { ($0.id, $0.day) }, uniquingKeysWith: { a, _ in a })
+        var out = f
+        out.hold = answer.value.compactMap { x in
+            days[x.activityId].flatMap { day in x.latePct.map { OnTrackHold(day: Dates.day(fromNumber: day), slowerLatePct: -$0) } }
+        }
+        return out
+    }
 }
 
 /// One run, its day counted.
@@ -31,12 +45,13 @@ struct TrackDay {
     var down: Double?
     /// No hills to know about.
     var isFlat: Bool
+    var isTreadmill = false
 
     static func all(_ runs: [BuildUpRun], _ zone: TimeZone) -> [TrackDay] {
         runs.compactMap { r in
             guard let at = Dates.instant(r.startedAt), let day = Dates.dayNumber(Dates.localDate(at, zone)) else { return nil }
             return TrackDay(id: r.id, day: day, minutes: (r.elapsedS ?? r.movingS).map { $0 / 60 }, moving: (r.movingS ?? r.elapsedS).map { $0 / 60 },
-                            metres: r.distanceM, up: r.ascentM, down: r.descentM, isFlat: r.sport == "treadmill_run" || r.sport == "track")
+                            metres: r.distanceM, up: r.ascentM, down: r.descentM, isFlat: r.sport == "treadmill_run" || r.sport == "track", isTreadmill: r.sport == "treadmill_run")
         }.sorted { ($0.day, $0.id) < ($1.day, $1.id) }
     }
 }
@@ -147,6 +162,18 @@ struct OnTrackWork {
         return Beside(shift: OnTrack.span, name: "your 6 weeks before", context: "the 6 weeks before them", earlier: nil)
     }
 
+    /// The long runs of these weeks and of those they stand beside, as `race_readiness` picks
+    /// them: 90 minutes moving, no race, no treadmill, the newest 12 of each. Too few of either: none.
+    func testing() -> [TrackDay] {
+        guard let beside = beside(earlier) else { return [] }
+        let races = Set(f.data.races.compactMap(\.activityId))
+        func long(_ from: Int, _ to: Int) -> [TrackDay] {
+            Array(runs.filter { (from...to).contains($0.day) && ($0.moving ?? 0) >= 90 && !$0.isTreadmill && !races.contains($0.id) }.suffix(12))
+        }
+        let now = long(start, end), then = long(start - beside.shift, end - beside.shift)
+        return min(now.count, then.count) >= OnTrack.holdRuns ? now + then : []
+    }
+
     // MARK: The model
 
     func model() -> OnTrack {
@@ -196,8 +223,7 @@ struct OnTrackWork {
             raceId: isNear ? race?.id : nil,
             headline: headline(all, shown), context: context + ".", lines: shown.map(\.line),
             same: same.isEmpty || shown.isEmpty ? nil : "About the same: \(same.joined(separator: ", ")).",
-            note: note, next: next,
-            invite: race == nil ? "Add your next race to see these weeks beside what it asks." : nil,
+            note: note, brief: brief(shown), next: next,
             offer: isNear && f.choice.isEmpty && beside?.earlier == nil ? offers.first : nil, options: offers,
             chosen: offers.isEmpty ? "" : beside?.earlier?.id ?? OnTrack.ownWeeks, key: key(shown, beside), isForToday: isNear)
     }
@@ -214,6 +240,13 @@ struct OnTrackWork {
         if !names.isEmpty { out.append("line: \(names.joined(separator: " or "))") }
         if drawn.contains(where: { $0.line.picture?.race != nil }) { out.append("ring: the race") }
         return out.joined(separator: ", ") + "."
+    }
+
+    private func brief(_ shown: [Fact]) -> String? {
+        for (standing, words) in [(OnTrack.Standing.behind, "Behind"), (.ahead, "Ahead of")] {
+            if let most = shown.first(where: { $0.standing == standing }), let name = most.name { return "\(words) \(name) on \(most.line.kind.word)." }
+        }
+        return nil
     }
 
     private func headline(_ all: [Fact], _ shown: [Fact]) -> String {

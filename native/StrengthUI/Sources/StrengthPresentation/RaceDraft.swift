@@ -6,8 +6,9 @@ import Foundation
 import StrengthCore
 import StrengthReads
 
-/// What the athlete wants of the day. `events` has no column for it, so it is
-/// the first line of the race's notes, which the coach reads too.
+/// What the athlete wants of the day. A time is `events.goal_time_s`; "just
+/// finish" has no column and is the first line of the race's notes, as the
+/// server reads it too (`race_readiness`).
 public enum RaceGoal: Equatable, Sendable {
     case finish
     case time(Int)
@@ -23,14 +24,14 @@ public enum RaceGoal: Equatable, Sendable {
         }
     }
 
-    var line: String {
-        switch self {
-        case .finish: Self.mark + Self.finishWords
-        case .time(let s): Self.mark + String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60)
-        }
+    /// A race's goal, and its notes without it. The column wins over a line.
+    static func of(_ e: RaceEvent) -> (goal: RaceGoal?, rest: String?) {
+        let (said, rest) = split(e.notes)
+        return (e.goalTimeS.map { .time(Int($0)) } ?? said, rest)
     }
 
-    /// The goal, and the notes without it. A line written any other way stays a note.
+    /// Notes from before the column hold a time as "Goal: 9:30:00"; the next save
+    /// moves it. A line written any other way stays a note.
     static func split(_ notes: String?) -> (goal: RaceGoal?, rest: String?) {
         guard let notes else { return (nil, nil) }
         let lines = notes.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false)
@@ -81,6 +82,8 @@ public struct RaceDraft: Equatable, Sendable {
     /// The run that was the race.
     public let activityId: String?
     public let unit: DistanceUnit
+    /// The race as it stands in the record; nil for a new one.
+    public private(set) var was: RaceEvent?
     /// What each field stood at, and the figure behind it.
     private let given: RaceEvent
     private let shown: [String]
@@ -91,6 +94,7 @@ public struct RaceDraft: Equatable, Sendable {
         self.isNew = isNew
         self.unit = unit
         given = e
+        was = isNew ? nil : e
         name = e.name
         day = e.eventOn
         func whole(_ metres: Double?) -> String { metres.map { "\(Int(($0 / unit.heightMetres).rounded()))" } ?? "" }
@@ -102,9 +106,9 @@ public struct RaceDraft: Equatable, Sendable {
         priority = e.priority
         activityId = e.activityId
         (hours, minutes, seconds) = ("", "", "")
-        let notes = RaceGoal.split(e.notes)
-        rest = notes.rest
-        switch notes.goal {
+        let said = RaceGoal.of(e)
+        rest = said.rest
+        switch said.goal {
         case nil: goal = .none
         case .finish: goal = .finish
         case .time(let s):
@@ -129,12 +133,14 @@ public struct RaceDraft: Equatable, Sendable {
         let terrain = switch run.sport { case "trail_run": "trail"; case "track": "track"; case "treadmill_run": "treadmill"; default: "road" }
         let km = run.distanceM.flatMap { $0 > 0 ? ($0.rounded() / 1000) : nil }
         if var e = races.first(where: { $0.event.eventOn == day && $0.event.activityId == nil })?.event {
+            let before = e
             e.activityId = run.id
             e.distanceKm = e.distanceKm ?? km
             e.ascentM = e.ascentM ?? run.ascentM
             e.descentM = e.descentM ?? run.descentM
             e.terrain = e.terrain ?? terrain
             var draft = RaceDraft(e, isNew: false, unit: unit)
+            draft.was = before
             draft.isFromRun = true
             return draft
         }
@@ -197,15 +203,16 @@ public struct RaceDraft: Equatable, Sendable {
             e.descentM = try metres(descent, shown[2], e.descentM, "descent")
         } catch { return .failure(error) }
         var line: String?
+        e.goalTimeS = nil
         switch goal {
         case .none: break
-        case .finish: line = RaceGoal.finish.line
+        case .finish: line = RaceGoal.mark + RaceGoal.finishWords
         case .time:
             func part(_ t: String, below top: Int) -> Int? { t.isEmpty ? 0 : Int(t).flatMap { (0..<top).contains($0) ? $0 : nil } }
-            guard let h = part(hours, below: 200), let m = part(minutes, below: 60), let s = part(seconds, below: 60), h + m + s > 0 else {
+            guard let h = part(hours, below: 200), let m = part(minutes, below: 60), let s = part(seconds, below: 60), h + m > 0 else {
                 return .failure(RaceWriteError("Check the goal time."))
             }
-            line = RaceGoal.time(h * 3600 + m * 60 + s).line
+            e.goalTimeS = Double(h * 3600 + m * 60 + s)
         }
         let notes = [line, rest].compactMap { $0 }.joined(separator: "\n")
         guard notes.unicodeScalars.count <= 500 else { return .failure(RaceWriteError("The notes of this race are too long to add a goal.")) }

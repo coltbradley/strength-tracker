@@ -54,7 +54,7 @@ extension OnTrackWork {
             return middle(said)
         case .hold:
             return middle(f.hold.compactMap { x in
-                guard x.isEnough, let day = Dates.dayNumber(x.day), day >= from, day <= to else { return nil }
+                guard let day = Dates.dayNumber(x.day), day >= from, day <= to else { return nil }
                 return x.slowerLatePct
             })
         }
@@ -130,6 +130,7 @@ extension OnTrackWork {
         let kind = fact.line.kind, standing = OnTrack.Tolerance.standing(now.value, then.value, kind)
         // Holding on is a fact beside a fact, not something to be ahead on.
         if kind == .hold {
+            guard min(now.count, then.count) >= OnTrack.holdRuns else { return }
             fact.line.beside = "\(beside.name.capitalizedFirst): \(said(kind, then))."
             fact.isWorthSaying = standing != .same
             return

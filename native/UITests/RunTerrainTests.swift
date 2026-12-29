@@ -78,14 +78,25 @@ final class RunTerrainTests: XCTestCase {
         tapWhenReady(app.buttons["Endurance"])
         // Below the newer days, and a list makes a row only once it is near the screen.
         let run = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Long trail run'")).firstMatch
-        for _ in 0..<6 where !(run.waitForExistence(timeout: 2) && run.isHittable) { app.swipeUp() }
+        for _ in 0..<6 {
+            guard !(run.waitForExistence(timeout: 2) && run.isHittable) else { break }
+            app.swipeUp()
+        }
         tapWhenReady(run)
         if racing {
             let older = app.buttons["same-ground-r-1"]
-            for _ in 0..<4 where !(older.waitForExistence(timeout: 3) && older.isHittable) { app.swipeUp() }
+            for _ in 0..<4 {
+                guard !(older.waitForExistence(timeout: 3) && older.isHittable) else { break }
+                app.swipeUp()
+            }
             tapWhenReady(older)
             shot(app, "same-ground", theme)
-            for _ in 0..<4 where !app.buttons["run-map"].isHittable { app.swipeDown() }
+            for _ in 0..<4 {
+                // All of it below the bar with the parts: its middle is what is pressed.
+                let map = app.buttons["run-map"]
+                guard !(map.exists && map.frame.minY >= 210) else { break }
+                app.swipeDown()
+            }
         }
         tapWhenReady(app.buttons["run-map"])
         return app
@@ -121,6 +132,30 @@ final class RunTerrainTests: XCTestCase {
         Thread.sleep(forTimeInterval: 1)
         shot(app, "terrain-turned", theme)
 
+        // The map is the person's now, until it is asked to go along again.
+        let follow = app.buttons["terrain-follow"]
+        XCTAssertTrue(follow.waitForExistence(timeout: 5))
+        XCTAssertGreaterThanOrEqual(follow.frame.height, 44)
+        follow.tap()
+        XCTAssertTrue(follow.waitForNonExistence(timeout: 5))
+        app.buttons.matching(identifier: "playhead-play").allElementsBoundByIndex.first(where: \.isHittable)?.tap()
+        Thread.sleep(forTimeInterval: 6)
+        shot(app, "terrain-follows", theme)
+
+        // It goes on with the phone on its side, and a finger still turns the map there.
+        app.chooseOnMap("Turn the map sideways")
+        Thread.sleep(forTimeInterval: 3)
+        shot(app, "terrain-follows-sideways", theme)
+        XCTAssertFalse(follow.exists)
+        // On a slow machine the run is over by now, and a map at rest follows nothing.
+        app.buttons.matching(identifier: "playhead-play").allElementsBoundByIndex.first { $0.isHittable && $0.label != "Pause" }?.tap()
+        terrain.swipeLeft()
+        XCTAssertTrue(follow.waitForExistence(timeout: 5))
+        shot(app, "terrain-turned-sideways", theme)
+        app.chooseOnMap("Turn the map upright")
+        Thread.sleep(forTimeInterval: 2)
+        app.buttons.matching(identifier: "playhead-play").allElementsBoundByIndex.first { $0.isHittable && $0.label == "Pause" }?.tap()
+
         app.chooseOnMap("Colour the route by", "Steepness")
         app.chooseOnMap("Show the whole run")
         Thread.sleep(forTimeInterval: 2)
@@ -142,6 +177,7 @@ final class RunTerrainTests: XCTestCase {
         app.buttons["map-2d"].tap()
         XCTAssertTrue(terrain.waitForNonExistence(timeout: 5))
         XCTAssertTrue(app.mapMenuHas("Show where I am"))
+        XCTAssertTrue(app.mapMenuHas("Share film"), "a film needs no 3D view")
         app.buttons["Done"].tap()
         app.terminate()
     }

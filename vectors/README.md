@@ -115,7 +115,9 @@ outputs differ from the TypeScript, and also when its inputs differ from what
 Files under `vectors/server/` are for rules that live in the database or an
 Edge Function and are NOT ported to a client. The PWA and native vector
 registries scan only the top level of `vectors/`, so a file here needs no port
-module. Today: `server/guardrails.json` and `server/exercise_pattern.json`.
+module. The last two below are the exception: the app has those rules too.
+Today: `server/guardrails.json`, `server/exercise_pattern.json`,
+`server/run_efforts.json`, `server/heart_strap.json` and `server/race_build.json`.
 
 ### Guardrails (`server/guardrails.json`)
 
@@ -157,6 +159,21 @@ one takes a new migration, a `docs/decisions.md` entry and the matching case
 here. When the rule functions that read a row land (TP-2, TP-6, TP-7,
 TP-11), they add cases of their own: TP-11's are `gr_gut_training` and
 `gr_under_fuelling`, the fuel rules with every number as an argument.
+
+### Like slope, held on, ground per heartbeat (`server/run_efforts.json`)
+
+The definitions `run_efforts` and `hill_cost` implement, whole synthetic runs
+given as segments, and what each must say. Any code that computes one of the
+three elsewhere (a phone page, a chart) replays these. Run by
+`node --test scripts/run-status.test.mjs`.
+
+### Strap or not (`server/heart_strap.json`), the weeks before a race (`server/race_build.json`)
+
+Two rules the app has too, so the phone and the agent never differ: whose heart
+rate is a chest strap's (`run_facts.strap`, Swift `HeartSource`), and the longest
+run, climb and descent of the last 42 days and of what they stand beside
+(`race_readiness`, Swift `OnTrackWork`). Written by hand; replayed by
+`scripts/run-status.test.mjs` and the `StrengthPresentation` tests.
 
 ### Movement patterns (`server/exercise_pattern.json`)
 

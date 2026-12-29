@@ -14,7 +14,7 @@ enum SceneFailure: Error { case noMetal, noShaders, noMemory, stopped }
 /// What every scene shares: the graphics chip, the compiled shaders, the grain.
 /// Nothing in it changes once it is made, so any thread may use it.
 final class SceneShop: @unchecked Sendable {
-    static let solid = MTLPixelFormat.rgba16Float, near = MTLPixelFormat.r16Float, depth = MTLPixelFormat.depth32Float
+    static let solid = MTLPixelFormat.rgba16Float, near = MTLPixelFormat.rg16Float, depth = MTLPixelFormat.depth32Float
     static let shown = MTLPixelFormat.bgra8Unorm_srgb
     /// Clear of the slot the shaders read the uniforms from.
     static let vertices = 20
@@ -129,6 +129,9 @@ final class SceneShop: @unchecked Sendable {
         let strip = [4, 4], band = [4, 4, 4, 4]
         pipelines = [
             "bake": try pipeline("whole_v", "bake_f", to: [.rgba8Unorm_srgb, .rg8Unorm]),
+            "plantFoot": try pipeline("plant_foot_v", "foot_f", strip, each: .perInstance, over: true, to: [.r8Unorm]),
+            "blockFoot": try pipeline("block_foot_v", "foot_f", [4], over: true, to: [.r8Unorm]),
+            "solidFoot": try pipeline("lift_foot_v", "foot_f", [3, 3, 3], over: true, to: [.r8Unorm]),
             "sky": try pipeline("whole_v", "sky_f", solid: true),
             "ground": try pipeline("ground_v", "ground_f", [3], solid: true),
             "tree": try pipeline("tree_v", "tree_f", strip, each: .perInstance, solid: true),
@@ -136,6 +139,8 @@ final class SceneShop: @unchecked Sendable {
             "trailEdge": try pipeline("trail_edge_v", "trail_edge_f", strip, solid: true),
             "trail": try pipeline("trail_v", "trail_f", strip, solid: true),
             "street": try pipeline("street_v", "street_f", strip, solid: true),
+            // The cut sides of a model, made from their number alone.
+            "side": try pipeline("side_v", "side_f", solid: true),
             "block": try pipeline("block_v", "block_f", [4], solid: true),
             "touch": try pipeline("touch_v", "touch_f", strip, solid: true),
             "letter": try pipeline("letter_v", "letter_f", [4, 2], solid: true),
@@ -148,6 +153,7 @@ final class SceneShop: @unchecked Sendable {
             "soft": try pipeline("whole_v", "soft_f"),
             "rays": try pipeline("whole_v", "rays_f"),
             "last": try pipeline("whole_v", "last_f", to: [SceneShop.shown]),
+            "print": try pipeline("whole_v", "print_f", to: [SceneShop.shown]),
             "flake": try pipeline("flake_v", "flake_f", over: true, to: [SceneShop.shown]),
             "card": try pipeline("card_v", "card_f", [4, 4, 2], over: true, to: [SceneShop.shown]),
         ]
@@ -201,6 +207,7 @@ final class SceneBase: @unchecked Sendable {
     fileprivate let triangles: MTLBuffer
     fileprivate let count: Int
     fileprivate let shade: MTLTexture
+    fileprivate let open: MTLTexture
     fileprivate let cover: MTLTexture
     fileprivate let more: MTLTexture
     fileprivate let tint: MTLTexture
@@ -220,13 +227,13 @@ final class SceneBase: @unchecked Sendable {
         // Shadows are thrown by the same sun in every look, but by other woods in another land.
         let isShaded = isSame && other?.look.sharesShade(with: look) == true
         shade = try (isShaded ? other?.shade : nil) ?? shop.picture(SceneGround.shade(model, shown.cover, look), .rgba16Float, model.columns, model.rows)
+        open = try other?.open ?? shop.picture(SceneGround.open(model), .r8Unorm, model.columns, model.rows)
         cover = try other?.cover ?? shop.picture(scene.cover.pixels, .rgba8Unorm, scene.cover.columns, scene.cover.rows)
         more = try (isSame ? other?.more : nil) ?? shop.picture(shown.cover.more, .rgba8Unorm, scene.cover.columns, scene.cover.rows)
         tint = try other?.tint ?? shop.picture(scene.cover.tintPixels, .rgba8Unorm, scene.cover.tintColumns, scene.cover.tintRows)
         // The ground's colours, its rock, its grain and the sun on it are drawn
         // once, not in every picture.
-        let long = 2_048, wide = model.columns >= model.rows
-        let width = wide ? long : long * model.columns / model.rows, height = wide ? long * model.rows / model.columns : long
+        let (width, height) = Self.size(model)
         colour = try shop.texture(.rgba8Unorm_srgb, width, height, usage: [.shaderRead, .renderTarget], mips: true, storage: .private)
         light = try shop.texture(.rg8Unorm, width, height, usage: [.shaderRead, .renderTarget], mips: true, storage: .private)
         let pass = MTLRenderPassDescriptor()
@@ -244,6 +251,7 @@ final class SceneBase: @unchecked Sendable {
         e.setFragmentTexture(cover, index: 3)
         e.setFragmentTexture(more, index: 11)
         e.setFragmentTexture(tint, index: 14)
+        e.setFragmentTexture(open, index: 15)
         e.setFragmentSamplerState(shop.held, index: 12)
         e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         e.endEncoding()
@@ -253,6 +261,14 @@ final class SceneBase: @unchecked Sendable {
             blit.endEncoding()
         }
         commands.commit()
+    }
+}
+
+extension SceneBase {
+    /// Of a picture that covers the whole ground.
+    fileprivate static func size(_ model: TerrainModel) -> (width: Int, height: Int) {
+        let long = 2_048, wide = model.columns >= model.rows
+        return (wide ? long : long * model.columns / model.rows, wide ? long * model.rows / model.columns : long)
     }
 }
 
@@ -274,6 +290,8 @@ final class SceneSet: @unchecked Sendable {
     fileprivate let streets: Shape?
     fileprivate let blocks: Shape?
     fileprivate let touch: Shape
+    /// How much light reaches the ground past the foot of all that stands on it.
+    fileprivate let feet: MTLTexture
 
     struct Shape {
         let corners: MTLBuffer
@@ -299,6 +317,37 @@ final class SceneSet: @unchecked Sendable {
         streets = dressing.streets.triangles.isEmpty ? nil : try Self.shape(shop, dressing.streets)
         blocks = dressing.blocks.triangles.isEmpty ? nil : try Self.shape(shop, dressing.blocks)
         touch = try Self.shape(shop, dressing.line.touch(on: base.scene.model))
+
+        // Drawn once: the ground reads one picture more, and nothing is drawn more.
+        let (width, height) = SceneBase.size(base.scene.model)
+        feet = try shop.texture(.r8Unorm, width, height, usage: [.shaderRead, .renderTarget], mips: true, storage: .private)
+        let pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].texture = feet
+        pass.colorAttachments[0].loadAction = .clear
+        pass.colorAttachments[0].clearColor = MTLClearColor(red: 1, green: 1, blue: 1, alpha: 1)
+        pass.colorAttachments[0].storeAction = .store
+        guard let commands = shop.queue.makeCommandBuffer(), let e = commands.makeRenderCommandEncoder(descriptor: pass) else { throw SceneFailure.noMemory }
+        var numbers = SceneFrame.baking(width: width, height: height).numbers(base.scene.model, base.look)
+        e.setVertexBytes(&numbers, length: numbers.count * 16, index: 0)
+        e.setVertexTexture(base.shade, index: 1)
+        e.setVertexSamplerState(shop.held, index: 12)
+        if plantCount > 0 {
+            e.setRenderPipelineState(shop.pipeline("plantFoot"))
+            e.setVertexBuffer(plants, offset: 0, index: SceneShop.vertices)
+            e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: plantCount)
+        }
+        for (name, shape) in [("blockFoot", blocks), ("solidFoot", solids)] {
+            guard let shape else { continue }
+            e.setRenderPipelineState(shop.pipeline(name))
+            e.setVertexBuffer(shape.corners, offset: 0, index: SceneShop.vertices)
+            e.drawIndexedPrimitives(type: .triangle, indexCount: shape.count, indexType: .uint32, indexBuffer: shape.triangles, indexBufferOffset: 0)
+        }
+        e.endEncoding()
+        if let blit = commands.makeBlitCommandEncoder() {
+            blit.generateMipmaps(for: feet)
+            blit.endEncoding()
+        }
+        commands.commit()
     }
 
     static func shape(_ shop: SceneShop, _ s: (corners: [Float], triangles: [UInt32])) throws -> Shape {
@@ -367,7 +416,7 @@ enum SceneRenderer {
             guard let e = commands.makeRenderCommandEncoder(descriptor: pass) else { throw SceneFailure.noMemory }
             e.setVertexBytes(&numbers, length: size, index: 0)
             e.setFragmentBytes(&numbers, length: size, index: 0)
-            for (i, texture) in [(1, set.base.shade), (2, shop.grain), (3, set.base.cover), (4, set.base.colour), (5, set.base.light), (6, set.wordsPicture), (14, set.base.tint)] {
+            for (i, texture) in [(1, set.base.shade), (2, shop.grain), (3, set.base.cover), (4, set.base.colour), (5, set.base.light), (6, set.wordsPicture), (11, set.base.more), (14, set.base.tint), (16, set.feet)] {
                 e.setVertexTexture(texture, index: i)
                 e.setFragmentTexture(texture, index: i)
             }
@@ -407,6 +456,10 @@ enum SceneRenderer {
         e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         begin("ground", shop.writes, cull: .back)
         fill(SceneSet.Shape(corners: set.base.ground, triangles: set.base.triangles, count: set.base.count))
+        if set.base.look.hasSides {
+            begin("side", shop.writes)
+            e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: SceneLook.sideCorners)
+        }
         // Streets lie under all that stands; blocks hide them and each other.
         if let streets = set.streets {
             begin("street", shop.reads)
@@ -463,6 +516,17 @@ enum SceneRenderer {
             try more(e)
             e.endEncoding()
         }
+        func cards(_ e: MTLRenderCommandEncoder) throws {
+            guard !now.cards.isEmpty else { return }
+            e.setRenderPipelineState(shop.pipeline("card"))
+            e.setVertexBuffer(try shop.buffer(now.cards), offset: 0, index: SceneShop.vertices)
+            e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: now.cards.count / 10)
+        }
+        // A drawing and a model have no air.
+        guard set.base.look.isLight else {
+            try whole("print", to: picture, [(7, t.solid), (8, t.near)], then: cards)
+            return
+        }
         try whole("air", to: t.air, [(8, t.near)])
         try whole("soft", to: t.soft, [(9, t.air)])
         try whole("rays", to: t.rays, [(8, t.near), (9, t.soft)])
@@ -471,10 +535,7 @@ enum SceneRenderer {
                 e.setRenderPipelineState(shop.pipeline("flake"))
                 e.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: set.base.look.flakes.count)
             }
-            guard !now.cards.isEmpty else { return }
-            e.setRenderPipelineState(shop.pipeline("card"))
-            e.setVertexBuffer(try shop.buffer(now.cards), offset: 0, index: SceneShop.vertices)
-            e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: now.cards.count / 10)
+            try cards(e)
         }
     }
 }

@@ -41,6 +41,8 @@ struct SameGroundView: View {
                         line(row).padding(.vertical, 4).frame(minHeight: 44).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    // The page above grows as one is picked; without this the row alone slides after it, over the one above.
+                    .geometryGroup()
                     .accessibilityAddTraits(isPicked ? .isSelected : [])
                     .accessibilityHint("Shows it beside this run on the map")
                     .accessibilityIdentifier("same-ground-\(row.id)")

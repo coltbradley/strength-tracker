@@ -153,7 +153,7 @@ public struct RacePage: Equatable, Sendable {
             event: e, id: race.id, title: e.name, day: Dates.longDay(e.eventOn), isAhead: isAhead,
             figure: isAhead ? RaceRow.wait(e.eventOn, f.today) : result.time ?? result.outcome ?? "No time",
             figureNote: isAhead ? (RaceRow.wait(e.eventOn, f.today).hasSuffix("days") ? "to go" : "") : result.time == nil ? "" : result.source,
-            kind: kind(e), facts: facts(race, result, isAhead: isAhead), notes: RaceGoal.split(e.notes).rest,
+            kind: kind(e), facts: facts(race, result, isAhead: isAhead), notes: RaceGoal.of(e).rest,
             sections: [], sessions: [], season: [], splits: [], laps: [], debrief: [], nothing: [],
             others: others.map { RaceRow($0, today: f.today) }
         )
@@ -203,7 +203,7 @@ public struct RacePage: Equatable, Sendable {
         add("Distance", e.distanceKm.map { DistanceUnit.current.trimmedDistance($0 * 1000, 1) })
         add("Climb", e.ascentM.map { EnduranceText.height($0) })
         add("Descent", e.descentM.map { EnduranceText.height($0) })
-        add("Goal", RaceGoal.split(e.notes).goal?.words)
+        add("Goal", RaceGoal.of(e).goal?.words)
         guard !isAhead else { return out }
         if result.time != nil { add("Pace", result.pace) }
         add("Place", d?.placeOverall.map { "\($0)" })

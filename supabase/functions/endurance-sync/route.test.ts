@@ -12,11 +12,13 @@ import {
   deriveRoute,
   encodePolyline,
   gpxTrack,
+  LIGHT_TOLERANCE_M,
+  MAX_LIGHT_POINTS,
   MAX_ROUTE_POINTS,
-  MIN_TOLERANCE_M,
   ROUNDING_SLACK_M,
   ROUTE_VERSION,
   tcxTrack,
+  TOLERANCE_M,
   type TrackPoint,
   trackFromFile,
 } from "./route.ts";
@@ -118,15 +120,34 @@ Deno.test("route: a GPX with no timestamps still gives a route (a drawn course h
     "an empty coordinate is absent, not 0, and 0,0 is a watch with no fix");
 });
 
-Deno.test("route: simplification keeps at most 500 points, every segment's ends, and only points of the track", () => {
+/** A made-up trail run at one point a second, as a watch records it: a metre or two off, slowly wandering. */
+function watch(seconds: number): TrackPoint[] {
+  let s = 42;
+  const rnd = () => (s = (s * 1103515245 + 12345) % 2 ** 31) / 2 ** 31;
+  const track: TrackPoint[] = [];
+  let n = 0, e = 0, heading = 0, bend = 0, offN = 0, offE = 0;
+  for (let i = 0; i < seconds; i++) {
+    // A trail: bends of 20 to 200 m, one running into the next.
+    if (i % 25 === 0) bend = (rnd() - 0.5) * 0.12;
+    heading += bend;
+    n += 2.6 * Math.cos(heading) + 0.5;
+    e += 2.6 * Math.sin(heading);
+    offN = offN * 0.97 + (rnd() - 0.5) * 1.2;
+    offE = offE * 0.97 + (rnd() - 0.5) * 1.2;
+    track.push(at(n + offN, e + offE));
+  }
+  return track;
+}
+
+Deno.test("route: every point that carries shape is kept, and only points of the track", () => {
   // A 30 km zigzag: every vertex is 30 m off its neighbours' line, so all matter.
   const corners: [number, number][] = [];
   for (let i = 0; i <= 3000; i++) corners.push([i % 2 === 0 ? 0 : 30, i * 10]);
   const track = legs([[0, 0], ...corners.slice(1)], 5);
   const r = deriveRoute(track, 200)!;
-  assertEquals(r.point_count, MAX_ROUTE_POINTS, "capped at the budget");
+  assert(r.point_count >= 2_950 && r.point_count <= 3_010, `every corner outside the circles (${r.point_count})`);
   const pts = decoded(r.segments);
-  for (const p of pts) {
+  for (const p of pts.filter((_, i) => i % 10 === 0)) {
     const near = Math.min(...track.map((q) => m(p, q)));
     assert(near <= ROUNDING_SLACK_M, `stored point ${near.toFixed(2)} m from any track point`);
   }
@@ -136,36 +157,71 @@ Deno.test("route: simplification keeps at most 500 points, every segment's ends,
   assert(m(pts[pts.length - 1], lastOutside) <= ROUNDING_SLACK_M, "the segment's end is kept");
 });
 
-Deno.test("route: a straight line simplifies to its two ends, and a curve stays within 2 m of the track", () => {
-  assertEquals(deriveRoute(legs([[0, 0], [0, 5000]], 5), 200)!.point_count, 2);
+Deno.test("route: a straight line simplifies to its ends, and a curve stays within a metre of the track", () => {
+  assertEquals(deriveRoute(legs([[0, 0], [0, 4000]], 5), 200)!.point_count, 2);
   const track = loop(1500, 8000);
   const r = deriveRoute(track, 200)!;
-  assert(r.point_count < MAX_ROUTE_POINTS, `under budget (${r.point_count}), so the 2 m tolerance decides`);
   const line = decodePolyline(r.segments[0]);
   const reach = 200 + ROUNDING_SLACK_M;
   let worst = 0;
-  for (const p of track) {
-    if (m(p, track[0]) <= reach) continue;
-    worst = Math.max(worst, toLine(p, line));
+  for (const p of track.filter((_, i) => i % 7 === 0)) {
+    if (m(p, track[0]) > reach) worst = Math.max(worst, toLine(p, line));
   }
-  assert(worst <= MIN_TOLERANCE_M + 1.5, `worst deviation ${worst.toFixed(2)} m`);
+  assert(worst <= TOLERANCE_M + 0.8, `worst deviation ${worst.toFixed(2)} m`);
 });
 
-Deno.test("route: a 30-hour track is thinned before ranking and still bounded", () => {
-  // 108,000 one-second points of a deterministic wander.
-  let s = 42;
-  const rnd = () => (s = (s * 1103515245 + 12345) % 2 ** 31) / 2 ** 31;
-  const track: TrackPoint[] = [];
-  let n = 0, e = 0, heading = 0;
-  for (let i = 0; i < 108_000; i++) {
-    heading += (rnd() - 0.5) * 0.2;
-    n += 3 * Math.cos(heading);
-    e += 3 * Math.sin(heading);
-    track.push(at(n, e));
-  }
+Deno.test("route: a whole long run is kept to a metre, and its light line to a phone's width", () => {
+  // Seven hours at a point a second.
+  const track = watch(25_000);
+  const began = performance.now();
   const r = deriveRoute(track, 200)!;
-  assert(r !== null && r.point_count <= MAX_ROUTE_POINTS && r.point_count >= 2, `${r?.point_count} points`);
-  assertEquals(r.source_points, 108_000);
+  const took = performance.now() - began;
+  const bytes = r.segments.join("").length, light = r.light_segments.join("").length;
+  console.log(`  25,000 points -> ${r.point_count} points, ${bytes} bytes, light ${decoded(r.light_segments).length} points, ${light} bytes, ${took.toFixed(0)} ms`);
+  assert(r.point_count > 2_000 && r.point_count < 10_000, `${r.point_count} points`);
+  const line = decoded(r.segments);
+  for (let i = 500; i < 24_500; i += 499) assert(toLine(track[i], line) <= TOLERANCE_M + 0.8, `point ${i}`);
+  const few = r.light_segments.map(decodePolyline);
+  assertEquals(few.length, r.segments.length, "a light line for each");
+  assert(few.flat().length <= MAX_LIGHT_POINTS && light <= 3_000, "light");
+  const stored = new Set(line.map((p) => `${p.lat} ${p.lon}`));
+  assert(few.flat().every((p) => stored.has(`${p.lat} ${p.lon}`)), "of the stored points only, so nothing hidden is in it");
+  assertEquals([few[0][0], few.at(-1)!.at(-1)], [line[0], line.at(-1)], "with their ends");
+});
+
+Deno.test("route: a line with little shape is the same in both", () => {
+  const r = deriveRoute(legs([[0, 0], [2000, 0], [2000, 3000]], 5), 200)!;
+  assertEquals(r.light_segments, r.segments);
+  assert(LIGHT_TOLERANCE_M > TOLERANCE_M, "the light line is the coarser one");
+});
+
+Deno.test("route: a 30-hour track is kept whole; the worst file is bounded in points, bytes and time", () => {
+  const day = deriveRoute(watch(108_000), 200)!;
+  assert(day.point_count > 8_000 && day.point_count < MAX_ROUTE_POINTS / 2, `${day.point_count} points`);
+  assertEquals(day.source_points, 108_000);
+
+  // Noise that never repeats itself, a second for each of five days: every point matters.
+  let s = 7;
+  const rnd = () => (s = (s * 1103515245 + 12345) % 2 ** 31) / 2 ** 31;
+  const track = Array.from({ length: 432_000 }, (_, i) => at(i * 3, rnd() * 400));
+  const began = performance.now();
+  const r = deriveRoute(track, 200)!;
+  const took = performance.now() - began;
+  console.log(`  432,000 points of noise -> ${r.point_count} points, ${r.segments.join("").length} bytes, ${took.toFixed(0)} ms`);
+  assertEquals(r.point_count, MAX_ROUTE_POINTS);
+  assert(r.segments.join("").length <= 300_000 && r.light_segments.join("").length <= 20_000, "bytes");
+});
+
+Deno.test("route: a zigzag, the worst for the simplifier, costs a bounded number of steps", () => {
+  // Growing teeth: each split takes one point off the end.
+  const n = 200_000;
+  const track = Array.from({ length: n }, (_, i) => at(i * 3, (i % 2 ? 1 : -1) * (5 + i * 0.002)));
+  const began = performance.now();
+  deriveRoute(track, 200);
+  const took = performance.now() - began;
+  console.log(`  ${n} teeth in ${took.toFixed(0)} ms`);
+  // An edge worker has 2 s of CPU; a slow machine here is not a failure, a quadratic simplifier (minutes) is.
+  assert(took < 20_000, `${took} ms`);
 });
 
 Deno.test("route: kilometre markers count from the true start and sit only on drawn stretches", () => {

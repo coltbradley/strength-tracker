@@ -3,8 +3,10 @@
 
 import CoreBridge
 import StrengthPresentation
+import StrengthReads
 import StrengthStore
 import StrengthSync
+import StrengthUI
 import SwiftUI
 
 /// A workout, a run, a ski day: all alike, told apart by the sign and the words.
@@ -134,17 +136,31 @@ struct LiftRows: View {
     }
 }
 
-/// Every lift with its records, and the exercise library.
+/// Every lift with its records, the ones done at one weight, and the exercise
+/// library. The one page of all lifts: from Record, and from Strength (`LiftsPlace`).
 struct LiftsPage: View {
+    /// What "At one weight" is read with.
+    struct Weights {
+        let reads: RunReads.Source
+        let zone: TimeZone
+        let today: String
+        let reload: Int
+    }
+
     let entries: [RecordIndexEntry]
     let names: [String: String]
     let board: GoalBoard
     /// What could not be read, in words.
     let problems: [String]
+    /// nil until the account's time zone is known.
+    let weights: Weights?
     let refresh: () async -> Void
+    @Environment(AppModel.self) private var model
 
     @State private var search = ""
     @State private var open: Opened?
+
+    static let title = "Lifts and records"
 
     private struct Opened: Hashable { var id: String }
 
@@ -156,6 +172,9 @@ struct LiftsPage: View {
                 ForEach(problems, id: \.self) { Text($0).font(Words.note).foregroundStyle(Theme.textDim) }
                 ExerciseLibraryLink(query: search)
                 LiftRows(pinned: lists.pinned, recent: lists.recent) { open = Opened(id: $0.exerciseId) }
+                if search.isEmpty, let w = weights {
+                    OneWeightCard(reads: w.reads, timeZone: w.zone, unit: model.settings.unit, today: w.today, reload: w.reload) { id, _ in open = Opened(id: id) }
+                }
                 if lists.pinned.isEmpty, lists.recent.isEmpty, problems.isEmpty {
                     Text(search.isEmpty ? "No lifts logged yet." : "No lift is called that.").font(Words.note).foregroundStyle(Theme.textDim)
                 }
@@ -164,10 +183,63 @@ struct LiftsPage: View {
         }
         .scrollDismissesKeyboard(.immediately)
         .background(Theme.paper)
-        .navigationTitle("Lifts and records")
+        .navigationTitle(Self.title)
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(item: $open) { LiftView(exerciseId: $0.id, name: names[$0.id], board: board) }
         .refreshable { await refresh() }
+    }
+}
+
+/// `LiftsPage` from outside Record, which has read all of this already.
+struct LiftsPlace: View {
+    let weights: LiftsPage.Weights
+    @Environment(AppModel.self) private var model
+    @State private var entries: [RecordIndexEntry] = []
+    @State private var names: [String: String] = [:]
+    @State private var board = GoalBoard()
+    @State private var problems: [String] = []
+    @State private var isRead = false
+
+    var body: some View {
+        Group {
+            if isRead {
+                LiftsPage(entries: entries, names: names, board: board, problems: problems, weights: weights) { await load(refreshing: true) }
+            } else {
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity).navigationTitle(LiftsPage.title)
+            }
+        }
+        .task(id: weights.reload) { await load() }
+    }
+
+    /// As Record: the synced rows where there are any, else the server's, with this phone's log laid over.
+    private func load(refreshing: Bool = false) async {
+        guard let account = model.account else { return }
+        async let goalsDone: Void = board.load(account.records)
+        var found: [RecordIndexEntry]?, known: [String: String] = [:], said: [String] = []
+        if let rows = await account.localRows(refreshing: refreshing, online: model.isOnline), let answer = await rows.record() {
+            let best = await account.records.sessionE1rms()
+            if best == nil { said.append("Couldn’t load your estimated maxes. Pull down to try again.") }
+            found = answer.value.index(e1rms: best?.value ?? []).entries
+            known = answer.value.names
+        } else if let index = await account.records.recordIndex() {
+            found = Records.overlay(index.value.entries, log: (try? account.log.all()) ?? [], readAt: index.fetchedAt)
+            if index.value.truncated { said.append("This is a long log: the lifts you did longest ago may be missing here.") }
+        }
+        await goalsDone
+        let missing = Set((found ?? []).map(\.exerciseId) + board.goals.map(\.exerciseId)).filter { known[$0] == nil }.sorted()
+        for start in stride(from: 0, to: missing.count, by: 80) {
+            let some = Array(missing[start..<min(start + 80, missing.count)])
+            for e in await account.reads.exercises(ids: some)?.value ?? [] { known[e.id] = e.name }
+        }
+        guard !Task.isCancelled else { return }
+        if found == nil { said.insert("Couldn’t load your lifts. Pull down to try again.", at: 0) }
+        if missing.contains(where: { known[$0] == nil }) { said.append("Couldn’t load names. Pull down to try again.") }
+        if board.failed { said.append("Couldn’t load your goals. Pull down to try again.") }
+        // What was there stays when a refresh fails.
+        if let found { entries = found }
+        names.merge(known) { $1 }
+        problems = said
+        isRead = true
     }
 }
 
@@ -189,11 +261,13 @@ struct RecordLinkFace: View {
     let title: String
     let symbol: String
     @Environment(\.dynamicTypeSize) private var size
+    // One box for every symbol, so that the names under or beside them line up.
+    @ScaledMetric(relativeTo: .body) private var box: CGFloat = 24
 
     var body: some View {
         let layout = size.isAccessibilitySize ? AnyLayout(HStackLayout(spacing: Tokens.s6)) : AnyLayout(VStackLayout(spacing: Tokens.s2))
         layout {
-            Image(systemName: symbol).font(Words.body).foregroundStyle(Theme.accent).accessibilityHidden(true)
+            Image(systemName: symbol).font(Words.body).foregroundStyle(Theme.accent).frame(minWidth: box).frame(height: box).accessibilityHidden(true)
             Text(title).font(Words.noteStrong).foregroundStyle(Theme.text)
             if size.isAccessibilitySize { Spacer(minLength: 0) }
         }

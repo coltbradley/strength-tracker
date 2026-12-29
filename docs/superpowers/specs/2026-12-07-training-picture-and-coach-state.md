@@ -374,6 +374,8 @@ existing context, without replacing the prose. MCP gains a read-only
 | `state_version`, `as_of`, `tz` | `1`, local date, IANA zone | — | — |
 | `season` | Goals (kind, date, A/B/C), block lead, phase per modality with week n of m and start date | current | — |
 | `goal_lens` | The A goal's optimisation row (section 5.5) | current | — |
+| `race` | Days to the next A race, what is `missing` about it, and per lens measure `now`, `own`, `n`, `asks` (never inferred), or `unknown` / `withheld`; whole in `get_race_readiness` | 42 d; own from the same days before a like race, else the 42 before | in the names |
+| `latest_runs` | What the latest two runs say (`run_statuses`), as sentences; the support line on the newest only | 14 d | words |
 | `safety` | Red flags, open pain episodes (site, NRS, since, next-morning trend), illness, screening answers when opted in (section 6.4) | open | NRS 0–10 |
 | `load_week` | Rated AU and estimated AU per modality; sessions, rated, estimated (counts); usual min, median and max with weeks used, or `hidden_low_coverage` | this week; prior 6 | AU |
 | `load_trend` | `au42_per_day`, `au7_per_day`, slope over 4 weeks (described, never a target), rated and total session counts over 42 days | 42 d, 7 d | AU/day |

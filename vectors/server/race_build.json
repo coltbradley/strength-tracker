@@ -1,0 +1,59 @@
+{
+  "about": "The weeks before a race and what they are held against, as the app's card On track (OnTrackBuild.swift) and the agent's race_readiness both count them: 6 weeks, to today only once a run was recorded today; the longest run from start to finish, races counted; their own figure from the same weeks before the last race of half the distance or more, else the 6 weeks before. Days are counted from today: ago 3 is three days ago, in 60 is in 60 days. Minutes, kilometres, metres; null is not known. Replayed by scripts/run-status.test.mjs and OnTrackTests.swift.",
+  "cases": [
+    {
+      "tag": "ran today, no earlier race: day 41 is in, day 42 is the weeks before; the longest is by the clock, not by moving time; a treadmill has no height to miss",
+      "race": { "in": 60, "km": 50, "up": 2000, "down": 2400 },
+      "races": [],
+      "runs": [
+        { "ago": 90, "elapsed": 60, "moving": 60, "km": 9, "up": 80, "down": 80 },
+        { "ago": 83, "elapsed": 150, "moving": 140, "km": 20, "up": 500, "down": 520 },
+        { "ago": 42, "elapsed": 95, "moving": 90, "km": 14, "up": 900, "down": 700 },
+        { "ago": 41, "elapsed": 170, "moving": 120, "km": 18, "up": 600, "down": 640 },
+        { "ago": 20, "elapsed": 160, "moving": 155, "km": 23, "up": 450, "down": 810 },
+        { "ago": 9, "sport": "treadmill_run", "elapsed": 60, "moving": 60, "km": 10, "up": null, "down": null },
+        { "ago": 0, "elapsed": 40, "moving": 38, "km": 6, "up": 40, "down": 40 }
+      ],
+      "long": { "now": 170, "now_km": 18, "own": 150, "own_km": 20 }, "descent": { "now": 810, "own": 700 }, "ascent": { "now": 600, "own": 900 }
+    },
+    {
+      "tag": "no run today: the weeks end yesterday, and the race before is their own build, its own day left out",
+      "race": { "in": 30, "km": 50, "up": 2000, "down": 2400 },
+      "races": [{ "ago": 200, "km": 42 }],
+      "runs": [
+        { "ago": 280, "elapsed": 50, "moving": 50, "km": 8, "up": 50, "down": 50 },
+        { "ago": 273, "elapsed": 215, "moving": 200, "km": 31, "up": 1100, "down": 1200 },
+        { "ago": 272, "elapsed": 200, "moving": 190, "km": 28, "up": 900, "down": 950 },
+        { "ago": 231, "elapsed": 185, "moving": 180, "km": 27, "up": 1000, "down": 1010 },
+        { "ago": 230, "elapsed": 220, "moving": 210, "km": 32, "up": 1300, "down": 1350 },
+        { "ago": 200, "elapsed": 290, "moving": 285, "km": 42.4, "up": 1500, "down": 1500 },
+        { "ago": 43, "elapsed": 210, "moving": 200, "km": 30, "up": 1400, "down": 1400 },
+        { "ago": 42, "elapsed": 120, "moving": 115, "km": 17, "up": 300, "down": 330 },
+        { "ago": 1, "elapsed": 90, "moving": 88, "km": 13, "up": 350, "down": 300 }
+      ],
+      "long": { "now": 120, "now_km": 17, "own": 200, "own_km": 28 }, "descent": { "now": 330, "own": 1010 }, "ascent": { "now": 350, "own": 1000 }
+    },
+    {
+      "tag": "a 10 km is no build for a 50; a race run in these weeks counts as a run",
+      "race": { "in": 45, "km": 50, "up": null, "down": 1500 },
+      "races": [{ "ago": 15, "km": 10, "run": 3 }],
+      "runs": [
+        { "ago": 100, "elapsed": 60, "moving": 60, "km": 9, "up": 80, "down": 80 },
+        { "ago": 50, "elapsed": 100, "moving": 98, "km": 15, "up": 200, "down": 210 },
+        { "ago": 30, "elapsed": 45, "moving": 45, "km": 7, "up": 30, "down": 30 },
+        { "ago": 15, "elapsed": 52, "moving": 52, "km": 10, "up": 90, "down": 95 }
+      ],
+      "long": { "now": 52, "now_km": 10, "own": 100, "own_km": 15 }, "descent": { "now": 95, "own": 210 }
+    },
+    {
+      "tag": "farther out than 16 weeks no build is looked for; runs that do not reach back far enough are held against nothing",
+      "race": { "in": 130, "km": 50, "up": null, "down": 1500 },
+      "races": [{ "ago": 60, "km": 50 }],
+      "runs": [
+        { "ago": 60, "elapsed": 400, "moving": 380, "km": 50, "up": 1500, "down": 1500 },
+        { "ago": 10, "elapsed": 80, "moving": 80, "km": 12, "up": 100, "down": 100 }
+      ],
+      "long": { "now": 80, "now_km": 12, "own": null, "own_km": null }, "descent": { "now": 100, "own": null }
+    }
+  ]
+}

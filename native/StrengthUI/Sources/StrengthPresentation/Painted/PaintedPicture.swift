@@ -1,14 +1,22 @@
 // The painted map itself: snow in soft steps of light, a wood of small trees,
-// lakes with the sun on them, clouds, and air that fades what is far. The two
-// looks are the ones the owner chose (docs/decisions.md, 2026-12-28).
+// lakes with the sun on them, clouds, and air that fades what is far. Golden
+// hour and Frost are the ones the owner chose (docs/decisions.md, 2026-12-28);
+// Tabletop and Ink and wash are the 3D view's looks (SceneLook) on this map.
 
 import Foundation
 
 public enum PaintedLook: String, CaseIterable, Sendable, Identifiable {
-    case golden, frost
+    case golden, frost, tabletop, ink
 
     public var id: String { rawValue }
-    public var label: String { self == .golden ? "Golden hour" : "Frost" }
+    public var label: String {
+        switch self {
+        case .golden: "Golden hour"
+        case .frost: "Frost"
+        case .tabletop: "Tabletop"
+        case .ink: "Ink and wash"
+        }
+    }
 }
 
 struct PaintedStyle: Sendable {
@@ -24,6 +32,9 @@ struct PaintedStyle: Sendable {
     var boards: [Colour], window: Colour
     /// What the lines and words are written in.
     var ink: String, track: String, trackCore: String, cable: String, plate: String
+    var hasClouds = true
+    /// A pen's outline round ridges and trees, on paper.
+    var pen: Colour?
 
     static func of(_ look: PaintedLook) -> PaintedStyle {
         func c(_ hex: String) -> Colour {
@@ -44,6 +55,18 @@ struct PaintedStyle: Sendable {
                                 air: c("#e6eff7"), glint: c("#ffffff"), shadow: c("#a6bfdf"), beam: c("#ffffff"),
                                 steps: 3, softness: 0.5, lit: -0.12, sun: SIMD2(0.74, 0.36), treeSize: 1.15, mist: 0.5, clearFor: 6_500, beams: 0.45, glows: false, boards: all("#b4544a", "#6f3a4a"), window: c("#ffe3a6"),
                                 ink: "#23456f", track: "#e84824", trackCore: "#ff925c", cable: "#1d3557", plate: "#a11d33")
+        case .tabletop:
+            return PaintedStyle(floor: all("#3d6b62", "#5b9080"), snow: all("#bccbe0", "#ffffff"), lake: all("#7fc0d6", "#3f9fc0", "#6db6cf"),
+                                tree: all("#24534c", "#4b8a78", "#2f6b62", "#5fa08c"), cloud: all("#e6edf3", "#ffffff"), sky: all("#d3dde6", "#dfe7ee", "#ece9e6"),
+                                air: c("#e3eaf0"), glint: c("#e8f6fb"), shadow: c("#8fa6c8"), beam: c("#ffffff"),
+                                steps: 6, softness: 0.9, lit: -0.05, sun: SIMD2(0.86, 0.30), treeSize: 1.1, mist: 0.35, clearFor: 9_000, beams: 0, glows: false, boards: all("#fbf3e6", "#d9a58a"), window: c("#8a6a58"),
+                                ink: "#3a2f2a", track: "#e63a10", trackCore: "#ff8a5c", cable: "#3a2f2a", plate: "#a11d33", hasClouds: false)
+        case .ink:
+            return PaintedStyle(floor: all("#a3b8bd", "#ccd8d6"), snow: all("#c3d0e4", "#fbfaf5"), lake: all("#dbe8ee", "#8dbcd0", "#b7d6e2"),
+                                tree: all("#2c3648", "#c4d2d2", "#38445a", "#dbe3e0"), cloud: all("#dfe6ea", "#fbfaf5"), sky: all("#bdd2e2", "#dfe8ea", "#fbfaf5"),
+                                air: c("#f3f3ef"), glint: c("#fbfaf5"), shadow: c("#8f9db8"), beam: c("#ffffff"),
+                                steps: 3, softness: 0.25, lit: 0.1, sun: SIMD2(0.86, 0.30), treeSize: 1.15, mist: 0.45, clearFor: 7_000, beams: 0, glows: false, boards: all("#f3e6d2", "#c9b6a4"), window: c("#38445a"),
+                                ink: "#1c1c24", track: "#d8231a", trackCore: "#f4705a", cable: "#222a3a", plate: "#a11d33", hasClouds: false, pen: c("#222a3a"))
         }
     }
 }
@@ -88,12 +111,13 @@ private struct Brush {
         picture.initialize(repeating: .zero, count: w * h)
         land(picture, far)
         water(picture, far)
-        clouds(picture, far)
+        if style.hasClouds { clouds(picture, far) }
         let line = stamp(trail, far, 15 * unit), trees = opened(trees(far), stamp(trail, far, 2.5 * unit))
         var front = [UInt8](repeating: 0, count: w * h)
         front.withUnsafeMutableBufferPointer { front in
             line.withUnsafeBufferPointer { wood(picture, far, trees, line: $0.baseAddress!, front: front.baseAddress!) }
         }
+        if let pen = style.pen { outlines(picture, far, pen) }
         return (finish(picture), front)
     }
 
@@ -164,6 +188,13 @@ private struct Brush {
         return 1 - (1 - distance) * (1 - min(0.9, valley)) * (1 - min(0.93, away))
     }
 
+    /// How much light is left in the folds of the ground, and a little more on its crests.
+    /// Shade is cooler than light, so white snow stays clean in it.
+    @inline(__always) private func depth(_ p: SIMD2<Float>) -> Colour {
+        let edge = min(1, max(0, ground.near.inside(p.x, p.y) / 400)), deep = ground.hollow.read(p.x, p.y) * edge
+        return 1 - (deep > 0 ? Colour(0.64, 0.55, 0.36) : Colour(repeating: 0.18)) * deep
+    }
+
     @inline(__always) private func light(_ k: Float) -> Float {
         let v = min(0.999, max(0, k)) * style.steps, i = v.rounded(.down)
         return min(1, (i + min(1, max(0, (v - i - 1 + style.softness) / style.softness))) / (style.steps - 1))
@@ -207,10 +238,13 @@ private struct Brush {
                 let ny = (ground.height(back.x, back.y) - ground.height(front.x, front.y)) / (2 * e) * steep
                 let grain = fine.at(Float(c) / (34 * unit), Float(r) / (34 * unit)) + fine.at(Float(c) / (14 * unit), Float(r) / (14 * unit)) / 2
                 let lit = light(((-nx * sun.x + ny * sun.y + sun.z) / (nx * nx + ny * ny + 1).squareRoot() - 0.12) / 0.78 + broad * 0.22 + grain * 0.1)
-                let open = ground.near.inside(p.x, p.y) > 0 ? ground.clear.read(p.x, p.y) : 0, trees = (1 - open) * wooded(p, z)
+                let open = ground.near.inside(p.x, p.y) > 0 ? ground.clear.read(p.x, p.y) : 0, trees = (1 - open) * wooded(p, z), deep = depth(p)
                 // Pistes are never the darkest snow.
                 var q = mix(style.snow[0], style.snow[1], open < 0.5 ? lit : 0.35 + 0.65 * lit)
-                q = mix(q, mix(style.floor[0], style.floor[1], min(1, max(0, lit * 0.8 + broad * 0.5))), trees)
+                // Cut into the wood, a piste lies a little in its shade at both sides.
+                if open > 0 { q = mix(q, style.shadow, 0.5 * open * min(1, max(0, 1 - ground.bank.read(p.x, p.y)) * 1.7)) }
+                q *= 1 + (deep - 1) * (1 - 0.5 * open)
+                q = mix(q, mix(style.floor[0], style.floor[1], min(1, max(0, lit * 0.8 + broad * 0.5))) * deep, trees)
                 picture[i] = mix(q, style.air, airy(p, d, z))
             }
         }
@@ -259,7 +293,7 @@ private struct Brush {
     private func clouds(_ picture: UnsafeMutablePointer<Colour>, _ far: UnsafePointer<Float>) {
         var dice = Dice(3)
         let side: Float = style.sun.x >= 0 ? 1 : -1
-        for (cx, cy, size) in [(520, 190, 1), (1_240, 130, 0.6), (2_500, 150, 0.8), (3_180, 215, 1.05), (2_830, 290, 0.42), (150, 330, 0.5)] as [(Float, Float, Float)] {
+        for (cx, cy, size) in [(520, 190, 1), (1_240, 130, 0.6), (2_500, 140, 0.75), (3_200, 180, 0.9), (2_840, 215, 0.36)] as [(Float, Float, Float)] {
             let s = size * unit, x = cx * unit, foot = cy * unit + 38 * s
             let puffs = (0..<9).map { i -> SIMD3<Float> in
                 let t = Float(i) / 4 - 1 + (dice.next() - 0.5) * 0.12
@@ -288,6 +322,8 @@ private struct Brush {
     private struct Tree {
         var c: Int32, r: Int32
         var tall, air, clump, size: Float
+        /// How much light there is where it stands.
+        var deep: Colour
         var d: Float
     }
 
@@ -315,7 +351,7 @@ private struct Brush {
                     let air = airy(p, dd, z)
                     guard air <= 0.93, fade >= (air - 0.45) * 1.1 else { continue }
                     let tall = max(4 * unit, (isFar ? 78 : 50) * big * view.depth(dd).size * (0.72 + 0.56 * size))
-                    out.append(Tree(c: Int32(c), r: Int32(r), tall: tall, air: air, clump: 0.5 + 0.5 * tanh(clump * 5 + (tone - 0.5) * 0.9), size: size, d: dd))
+                    out.append(Tree(c: Int32(c), r: Int32(r), tall: tall, air: air, clump: 0.5 + 0.5 * tanh(clump * 5 + (tone - 0.5) * 0.9), size: size, deep: depth(p), d: dd))
                 }
                 d -= step
             }
@@ -331,6 +367,7 @@ private struct Brush {
         each(strips) { strip in
             let from = strip * w / strips, to = (strip + 1) * w / strips
             for t in trees {
+                foot(t, picture, far, from, to)
                 let long = Int(t.tall * 1.15 * sun), c = Int(t.c)
                 guard c < to, c + long >= from, long > 0 else { continue }
                 // Its shadow, which never lies on a piste.
@@ -354,21 +391,38 @@ private struct Brush {
                 }
                 let wide = t.tall * 0.27, c = Int(t.c), reach = Int(wide + 1)
                 guard c - reach < to, c + reach >= from else { continue }
-                let dark = mix(mix(style.tree[0], style.tree[2], t.clump), style.air, t.air), lit = mix(mix(style.tree[1], style.tree[3], t.clump), style.air, t.air), high = Int(t.tall)
+                let dark = mix(mix(style.tree[0], style.tree[2], t.clump) * t.deep, style.air, t.air), lit = mix(mix(style.tree[1], style.tree[3], t.clump) * t.deep, style.air, t.air), high = Int(t.tall)
                 for k in 0..<high {
                     let q = Float(k) / t.tall, tier = (q * 3).truncatingRemainder(dividingBy: 1), half = wide * ((0.12 + 0.88 * q) * (0.6 + 0.4 * tier)), r = Int(t.r) - high + k
                     guard r >= 0, r < h else { continue }
+                    // Light at its top, dark at its foot and under each tier.
+                    let left = 1.24 - (0.74 * q * q + (q > 1.0 / 3 ? 0.14 * (1 - tier) : 0)) * (1 - t.air)
                     let n = Int(half + 1), edge = style.lit + 0.3 * (tier - 0.5)
                     for v in max(-n, from - c)..<max(max(-n, from - c), min(n + 1, to - c)) {
                         let cover = min(1, half + 0.5 - Float(abs(v)))
                         guard cover > 0 else { continue }
                         let i = r * w + c + v
-                        picture[i] = mix(picture[i], Float(v) / (half + 0.01) < edge ? lit : dark, cover)
+                        picture[i] = mix(picture[i], Float(v) / (half + 0.01) < edge ? lit * left : dark * left, cover)
                         if line[i] > t.d { front[i] = max(front[i], UInt8(cover * 255)) }
                     }
                 }
             }
             for h in standing { house(h, picture, from, to, line, front) }
+        }
+    }
+
+    /// The dark under a tree, where it stands on the snow.
+    private func foot(_ t: Tree, _ picture: UnsafeMutablePointer<Colour>, _ far: UnsafePointer<Float>, _ from: Int, _ to: Int) {
+        let wide = t.tall * 0.34, high = max(1, wide * 0.42), c = Int(t.c), n = Int(wide), rows = Int(high), strength = 0.75 * (1 - t.air)
+        // A tree may stand below the picture or beside this part of it.
+        let first = max(0, Int(t.r) - rows), last = min(h - 1, Int(t.r) + rows), left = max(from, c - n), right = min(to, c + n + 1)
+        guard first <= last, left < right else { return }
+        for r in first...last {
+            for x in left..<right {
+                let u = Float(x - c) / wide, v = Float(r - Int(t.r)) / high, a = 1 - u * u - v * v, i = r * w + x
+                guard a > 0, abs(far[i] - t.d) < 160 * view.scale else { continue }
+                picture[i] = mix(picture[i], mix(style.tree[0], style.shadow, 0.4), a * strength)
+            }
         }
     }
 
@@ -439,6 +493,23 @@ private struct Brush {
     }
 
     /// The low sun, its beams through the air, and out to bytes.
+    /// A line wherever the ground behind is suddenly much further away, thicker
+    /// and thinner as a hand presses, and the tooth of the paper over all of it.
+    private func outlines(_ picture: UnsafeMutablePointer<Colour>, _ far: UnsafePointer<Float>, _ pen: Colour) {
+        each(h) { r in
+            for c in 0..<w {
+                let i = r * w + c, x = Float(c) / unit, y = Float(r) / unit
+                picture[i] *= 1 + 0.05 * fine.at(x / 5, y / 5)
+                let d = far[i], wide = max(1, Int((2.4 + 1.8 * large.at(x / 70, y / 70)) * unit + 0.5))
+                guard d < 1e8, r >= wide, c >= wide, c + wide < w else { continue }
+                // What is just over it, and at both sides.
+                let past = max(far[i - wide * w], max(far[i - wide], far[i + wide])), step = (min(past, 60_000) - d) / d
+                guard step > 0.06 else { continue }
+                picture[i] = mix(picture[i], pen, min(1, (step - 0.06) / 0.10) * 0.85 * (1 - 0.6 * min(1, d / 30_000)))
+            }
+        }
+    }
+
     private func finish(_ picture: UnsafeMutablePointer<Colour>) -> [UInt8] {
         var out = [UInt8](repeating: 255, count: w * h * 4)
         let curve = (0...4_096).map { UInt8((pow(Float($0) / 4_096, 1 / 2.2) * 255).rounded()) }, unit = unit

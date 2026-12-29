@@ -13,6 +13,9 @@ public protocol EnduranceReads: Sendable {
     func activities(limit: Int) async -> Cached<ActivityPage>?
     /// One activity with its laps, charted channels, route and notes.
     func activity(id: String) async -> Cached<ActivityDetail>?
+    /// What a run says, or the latest run's when none is named. A read of its
+    /// own: a run's page never waits for it.
+    func runStatus(id: String?) async -> Cached<RunStatus?>?
     /// Every counted ski day, newest first. All of them, or the last whole answer.
     func skiDays() async -> Cached<[SkiDayRecord]>?
     /// The runs of some ski days with their lines, to name them on this device.
@@ -24,6 +27,62 @@ public protocol EnduranceReads: Sendable {
     /// What was logged on the local days from `since` on, to lay beside the
     /// nights. A read of its own: the nights show without it.
     func bodyContext(since: String) async -> Cached<BodyContext>?
+}
+
+// MARK: What a run says
+
+/// `run_status`: one headline and at most one line under it, the same words the
+/// coach is given. Heights and distances are `{m:1240}` and `{km:28.1}`, for
+/// this phone to word in its own unit (RunStatusLine in StrengthPresentation).
+public struct RunStatus: Codable, Hashable, Sendable {
+    public var activityId: String
+    /// The account's own day, YYYY-MM-DD.
+    public var on: String
+    /// What the headline is about: quiet, race, spike, longest, faded, held, height, ...
+    public var code: String
+    public var headline: String
+    public var support: String?
+    /// The other findings, the most telling first.
+    public var also: [String]
+    /// Why nothing was said of how the pace held late: within_usual, too_few_like_runs, ... nil when it was.
+    public var held: String?
+
+    enum CodingKeys: String, CodingKey { case activityId = "activity_id", on, code, headline, support, also, checked }
+    private enum Checked: String, CodingKey { case held }
+
+    public init(activityId: String, on: String, code: String = "quiet", headline: String, support: String? = nil, also: [String] = [], held: String? = nil) {
+        self.activityId = activityId
+        self.on = on
+        self.code = code
+        self.headline = headline
+        self.support = support
+        self.also = also
+        self.held = held
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        activityId = try c.decode(String.self, forKey: .activityId)
+        on = try c.decode(String.self, forKey: .on)
+        code = try c.decodeIfPresent(String.self, forKey: .code) ?? "quiet"
+        headline = try c.decode(String.self, forKey: .headline)
+        support = try c.decodeIfPresent(String.self, forKey: .support)
+        also = try c.decodeIfPresent([String].self, forKey: .also) ?? []
+        // Counts and words side by side: only the one this app reads.
+        held = try? c.nestedContainer(keyedBy: Checked.self, forKey: .checked).decodeIfPresent(String.self, forKey: .held)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(activityId, forKey: .activityId)
+        try c.encode(on, forKey: .on)
+        try c.encode(code, forKey: .code)
+        try c.encode(headline, forKey: .headline)
+        try c.encodeIfPresent(support, forKey: .support)
+        try c.encode(also, forKey: .also)
+        var checked = c.nestedContainer(keyedBy: Checked.self, forKey: .checked)
+        try checked.encodeIfPresent(held, forKey: .held)
+    }
 }
 
 // MARK: Activities
@@ -579,18 +638,21 @@ public struct SkiDayRecord: Codable, Hashable, Sendable {
     }
 }
 
-/// One ski day's line with its runs, without its lifts and climbs. Only days with a line. The athlete's
+/// One ski day's line with its runs and lifts, without its climbs. Only days with a line. The athlete's
 /// own and nobody else's, like the route it is (ST-177).
 public struct SkiDayLine: Codable, Hashable, Sendable {
     public var activityId: String
+    /// When the server made the line; nil in a copy saved by an older build.
+    public var derivedAt: String?
     /// Encoded polylines, as in `ActivityRoute`.
     public var segments: [String]
-    public var runs: [SkiLeg]
+    public var legs: [SkiLeg]
 
-    public init(activityId: String, segments: [String], runs: [SkiLeg]) {
+    public init(activityId: String, derivedAt: String? = nil, segments: [String], legs: [SkiLeg]) {
         self.activityId = activityId
+        self.derivedAt = derivedAt
         self.segments = segments
-        self.runs = runs
+        self.legs = legs
     }
 }
 

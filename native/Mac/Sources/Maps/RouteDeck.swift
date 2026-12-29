@@ -58,7 +58,7 @@ struct RouteDeck: View {
             round(isPlaying ? "pause.fill" : "play.fill", isPlaying ? "Pause" : "Play the day along the map", "playhead-play") { isPlaying.toggle() }
             VStack(alignment: .leading, spacing: 1) {
                 Text(at == nil ? "Any moment" : moment.elapsed + (moment.clock.map { " · \($0)" } ?? "")).font(Typeface.mono(16, .bold))
-                if at != nil, let title = moment.title { Text(title).font(Words.small).foregroundStyle(Theme.textDim).lineLimit(1) }
+                if at != nil, let title = moment.line { Text(title).font(Words.small).foregroundStyle(Theme.textDim).lineLimit(1) }
             }
             .foregroundStyle(Theme.text)
         }

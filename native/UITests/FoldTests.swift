@@ -23,7 +23,10 @@ final class FoldTests: XCTestCase {
     private func tapHeader(_ app: XCUIApplication) {
         let e = header(app)
         XCTAssertTrue(e.waitForExistence(timeout: 8))
-        for _ in 0..<4 where !e.isHittable { app.swipeUp(velocity: .slow) }
+        for _ in 0..<4 {
+            guard !e.isHittable else { break }
+            app.swipeUp(velocity: .slow)
+        }
         XCTAssertGreaterThanOrEqual(e.frame.height, 43.9)
         e.tap()
     }

@@ -122,11 +122,12 @@ struct WeekReviewTests {
     @Test("lifts are the server's word on that week: up, a record, or not there")
     func lifts() async throws {
         var f = try await closed()
-        #expect(build(f).lifts.map(\.name) == ["Romanian Deadlift"])
+        #expect(build(f).lifts.map(\.name) == ["Barbell Squat"])
         #expect(build(f).lifts.first?.text.hasPrefix("Estimated max ") == true)
         #expect(build(f).lifts.first?.text.hasSuffix(" kg, up against 4 or more weeks ago") == true)
-        // Week 17 of the made-up data holds a record on both, one of them steady.
-        let monday = FixtureReads.monday(17)
+        // Week 17 of the made-up data holds a record on each; here one of them is up as well.
+        let monday = FixtureReads.monday(17), hinge = try #require(f.lifts?.weeks.firstIndex { $0.weekStart == monday && $0.exerciseId == "Romanian_Deadlift" })
+        f.lifts?.weeks[hinge].status = "up"
         f.monday = monday
         let old = build(f)
         #expect(old.lifts.map(\.text)[0] == "New rep record")

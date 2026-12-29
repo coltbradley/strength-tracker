@@ -138,7 +138,7 @@ struct RecordView: View {
     @State private var search = ""
     @State private var open: Destination?
     /// An activity to open from outside, on a stack of its own: whatever page was open is gone.
-    @State private var arriving: String?
+    @State private var arriving: Destination?
     @State private var stack = 0
     @State private var isPickingLift = false
     @State private var scroll = ScrollPosition(edge: .top)
@@ -148,7 +148,7 @@ struct RecordView: View {
         case lift(id: String)
         case lifts, library
         case activity(id: String)
-        case skiSeason, year
+        case skiSeason, year, climbs
     }
 
     private var choice: RecordChoice { model.recordChoice }
@@ -156,13 +156,20 @@ struct RecordView: View {
     private var hasStrength: Bool { choice.side != .endurance }
     private var hasEndurance: Bool { choice.side != .strength }
 
+    /// On a stack of its own; nil is the page itself.
+    private func arrive(at place: Destination?) {
+        open = nil
+        arriving = place
+        stack += 1
+    }
+
     var body: some View {
         NavigationStack {
             page
                 .navigationDestination(item: $open) { destination($0).id($0) }
-                .onChange(of: arriving, initial: true) { _, id in
-                    guard let id else { return }
-                    open = .activity(id: id)
+                .onChange(of: arriving, initial: true) { _, place in
+                    guard let place else { return }
+                    open = place
                     arriving = nil
                 }
         }
@@ -187,9 +194,24 @@ struct RecordView: View {
             model.activityFiles.opening = nil
             // Back from it leads to a list that has it.
             if !hasEndurance { model.recordChoice.show(.all) }
-            open = nil
-            arriving = id
-            stack += 1
+            arrive(at: .activity(id: id))
+        }
+        // From a widget.
+        .onChange(of: tabIsShown ? Asks.shared.place : nil, initial: true) { _, place in
+            switch place {
+            case .runs?:
+                // What it counted is runs and workouts, so all of the record, from this week down.
+                model.recordChoice = RecordChoice()
+                search = ""
+                arrive(at: nil)
+                scroll.scrollTo(edge: .top)
+            case .skiSeason?: arrive(at: .skiSeason)
+            case .activity(let id)?:
+                if !hasEndurance { model.recordChoice.show(.all) }
+                arrive(at: .activity(id: id))
+            default: return
+            }
+            Asks.shared.place = nil
         }
         .sheet(isPresented: $isPickingLift) {
             RecordLiftPicker(lifts: Records.lists(entries, goals: [], names: names, search: "").recent) { model.recordChoice.choose($0) }
@@ -240,10 +262,12 @@ struct RecordView: View {
         return VStack(alignment: .leading, spacing: Tokens.s6) {
             if hasStrength || runs.zone != nil {
                 layout {
-                    if hasStrength { RecordLink(title: hasEndurance ? "Lifts" : "Lifts and records", symbol: "dumbbell", id: "open-lifts") { open = .lifts } }
+                    if hasStrength { RecordLink(title: "Lifts", symbol: "dumbbell", id: "open-lifts") { open = .lifts } }
                     if !hasEndurance { RecordLink(title: "Exercise library", symbol: "books.vertical", id: "open-library") { open = .library } }
                     if hasMap, let reads = runs.reads, let zone = runs.zone { MapLink(reads: reads, timeZone: zone) }
                     if hasSki { RecordLink(title: "Ski season", symbol: "figure.skiing.downhill", id: "ski-season") { open = .skiSeason } }
+                    // Beside the lifts there is no room for a fifth.
+                    if !hasStrength, runs.zone != nil { RecordLink(title: "Climbs", symbol: "mountain.2", id: "open-your-climbs") { open = .climbs } }
                     if runs.zone != nil { RecordLink(title: "Year", symbol: "calendar", id: "open-year") { open = .year } }
                 }
                 .cardStyle(padding: 0, radius: Tokens.radiusCard)
@@ -275,12 +299,19 @@ struct RecordView: View {
         switch d {
         case .session(let s): SessionDetailView(id: s.id, summary: s, title: s.plannedWorkoutId.flatMap { labels[$0] })
         case .lift(let id): LiftView(exerciseId: id, name: names[id], board: board)
-        case .lifts: LiftsPage(entries: entries, names: names, board: board, problems: liftProblems) { await load(refreshing: true) }
+        case .lifts:
+            LiftsPage(entries: entries, names: names, board: board, problems: liftProblems, weights: weights) { await load(refreshing: true) }
         case .library: ExerciseBrowser()
         case .activity(let id): runPage { reads, zone in ActivityScreen(reads: reads, id: id, timeZone: zone, reload: runs.reload) }
         case .year: YearView()
+        case .climbs: runPage { reads, zone in ClimbsPlace(reads: reads, zone: zone, today: AccountDay(TrendsTab.now, zone).today, reload: runs.reload) }
         case .skiSeason: runPage { reads, zone in SkiSeasonScreen(reads: reads, timeZone: zone, reload: runs.reload) }
         }
+    }
+
+    private var weights: LiftsPage.Weights? {
+        guard let reads = runs.reads, let zone = runs.zone else { return nil }
+        return LiftsPage.Weights(reads: reads, zone: zone, today: AccountDay(TrendsTab.now, zone).today, reload: runs.reload)
     }
 
     /// A page of the endurance side, which needs the account's own time zone.

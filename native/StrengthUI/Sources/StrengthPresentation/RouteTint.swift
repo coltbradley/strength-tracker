@@ -129,7 +129,7 @@ extension RouteDrawing {
 // MARK: - From the samples
 
 extension RouteTimeline {
-    static let later = "Where you passed twice, the later pass shows."
+    static let later = "Where you passed more than once, the last time shows."
 
     /// Every way this route can be coloured, in the order of `TintKind`.
     func tints(grades onFoot: RouteGrades?, zones: HRZoneTime?) -> [RouteTint] {

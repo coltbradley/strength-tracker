@@ -6,13 +6,29 @@ import Foundation
 
 extension FixtureReads: EnduranceReads {
     public func activities(limit: Int) async -> Cached<ActivityPage>? {
-        let all = (Self.efforts + [skiEffort]).sorted { $0.startedAt > $1.startedAt }
+        var all = Self.efforts + [skiEffort]
+        #if DEBUG
+        if Self.hasCity { all.append(Self.cityRun) }
+        #endif
+        all.sort { $0.startedAt > $1.startedAt }
         return wrap(ActivityPage(activities: Array(all.prefix(limit)), copies: Self.effortCopies, weeks: Self.effortWeeks, hasOlder: all.count > limit))
     }
 
+    public func runStatus(id: String?) async -> Cached<RunStatus?>? {
+        let runs = Self.efforts.filter { ["run", "trail_run", "treadmill_run", "track"].contains($0.sport) }.sorted { $0.startedAt > $1.startedAt }
+        guard let run = id.map({ id in runs.first { $0.id == id } }) ?? runs.first else { return wrap(nil) }
+        let on = String(run.startedAt.prefix(10))
+        guard run.sport == "trail_run" else { return wrap(RunStatus(activityId: run.id, on: on, headline: "Easy run, as expected. 38 min.")) }
+        return wrap(RunStatus(activityId: run.id, on: on, code: "height", headline: "Most descending in 12 weeks: {m:1240}.", support: "The race has {m:2100} down."))
+    }
+
     public func activity(id: String) async -> Cached<ActivityDetail>? {
+        #if DEBUG
+        if id == Self.cityRun.id { return wrap(Self.cityDetail) }
+        #endif
         if id == skiEffort.id { return wrap(skiDetail) }
         if let day = skiSeason.first(where: { $0.activity.id == id }) { return wrap(ActivityDetail(activity: day.activity)) }
+        if id.hasPrefix("fit-"), let made = Self.fitnessDetail(id) { return wrap(made) }
         guard let a = (Self.efforts + Self.routeEfforts + Self.yearEfforts).first(where: { $0.id == id }) else { return wrap(ActivityDetail(activity: nil)) }
         if id == Self.longDay.id { return wrap(ActivityDetail(activity: a, streams: Self.dressed(Self.longDay).streams)) }
         if a.sport == "track" { return wrap(Self.trackDetail(a)) }
@@ -44,7 +60,7 @@ extension FixtureReads: EnduranceReads {
 
     public func skiLines(season: String, days: [String]) async -> Cached<[SkiDayLine]>? {
         wrap(["a-ski", "s-two"].filter(days.contains).map {
-            SkiDayLine(activityId: $0, segments: [Self.skiRoute], runs: Self.skiLegs.filter { $0.kind == "run" })
+            SkiDayLine(activityId: $0, segments: [Self.skiRoute], legs: Self.skiLegs.filter { $0.kind != "climb" })
         })
     }
 

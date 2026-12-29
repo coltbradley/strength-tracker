@@ -1,5 +1,5 @@
 // Running intensity (training-picture spec 4): each run's minutes by
-// intensity, best efforts and the confirmed anchors. The server reads the last
+// intensity and the confirmed anchors. The server reads the last
 // 56 days of runs, so this card does not follow the window. Minutes stay per
 // run: no view sums them by week, and this file does not either.
 
@@ -36,37 +36,16 @@ public struct RunIntensityModel: Equatable, Sendable {
         public var text: String
         public var id: Int { index }
     }
-    public struct Effort: Equatable, Sendable, Identifiable {
-        public var id: String
-        public var day: Int
-        /// Seconds per km: lower is faster.
-        public var pace: Double
-        public var title: String
-        public var text: String
-    }
-    public struct Duration: Equatable, Sendable, Identifiable {
-        public var id: Int
-        /// "10 min".
-        public var label: String
-        public var efforts: [Effort]
-        /// "Fastest 4:05 /km, Sat 5 Dec · Run · 6 runs".
-        public var headline: String
-    }
 
     public var segments: [Segment]
     public var runs: [Run]
     public var domains: [Domain]
     public var headline: String
     public var notes: [String]
-    public var durations: [Duration]
     public var anchors: [Fact]
     public var anchorNote: String?
-    /// The 8 weeks the efforts are drawn on.
-    public var axis: WeekAxis
     public static let noRuns = "No runs in the last 8 weeks."
-    public static let noEfforts = "No run of the last 8 weeks has recorded pace to read best efforts from."
-    public static let effortsNote = "Best average pace inside each run. Stops count as time and hills are not adjusted for."
-    public static let span = "Last 8 weeks, whatever the window above."
+    public static let span = "The last 8 weeks, whichever time you chose above."
 
     public static func build(_ d: RunIntensityData, timeZone: TimeZone) -> RunIntensityModel {
         var segments: [Segment] = [], runs: [Run] = []
@@ -93,8 +72,7 @@ public struct RunIntensityModel: Equatable, Sendable {
         return RunIntensityModel(
             segments: segments, runs: runs, domains: Domain.allCases.filter { x in segments.contains { $0.domain == x } },
             headline: runs.last.map { "\($0.title): \($0.text)" } ?? noRuns, notes: notes,
-            durations: durations(d.efforts, timeZone), anchors: anchors, anchorNote: anchorNote,
-            axis: WeekAxis(.ending(d.window.today, weeks: 9))
+            anchors: anchors, anchorNote: anchorNote
         )
     }
 
@@ -127,20 +105,6 @@ public struct RunIntensityModel: Equatable, Sendable {
         )
     }
 
-    static func durations(_ all: [RunBestEffort], _ tz: TimeZone) -> [Duration] {
-        Dictionary(grouping: all, by: \.durationS).sorted { $0.key < $1.key }.compactMap { seconds, rows in
-            let known = rows.compactMap { r -> (speed: Double, effort: Effort)? in
-                guard let speed = r.bestSpeedMps, let pace = EnduranceText.pace(speed), let day = day(r.startedAt, tz), let n = Dates.dayNumber(day)
-                else { return nil }
-                return (speed, Effort(id: r.activityId, day: n, pace: DistanceUnit.current.seconds(speed),
-                                      title: "\(Dates.shortDay(day)) · \(Sport.label(r.sport))", text: pace))
-            }
-            guard let best = known.max(by: { $0.speed < $1.speed })?.effort else { return nil }
-            return Duration(id: seconds, label: EnduranceText.minutes(seconds), efforts: known.map(\.effort).sorted { ($0.day, $0.id) < ($1.day, $1.id) },
-                            headline: "Fastest \(best.text), \(best.title) · \(TrendsText.count(known.count, "run"))")
-        }
-    }
-
     static func anchorFacts(_ all: [RunAnchor]) -> ([Fact], String?) {
         let order = ["critical_speed", "aet_hr", "lthr", "critical_power"]
         let used = all.filter(\.inUse).sorted { (order.firstIndex(of: $0.anchor) ?? 9) < (order.firstIndex(of: $1.anchor) ?? 9) }
@@ -150,7 +114,7 @@ public struct RunIntensityModel: Equatable, Sendable {
                 ? "stale: a break of 14 or more days since" : "stale: more than 12 weeks old"
             let source = a.anchor == "critical_power" ? ActivityDetailModel.powerSource(a.powerSource) : nil
             return Fact(label: anchorNames[a.anchor] ?? a.anchor, value: value,
-                        detail: [source, methods[a.method] ?? a.method, "\(a.confidence) confidence", "measured \(Dates.shortDay(a.measuredOn))", stale]
+                        detail: [sureness(a.method, a.confidence), source, methods[a.method] ?? a.method, "measured \(Dates.shortDay(a.measuredOn))", stale]
                             .compactMap { $0 }.joined(separator: " · "))
         }
         let unused = all.count - used.count
@@ -158,11 +122,16 @@ public struct RunIntensityModel: Equatable, Sendable {
         return (facts, unused > 0 ? "Critical power from your other power source is kept but not used." : nil)
     }
 
+    /// Runs in training are seldom all out, so what they show is under what could be done.
+    static func sureness(_ method: String, _ confidence: String) -> String {
+        method == "training_bests" && confidence != "low" ? "Probably a little low" : "\(confidence.prefix(1).uppercased() + confidence.dropFirst()) confidence"
+    }
+
     static let anchorNames = [
         "critical_speed": "Critical speed", "aet_hr": "Aerobic threshold", "lthr": "Lactate threshold", "critical_power": "Critical power",
     ]
     static let methods = [
-        "time_trials": "from time trials", "training_bests": "from training bests, may be conservative", "race": "from a race",
+        "time_trials": "from time trials", "training_bests": "from training bests", "race": "from a race",
         "lab": "from a lab test", "dfa_a1": "from heart rate variability on a run", "hr_drift": "from a drift test",
         "maf": "from 180 minus age", "tt_30min": "from a 30-minute time trial", "race_effort": "from a race effort",
         "cp_efforts": "from hard 3 to 12 minute efforts", "cp_bests": "from training bests",

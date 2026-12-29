@@ -28,6 +28,9 @@ const TOWN = { open: [[0, 0, 0, 0], [0, 0]], town: [[0, 0, 0, 0], [0, 0, 255, 0]
   "light roofs": [[0, 0, 0, 0], [0, 0, 255, 0]], "dark roofs": [[0, 0, 0, 0], [0, 0, 255, 0]], bridge: [[0, 0, 255, 0], [0, 0]] };
 /** A flat top under the line there: a roof's shade, or the road of a bridge. */
 const TOPS = { "light roofs": 0, "dark roofs": 7, bridge: "road" };
+/** Where it lies: in the sun or not, how open the ground is (`openT`, 191 where it is level) and how
+ *  much light gets past what stands there (`feetT`). The last two are the brightest and the darkest there are. */
+const PLACES = { sun: [true, 191, 255], shade: [false, 191, 255], "a crest in the sun": [true, 255, 255], "a gully under trees": [false, 0, 0] };
 for (const ground of [...Object.values(GROUNDS), ...Object.values(TOWN)]) ground[1] = [...ground[1], 0, 0].slice(0, 4);
 
 async function browser() {
@@ -41,7 +44,7 @@ async function browser() {
 }
 
 /** Runs in the page: one picture of a flat block for each look, and how the line and the name stand out in it. */
-async function measure({ source, looks, grounds, tops }) {
+async function measure({ source, looks, grounds, tops, places }) {
   const adapter = await navigator.gpu?.requestAdapter();
   if (!adapter) return null;
   const d = await adapter.requestDevice(), T = GPUTextureUsage, B = GPUBufferUsage, wrong = [];
@@ -62,6 +65,7 @@ async function measure({ source, looks, grounds, tops }) {
   const rim = 2, all = Object.values(grounds), kinds = [...Array(rim).fill(all[0]), ...all, ...Array(rim).fill(all[0])], strip = 64;
   const picture = (part, format, none) => texture(kinds.length * strip, 1, format, new Uint8Array(kinds.flatMap((k) => Array(strip).fill(k[part] ?? none)).flat()));
   const cover = picture(0, "rgba8unorm"), more = picture(1, "rgba8unorm"), tint = picture(2, "rgba8unorm", [0, 0, 0, 0]);
+  const byte = (v) => texture(1, 1, "r8unorm", new Uint8Array([v]));
   const side = 16, grain = new Uint8Array(side ** 3 * 2).map((_, i) => 90 + ((i * 7919) % 76));
   const noise = texture(side, side, "rg8unorm", grain, { depth: side });
   // Letters: the left half is a letter's fill, all of it its edge.
@@ -88,13 +92,13 @@ async function measure({ source, looks, grounds, tops }) {
       ...(solid ? { multisample: { count: 4 }, depthStencil: { format: "depth32float", depthWriteEnabled: solid === "writes", depthCompare: "less-equal" } } : {}) });
     return { made, slots: [...new Set([...reads(vertex), ...reads(fragment)])] };
   };
-  const both = ["rgba16float", "r16float"];
+  const both = ["rgba16float", "rg16float"];
   const draws = {
     bake: pipeline("whole_v", "bake_f", [], ["rgba8unorm-srgb", "rg8unorm"]), ground: pipeline("ground_v", "ground_f", [3], both, "writes"),
     block: pipeline("block_v", "block_f", [4], both, "writes"), lift: pipeline("lift_v", "lift_f", [3, 3, 3], both, "writes"),
     letter: pipeline("letter_v", "letter_f", [4, 2], both, "reads"), edge: pipeline("line_edge_v", "line_edge_f", [4, 4, 4, 4], both, "reads"),
     line: pipeline("line_v", "line_f", [4, 4, 4, 4], both, "writes"), air: pipeline("whole_v", "air_f", [], ["rgba16float"]), soft: pipeline("whole_v", "soft_f", [], ["rgba16float"]),
-    rays: pipeline("whole_v", "rays_f", [], ["rgba16float"]), last: pipeline("whole_v", "last_f", [], ["rgba8unorm-srgb"]),
+    rays: pipeline("whole_v", "rays_f", [], ["rgba16float"]), last: pipeline("whole_v", "last_f", [], ["rgba8unorm-srgb"]), print: pipeline("whole_v", "print_f", [], ["rgba8unorm-srgb"]),
   };
   const field = (look, name) => looks.shared[name] ?? looks.looks[look][name];
   const any = Object.keys(looks.looks)[0], [X, Z] = field(any, "ground"), [W, H] = field(any, "size");
@@ -118,16 +122,16 @@ async function measure({ source, looks, grounds, tops }) {
   const name = buffer(new Float32Array(letters), B.VERTEX);
 
   const half = [Math.ceil(W / 2), Math.ceil(H / 2)], long = 1024;
-  const t = { many: texture(W, H, "rgba16float", null, { samples: 4 }), nearMany: texture(W, H, "r16float", null, { samples: 4 }), depth: texture(W, H, "depth32float", null, { samples: 4 }), solid: texture(W, H, "rgba16float"), near: texture(W, H, "r16float"),
+  const t = { many: texture(W, H, "rgba16float", null, { samples: 4 }), nearMany: texture(W, H, "rg16float", null, { samples: 4 }), depth: texture(W, H, "depth32float", null, { samples: 4 }), solid: texture(W, H, "rgba16float"), near: texture(W, H, "rg16float"),
     air: texture(...half, "rgba16float"), soft: texture(...half, "rgba16float"), rays: texture(...half, "rgba16float"), last: texture(W, H, "rgba8unorm-srgb"), colour: texture(long, long, "rgba8unorm-srgb"), light: texture(long, long, "rg8unorm") };
   const linear = (v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4);
   const contrast = (a, b) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
   const out = [];
-  for (const look of Object.keys(looks.looks)) for (const place of ["sun", "shade"]) {
+  for (const look of Object.keys(looks.looks)) for (const place of Object.keys(places)) {
     d.queue.writeBuffer(uniforms, 0, new Float32Array(looks.order.flatMap((n) => field(look, n))));
     // Where the shadow ends, the height, and flat.
-    const shade = texture(2, 2, "rgba16float", new Uint16Array(Array(4).fill([place === "sun" ? 0xc000 : 0x4400, 0, 0, 0]).flat()));
-    const res = { 0: { buffer: uniforms }, 1: shade, 2: noise, 3: cover, 4: t.colour, 5: t.light, 6: words, 7: t.solid, 8: t.near, 9: t.soft, 10: t.rays, 11: more, 14: tint, 12: held, 13: tiled };
+    const shade = texture(2, 2, "rgba16float", new Uint16Array(Array(4).fill([places[place][0] ? 0xc000 : 0x4400, 0, 0, 0]).flat()));
+    const res = { 0: { buffer: uniforms }, 1: shade, 2: noise, 3: cover, 4: t.colour, 5: t.light, 6: words, 7: t.solid, 8: t.near, 9: t.soft, 10: t.rays, 11: more, 14: tint, 15: byte(places[place][1]), 16: byte(places[place][2]), 12: held, 13: tiled };
     const q = d.createCommandEncoder();
     const run = (r, p, more = {}) => {
       r.setPipeline(p.made);
@@ -151,10 +155,14 @@ async function measure({ source, looks, grounds, tops }) {
       r.draw(count, times);
     }
     r.end();
-    whole(draws.air, [t.air]);
-    whole(draws.soft, [t.soft], { 9: t.air });
-    whole(draws.rays, [t.rays]);
-    whole(draws.last, [t.last]);
+    // A drawing and a model have no air (SceneRenderer).
+    if (field(look, "style")[0] > 0) whole(draws.print, [t.last]);
+    else {
+      whole(draws.air, [t.air]);
+      whole(draws.soft, [t.soft], { 9: t.air });
+      whole(draws.rays, [t.rays]);
+      whole(draws.last, [t.last]);
+    }
     const row = W * 4, back = d.createBuffer({ size: row * H, usage: B.COPY_DST | B.MAP_READ });
     q.copyTextureToBuffer({ texture: t.last }, { buffer: back, bytesPerRow: row }, [W, H]);
     d.queue.submit([q.finish()]);
@@ -173,7 +181,7 @@ async function measure({ source, looks, grounds, tops }) {
     };
     Object.keys(grounds).forEach((kind, i) => {
       const x = ((i + rim + 0.5) / kinds.length * 2 - 1) * X;
-      for (const [what, z] of [...looks.lines[look].map((_, i) => [i ? `steepness ${i}` : "line", lineZ(i)]), ["name", nameZ]]) {
+      for (const [what, z] of [...looks.lines[look].map((_, i) => [i ? `colour ${i}` : "line", lineZ(i)]), ["name", nameZ]]) {
         const [cx, cy] = at(x, z);
         const column = Array.from({ length: 81 }, (_, k) => bright(cx, cy - 40 + k));
         const land = (bright(cx, cy - 40) + bright(cx, cy + 40)) / 2, middle = column[40];
@@ -197,10 +205,10 @@ for (const [where, grounds] of [["on every ground", GROUNDS], ["in a town", TOWN
     await new Promise((done) => server.once("listening", done));
     const page = await b.newPage();
     await page.goto(`http://127.0.0.1:${server.address().port}`);
-    const found = await page.evaluate(measure, { source, looks, grounds, tops: TOPS });
+    const found = await page.evaluate(measure, { source, looks, grounds, tops: TOPS, places: PLACES });
     if (!found) return t.skip("no WebGPU here");
     assert.deepEqual(found.wrong, []);
-    assert.equal(found.out.length, Object.keys(looks.looks).length * 2 * Object.keys(grounds).length * (looks.lines["forest golden"].length + 1));
+    assert.equal(found.out.length, Object.values(looks.lines).reduce((n, lines) => n + lines.length + 1, 0) * Object.keys(PLACES).length * Object.keys(grounds).length);
     // Letters are read against their own edge, which goes all round them; and
     // letters or edge must part from the ground, as the line or its edges do.
     const weak = found.out.filter((m) => m.inside < (m.what === "name" ? 4.5 : 3) || m.outside < 3);

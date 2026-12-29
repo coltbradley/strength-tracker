@@ -138,7 +138,7 @@ Why it looks the way it does: `docs/decisions.md` 2026-12-07 and
 | `project.yml` | XcodeGen spec. `StrengthApp.xcodeproj` is generated and gitignored. |
 | `Packages/` | SwiftPM: `StrengthStore` (mutation log, read cache, session writes, receipts), `StrengthSync` (upload worker, `MutationTransport`, PostgREST writes, `StrengthSync` reads), `CoreBridge` (StrengthCore under the app's call-site names; the temporary shim it replaced is gone). |
 | `App/` | SwiftUI app: sign-in, Today, Session, Fix last, Finish, History, queue, settings. |
-| `Widgets/`, `Shared/` | Rest timer Live Activity. The "Next workout" widgets are built but switched off until the extension holds the app group (`project.yml`, target `RestActivity`). They read `GlanceSnapshot`, which `App/Sources/GlanceKeeper.swift` writes. |
+| `Widgets/`, `Shared/` | Rest timer Live Activity; the widgets Next workout, This week, Next race, Last night and Last route; the controls Workout and Check in. A widget only draws a small file from the app group: `GlanceSnapshot` (`App/Sources/GlanceKeeper.swift` writes it) or a `GlanceSheet` (`App/Sources/ShelfKeeper.swift`). What they say is in StrengthPresentation, with tests. |
 | `UITests/` | XCUITest smoke: log a set offline, fix it, finish. |
 | `scripts/` | `write-secrets.sh`, `build.sh`, `archive.sh`, `check-release.sh`, `make-icon.swift`. |
 
@@ -216,7 +216,7 @@ mirroring `pwa/src/lib/mutationOps.ts` and `mutationTransport.ts`):
 `patch_session` -> `finish_session` / `discard_session` / `patch_session`,
 `insert_session_skip` -> `skip_entries`, and a weigh-in's `log_bodyweight`,
 `edit_bodyweight` and `delete_bodyweight` (an edit or removal of a queued
-weigh-in waits behind it). Check-ins, symptom episodes, plan adds and a draft's
+weigh-in waits behind it), and a pain's 0 to 10, `record_pain_check`. Check-ins, symptom episodes, plan adds and a draft's
 confirm or discard are still sent direct: the server has had mutations for them
 since 2026-12-24 (ST-151), and this app has yet to move over; training maxes (Settings) are set online, as the PWA sets
 them, until `training_maxes` has one. Rules:
@@ -642,5 +642,6 @@ flat map's; the 3D view and its film use `SceneLook`, where Sunlight is Standard
 film. After changing `native/shaders/scene.wgsl`, run `native/scripts/shaders.sh`;
 `node --test scripts/scene-shaders.test.mjs` checks the result. The Metal source ships
 in `App/Shaders` and is compiled on first use. `-short-film` (debug builds) makes a 3 s
-film for the UI test. The tests on real heights run on a Mac; on Linux set
+film for the UI test. `-demo -demo-city` (debug builds) adds a made-up run through San Francisco
+and fetches its map from the map servers, to try a city by hand. The tests on real heights run on a Mac; on Linux set
 `TERRAIN_RGBA` to a folder of unpacked tiles.

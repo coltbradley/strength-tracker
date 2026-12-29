@@ -25,6 +25,8 @@ struct ExercisePicker: View {
     @State private var found: [LibraryLift] = []
     @State private var answered = ""
     @State private var adding = false
+    /// Let go before another sheet opens: the keyboard would come up again over that one.
+    @FocusState private var isTyping: Bool
     /// Delivered once the new-exercise sheet has gone, so two sheets never close at once.
     @State private var chosen: ExerciseInfo?
 
@@ -44,7 +46,7 @@ struct ExercisePicker: View {
         Section {
             field
             ForEach(results) { x in
-                PickerRow(account: account, lift: x, isHere: choice(x.id) == .inWorkout) { if let info = shelf.info(x.id) { pick(info) } }
+                PickerRow(account: account, lift: x, isHere: choice(x.id) == .inWorkout, leave: { isTyping = false }) { if let info = shelf.info(x.id) { pick(info) } }
             }
             if shelf.index == nil {
                 Text(shelf.failed ? "The exercise list isn’t on this phone yet. It needs a connection the first time." : "Loading exercises…")
@@ -53,7 +55,10 @@ struct ExercisePicker: View {
                 Text(matches.isEmpty ? ExerciseWords.nothing(.init(query: typed)) : "Nothing else matches “\(typed)”.").foregroundStyle(Theme.textDim)
             }
             if allowsNew, !typed.isEmpty {
-                Button(matches.isEmpty ? "Add “\(typed)” as a new exercise" : "Not here? Add “\(typed)”") { adding = true }
+                Button(matches.isEmpty ? "Add “\(typed)” as a new exercise" : "Not here? Add “\(typed)”") {
+                    isTyping = false
+                    adding = true
+                }
                     .accessibilityIdentifier("new-exercise")
             }
         }
@@ -64,6 +69,7 @@ struct ExercisePicker: View {
             .autocorrectionDisabled()
             .textInputAutocapitalization(.never)
             .submitLabel(.search)
+            .focused($isTyping)
             .accessibilityIdentifier(fieldId)
             .task { await shelf.load(account, fresh: true) }
             .task(id: LibraryAsk(ask: .init(query: typed), revision: shelf.revision)) { await search(typed) }
@@ -118,6 +124,8 @@ private struct PickerRow: View {
     let lift: LibraryLift
     /// Already in the workout, so there is nothing to choose.
     let isHere: Bool
+    /// Puts the keyboard away.
+    let leave: () -> Void
     let choose: () -> Void
     /// On the row, which is on screen when it is tapped; the search field may not be.
     @State private var demo: ExerciseDemoSheet.Target?
@@ -128,7 +136,10 @@ private struct PickerRow: View {
                 .buttonStyle(.plain)
                 .disabled(isHere)
                 .accessibilityIdentifier("add-pick-\(lift.id)")
-            Button { demo = .init(id: lift.id, name: lift.name) } label: {
+            Button {
+                leave()
+                demo = .init(id: lift.id, name: lift.name)
+            } label: {
                 Image(systemName: "info.circle").font(Words.heading).foregroundStyle(Theme.textDim)
                     .frame(width: Theme.minTarget, height: Theme.minTarget)
                     .contentShape(Rectangle())

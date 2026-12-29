@@ -1,4 +1,4 @@
-// The Trends page (decision 2026-12-28, over frames R1 to R3): six short blocks
+// The Trends page (decision 2026-12-28, over frames R1 to R3): short blocks
 // that each answer one question, in the order the block's lead gives them, and
 // the pieces every chart shares. Every block is on the page in every lead.
 
@@ -7,7 +7,7 @@ import StrengthCore
 import StrengthReads
 
 public enum TrendsBlock: String, CaseIterable, Sendable, Identifiable {
-    case noticing, lifts, muscles, week, running, body
+    case noticing, lifts, running, body, season, week, muscles
     public var id: String { rawValue }
     public var title: String {
         switch self {
@@ -17,6 +17,7 @@ public enum TrendsBlock: String, CaseIterable, Sendable, Identifiable {
         case .week: "How big was the week?"
         case .running: "Running"
         case .body: "Body"
+        case .season: "Races and season"
         }
     }
 }
@@ -66,8 +67,8 @@ public struct TrendsPage: Equatable, Sendable {
 
     static func page(_ focus: Focus, _ label: String, _ note: String?) -> TrendsPage {
         let blocks: [TrendsBlock] = focus == .endurance
-            ? [.noticing, .running, .lifts, .muscles, .week, .body]
-            : [.noticing, .lifts, .muscles, .week, .running, .body]
+            ? [.noticing, .running, .lifts, .body, .season, .week, .muscles]
+            : [.noticing, .lifts, .running, .body, .season, .week, .muscles]
         return TrendsPage(focus: focus, blocks: blocks, label: label, note: note)
     }
 }
@@ -96,16 +97,17 @@ public struct WeekAxis: Equatable, Sendable {
     public init(_ window: TrendWindow) {
         let first = Dates.dayNumber(window.since) ?? 0
         mondays = (0..<max(1, window.weeks)).map { first + 7 * $0 }
+        // Over a year, January says which. Which names have room is AxisLabels'.
+        let isLong = mondays.count > 53
         var last = "", ticks: [Tick] = []
         for monday in mondays {
-            let label = String(Dates.shortDay(Dates.day(fromNumber: monday)).suffix(3))
+            let day = Dates.day(fromNumber: monday), month = day.dropFirst(5).prefix(2)
+            let label = isLong && month == "01" ? String(day.prefix(4)) : String(Dates.shortDay(day).suffix(3))
             // The first week may be the tail of a month: its label would crowd the next.
             if label != last, !last.isEmpty { ticks.append(Tick(day: monday, label: label)) }
             last = label
         }
-        // Nor has a month that has only just begun room for its name: it was cut to "D…".
-        let end = mondays.last! + 7, room = (end - mondays[0]) / 9
-        self.ticks = ticks.filter { end - $0.day > room }
+        self.ticks = ticks
     }
 
     /// First day to the day after the last.
@@ -162,7 +164,7 @@ public enum TrendsText {
     }
 
     /// "1 run", "3 runs".
-    static func count(_ n: Int, _ one: String, _ many: String? = nil) -> String {
+    public static func count(_ n: Int, _ one: String, _ many: String? = nil) -> String {
         "\(n) \(n == 1 ? one : many ?? one + "s")"
     }
 

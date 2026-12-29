@@ -235,6 +235,8 @@ const PROMPT_HASHES: Record<string, string> = {
   "2026-12-25.1": "dae0ff8586e4ae394136641aaf6cd11df897742c57d151e4c58d41e067fed371",
   // ST-53: a human running coach's plan is protected.
   "2026-12-25.2": "c989e6a591aa81cc191f54e5f50c85a61a931be72c642d3bb9a06ab3a41b5316",
+  // feat/run-status: lead with a run's own line; record a race they name.
+  "2026-12-28.1": "8cd0d062f86e7e89ef7eaa9254bc28ce43d66c1fcf7936ffdbe7e78f79b5cc96",
 };
 
 Deno.test("TP-8: PROMPT_VERSION is bumped with every change to the prompt's text", async () => {

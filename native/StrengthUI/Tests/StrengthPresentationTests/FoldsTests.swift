@@ -18,7 +18,9 @@ private func condition(_ title: String, _ state: ConditionRow.State) -> Conditio
     @Test("nothing chosen: each section is as it starts") func starts() {
         #expect(Folds.isOpen(.planDay, in: "") && Folds.isOpen(.sessionLifts, in: ""))
         #expect(!Folds.isOpen(.phaseMoves, in: "") && !Folds.isOpen(.loadFormula, in: "") && !Folds.isOpen(.list("distance"), in: ""))
-        for block in TrendsBlock.allCases { #expect(Folds.isOpen(.trends(block), in: "")) }
+        // Trends asks for little reading: the week and the muscles wait behind a sentence.
+        #expect(TrendsBlock.allCases.filter { !Folds.isOpen(.trends($0), in: "") } == [.week, .muscles])
+        #expect(!Folds.isOpen(.longerLoad, in: ""))
     }
 
     @Test("a choice is kept by kind, beside the others, and only while it differs") func kept() {
@@ -63,13 +65,5 @@ private func condition(_ title: String, _ state: ConditionRow.State) -> Conditio
         let groups = [ConditionGroup(title: "All of these", rows: [condition("12 sessions done", .met), condition("Squat at 140 kg", .notMet)])]
         #expect(Folds.met(groups) == "1 of 2 were met")
         #expect(Folds.conditions(groups) == "12 sessions done · Squat at 140 kg")
-    }
-
-    @Test("Trends says where the lifts stand") func panel() {
-        func row(_ name: String, _ status: String) -> LiftRow { LiftRow(id: name, exerciseId: name, name: name, value: "100 kg", status: status) }
-        let model = StrengthPanelModel(lifts: [row("Squat", "Steady"), row("Bench", "Up"), row("Row", "Steady"), row("Press", "Too few weeks to say")], benchmarks: [])
-        #expect(model.line == "Up: Bench. Steady: Squat and Row.")
-        #expect(StrengthPanelModel(lifts: [row("Press", "Too few weeks to say")], benchmarks: []).line == "Press 100 kg")
-        #expect(StrengthPanelModel(lifts: [], benchmarks: []).line == StrengthPanelModel.empty)
     }
 }

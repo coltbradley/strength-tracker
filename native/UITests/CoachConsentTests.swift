@@ -29,7 +29,10 @@ final class CoachConsentTests: XCTestCase {
     func answer(_ id: String, _ app: XCUIApplication) {
         let button = app.buttons[id]
         XCTAssertTrue(button.waitForExistence(timeout: 5))
-        for _ in 0..<3 where !button.isHittable { app.swipeUp() }
+        for _ in 0..<3 {
+            guard !button.isHittable else { break }
+            app.swipeUp()
+        }
         button.tap()
     }
 

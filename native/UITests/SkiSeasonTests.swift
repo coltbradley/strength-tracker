@@ -39,7 +39,8 @@ final class SkiSeasonTests: XCTestCase {
     private func reach(_ e: XCUIElement, in app: XCUIApplication) {
         // Toward it: a swipe for the thing above may have gone past this one, more so
         // when a film from an earlier test still has its chip over the tabs.
-        for _ in 0..<16 where !(e.exists && e.isHittable) {
+        for _ in 0..<16 {
+            guard !(e.exists && e.isHittable) else { break }
             if e.exists, e.frame.midY < app.frame.midY { app.swipeDown(velocity: .slow) } else { app.swipeUp(velocity: .slow) }
         }
         XCTAssertTrue(e.exists && e.isHittable, "\(e) out of reach")
@@ -60,7 +61,7 @@ final class SkiSeasonTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(entry.frame.height, 44)
         shot(app, "ski-season-entry", more.isEmpty ? theme : "large")
         reach(entry, in: app)
-        entry.tap()
+        entry.tapAtRest()
         XCTAssertTrue(app.staticTexts["ski-season-count"].waitForExistence(timeout: 8))
         return app
     }
@@ -95,7 +96,10 @@ final class SkiSeasonTests: XCTestCase {
 
         // A day opens its own page, and back is the season.
         let day = app.buttons["ski-season-day-a-ski"]
-        for _ in 0..<4 where !(day.exists && day.isHittable) { app.swipeDown() }
+        for _ in 0..<4 {
+            guard !(day.exists && day.isHittable) else { break }
+            app.swipeDown()
+        }
         XCTAssertGreaterThanOrEqual(day.frame.height, 44)
         day.tap()
         XCTAssertTrue(app.descendants(matching: .any)["ski-descent"].firstMatch.waitForExistence(timeout: 8))
@@ -107,7 +111,10 @@ final class SkiSeasonTests: XCTestCase {
         XCTAssertTrue(choose.waitForExistence(timeout: 8))
         // Clear of the bar: behind it, it is still called hittable, and the tap lands on the bar.
         let bar = app.navigationBars.firstMatch
-        for _ in 0..<8 where !choose.isHittable || (bar.exists && choose.frame.minY < bar.frame.maxY) { app.swipeDown() }
+        for _ in 0..<8 {
+            guard !choose.isHittable || (bar.exists && choose.frame.minY < bar.frame.maxY) else { break }
+            app.swipeDown()
+        }
         XCTAssertTrue(choose.isHittable && !(bar.exists && choose.frame.minY < bar.frame.maxY), "the season's menu is not reached")
         XCTAssertGreaterThanOrEqual(choose.frame.height, 44 - 0.001) // 43.99999999999999 is 44
         // "Season, 2026/27": the one before it is "2025/26".

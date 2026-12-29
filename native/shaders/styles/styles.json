@@ -1,0 +1,480 @@
+{
+  "all": {
+    "clouds": [
+      null,
+      0,
+      null,
+      null
+    ],
+    "cool": [
+      null,
+      null,
+      null,
+      -9
+    ],
+    "skyC": [
+      null,
+      null,
+      null,
+      0
+    ],
+    "disc": [
+      null,
+      null,
+      null,
+      0
+    ]
+  },
+  "paper": {
+    "style": [
+      3,
+      11,
+      0.35,
+      0
+    ],
+    "flakes": false,
+    "wide": 1.1,
+    "trees": 0.3,
+    "inks": [
+      "#5f8f86",
+      "#a9bd95",
+      "#ecd9ae",
+      "#fdf8ee",
+      "#6b6488",
+      "#fffdf6",
+      "#cdbfae",
+      "#f6ecdc"
+    ],
+    "water": "#3f7f96",
+    "forestA": "#4f7f63",
+    "lawn": "#8fb27c",
+    "paving": "#efe2cc",
+    "plants": [
+      "#3f7257",
+      "#4f8465",
+      "#356650",
+      "#5d9070",
+      "#7d9a6c",
+      "#6d8a5f",
+      "#cfc3b0",
+      "#b9ad9b"
+    ],
+    "wallA": "#fffaf0",
+    "wallB": "#efe2cd",
+    "roof": "#fffdf7",
+    "street": "#d8c5a6/1",
+    "trail": "#fffdf4",
+    "trailEdge": "#8a7a62/0.5",
+    "lineC": "#f0442a",
+    "lineEdge": "#fffdf6",
+    "lineRim": "#6b3a30",
+    "nameInk": "#3a3344",
+    "nameEdge": "#fffaf0/0.92",
+    "places": {
+      "city": {
+        "style": [
+          3,
+          12,
+          0.3,
+          0
+        ],
+        "inks": [
+          "#e9cfa6",
+          "#eebf8c",
+          "#e69a72",
+          "#d57a62",
+          "#6b6488",
+          "#fffdf6",
+          "#cdbfae",
+          "#f6ecdc"
+        ],
+        "forestA": "#5f9170"
+      },
+      "alpine": {
+        "style": [
+          3,
+          14,
+          0.35,
+          0
+        ],
+        "inks": [
+          "#6d9a80",
+          "#c3bd8d",
+          "#d9a883",
+          "#fdf6ec",
+          "#6b6488",
+          "#fffdf6",
+          "#cbb9b2",
+          "#f6ecdc"
+        ]
+      },
+      "ski": {
+        "style": [
+          3,
+          14,
+          0.2,
+          0
+        ],
+        "inks": [
+          "#cfe2f0",
+          "#deebf5",
+          "#eef5fa",
+          "#ffffff",
+          "#6377a8",
+          "#ffffff",
+          "#b7c7d8",
+          "#f1f4f7"
+        ],
+        "forestA": "#3f6f78",
+        "plants": [
+          "#2f6068",
+          "#3a6f76",
+          "#28555f",
+          "#447a80",
+          "#3a6f76",
+          "#3a6f76",
+          "#90a0b0",
+          "#8090a0"
+        ],
+        "trail": "#ffffff",
+        "trailEdge": "#5f86b4/0.7"
+      }
+    }
+  },
+  "gouache": {
+    "style": [
+      4,
+      1,
+      0.42,
+      0
+    ],
+    "flakes": false,
+    "wide": 1.15,
+    "inks": [
+      "#e9b655",
+      "#4e7a45",
+      "#d98d5e",
+      "#fff3dc",
+      "#4a4f8c",
+      "#3f93a5",
+      "#fbe0a8",
+      "#ffe2a0"
+    ],
+    "water": "#2f86a0",
+    "paving": "#f1d9a8",
+    "lawn": "#8fae52",
+    "plants": [
+      "#2f6045",
+      "#3c7049",
+      "#27543f",
+      "#4c7f4a",
+      "#8a9450",
+      "#74854a",
+      "#c99a72",
+      "#a87f60"
+    ],
+    "wallA": "#fbe6bd",
+    "wallB": "#e08f63",
+    "roof": "#fff0cf",
+    "street": "#b7805f/1",
+    "trail": "#fff0c8",
+    "trailEdge": "#7a4a2c/0.5",
+    "lineC": "#e8301c",
+    "lineEdge": "#fff0d0/0.4",
+    "lineRim": "#4a1a18",
+    "nameInk": "#2c2440",
+    "nameEdge": "#fff4da/0.92",
+    "places": {
+      "alpine": {
+        "inks": [
+          "#d6b15e",
+          "#3f7359",
+          "#f0c79c",
+          "#fff6e6",
+          "#4b5a9c",
+          "#2f7fa8",
+          "#ffdcae",
+          "#ffe9b8"
+        ],
+        "water": "#25929b",
+        "paving": "#f6dfb8"
+      },
+      "ski": {
+        "inks": [
+          "#fff3dd",
+          "#23566b",
+          "#c98f78",
+          "#fff4e0",
+          "#94b2e8",
+          "#1f6fae",
+          "#ffe3b4",
+          "#fff0c4"
+        ],
+        "plants": [
+          "#1d4a5c",
+          "#255a68",
+          "#173f52",
+          "#2f6670",
+          "#255a68",
+          "#255a68",
+          "#8c8c9c",
+          "#7c7c90"
+        ],
+        "trail": "#ffffff",
+        "trailEdge": "#4a7cc0/0.6",
+        "paving": "#fdeed2",
+        "style": [
+          4,
+          0.72,
+          0.38,
+          0
+        ]
+      }
+    }
+  },
+  "oil": {
+    "style": [
+      5,
+      1,
+      0.34,
+      0
+    ],
+    "flakes": false,
+    "wide": 1.25,
+    "inks": [
+      "#c99a55",
+      "#3f6a50",
+      "#a07a70",
+      "#fbeedb",
+      "#4b3f96",
+      "#2f8fa6",
+      "#f7b98a",
+      "#ffdc98"
+    ],
+    "water": "#2f7f8f",
+    "paving": "#b98a72",
+    "lawn": "#8f9a4a",
+    "trail": "#ffe6bd",
+    "trailEdge": "#e8603c/0.45",
+    "plants": [
+      "#3f7355",
+      "#4f8259",
+      "#33634f",
+      "#66904f",
+      "#8a8f4a",
+      "#74823f",
+      "#a98676",
+      "#8a6c66"
+    ],
+    "wallA": "#f6d7ab",
+    "wallB": "#cf8064",
+    "roof": "#c9a89a",
+    "street": "#8a6570/1",
+    "lineC": "#ff4a1e",
+    "lineEdge": "#2b1f45/0.55",
+    "lineRim": "#1d1430",
+    "nameInk": "#fff3dc",
+    "nameEdge": "#2c1f3d/0.92",
+    "places": {
+      "alpine": {
+        "inks": [
+          "#bd9a5a",
+          "#446f58",
+          "#b58e80",
+          "#fff2e2",
+          "#4f449a",
+          "#3092ac",
+          "#f8c09a",
+          "#ffe0a4"
+        ],
+        "water": "#2a9a9a"
+      },
+      "ski": {
+        "style": [
+          5,
+          0.72,
+          0.3,
+          0
+        ],
+        "inks": [
+          "#f6ead9",
+          "#24485a",
+          "#9c8088",
+          "#fbf0e0",
+          "#7472c4",
+          "#5cb4d0",
+          "#f9c8a6",
+          "#ffe4b4"
+        ],
+        "plants": [
+          "#2a5a5c",
+          "#346a66",
+          "#234c52",
+          "#3f7668",
+          "#346a66",
+          "#346a66",
+          "#8d8698",
+          "#7c7688"
+        ],
+        "trail": "#fff6e6",
+        "paving": "#dcb09c"
+      },
+      "city": {
+        "inks": [
+          "#d0a060",
+          "#4f8056",
+          "#a8806f",
+          "#fbeedb",
+          "#51479a",
+          "#3594ac",
+          "#f8c296",
+          "#ffe0a2"
+        ],
+        "roof": "#f3d3b0"
+      }
+    }
+  },
+  "inkwash": {
+    "style": [
+      1,
+      0,
+      0,
+      0
+    ],
+    "flakes": false,
+    "wide": 1.05,
+    "inks": [
+      "#f8f3e6",
+      "#23242c",
+      "#9dbd92",
+      "#f3dfb4",
+      "#000000",
+      "#b9bccb",
+      "#c3d3da",
+      "#000000"
+    ],
+    "water": "#8dbcd0",
+    "paving": "#efe4d2",
+    "lawn": "#c9d6b0",
+    "plants": [
+      "#ffffff",
+      "#ffffff",
+      "#ffffff",
+      "#ffffff",
+      "#ffffff",
+      "#ffffff",
+      "#ffffff",
+      "#ffffff"
+    ],
+    "wallA": "#ffffff",
+    "wallB": "#e8ddc8",
+    "roof": "#ffffff",
+    "street": "#d2c4ab/1",
+    "trail": "#4a4640",
+    "trailEdge": "#f8f3e6/0.6",
+    "lineC": "#e02a1e",
+    "lineEdge": "#fbf7ea",
+    "lineRim": "#23242c",
+    "nameInk": "#1c1c24",
+    "nameEdge": "#fbf7ea/0.94",
+    "places": {
+      "ski": {
+        "trail": "#ffffff",
+        "trailEdge": "#53698a/0.7",
+        "inks": [
+          "#fbfaf5",
+          "#222a3a",
+          "#a5bcc6",
+          "#ffffff",
+          "#000000",
+          "#b4c3dc",
+          "#bdd2e2",
+          "#000000"
+        ]
+      }
+    }
+  },
+  "model": {
+    "style": [
+      2,
+      0,
+      0.45,
+      0
+    ],
+    "flakes": false,
+    "wide": 1.15,
+    "inks": [
+      "#b9c46a",
+      "#5f8f4c",
+      "#b9a792",
+      "#fbfcff",
+      "#d9c7b4",
+      "#7a543c",
+      "#b98a62",
+      "#f3e8dc"
+    ],
+    "water": "#3f9fc0",
+    "paving": "#e6d8c4",
+    "lawn": "#86b85a",
+    "plants": [
+      "#3f7f45",
+      "#559350",
+      "#33703f",
+      "#6aa354",
+      "#93a355",
+      "#7e934d",
+      "#c2b7ab",
+      "#a59a90"
+    ],
+    "wallA": "#fbf3e6",
+    "wallB": "#eeb796",
+    "roof": "#fdf8f0",
+    "street": "#a99c92/1",
+    "trail": "#f6e6c4",
+    "trailEdge": "#6d5a3c/0.5",
+    "lineC": "#ff4a1c",
+    "lineEdge": "#fffaf0",
+    "lineRim": "#5a2414",
+    "nameInk": "#3a2f2a",
+    "nameEdge": "#fffaf0/0.94",
+    "places": {
+      "ski": {
+        "inks": [
+          "#f2f6fb",
+          "#4a7f78",
+          "#a7a4ae",
+          "#ffffff",
+          "#b9c7d6",
+          "#7d6558",
+          "#a98f7e",
+          "#e6edf3"
+        ],
+        "plants": [
+          "#2f6b62",
+          "#3d7d70",
+          "#285c57",
+          "#4b8a78",
+          "#3d7d70",
+          "#3d7d70",
+          "#9aa0aa",
+          "#8a909c"
+        ],
+        "trail": "#ffffff",
+        "trailEdge": "#6f97c8/0.7"
+      },
+      "alpine": {
+        "inks": [
+          "#c6bd74",
+          "#55875a",
+          "#d2bba8",
+          "#fbfcff",
+          "#cfc6c2",
+          "#6f5a50",
+          "#a58c78",
+          "#efe9e6"
+        ],
+        "water": "#2fb0b4"
+      }
+    }
+  }
+}

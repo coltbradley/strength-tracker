@@ -109,6 +109,7 @@ export const BUDGETS = {
   ...both("v_weekly_summary", 3500, "app_tz per set row; service path materializes every user's weeks before the user_id filter"),
   ...both("v_weekly_fractional_sets", 2500, "one row per set per muscle (~43,000 rows here), app_tz per row"),
   ...both("v_weekly_volume", 1000, "app_tz per set row"),
+  ...both("v_weekly_pattern_sets", 1500, "v_weekly_volume with a movement per lift and week"),
   ...both("v_strength_gate_inputs", 2500, "one row per lift per session over all history (~3,900 here) from four linear passes over working sets; get_strength_status reads four weeks of it, timed separately"),
   "get_strength_status gate read": { ms: 2000, reason: "the baseline_date filter cannot reach below the windows (each baseline's inputs depend on the sessions after it), so this costs the same as the full service read" },
   // ST-138 / #85: re-measured 2026-12-08 against this table's own rule
@@ -165,6 +166,10 @@ export const BUDGETS = {
   // loaded Mac (2026-12-09), inside the scaled budget. #205 added coach_fuel
   // (the last long runs and guardrail_allowed_actions for kind fuel).
   ...both("coach_state", 5000, "the whole state document: v_strength_fatigue_flags (v_adherence in full), v_legs_weekly, v_strength_benchmarks, v_wellbeing_signals, v_training_gaps, the load rollups and lines, the Strength panel, coach_safety, phase gates, guardrail_allowed_actions for strength and running, coach_fuel (v_fuel_history and the fuel kind) and the last three adaptation_outcomes, every one read in full for the athlete"),
+  // feat/run-status, measured 2026-12-28 in the cloud container, runner scale
+  // 0.76-0.81.
+  ...both("run_facts", 1000, "210 days of runs, each with its eligibility, annotation and strap evidence; 410 ms with no statistics, straight after a bulk load"),
+  ...both("coach_run_statuses, 7 h run and A race", 1200, "the last two runs' statuses: 210 days of run_facts, the like runs' samples in 30 s pieces, the plan matches and the spike baseline"),
   // ST-52. On request, once per review.
   ...both("block_review_evidence", 5000, "one athlete's 16-week window: v_strength_fatigue_flags (v_adherence in full), v_weekly_fractional_sets, v_strength_benchmark_points, v_run_domain_time and v_integration_health"),
   // #205: the same document with an A race inside ultra.fuelling's window,
@@ -1324,6 +1329,40 @@ export async function listProbes(db, userId = MAIN_USERS[0].id) {
     { name: "protein_target (service)", object: "protein_target", role: "service_role",
       sql: `select length(public.protein_target(${U}, true)::text)` },
   );
+  // feat/run-status. run_status is a run's page and the phone's Today (a read of
+  // its own, so neither waits for it); coach_state calls both coach reads on
+  // every turn, timed inside it above. The A race makes every finding apply,
+  // and the run added is 7 h at a 2 s stride: the longest anyone has.
+  const raceAhead = (work) => `do $$ declare v uuid; who text := current_user; begin
+              -- Written as a sync writes it; read as the probe's role.
+              perform set_config('role', 'none', true);
+              insert into public.events (user_id, kind, name, event_on, priority, distance_km, ascent_m, descent_m)
+              values (${U}, 'race', 'view-perf ultra', current_date + 30, 'A', 50, 2000, 2000);
+              insert into public.activities (user_id, source, external_id, sport, started_at, elapsed_s, moving_s, distance_m, ascent_m, descent_m, avg_hr)
+              values (${U}, 'manual', 'view-perf-7h', 'run', now() - interval '1 minute', 25200, 25200, 63000, 1500, 1500, 140) returning id into v;
+              insert into public.activity_streams (activity_id, user_id, channel, unit, samples, sample_count, stride_s)
+              select v, ${U}, c.channel, c.unit, array(select case c.channel when 'time' then g * 2 when 'distance' then g * 5
+                       when 'altitude' then 300 + 60 * sin(g / 120.0) else 140 end::float8 from generate_series(0, 12599) g), 12600, 2
+                from (values ('time', 's'), ('distance', 'm'), ('altitude', 'm'), ('heart_rate', 'bpm'), ('gct_balance', 'pct')) c(channel, unit);
+              perform set_config('role', who, true);
+              ${work}
+            end $$`;
+  probes.push(...["rls", "service"].flatMap((as) => [
+    ["run_status", `perform public.run_status(${U}, v);`],
+    ["coach_run_statuses", `perform public.coach_run_statuses(${U});`],
+    ["race_readiness", `perform public.race_readiness(${U});`],
+    ["coach_race_readiness", `perform public.coach_race_readiness(${U});`],
+  ].map(([f, work]) => ({
+    name: `${f}, 7 h run and A race (${as})`, object: f, role: as === "rls" ? "authenticated" : "service_role", sql: raceAhead(work),
+  }))));
+  // On track, once the card is up: the long runs of two stretches of 42 days, 24 at most.
+  probes.push({ name: "runs_held, 24 long runs (rls)", object: "runs_held", role: "authenticated",
+    sql: `select * from public.runs_held(array(select id from public.v_live_activities a where user_id = ${U} and exists (select 1 from public.activity_streams s where s.activity_id = a.id and s.channel = 'time') order by moving_s desc nulls last limit 24))` });
+  probes.push(...["rls", "service"].map((as) => ({
+    name: `run_facts (${as})`, object: "run_facts", role: as === "rls" ? "authenticated" : "service_role",
+    // The widest any reader asks for: a run's status, 210 days back.
+    sql: `select * from public.run_facts(${U}, current_date - 210, current_date)`,
+  })));
   // ST-52: read when a review is asked for, never per turn. The longest custom
   // window; a phase run adds its gates (evaluate_gate, timed in coach_state).
   probes.push(...["rls", "service"].map((as) => ({

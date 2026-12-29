@@ -67,6 +67,73 @@ public struct TerrainCamera: Equatable, Sendable {
         if let ground = model.height(x: target.x, z: target.z) { target.y = ground }
     }
 
+    /// Two fingers: the ground seen at `from` comes to lie at `to`, and nearer
+    /// and turned around that place. A place in the sky holds nothing, so then
+    /// it is the middle that stays.
+    public mutating func hold(_ from: SIMD2<Float>, to: SIMD2<Float>, closer by: Float = 1, turned: Float = 0, farthest: Float,
+                              width: Float, height: Float, over model: TerrainModel) {
+        guard by > 0 else { return }
+        // What is on the screen may have been tilted up over a hill.
+        var now = above(model)
+        guard let p = now.ground(at: from, width: width, height: height, model) else {
+            turn += turned
+            pinch(by, farthest: farthest)
+            slide(x: to.x - from.x, y: to.y - from.y, height: height, over: model)
+            return
+        }
+        if from != to {
+            let ray = now.ray(to, width: width, height: height), eye = now.position
+            guard ray.y < -0.1 else { return }
+            let q = eye + ray * ((p.y - eye.y) / ray.y)
+            now.target += SIMD3(p.x - q.x, 0, p.z - q.z)
+        }
+        let off = now.target - p, c = cosine(turned), s = sine(turned), k = min(farthest, max(Self.closest, now.distance / by)) / now.distance
+        now.turn += turned
+        now.target = p + SIMD3(off.x * c + off.z * s, off.y, off.z * c - off.x * s) * k
+        now.distance *= k
+        // What it looks at is moved back to the ground along the view, which
+        // changes nothing that is seen; a little at a time, for the line is as
+        // wide as this is far.
+        if let middle = now.ground(at: SIMD2(width, height) / 2, width: width, height: height, model) {
+            let eye = now.position, d = middle - eye, long = (d * d).sum().squareRoot()
+            now.distance = min(farthest, max(Self.closest, min(now.distance * 1.04, max(now.distance * 0.96, long))))
+            now.target = eye - now.outward * now.distance
+        }
+        let reach = model.reach
+        now.target.x = min(reach.x, max(-reach.x, now.target.x))
+        now.target.z = min(reach.z, max(-reach.z, now.target.z))
+        self = now
+    }
+
+    /// Which way a point of the screen looks, one unit long.
+    private func ray(_ at: SIMD2<Float>, width: Float, height: Float) -> SIMD3<Float> {
+        let scale = tangent(Self.view / 2) / (height / 2)
+        return TerrainModel.unit(right * ((at.x - width / 2) * scale) + up * ((height / 2 - at.y) * scale) - outward)
+    }
+
+    /// The ground seen at a point of the screen, or beside the block the level of what is looked at.
+    func ground(at: SIMD2<Float>, width: Float, height: Float, _ model: TerrainModel) -> SIMD3<Float>? {
+        let eye = position, ray = ray(at, width: width, height: height), step: Float = 0.05
+        guard ray.y < -0.02 else { return nil }
+        // Nothing stands above the highest ground.
+        var t = max(0, (model.highest - eye.y) / ray.y), before = t
+        let end = -eye.y / ray.y
+        while t < end + step {
+            let p = eye + ray * t
+            if let ground = model.height(x: p.x, z: p.z), p.y <= ground {
+                var (out, under) = (before, t)
+                for _ in 0..<12 {
+                    let m = (out + under) / 2, q = eye + ray * m
+                    if let g = model.height(x: q.x, z: q.z), q.y <= g { under = m } else { out = m }
+                }
+                return eye + ray * under
+            }
+            (before, t) = (t, t + step)
+        }
+        let flat = (target.y - eye.y) / ray.y
+        return ray.y < -0.1 && flat > 0 ? eye + ray * flat : nil
+    }
+
     /// The view became taller or lower: the same ground at the same size, moved
     /// by this many points of the screen.
     public func resized(from old: Float, to new: Float, movedX x: Float = 0, y: Float = 0) -> TerrainCamera {
@@ -75,6 +142,13 @@ public struct TerrainCamera: Equatable, Sendable {
         out.distance = max(Self.closest, distance * new / old)
         out.target += (up * y - right * x) * Self.pointSize(at: out.distance, height: new)
         return out
+    }
+
+    /// The phone was turned: the ground stays as large as it was, but never
+    /// smaller than where the whole of the way fills the new shape.
+    public func turned(from old: Float, to new: Float, home: TerrainCamera) -> TerrainCamera {
+        let same = resized(from: old, to: new)
+        return same.distance > home.distance ? home : same
     }
 
     /// Tilted up until it clears the ground beneath it.

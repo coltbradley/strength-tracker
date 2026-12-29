@@ -31,7 +31,6 @@ public struct RunningZonesScreen: View {
 
 struct RunningZonesView: View {
     let model: RunningZonesModel
-    private let columns = cardColumns(minimum: 340)
 
     var body: some View {
         ScrollView {
@@ -54,7 +53,7 @@ struct RunningZonesView: View {
                     }
                 }
                 Text("Your thresholds").font(Words.title).accessibilityAddTraits(.isHeader)
-                LazyVGrid(columns: columns, spacing: 16) {
+                EvenGrid.cards(minimum: 340) {
                     ForEach(model.thresholds) { t in
                         CardFrame(title: t.name) {
                             HStack(alignment: .firstTextBaseline) {
@@ -67,7 +66,7 @@ struct RunningZonesView: View {
                     }
                 }
                 Text("The zones they give").font(Words.title).accessibilityAddTraits(.isHeader)
-                LazyVGrid(columns: columns, spacing: 16) {
+                EvenGrid.cards(minimum: 340) {
                     ForEach(model.tables) { table in
                         CardFrame(title: table.title) {
                             ForEach(table.rows) { row in

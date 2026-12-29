@@ -1,5 +1,5 @@
-// The Trends page (ST-134, TP-15; decision 2026-12-28) and the two pages
-// behind it, training load and running. Read-only. Every word, number and
+// The Trends page (ST-134, TP-15; decision 2026-12-28), and the pieces of the
+// charts the pages behind it share. Read-only. Every word, number and
 // stacking position is decided in StrengthPresentation. Nothing rests on
 // colour alone: a bar's parts keep one order named in its key, estimates are
 // striped, lines differ in weight, and every detail chart has its newest week
@@ -20,8 +20,7 @@ public struct TrainingTrendsScreen: View {
     let today: String
     let reload: Int
     let openLift: ((String, String) -> Void)?
-    let openLifts: () -> Void
-    let openLoad: () -> Void
+    let openStrength: () -> Void
     let openRunning: () -> Void
     let openBody: () -> Void
     let openSeason: (() -> Void)?
@@ -35,19 +34,21 @@ public struct TrainingTrendsScreen: View {
         case loaded(NoticingModel?, String?)
     }
 
+    @Environment(\.trackWeekStart) private var weekStart
     @State private var page: TrendsPage?
     @State private var leadBanner: String?
     @State private var noticed = Noticed.loading
     @State private var notices = NoticePlace()
     @State private var settled: Set<TrendsBlock> = []
     @State private var hasWaited = false
-    @AppStorage(RunRange.key) private var runRange = RunRange.week
+    /// Chosen on the Strength page: both answer over the same weeks.
+    @AppStorage(LookBack.strength.key) private var liftRange = LookBack.strength.start
 
     /// `today` is the athlete's local date. `openLift` gets an exercise's id
     /// and name; without it a lift is not a button. An app with no sidebar
     /// passes `openSeason` too, and one with the page of a week `openReview`.
     public init(reads: any TrainingTrendsReads, timeZone: TimeZone, unit: LoadUnit, today: String, reload: Int,
-                openLift: ((String, String) -> Void)? = nil, openLifts: @escaping () -> Void, openLoad: @escaping () -> Void,
+                openLift: ((String, String) -> Void)? = nil, openStrength: @escaping () -> Void,
                 openRunning: @escaping () -> Void, openBody: @escaping () -> Void, openSeason: (() -> Void)? = nil,
                 openReview: (() -> Void)? = nil, openYear: (() -> Void)? = nil, openBothSides: (() -> Void)? = nil) {
         self.reads = reads
@@ -56,8 +57,7 @@ public struct TrainingTrendsScreen: View {
         self.today = today
         self.reload = reload
         self.openLift = openLift
-        self.openLifts = openLifts
-        self.openLoad = openLoad
+        self.openStrength = openStrength
         self.openRunning = openRunning
         self.openBody = openBody
         self.openSeason = openSeason
@@ -71,10 +71,10 @@ public struct TrainingTrendsScreen: View {
             VStack(alignment: .leading, spacing: 16) {
                 if let page {
                     if let openYear { YearLink(open: openYear) }
-                    LazyVGrid(columns: cardColumns(minimum: 420), spacing: 16) {
-                        ForEach(page.shown(notices)) { block($0) }
+                    EvenGrid.cards(minimum: 420) {
+                        ForEach(page.shown(notices)) { block($0, page) }
                     }
-                    footer(page)
+                    links(page)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -138,7 +138,7 @@ public struct TrainingTrendsScreen: View {
         }
     }
 
-    @ViewBuilder func block(_ block: TrendsBlock) -> some View {
+    @ViewBuilder func block(_ block: TrendsBlock, _ page: TrendsPage) -> some View {
         switch block {
         case .noticing: noticing
         case .lifts: lifts
@@ -146,6 +146,7 @@ public struct TrainingTrendsScreen: View {
         case .week: week
         case .running: running
         case .body: bodySignals
+        case .season: season(page)
         }
     }
 
@@ -160,17 +161,18 @@ public struct TrainingTrendsScreen: View {
     /// The room a block's read keeps: a closed one needs only its line's.
     func holds(_ whole: CGFloat, _ isOpen: Bool) -> CGFloat { !isOpen ? 22 : isShown ? whole : 80 }
 
+    /// The Strength page's own answer: the newest session's estimate, what moved, and since when.
     var lifts: some View {
-        let reads = reads, window = TrendWindow.ending(today, weeks: 26)
+        let reads = reads, window = MainLifts.window(today)
         return FoldCard(title: TrendsBlock.lifts.title, fold: .trends(.lifts)) { isOpen in
             BlockRead(reload: reload, timeZone: timeZone, holds: holds(320, isOpen), settled: { settled.insert(.lifts) },
                       load: { await reads.strengthPanel(window) }) { data in
-                let model = StrengthPanelModel.build(data, unit: unit)
-                if isOpen { LiftsBlock(model: model, weeks: data.window.weeks, openLift: openLift) } else { FoldLine(model.line) }
+                let model = MainLifts.build(data, range: liftRange, unit: unit)
+                if isOpen { MainLiftList(model: model, openLift: openLift) } else { FoldLine(model.line) }
             }
             if isOpen {
                 Divider()
-                CardLink("All lifts", action: openLifts).accessibilityIdentifier("open-lift-trends")
+                CardLink("More about strength", action: openStrength).accessibilityIdentifier("open-strength")
             }
         }
     }
@@ -204,30 +206,43 @@ public struct TrainingTrendsScreen: View {
                 BlockRead(reload: reload, timeZone: timeZone, holds: 22, load: { await reads.lifting(window) }) { data in
                     Text(LiftedText.lastWeek(data, unit: unit)).font(Words.plainStrong).monospacedDigit().fixedSize(horizontal: false, vertical: true)
                 }
-                if let openReview {
-                    Divider()
-                    CardLink("Your week in review", action: openReview).accessibilityIdentifier("open-week-review")
-                }
                 Divider()
-                CardLink("More about training load", action: openLoad).accessibilityIdentifier("open-load")
-                if let openBothSides {
-                    Divider()
-                    CardLink(BothSides.title, action: openBothSides).accessibilityIdentifier("open-both-sides")
+                FoldSection("The longer view", line: "Each week against your usual range", fold: .longerLoad) {
+                    LongerLoad(reads: reads, timeZone: timeZone, today: today, reload: reload)
                 }
             }
         }
     }
 
+    /// One line, and the page: the week's own totals are in Record.
     var running: some View {
-        FoldCard(title: TrendsBlock.running.title, fold: .trends(.running)) { isOpen in
-            RunTotalsView(reads: reads, range: $runRange, timeZone: timeZone, today: today, reload: reload, isOpen: isOpen,
-                          holds: holds(360, isOpen), settled: { settled.insert(.running) })
-            if isOpen {
-                Divider()
-                CardLink("More about running", action: openRunning).accessibilityIdentifier("open-running")
+        let reads = reads, zone = timeZone, today = today, weekStart = weekStart
+        return CardFrame(title: TrendsBlock.running.title) {
+            BlockRead(reload: reload, timeZone: timeZone, holds: 22, settled: { settled.insert(.running) }, load: {
+                await reads.runHistory(today: today).map {
+                    Cached(value: RunTotalsModel.build($0.value, timeZone: zone, startsOn: weekStart)?.page(.month)?.line(.month), fetchedAt: $0.fetchedAt, stale: $0.stale)
+                }
+            }) { line in
+                Text(line ?? RunTotalsModel.empty).font(Words.plainStrong).monospacedDigit().fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("running-line")
             }
+            Divider()
+            CardLink("More about running", action: openRunning).accessibilityIdentifier("open-running")
         }
     }
+
+    @ViewBuilder func season(_ page: TrendsPage) -> some View {
+        if let openSeason {
+            VStack(alignment: .leading, spacing: 4) {
+                CardLink(TrendsBlock.season.title, action: openSeason).accessibilityIdentifier("open-season")
+                NoteText(focus(page))
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .screenCard()
+        }
+    }
+
+    func focus(_ page: TrendsPage) -> String { [page.label + ".", page.note, leadBanner].compactMap { $0 }.joined(separator: " ") }
 
     var bodySignals: some View {
         let reads = reads, window = TrendWindow.ending(today, weeks: 4)
@@ -247,103 +262,38 @@ public struct TrainingTrendsScreen: View {
         }
     }
 
-    @ViewBuilder func footer(_ page: TrendsPage) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            if let openSeason { CardLink("Season and plan", action: openSeason).accessibilityIdentifier("open-season") }
-            NoteText([page.label + ".", page.note, leadBanner].compactMap { $0 }.joined(separator: " "))
+    /// Pages about lifting and running together, in reach whatever is closed above.
+    @ViewBuilder func links(_ page: TrendsPage) -> some View {
+        if openBothSides != nil || openReview != nil {
+            VStack(alignment: .leading, spacing: 4) {
+                if let openBothSides { CardLink(BothSides.title, action: openBothSides).accessibilityIdentifier("open-both-sides") }
+                if openBothSides != nil, openReview != nil { Divider() }
+                if let openReview { CardLink("Your week in review", action: openReview).accessibilityIdentifier("open-week-review") }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .screenCard()
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .screenCard()
+        // Where the season is in the sidebar, what the order of the page rests on is said here.
+        if openSeason == nil { NoteText(focus(page)) }
     }
 }
 
-// MARK: The pages behind
+/// The week's load against the usual, the two smoothed lines, and what the number is.
+struct LongerLoad: View {
+    let reads: any TrainingTrendsReads
+    let timeZone: TimeZone
+    let today: String
+    let reload: Int
+    @AppStorage(LookBack.load.key) private var range = LookBack.load.start
 
-/// How far back a detail page looks.
-struct WindowPicker: View {
-    @Binding var weeks: Int
     var body: some View {
-        Picker("How far back", selection: $weeks) {
-            Text("26 weeks").tag(26)
-            Text("52 weeks").tag(52)
-        }
-        .pickerStyle(.segmented)
-    }
-}
-
-/// "More about training load": the week's load against the usual, the two
-/// smoothed lines, and what the number is.
-public struct TrainingLoadScreen: View {
-    let reads: any TrainingTrendsReads
-    let timeZone: TimeZone
-    let today: String
-    let reload: Int
-    @State private var weeks = 26
-
-    public init(reads: any TrainingTrendsReads, timeZone: TimeZone, today: String, reload: Int) {
-        self.reads = reads
-        self.timeZone = timeZone
-        self.today = today
-        self.reload = reload
-    }
-
-    public var body: some View {
-        let reads = reads, window = TrendWindow.ending(today, weeks: weeks)
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                WindowPicker(weeks: $weeks)
-                CardFrame(title: "How much you trained") {
-                    // The window is part of the key, so changing it reads again.
-                    BlockRead(reload: reload * 100 + weeks, timeZone: timeZone, load: { await reads.loadTrend(window) }) { data in
-                        if let model = LoadTrendModel.build(data) { LoadCard(model: model) } else { NoteText(LoadTrendModel.empty) }
-                    }
-                }
+        let reads = reads, window = range.window(today)
+        VStack(alignment: .leading, spacing: 8) {
+            LookBackPicker(LookBack.load, range: $range)
+            BlockRead(reload: range.key(reload), timeZone: timeZone, holds: 320, load: { await reads.loadTrend(window) }) { data in
+                if let model = LoadTrendModel.build(data) { LoadCard(model: model) } else { NoteText(LoadTrendModel.empty) }
             }
-            .padding(16)
         }
-        .screenTitle("Training load")
-    }
-}
-
-/// "More about running": distance, climbing, how hard each run was, and the
-/// thresholds.
-public struct RunningTrendsScreen: View {
-    let reads: any TrainingTrendsReads
-    let timeZone: TimeZone
-    let today: String
-    let reload: Int
-    let openZones: (() -> Void)?
-    @State private var weeks = 26
-
-    public init(reads: any TrainingTrendsReads, timeZone: TimeZone, today: String, reload: Int, openZones: (() -> Void)? = nil) {
-        self.reads = reads
-        self.timeZone = timeZone
-        self.today = today
-        self.reload = reload
-        self.openZones = openZones
-    }
-
-    public var body: some View {
-        let reads = reads, window = TrendWindow.ending(today, weeks: weeks)
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                WindowPicker(weeks: $weeks)
-                CardFrame(title: "How far and how hilly") {
-                    BlockRead(reload: reload * 100 + weeks, timeZone: timeZone, load: { await reads.legsTrend(window) }) { LegsCard(model: LegsTrendModel.build($0)) }
-                }
-                CardFrame(title: "How hard the runs were") {
-                    BlockRead(reload: reload, timeZone: timeZone, load: { await reads.runIntensity(window) }) { data in
-                        IntensityCard(model: RunIntensityModel.build(data, timeZone: timeZone))
-                    }
-                    if let openZones {
-                        Divider()
-                        CardLink("Your thresholds and zones", action: openZones).accessibilityIdentifier("open-zones")
-                    }
-                }
-            }
-            .padding(16)
-        }
-        .screenTitle("Running")
     }
 }
 
@@ -363,15 +313,6 @@ enum TrendInk {
         },
         startPoint: .top, endPoint: .bottom
     )
-}
-
-/// Cards side by side on a Mac, one under the other on a phone.
-func cardColumns(minimum: CGFloat) -> [GridItem] {
-    #if os(macOS)
-    [GridItem(.adaptive(minimum: minimum), spacing: 16, alignment: .top)]
-    #else
-    [GridItem(.flexible(), alignment: .top)]
-    #endif
 }
 
 /// The way from a card to the screen behind it. On a phone, a full 44 points.
@@ -439,7 +380,7 @@ struct NoteText: View {
     let text: String
     init(_ text: String) { self.text = text }
     var body: some View {
-        Text(text).font(Words.note).foregroundStyle(Theme.textDim).fixedSize(horizontal: false, vertical: true)
+        Text(kept: text).font(Words.note).foregroundStyle(Theme.textDim).fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -452,8 +393,8 @@ struct Readout: View {
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            ForEach(WeekText.longest(weeks, or: headline), id: \.self) { Text($0).hidden() }
-            Text(picked?.line ?? headline)
+            ForEach(WeekText.longest(weeks, or: headline), id: \.self) { Text(kept: $0).hidden() }
+            Text(kept: picked?.line ?? headline)
         }
         .font(Words.plain).monospacedDigit().fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -473,8 +414,8 @@ struct TextList: View {
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(rows) { row in
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(row.title).font(Words.noteStrong)
-                        Text(row.text).font(Words.note).foregroundStyle(Theme.textDim).monospacedDigit()
+                        Text(kept: row.title).font(Words.noteStrong)
+                        Text(kept: row.text).font(Words.note).foregroundStyle(Theme.textDim).monospacedDigit()
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityElement(children: .combine)
@@ -490,27 +431,12 @@ struct KeyItem<Swatch: View>: View {
     var body: some View {
         HStack(spacing: 5) {
             swatch.frame(width: 16, height: 10)
-            Text(label).font(Words.note).foregroundStyle(Theme.textDim)
+            Text(label).font(Words.note).foregroundStyle(Theme.textDim).fixedSize(horizontal: false, vertical: true)
         }
     }
 }
 
 extension View {
-    /// Months along the bottom, on the athlete's calendar.
-    func weekAxis(_ axis: WeekAxis) -> some View {
-        chartXScale(domain: Double(axis.domain.lowerBound)...Double(axis.domain.upperBound))
-            .chartXAxis {
-                AxisMarks(values: axis.ticks.map { Double($0.day) }) { value in
-                    AxisGridLine()
-                    AxisValueLabel(anchor: .topLeading) {
-                        if let day = value.as(Double.self), let tick = axis.ticks.first(where: { Double($0.day) == day }) {
-                            Text(tick.label).font(Words.note)
-                        }
-                    }
-                }
-            }
-    }
-
     /// One element that says what the chart shows; its marks stay out of the way.
     func chartSpoken(_ text: String) -> some View {
         accessibilityElement(children: .ignore).accessibilityLabel(text)
@@ -607,7 +533,7 @@ struct LoadCard: View {
     }
 
     var key: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), alignment: .leading)], alignment: .leading, spacing: 4) {
+        EvenGrid.key() {
             ForEach(model.parts) { part in KeyItem(label: part.label) { Rectangle().fill(style(part)) } }
             KeyItem(label: "Your usual range") { Rectangle().fill(Theme.textDim.opacity(0.25)) }
             KeyItem(label: "6-week load") { Rectangle().fill(Theme.text).frame(height: 2.5) }
@@ -639,8 +565,17 @@ struct LegsCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             if let none = model.noRuns { NoteText(none) }
-            ForEach(model.running) { WeeklyChartView(chart: $0, ink: TrendInk.run, height: 110) }
+            charts(isHills: false)
+            if model.running.contains(where: \.isHills) {
+                FoldSection("Climb and descent", line: "By week, against your usual", fold: .list("hills")) {
+                    VStack(alignment: .leading, spacing: 14) { charts(isHills: true) }
+                }
+            }
         }
+    }
+
+    private func charts(isHills: Bool) -> some View {
+        ForEach(model.running.filter { $0.isHills == isHills }) { WeeklyChartView(chart: $0, ink: TrendInk.run, height: 110) }
     }
 }
 
@@ -696,18 +631,14 @@ struct WeeklyChartView: View {
 struct IntensityCard: View {
     let model: RunIntensityModel
     @State private var at: Double?
-    @State private var duration = 600
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             NoteText(RunIntensityModel.span)
             Text("Minutes in each run").font(Words.strong)
             if model.runs.isEmpty { NoteText(RunIntensityModel.noRuns) } else { domains }
-            Text("Best efforts").font(Words.strong).padding(.top, 6)
-            if model.durations.isEmpty { NoteText(RunIntensityModel.noEfforts) } else { efforts }
-            Text("Your thresholds").font(Words.strong).padding(.top, 6)
-            ForEach(model.anchors) { FactView(fact: $0, prominent: false) }
-            if let note = model.anchorNote { NoteText(note) }
+            // The thresholds themselves are on the zones page; without any, no run can be placed.
+            if model.anchors.isEmpty, let note = model.anchorNote { NoteText(note) }
         }
     }
 
@@ -726,41 +657,12 @@ struct IntensityCard: View {
         .chartYAxisLabel("Minutes")
         .frame(height: 140)
         .chartSpoken("Minutes by intensity in each run, oldest first. Newest: \(model.headline)")
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), alignment: .leading)], alignment: .leading, spacing: 4) {
+        EvenGrid.key() {
             ForEach(model.domains) { d in KeyItem(label: d.label) { Rectangle().fill(style(d)) } }
             Text("One bar per run, oldest first; stacked in this order, from the bottom").font(Words.note).foregroundStyle(Theme.textDim)
         }
         ForEach(model.notes, id: \.self) { NoteText($0) }
         TextList(label: "Run by run", one: "run", chart: "intensity", rows: model.runs.reversed().map { WeekText(monday: $0.index, title: $0.title, text: $0.text) })
-    }
-
-    @ViewBuilder var efforts: some View {
-        let shown = model.durations.first { $0.id == duration } ?? model.durations[model.durations.count - 1]
-        Picker("Over", selection: Binding(get: { shown.id }, set: { duration = $0 })) {
-            ForEach(model.durations) { Text($0.label).tag($0.id) }
-        }
-        .pickerStyle(.segmented)
-        Text(shown.headline).font(Words.plain).monospacedDigit().fixedSize(horizontal: false, vertical: true)
-        Chart(shown.efforts) { e in
-            PointMark(x: .value("Day", Double(e.day) + 0.5), y: .value("Pace", e.pace))
-                .symbolSize(28)
-                .foregroundStyle(TrendInk.run)
-        }
-        .weekAxis(model.axis)
-        // Faster is higher.
-        .chartYScale(domain: .automatic(includesZero: false, reversed: true))
-        .chartYAxis {
-            AxisMarks(values: .automatic(desiredCount: 3)) { value in
-                AxisGridLine()
-                AxisValueLabel {
-                    if let s = value.as(Double.self), s > 0 { Text(DistanceUnit.current.pace(seconds: s)).font(Words.note) }
-                }
-            }
-        }
-        .frame(height: 120)
-        .chartSpoken("Best \(shown.label) pace in each run. \(shown.headline)")
-        NoteText(RunIntensityModel.effortsNote)
-        TextList(label: "Run by run", one: "run", chart: "efforts", rows: shown.efforts.enumerated().reversed().map { WeekText(monday: $0.offset, title: $0.element.title, text: $0.element.text) })
     }
 
     /// One hue, darker with intensity; stripes for what could not be placed.

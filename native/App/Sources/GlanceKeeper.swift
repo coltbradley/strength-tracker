@@ -32,8 +32,12 @@ final class GlanceKeeper {
         var isHoldAsked: Bool
         /// nil: no answer yet.
         var recorded: [String: [DoneActivity]]?
+        /// The long run Today asks about.
+        var fuel: FuelRun?
     }
 
+    /// The files of the other widgets.
+    let shelf = ShelfKeeper()
     private var work: Task<Void, Never>?
     private var last: (shown: Shown, at: Date)?
     /// What Today last showed, to start from when a plan is changed elsewhere.
@@ -41,6 +45,7 @@ final class GlanceKeeper {
 
     /// Today was read. The days after it are read here, and nothing on screen waits for them.
     func soon(_ model: AppModel, _ shown: Shown) {
+        shelf.soon(model)
         asked = shown
         if let last, last.shown == shown, Date().timeIntervalSince(last.at) < 600 { return }
         work?.cancel()
@@ -83,12 +88,14 @@ final class GlanceKeeper {
     /// Another account's snapshot goes before this one's is made.
     func opened(_ owner: String, _ reporter: ErrorReporter) {
         if let s = Self.file.read(), s.owner != owner { forget(reporter) }
+        shelf.opened(owner, reporter)
     }
 
     func forget(_ reporter: ErrorReporter) {
         work?.cancel()
         last = nil
         asked = nil
+        shelf.forget(reporter)
         do { try Self.file.delete() } catch {
             reporter.report(ErrorEvents.failedRead(read: "clear_glance", status: nil, code: nil))
         }
@@ -141,7 +148,8 @@ final class GlanceKeeper {
         }
         last = (shown, Date())
         save(GlanceSnapshot(owner: shown.owner, savedAt: Date(), from: from, through: to, weekStartsOn: shown.weekStartsOn,
-                            hasProgram: !ahead.plan.programNames.isEmpty, days: days, open: open(model)), model)
+                            hasProgram: !ahead.plan.programNames.isEmpty, days: days, open: open(model),
+                            fuel: GlanceFuel(shown.fuel)), model)
     }
 
     private struct Ahead {
@@ -190,6 +198,6 @@ final class GlanceKeeper {
         do { try Self.file.write(s) } catch {
             model.reporter.report(ErrorEvents.failedRead(read: "save_glance", status: nil, code: nil))
         }
-        WidgetCenter.shared.reloadAllTimelines()
+        WidgetCenter.shared.reloadTimelines(ofKind: "next-workout")
     }
 }

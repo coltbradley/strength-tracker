@@ -263,6 +263,11 @@ AGENTS.md on 2026-12-07 (ST-73); the binding summary stays in AGENTS.md.
   additively (`remember`, and the extraction pass); the stale fact is deleted
   by the person on the iPhone's memory screen (#94) or by a client with a
   long-lived token. That screen is no reason to turn either tool on.
+- `set_race` is on, and is reviewed as destructive only because `confirm_change`
+  replaces a value (2026-12-28). It writes the athlete's own `events` row, a
+  plain fact as `set_goal`'s is: it deletes nothing, reaches no other account,
+  and a value told before changes only after they were shown was and now. Its
+  strategy sibling `set_training_plan` stays off.
 - Spec 4.3 of the training picture turns `confirm_zone_set` off for the coach.
   No such tool exists: `zone_sets` accepts a confirmation only from the
   athlete's own session, so `propose_zone_set` stays on and only proposes

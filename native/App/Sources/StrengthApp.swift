@@ -3,6 +3,7 @@ import StrengthPresentation
 import StrengthReads
 import StrengthStore
 import StrengthSync
+import StrengthUI
 import SwiftUI
 import UserNotifications
 
@@ -91,7 +92,8 @@ final class PushDelegate: NSObject, UIApplicationDelegate {
     // to do: the next launch asks again, and the rest alert is local.
 }
 
-/// The end-of-rest notification also shows while the app is open (once).
+/// The end-of-rest notification also shows while the app is open (once), and
+/// an alert that asks how something feels opens the check-in when tapped.
 final class ForegroundNotifications: NSObject, UNUserNotificationCenterDelegate {
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
                                 withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
@@ -99,6 +101,21 @@ final class ForegroundNotifications: NSObject, UNUserNotificationCenterDelegate 
         let pushed = notification.request.trigger is UNPushNotificationTrigger
         let quiet = pushed && !PushAlert.showsWhileOpen(kind: content.userInfo["kind"] as? String)
         completionHandler(quiet ? [] : [.banner, .sound])
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                withCompletionHandler completionHandler: @escaping () -> Void) {
+        let request = response.notification.request, kind = request.content.userInfo["kind"] as? String
+        // Swiped away is not opened, and only the server's alerts have these kinds.
+        if response.actionIdentifier == UNNotificationDefaultActionIdentifier, request.trigger is UNPushNotificationTrigger,
+           PushAlert.opensCheckIn(kind: kind) {
+            let isMorning = PushAlert.asksOfTheMorning(kind: kind)
+            Task { @MainActor in
+                Asks.shared.isMorningPain = isMorning
+                Asks.shared.place = .checkIn
+            }
+        }
+        completionHandler()
     }
 }
 
@@ -136,7 +153,7 @@ struct RootView: View {
         .fullScreenCover(item: $model.presentedSession) { s in
             if let account = model.account {
                 SessionView(model: SessionModel(session: s, account: account, rest: rest,
-                                                deviceUnit: model.settings.unit))
+                                                deviceUnit: model.settings.unit, isOnline: { model.isOnline }))
                     .modifier(AskedCheckIn())
             }
         }
@@ -200,6 +217,7 @@ struct MainShell: View {
         .modifier(ActivityFilesHandoff { tab = .record })
         .modifier(AskedCheckIn(isOnTop: model.presentedSession == nil && !showSettings))
         .onChange(of: Asks.shared.place, initial: true) { _, place in if let place { go(place) } }
+        .onChange(of: RaceNews.count) { model.glance.shelf.soon(model) }
         .onChange(of: Asks.shared.start, initial: true) { _, asked in if asked != nil { go(.today) } }
     }
 
@@ -215,10 +233,15 @@ struct MainShell: View {
             return
         }
         showSettings = false
-        if case .program = place {
-            tab = .program // It takes the day itself.
-            return
+        switch place { // These tabs take the place themselves.
+        case .program: tab = .program
+        case .runs, .skiSeason, .activity: tab = .record
+        case .race, .races, .body: tab = .trends
+        case .today, .session, .checkIn: goToday(place)
         }
+    }
+
+    private func goToday(_ place: GlancePlace) {
         tab = .train
         Asks.shared.place = nil
         if place == .session { model.presentedSession = model.activeSession }

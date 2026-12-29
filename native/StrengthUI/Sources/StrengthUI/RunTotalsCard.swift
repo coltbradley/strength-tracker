@@ -10,7 +10,7 @@ import StrengthReads
 import StrengthStyle
 import SwiftUI
 
-/// The card by itself, for a page that has no "Running" card of its own. Keep
+/// Record's card, over its runs. Keep
 /// the range in `@AppStorage(RunRange.key)`, so every page opens on the same one.
 public struct RunTotalsCard: View {
     let reads: any RunTotalsReads
@@ -28,40 +28,27 @@ public struct RunTotalsCard: View {
         self.reload = reload
     }
 
+    @Environment(\.trackWeekStart) private var weekStart
+
     public var body: some View {
         CardFrame(title: TrendsBlock.running.title) {
-            RunTotalsView(reads: reads, range: $range, timeZone: timeZone, today: today, reload: reload)
+            RunRangePicker(range: $range)
+            totals
         }
     }
-}
 
-/// What is in the card.
-struct RunTotalsView: View {
-    let reads: any RunTotalsReads
-    @Binding var range: RunRange
-    let timeZone: TimeZone
-    let today: String
-    let reload: Int
-    /// Closed, it says its totals in one line.
-    var isOpen = true
-    var holds: CGFloat = 360
-    var settled: () -> Void = {}
-
-    var body: some View {
-        let reads = reads, zone = timeZone, today = today
-        if isOpen { RunRangePicker(range: $range) }
+    private var totals: some View {
+        let reads = reads, zone = timeZone, today = today, weekStart = weekStart
         // Every range is made here, away from the main thread and once for each answer.
-        BlockRead(reload: reload, timeZone: timeZone, holds: holds, settled: settled, load: {
+        return BlockRead(reload: reload, timeZone: timeZone, holds: 360, load: {
             await reads.runHistory(today: today).map {
-                Cached(value: RunTotalsModel.build($0.value, timeZone: zone), fetchedAt: $0.fetchedAt, stale: $0.stale)
+                Cached(value: RunTotalsModel.build($0.value, timeZone: zone, startsOn: weekStart), fetchedAt: $0.fetchedAt, stale: $0.stale)
             }
         }) { model in
-            if let page = model?.page(range) {
-                if isOpen { RunTotalsPage(page: page).id(range) } else { FoldLine(page.line(range)) }
-            } else {
-                NoteText(RunTotalsModel.empty)
-            }
+            if let page = model?.page(range) { RunTotalsPage(page: page).id(range) } else { NoteText(RunTotalsModel.empty) }
         }
+        // Another first day of the week makes every range again.
+        .id(weekStart)
     }
 }
 
@@ -135,15 +122,8 @@ private struct RunTotalsPage: View {
                 RuleMark(x: .value("Week", bar.middle)).foregroundStyle(Theme.textDim)
             }
         }
-        .chartXScale(domain: Double(page.domain.lowerBound)...Double(page.domain.upperBound))
-        .chartXAxis {
-            AxisMarks(values: page.ticks.map(\.at)) { value in
-                if !page.isByDay { AxisGridLine() }
-                AxisValueLabel(anchor: page.isByDay ? .top : .topLeading) {
-                    if let at = value.as(Double.self), let tick = page.ticks.first(where: { $0.at == at }) { Text(tick.label).font(Words.note) }
-                }
-            }
-        }
+        .chartAxis(page.ticks.map { AxisName(at: $0.at, label: $0.label) }, in: Double(page.domain.lowerBound)...Double(page.domain.upperBound),
+                   mark: page.isByDay ? .none : .line, isCentred: page.isByDay)
         .chartYAxis { AxisMarks(values: .automatic(desiredCount: 3)) }
         .chartXSelection(value: $at)
         .frame(height: 120)

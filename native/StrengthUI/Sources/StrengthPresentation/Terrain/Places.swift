@@ -4,10 +4,16 @@
 import Foundation
 
 extension Scenery {
-    /// Paper is paper everywhere.
-    private static let paper = Ground(open: ["#ebe3cf", "#ded5be"], wood: ["#bdb9a2", "#aaa78f"], rock: ["#cfc6b3", "#a59c8a"], scrub: ["#d5d0ba", "#c8c3ab"],
-                                      sand: ["#f0e9d8", "#e6dec9"], water: "#a9c3c8",
-                                      plants: ["#8b8e7c", "#9a9c89", "#7d8170", "#a5a591", "#a3a48f", "#8f917d", "#b5ac9a", "#9a9180"], tint: SIMD2(0.1, 0))
+    /// A drawing has one wash for land and one for woods; stones keep the paper's colour.
+    private static func washed(_ land: String, rock: String) -> Ground {
+        .flat(open: land, wood: "#9dbd92", rock: rock, scrub: land, sand: land, water: "#8dbcd0",
+              plants: ["#9dbd92", "#9dbd92", "#9dbd92", "#9dbd92", "#b9c79a", "#b9c79a", "#d9d2c2", "#d9d2c2"])
+    }
+    private static let paper = washed("#f3dfb4", rock: "#f3dfb4")
+
+    /// The model under snow, in any land.
+    static let modelSnow = Ground.flat(open: "#f2f6fb", wood: "#4a7f78", rock: "#a7a4ae", scrub: "#e3ebf2", sand: "#f2f6fb", water: "#3f9fc0",
+                                       plants: ["#2f6b62", "#3d7d70", "#285c57", "#4b8a78", "#3d7d70", "#3d7d70", "#9aa0aa", "#8a909c"])
 
     /// Dry grass and dark firs: the hills most runs here are on.
     static let forest = Scenery(
@@ -16,9 +22,8 @@ extension Scenery {
             .standard: Ground(open: ["#cba95e", "#ac9250"], wood: ["#5c6a3c", "#465734"], rock: ["#b49a80", "#8d7766"], scrub: ["#8f8650", "#757544"],
                               sand: ["#d9c08c", "#c7ab78"], water: "#5e87a0",
                               plants: ["#4a6b3c", "#6b8746", "#39583a", "#7d8a45", "#6f7a45", "#59683c", "#a08e7c", "#7f7266"], tint: SIMD2(0.45, 0)),
-            .poster: Ground(open: ["#ecc983", "#d9b46c"], wood: ["#6f9a66", "#5b8757"], rock: ["#cf8f5c", "#a96a45"], scrub: ["#b9b36a", "#9aa05e"],
-                            sand: ["#f2dca6", "#e6c98c"], water: "#2f7f8c",
-                            plants: ["#4f8157", "#6d9a5f", "#3f7153", "#86a865", "#7f9a58", "#668450", "#c98a5c", "#a06a48"], tint: SIMD2(0.3, 0)),
+            .tabletop: .flat(open: "#b9c46a", wood: "#5f8f4c", rock: "#b9a792", scrub: "#a3ad5c", sand: "#ecd9a8", water: "#3f9fc0",
+                             plants: ["#3f7f45", "#559350", "#33703f", "#6aa354", "#93a355", "#7e934d", "#c2b7ab", "#a59a90"]),
             .ink: paper,
         ],
         plants: Plants(few: 0.02),
@@ -31,9 +36,8 @@ extension Scenery {
             .standard: Ground(open: ["#dcb964", "#c09d50"], wood: ["#6d7040", "#555c38"], rock: ["#b8a07f", "#8f7d68"], scrub: ["#968c54", "#7b7a48"],
                               sand: ["#dfc898", "#ccb180"], water: "#6d8a9c",
                               plants: ["#55633a", "#6a7340", "#465238", "#7b7c46", "#6b7043", "#80794c", "#ab9880", "#887a68"], tint: SIMD2(0.45, 0)),
-            .poster: Ground(open: ["#f3cf7c", "#e3b862"], wood: ["#86985a", "#6e8650"], rock: ["#d39a62", "#ab744a"], scrub: ["#c2b368", "#a3a35c"],
-                            sand: ["#f4deaa", "#e8cc90"], water: "#2c7280",
-                            plants: ["#5f7f4c", "#7a9556", "#4e7048", "#8f9f5c", "#8a9a56", "#73874e", "#cc9564", "#a8744e"], tint: SIMD2(0.3, 0)),
+            .tabletop: .flat(open: "#dfc070", wood: "#7a9450", rock: "#c2a888", scrub: "#b0ab60", sand: "#ecd9a8", water: "#3f9fc0",
+                             plants: ["#4f7f42", "#668f4c", "#43713c", "#7d9c50", "#939c50", "#a39a5a", "#c2b09a", "#a59684"]),
             .ink: paper,
         ],
         plants: Plants(few: 0.03, single: Plant(shape: .round, size: 1.25), conifers: 0.3, scrub: 0.4),
@@ -47,10 +51,9 @@ extension Scenery {
             .standard: Ground(open: ["#d6a878", "#bd8c60"], wood: ["#94835a", "#7f7348"], rock: ["#c8744a", "#a4502f"], scrub: ["#c29d6e", "#ab855a"],
                               sand: ["#e6cb98", "#d2b27c"], water: "#6c93a0",
                               plants: ["#4f6440", "#5f7048", "#435a3c", "#7f965a", "#8b8a58", "#76794c", "#b9744e", "#96563a"], tint: SIMD2(0.85, 0.65)),
-            .poster: Ground(open: ["#eebb7c", "#dda062"], wood: ["#b3a062", "#979052"], rock: ["#d9703f", "#b34c2a"], scrub: ["#deb274", "#c99a5c"],
-                            sand: ["#f6dca8", "#eac888"], water: "#3d8f96",
-                            plants: ["#5f8654", "#749a5a", "#4b7650", "#8ca062", "#98a060", "#7f8c52", "#cf7a4c", "#a85638"], tint: SIMD2(0.55, 0.4)),
-            .ink: paper,
+            .tabletop: .flat(open: "#e2b07c", wood: "#969a5c", rock: "#cf7b50", scrub: "#cfa270", sand: "#efd49c", water: "#4aa3b4",
+                             plants: ["#5f8a52", "#74994e", "#4f7b4b", "#8ba65a", "#98a05a", "#86914f", "#c97a54", "#a9603f"]),
+            .ink: washed("#f0cfa0", rock: "#e8ad8a"),
         ],
         plants: Plants(few: 0.05, single: .scrub, conifers: 0, scrub: 0.22, stones: 0.03),
         air: Air(clouds: 0.26, cloudUp: 1.8, fogTop: -0.12, billows: 0.12, haze: 0.2, shafts: 0.6, flakes: .dust),
@@ -64,9 +67,8 @@ extension Scenery {
             .standard: Ground(open: ["#a9a56c", "#8f8f60"], wood: ["#55653f", "#425536"], rock: ["#b2aba1", "#86827d"], scrub: ["#8f9060", "#7a7f56"],
                               sand: ["#cfc6b2", "#b9ae9a"], water: "#3fa3a8",
                               plants: ["#3f5f42", "#557450", "#345040", "#6a7a4a", "#6f7c4e", "#5c6c48", "#b8b2a8", "#8f8a84"], tint: SIMD2(0.3, 0)),
-            .poster: Ground(open: ["#c6c27a", "#a9ad6a"], wood: ["#5f9470", "#4c7f62"], rock: ["#d3c7b4", "#a59a90"], scrub: ["#a9b070", "#8f9c64"],
-                            sand: ["#e8dcc0", "#d2c4a4"], water: "#2fa6a8",
-                            plants: ["#437a5e", "#5f9468", "#386a56", "#7aa06a", "#86a066", "#6e8a5a", "#d0c4b2", "#a49a90"], tint: SIMD2(0.2, 0)),
+            .tabletop: .flat(open: "#c6bd74", wood: "#55875a", rock: "#d2bba8", scrub: "#adb26c", sand: "#e4dac4", water: "#2fb0b4",
+                             plants: ["#3f7f45", "#559350", "#33703f", "#6aa354", "#93a355", "#7e934d", "#c2b7ab", "#a59a90"]),
             .ink: paper,
         ],
         plants: Plants(few: 0.02, single: .stone, scrub: 0.2, stones: 0.09),

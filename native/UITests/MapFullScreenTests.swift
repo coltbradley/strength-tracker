@@ -26,9 +26,14 @@ final class MapFullScreenTests: XCTestCase {
     }
 
     private func wait(_ what: String, _ app: XCUIApplication, for seconds: TimeInterval = 8, until isSo: () -> Bool) {
+        // So twice running: in the middle of a turn it can be so for one look.
         let end = Date().addingTimeInterval(seconds)
-        while !isSo(), Date() < end { Thread.sleep(forTimeInterval: 0.25) }
-        XCTAssertTrue(isSo(), "\(what): \(app.debugDescription)")
+        var looks = 0
+        while looks < 2, Date() < end {
+            looks = isSo() ? looks + 1 : 0
+            if looks < 2 { Thread.sleep(forTimeInterval: 0.25) }
+        }
+        XCTAssertEqual(looks, 2, "\(what): \(app.debugDescription)")
     }
 
     private func isSideways(_ app: XCUIApplication) -> Bool {
@@ -50,6 +55,8 @@ final class MapFullScreenTests: XCTestCase {
     /// On the map, clear of what lies over it.
     private func tapTheMap(_ app: XCUIApplication) {
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.32)).tap()
+        // A button that is just fading has no point to be touched at, and asking for it is an error.
+        Thread.sleep(forTimeInterval: 1)
     }
 
     private func seeThatControlsFit(_ app: XCUIApplication, _ ids: [String]) {
@@ -90,7 +97,10 @@ final class MapFullScreenTests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
 
         let run = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Long trail run'")).firstMatch
-        for _ in 0..<6 where !(run.waitForExistence(timeout: 2) && run.isHittable) { app.swipeUp() }
+        for _ in 0..<6 {
+            guard !(run.waitForExistence(timeout: 2) && run.isHittable) else { break }
+            app.swipeUp()
+        }
         tapWhenReady(run)
         tapWhenReady(app.buttons["run-map"])
         let full = app.buttons["map-full-screen"], done = app.buttons["Done"]

@@ -45,7 +45,7 @@ struct OnTrackTests {
     func earlierBuild() throws {
         let m = try #require(build(twoRaces()))
         #expect(m.title == "8 weeks to Pine 50" && m.isForToday && m.raceId == "race56")
-        #expect(m.headline == "Behind your last build on downhill, long run and running time.")
+        #expect(m.headline == "Behind your last build on downhill, long run and running time." && m.brief == "Behind your last build on downhill.")
         #expect(m.context.hasSuffix("beside the same weeks before Mill 50, 21 Jul 2026."), "\(m.context)")
         #expect(m.lines.map(\.kind) == [.descent, .longRun, .time], "\(m.lines.map(\.kind))")
         let long = try #require(line(m, .longRun))
@@ -77,7 +77,7 @@ struct OnTrackTests {
             return r
         }
         let m = try #require(build(d))
-        #expect(m.headline == "About the same as your last build.")
+        #expect(m.headline == "About the same as your last build." && m.brief == nil)
         // The race still asks for more kilometres than were run.
         #expect(m.lines.map(\.kind) == [.longRun] && m.lines[0].standing == .same)
         #expect(m.same == "About the same: downhill, running time.")
@@ -106,7 +106,7 @@ struct OnTrackTests {
         d.races[1].ascentM = 3_000
         d.lifts = stride(from: -300, through: -60, by: 2).map { "\(day($0))T17:00:00+00:00" }
         d.fuel = [BuildUpFuel(localDate: day(-100), carbsGPerH: 60), BuildUpFuel(localDate: day(-9), carbsGPerH: 30)]
-        let hold = [OnTrackHold(day: day(-160), slowerLatePct: 3, isEnough: true), OnTrackHold(day: day(-9), slowerLatePct: 9, isEnough: true)]
+        let hold = [-160, -167, -174].map { OnTrackHold(day: day($0), slowerLatePct: 3) } + [-9, -16, -23].map { OnTrackHold(day: day($0), slowerLatePct: 9) }
         #expect(build(d, hold: hold)?.lines.count == 4)
     }
 
@@ -173,7 +173,7 @@ struct OnTrackTests {
     @Test("a year before: own weeks only, and nothing on Today")
     func aYear() throws {
         let m = try #require(build(BuildUpData(runs: weeks(-100, -2, long: 120, km: 16, down: 300), races: [race(365)])))
-        #expect(m.title == "Your last 6 weeks" && !m.isForToday && m.raceId == nil && m.invite == nil)
+        #expect(m.title == "Your last 6 weeks" && !m.isForToday && m.raceId == nil)
         #expect(m.lines.isEmpty && m.headline == "About the same as your 6 weeks before.")
         #expect(m.note?.hasPrefix("Pine 50 is 52 weeks away.") == true)
     }
@@ -288,13 +288,13 @@ struct OnTrackTests {
 
     // MARK: neither
 
-    @Test("no race and no plan: own weeks, and one line to add a race")
+    @Test("no race and no plan: own weeks")
     func neither() throws {
         let d = BuildUpData(runs: weeks(-100, -44, long: 100, km: 14, down: 300) + weeks(-37, -2, long: 150, km: 20, down: 320))
         let m = try #require(build(d))
         #expect(m.title == "Your last 6 weeks" && m.headline == "Ahead of your 6 weeks before on long run and running time.")
         #expect(line(m, .longRun)?.beside == "Ahead of your 6 weeks before: 1 h 40 min, 14.0 km." && line(m, .longRun)?.ask == nil)
-        #expect(m.invite != nil && m.note == nil && m.options.isEmpty && m.chosen.isEmpty && !m.isForToday)
+        #expect(m.note == nil && m.options.isEmpty && m.chosen.isEmpty && !m.isForToday)
     }
 
     @Test("a first month has nothing to stand beside, and no run at all has no card")
@@ -312,15 +312,71 @@ struct OnTrackTests {
 
     // MARK: taken from elsewhere
 
-    @Test("holding on is a fact beside a fact, and only when it moved")
+    @Test("holding on is a fact beside a fact, only of three runs or more, and only when it moved as far as the status asks")
     func hold() throws {
-        let then = OnTrackHold(day: day(-205), slowerLatePct: 4, isEnough: true)
-        let m = build(twoRaces(), hold: [then, OnTrackHold(day: day(-9), slowerLatePct: 9.4, isEnough: true), OnTrackHold(day: day(-3), slowerLatePct: 40, isEnough: false)])
+        func some(_ days: [Int], _ slower: [Double]) -> [OnTrackHold] { zip(days, slower).map { OnTrackHold(day: day($0), slowerLatePct: $1) } }
+        let then = some([-205, -212, -219], [4, 3, 6]), now = [-9, -16, -23]
+        let m = build(twoRaces(), hold: then + some(now, [9.4, 12, 8]))
         let held = try #require(line(m, .hold))
         #expect(held.now == "9% slower late" && held.beside == "Your last build: 4% slower late." && held.standing == nil && held.picture == nil)
-        #expect(held.detail == "Middle of 1 long run" && m?.headline.contains("holding") == false)
-        #expect(build(twoRaces(), hold: [then, OnTrackHold(day: day(-9), slowerLatePct: 5, isEnough: true)])?.lines.contains { $0.kind == .hold } == false)
-        #expect(build(twoRaces(), hold: [OnTrackHold(day: day(-9), slowerLatePct: 9, isEnough: true)])?.lines.contains { $0.kind == .hold } == false)
+        #expect(held.detail == "Middle of 3 long runs" && m?.headline.contains("holding") == false)
+        #expect(line(build(twoRaces(), hold: then + some(now, [7, 7.5, 6])), .hold) == nil)
+        #expect(line(build(twoRaces(), hold: then + some([-9, -16], [14, 14])), .hold) == nil, "two runs say little")
+        #expect(line(build(twoRaces(), hold: some(now, [9, 9, 9])), .hold) == nil)
+    }
+
+    private struct Held: OnTrackReads {
+        let asked = Asked()
+        actor Asked { var ids: [String] = []; func set(_ x: [String]) { ids = x } }
+        func buildUp(today: String) async -> Cached<BuildUpData>? { nil }
+        func held(_ ids: [String]) async -> Cached<[HeldRun]>? {
+            await asked.set(ids)
+            return Cached(value: ids.dropFirst().map { HeldRun(activityId: $0, latePct: $0.hasPrefix("r-1") ? -3 : -10) }, fetchedAt: Date(timeIntervalSince1970: 0), stale: nil)
+        }
+    }
+
+    @Test("the server is asked about the long runs of both stretches, no race, no treadmill, and only where the race is decided late")
+    func asksHeld() async throws {
+        var d = twoRaces()
+        d.runs.append(run(-5, 200, sport: "treadmill_run"))
+        d.runs.append(run(-4, 200, id: "raced"))
+        d.races.append(race(-4, name: "Small", run: "raced"))
+        func facts(_ d: BuildUpData) -> OnTrackFacts { OnTrackFacts(data: d, today: today, timeZone: zone, choice: "old") }
+        let reads = Held(), more = try #require(await OnTrack.held(facts(d), reads)), ids = await reads.asked.ids
+        #expect(!ids.contains("raced") && !ids.contains { $0.contains("treadmill") } && ids.count >= 8, "\(ids)")
+        #expect(more.hold.count == ids.count - 1 && more.hold.allSatisfy { $0.slowerLatePct > 0 })
+        d.races[1].distanceKm = 10
+        #expect(await OnTrack.held(facts(d), reads) == nil)
+    }
+
+    /// The agent's `race_readiness` is held to the same file (scripts/run-status.test.mjs).
+    @Test("the weeks before a race are the agent's: longest run, downhill, uphill, and what they stand beside")
+    func sameAsAgent() throws {
+        struct Case: Decodable {
+            struct Race: Decodable { var `in`: Int?; var ago: Int?; var km: Double?; var up: Double?; var down: Double?; var run: Int? }
+            struct Run: Decodable { var ago: Int; var sport: String?; var elapsed: Double; var moving: Double; var km: Double; var up: Double?; var down: Double? }
+            struct Long: Decodable { var now: Double?; var now_km: Double?; var own: Double?; var own_km: Double? }
+            struct Height: Decodable { var now: Double?; var own: Double? }
+            var tag: String, race: Race, races: [Race], runs: [Run], long: Long, descent: Height, ascent: Height?
+        }
+        struct File: Decodable { var cases: [Case] }
+        let cases = try JSONDecoder().decode(File.self, from: ServerVectors.data("race_build")).cases
+        #expect(cases.count == 4)
+        for x in cases {
+            let runs = x.runs.enumerated().map { i, r in
+                BuildUpRun(id: "v\(i)", sport: r.sport ?? "trail_run", startedAt: "\(day(-r.ago))T07:00:00+00:00", elapsedS: r.elapsed * 60, movingS: r.moving * 60,
+                           distanceM: r.km * 1000, ascentM: r.up, descentM: r.down)
+            }.sorted { $0.startedAt < $1.startedAt }
+            let races = x.races.map { race(-$0.ago!, km: $0.km, priority: "B", run: $0.run.map { "v\($0)" }) } + [race(x.race.in!, km: x.race.km, down: x.race.down, up: x.race.up)]
+            let work = try #require(OnTrackWork(OnTrackFacts(data: BuildUpData(runs: runs, races: races), today: today, timeZone: zone)))
+            let beside = work.beside(work.earlier)
+            func now(_ k: OnTrack.Kind) -> OnTrackWork.Amount? { work.amount(k, work.start, work.end) }
+            func own(_ k: OnTrack.Kind) -> OnTrackWork.Amount? { beside.flatMap { work.amount(k, work.start - $0.shift, work.end - $0.shift) } }
+            #expect(now(.longRun)?.value == x.long.now && now(.longRun)?.run?.metres == x.long.now_km.map { $0 * 1000 }, "\(x.tag)")
+            #expect(own(.longRun)?.value == x.long.own && own(.longRun)?.run?.metres == x.long.own_km.map { $0 * 1000 }, "\(x.tag)")
+            #expect(now(.descent)?.value == x.descent.now && own(.descent)?.value == x.descent.own, "\(x.tag)")
+            if let up = x.ascent { #expect(now(.climb)?.value == up.now && own(.climb)?.value == up.own, "\(x.tag)") }
+        }
     }
 
     @Test("eating on long runs, without the race's own")
@@ -346,7 +402,7 @@ struct OnTrackTests {
         #expect(raced.title == "8 weeks to Pine Ridge 50" && raced.context.contains("Old Mill 50") && !raced.lines.isEmpty)
         let plan = try #require(build(FixtureReads.buildUp(today: today, race: true, plan: true)))
         #expect(plan.context.contains("beside the plan") && plan.next != nil)
-        #expect(build(FixtureReads.buildUp(today: today, race: false, plan: false))?.invite != nil)
+        #expect(build(FixtureReads.buildUp(today: today, race: false, plan: false))?.raceId == nil)
     }
 }
 

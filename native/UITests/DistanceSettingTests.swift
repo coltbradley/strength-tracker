@@ -28,12 +28,18 @@ final class DistanceSettingTests: XCTestCase {
         openRun(app)
         // The facts are made only when they are scrolled to.
         let pace = says("9:55 /mi", app)
-        for _ in 0..<10 where !pace.waitForExistence(timeout: 2) { app.swipeUp(velocity: .slow) }
+        for _ in 0..<10 {
+            guard !pace.waitForExistence(timeout: 2) else { break }
+            app.swipeUp(velocity: .slow)
+        }
         XCTAssertTrue(pace.exists)
         XCTAssertTrue(says("15.3 mi", app).exists)
         // Lower on the page, and not made yet either.
         let down = says("4,429 ft", app)
-        for _ in 0..<5 where !down.waitForExistence(timeout: 2) { app.swipeUp(velocity: .slow) }
+        for _ in 0..<5 {
+            guard !down.waitForExistence(timeout: 2) else { break }
+            app.swipeUp(velocity: .slow)
+        }
         XCTAssertTrue(down.exists)
         XCTAssertFalse(says("/km", app).exists)
         shot(app, "run-in-miles")
@@ -43,7 +49,7 @@ final class DistanceSettingTests: XCTestCase {
         tapWhenReady(app.buttons["Endurance"])
         let day = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Ski day' AND label CONTAINS '7,480 ft'")).firstMatch
         reach(day, in: app)
-        day.tap()
+        day.tapAtRest()
         let top = says("39 mph", app)
         reach(top, in: app)
         XCTAssertFalse(says("km/h", app).exists)
@@ -55,7 +61,7 @@ final class DistanceSettingTests: XCTestCase {
         tapWhenReady(app.buttons["Endurance"])
         let run = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Long trail run'")).firstMatch
         reach(run, in: app)
-        run.tap()
+        run.tapAtRest()
     }
 
     private func says(_ words: String, _ app: XCUIApplication) -> XCUIElement {
@@ -63,7 +69,10 @@ final class DistanceSettingTests: XCTestCase {
     }
 
     private func reach(_ e: XCUIElement, in app: XCUIApplication) {
-        for _ in 0..<8 where !(e.waitForExistence(timeout: 2) && e.isHittable) { app.swipeUp() }
+        for _ in 0..<8 {
+            guard !(e.waitForExistence(timeout: 2) && e.isHittable) else { break }
+            app.swipeUp()
+        }
         XCTAssertTrue(e.exists && e.isHittable, "\(e) out of reach")
     }
 

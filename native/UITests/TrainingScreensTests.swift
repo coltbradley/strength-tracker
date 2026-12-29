@@ -37,7 +37,8 @@ final class TrainingScreensTests: XCTestCase {
 
     private func reveal(_ e: XCUIElement, _ app: XCUIApplication, swipes: Int = 25) {
         _ = e.waitForExistence(timeout: 1)
-        for _ in 0..<swipes where !clear(e, app) {
+        for _ in 0..<swipes {
+            guard !clear(e, app) else { break }
             let bar = app.navigationBars.firstMatch
             if e.exists, bar.exists, e.frame.minY < bar.frame.maxY { app.swipeDown(velocity: .slow) } else { app.swipeUp() }
         }
@@ -109,16 +110,29 @@ final class TrainingScreensTests: XCTestCase {
         press(app.buttons["open-season"], app)
         XCTAssertTrue(app.staticTexts["Phases"].waitForExistence(timeout: 8))
         shot(app, "season", theme)
-        let days = app.staticTexts["Planned days"]
-        for _ in 0..<15 where !(days.exists && days.isHittable) { app.swipeUp() }
-        XCTAssertTrue(days.exists && days.isHittable, "the planned days are out of reach")
+        // A phase that has started leads to what it did.
+        press(app.buttons["open-phase-report"].firstMatch, app)
+        XCTAssertTrue(app.descendants(matching: .any)["block-summary"].firstMatch.waitForExistence(timeout: 8))
+        shot(app, "season-phase-report", theme)
+        back(app)
+        XCTAssertTrue(app.navigationBars["Races and season"].waitForExistence(timeout: 5))
         app.swipeUp()
-        shot(app, "season-days", theme)
+        shot(app, "season-phases", theme)
         back(app)
         XCTAssertTrue(app.navigationBars["Trends"].waitForExistence(timeout: 5))
     }
 
-    private func lifts(_ theme: String) { behind("open-lift-trends", "All lifts", theme) }
+    private func lifts(_ theme: String) {
+        behind("open-strength", "Strength", theme) { app in
+            let all = app.buttons["open-lift-trends"]
+            reveal(all, app)
+            press(all, app)
+            XCTAssertTrue(app.navigationBars["Lifts and records"].waitForExistence(timeout: 8))
+            shot(app, "open-lift-trends", theme)
+            back(app)
+            XCTAssertTrue(app.navigationBars["Strength"].waitForExistence(timeout: 5))
+        }
+    }
     /// Two deep: the running page, then the zones on top of it.
     private func zones(_ theme: String) {
         behind("open-running", "Running", theme) { app in
@@ -129,10 +143,13 @@ final class TrainingScreensTests: XCTestCase {
             XCTAssertTrue(app.navigationBars["Running"].waitForExistence(timeout: 5))
         }
     }
-    /// Time and distance run lead the running card. Each range changes both, and
+    /// In Record, over the runs: time and distance run lead the card. Each range changes both, and
     /// a tap on a number draws it.
     private func runTotals(_ theme: String) {
-        let app = trends(theme)
+        let app = launch(theme)
+        app.buttons["tab-record"].tap()
+        XCTAssertTrue(app.buttons["Endurance"].waitForExistence(timeout: 8))
+        app.buttons["Endurance"].tap()
         let time = app.buttons["run-time"], distance = app.buttons["run-distance"]
         reveal(distance, app)
         app.buttons["This week"].firstMatch.tap()
@@ -148,7 +165,8 @@ final class TrainingScreensTests: XCTestCase {
         XCTAssertTrue(distance.isSelected && !time.isSelected)
         for range in ["4 weeks", "3 months", "Year"] {
             let before = time.label
-            app.buttons[range].firstMatch.tap()
+            // Not the way to the year, which has the same name.
+            app.buttons.matching(NSPredicate(format: "label == %@ AND identifier != 'open-year'", range)).firstMatch.tap()
             XCTAssertTrue(time.waitForExistence(timeout: 5))
             XCTAssertNotEqual(time.label, before)
             XCTAssertTrue(distance.isSelected, "the chart keeps to the number that was tapped")
@@ -162,22 +180,40 @@ final class TrainingScreensTests: XCTestCase {
     private func body(_ theme: String) {
         behind("open-body", "Body", theme) { app in
             for span in ["Today", "7 days", "30 days", "3 months", "Year"] {
-                app.buttons[span].tap()
+                choose(span, app)
                 XCTAssertTrue(app.staticTexts["body-reading"].waitForExistence(timeout: 5), "\(span) opens with no sentence")
                 shot(app, "open-body-\(span.replacingOccurrences(of: " ", with: ""))", theme)
                 // The switch stays while the page scrolls.
                 app.swipeUp()
                 shot(app, "open-body-\(span.replacingOccurrences(of: " ", with: ""))-more", theme)
-                XCTAssertTrue(app.buttons["Today"].isHittable, "the switch went away")
+                XCTAssertTrue(self.span(app).isHittable, "the switch went away")
                 app.swipeDown()
             }
             // The range chosen last is the one it opens on.
-            app.buttons["30 days"].tap()
+            choose("30 days", app)
             back(app)
             press(app.buttons["open-body"], app)
-            XCTAssertTrue(app.buttons["30 days"].waitForExistence(timeout: 8))
-            XCTAssertTrue(app.buttons["30 days"].isSelected)
+            let kept = app.buttons["30 days"].firstMatch
+            XCTAssertTrue(kept.waitForExistence(timeout: 8) || span(app).label.contains("30 days") || (span(app).value as? String)?.contains("30 days") == true)
+            // In a row of five the chosen one is marked; a menu names only that one.
+            if isRow(app) { XCTAssertTrue(kept.isSelected) }
         }
+    }
+
+    /// Five words in a row, or at the largest text one button that opens them as a menu.
+    private func isRow(_ app: XCUIApplication) -> Bool { app.segmentedControls["body-span"].exists || app.segmentedControls.firstMatch.exists }
+
+    private func span(_ app: XCUIApplication) -> XCUIElement {
+        isRow(app) ? app.buttons["Today"].firstMatch : app.descendants(matching: .any)["body-span"].firstMatch
+    }
+
+    private func choose(_ name: String, _ app: XCUIApplication) {
+        XCTAssertTrue(app.descendants(matching: .any)["body-span"].firstMatch.waitForExistence(timeout: 8) || app.segmentedControls.firstMatch.exists)
+        if !isRow(app) { span(app).tap() }
+        // In the open menu the item is the last of that name: the button has the chosen one's too.
+        let all = app.buttons.matching(NSPredicate(format: "label == %@", name))
+        XCTAssertTrue(all.firstMatch.waitForExistence(timeout: 5), "no \(name)")
+        all.element(boundBy: isRow(app) ? 0 : all.count - 1).tap()
     }
 
     /// A screen behind a card, and back.

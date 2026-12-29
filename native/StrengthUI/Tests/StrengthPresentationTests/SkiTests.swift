@@ -17,6 +17,8 @@ struct SkiDayTests {
     @Test("descent first, then the runs and the time, and a top speed only on its run")
     func page() async throws {
         let m = try model(try await demo()), day = try #require(m.ski)
+        // The film counts what the page says, and nothing a lift did.
+        #expect(m.route?.card?.figures == [.init(.descended, 2_280), .init(.runs, 6)])
         #expect(m.title == "Ski day" && m.subtitle.hasPrefix("Ski day · Sat 28 Nov · 09:05 to 10:56"))
         #expect(day.headlines == [Fact(label: "Total descent", value: "2,280 m", detail: "from the watch")])
         #expect(day.facts.map(\.label) == ["Runs found", "Climbed", "Skiing", "On lifts", "Climbing", "Start to finish", "Top speed", "Heart rate"])
@@ -219,6 +221,23 @@ struct SkiNamesTests {
         #expect(summer.wood.values[at] == 255 && winter.wood.values[at] < 60)
         #expect(summer.trails.isEmpty)
         #expect(winter.wood.values.filter { $0 > 200 }.count > winter.wood.values.count / 2, "the woods between them stand")
+    }
+
+    @Test("in 3D the line of a lift has a colour of its own, in every look")
+    func liftsInThreeD() async throws {
+        let route = try #require(try model(try await demo()).route)
+        let (sw, ne) = route.corners, box = try #require(TerrainBox(south: sw.lat, west: sw.lon, north: ne.lat, east: ne.lon))
+        let scene = try #require(TerrainModel(route: route, grid: TerrainGrid(box: box, heights: [Float](repeating: 1_800, count: box.columns * box.rows))))
+        let line = try #require(SceneLine(scene))
+        #expect(line.legs.contains { $0.kind == .lift } && line.legs.contains { $0.kind == .run })
+        for look in MapLook.allCases {
+            for dark in [false, true] {
+                let light = SceneLook.of(look, dark: dark, Setting(isSnowy: true))
+                #expect(light.lift != light.line)
+                let band = line.band(light.line, lift: light.lift, on: scene).corners
+                #expect(stride(from: 0, to: band.count, by: 16).contains { band[$0 + 12] == light.lift.x && band[$0 + 15] > 2 })
+            }
+        }
     }
 
     /// A straight kilometre north, and ways beside it at `off` metres.

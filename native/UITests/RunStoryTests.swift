@@ -19,7 +19,11 @@ final class RunStoryTests: XCTestCase {
     }
 
     private func reach(_ e: XCUIElement, in app: XCUIApplication) {
-        for _ in 0..<14 where !(e.exists && e.isHittable) { app.swipeUp() }
+        // Slowly, so nothing passes between two looks; and back up, should it have.
+        for i in 0..<60 {
+            guard !(e.exists && e.isHittable) else { break }
+            if i < 30 { app.swipeUp(velocity: .slow) } else { app.swipeDown(velocity: .slow) }
+        }
         XCTAssertTrue(e.exists && e.isHittable, "\(e) out of reach")
     }
 
@@ -38,7 +42,7 @@ final class RunStoryTests: XCTestCase {
         let row = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Long day in the hills'")).firstMatch
         _ = row.waitForExistence(timeout: 8)
         reach(row, in: app)
-        row.tap()
+        row.tapAtRest()
 
         let said = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'most of all downhill'")).firstMatch
         XCTAssertTrue(said.waitForExistence(timeout: 15))

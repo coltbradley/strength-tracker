@@ -16,7 +16,10 @@ final class LiveMapTests: XCTestCase {
             app.buttons[id].tap()
         }
         let run = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Long trail run'")).firstMatch
-        for _ in 0..<6 where !(run.waitForExistence(timeout: 2) && run.isHittable) { app.swipeUp() }
+        for _ in 0..<6 {
+            guard !(run.waitForExistence(timeout: 2) && run.isHittable) else { break }
+            app.swipeUp()
+        }
         run.tap()
         let map = app.buttons["run-map"].firstMatch
         XCTAssertTrue(map.waitForExistence(timeout: 90), "no map came: \(app.debugDescription)")

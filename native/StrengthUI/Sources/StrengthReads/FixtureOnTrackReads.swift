@@ -6,9 +6,28 @@ import Foundation
 
 extension FixtureReads: OnTrackReads {
     public func buildUp(today: String) async -> Cached<BuildUpData>? {
-        let asked = ProcessInfo.processInfo.arguments
-        return wrap(Self.buildUp(today: today, race: asked.contains("-on-track-race") || asked.contains("-on-track-plan"),
-                                 plan: asked.contains("-on-track-plan")))
+        FixtureRaces.shared.today = today
+        let asked = Self.asked
+        return wrap(Self.buildUp(today: today, race: asked.race, plan: asked.plan))
+    }
+
+    private static var asked: (race: Bool, plan: Bool) {
+        let all = ProcessInfo.processInfo.arguments, plan = all.contains("-on-track-plan")
+        return (plan || all.contains("-on-track-race"), plan)
+    }
+
+    /// The same races for the race pages, so each has a page behind it.
+    static var onTrackRaces: [RaceEntry] { asked.race ? raceEntries(of: buildUp(today: FixtureRaces.shared.today, race: true, plan: false)) : [] }
+
+    static func raceEntries(of data: BuildUpData) -> [RaceEntry] {
+        data.races.map { r in
+            RaceEntry(event: RaceEvent(id: r.id, name: r.name, eventOn: r.eventOn, priority: "A", distanceKm: r.distanceKm, ascentM: r.ascentM, descentM: r.descentM, terrain: "trail"),
+                      debrief: data.runs.first { $0.id == r.activityId }.map { RaceDebrief(eventId: r.id, finishS: $0.elapsedS.map { Int($0) }) })
+        }
+    }
+
+    public func held(_ ids: [String]) async -> Cached<[HeldRun]>? {
+        wrap(ids.enumerated().map { HeldRun(activityId: $1, latePct: -4 - Double($0 % 3)) })
     }
 
     /// The race is 59 days ahead, the earlier one 28 weeks before it.

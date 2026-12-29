@@ -19,7 +19,10 @@ final class RunningPlanTests: XCTestCase {
 
     private func reveal(_ e: XCUIElement, _ app: XCUIApplication) {
         XCTAssertTrue(e.waitForExistence(timeout: 8), "\(e) missing")
-        for _ in 0..<6 where !e.isHittable { app.swipeUp() }
+        for _ in 0..<6 {
+            guard !e.isHittable else { break }
+            app.swipeUp()
+        }
         XCTAssertTrue(e.isHittable, "\(e) cannot be reached")
     }
 

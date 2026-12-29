@@ -21,8 +21,11 @@ final class PlanImportTests: XCTestCase {
 
     func tap(_ e: XCUIElement, _ app: XCUIApplication) {
         XCTAssertTrue(e.waitForExistence(timeout: 8), "\(e) missing")
-        for _ in 0..<4 where !e.isHittable { app.swipeUp() }
-        e.tap()
+        for _ in 0..<4 {
+            guard !e.isHittable else { break }
+            app.swipeUp()
+        }
+        e.tapAtRest()
     }
 
     func walk(_ mode: XCUIDevice.Appearance) throws {

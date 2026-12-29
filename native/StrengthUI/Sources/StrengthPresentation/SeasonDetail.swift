@@ -35,6 +35,8 @@ public struct PhaseDetail: Identifiable, Equatable, Sendable {
     /// What the conditions add up to in the server's words, or why there is
     /// nothing to say.
     public var conditionsNote: String
+    /// Its newest run, for the way to what it did; nil before it starts, and for running alone.
+    public var block: BlockRow?
 }
 
 public struct TransitionRow: Identifiable, Equatable, Sendable {
@@ -75,7 +77,8 @@ public struct SeasonDetail: Equatable, Sendable {
             return PhaseDetail(
                 id: p.id, name: p.name, side: side(p.modality), dates: "\(Dates.shortDay(p.startsOn)) to \(Dates.shortDay(p.endsOn))",
                 isCurrent: !here.isEmpty, status: status(p, here, confirmed, known: s.transitions != nil, draft: draft, today: today),
-                lead: lead, leadNote: leadNote, focus: p.focus, conditions: groups, conditionsNote: note
+                lead: lead, leadNote: leadNote, focus: p.focus, conditions: groups, conditionsNote: note,
+                block: block(p, transitions, today)
             )
         }
         func row(_ t: PhaseTransition) -> TransitionRow { self.row(t, names, s.phases, words, today: today, timeZone) }
@@ -85,6 +88,14 @@ public struct SeasonDetail: Equatable, Sendable {
             movesNote: s.transitions == nil ? "Not in this saved copy. The moves appear when the season is next read."
                 : confirmed.isEmpty ? "No move between phases has been confirmed yet." : nil
         )
+    }
+
+    /// The report of the phase, from the confirmed move that last started it.
+    static func block(_ p: PlanPhase, _ moves: [PhaseTransition], _ today: String) -> BlockRow? {
+        guard p.modality != "running" else { return nil }
+        return moves.filter { $0.toPhaseId == p.id && $0.confirmedAt != nil && $0.kind != "extend" && $0.effectiveOn <= today }.max { $0.effectiveOn < $1.effectiveOn }.map {
+            BlockRow(id: $0.id, name: p.name, when: "", choice: .run(phaseId: p.id, startedOn: $0.effectiveOn))
+        }
     }
 
     static func side(_ modality: String) -> String {
@@ -151,7 +162,7 @@ public struct SeasonDetail: Equatable, Sendable {
             return (unchecked, draft ? "Checked once the season is confirmed and you are in this phase." : "Checked only while you are in this phase.")
         }
         switch gates {
-        case .loading: return (unchecked, "Checking…")
+        case .loading: return (unchecked, "")
         case .unavailable: return (unchecked, "These could not be checked just now.")
         case .loaded(let all):
             guard let result = all.first(where: { $0.phaseId == p.id && $0.found }) else {

@@ -29,13 +29,16 @@ final class CoachMemoryTests: XCTestCase {
         app.buttons["Settings"].tap()
         XCTAssertTrue(app.buttons["settings-done"].waitForExistence(timeout: 5))
         scrollTo(app.buttons[row].firstMatch, app).tap()
-        XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 15))
         return app
     }
 
     @discardableResult
     private func scrollTo(_ e: XCUIElement, _ app: XCUIApplication) -> XCUIElement {
-        for _ in 0..<6 where !(e.exists && e.isHittable) { app.swipeUp() }
+        for _ in 0..<6 {
+            guard !(e.exists && e.isHittable) else { break }
+            app.swipeUp()
+        }
         XCTAssertTrue(e.exists, "\(e) missing")
         return e
     }

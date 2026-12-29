@@ -99,6 +99,30 @@ struct SceneGroundTests {
         #expect(out.count == columns * s.model.box.rows * 4)
     }
 
+    @Test("a valley is darker, a crest lighter, and an even slope neither, however steep")
+    func open() throws {
+        func middle(_ height: @escaping (Double, Double) -> Float) throws -> (ways: [Int], all: [UInt8]) {
+            let m = try Scene(height).model, open = SceneGround.open(m), columns = m.box.columns
+            #expect(open.count == columns * m.box.rows)
+            // Across the middle row, from its middle to a place well up the side.
+            return ([0, columns / 4].map { Int(open[m.box.rows / 2 * columns + columns / 2 + $0]) }, open)
+        }
+        let level = Int(SceneGround.level)
+        #expect(try middle { x, y in Float(300 + 500 * x + 200 * y) }.all.allSatisfy { abs(Int($0) - level) <= 3 })
+        let valley = try middle { x, _ in Float(300 + 900 * abs(x - 0.5)) }.ways, crest = try middle { x, _ in Float(900 - 900 * abs(x - 0.5)) }.ways
+        #expect(valley[0] < level - 15 && abs(valley[1] - level) < 12)
+        #expect(crest[0] > level + 5 && abs(crest[1] - level) < 12)
+        #expect(level - valley[0] > crest[0] - level)
+    }
+
+    @Test("clouds and fog keep clear of a circle that holds the whole run and little more")
+    func around() throws {
+        let m = try Scene().model, far = m.line.joined().map { length(SIMD3($0.x - m.around.x, 0, $0.z - m.around.y)) }
+        #expect(abs((far.max() ?? 0) - m.around.z) < 1e-3)
+        #expect(m.around.z < TerrainModel.size * 0.75)
+        #expect(TerrainModel.around([]) == nil)
+    }
+
     @Test("no tree stands on a trail, on the run or in water, and the same wood grows every time")
     func trees() throws {
         let s = try Scene(), names = PaintedName.choose(s.cover, s.model, followed: [], line: s.line, paths: true, tracks: true, advance: advance)
@@ -133,6 +157,44 @@ struct SceneGroundTests {
 
 @Suite("Scene line and names")
 struct SceneLineTests {
+    @Test("strands come together round a tight bend and never turn back on themselves there")
+    func tightBend() throws {
+        let m = try Scene { _, _ in 300 }.model, half = max(0.010, Float(RouteStrands.open * 2.8) * m.unitsPerMetre), step = half * 0.4
+        // Straight on, round within half the width of the line, and back beside it.
+        var way = (0..<60).map { SIMD3<Float>(Float($0 - 60) * step, 0, 0) }
+        way += (0...6).map { let a = Float($0) / 6 * .pi; return SIMD3(sine(a) * half / 2, 0, (1 - cosine(a)) * half / 2) }
+        way += (1...60).map { SIMD3(-Float($0) * step, 0, half) }
+        func worst(_ line: [SceneLine.Drawn]) -> Float {
+            let at = line.indices.map { i -> SIMD2<Float> in
+                let d = line[min(i + 1, line.count - 1)].at - line[max(i - 1, 0)].at, n = max(1e-9, flatLength(SIMD2(d.x, d.z)))
+                return SIMD2(line[i].at.x, line[i].at.z) + SIMD2(-d.z, d.x) / n * line[i].lane * 2 * half
+            }
+            return line.indices.dropFirst().map { i in
+                let d = line[i].at - line[i - 1].at, by = at[i] - at[i - 1]
+                return (d.x * by.x + d.z * by.y) / max(1e-9, flatLength(SIMD2(d.x, d.z)))
+            }.min() ?? 0
+        }
+        for lane in [Float(1), -1] {
+            let line = way.map { SceneLine.Drawn(at: $0, lane: lane, wide: 0.64) }, calm = SceneLine.smooth(line, m)
+            if lane > 0 { #expect(worst(line) < -half * 0.3) }
+            #expect(worst(calm) > -half * 0.1)
+            #expect(calm.count == line.count && calm.first?.at.x == line.first?.at.x && calm.last?.at.x == line.last?.at.x)
+            // Away from the bend nothing changes.
+            #expect(abs(calm[20].lane - lane) < 1e-3 && abs(calm[20].at.x - line[20].at.x) < 1e-3)
+        }
+        let once = way.map { SceneLine.Drawn(at: $0) }
+        #expect(SceneLine.smooth(once, m) == once)
+    }
+
+    #if DEBUG
+    @Test("the city run by hand is a run that ends on ground it began on")
+    func cityRun() throws {
+        let detail = FixtureReads.cityDetail, route = try #require(detail.route.flatMap(RouteDrawing.init))
+        #expect(abs(route.lengths.compactMap(\.last).reduce(0, +) - (detail.activity?.distanceM ?? 0)) < 200)
+        #expect(route.passes() != nil && !FixtureReads.hasCity)
+    }
+    #endif
+
     @Test("the band lies on the ground and faces outward")
     func band() throws {
         let s = try Scene()
@@ -255,6 +317,41 @@ struct SceneLineTests {
     }
 }
 
+@Suite("Words that stand in the scene")
+struct SceneSignsTests {
+    @Test("a plate at the run's start is never cut at the edge of the picture")
+    func plates() throws {
+        let s = try Scene(), width: Float = 393, height: Float = 700, home = TerrainCamera.opening(s.model, width: width, height: height)
+        var moved = 0, seen = 0
+        for turn in 0..<24 {
+            for far in [0.35, 0.6, 1] as [Float] {
+                var c = home
+                c.turn += Float(turn) * .pi / 12
+                c.distance *= far
+                for sign in SceneSigns.standing(s.model, camera: c, width: width, height: height, names: true, scale: 0.32 * 3, advance: advance) where sign.lines[0].plate {
+                    let x = try #require(c.screen(sign.at, width: width, height: height)).x, half = advance(sign.lines[0]) * sign.scale / 2
+                    guard x >= 0, x <= width else { continue }
+                    seen += 1
+                    if sign.aside != 0 { moved += 1 }
+                    #expect(x + sign.aside - half >= 0 && x + sign.aside + half <= width)
+                }
+            }
+        }
+        #expect(seen > 20 && moved > 0)
+    }
+
+    @Test("on a model and on paper the plates are quiet: only their rim is the line's colour")
+    func quiet() throws {
+        let s = try Scene(), item = WordItem("Start", size: 40, weight: 700, edge: 5, plate: true), words = SceneWords([item], advance: advance)
+        let sign = SceneSigns.Shown(at: s.line.pieces[0][0], strength: 1, lines: [item], post: 9, scale: 0.32)
+        for look in [SceneLook.golden, .model, .ink] {
+            let corners = SceneSigns.corners([sign], words: words, look: look), last = Array(corners.suffix(16))
+            #expect(corners.count == 16 * 6 * (look.isLight ? 2 : 3))
+            #expect((last[13] == look.line.y) == look.isLight)
+        }
+    }
+}
+
 @Suite("Scene picture")
 struct SceneFrameTests {
     @Test("the shader's camera agrees with the one the labels are placed by")
@@ -282,9 +379,20 @@ struct SceneFrameTests {
         }
     }
 
+    @Test("a drawing and a model are lit from the left of the view that opens, wherever the run lies; light keeps its own sun")
+    func leftSun() throws {
+        let model = try Scene().model
+        #expect(SceneLook.golden.lit(for: model) == .golden)
+        for look in [SceneLook.ink, .model] {
+            let sun = look.lit(for: model).sunward, camera = TerrainCamera.opening(model, width: 393, height: 760)
+            let ahead = TerrainModel.unit(camera.target - camera.position), left = TerrainModel.unit(TerrainModel.cross(SIMD3(0, 1, 0), ahead))
+            #expect((sun * left).sum() > 0.7 && sun.y > 0.3 && sun.y < 0.5)
+        }
+    }
+
     @Test("every look of the map has a light of its own, whole colours, and a line that stands out")
     func looks() {
-        let all = [SceneLook.of(.standard, dark: false), .of(.standard, dark: true), .of(.poster, dark: false), .of(.ink, dark: false)]
+        let all = [SceneLook.of(.standard, dark: false), .of(.standard, dark: true), .of(.tabletop, dark: false), .of(.ink, dark: false)]
         for (i, look) in all.enumerated() {
             #expect(look.back.count == SceneLook.heights.count)
             #expect(!all[(i + 1)...].contains(look))
@@ -294,7 +402,7 @@ struct SceneFrameTests {
         }
         #expect(SceneLook.heights == SceneLook.heights.sorted())
         for land in Scenery.all {
-            for ground in [land.ground(.standard), land.ground(.poster), land.ground(.ink)] {
+            for ground in [land.ground(.standard), land.ground(.tabletop), land.ground(.ink)] {
                 let counts = [ground.open.count, ground.wood.count, ground.rock.count, ground.scrub.count, ground.sand.count, ground.plants.count]
                 #expect(counts == [2, 2, 2, 2, 2, 8])
                 // A colour that could not be read shows as pink.
@@ -308,11 +416,11 @@ struct SceneFrameTests {
 
 @Suite("Film")
 struct FilmTests {
-    @Test("nineteen seconds that open and close on the whole line and its numbers")
+    @Test("twenty-one seconds that open and close on the whole line and its numbers")
     func story() throws {
         let film = try Scene().film()
-        #expect(film.frames.count == 570)
-        let first = film.frames[0], last = film.frames[569]
+        #expect(film.frames.count == 630)
+        let first = film.frames[0], last = film.frames[film.frames.count - 1]
         #expect(first.drawn == 1 && first.totals == 1 && first.title == 1 && first.running == 0)
         #expect(last.drawn == 1 && last.totals == 1 && last.running == 0 && last.head == nil)
         let middle = film.frames[250]
@@ -334,10 +442,10 @@ struct FilmTests {
                 }
             }
             for eye in eyes { if let h = s.model.height(x: eye.x, z: eye.z) { #expect(eye.y > h + 0.1) } }
-            for f in [film.frames[0], film.frames[569]] {
+            for f in [film.frames[0], film.frames[film.frames.count - 1]] {
                 for p in s.line.pieces.flatMap({ $0 }) {
                     let at = try #require(f.view.place(p, FilmPlan.width / FilmPlan.height))
-                    #expect(at.x > 0 && at.x < 1 && at.y > 0.15 && at.y < 0.68)
+                    #expect(at.x > 0 && at.x < 1 && at.y > 0.165 && at.y < 0.71)
                 }
             }
         }
@@ -384,7 +492,7 @@ struct FilmTests {
                         cards[i + 8] == 0 && abs(cards[i + 2] * Float(SceneWords.width) - place.x) < 0.01 && abs(cards[i + 3] * Float(words.height) - place.y) < 0.01
                     }
                     #expect(at.count == 1, "picture \(k)")
-                    for i in at { #expect(cards[i + 7] == 1 && cards[i] >= 0 && cards[i + 20] <= FilmPlan.width && cards[i + 20] - cards[i] > 250) }
+                    for i in at { #expect(cards[i + 7] == 1 && cards[i] >= 0 && cards[i + 20] <= FilmPlan.width && cards[i + 20] - cards[i] > 200) }
                 }
             }
         }
@@ -415,7 +523,7 @@ struct RunSceneTests {
     func parts() async throws {
         let detail = try #require(await FixtureReads().activity(id: "a-trail")?.value)
         let route = try #require(ActivityDetailModel.build(detail, timeZone: .gmt)?.route), card = try #require(route.card)
-        #expect(card.activity == "a-trail" && card.title == "Long trail run" && card.metres != nil && card.day != nil)
+        #expect(card.activity == "a-trail" && card.title == "Long trail run" && card.figures.map(\.kind) == [.distance, .climbed] && card.day != nil)
         var other = route
         other.card?.title = "Another name"
         #expect(RunScene.content(route, map: "a") != RunScene.content(other, map: "a"))

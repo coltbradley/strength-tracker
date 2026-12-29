@@ -74,7 +74,7 @@ public struct FixtureReads: AnalysisReads, AccountReads {
     public static let points: [BestE1rmPoint] = {
         var out: [BestE1rmPoint] = []
         let base: [(String, Double, Double)] = [
-            ("Barbell_Squat", 140, 1.25), ("Barbell_Bench_Press", 100, 0.6), ("Barbell_Deadlift", 180, 1.5),
+            ("Barbell_Squat", 132.85, 1.9), ("Barbell_Bench_Press", 100, 0.6), ("Barbell_Deadlift", 180, 1.5),
         ]
         let dates = [
             "2026-09-15", "2026-09-22", "2026-09-29", "2026-10-06", "2026-10-13", "2026-10-20",

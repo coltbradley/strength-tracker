@@ -341,7 +341,7 @@ public struct FuelSheet: View {
     private func stomach(_ draft: FuelDraft) -> some View {
         VStack(alignment: .leading, spacing: Tokens.s4) {
             Text("Stomach trouble (optional)").font(Words.strong).foregroundStyle(Theme.text).accessibilityAddTraits(.isHeader)
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Tokens.s4), count: type.isAccessibilitySize ? 1 : 2), spacing: Tokens.s4) {
+            EvenGrid(most: type.isAccessibilitySize ? 1 : 2, spacing: Tokens.s4, rowSpacing: Tokens.s4) {
                 ForEach(Array(FuelStomach.choices.enumerated()), id: \.offset) { level, name in
                     Button(name) { self.draft?.gut = draft.gut == level ? nil : level }
                         .buttonStyle(KeyButtonStyle(selected: draft.gut == level))
@@ -595,10 +595,11 @@ struct FuelHistoryView: View {
                     .symbolSize(90)
                     .foregroundStyle(p.hadTrouble ? Theme.danger : Theme.accent)
             }
-            .chartXScale(domain: .automatic(includesZero: false))
-            .chartYScale(domain: .automatic(includesZero: true))
+            // Room for a whole mark at each edge.
+            .chartXScale(domain: .automatic(includesZero: false), range: .plotDimension(startPadding: 8, endPadding: 8))
+            .chartYScale(domain: .automatic(includesZero: true), range: .plotDimension(startPadding: 6, endPadding: 6))
             .chartXAxis {
-                AxisMarks { value in
+                AxisMarks(values: .automatic(desiredCount: 3)) { value in
                     AxisGridLine().foregroundStyle(Theme.ruleHair)
                     AxisValueLabel { if let h = value.as(Double.self) { Text("\(h.formatted(.number.precision(.fractionLength(0...1)))) h").font(Words.small) } }
                 }

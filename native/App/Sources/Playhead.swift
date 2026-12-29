@@ -14,6 +14,8 @@ struct PlayheadBar: View {
     var isOnMap = false
     /// A sideways map leaves it two short rows.
     var isSlim = false
+    /// The open map's 3D view, which goes along while it plays.
+    var terrain: TerrainAsks?
 
     @State private var isPlaying = false
     /// The handle was taken while it played, so it plays on from where it is let go.
@@ -62,9 +64,11 @@ struct PlayheadBar: View {
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .sensoryFeedback(.detent, trigger: at.flatMap { timeline.leg(at: $0)?.id })
         .task(id: isPlaying ? starts : -1) { await play() }
+        .onChange(of: isPlaying) { _, plays in if !plays { terrain?.play = nil } }
         .onDisappear {
             isPlaying = false
             playsOn = false
+            terrain?.play = nil
         }
     }
 
@@ -96,8 +100,9 @@ struct PlayheadBar: View {
     private func play() async {
         guard isPlaying else { return }
         let from = isAtEnd ? 0 : at ?? 0, clock = ContinuousClock(), start = clock.now
+        terrain?.play = RoutePlay(timeline, from: from, started: start)
         while !Task.isCancelled {
-            let gone = start.duration(to: clock.now) / .seconds(1), now = from + timeline.end * gone / 30
+            let gone = start.duration(to: clock.now) / .seconds(1), now = from + timeline.end * gone / RoutePlay.whole
             at = min(timeline.end, now)
             if now >= timeline.end { break }
             try? await Task.sleep(for: .milliseconds(33))
@@ -145,6 +150,7 @@ struct PlayheadBar: View {
         let plays = isPlaying || playsOn
         return round(plays ? "pause.fill" : "play.fill", plays ? "Pause" : "Play the day along the map", "playhead-play") {
             isPlaying = !plays
+            if !plays { terrain?.isFree = false }
             playsOn = false
         }
     }
@@ -153,7 +159,7 @@ struct PlayheadBar: View {
         VStack(alignment: .leading, spacing: 1) {
             Text(at == nil ? "Any moment" : moment.elapsed + (moment.clock.map { " · \($0)" } ?? ""))
                 .font(mono(16, relativeTo: .body))
-            if at != nil, let title = moment.title {
+            if at != nil, let title = moment.line {
                 Text(title).font(sans(14, relativeTo: .callout)).foregroundStyle(Theme.textDim).lineLimit(1)
             }
         }
@@ -167,6 +173,7 @@ struct PlayheadBar: View {
             round("xmark", "Take the marker off the map", "playhead-clear") {
                 isPlaying = false
                 at = nil
+                terrain?.isFree = false
             }
         }
         if isOnMap, !timeline.highlights.isEmpty { best }

@@ -53,9 +53,21 @@ struct MapDimension: View {
 @MainActor @Observable final class TerrainAsks {
     /// Counts the taps on "Show the whole run".
     var returns = 0
+    /// The film's sheet is up: `askForFilm` puts it there, over any of the grounds.
     var filming = false
     /// The film of this run that is ready, while it is watched.
     var film: SharedFilm?
+    /// The scene of the 3D view that was open, which a film can use again.
+    fileprivate(set) var base: SceneBase?
+
+    /// Plays the film of this run or ski day, or asks to make one.
+    func askForFilm(_ card: RunCard) {
+        if let made = FilmExporter.shared.film(of: card.activity) { film = SharedFilm(url: made) } else { filming = true }
+    }
+    /// The playhead playing: the view goes along with it.
+    var play: RoutePlay?
+    /// A finger moved the map while the playhead was on it: it is the person's until "Follow".
+    var isFree = false
     /// How tall the heights are drawn; none until there is a model to see.
     fileprivate(set) var scale: String?
 }
@@ -98,20 +110,18 @@ struct RunTerrain: View {
     #endif
 
     var body: some View {
-        #if os(iOS)
-        @Bindable var asks = asks
-        #endif
         ZStack {
             Theme.paper
             content
         }
         .task(id: "\(look.rawValue) \(scheme == .dark) \(off)") { await build() }
         #if os(iOS)
-        .onDisappear { asks.scale = nil }
-        .sheet(isPresented: $asks.filming) {
-            FilmSheet(route: route, folder: folder, base: base, look: look, isDark: scheme == .dark)
+        .onDisappear {
+            asks.scale = nil
+            asks.base = nil
         }
-        .filmViewer($asks.film)
+        // The whole run asked for is a view of the person's own too.
+        .onChange(of: asks.returns) { if here != nil { asks.isFree = true } }
         #endif
     }
 
@@ -157,7 +167,8 @@ struct RunTerrain: View {
 
     private func stage(_ set: SceneSet) -> some View {
         #if os(iOS)
-        TerrainView(set: set, tint: tint, gradesAreDark: SceneLook.gradesAreDark(look), returns: asks.returns, here: here.map(route.place), rival: rival, tapped: tapped)
+        TerrainView(set: set, tint: tint, gradesAreDark: SceneLook.gradesAreDark(look), returns: asks.returns, here: here.map(route.place), rival: rival,
+                    play: asks.play, isFree: asks.isFree, taken: { asks.isFree = true }, tapped: tapped)
         #else
         TerrainView(set: set, tint: tint, gradesAreDark: SceneLook.gradesAreDark(look), returns: returns, nearer: nearer, moves: moves, here: here.map(route.place), rival: rival)
         #endif
@@ -199,7 +210,7 @@ struct RunTerrain: View {
             let set = try await Task.detached(priority: .userInitiated) { () throws -> SceneSet in
                 let shop = try SceneShop.open()
                 let scene = try kept?.scene ?? RunScene(route, folder: folder) { tile in try autoreleasepool { try TerrainImage.pixels(tile) } }
-                let light = SceneLook.of(look, dark: dark, scene.setting(nil)), base: SceneBase
+                let light = scene.light(look, dark: dark), base: SceneBase
                 if let kept, kept.look == light, kept.hasCity == scene.dressed(for: off).hasCity {
                     base = kept
                 } else {
@@ -213,6 +224,7 @@ struct RunTerrain: View {
             stage = .ready(set)
             #if os(iOS)
             asks.scale = Self.scale(set)
+            asks.base = set.base
             #endif
         } catch is CancellationError {
             // The view closed, or the look changed and it is building again.

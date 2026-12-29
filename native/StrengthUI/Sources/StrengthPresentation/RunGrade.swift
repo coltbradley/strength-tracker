@@ -75,7 +75,7 @@ public struct RouteGrades: Equatable, Sendable {
 
     static var smoothed: String { "Smoothed over about \(DistanceUnit.current.about(100))." }
     static let partly = "The rest is drawn plain: how steep it was is not known."
-    static let twice = "Where you ran the same ground twice, the later pass shows."
+    static let twice = "Where you ran the same ground more than once, the last time shows."
 }
 
 // MARK: Distance
@@ -319,7 +319,7 @@ struct GradeProfile: Equatable {
 extension RouteGrades {
     /// nil when no part of the route has a known grade.
     static func build(_ route: RouteDrawing, _ profile: GradeProfile) -> RouteGrades? {
-        let lengths = route.lines.map { route.metres($0) }
+        let lengths = route.lengths.map { $0.last ?? 0 }
         var lines: [GradeLine] = [], drawn = 0.0
         // Squares of 25 m and when each was last passed, to notice ground run twice.
         var seen: [[Int]: Double] = [:], again = 0

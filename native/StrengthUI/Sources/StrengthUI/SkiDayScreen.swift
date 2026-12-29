@@ -110,16 +110,8 @@ struct SkiDayView: View {
                 }
                 if let at { RuleMark(x: .value("Time", at)).foregroundStyle(Theme.textDim) }
             }
-            .chartXScale(domain: 0...model.chartEnd)
             .chartYScale(domain: .automatic(includesZero: false))
-            .chartXAxis {
-                AxisMarks { value in
-                    AxisGridLine()
-                    AxisValueLabel {
-                        if let t = value.as(Double.self) { Text(EnduranceText.duration(t)) }
-                    }
-                }
-            }
+            .durationAxis(to: model.chartEnd)
             .chartXSelection(value: $at)
             .frame(height: 150)
             .accessibilityLabel("Height through the day: \(profile.caption)")

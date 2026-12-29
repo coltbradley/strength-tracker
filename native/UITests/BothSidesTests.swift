@@ -18,7 +18,10 @@ final class BothSidesTests: XCTestCase {
 
     private func reveal(_ e: XCUIElement, _ app: XCUIApplication) {
         _ = e.waitForExistence(timeout: 2)
-        for _ in 0..<25 where !(e.exists && e.isHittable && e.frame.maxY < app.frame.maxY - 90) { app.swipeUp(velocity: .slow) }
+        for _ in 0..<25 {
+            guard !(e.exists && e.isHittable && e.frame.maxY < app.frame.maxY - 90) else { break }
+            app.swipeUp(velocity: .slow)
+        }
         XCTAssertTrue(e.exists && e.isHittable, "\(e) out of reach")
     }
 

@@ -15,6 +15,7 @@ extension FixtureReads {
     static let yearEfforts: [Activity] = years.flatMap(\.activities)
 
     static let years = [madeUpYear(2025), madeUpYear(2026)]
+    static var madeUpBests: [YearLift] { years.flatMap(\.lifts) }
 
     private static func madeUpYear(_ year: Int) -> TrainingYearRecord {
         let new = year == 2026
@@ -32,7 +33,7 @@ extension FixtureReads {
                 let ended: String? = n == 91 ? nil : "\(day)T18:\(10 + (n * 5) % 45):00+00:00"
                 record.sessions.append(YearSession(id: id, label: weekday == 0 ? "Lower A" : weekday == 2 ? "Upper A" : "Lower B", startedAt: start(day, 17),
                                                    endedAt: ended, workingSets: 12 + n % 5, tonnageKg: 5_200 + weeks * 40 + wave * 210 + up * 60))
-                for (lift, base, step) in [("Barbell_Squat", 108.0, 0.6), ("Barbell_Bench_Press", 78, 0.3), ("Barbell_Deadlift", 135, 0.7)]
+                for (lift, base, step) in [("Barbell_Squat", 90.0, 0.6), ("Barbell_Bench_Press", 64, 0.3), ("Barbell_Deadlift", 118, 0.7)]
                 where lift == "Barbell_Bench_Press" ? weekday == 2 : weekday != 2 {
                     let top = ((base + step * weeks + up + wave) / 2.5).rounded() * 2.5, reps = 3 + n % 3
                     record.lifts.append(YearLift(sessionId: id, exerciseId: lift, e1rmKg: ((top * (1 + Double(reps) / 30)) * 10).rounded() / 10, topKg: top, topReps: reps))

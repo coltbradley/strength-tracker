@@ -1,5 +1,5 @@
-// A winter of ski days: how far down, the runs and lifts, the top speed and its
-// day, the runs skied most often, and every day, which opens its own page.
+// A winter of ski days: how far down, the runs and lifts, the biggest day, the
+// top speed, the runs and lifts gone back to most often, and every day, which opens its own page.
 // Read-only; the words and numbers are decided in StrengthPresentation
 // (SkiSeason.swift, SkiMostSkied.swift). Run names come only from the map on
 // this device, and the lines they are found with go nowhere.
@@ -63,16 +63,17 @@ public struct SkiSeasonScreen: View {
                     }
                 }
                 FactGrid(facts: season.facts)
-                if let top = season.top { fastest(top) }
+                if let best = season.best { peak("Most descent in a day", best, "ski-season-best") }
+                if let top = season.top { peak("Top speed", top, "ski-season-top") }
                 SkiMostSkiedView(reads: reads, season: season, reload: reload)
                 VStack(alignment: .leading, spacing: 0) {
                     Text("Days").font(Words.strong).padding(.bottom, 4)
-                    ForEach(season.days) { day in
-                        Button { show(day.id) } label: { SkiSeasonDayRow(day: day) }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel(day.spoken)
-                            .accessibilityIdentifier("ski-season-day-\(day.id)")
-                        Divider()
+                    let shown = season.days.count > Self.shown + 2 ? Self.shown : season.days.count
+                    days(season.days.prefix(shown))
+                    if season.days.count > shown {
+                        FoldSection("Earlier days", line: TrendsText.count(season.days.count - shown, "day"), fold: .list("ski-days")) {
+                            VStack(alignment: .leading, spacing: 0) { days(season.days.dropFirst(shown)) }
+                        }
                     }
                 }
             }
@@ -82,6 +83,18 @@ public struct SkiSeasonScreen: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .background { colors?.page.ignoresSafeArea() }
+    }
+
+    private static let shown = 6
+
+    private func days(_ all: ArraySlice<SkiSeasonDay>) -> some View {
+        ForEach(all) { day in
+            Button { show(day.id) } label: { SkiSeasonDayRow(day: day) }
+                .buttonStyle(.plain)
+                .accessibilityLabel(day.spoken)
+                .accessibilityIdentifier("ski-season-day-\(day.id)")
+            Divider()
+        }
     }
 
     private func header(_ season: SkiSeason, _ seasons: [SkiSeason]) -> some View {
@@ -111,12 +124,12 @@ public struct SkiSeasonScreen: View {
         }
     }
 
-    private func fastest(_ top: SkiSeason.Top) -> some View {
+    private func peak(_ title: String, _ top: SkiSeason.Top, _ id: String) -> some View {
         Button { show(top.activityId) } label: {
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Top speed").font(Words.small).foregroundStyle(Theme.textDim)
-                    Text(top.speed).font(Words.heading).monospacedDigit()
+                    Text(title).font(Words.small).foregroundStyle(Theme.textDim)
+                    Text(top.value).font(Words.heading).monospacedDigit()
                     Text(top.date).font(Words.plain)
                     if let coverage = top.coverage { Text(coverage).font(Words.small).foregroundStyle(Theme.textDim) }
                 }
@@ -130,7 +143,7 @@ public struct SkiSeasonScreen: View {
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
         .accessibilityHint("Opens the day")
-        .accessibilityIdentifier("ski-season-top")
+        .accessibilityIdentifier(id)
     }
 }
 
@@ -156,7 +169,7 @@ private struct SkiSeasonDayRow: View {
     }
 }
 
-/// The runs by name. It comes after the rest of the page, which never waits for it.
+/// The runs and lifts by name. It comes after the rest of the page, which never waits for it.
 private struct SkiMostSkiedView: View {
     let reads: any EnduranceReads
     let season: SkiSeason
@@ -179,7 +192,11 @@ private struct SkiMostSkiedView: View {
             Text("Runs skied most often").font(Words.strong).padding(.bottom, 4)
             if let answer, answer.season == season.id {
                 if let model = answer.model {
-                    ForEach(model.rows) { row($0) }
+                    ForEach(model.rows) { row($0, "run") }
+                    if !model.lifts.isEmpty {
+                        Text("Lifts ridden most often").font(Words.strong).padding(.top, 12).padding(.bottom, 4)
+                        ForEach(model.lifts) { row($0, "lift") }
+                    }
                     VStack(alignment: .leading, spacing: 2) {
                         ForEach(model.notes, id: \.self) { Text($0) }
                         if answer.unread > 0 { Text("Some names could not be read from the map on this device.") }
@@ -189,7 +206,7 @@ private struct SkiMostSkiedView: View {
                     .foregroundStyle(Theme.textDim)
                     .padding(.top, 4)
                     // The names and signs are the map's, so its credit is under them.
-                    if !model.rows.isEmpty { SkiCreditView().padding(.top, 8) }
+                    if !model.rows.isEmpty || !model.lifts.isEmpty { SkiCreditView().padding(.top, 8) }
                 } else {
                     Text("Your runs could not be read. They need a connection the first time.").font(Words.plain).foregroundStyle(Theme.textDim)
                 }
@@ -204,9 +221,12 @@ private struct SkiMostSkiedView: View {
         .task(id: "\(season.id) \(reload) \(season.days.map(\.id).joined(separator: " "))") { await name() }
     }
 
-    private func row(_ row: SkiMostSkied.Row) -> some View {
+    private func row(_ row: SkiMostSkied.Row, _ kind: String) -> some View {
         HStack(spacing: 10) {
-            ZStack { if let sign = row.sign { SkiMark(sign: sign) } }.frame(width: 26)
+            ZStack {
+                if let sign = row.sign { SkiMark(sign: sign) } else if kind == "lift" { Image(systemName: "cablecar").foregroundStyle(Theme.textDim) }
+            }
+            .frame(width: 26)
             VStack(alignment: .leading, spacing: 1) {
                 Text(row.name).font(Words.strong)
                 Text(row.detail).font(Words.plain).foregroundStyle(Theme.textDim).monospacedDigit()
@@ -216,7 +236,7 @@ private struct SkiMostSkiedView: View {
         .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
         .accessibilityElement()
         .accessibilityLabel(row.spoken)
-        .accessibilityIdentifier("ski-season-run-\(row.id)")
+        .accessibilityIdentifier("ski-season-\(kind)-\(row.id)")
     }
 
     private func name() async {

@@ -210,7 +210,8 @@ struct Nights {
         let usual = r.map { "Usual for one night: \(I.span($0, item))." }
         return BodyPart(id: "\(item):\(s.origin)", title: title, about: Self.about(item), figure: nil,
                         drawing: v == nil && r == nil ? .none : .ruler(ruler), words: v == nil && r == nil ? "\(value). \(words)" : words,
-                        spoken: ["\(title).", "\(value).", usual, words].compactMap { $0 }.joined(separator: " "))
+                        spoken: ["\(title).", "\(value).", usual, words].compactMap { $0 }.joined(separator: " "),
+                        reading: v.map { WellnessModel.text($0, item) }, place: place(item))
     }
 
     static func capital(_ s: String) -> String { s.prefix(1).uppercased() + s.dropFirst() }
@@ -415,9 +416,7 @@ extension BodyChart {
         case .month:
             return stride(from: days.upperBound - 28, through: days.upperBound, by: 7).map { Tick(at: Double($0) + 0.5, text: date($0)) }
         case .quarter, .year:
-            let firsts = days.filter { Dates.day(fromNumber: $0).hasSuffix("-01") }
-            let shown = span == .year ? firsts.filter { ["01", "04", "07", "10"].contains(Dates.day(fromNumber: $0).dropFirst(5).prefix(2)) } : firsts
-            return shown.map { Tick(at: Double($0), text: "\(date($0))") }
+            return days.filter { Dates.day(fromNumber: $0).hasSuffix("-01") }.map { Tick(at: Double($0), text: "\(date($0))") }
         }
     }
 }
