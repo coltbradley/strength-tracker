@@ -57,6 +57,7 @@ comment on table public.activity_weather is
   'never deleted by it. height_m: the run''s mean height. height_gap_m: that above the service''s grid point; NULL unknown. grid_km: how far that '
   'point is from the rounded place. Read v_activity_conditions, which has neither.';
 create index activity_weather_user_idx on public.activity_weather (user_id);
+create index activity_weather_activity_user_idx on public.activity_weather (activity_id, user_id);
 
 -- What is still to be asked. No row: never asked.
 create table public.weather_fetches (
