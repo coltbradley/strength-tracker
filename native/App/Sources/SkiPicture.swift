@@ -565,9 +565,15 @@ struct SkiPictureChoices: View {
     var body: some View {
         let off = PaintedPart.read(saved)
         VStack(alignment: .leading, spacing: Tokens.s8) {
-            Picker("Trail map style", selection: $look) { ForEach(PaintedLook.allCases) { Text($0.label).tag($0) } }
-                .pickerStyle(.segmented)
-                .accessibilityIdentifier("ski-picture-look")
+            HStack {
+                Text("Trail map style")
+                Spacer()
+                Picker("Trail map style", selection: $look) { ForEach(PaintedLook.allCases) { Text($0.label).tag($0) } }
+                    .pickerStyle(.menu)
+                    .tint(Theme.text)
+                    .accessibilityIdentifier("ski-picture-look")
+            }
+            .frame(minHeight: Theme.minTarget)
             VStack(spacing: 0) {
                 ForEach(PaintedPart.allCases) { part in
                     Toggle(part.label, isOn: shown(part))
