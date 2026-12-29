@@ -225,6 +225,13 @@ final class SceneShop: @unchecked Sendable {
             return t
         }
         let made = (clouds: try picture("clouds", SceneFrame.cloudsSize), crowns: try picture("crowns", SceneFrame.crownsSize))
+        // Refused, as when the app has just left the screen: the next map draws them again.
+        commands.addCompletedHandler { [weak self] done in
+            guard done.error != nil else { return }
+            Self.lock.lock()
+            self?.drawnOnce = nil
+            Self.lock.unlock()
+        }
         commands.commit()
         drawnOnce = made
         return made
