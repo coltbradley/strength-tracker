@@ -33,7 +33,7 @@ struct Frame {
     clouds: vec4f,     // how high they float; how many; exposure; snow, 0 or 1
     flakes: vec4f,     // snow, dust or pollen in the air: how much; how fast it sinks and drifts; its size
     flakeC: vec4f,     // its colour; how much of the sun it scatters
-    lineEdge: vec4f,   // beside the line
+    lineEdge: vec4f,   // beside the line; how much larger the light at its end is
     lineRim: vec4f,    // and beside that
     trail: vec4f,
     trailEdge: vec4f,
@@ -815,7 +815,7 @@ struct Sign {
 @vertex fn spark_v(@builtin(vertex_index) i: u32) -> Whole {
     let q = array<vec2f, 4>(vec2f(-1.0, -1.0), vec2f(1.0, -1.0), vec2f(-1.0, 1.0), vec2f(1.0, 1.0))[i & 3u];
     var c = closer(f.head.xyz + vec3f(0.0, 0.02, 0.0), 0.3);
-    c = vec4f(c.xy + q * 23.0 * f.paint.w / f.size.xy * 2.0 * c.w, c.zw);
+    c = vec4f(c.xy + q * 23.0 * (1.0 + f.lineEdge.w) * f.paint.w / f.size.xy * 2.0 * c.w, c.zw);
     return Whole(c, q);
 }
 

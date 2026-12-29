@@ -1,5 +1,5 @@
 // Written by native/scripts/shaders.sh from native/shaders/scene.wgsl. Do not edit.
-// source sha256 b78fc9fbbdd2cff06565dc7a74024ec104d2afb57c79a86b5553cce0e83d78e7
+// source sha256 ea3cdf6de7122341646aff6c42a5f87ca9d20051ca211fffc8ce1a2f8a86a450
 // language: metal2.4
 #include <metal_stdlib>
 #include <simd/simd.h>
@@ -2606,13 +2606,14 @@ vertex spark_vOutput spark_v(
     metal::float4 _e27 = closer(_e19.xyz + metal::float3(0.0, 0.02, 0.0), 0.3, f);
     c_7 = _e27;
     metal::float4 _e29 = c_7;
-    float _e36 = f.paint.w;
-    metal::float4 _e40 = f.size;
-    float _e46 = c_7.w;
-    metal::float4 _e49 = c_7;
-    c_7 = metal::float4(_e29.xy + (((((q_14 * 23.0) * _e36) / _e40.xy) * 2.0) * _e46), _e49.zw);
-    metal::float4 _e52 = c_7;
-    const auto _tmp_40 = Whole {_e52, q_14};
+    float _e36 = f.lineEdge.w;
+    float _e43 = f.paint.w;
+    metal::float4 _e47 = f.size;
+    float _e53 = c_7.w;
+    metal::float4 _e56 = c_7;
+    c_7 = metal::float4(_e29.xy + ((((((q_14 * 23.0) * (1.0 + _e36)) * _e43) / _e47.xy) * 2.0) * _e53), _e56.zw);
+    metal::float4 _e59 = c_7;
+    const auto _tmp_40 = Whole {_e59, q_14};
     return spark_vOutput { _tmp_40.at, _tmp_40.uv };
 }
 

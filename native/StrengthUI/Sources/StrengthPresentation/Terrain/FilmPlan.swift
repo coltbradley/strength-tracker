@@ -71,6 +71,8 @@ public struct FilmFrame: Equatable, Sendable {
     public var drawn: Float
     /// The end of the line, while it is being drawn.
     public var head: SIMD3<Float>?
+    /// How much larger than usual the light on it is: a ski day is seen from further away.
+    var spark: Float = 0
     public var signs: [SceneSigns.Shown]
     /// How strongly the title, the running numbers and the last ones show.
     var title: Float
@@ -84,6 +86,7 @@ public struct FilmFrame: Equatable, Sendable {
         out.drawn = drawn
         out.head = head ?? out.head
         out.linePoints = 7.5
+        out.spark = spark
         out.airSteps = steps
         out.raySteps = steps
         return out
@@ -185,7 +188,10 @@ public struct FilmPlan: Sendable {
                                     totals: max(end, 1 - Self.ease((t - 1.6) / 0.4))))
         }
         // The light sits on the end of the line as it is drawn.
-        for i in frames.indices where frames[i].head != nil { frames[i].head = line.tip(frames[i].drawn, radius: frames[i].scene(steps: 1).lineRadius) }
+        for i in frames.indices where frames[i].head != nil {
+            frames[i].head = line.tip(frames[i].drawn, radius: frames[i].scene(steps: 1).lineRadius)
+            frames[i].spark = line.legs.isEmpty ? 0 : 0.6
+        }
         self.frames = frames
         items = Self.items(texts) + peaks.map(\.1)
     }
@@ -328,7 +334,7 @@ public struct FilmPlan: Sendable {
     /// The title and the numbers, in points: no name stands there.
     static let titled = (SIMD2<Float>(0, 50), SIMD2<Float>(540, 158)), numbered = (SIMD2<Float>(0, 678), SIMD2<Float>(540, 890))
     /// The dot stays clear of the title, the numbers and the edges.
-    static let lens = FollowLens(angle: view, shape: width / height, lift: lift, low: SIMD2(0.16, 0.13), top: SIMD2(0.84, 0.64))
+    static let lens = FollowLens(angle: view, shape: width / height, lift: lift, low: SIMD2(0.16, 0.13), top: SIMD2(0.84, 0.64), core: .init(low: SIMD2(0.25, 0.35), top: SIMD2(0.75, 0.60)))
 
     /// The scene sits a little higher in the picture: the numbers are below it.
     static let lift: Float = 52 * 2 / 960
@@ -339,7 +345,7 @@ public struct FilmPlan: Sendable {
     static func total(_ s: String) -> WordItem { WordItem(s, size: 92, weight: 800, edge: 8, soft: true) }
     static func small(_ s: String) -> WordItem { WordItem(s, size: 46, weight: 700, edge: 6, soft: true) }
     /// On every picture of the film: the map is what it shows. As small as it can still be read on a phone.
-    static func credit(_ s: String) -> WordItem { WordItem(s, size: 20, weight: 500, edge: 4, soft: true) }
+    static func credit(_ s: String) -> WordItem { WordItem(s, size: 18, weight: 500, edge: 4, soft: true) }
 
     static func items(_ t: Texts) -> [WordItem] {
         var out = [title(t.title)]
@@ -432,11 +438,12 @@ public struct FilmPlan: Sendable {
         }
         for (i, line) in texts.credit.enumerated() {
             let credit = Self.credit(line), span = (words.places[credit]?.advance ?? 0) / Self.scale
-            _ = write([credit], left, 946 - Float(texts.credit.count - 1 - i) * 13, 1, shrink: min(1, (Self.width - left * 2) / max(span, 1)))
+            _ = write([credit], left, 946 - Float(texts.credit.count - 1 - i) * 12, 1, shrink: min(1, (Self.width - left * 2) / max(span, 1)))
         }
 
         // The heights of the run, coloured up to where it is.
-        let low = heights.min()!, high = max(heights.max()!, low + 1e-4), across: Float = 410, foot: Float = 868, tall: Float = 56
+        let low = heights.min()!, high = max(heights.max()!, low + 1e-4)
+        let across: Float = Self.width - left * 2, foot: Float = 868, tall: Float = 56
         func at(_ share: Float) -> SIMD2<Float> {
             let q = min(1, max(0, share)) * Float(heights.count - 1), i = min(heights.count - 2, Int(q)), h = heights[i] + (heights[i + 1] - heights[i]) * (q - Float(i))
             return SIMD2(left + across * min(1, max(0, share)), foot - (h - low) / (high - low) * tall)
