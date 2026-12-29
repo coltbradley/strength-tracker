@@ -110,7 +110,7 @@ final class TerrainPainter {
             stale = false
             let shown = worn, room = self.room
             #if DEBUG
-            let times = self.times, name = "\(worn.base.look.name) \(worn.base.look.land.place.rawValue)"
+            let times = self.times, name = "\(worn.base.look.name) \(worn.base.look.place.rawValue)"
             #endif
             commands.addCompletedHandler { @Sendable done in
                 room.signal()

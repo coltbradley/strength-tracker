@@ -83,6 +83,8 @@ public struct SceneLook: Equatable, Sendable {
 
     /// For a developer's readout.
     public var name: String { "\(style)" }
+    /// The kind of land it is worn on.
+    public var place: Place { land.place }
 
     /// A picture of light and air. The others have no sky, haze, rays or
     /// flakes, and none of the passes that draw them.
