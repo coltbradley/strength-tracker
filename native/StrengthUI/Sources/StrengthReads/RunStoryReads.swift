@@ -31,10 +31,14 @@ public struct LongRun: Codable, Sendable, Equatable, Identifiable {
     public var hrSource: String?
     public var carbsG: Double?
     public var carbsGPerH: Double?
+    /// What recorded it, as the file names it; nil when that is not known.
+    public var device: String?
     /// Beats in the file's own beat-to-beat series; nil without one.
     public var beats: Int?
     /// Left against right on the ground was measured, which a strap or a pod does and a watch does not.
     public var hasBalance = false
+    /// The highest heart rate the file recorded, where it was read.
+    public var maxHr: Double?
     /// Empty for a run that is too short, or that only has laps.
     public var streams: [ActivityStream] = []
 

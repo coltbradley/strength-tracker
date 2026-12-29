@@ -206,7 +206,7 @@ private struct RunningPage: View {
 
     var body: some View {
         RunningScreen(reads: reads, timeZone: zone, today: today, reload: reload, openRun: { run = $0 }, openClimbs: { climbs = true }, openZones: { zones = true })
-            .navigationDestination(isPresented: $zones) { RunningZonesScreen(reads: reads, timeZone: zone, reload: reload).openedPage() }
+            .navigationDestination(isPresented: $zones) { RunningZonesScreen(reads: reads, timeZone: zone, today: today, reload: reload).openedPage() }
             .navigationDestination(isPresented: $climbs) { ClimbsPlace(reads: reads, zone: zone, today: today, reload: reload).openedPage() }
             .navigationDestination(item: $run) { ActivityScreen(reads: reads, id: $0, timeZone: zone, reload: reload).openedPage() }
     }

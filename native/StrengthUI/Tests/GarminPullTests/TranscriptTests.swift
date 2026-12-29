@@ -81,6 +81,7 @@ struct TranscriptTests {
         if let v = l["maxDownloads"]?.whole { limits.downloads = v }
         if let v = l["maxListPages"]?.whole { limits.listPages = v }
         if let v = l["wellnessDaysPerRun"]?.whole { limits.wellnessDays = v }
+        if let v = l["floorDays"]?.whole { limits.floorDays = v }
         if let v = l["weightChunkDays"]?.whole { limits.weightChunkDays = v }
         let cached = run["cached_bearer"]?.string.map {
             Bearer(token: $0, expiresAt: jwtExpiry($0)!, keyFingerprint: GarminKey.fingerprint(Vectors.key))
@@ -97,6 +98,7 @@ struct TranscriptTests {
         if let a = expect["activities"], a != .null { #expect(result.activities.json == a) }
         if let n = expect["wellness_days"]?.whole { #expect(result.wellnessDays == n) }
         if let n = expect["weights_inserted"]?.whole { #expect(result.weights == n) }
+        #expect(result.fitness == expect["fitness"]?.object ?? [:])
     }
 }
 
@@ -120,6 +122,21 @@ struct ReadingTests {
             let read = GarminReadings.weights(c["input"])
             #expect(JSON.array(read.samples) == c["output"]?["samples"], "\(c)")
             #expect(read.skipped == c["output"]?["skippedNoUtcTime"]?.whole, "\(c)")
+        }
+    }
+
+    @Test func fitness() {
+        #expect(!cases("vo2max").isEmpty && !cases("threshold").isEmpty)
+        for c in cases("vo2max") {
+            let read = GarminReadings.vo2Max(c["input"]).map { JSON.array($0.map { .object(["day": .string($0.day), "vo2max_running": .number($0.value)]) }) } ?? .null
+            #expect(read == c["output"], "\(c)")
+        }
+        for c in cases("threshold") {
+            let read: JSON = switch GarminReadings.threshold(c["input"]) {
+            case .none: .null
+            case .some(let bpm): .object(["bpm": .int(bpm)])
+            }
+            #expect(read == c["output"], "\(c)")
         }
     }
 

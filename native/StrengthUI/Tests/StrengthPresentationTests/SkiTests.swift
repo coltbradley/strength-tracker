@@ -17,6 +17,8 @@ struct SkiDayTests {
     @Test("descent first, then the runs and the time, and a top speed only on its run")
     func page() async throws {
         let m = try model(try await demo()), day = try #require(m.ski)
+        // The film counts what the page says, and nothing a lift did.
+        #expect(m.route?.card?.figures == [.init(.descended, 2_280), .init(.runs, 6)])
         #expect(m.title == "Ski day" && m.subtitle.hasPrefix("Ski day · Sat 28 Nov · 09:05 to 10:56"))
         #expect(day.headlines == [Fact(label: "Total descent", value: "2,280 m", detail: "from the watch")])
         #expect(day.facts.map(\.label) == ["Runs found", "Climbed", "Skiing", "On lifts", "Climbing", "Start to finish", "Top speed", "Heart rate"])
@@ -226,14 +228,13 @@ struct SkiNamesTests {
         let route = try #require(try model(try await demo()).route)
         let (sw, ne) = route.corners, box = try #require(TerrainBox(south: sw.lat, west: sw.lon, north: ne.lat, east: ne.lon))
         let scene = try #require(TerrainModel(route: route, grid: TerrainGrid(box: box, heights: [Float](repeating: 1_800, count: box.columns * box.rows))))
-        let up = route.legs.filter { $0.kind == .lift }.flatMap(\.lines).count
-        #expect(up > 0 && scene.ridden.count >= up)
         let line = try #require(SceneLine(scene))
+        #expect(line.legs.contains { $0.kind == .lift } && line.legs.contains { $0.kind == .run })
         for look in MapLook.allCases {
             for dark in [false, true] {
-                let light = SceneLook.of(look, dark: dark, Setting(isSnowy: true)), parts = SceneLine.lifts(scene, light)
-                #expect(light.lift != light.line && parts.count == 1)
-                let band = line.band(light.line, over: parts, on: scene).corners
+                let light = SceneLook.of(look, dark: dark, Setting(isSnowy: true))
+                #expect(light.lift != light.line)
+                let band = line.band(light.line, lift: light.lift, on: scene).corners
                 #expect(stride(from: 0, to: band.count, by: 16).contains { band[$0 + 12] == light.lift.x && band[$0 + 15] > 2 })
             }
         }

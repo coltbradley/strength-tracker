@@ -130,7 +130,7 @@ struct ActivityDetailTests {
         #expect(z.rows[2].fill == 1 && z.rows[4].fill == 0)
         #expect(z.lines == [
             "8:12 of 2:40:12 had no usable heart rate and is in no zone.",
-            "Zones use the thresholds you have now, not those of the day: aerobic 140 bpm (measured Sat 21 Nov 2026), lactate 165 bpm (measured Sat 24 Oct 2026).",
+            "In the zones you had that day: top of zone 2 139 bpm (measured Sat 21 Nov 2026), lactate 165 bpm (measured Sat 24 Oct 2026).",
         ])
         #expect(try await model("a-tread").zoneTime.lines.count == 1)
     }
@@ -144,8 +144,8 @@ struct ActivityDetailTests {
         #expect(all.allSatisfy { $0.rows.isEmpty && $0.lines.count == 1 })
         #expect(Set(all.flatMap(\.lines)).count == all.count)
         #expect(all[0].lines[0].contains("no heart rate was recorded"))
-        #expect(all[1].lines[0].contains("no confirmed aerobic or lactate threshold"))
-        #expect(all[2].lines[0].contains("165 bpm") && all[2].lines[0].contains("172 bpm"))
+        #expect(all[1].lines[0].contains("no confirmed top of zone 2 or lactate threshold"))
+        #expect(all[2].lines[0].contains("164 bpm") && all[2].lines[0].contains("172 bpm"))
     }
 
     @Test("zones: an estimated line, a missing lactate threshold, an age formula and a non-run are each said")
@@ -153,10 +153,10 @@ struct ActivityDetailTests {
         let lthrOnly = HRZoneTime(outcome: "ok", totalS: 60, uncoveredS: 0, boundaryEstimated: true, lthrBpm: 172, lthrMeasuredOn: "2025-12-04")
         let a = ZoneTimeModel.basis(lthrOnly, isRun: true)
         #expect(a.contains("lactate 172 bpm (measured Thu 4 Dec 2025)") && a.contains("estimated at 90%"))
-        #expect(!a.contains("aerobic 1") && !a.contains("running"))
+        #expect(!a.contains("top of zone 2 1") && !a.contains("running"))
         let aetOnly = HRZoneTime(outcome: "ok", totalS: 60, uncoveredS: 0, boundaryEstimated: false, aetBpm: 140, aetMethod: "maf", aetMeasuredOn: "2026-12-04")
         let b = ZoneTimeModel.basis(aetOnly, isRun: false)
-        #expect(b.contains("aerobic 140 bpm (estimated from your age Fri 4 Dec 2026)"))
+        #expect(b.contains("top of zone 2 139 bpm (estimated from your age Fri 4 Dec 2026)"))
         #expect(b.contains("no zone 4 or 5") && b.contains("running ones") && !b.contains("90%"))
     }
 

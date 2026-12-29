@@ -300,10 +300,10 @@ public struct ZoneTimeModel: Equatable, Sendable {
         switch z.outcome {
         case "ok": break
         case "no_heart_rate": return only("Not evaluable: no heart rate was recorded through this activity.")
-        case "no_anchor": return only("Not evaluable: you have no confirmed aerobic or lactate threshold to set zones from.")
+        case "no_anchor": return only("Not evaluable: you have no confirmed top of zone 2 or lactate threshold to set zones from.")
         case "blocked":
             guard let aet = z.aetBpm, let lthr = z.lthrBpm else { fallthrough }
-            return only("Not evaluable: \(tooClose(aet, lthr, start: "your"))")
+            return only("Not evaluable. \(tooClose(aet, lthr))")
         default: return only("Not evaluable: zones could not be set from your thresholds.")
         }
         let longest = Double(max(1, z.zones.map(\.seconds).max() ?? 1))
@@ -319,10 +319,10 @@ public struct ZoneTimeModel: Equatable, Sendable {
         return ZoneTimeModel(rows: rows, lines: lines)
     }
 
-    static let estimatedLine = "The line between zones 2 and 3 is estimated at 90% of your lactate threshold until an aerobic threshold is set."
+    static let estimatedLine = "The line between zones 2 and 3 is estimated at 90% of your lactate threshold until the top of zone 2 is set."
     static let noUpperZones = "There is no zone 4 or 5 until a lactate threshold is set."
-    static func tooClose(_ aet: Int, _ lthr: Int, start: String = "Your") -> String {
-        "\(start) aerobic threshold (\(aet) bpm) is too close to your lactate threshold (\(lthr) bpm) to set zones between them. Check both."
+    static func tooClose(_ aet: Int, _ lthr: Int) -> String {
+        "Zone 2 would end at \(Int(HeartZone.top(2, Double(aet)))) bpm, too close to your lactate threshold (\(lthr) bpm) to set zones between them. Check both."
     }
 
     /// The upper bound belongs to the next zone, so the last beat shown is one below it.
@@ -337,10 +337,11 @@ public struct ZoneTimeModel: Equatable, Sendable {
         }
         let anchors = [
             // 180 minus age is an estimate, not a test.
-            z.aetBpm.map { "aerobic \($0) bpm (\(dated(z.aetMethod == "maf" ? "estimated from your age" : "measured", z.aetMeasuredOn)))" },
+            z.aetBpm.map { "top of zone 2 \(Int(HeartZone.top(2, Double($0)))) bpm (\(dated(z.aetMethod == "maf" ? "estimated from your age" : "measured", z.aetMeasuredOn)))" },
             z.lthrBpm.map { "lactate \($0) bpm (\(dated("measured", z.lthrMeasuredOn)))" },
         ].compactMap { $0 }
-        var out = ["Zones use the thresholds you have now, not those of the day: \(anchors.joined(separator: ", "))."]
+        var out = ["In the zones you had that day: \(anchors.joined(separator: ", "))."]
+        if z.zonesDiffer == true { out.append("They have changed since.") }
         if z.boundaryEstimated == true {
             out.append(estimatedLine)
         }
@@ -407,11 +408,10 @@ public struct ActivityDetailModel: Equatable, Sendable {
                 route?.grades = RouteGrades.build(line, profile)
             }
         }
-        // A film counts up distance and climb, which on a ski day are partly lifts.
-        if !skis {
-            route?.card = RunCard(activity: a.id, title: ActivityListModel.title(a), day: Dates.instant(a.startedAt).map { Dates.shortDay(Dates.localDate($0, timeZone)) },
-                                  metres: a.distanceM, climbed: a.ascentM)
-        }
+        // Distance and climb are partly lifts on a ski day, so its film counts what was skied.
+        let day = Dates.instant(a.startedAt).map { Dates.shortDay(Dates.localDate($0, timeZone)) }
+        route?.card = skis ? RunCard(activity: a.id, title: ActivityListModel.title(a), day: day, figures: SkiDay.filmed(a, d))
+            : RunCard(activity: a.id, title: ActivityListModel.title(a), day: day, metres: a.distanceM, climbed: a.ascentM)
         var model = ActivityDetailModel(
             id: a.id, title: ActivityListModel.title(a), subtitle: subtitle(a, timeZone),
             origin: "From \(Origin.line(a, d.copies))", rating: rating(a, timeZone),
@@ -542,8 +542,8 @@ public struct ActivityDetailModel: Equatable, Sendable {
         guard Sport.isRun(a.sport) else { return "Read for runs only." }
         guard let d else { return "Read for runs of the last 56 days with recorded samples." }
         let lower = switch d.lowerBasis {
-        case "aet_hr": "Lower edge: your aerobic threshold heart rate."
-        case "lthr_default": "Lower edge: 90% of your lactate threshold heart rate, until an aerobic threshold is set."
+        case "aet_hr": "Lower edge: the top of your zone 2."
+        case "lthr_default": "Lower edge: 90% of your lactate threshold heart rate, until the top of zone 2 is set."
         default: "Lower edge: no heart rate or no threshold set."
         }
         let upper = switch d.upperBasis {

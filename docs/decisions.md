@@ -10898,3 +10898,236 @@ page: Program has them, and there they can be opened.
   the last two say so beside the figure.
 - **The sample has one lifting history** (`FixtureReads.lifted`). Each page used to make up its own, so they disagreed.
 - **On track is on the race's page.** Races and season has one line to it, and the card itself only while no race is ahead.
+
+## 2026-12-28: Zones over time, and zones that can be changed (iPhone, Mac and coach)
+
+- **Getting faster is said at one heart rate.** The Running page shows the pace at the top of zone 2 now, and what it was one, three,
+  six and twelve months ago. It takes the level minutes with a chest strap that the fitness digest already had, after the warm-up, and
+  evens out warm air, the time into the run and the beats between the run and the edge. It replaces the earlier "speed at the same
+  heart rate" card: one method and one verdict. Road and trail are never mixed.
+- **A change is said only past 2.3 times its error and 1.5%.** How much an athlete's form swings, and how much one run differs from
+  the next, is learned from their own runs, so someone whose form swings gets a wider band and a later sentence. Line and band are
+  always drawn; only the sentence waits. Otherwise the card says there is no clear change, and how large one would
+  have to be to show. Where few runs come near the top of zone 2, it is the heart rate run most at, and says so. Threshold stands
+  beside it only where enough runs were held there.
+- **Measured** (`HeldRates`, `HELD_CASES=1000`; a made-up year of runs per athlete, about two a week with a strap). Told of a change
+  that was not there, at any of the four times: 0 to 0.4% in ordinary cases (uneven runs, hot summers, no thermometer, two or five
+  runs a week, spells of form of 1%), 0.9% with spells of 1.5%, 1.4 to 1.5% with spells of 2%. The first version, with one width for
+  all, had 3 to 9% there in a prototype. Never the wrong way round. A real change, found at 6 and at 12 months: 8% over half a year 92 and 99%; the
+  same with spells of 1.5% 71 and 87%; with two runs a week 66 and 87%; 5% over half a year 28 and 53%; 5% over a year 2 and 61%;
+  3% hardly ever. At three months 8% is found in 5% of cases, at one month nothing. From raw samples, 25 athletes: none told falsely,
+  8% found in 22. With eight months of runs instead of a year, 8% is found in about 4 of 10, and the size said is about two thirds of
+  the true one after half a year (prototype). No real athlete's runs were used.
+- **One pace for the top of zone 2.** Beside a heart-rate zone stands only the pace lately run at its top, from the same runs and sums as
+  the Running page (`Fitness.InZones`), and nothing where fewer than three runs of the last six weeks come near it. The Running figure
+  rests on the same 410 days whatever range is shown, so it is one number everywhere. A critical speed's shares put zone 2's end at 4:51 /km
+  where the runs say 6:01, so they stand apart as "Paces for hard running", threshold and faster; the change picture, a planned easy run and the
+  coach's tool text follow the same rule. Without heart-rate zones the pace zones stay the zones. A planned run shows the pace only when the
+  runs are already on the phone.
+- **One number for where a zone ends.** An edge is stored as the first beat of the next zone (151). Everything said, charted or proposed is
+  the last beat still in the zone (150), as the list of zones shows it: `HeartZone.top`, the one function for it. The pace and power
+  at the top of zone 2 are worked out at that beat too, not only labelled with it. The app calls the aerobic threshold "top of
+  zone 2" for the same reason. Zone 4 ends at the threshold, which keeps its own number (168). The coach's tool takes and gives the
+  last beat as well, and keeps the edge one higher.
+- **Our own threshold, and the watch's beside it.** `threshold_from_runs` is the one function for the threshold heart rate worked out
+  from the athlete's own races of 30 to 60 minutes and 30-minute trials. Of the watch it uses measured heart rate and time only: a race's
+  average heart rate is the device's average of its own beats. The top of zone 2 comes from the drift of steady flat runs, critical speed
+  from the best distances over time. No maker's threshold, zone, training effect or VO2 max is read. Where the watch gives a threshold
+  too, the zones page shows both, says whether they agree within the known noise (3 bpm), and the athlete takes one. Easy runs alone
+  cannot give a threshold, and the page says what it takes.
+- **A run counts in the zones of its own day.** Domain time and time in zone read the anchors live now until this change (2026-12-08
+  and later entries), so confirming a threshold rewrote every older run. `zone_set_on` now picks the set of the day; the first of a
+  kind counts for all runs before it. "Show all in today's zones" is a choice on the card, offered only where the two differ.
+- **An edit is a new set.** `set_zone_sets` writes confirmed rows from the athlete's own session, from a chosen day, all or none;
+  nothing is overwritten. Two methods are new, `by_hand` and `max_hr`, both of low confidence. Shares of a highest heart rate are a rough
+  guide, and the sheet says so. An edge moved by hand sends where its zone starts, so that what is seen is what counts.
+- **The suggestion is the nightly proposal,** which already needs two runs and a difference beyond the noise, and is not repeated within
+  56 days of a no. It is one line on the Running page and is taken or refused on the zones page. Nothing changes by itself.
+- **The coach** can propose a number the athlete names and read the history. There is still no tool that confirms.
+- **Planned runs** marked easy or recovery, or called threshold, show the range from the current zones unless the coach gave a figure.
+  Afterwards the page says how long that was held, by the zones of that day and only with a chest strap.
+
+## 2026-12-28: VO2 max and threshold heart rate from the watch (feat/vo2max)
+
+The athlete asked for VO2 max and any other reading worth having, as signal and not as more data. Two came in. Migration
+`20261229220000_watch_fitness.sql`; rules in `docs/rules/endurance-and-wellbeing.md`, "What the watch works out".
+
+- **VO2 max is kept because its change can be used, not its level.** Against a laboratory a Garmin was 4 to 10% off on average and too
+  low in the highly trained, but gave nearly the same answer twice (ICC 0.99; Forerunner 245, 35 athletes, PMC12881131). Heat, hills
+  and a wrist sensor move it for a while. No study was found that follows its change beside a laboratory's over months, or on trails.
+- **One answer on the page.** Pace at one heart rate stays the answer to "are you getting fitter"; VO2 max stands under it and
+  says in one sentence whether it agrees. Where they differ it says to go by the pace; why is under "How this is worked out". It gives
+  one thing to do, and only when it applies: up, agreeing and no threshold tested since, test it again.
+- **When a change is said:** the first and last third differ by 2 points or more (3 when the readings span under nine months), by twice the
+  usual scatter, and by what `MonthsChange` asks. Simulated for an estimate that wanders by 1 point over three weeks and is read three
+  times a week, with no real change: said in about 1 of 100 years, 2 of 100 spans of nine months and 1 of 100 quarters (with 2 points a
+  quarter was wrong 6 times in 100). A true change of 4 points is said about 3 times in 4 over a year and 1 in 3 over a quarter. An
+  estimate that wanders wider or slower is said to have moved more often (up to about 1 in 15), and it has:
+  the sentence is about the estimate, and the line under it says what the speed shows. The band is the usual scatter, at least a point.
+- **The threshold arrives as a proposal** (`zone_sets`, `lthr`, method `watch_estimate`, low confidence, `propose_watch_threshold`), by
+  the rules of the nightly engine, and never over a tested or hand-set value that is not stale. It is what Garmin uses for its zones, so it can also be
+  a number someone typed; it has no date of measurement, and the note says both. Heart rate only: in one study it was 11 bpm out on
+  average and the threshold pace 26% (Lu et al. 2025), and Garmin's personal API gives no pace. The same answer also has the floors of the watch's five zones, its maximum and resting heart
+  rate and its method. None is used. An idea for the zones work: offer the floors beside the threshold as one proposal.
+- **The coach is not given either.** No tool reads `vo2max_running`, and `get_zone_sets` leaves out a waiting `watch_estimate`. Once the
+  athlete confirms it, it is their anchor and is read like any other. This follows how `data_origin_policy` treats Garmin's readings.
+- **The names were confirmed on 2026-12-28** by `scripts/garmin-mac/run.sh fields` on the owner's Mac: every one was there, VO2 max to a
+  tenth. The sync itself has not yet run with this code. Garmin documents none of them, so they can change: both are asked
+  last, on 10 seconds, only after a run Garmin otherwise answered. A refusal or an unreadable answer is remembered for a week, a
+  passing failure for a day, and neither is an error of the run. The command prints which names are there, never a value.
+- **Left out:** training readiness, Body Battery and stress (composite scores); endurance and hill score, race predictions and
+  threshold pace (not in the personal API; the predictions are VO2 max again, and this app has a race readiness of its own); fitness age
+  (VO2 max again); heat and altitude acclimatisation (no evidence it can be acted on, and only sent with a new VO2 max); the activity
+  list's VO2 max (whole numbers, a second series); cycling VO2 max; Apple Health's (the app reads nothing from Health, and Garmin does not
+  write it there). A second source would be a line of its own, never mixed in.
+
+## 2026-12-28: Our own VO2 max, beside the watch's (feat/vo2max)
+
+The owner asked for calculations that do not rest on Garmin's. One of the two routes earned its place. Figures: `scripts/vo2max-noise.mjs`,
+4,000 made-up runners whose true value is known, with economy 6% apart, their own heart-rate line, noise and summer heat.
+
+- **Kept: the speed held at one heart rate** (level road, chest strap, after the warm-up and within 70 minutes), the oxygen it costs
+  (Léger and Mercier 1984), and the share of VO2 max at that share of heart rate reserve (treadmill running, PMC9779181, Table 3). It needs
+  a resting heart rate (14 nights) and the highest that two strap runs reached. Both are measurements; neither is guessed from age. No
+  Garmin VO2 max, threshold, zone or training effect goes in. Level ground instead of a correction for grade; trail runs are left out.
+- **It is shown as a range, 0.93 to 1.2 times the estimate,** which held the truth for 8 in 10. The estimate read 5% low on average, 10% apart
+  (one standard deviation); a highest heart rate 10 beats too low makes it 10% low. The width is mostly economy, which no run shows.
+- **It is not a second opinion on fitness.** With both heart rates fixed it is the pace at one heart rate in other units: its line is
+  `HeldTrend`'s line, warm air evened out, and its verdict is that card's. So the card says "Your runs say the same." or "Your runs don't
+  show it: go by the pace at the top of zone 2." and never has a verdict of its own. The watch's change is read over the last year at
+  most, as that card's is, against that card's change over the same time. Where that card is only sure over a longer time ("faster than a
+  year ago") and the shorter one leans the same way, that counts as the same. It is not held against the runs at
+  all when its newest reading is over four weeks old. With no reading from the watch, ours stands alone.
+- **Heat.** The first version compared the first and last third of the runs and called a change that was not there in 24 of 100 years when
+  summer added 5 beats, 54 when it added 10. Fed from `HeldTrend`, the same runners (4,000, 44 strap runs in 400 days) are told of one in
+  0.1 of 100 at 5 beats and 1.3 at 10; without a thermometer 0.1 and 1.0; with 110 runs 0.1 and 5.0; without heat in none. The price
+  is a later word: a gain of 4 points over half a year is called in 65 of 100 at 5 beats, 94 with 110 runs, 43 at 10 beats; within three
+  months in 0.1 and 7. None was called the wrong way round. The level reads 4% low at 5 beats and 6% at 10; the range held 79 of 100.
+  Heat beyond 5 beats, and many runs in it, remains the weak point.
+- **Dropped: best efforts** (Daniels and Gilbert). An all-out race gave a good level (7% apart), but a run does not say whether it was all out:
+  a mean heart rate over 90% of the highest seen let through 57 of 100 hard runs that were not, and over 94% still 27 while losing 30
+  of 100 races. Two all-out races with no change between them lay over 4% apart 43 times in 100, so it has no trend either. With their
+  own cost of running it read 12% low, as others found against a laboratory (Scudamore 2018).
+- **On this device, not in a view.** The digests already hold the level running of every run and are read through
+  `v_live_activities` under RLS. Going over a year of samples in SQL again would cost more and say the same. Nothing is stored on the server.
+- **Threshold:** `threshold_from_runs` and `threshold_opinions` (feat/zones-over-time) already set ours beside `watch_estimate`. No second one was made.
+
+## 2026-12-28: Running power, for what pace does not say
+
+- **Since the merge with "Zones over time"** pace and power on the first card are read at one heart rate, the top of zone 2 where enough runs
+  reach it; only where no pace can be told do the watts look for it alone. A critical power's zones follow the pace's rule: beside
+  heart-rate zones only threshold and harder are shown, apart, as "Power for hard running". A proposal is answered through the one
+  `RunningZonesWrites.answerZoneProposal`, and one that waits is a line on the first card.
+The athlete runs hills. Power is there for three things: the same heart rate over months with the hills counted, the best averages, and
+critical power, which sets the power zones, never as a figure to compare with anyone. Migration `20261229020000_running_power.sql`; `RunPower.swift`.
+
+- **What a watch's watts are.** An estimate from pace, slope, the weight typed into the watch and, by default, forecast wind. No
+  independent test of today's wrist power was found. An older accessory version repeated to about 8% outdoors (Cerezuela-Espejo, 2021); brands
+  differ by tens of per cent. So they are held only against the athlete's own past, from one source and one watch, and never
+  called exact.
+- **Power at the same heart rate** stands in one card with speed at the same heart rate, as the other view of it: speed reads only
+  level ground, power also climbs to 12.5%. Chest strap only; the watts are evened out by 40 s, as the heart lags; a minute of steady running
+  first; the first ten minutes, what is past 70, stops, walking and descents are left out. What a climb adds to the watts at one heart
+  rate is found within the athlete's own runs and taken out, so a hilly month is not a gain. Road and trail are never mixed. A change
+  is said by the same rule as the other lines (`MonthsChange`), and from 3%.
+- **What to do with it:** at a confirmed aerobic threshold (the top of zone 2) it gives the watts to stay under on an easy climb,
+  because the heart shows a climb a minute or more late. Without that threshold it says so and gives no figure.
+- **Our own estimate, and what it is for.** Watts worked out from speed, slope and body weight (Minetti's cost of running, the server's
+  `hill_cost`) are hill-adjusted pace times a constant: as a trend they say nothing that pace does not, and for a run without
+  power hill-adjusted pace is already the figure ("What a run says"). Uphill that cost agrees with what heart rate shows in millions of runs
+  (Strava, 2017); downhill it does not. So it is not shown as watts. It is the yardstick for the watch instead: the joules the watch
+  gives a level metre should not change. When they clearly have (`RunPower.scaled`, from 2%), the weight typed into the watch or its software
+  has changed, not the runner; the page says so and compares nothing. The two are never added together or drawn in one line.
+- **Critical power.** The nightly fit took the best 3 to 12 minutes whatever they were. From easy runs alone that was 22% too low
+  and called medium; and it never ran at all, for no screen chose a power source. Now it asks how hard the efforts were, by the heart
+  rate at their end against the third highest maximum of the year: hard short and long ones are fitted (`cp_bests`); firm 12 to 15
+  minutes give a lower bound (`cp_floor`, "Probably a little low"); easy running gives none. The noise band is 5%, twice that of speed.
+- **Confirm or decline** is on the zones page, for every proposed threshold. Until now there was no screen for it, so no engine or coach
+  proposal could ever be used. Confirming a critical power also chooses its source.
+- **How far off** (`RUNNERS=40 node --test scripts/running-power.test.mjs`, 40 made-up runners of each kind, watch off by 4% from day to day, heart by 2%; the
+  middle one, and 5th to 95th in 100): easy runs only, none for all 40. Hilly: 34 lower bounds, 6.6% low (14.3 low to right), 6 fits, 2.5% low.
+  Tempo: 38 lower bounds, 5.2% low (9.8 to 0.4 low). Intervals: 22 fits, 2.7% low (8.1 low to 1.6 high), 18 lower bounds, 6.4% low.
+  All out 3 and 12 minutes: 31 fits, 5.2% HIGH (2.5 low to 13.8 high), because the best of several runs is also the day the watch read
+  highest; 9 lower bounds, about right.
+- **How often the line is wrong** (`RunPowerMonthsTests`, 100 made-up half years of 20 runs, flat and hilly as they come, a watch off by 4% from day to day and 8% too high
+  uphill): a change said in 1 with none; found in 16 where the runner gained 8%, in 66 at 15%. It misses small gains rather than make them up. The watts now were
+  within 4.1% of the truth 95 times in 100. On one hilly course, with a watch a fifth too high downhill, they were 5% high.
+- **Left out, and why.** A power line on a single run: at like slopes the watts are worked out from pace and slope, so it repeats "How it
+  went". Watts for a race's climbs: no study was found that says what share of critical power holds for 50 km. Watts to the kilogram:
+  the watch has its own weight, and the other half would add its noise. Power against heart rate late in a run: the same as "harder for the
+  same speed". Downhill, walking and treadmill watts. A score. A tool for the coach: `v_zone_sets` already carries a confirmed critical power.
+- **Not proven:** anything on real files of this athlete; how much the watch reads hills too high or low; time on the hosted database.
+
+## 2026-12-28: The camera goes along with the dot (iPhone)
+
+- **The dot is always in sight,** in the films and while the playhead plays over the 3D view. Before, the turn was the same small
+  one for every run, a hill in the way only raised the camera, and nobody asked whether the dot could be seen: behind a ridge it
+  was gone for six seconds.
+- **The whole way is chosen before the first picture** (`FollowPath`). A search over turn, tilt and distance looks ahead over the
+  whole run, against the ground, the trees, the buildings and the landmarks that are drawn (`SceneSight`), and picks the calmest
+  turn that sees everything. So a turn begins long before the hill it goes round, and nothing is corrected on the way. The same
+  run always gets the same way, or pieces of a film made at different times would not fit.
+- **It need not stay behind the runner.** An out and back, laps and switchbacks do not swing it. Where nothing asks for a turn it
+  drifts round at 2.4 degrees a second.
+- **Limits** (`Calm`): turning 12 degrees a second and mostly 2.4, changing by at most 7 a second; tilting 5 a second; coming closer
+  or going away 35% a second; what it looks at moves at most 0.22 heights of the picture a second. No roll. Why these: steady
+  movement is comfortable and a change of it is not (Meta's guide to locomotion comfort); moving pictures make people sick most
+  when they go to and fro every 2.5 to 5 seconds (Diels and Howarth 2013), so it turns back only when it must; drums meant to
+  make people sick turn at 60 degrees a second; and RED's guide to panning
+  lets a thing take 7 seconds to cross the picture, but leaves out a shot that follows something. Ours follows the dot, and at its
+  limit the ground goes by about two and a half times as fast as that guide. The numbers are our own choice within that.
+- **A film is 19 to 30 seconds long.** A run that moves a lot over its map is shown for longer, not faster. The length comes from
+  the route alone, so the film's pieces are known before there is a model.
+- **In the 3D view a finger ends it.** From then on the map is the person's until "Follow", or until the playhead is played again.
+  A playhead dragged by hand leaves the view alone until the dot would be hidden or near the edge; the view then comes after it
+  slowly. With Reduce Motion it never turns: a fade to a view that sees the dot, three seconds apart at least.
+- **Turned to its side and back,** the phone keeps the same ground in the middle at the same size, and the way is planned anew
+  from there.
+
+## 2026-12-28: Films of ski days (iPhone)
+
+- **A ski day's film counts descent and runs,** the figures of its own page, and only while skiing: nothing moves on a lift. Away
+  from the lifts it counts climb and descent. `RunCard` holds a list of figures, so another kind of film is another list.
+- **Lifts pass quickly and are not cut,** so the eye keeps its place: 0.45 to 0.7 parts of time each, a run 0.9 to 2.4. A run skied
+  again gets 0.6 of that, the longest of the day 1.3 times. All of it is then fitted into 30 seconds at most.
+- **A lift is thin and dark blue (pale on a dark phone), a run thick and in the colour of the line,** on the ground, in the 3D view and in the height profile.
+  Ridden ten times it is still one cable: only a run grows wider and opens where the same ground is gone over again.
+- **For laps on one slope the camera holds the whole slope** and drifts round it; it does not go up and down with each lap. The first and the
+  last picture have the route in their middle, by where most of it lies and not only by its ends.
+- **A film can be asked for on the activity's page** ("Make a film") and over any of the open map's grounds
+  (`TerrainAsks.askForFilm`), without the 3D view. Without heights on the phone the page does not offer it.
+
+## 2026-12-28: A film breathes with the run and ends in a picture (iPhone)
+
+- **The camera comes closer and lower where something happens,** on a big climb, at the summit and beside a landmark, and stands
+  back and higher where the way turns round or runs level (`FilmStory`). It is read from the line alone and smoothed, never from
+  the noise of the heights. A run's film also goes a little slower where it is close.
+- **The last picture is chosen from thirty sides, 40 to 52 degrees up,** for the whole route being in sight, large, between the title and the
+  numbers, with the summit behind it and the light from the side. The camera eases into it and then stands still for 2.7 seconds.
+- **The limits stay,** except that tilting may now reach 8 degrees a second and no longer 5: rising into the last picture needs it.
+- **The shortest film is 21 seconds and no longer 19,** for the longer end.
+- **Seen from above there is no horizon,** so the sky is drawn down to the ground's upper edge and falls to a deep blue at the foot.
+  The fog that lies round the block from low down is gone from up there, because it was a grey sheet under everything.
+- **The ground ends on one even curve,** land, water, trees and houses alike. In Tabletop and Ink and wash it keeps its straight cut.
+- **The title stands at the top and the numbers at the foot,** clear of the ground, and no name lies across the route in the first and the last
+  picture. The credit has all its words, at 10 points at the bottom edge.
+- **A wood has the shape of its hill:** lighter where that faces the sun.
+
+## 2026-12-29: Summer's day, a look of the 3D map (iPhone)
+
+- **What it is.** Broad washes of colour with one clear shade each, trees as round crowns, a deep blue sky and white towers of cloud
+  far behind the land. It stands after Hand-painted in the list. The flat map uses Standard and says so, as for Hand-painted: the look
+  is light, height and sky, and a flat map has none of them.
+- **The line keeps every look's rules.** Even and thick, cream then dark blue round it, muted dashes where the land hides it, lifts blue,
+  quiet plates. White names have a dark blue edge, because a summit's name often stands on a white cloud.
+- **The clouds are one picture that goes all the way round,** 4096 by 1176, with a tower in view from every side. It is drawn once for
+  the whole app, stands still, and is only read afterwards. It is drawn behind everything, so no cloud can lie over the land. A film
+  and the view share it, so a film's sky turns with its camera.
+- **A tree is one flat picture of eight** that turns to the camera, no longer a body of 36 to 54 corners. A wood is thinned to even gaps
+  first and gathered into clumps after. Far away only the trees with the widest gaps stand.
+- **A tree beside the route is lower by its distance from the route on the ground,** worked out when the map is made. Doing it by the
+  camera's side would have made trees shrink and grow while the view turns.
+- **The ground is drawn once for each map** (what grows where, then the colours). Towns vary by block, with parks and three roof colours.
+  Under snow the wood is one calm tone from afar.
+- **Cost, counted and not measured:** one pass with everything solid and one to finish, as Hand-painted, and fewer corners and reads
+  than it. The iPhone has the last word. The cheaper step is the one Hand-painted has (`StrokeCount`): after slow frames the dabs seen close up go.

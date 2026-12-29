@@ -123,7 +123,7 @@ struct PageView: View {
         case .bothSides:
             BothSidesScreen(reads: d.reads, timeZone: d.timeZone, today: day.today, reload: d.reload)
         case .zones:
-            RunningZonesScreen(reads: d.reads, timeZone: d.timeZone, reload: d.reload)
+            RunningZonesScreen(reads: d.reads, timeZone: d.timeZone, today: day.today, reload: d.reload)
         case .body:
             WellnessScreen(reads: d.reads, timeZone: d.timeZone, unit: d.unit, now: d.now(), reload: d.reload) { open(.injuries) }
         case .year:

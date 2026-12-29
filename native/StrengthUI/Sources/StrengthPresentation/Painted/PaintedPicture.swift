@@ -6,7 +6,7 @@
 import Foundation
 
 public enum PaintedLook: String, CaseIterable, Sendable, Identifiable {
-    case golden, frost, tabletop, ink, painted, summer
+    case golden, frost, tabletop, ink, painted, summer, paper
 
     public var id: String { rawValue }
     public var label: String {
@@ -17,6 +17,7 @@ public enum PaintedLook: String, CaseIterable, Sendable, Identifiable {
         case .ink: "Ink and wash"
         case .painted: "Hand-painted"
         case .summer: "Summer's day"
+        case .paper: "Paper relief"
         }
     }
 }
@@ -39,6 +40,10 @@ struct PaintedStyle: Sendable {
     var pen: Colour?
     /// All of it in strokes of a brush.
     var hasStrokes = false
+    /// The hills are cut from so many sheets of card. 0: they are not.
+    var sheets: Float = 0
+    /// Of the trees there are, how many stand.
+    var grove: Float = 1
 
     static func of(_ look: PaintedLook) -> PaintedStyle {
         func c(_ hex: String) -> Colour {
@@ -77,6 +82,12 @@ struct PaintedStyle: Sendable {
                                 air: c("#c4e2ee"), glint: c("#fffdf5"), shadow: c("#86aed6"), beam: c("#fffcf2"),
                                 steps: 4, softness: 0.35, lit: -0.25, sun: SIMD2(0.80, 0.40), treeSize: 1.2, mist: 0.35, clearFor: 9_000, beams: 0, glows: false, boards: all("#dda583", "#8c6f78"), window: c("#7fa3c8"),
                                 ink: "#1c3d63", track: "#d92a1c", trackCore: "#ff7a68", cable: "#1c3d63", plate: "#a11d33")
+        case .paper:
+            return PaintedStyle(floor: all("#3f6472", "#6f94a0"), snow: all("#b9c9e2", "#ffffff"), lake: all("#8fb8c8", "#3f7f96", "#6fa6b6"),
+                                tree: all("#28555f", "#5c8f92", "#2f6068", "#74a3a2"), cloud: all("#dfe7f0", "#ffffff"), sky: all("#c3d3e2", "#dbe5ee", "#f1f0ea"),
+                                air: c("#e2eaf1"), glint: c("#d9ecf2"), shadow: c("#7f93c0"), beam: c("#ffffff"),
+                                steps: 6, softness: 0.9, lit: -0.05, sun: SIMD2(0.86, 0.30), treeSize: 1.25, mist: 0.35, clearFor: 9_000, beams: 0, glows: false, boards: all("#fffaf0", "#d8c5a6"), window: c("#8a6a58"),
+                                ink: "#3a3344", track: "#e0341c", trackCore: "#ff8a70", cable: "#3a3344", plate: "#a11d33", hasClouds: false, sheets: 34, grove: 0.4)
         case .ink:
             return PaintedStyle(floor: all("#a3b8bd", "#ccd8d6"), snow: all("#c3d0e4", "#fbfaf5"), lake: all("#dbe8ee", "#8dbcd0", "#b7d6e2"),
                                 tree: all("#2c3648", "#c4d2d2", "#38445a", "#dbe3e0"), cloud: all("#dfe6ea", "#fbfaf5"), sky: all("#bdd2e2", "#dfe8ea", "#fbfaf5"),
@@ -262,9 +273,25 @@ private struct Brush {
                 if open > 0 { q = mix(q, style.shadow, 0.5 * open * min(1, max(0, 1 - ground.bank.read(p.x, p.y)) * 1.7)) }
                 q *= 1 + (deep - 1) * (1 - 0.5 * open)
                 q = mix(q, mix(style.floor[0], style.floor[1], min(1, max(0, lit * 0.8 + broad * 0.5))) * deep, trees)
+                if style.sheets > 0 { q = cut(q, z, nx / steep, ny / steep, pixels: size, open: open) }
                 picture[i] = mix(q, style.air, airy(p, d, z))
             }
         }
+    }
+
+    /// Ground cut from sheets: each has a lighter rim and lies in the shade of the
+    /// one above it. A groomed run is one smooth band. `nx` and `ny` are the
+    /// slope, `pixels` how many a metre is.
+    @inline(__always) private func cut(_ own: Colour, _ z: Float, _ nx: Float, _ ny: Float, pixels: Float, open: Float) -> Colour {
+        let thick = max(20, ground.highest - ground.lowest) / style.sheets, at = (z - ground.lowest) / thick, share = at - at.rounded(.down)
+        // How much of a sheet one pixel climbs; the far side of the land is seen flatter.
+        let climb = (nx * nx + ny * ny * 5).squareRoot() / (pixels * thick), room = min(1, max(0, (0.30 - climb) / 0.18)) * (1 - min(1, open * 2))
+        guard room > 0, climb > 0 else { return own }
+        let rim = min(0.4, 3.2 * unit * climb), under = min(0.6, 9 * unit * climb)
+        var q = own * (Int(at.rounded(.down)) % 2 == 0 ? 1.03 : 0.97)
+        q = mix(q, q * Colour(0.62, 0.68, 0.80), room * max(0, 1 - (1 - share) / under) * 0.8)
+        // Soft and only a little lighter: the pistes are what is white here.
+        return mix(mix(own, q, room), mix(own, style.snow[1], 0.34), room * min(1, max(0, (rim - share) / max(climb * 2.5, 1e-4) + 0.5)))
     }
 
     /// Light and shade on the water in strokes: thin and close far off, longer
@@ -361,7 +388,7 @@ private struct Brush {
                     if ground.near.inside(p.x, p.y) > 0, ground.clear.read(p.x, p.y) > 0.35 { continue }
                     let z = ground.height(p.x, p.y), grown = wooded(p, z)
                     let clump = large.at(p.x / (520 * k), p.y / (520 * k)) * 0.5 + large.at(p.x / (240 * k), p.y / (240 * k)) * 0.25
-                    guard chance < (isFar ? 0.85 : 0.96 - max(0, clump) * 0.5) * grown, ground.shore.read(p.x, p.y) < 0 else { continue }
+                    guard chance < style.grove * (isFar ? 0.85 : 0.96 - max(0, clump) * 0.5) * grown, ground.shore.read(p.x, p.y) < 0 else { continue }
                     let at = view.pixel(uu, dd, z), c = Int(at.x), r = Int(at.y)
                     guard !houses.contains(where: { $0.bars(at.x, at.y) }) else { continue }
                     guard c >= 0, c < w, r >= 2, r <= h + 60, far[min(max(r - 1, 0), h - 1) * w + c] >= dd - (isFar ? 500 : 60 * k) else { continue }

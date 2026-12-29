@@ -129,6 +129,14 @@ public struct SkiDay: Equatable, Sendable {
         var top: Double?
     }
 
+    /// What a film of the day counts: the figures of its page.
+    static func filmed(_ a: Activity, _ d: ActivityDetail) -> [RunCard.Figure] {
+        let f = a.ski.map(Figures.init) ?? derived(a, d, d.skiLegs.map { $0.compactMap { leg in SkiKind(rawValue: leg.kind).map { ($0, leg) } } })
+        let down = f.down.map { RunCard.Figure(.descended, $0.metres) }
+        if isTouring(a) { return [f.up.map { RunCard.Figure(.climbed, $0.metres) }, down].compactMap { $0 } }
+        return [down, f.runs.flatMap { $0 > 0 ? RunCard.Figure(.runs, Double($0)) : nil }].compactMap { $0 }
+    }
+
     private static func headlines(_ a: Activity, _ f: Figures) -> [Fact] {
         let down = f.down.map { Fact(label: "Total descent", value: EnduranceText.height($0.metres), detail: $0.source) }
         guard isTouring(a) else { return down.map { [$0] } ?? [] }

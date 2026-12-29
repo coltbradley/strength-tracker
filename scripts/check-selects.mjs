@@ -238,6 +238,10 @@ for (const { file, fn, args, bodies, least } of [
     bodies: ["evaluate_phase_gates", "evaluate_gate", "exit_gate_catalogue"] },
   { file: "AthleteZones.swift", fn: "zone_set_zones", args: ["p_user"], least: 10,
     bodies: ["zone_set_zones", "gr_hr_zones", "gr_zones", "gr_verdict"] },
+  { file: "ZoneWrites.swift", fn: "zone_set_timeline", args: ["p_user"], least: 10, bodies: ["zone_set_timeline", "zone_set_zones_on"] },
+  { file: "ThresholdOpinions.swift", fn: "threshold_opinions", args: ["p_user"], least: 6, bodies: ["threshold_opinions"] },
+  // Arguments only: it answers with nothing the app reads.
+  { file: null, fn: "set_zone_sets", args: ["p_sets", "p_starts_on"], bodies: [] },
 ]) {
   const { rows: [row] } = await db.query(`
     select (select proargnames from pg_proc
@@ -249,11 +253,13 @@ for (const { file, fn, args, bodies, least } of [
     console.log(`  FAIL  ${fn}(${args.join(", ")}) and its native caller do not agree`);
     failures += 1;
   }
+  if (!file) continue;
   const keys = new Set(
     [...readFileSync(join(SWIFT_READS, file), "utf8").matchAll(/enum CodingKeys: String, CodingKey \{([^}]*)\}/g)]
       .flatMap((m) => [...m[1].matchAll(/case ([^\n]*)/g)])
       .flatMap((m) => m[1].split(","))
-      .map((c) => c.match(/"([^"]+)"/)?.[1] ?? c.trim()),
+      .map((c) => c.match(/"([^"]+)"/)?.[1] ?? c.trim())
+      .filter((k) => !k.startsWith("p_")), // an argument, checked above
   );
   if (keys.size < least) {
     console.log(`  FAIL  ${file}: only ${keys.size} coding keys readable by this check`);

@@ -1,6 +1,6 @@
 // The running zones screen's read: the confirmed thresholds, the zones they
-// give, and the proposed updates waiting. Its own protocol, so no strength
-// screen can come to need it. Read-only.
+// give, how those changed, and the proposed updates waiting. Its own protocol,
+// so no strength screen can come to need it. The athlete's own changes are ZoneWrites.swift's.
 
 import Foundation
 
@@ -70,10 +70,16 @@ public struct RunningZones: Codable, Sendable, Equatable {
     public var zones: AthleteZones
     public var anchors: [ZoneAnchor]
     public var proposals: [ZoneProposal]
+    /// Every change so far, oldest first; nil in a copy saved before it was read.
+    public var timeline: [ZoneChange]?
+    /// The threshold as worked out here, beside the watch's; nil in a copy saved before it was read.
+    public var opinions: ThresholdOpinions?
 
-    public init(zones: AthleteZones, anchors: [ZoneAnchor], proposals: [ZoneProposal]) {
+    public init(zones: AthleteZones, anchors: [ZoneAnchor], proposals: [ZoneProposal], timeline: [ZoneChange]? = nil, opinions: ThresholdOpinions? = nil) {
         self.zones = zones
         self.anchors = anchors
         self.proposals = proposals
+        self.timeline = timeline
+        self.opinions = opinions
     }
 }
