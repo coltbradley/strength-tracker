@@ -21,7 +21,10 @@ struct OwnVO2Max: Equatable, Sendable {
             var speed: Double
         }
         var bpm: Double
+        /// Each run, warm air evened out.
         var runs: [Run]
+        /// The level those runs lie on (HeldTrend), a stretch each; what the page's own answer reads.
+        var lines: [[Run]] = []
     }
 
     /// Where it most likely lies: right for 8 in 10 made-up athletes.
@@ -29,11 +32,14 @@ struct OwnVO2Max: Equatable, Sendable {
     var high: Int
     var runs: Int
     var dots: [MonthsChange.Point]
+    var lines: [[MonthsChange.Point]]
 
     /// The range, as shares of the estimate. Wider upwards, because the highest heart rate seen is seldom the highest there is.
     static let least = 0.93, most = 1.2
     /// Nights for a resting heart rate, and strap runs for a highest one.
     static let nights = 14, peaks = 2
+    /// Runs for a line worth drawing.
+    static let enough = 8
 
     /// Oxygen for a speed on level ground, ml/kg/min (Léger and Mercier 1984, ten studies, 130 runners, with air resistance).
     /// Printed for km/h, 2.209 + 3.163 k + 0.000525542 k^3; here in metres a second.
@@ -59,9 +65,11 @@ struct OwnVO2Max: Equatable, Sendable {
         let share = Self.share(ofReserve: (steady.bpm - rest) / (top - rest))
         // Under about half of it the two no longer go together.
         guard (0.45...1).contains(share) else { return nil }
-        dots = steady.runs.map { MonthsChange.Point(day: $0.day, value: Self.cost($0.speed) / share) }.sorted { $0.day < $1.day }
+        func oxygen(_ r: Steady.Run) -> MonthsChange.Point { .init(day: r.day, value: Self.cost(r.speed) / share) }
+        dots = steady.runs.map(oxygen).sorted { $0.day < $1.day }
+        lines = dots.count < Self.enough ? [] : steady.lines.map { $0.map(oxygen) }.filter { $0.count > 1 }
         let newest = dots[dots.count - 1].day, lately = dots.filter { $0.day > newest - 42 }, now = lately.count >= 3 ? lately : dots
-        let mean = now.reduce(0) { $0 + $1.value } / Double(now.count)
+        let mean = lines.last?.last?.value ?? now.reduce(0) { $0 + $1.value } / Double(now.count)
         low = Int((mean * Self.least).rounded())
         high = Int((mean * Self.most).rounded())
         runs = dots.count
