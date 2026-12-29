@@ -133,7 +133,7 @@ struct MapLookChoices: View {
             VStack(alignment: .leading, spacing: Tokens.s4) {
                 picture(choice).frame(height: 48).clipShape(RoundedRectangle(cornerRadius: 6))
                 Text(choice.label).fontWeight(look == choice ? .bold : .regular)
-                    .lineLimit(1).minimumScaleFactor(0.7)
+                    .lineLimit(1).minimumScaleFactor(0.6)
             }
             .padding(Tokens.s4)
             .frame(maxWidth: .infinity, alignment: .leading)

@@ -288,7 +288,8 @@ final class TerrainStage: UIView, UIGestureRecognizerDelegate, MTKViewDelegate {
         isResizing = false
     }
 
-    /// Turned, the whole run is shown again if it was; else the ground stays
+    /// Turned, the whole run is shown again if it was, or if it would stand small in
+    /// the new shape; else the ground stays
     /// where it is on the screen, as large as it was. False the first time.
     private func refit() -> Bool {
         let middle = convert(CGPoint(x: bounds.midX, y: bounds.midY), to: nil), old = laid
@@ -302,8 +303,10 @@ final class TerrainStage: UIView, UIGestureRecognizerDelegate, MTKViewDelegate {
         defer { if wasFollowing { plan() } else { keepInSight() } }
         if isWhole, isTurn || wasMoving {
             camera = home
+        } else if isTurn {
+            camera = now.turned(from: Float(old.size.height), to: height, home: home)
         } else {
-            camera = now.resized(from: Float(old.size.height), to: height, movedX: isTurn ? 0 : Float(old.middle.x - middle.x), y: isTurn ? 0 : Float(old.middle.y - middle.y))
+            camera = now.resized(from: Float(old.size.height), to: height, movedX: Float(old.middle.x - middle.x), y: Float(old.middle.y - middle.y))
         }
         return true
     }

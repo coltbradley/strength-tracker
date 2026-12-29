@@ -275,7 +275,8 @@ private struct FilmViewer: View {
             VStack(spacing: Tokens.s8) {
                 VideoPlayer(player: player)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Color.black)
+                    // Not up under the bar: its title is dark by day.
+                    .background(Color.black, ignoresSafeAreaEdges: [])
                     .accessibilityIdentifier("film-player")
                 Button(FilmText.share) {
                     player?.pause()
