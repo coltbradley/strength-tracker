@@ -18,19 +18,21 @@ struct ZoneWritesTests {
         #expect(set["id"] as? String == edit.id && set["method"] as? String == "by_hand" && (set["input"] as? [String: Double]) == edit.input)
     }
 
-    @Test("a proposal is answered only while it waits, and names no day of its own")
+    @Test("a proposal is answered by the server's own check, and its reason is passed on")
     func answers() async throws {
         let server = StubServer()
-        server.route("zone_sets", 200, #"[{"id":"z"}]"#)
-        try await makeReads(server).answerZoneProposal(id: "z", takes: true)
-        #expect(server.query("zone_sets") == ["select": ["id"], "id": ["eq.z"], "confirmed_at": ["is.null"], "dismissed_at": ["is.null"]])
-        func keys() throws -> [String] { Array(try #require(JSONSerialization.jsonObject(with: server.requests.last!.httpBody!) as? [String: String]).keys) }
-        #expect(server.requests.last?.httpMethod == "PATCH")
-        #expect(try keys() == ["confirmed_at"])
-        try await makeReads(server).answerZoneProposal(id: "z", takes: false)
-        #expect(try keys() == ["dismissed_at"])
-        server.route("zone_sets", 200, "[]")
-        await #expect(throws: ZoneWriteError("This proposal was already answered, or taken back.")) { try await makeReads(server).answerZoneProposal(id: "z", takes: true) }
+        server.route("answer_zone_proposal", 204, "")
+        for takes in [true, false] {
+            try await makeReads(server).answerZoneProposal(id: "z", takes: takes)
+            let sent = try #require(server.requests.last), body = try #require(JSONSerialization.jsonObject(with: sent.httpBody!) as? [String: Any])
+            #expect(sent.httpMethod == "POST" && sent.url!.path == "/rest/v1/rpc/answer_zone_proposal")
+            #expect(body["p_id"] as? String == "z" && body["p_takes"] as? Bool == takes && body.count == 2)
+        }
+        let why = "Zone 2 ends at 154 bpm. With a threshold heart rate of 160 bpm, zone 4 starts at 152 bpm, so nothing is left for zone 3."
+        server.route("answer_zone_proposal", 400, #"{"code":"23514","message":"\#(why)"}"#)
+        await #expect(throws: ZoneWriteError(why)) { try await makeReads(server).answerZoneProposal(id: "z", takes: true) }
+        server.offline = true
+        await #expect(throws: ZoneWriteError("No connection. Your zones are as they were: try again when you are online.")) { try await makeReads(server).answerZoneProposal(id: "z", takes: false) }
     }
 
     @Test("the server's reason is passed on; anything else is not")

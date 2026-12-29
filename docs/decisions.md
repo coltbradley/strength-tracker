@@ -11196,6 +11196,50 @@ All 88 no longer fit one machine: it was cut off at 110 minutes twice, with 35 a
 owner's laptop. `swift.yml` now gives a quarter to each of four machines. `native/scripts/ui-test-part.sh` reads the tests from the sources and
 fails if it lists another number than are written, so none is left out unseen. Which changes start the workflow, its pins and its rights are as they were.
 
+## 2026-12-29: Zones are never made up, and never vanish (fix/zone-edits)
+
+- **Only what was moved is saved.** With a top of zone 2 and no threshold heart rate, changing the pace alone also wrote the top of zone 2 "by
+  hand" and a threshold of 159 nobody had given. The sheet now remembers each edge it opened with and sends only the thresholds the athlete
+  moved. An edge that is only filled in says "about 159 bpm, not set"; edges 1 and 3 wait for the threshold they belong to.
+- **A suggestion is taken by a function** (`answer_zone_proposal`), not by a bare update: a watch threshold of 160 beside a zone 2 to 155 left
+  no zones at all. It shares its lock and its check (`zone_sets_check`) with `set_zone_sets`, and refuses in words that name the numbers that
+  would do. A start of zone 4 (or 2) set by hand stays with the new threshold. The check covers every day from the chosen one to today.
+- **A first threshold does not blank older days.** Before its own day a set only stands in; where it contradicts what was in force then, it is
+  left out for that day.
+- **The watch's figure can be left** ("Not now"), and taking our own leaves it. While it waited, nothing newer was proposed.
+- **One place says how a threshold was come by** (`RunningZonesModel.how`). Hand-set and estimated ones are never called measured. The words are
+  "threshold heart rate" and "threshold pace"; "lactate threshold" and "critical speed" are gone from the app's screens.
+
+## 2026-12-29: Heat and old runs in running power (fix/power-heat)
+
+A review found that the watts at one heart rate were not corrected for heat while the pace beside them was, and that a last run in June was
+still called "now" in December. Thirty made-up runs of someone who stays the same, with heat costing 0 to 5% more over six months, read as 8 W lost, and the other way round as 8 W won.
+
+- **Heat comes off the watts by the pace's own figure:** `RunHeat.share`, times how this athlete takes heat, as learned with the pace
+  (`Held.heat`). On one stretch a watch's watts go with speed, so the same share is used, also uphill, where nobody has measured it. Runs more than 500 m from
+  the usual height are left out by the pace's `atUsualHeight`, over all runs read and not only the range shown, so both leave out the same ones.
+- **Where nothing says how warm it was** the watts stay as they are, and a change is said with how many runs that is, "so heat may be part of it".
+- **The watts to stay under on a climb** are therefore those of a cool day, and the sentence says "and less on a hot day".
+- **"Now" follows the pace's rule and words:** the newest run at most 42 days old and three runs in the six weeks up to it, or no watts, no
+  change and no advice. Before, the last three runs counted however old they were.
+- **Best averages are not corrected.** They say what was done on a day, with a link to that run; a corrected one would be a figure no run has.
+- **Critical power is not corrected either.** It is fitted from those averages and sets zones by the watch's own watts. Heat makes it low rather than high in the usual
+  case: the efforts themselves are lower, and a hot heart is higher, so an effort that was less than all out can pass as hard (93% of the
+  highest). A best of eight weeks picks the cooler days by itself. Only a short effort in heat beside a long one on a cool day would read high.
+  Correcting would add the error of the heat figure, made for easy running at a held heart rate, to efforts of 3 to 12 minutes. The page says that after a hot spell it is likely low.
+- **How often the line is wrong** (`RunPowerMonthsTests/rates`, 200 made-up half years each, 20 runs, noise as in the entry of 2026-12-28; "hot" is humid summers
+  13 degrees over the middle of the year, each runner with their own cost of heat, half more or less, and weather known to a degree):
+
+  | | a change said with none | 8% gain found | 15% gain found | watts now, off by at most, 95 in 100 |
+  |---|---|---|---|---|
+  | hot, before | 12 (6%) | 50 (25%) | 128 (64%) | 5.9% |
+  | hot, now | 2 (1%) | 33 (17%) | 112 (56%) | 5.0% |
+  | no heat, before and now | 1 (0.5%) | 42 (21%) | 133 (67%) | 4.7% |
+
+  A gain was never called a loss. Some of the 8% "found" before was the summer. It still misses most gains of 8%; the pace beside it finds them far more often.
+- **Tried and dropped:** asking more of a change by how unsure the athlete's own heat figure is. It changed none of these numbers.
+- **Not covered:** the made-up runners lose the same share of watts as of speed, which is what the correction assumes. No real file has been checked.
+
 ## 2026-12-29: Summer's day, a look of the 3D map (iPhone)
 
 - **What it is.** Broad washes of colour with one clear shade each, trees as round crowns, a deep blue sky and white towers of cloud

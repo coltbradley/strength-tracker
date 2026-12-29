@@ -449,9 +449,12 @@ struct RunIntensityTests {
             anchor("critical_speed", "training_bests", 4),
         ])
         #expect(m.anchors.map(\.value) == ["4:10 /km", "145 bpm"])
-        #expect(m.anchors[0].detail == "Probably a little low · from training bests · measured Sat 12 Sep")
+        #expect(m.anchors[0].detail == "Probably a little low · Measured from training bests, Sat 12 Sep")
         #expect(m.anchors[1].detail?.hasSuffix("stale: a break of 14 or more days since") == true)
         #expect(m.anchorNote?.contains("not used") == true)
+        for method in ["by_hand", "max_hr", "maf"] {
+            #expect(model([], anchors: [anchor("aet_hr", method, 146)]).anchors[0].detail?.lowercased().contains("measured") == false, "\(method)")
+        }
     }
 }
 

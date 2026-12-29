@@ -242,6 +242,7 @@ for (const { file, fn, args, bodies, least } of [
   { file: "ThresholdOpinions.swift", fn: "threshold_opinions", args: ["p_user"], least: 6, bodies: ["threshold_opinions"] },
   // Arguments only: it answers with nothing the app reads.
   { file: null, fn: "set_zone_sets", args: ["p_sets", "p_starts_on"], bodies: [] },
+  { file: null, fn: "answer_zone_proposal", args: ["p_id", "p_takes"], bodies: [] },
 ]) {
   const { rows: [row] } = await db.query(`
     select (select proargnames from pg_proc

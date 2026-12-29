@@ -466,6 +466,11 @@ about, never refused, edited or moved.
   that says, charts or proposes where a zone ends gives the last beat still in
   it (`HeartZone.top`; 151 is said as 150). Zone 4 ends at the threshold, said
   as it is. Coach tools take and give the same last beat.
+- A suggestion is answered by `answer_zone_proposal(id, takes)`, never by a bare
+  update: the same lock and the same check (`zone_sets_check`) as an edit. A
+  change that would leave no heart-rate zones is refused with a sentence that
+  says what to change; a start of a zone set by hand is kept. The editor sends
+  only the thresholds the athlete moved, never an edge that was only filled in.
 - The athlete's threshold heart rate is ours: `threshold_from_runs(user)` is the
   one function that says it, from their own races and 30-minute trials, and it
   reads no watch maker's threshold, zones, training effect or VO2 max. The

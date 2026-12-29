@@ -18,18 +18,18 @@ extension PostgRESTAnalysisReads: RunningZonesWrites {
         try await writeZones(request("rpc/set_zone_sets", []), "POST", JSONEncoder().encode(NewZones(sets: edits, from: day)), name: "set_zone_sets")
     }
 
-    public func answerZoneProposal(id: String, takes: Bool) async throws {
-        // The row's guard decides (20261208161000): only its own athlete, only once, from the athlete's own day.
-        var req = request("zone_sets", [("select", "id"), ("id", "eq.\(id)"), ("confirmed_at", "is.null"), ("dismissed_at", "is.null")])
-        req.setValue("return=representation", forHTTPHeaderField: "Prefer")
-        let answer = try await writeZones(req, "PATCH", JSONEncoder().encode([takes ? "confirmed_at" : "dismissed_at": Self.iso(now())]), name: "answer_zone_proposal")
-        guard ((try? JSONSerialization.jsonObject(with: answer)) as? [Any])?.isEmpty == false else {
-            throw ZoneWriteError("This proposal was already answered, or taken back.")
-        }
+    private struct Answer: Encodable {
+        var id: String
+        var takes: Bool
+        enum CodingKeys: String, CodingKey { case id = "p_id", takes = "p_takes" }
     }
 
-    @discardableResult
-    private func writeZones(_ request: URLRequest, _ method: String, _ body: Data, name: String) async throws -> Data {
+    public func answerZoneProposal(id: String, takes: Bool) async throws {
+        // The server's check: a suggestion that would leave no zones is refused with what to change.
+        try await writeZones(request("rpc/answer_zone_proposal", []), "POST", JSONEncoder().encode(Answer(id: id, takes: takes)), name: "answer_zone_proposal")
+    }
+
+    private func writeZones(_ request: URLRequest, _ method: String, _ body: Data, name: String) async throws {
         var req = request
         req.httpBody = body
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -48,6 +48,5 @@ extension PostgRESTAnalysisReads: RunningZonesWrites {
             reporter.report(ErrorEvents.deadMutation(name: name, code: code, status: status))
             throw ZoneWriteError(code == "23514" ? Self.planRefusal(said?["message"] as? String) : Self.planServerFault)
         }
-        return data
     }
 }

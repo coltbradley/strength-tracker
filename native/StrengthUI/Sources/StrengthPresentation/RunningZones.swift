@@ -115,7 +115,9 @@ public struct RunningZonesModel: Equatable, Sendable {
         let by = p.proposedBy == "coach" ? "Your coach suggests" : p.method == "watch_estimate" ? "Your watch suggests" : "Your recent runs suggest", v = value(p.anchor, p.value), now = p.currentValue.map { ", not \(value(p.anchor, $0))" } ?? ""
         return switch p.anchor {
         case "aet_hr": "\(by) that your zone 2 ends at \(v)\(now)."
-        case "lthr", "critical_speed", "critical_power": "\(by) a threshold of \(v)\(now)."
+        case "lthr": "\(by) a threshold heart rate of \(v)\(now)."
+        case "critical_speed": "\(by) a threshold pace of \(v)\(now)."
+        case "critical_power": "\(by) a threshold of \(v)\(now)."
         default: nil
         }
     }
@@ -159,14 +161,22 @@ public struct RunningZonesModel: Equatable, Sendable {
         }
     }
 
-    /// "Measured from a race, Sun 1 Nov 2026. Low confidence." 180 minus age is
-    /// an estimate, never a measurement.
-    static func how(_ method: String, _ confidence: String, _ day: String) -> String {
-        let words = method == "maf" ? "Estimated from your age (180 minus age)" : method == "by_hand" ? "Set by hand" : method == "max_hr" ? "Estimated from your highest heart rate"
-            : method == "watch_estimate" ? "Estimated by your Garmin watch, read"
-            : RunIntensityModel.methods[method].map { "Measured \($0)" } ?? "Measured in a way this version does not know"
-        return "\(words)\(method == "watch_estimate" ? "" : ",") \(Dates.longDay(day)). \(RunIntensityModel.sureness(method, confidence))."
+    /// "Measured from a race, Sun 1 Nov 2026", "Set by hand, ...": the one place that says how a threshold
+    /// was come by. An age, a share or a number typed in is never a measurement. nil: an older saved copy.
+    static func how(_ method: String?, _ day: String?) -> String {
+        let words: String? = switch method {
+        case nil: nil
+        case "maf": "Estimated from your age (180 minus age)"
+        case "by_hand": "Set by hand"
+        case "max_hr": "Estimated from your highest heart rate"
+        case "watch_estimate": "Estimated by your Garmin watch"
+        case let m?: RunIntensityModel.methods[m].map { "Measured \($0)" } ?? "Found in a way this version does not know"
+        }
+        guard let day else { return words ?? "Not dated" }
+        return words.map { "\($0), \(method == "watch_estimate" ? "read " : "")\(day)" } ?? "From \(day)"
     }
+
+    static func how(_ method: String, _ confidence: String, _ day: String) -> String { "\(how(method, Dates.longDay(day))). \(RunIntensityModel.sureness(method, confidence))." }
 
     static func reserve(_ dPrimeM: Double?, _ wPrimeJ: Double?) -> String? {
         dPrimeM.map { "Reserve above it (D′): \(EnduranceText.height($0))." } ?? wPrimeJ.map { "Reserve above it (W′): \(EnduranceText.whole($0)) J." }
@@ -204,7 +214,7 @@ public struct RunningZonesModel: Equatable, Sendable {
         if a.stale {
             return switch a.staleReason {
             case "older_than_12_weeks": "Stale: it is \(TrendsText.count(a.ageDays, "day")) old, and goes stale after 12 weeks. Worth a retest."
-            case "running_gap_since": "Stale: \(gap.map { "\($0) days" } ?? "14 days or more") without a run since it was measured. Worth a retest."
+            case "running_gap_since": "Stale: \(gap.map { "\($0) days" } ?? "14 days or more") without a run since then. Worth a retest."
             default: "Stale. Worth a retest."
             }
         }
@@ -252,7 +262,7 @@ public struct RunningZonesModel: Equatable, Sendable {
         let basis = [aet, lthr].compactMap { $0 }.map { "\(said($0.anchor)), \(value($0.anchor, $0.value))" }
         return table(
             title, d.zones.hr,
-            none: "None until the top of zone 2 or a lactate threshold is confirmed.\(waiting(d, ["aet_hr", "lthr"]))",
+            none: "None until the top of zone 2 or a threshold heart rate is confirmed.\(waiting(d, ["aet_hr", "lthr"]))",
             range: { ZoneTimeModel.range(HRZone(zone: $0.zone, low: $0.low, high: $0.high, seconds: 0)) },
             lines: [
                 basis.isEmpty ? nil : "From \(basis.joined(separator: ", and ")).",
@@ -268,8 +278,8 @@ public struct RunningZonesModel: Equatable, Sendable {
     static func pace(_ d: RunningZones) -> ZoneTable {
         let cs = d.anchors.first { $0.anchor == "critical_speed" }
         return table(
-            paceTitle, d.zones.speed, none: "None until a critical speed is confirmed.\(waiting(d, ["critical_speed"]))", range: paceRange,
-            lines: [cs.map { "From your critical speed, \(value($0.anchor, $0.value)). For flat ground: hills are not adjusted for." },
+            paceTitle, d.zones.speed, none: "None until a threshold pace is confirmed.\(waiting(d, ["critical_speed"]))", range: paceRange,
+            lines: [cs.map { "From your threshold pace, \(value($0.anchor, $0.value)). For flat ground: hills are not adjusted for." },
                     warning([cs].compactMap { $0 }), soft(d)]
         )
     }

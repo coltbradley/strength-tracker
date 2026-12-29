@@ -84,7 +84,7 @@ struct RunningZonesView: View {
                 }
                 if let compare = ThresholdCompare.build(data.opinions) { CardFrame(title: ThresholdCompare.title) { CompareRows(compare: compare, writes: writes, today: today, changed: changed) } }
                 if let history { CardFrame(title: ZoneHistory.title) { ZoneHistoryView(history: history, held: held) } }
-                FoldSection("How each was measured", line: nil, fold: .list("zone-thresholds")) {
+                FoldSection("Where each comes from", line: nil, fold: .list("zone-thresholds")) {
                     LazyVGrid(columns: cardColumns(minimum: 340), spacing: 16) { ForEach(model.thresholds) { threshold($0) } }
                 }
             }
@@ -186,8 +186,15 @@ private struct CompareRows: View {
                     if r.inUse {
                         TagText("In use")
                     } else if r.canTake {
-                        Button("Use this one") { take(r) }.fontWeight(.semibold).foregroundStyle(Theme.accent).frame(minHeight: 44).disabled(isSending)
-                            .accessibilityLabel("Use \(r.value), \(r.title)").accessibilityIdentifier("threshold-take-\(r.id)")
+                        HStack(spacing: 24) {
+                            Button("Use this one") { send { try await take(r) } }.fontWeight(.semibold)
+                                .accessibilityLabel("Use \(r.value), \(r.title)").accessibilityIdentifier("threshold-take-\(r.id)")
+                            if r.canLeave, let waiting = compare.waiting {
+                                Button("Not now") { send { try await writes.answerZoneProposal(id: waiting, takes: false) } }
+                                    .accessibilityLabel("Not now, \(r.title)").accessibilityIdentifier("threshold-leave-\(r.id)")
+                            }
+                        }
+                        .foregroundStyle(Theme.accent).frame(minHeight: 44).disabled(isSending)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -198,15 +205,21 @@ private struct CompareRows: View {
         }
     }
 
-    private func take(_ r: ThresholdCompare.Row) {
+    private func take(_ r: ThresholdCompare.Row) async throws {
+        switch r.source {
+        case .ours: try await writes.setZones([ZoneEdit(id: id, anchor: "lthr", method: "from_runs", input: [:])], from: today)
+        case .watch: if let waiting = compare.waiting { try await writes.answerZoneProposal(id: waiting, takes: true) }
+        }
+    }
+
+    private func send(_ write: @escaping @MainActor () async throws -> Void) {
         isSending = true
         problem = nil
         Task {
             do {
-                switch r.source {
-                case .ours: try await writes.setZones([ZoneEdit(id: id, anchor: "lthr", method: "from_runs", input: [:])], from: today)
-                case .watch: if let waiting = compare.waiting { try await writes.answerZoneProposal(id: waiting, takes: true) }
-                }
+                try await write()
+                // Done: taking it again later is another change.
+                id = UUID().uuidString.lowercased()
                 changed()
             } catch let error as ZoneWriteError {
                 problem = error.message
@@ -350,9 +363,10 @@ struct ZoneSheet: View {
                 if let problem { Text(problem).foregroundStyle(Theme.danger).accessibilityIdentifier("zones-problem") }
                 Section {
                     edge("Zone 2 ends at", 2)
-                    edge("Threshold", 4)
-                } header: { Text("Heart rate") } footer: { Text("Zone 2 ends where you can still talk in sentences. Threshold is what you could hold for about an hour.") }
+                    edge("Threshold heart rate", 4)
+                } header: { Text("Heart rate") } footer: { Text("Zone 2 ends where you can still talk in sentences. Threshold heart rate is what you could hold for about an hour.") }
                 Section {
+                    if let estimates = draft.estimates { Text(estimates).font(Words.note).foregroundStyle(Theme.textDim).accessibilityIdentifier("zones-estimates") }
                     ForEach(draft.rows) { r in LabeledContent(r.label, value: r.range).monospacedDigit() }
                     DisclosureGroup("Move the other two edges") {
                         edge("Zone 1 ends at", 1)
@@ -396,8 +410,9 @@ struct ZoneSheet: View {
 
     private func edge(_ title: String, _ zone: Int) -> some View {
         Stepper(value: Binding(get: { draft.edges[zone - 1] }, set: { draft.move(zone, to: $0) }), in: ZoneDraft.beats) {
-            LabeledContent(title, value: "\(draft.end(zone)) bpm")
+            LabeledContent(title, value: draft.label(zone))
         }
+        .disabled(!draft.canMove(zone))
         .monospacedDigit()
         .accessibilityIdentifier("zone-edge-\(zone)")
     }
