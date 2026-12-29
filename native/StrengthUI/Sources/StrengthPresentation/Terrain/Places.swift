@@ -19,6 +19,9 @@ extension Scenery {
     static let paintedSnow = Ground.flat(open: "#f6ead9", wood: "#24485a", rock: "#9c8088", scrub: "#c9b6b4", sand: "#f6ead9", water: "#2f7f8f",
                                          plants: ["#2a5a5c", "#346a66", "#234c52", "#3f7668", "#346a66", "#346a66", "#8d8698", "#7c7688"])
 
+    /// A clear winter's day, in any land.
+    static let summerSnow = Ground.flat(open: "#eef3f6", wood: "#6aa384", rock: "#ead9b6", scrub: "#dfe8ea", sand: "#eef3f6", water: "#3d9dbb",
+                                        plants: ["#4c8a74", "#58987c", "#4c8a74", "#58987c", "#58987c", "#58987c", "#9fb0c4", "#9fb0c4"])
     /// Sheets of card, coloured by height: the lowest, two between, the highest.
     private static func sheets(_ low: String, _ middle: String, _ high: String, _ top: String, wood: String, water: String, plants: [String]? = nil) -> Ground {
         .flat(open: low, wood: wood, rock: high, scrub: middle, sand: top, water: water,
@@ -41,6 +44,8 @@ extension Scenery {
             .ink: paper,
             .painted: .flat(open: "#c99a55", wood: "#3f6a50", rock: "#a07a70", scrub: "#9a8f4e", sand: "#e8c489", water: "#2f7f8f",
                             plants: ["#3f7355", "#4f8259", "#33634f", "#66904f", "#8a8f4a", "#74823f", "#a98676", "#8a6c66"]),
+            .summer: .flat(open: "#a3bd58", or: "#bcc566", wood: "#5f9350", rock: "#ead9b6", scrub: "#93ab58", sand: "#efe0b8", water: "#3d9dbb",
+                           plants: ["#4c8850", "#6a9d4c", "#4c8850", "#6a9d4c", "#8cb058", "#8cb058", "#c9c2b0", "#c9c2b0"]),
             .paper: sheets("#5f8f86", "#a9bd95", "#ecd9ae", "#fdf8ee", wood: "#4f7f63", water: "#3f7f96"),
         ],
         plants: Plants(few: 0.02),
@@ -58,6 +63,8 @@ extension Scenery {
             .ink: paper,
             .painted: .flat(open: "#d9a457", wood: "#66793f", rock: "#b08470", scrub: "#a88f4a", sand: "#ecca8c", water: "#2f7f8f",
                             plants: ["#4f6f3c", "#66823f", "#43613a", "#7d8c42", "#969048", "#a08a4c", "#ad8a74", "#8f7064"]),
+            .summer: .flat(open: "#bfc266", or: "#d6c877", wood: "#6f9a4e", rock: "#ead2a8", scrub: "#a3a95a", sand: "#f1dfb2", water: "#3d9dbb",
+                           plants: ["#4f8a4c", "#6f9c4a", "#4a8450", "#7fa550", "#9aad58", "#a8ab5c", "#d0c3a8", "#c4b69c"]),
             .paper: sheets("#e9cfa6", "#eebf8c", "#e69a72", "#d57a62", wood: "#568767", water: "#3f7f96"),
         ],
         plants: Plants(few: 0.03, single: Plant(shape: .round, size: 1.25), conifers: 0.3, scrub: 0.4),
@@ -76,6 +83,8 @@ extension Scenery {
             .ink: washed("#f0cfa0", rock: "#e8ad8a"),
             .painted: .flat(open: "#dc9a62", wood: "#8a8a4c", rock: "#c4613f", scrub: "#c48f58", sand: "#f0cc8e", water: "#2f8f9a",
                             plants: ["#4f7a50", "#66884a", "#437048", "#7f9c54", "#928f50", "#7f8848", "#bf6c4a", "#9c5040"]),
+            .summer: .flat(open: "#e6b98a", or: "#edcb9c", wood: "#8fa35c", rock: "#e08d62", scrub: "#d3b27a", sand: "#f5dda8", water: "#3d9dbb",
+                           plants: ["#5c9058", "#7a9f54", "#54895a", "#7fa860", "#a3a862", "#94a55c", "#dc9468", "#c98058"]),
             .paper: sheets("#f2d3a0", "#eab583", "#d98d62", "#c26a4c", wood: "#8f9a68", water: "#4f97a0"),
         ],
         plants: Plants(few: 0.05, single: .scrub, conifers: 0, scrub: 0.22, stones: 0.03),
@@ -95,6 +104,8 @@ extension Scenery {
             .ink: paper,
             .painted: .flat(open: "#bd9a5a", wood: "#446f58", rock: "#b58e80", scrub: "#98925a", sand: "#dcc4a4", water: "#2a9a9a",
                             plants: ["#3f7355", "#4f8259", "#33634f", "#66904f", "#8a8f4a", "#74823f", "#a98676", "#8a6c66"]),
+            .summer: .flat(open: "#a3bd58", or: "#b9c465", wood: "#5f9350", rock: "#ead9b6", scrub: "#93ab58", sand: "#e9dcc0", water: "#3d9dbb",
+                           plants: ["#4c8850", "#6a9d4c", "#4c8850", "#6a9d4c", "#8cb058", "#8cb058", "#c9c2b0", "#c9c2b0"]),
             .paper: sheets("#6d9a80", "#c3bd8d", "#d9a883", "#fdf6ec", wood: "#4f7f63", water: "#3f7f96"),
         ],
         plants: Plants(few: 0.02, single: .stone, scrub: 0.2, stones: 0.09),

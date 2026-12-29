@@ -11262,3 +11262,24 @@ still called "now" in December. Thirty made-up runs of someone who stays the sam
   A gain was never called a loss. Some of the 8% "found" before was the summer. It still misses most gains of 8%; the pace beside it finds them far more often.
 - **Tried and dropped:** asking more of a change by how unsure the athlete's own heat figure is. It changed none of these numbers.
 - **Not covered:** the made-up runners lose the same share of watts as of speed, which is what the correction assumes. No real file has been checked.
+
+## 2026-12-29: Summer's day, a look of the 3D map (iPhone)
+
+- **What it is.** Broad washes of colour with one clear shade each, trees as round crowns, a deep blue sky and white towers of cloud
+  far behind the land. It stands after Hand-painted in the list. The flat map uses Standard and says so, as for Hand-painted: the look
+  is light, height and sky, and a flat map has none of them.
+- **The line keeps every look's rules.** Even and thick, cream then dark blue round it, muted dashes where the land hides it, lifts blue,
+  quiet plates. White names have a dark blue edge, because a summit's name often stands on a white cloud.
+- **A film's words stand on deep blue** in this look, not on brown: its air is pale, and a title may lie on a cloud. Laps behind a hill are
+  dashed once, not once for each lap, or the dashes would fill each other's gaps.
+- **The clouds are one picture that goes all the way round,** 4096 by 1176, with a tower in view from every side. It is drawn once for
+  the whole app, stands still, and is only read afterwards. It is drawn behind everything, so no cloud can lie over the land. A film
+  and the view share it, so a film's sky turns with its camera.
+- **A tree is one flat picture of eight** that turns to the camera, no longer a body of 36 to 54 corners. A wood is thinned to even gaps
+  first and gathered into clumps after. Far away only the trees with the widest gaps stand.
+- **A tree beside the route is lower by its distance from the route on the ground,** worked out when the map is made. Doing it by the
+  camera's side would have made trees shrink and grow while the view turns.
+- **The ground is drawn once for each map** (what grows where, then the colours). Towns vary by block, with parks and three roof colours.
+  Under snow the wood is one calm tone from afar.
+- **Cost, counted and not measured:** one pass with everything solid and one to finish, as Hand-painted, and fewer corners and reads
+  than it. The iPhone has the last word. The cheaper step is the one Hand-painted has (`StrokeCount`): after slow frames the dabs seen close up go.

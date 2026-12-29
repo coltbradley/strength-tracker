@@ -30,7 +30,7 @@ struct SceneLooksTests {
         var frame = SceneFrame(view: SceneView(camera), width: 1_600, height: 800, pixelsPerPoint: 3)
         frame.names = [1]
         var out = Looks(order: [], shared: [:], looks: [:], lines: [:])
-        for (look, dark, name) in [(MapLook.standard, false, "golden"), (.standard, true, "dusk"), (.tabletop, false, "tabletop"), (.ink, false, "ink"), (.painted, false, "painted"), (.paper, false, "paper")] {
+        for (look, dark, name) in [(MapLook.standard, false, "golden"), (.standard, true, "dusk"), (.tabletop, false, "tabletop"), (.ink, false, "ink"), (.painted, false, "painted"), (.summer, false, "summer"), (.paper, false, "paper")] {
             for setting in Place.allCases.map({ Setting($0) }) + [Setting(.desert, isPale: true), Setting(.forest, isSnowy: true), Setting(.highMountain, isSnowy: true)] {
                 let key = "\(setting.place.rawValue)\(setting.isPale ? " pale" : "")\(setting.isSnowy ? " snow" : "") \(name)", light = SceneLook.of(look, dark: dark, setting), fields = frame.fields(model, light)
                 let steep = GradeBand.allCases.map { SceneLook.colour($0.hex(dark: SceneLook.gradesAreDark(look))) }

@@ -127,7 +127,12 @@ public struct SceneDressing: Sendable {
         streets = SceneCity.streets(scene.cover.city, scene.model)
         blocks = SceneCity.blocks(scene.cover.city, scene.model, line: line)
         let all = SceneGround.plants(scene.model, scene.cover, look, clear: SceneClearing(scene.cover, line: line, names: names, around: off.contains(.buildings) ? nil : scene.model), most: most)
-        plants = look.isPainted ? ScenePaint.beside(all, line) : look.isPaper ? Self.few(all) : all
+        plants = switch look.style {
+        case .paint: ScenePaint.beside(all, line)
+        case .summer: ScenePaint.beside(SceneGrove.grown(all, scene.model, scene.cover, look), line, few: 0)
+        case .paper: Self.few(all)
+        default: all
+        }
     }
 
     /// On paper three in ten stand for all of them: the sheets are the picture,
