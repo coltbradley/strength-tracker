@@ -94,6 +94,21 @@ struct PostgRESTRaceReadsTests {
         #expect(try sent(server, "PATCH")["activity_id"] is NSNull)
     }
 
+    @Test("a change sends only what was changed, so what the agent set meanwhile stays")
+    func onlyChanged() async throws {
+        let server = StubServer()
+        server.route("events", 200, #"[{"id":"x"}]"#)
+        var race = Self.race
+        race.ascentM = nil
+        race.eventOn = "2027-06-12"
+        try await makeReads(server).saveRace(race, was: Self.race, isNew: false)
+        let body = try sent(server, "PATCH")
+        #expect(Set(body.keys) == ["event_on", "ascent_m"] && body["ascent_m"] is NSNull)
+        // Nothing changed is nothing to send.
+        try await makeReads(server).saveRace(race, was: race, isNew: false)
+        #expect(server.requests.count == 1)
+    }
+
     @Test("a race is taken away by its stamp alone, and done already is done; a refusal and no connection are said")
     func remove() async throws {
         let server = StubServer()

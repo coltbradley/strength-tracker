@@ -273,10 +273,10 @@ struct RaceFormSheet: View {
         }
         problem = nil
         isSaving = true
-        let isNew = draft.isNew
+        let isNew = draft.isNew, was = draft.was
         Task {
             do {
-                try await writes.saveRace(race, isNew: isNew)
+                try await writes.saveRace(race, was: was, isNew: isNew)
                 RaceChanges.shared.count += 1
                 dismiss()
             } catch let error as RaceWriteError {

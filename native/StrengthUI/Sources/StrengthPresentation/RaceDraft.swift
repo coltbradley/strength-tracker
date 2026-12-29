@@ -82,6 +82,8 @@ public struct RaceDraft: Equatable, Sendable {
     /// The run that was the race.
     public let activityId: String?
     public let unit: DistanceUnit
+    /// The race as it stands in the record; nil for a new one.
+    public private(set) var was: RaceEvent?
     /// What each field stood at, and the figure behind it.
     private let given: RaceEvent
     private let shown: [String]
@@ -92,6 +94,7 @@ public struct RaceDraft: Equatable, Sendable {
         self.isNew = isNew
         self.unit = unit
         given = e
+        was = isNew ? nil : e
         name = e.name
         day = e.eventOn
         func whole(_ metres: Double?) -> String { metres.map { "\(Int(($0 / unit.heightMetres).rounded()))" } ?? "" }
@@ -130,12 +133,14 @@ public struct RaceDraft: Equatable, Sendable {
         let terrain = switch run.sport { case "trail_run": "trail"; case "track": "track"; case "treadmill_run": "treadmill"; default: "road" }
         let km = run.distanceM.flatMap { $0 > 0 ? ($0.rounded() / 1000) : nil }
         if var e = races.first(where: { $0.event.eventOn == day && $0.event.activityId == nil })?.event {
+            let before = e
             e.activityId = run.id
             e.distanceKm = e.distanceKm ?? km
             e.ascentM = e.ascentM ?? run.ascentM
             e.descentM = e.descentM ?? run.descentM
             e.terrain = e.terrain ?? terrain
             var draft = RaceDraft(e, isNew: false, unit: unit)
+            draft.was = before
             draft.isFromRun = true
             return draft
         }
