@@ -2,7 +2,7 @@
 // thresholds, the zones they give, how each was measured, when it goes stale,
 // and the proposed updates waiting. Every value, zone edge and stale flag is
 // the server's. A proposal is only ever in `proposals`, and no zone is drawn
-// from one. Read-only.
+// from one. Answering a proposal is the one thing written here, and it is the athlete's.
 
 import Foundation
 import StrengthCore
@@ -49,7 +49,7 @@ public struct RunningZonesModel: Equatable, Sendable {
     public var tables: [ZoneTable]
 
     public static let proposalLabel = "Proposal, not in use"
-    public static let proposalNote = "Your zones stay as they are until you confirm one."
+    public static let proposalNote = "Your zones stay as they are until you confirm one. Declined, about the same value is not proposed again for 8 weeks."
 
     static let order = ["critical_speed", "aet_hr", "lthr", "critical_power"]
 
@@ -132,7 +132,7 @@ public struct RunningZonesModel: Equatable, Sendable {
 
     static func unset(_ anchor: String, _ d: RunningZones) -> ThresholdCard {
         let line = anchor == "critical_power" && d.zones.powerSource == nil
-            ? "You have not chosen a power source, so there is no critical power."
+            ? noPower
             : "No value is confirmed."
         let waiting = d.proposals.contains { $0.anchor == anchor } ? "A proposed value is waiting. It is not used." : nil
         return ThresholdCard(id: anchor, name: name(anchor), value: "Not set", isSet: false, isStale: false,
@@ -203,9 +203,13 @@ public struct RunningZonesModel: Equatable, Sendable {
         }
     }
 
+    /// Confirming one chooses its source, so nobody has to know what that is.
+    static let noPower = "It takes two runs with a hard quarter of an hour in them, with power from one watch. Then one is proposed, and you confirm it or not."
+    static let powerUse = "For climbs and wind, where pace says little. Not for downhill, walking or a treadmill."
+
     static func power(_ d: RunningZones) -> ZoneTable {
         let all = d.anchors.filter { $0.anchor == "critical_power" }, cp = all.first(where: \.inUse)
-        let none = d.zones.powerSource == nil ? "None: you have not chosen a power source."
+        let none = d.zones.powerSource == nil ? "None. \(noPower)"
             : "None until a critical power from \(ActivityDetailModel.powerSource(d.zones.powerSource) ?? "your power source") is confirmed."
         return table(
             "Power zones", d.zones.power, none: none + (all.isEmpty ? waiting(d, ["critical_power"]) : ""),
@@ -214,12 +218,13 @@ public struct RunningZonesModel: Equatable, Sendable {
                 return z.low <= 0 ? "under \(EnduranceText.whole(high)) W" : "\(EnduranceText.whole(z.low)) to \(EnduranceText.whole(high - 1)) W"
             },
             lines: [cp.map { "From your critical power, \(value($0.anchor, $0.value)). \(source($0.anchor, $0.powerSource) ?? "")" },
-                    warning([cp].compactMap { $0 }), soft(d)]
+                    powerUse, warning([cp].compactMap { $0 }), soft(d, 2)]
         )
     }
 
-    static func soft(_ d: RunningZones) -> String? {
-        d.zones.noise?.csPct.map { "The edges are soft: \(TrainingDays.trimmed($0))% either way is ordinary variation." }
+    /// A watch's watts vary about twice as much as a speed does (`v_anchor_candidates`).
+    static func soft(_ d: RunningZones, _ times: Double = 1) -> String? {
+        d.zones.noise?.csPct.map { "The edges are soft: \(TrainingDays.trimmed($0 * times))% either way is ordinary variation." }
     }
 
     // MARK: Proposals

@@ -25,7 +25,9 @@ public enum RunFitness {
     public static func digest(_ run: LongRun, _ route: ActivityRoute?) -> FitnessDigest {
         var out = FitnessDigest(id: run.id)
         guard let walked = RunDistance(run.streams, distanceM: run.distanceM) else { return out }
-        if let pieces = RunPieces(run) {
+        let pieces = RunPieces(run)
+        out.power = RunPower.digest(run, pieces)
+        if let pieces {
             if !Sport.isIndoor(run.sport) { out.level = levels(pieces) }
             if run.isLong { out.perBeat = pieces.change(.beats).map { short(1 - 1 / $0.ratio, 10_000) } }
         }

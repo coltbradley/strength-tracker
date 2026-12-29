@@ -124,7 +124,7 @@ public struct RunIntensityModel: Equatable, Sendable {
 
     /// Runs in training are seldom all out, so what they show is under what could be done.
     static func sureness(_ method: String, _ confidence: String) -> String {
-        method == "training_bests" && confidence != "low" ? "Probably a little low" : "\(confidence.prefix(1).uppercased() + confidence.dropFirst()) confidence"
+        (method == "training_bests" && confidence != "low") || method == "cp_floor" ? "Probably a little low" : "\(confidence.prefix(1).uppercased() + confidence.dropFirst()) confidence"
     }
 
     static let anchorNames = [
@@ -134,6 +134,6 @@ public struct RunIntensityModel: Equatable, Sendable {
         "time_trials": "from time trials", "training_bests": "from training bests", "race": "from a race",
         "lab": "from a lab test", "dfa_a1": "from heart rate variability on a run", "hr_drift": "from a drift test",
         "maf": "from 180 minus age", "tt_30min": "from a 30-minute time trial", "race_effort": "from a race effort",
-        "cp_efforts": "from hard 3 to 12 minute efforts", "cp_bests": "from training bests",
+        "cp_efforts": "from hard 3 to 12 minute efforts", "cp_bests": "from training bests", "cp_floor": "from firm stretches of 12 to 15 minutes",
     ]
 }

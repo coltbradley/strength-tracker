@@ -1,7 +1,6 @@
 // Running zones: proposed updates first, then the confirmed thresholds, then
-// the zones they give. Read-only, and every word is RunningZonesModel's.
-// Confirming or declining a proposal is the athlete's, on a screen not built
-// yet.
+// the zones they give. Every word is RunningZonesModel's. The one thing done
+// here is answering a proposal (ZoneAnswer.swift).
 
 #if canImport(SwiftUI)
 import StrengthPresentation
@@ -13,6 +12,8 @@ public struct RunningZonesScreen: View {
     let reads: any RunningZonesReads
     let timeZone: TimeZone
     let reload: Int
+    /// Answers given here: the zones are read again after each.
+    @State private var answers = 0
 
     public init(reads: any RunningZonesReads, timeZone: TimeZone, reload: Int) {
         self.reads = reads
@@ -22,8 +23,8 @@ public struct RunningZonesScreen: View {
 
     public var body: some View {
         let reads = reads
-        ReadView(reload: reload, timeZone: timeZone, load: { await reads.runningZones() }) { data in
-            RunningZonesView(model: RunningZonesModel.build(data, timeZone: timeZone))
+        ReadView(reload: reload &* 1_000 &+ answers, timeZone: timeZone, load: { await reads.runningZones() }) { data in
+            RunningZonesView(model: RunningZonesModel.build(data, timeZone: timeZone), answers: reads) { answers += 1 }
         }
         .screenTitle("Zones")
     }
@@ -31,6 +32,8 @@ public struct RunningZonesScreen: View {
 
 struct RunningZonesView: View {
     let model: RunningZonesModel
+    let answers: any ZoneProposalAnswers
+    let answered: () -> Void
     private let columns = cardColumns(minimum: 340)
 
     var body: some View {
@@ -49,6 +52,7 @@ struct RunningZonesView: View {
                                 Text(proposal.proposed).monospacedDigit()
                                 Text(proposal.current).monospacedDigit()
                                 ForEach(proposal.lines, id: \.self) { NoteText($0) }
+                                ZoneAnswer(proposal: proposal, answers: answers, answered: answered)
                             }
                         }
                     }

@@ -1,0 +1,199 @@
+import Foundation
+import StrengthCore
+import Testing
+@testable import StrengthPresentation
+@testable import StrengthReads
+
+private let today = "2026-12-08"
+
+/// Watts at a heart rate for a made-up runner: 88 W to a metre a second on the level, 88 bpm at rest and 62 more at `pace`.
+private func truth(_ bpm: Double, pace: Double) -> Double { (bpm - 88) / 62 * pace * 88 }
+
+/// `uphill` is how much too high the watch reads on a climb; `gain` a day's error of the whole.
+private func run(_ id: String, _ day: String, _ made: MadeUpRun, sport: String = "run", uphill: Double = 0, downhill: Double = 0, gain: Double = 1) -> LongRun {
+    var r = longRun(made, sport: sport)
+    (r.id, r.startedAt, r.hrSource) = (id, "\(day)T07:00:00+00:00", "chest_strap")
+    let height = r.streams.first { $0.channel == "altitude" }!.samples.map { $0 ?? 0 }
+    let i = r.streams.firstIndex { $0.channel == "power" }!, back = max(1, 30 / made.every)
+    for k in height.indices {
+        guard let w = r.streams[i].samples[k] else { continue }
+        let rise = height[k] - height[max(0, k - back)], hill = 0.025 * made.pace * 30
+        r.streams[i].samples[k] = (w * gain * (rise > hill ? 1 + uphill : rise < -hill ? 1 + downhill : 1)).rounded()
+    }
+    return r
+}
+private let flat: MadeUpRun.Ground = (0..<10).map { ($0 % 2 == 0 ? 700 : 300, $0 % 2 == 0 ? 0 : 0.01) }
+private func day(_ ago: Int) -> String { Dates.day(fromNumber: Dates.dayNumber(today)! - ago) }
+private func at(_ bpm: Double?, _ runs: [LongRun]) -> RunPower.AtHeart? {
+    RunPower.atHeart(bpm, runs.map { RunFitness.digest($0, nil) }, runs: runs, timeZone: utc)
+}
+
+@Suite("Running power: one run")
+struct RunPowerRunTests {
+    @Test("watts at a heart rate are the runner's own, on the level and over hills")
+    func value() throws {
+        for (seed, ground) in [flat, MadeUpRun.hills(12_000, steep: 0.08, seed: 4), MadeUpRun.hills(12_000, steep: 0.12, seed: 9)].enumerated() {
+            var runs: [LongRun] = []
+            // A watch a fifth too high downhill, as the heart comes out of each descent.
+            for k in 0..<6 { runs.append(run("\(k)", day(k * 6), MadeUpRun(ground: ground, pace: 2.8, every: 1, seed: UInt64(seed * 10 + k + 1)), downhill: 0.2)) }
+            let got = try #require(at(150, runs)), now = try #require(got.now), want = truth(150, pace: 2.8)
+            print("POWER ground \(seed): \(got.points.map { Int($0.watts) }) against \(Int(want)), uphill \(got.uphill ?? -99)")
+            #expect(got.points.count >= 4)
+            #expect(abs(now / want - 1) < 0.05, "\(now) against \(want)")
+        }
+    }
+
+    @Test("the best average over a time is the best there is, and stops count as nothing")
+    func bests() throws {
+        var c = MadeUpRun.Chance(state: 7)
+        let t = (0..<2_400).map { Double($0) }
+        var w: [Double?] = []
+        for x in t {
+            let v = 200 + 60 * sin(x / 300) + 20 * c.bell()
+            w.append(x > 900 && x < 960 ? 0 : v)
+        }
+        let got = RunPower.bests(t, w, 15)
+        #expect(got.map(\.seconds) == [300, 600, 1_800])
+        for b in got {
+            let n = Int(b.seconds)
+            var slow = 0.0
+            for i in 0..<(t.count - n) {
+                var sum = 0.0
+                for k in (i + 1)...(i + n) { sum += w[k] ?? 0 }
+                slow = max(slow, sum / Double(n))
+            }
+            #expect(abs(b.watts - slow) <= 1)
+        }
+        // Ten minutes lost out of the middle are ten minutes of nothing.
+        let holed = zip(t, w).filter { $0.0 < 600 || $0.0 > 1_200 }
+        #expect(RunPower.bests(holed.map(\.0), holed.map(\.1), 15).first { $0.seconds == 1_800 }!.watts < got[2].watts * 0.75)
+    }
+
+    @Test("no power, a treadmill, or a heart nobody measured: nothing is made up")
+    func none() {
+        var r = run("a", today, MadeUpRun(ground: flat, every: 5))
+        r.streams.removeAll { $0.channel == "power" }
+        #expect(RunFitness.digest(r, nil).power == nil)
+        #expect(RunFitness.digest(run("a", today, MadeUpRun(ground: flat, every: 5), sport: "treadmill_run"), nil).power == nil)
+        var made = MadeUpRun(ground: flat, every: 5)
+        made.hasHeart = false
+        let p = RunFitness.digest(run("a", today, made), nil).power
+        #expect(p?.hearts.isEmpty == true && p?.bests.isEmpty == false)
+    }
+}
+
+@Suite("Running power: months")
+struct RunPowerMonthsTests {
+    private func months(_ n: Int = 12, _ change: (Int, inout LongRun) -> Void = { _, _ in }) -> [LongRun] {
+        (0..<n).map { k in
+            var r = run("r\(k)", day((n - 1 - k) * 12), MadeUpRun(ground: flat, pace: 2.7, every: 5, seed: UInt64(k + 40)))
+            change(k, &r)
+            return r
+        }
+    }
+    private func page(_ runs: [LongRun], anchors: [RunAnchor] = [], waiting: [String] = []) -> Fitness {
+        Fitness.build(runs.map { RunFitness.digest($0, nil) }, runs: runs, anchors: anchors, waiting: waiting, range: .year, today: today, timeZone: utc)
+    }
+    private func anchor(_ name: String, _ method: String, _ value: Double) -> RunAnchor {
+        RunAnchor(anchor: name, method: method, confidence: "low", value: value, powerSource: name == "critical_power" ? "native" : nil, inUse: true, measuredOn: "2026-12-01", stale: false, staleReason: nil)
+    }
+
+    @Test("another source, another watch, a wrist: none is mixed in")
+    func mixed() throws {
+        func double(_ r: inout LongRun) { let i = r.streams.firstIndex { $0.channel == "power" }!; r.streams[i].samples = r.streams[i].samples.map { $0.map { $0 * 1.3 } } }
+        let source = months { k, r in if k < 6 { double(&r); r.streams[r.streams.firstIndex { $0.channel == "power" }!].powerSource = "developer" } }
+        let watch = months { k, r in if k < 6 { double(&r) }; r.device = k < 6 ? "old" : "new" }
+        let wrist = months { k, r in if k < 6 { double(&r); r.hrSource = "wrist_optical" } }
+        for runs in [source, watch, wrist] {
+            let got = try #require(at(150, runs))
+            #expect(got.points.map(\.id) == (6..<12).map { "r\($0)" })
+        }
+        // Bests are of one watch too.
+        #expect(try #require(page(watch).power).bests.allSatisfy { b in (6..<12).contains { b.activityId == "r\($0)" } })
+    }
+
+    @Test("hills the watch reads too high, run only lately, are no gain")
+    func biased() throws {
+        let hills = MadeUpRun.hills(10_000, steep: 0.08, seed: 3)
+        var runs: [LongRun] = []
+        for k in 0..<16 {
+            let isHilly = k >= 10 || k % 4 == 3
+            let made = MadeUpRun(ground: isHilly ? hills : flat, pace: 2.7, every: 5, seed: UInt64(k + 90))
+            runs.append(run("r\(k)", day((15 - k) * 10), made, uphill: 0.12))
+        }
+        let got = try #require(at(150, runs)), up = try #require(got.uphill)
+        #expect(up > 8 && page(runs).power?.trend?.levels.isEmpty == true, "\(page(runs).power?.trend?.sentence ?? "none")")
+    }
+
+    @Test("another weight in the watch is found, and is no gain; a real gain is no change of the watch")
+    func scale() throws {
+        func half(_ step: Double, _ gain: Double) -> Fitness {
+            var runs: [LongRun] = []
+            for k in 0..<18 {
+                let pace = 2.7 * (1 + gain * Double(k) / 17)
+                let ground = k % 3 == 0 ? MadeUpRun.hills(9_000, steep: 0.08, seed: 6) : flat
+                runs.append(run("r\(k)", day((17 - k) * 10), MadeUpRun(ground: ground, pace: pace, every: 5, seed: UInt64(k + 300)), gain: k < 9 ? 1 : 1 + step))
+            }
+            return page(runs)
+        }
+        let moved = try #require(half(0.06, 0).power?.trend), better = try #require(half(0, 0.12).power?.trend)
+        #expect(moved.levels.isEmpty && moved.sentence.contains("% more for the same level running"), "\(moved.sentence)")
+        #expect(better.levels.count == 2 && better.sentence.contains(" W more than at the start"), "\(better.sentence)")
+    }
+
+    @Test("what to do is said only from a threshold the athlete confirmed")
+    func act() throws {
+        var hills: [LongRun] = []
+        for k in 0..<8 {
+            let made = MadeUpRun(ground: MadeUpRun.hills(10_000, steep: 0.07, seed: 3), pace: 2.7, every: 5, seed: UInt64(k + 1))
+            hills.append(run("r\(k)", day(k * 10), made))
+        }
+        let known = try #require(page(hills, anchors: [anchor("aet_hr", "lab", 149)]).power)
+        #expect(known.trend?.sentence.hasPrefix("At 149 bpm, the top of your zone 2, ") == true)
+        #expect(known.act?.hasPrefix("On an easy climb, stay under about ") == true)
+        let unknown = try #require(page(hills).power)
+        #expect(unknown.act?.hasPrefix("Once your aerobic threshold is confirmed") == true)
+        #expect(unknown.criticalAct?.hasPrefix("To find your critical power") == true)
+        let floor = page(hills, anchors: [anchor("critical_power", "cp_floor", 268.9)], waiting: ["aet_hr"])
+        #expect(floor.power?.critical?.value == "269 W" && floor.power?.critical?.detail?.hasPrefix("Probably a little low") == true)
+        #expect(floor.power?.criticalAct?.hasPrefix("To make it surer") == true && floor.waiting == "Waiting for your answer: aerobic threshold.")
+        #expect(page(hills, anchors: [anchor("critical_power", "cp_efforts", 280)]).power?.criticalAct == nil)
+    }
+
+    @Test("no score, no fitter, and nothing about a runner without power")
+    func words() throws {
+        let p = try #require(page(months()).power)
+        let all = ([p.trend?.sentence, p.trend?.key, p.act, p.criticalAct, PowerTrend.bestsNote].compactMap { $0 } + PowerTrend.meaning).joined(separator: " ").lowercased()
+        for w in ["score", "ready", "you should", "fitter", "improv"] { #expect(!all.contains(w), "\(w)") }
+        #expect(page(months { _, r in r.streams.removeAll { $0.channel == "power" } }).power == nil)
+    }
+
+    /// Half years of a runner who does not change, or who does. The watch is 4% off from day to day, the heart 2%,
+    /// and it reads climbs 8% too high; flat runs and hilly ones come as they come. `FITNESS_CASES=25000` for the figures in docs/decisions.md.
+    @Test("from samples up: the same runner is seldom said to have changed")
+    func rates() {
+        let years = max(24, FitnessRates.cases / 250)
+        var found: [Double: Int] = [:], off: [Double] = []
+        for gain in [0, 0.08, 0.15] {
+            for y in 0..<years {
+                var runs: [LongRun] = []
+                for k in 0..<20 {
+                    var c = MadeUpRun.Chance(state: UInt64(y * 1_000 + k + 3))
+                    let share = Double(k) / 19, isHilly = Double.random(in: 0..<1, using: &c) < 0.4
+                    let ground = isHilly ? MadeUpRun.hills(9_000, steep: 0.08, seed: UInt64(y * 50 + k + 1)) : flat
+                    let pace = 2.7 * (1 + gain * share) * (1 + 0.02 * c.bell())
+                    let made = MadeUpRun(ground: ground, pace: pace, every: 5, seed: UInt64(y * 777 + k))
+                    runs.append(run("\(y)-\(k)", day((19 - k) * 9), made, uphill: 0.08, gain: 1 + 0.04 * c.bell()))
+                }
+                let f = page(runs), up = at(150, runs)
+                if f.power?.trend?.levels.isEmpty == false { found[gain, default: 0] += 1 }
+                if gain == 0, let now = up?.now { off.append(now / truth(150, pace: 2.7) - 1) }
+            }
+        }
+        off.sort { abs($0) < abs($1) }
+        let far = off[Int(Double(off.count) * 0.95)]
+        print("RATES power: of \(years) half years, said with no change \(found[0] ?? 0), 8% \(found[0.08] ?? 0), 15% \(found[0.15] ?? 0); off by up to \((far * 1_000).rounded() / 10)% 95 times in 100")
+        #expect((found[0] ?? 0) <= max(1, years / 20))
+        #expect((found[0.15] ?? 0) >= years * 2 / 5 && abs(far) < 0.06)
+    }
+}

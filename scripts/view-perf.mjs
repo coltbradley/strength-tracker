@@ -146,7 +146,7 @@ export const BUDGETS = {
   // v_anchor_candidates under half their scaled budgets in the same runs.
   // Real callers filter further ("run domains 7d" below is the Today and
   // coach-state read) and the candidates are read nightly.
-  ...both("v_run_best_efforts", 2500, "per run: time, distance and power unnested into 5 s buckets, then each of six durations' best window; 8 weeks of runs"),
+  ...both("v_run_best_efforts", 2500, "per run: time, distance, power and heart rate unnested into 5 s buckets, then each of six durations' best window; 8 weeks of runs"),
   ...both("v_run_domain_time", 2500, "per run: time (twice, shifted), heart rate and the upper channel unnested and classified sample by sample; 8 weeks of runs"),
   ...both("v_anchor_candidates", 5000, "reads v_run_best_efforts in full, plus the drift test's per-minute HR and speed for every flat run of 40+ minutes; 8 weeks of runs; read by the nightly job"),
   // TP-5. Measured 2026-12-08 on the owner's Mac mini at nice 5, beside other
@@ -272,6 +272,31 @@ const HELPERS = `
 `;
 
 /**
+ * Outdoor runs with 1 s watch power, `n` of them `every` apart: a hilly hour
+ * with one firm quarter of an hour, so that critical power (20261229020000)
+ * has something to work on. view-perf.test.mjs asks for three years of them.
+ */
+export function powerRunsSql(U, n, every, tag = "pw") {
+  return `
+  insert into activities (user_id, source, external_id, sport, started_at, elapsed_s, moving_s, distance_m, ascent_m, descent_m,
+                          avg_hr, max_hr, avg_power_w, power_source)
+  select ${U}, 'manual', '${tag}' || i, 'trail running', now() - (i * interval '${every}') - interval '30 hours', 3600, 3600, 10440, 300, 300,
+         145, 170, 235, 'native' from generate_series(0, ${n - 1}) i;
+  insert into activity_streams (activity_id, user_id, channel, unit, samples, sample_count, stride_s, power_source)
+  select a.id, a.user_id, c.channel, c.unit, c.samples, cardinality(c.samples), 1, c.src
+    from activities a
+   cross join lateral (
+     select array_agg(g::float8 order by g) t, array_agg((g + 1) * 2.9::float8 order by g) d,
+            array_agg((case when g between 1200 and 2099 then 160 else 138 + g % 7 end)::float8 order by g) h,
+            array_agg((case when g between 1200 and 2099 then 300 else 205 + g % 23 end)::float8 order by g) p
+       from generate_series(0, a.elapsed_s - 1) g
+   ) s
+   cross join lateral (values ('time', 's', s.t, null::text), ('distance', 'm', s.d, null), ('heart_rate', 'bpm', s.h, null),
+                              ('power', 'W', s.p, 'native')) c(channel, unit, samples, src)
+   where a.user_id = ${U} and a.source = 'manual' and a.external_id like '${tag}%';`;
+}
+
+/**
  * TP-6 (v_run_best_efforts, v_run_domain_time, v_anchor_candidates,
  * v_zone_sets): the athlete's anchors and native power source, and a steady
  * 45-minute treadmill run each week for 10 weeks (so the 56-day bound has
@@ -310,6 +335,7 @@ function tp6Sql(U) {
   select ${U}, 'manual', 'tm' || i, 'treadmill running', now() - (i * interval '7 days') - interval '50 hours', 2700, 2700, 8100
   from generate_series(0, 9) i;
   ${streams(`a.source = 'manual' and a.external_id like 'tm%'`)}
+  ${powerRunsSql(U, 16, "3.5 days")}
   `;
 }
 

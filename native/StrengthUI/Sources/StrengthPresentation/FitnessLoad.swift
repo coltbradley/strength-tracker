@@ -25,10 +25,11 @@ public enum FitnessLoad {
 
     public static func fitness(_ reads: any FitnessReads, range: LookBack, today: String, timeZone: TimeZone, progress: @escaping @Sendable (Int, Int) -> Void = { _, _ in }) async -> Cached<FitnessPage<Fitness>>? {
         async let anchors = reads.fitnessAnchors()
+        async let waiting = reads.fitnessWaiting()
         guard let runs = await reads.fitnessRuns(since: range.since(today)) else { return nil }
         let wanted = within(runs.value, range, today)
         let found = await reads.fitnessDigests(of: wanted, digest: RunFitness.digest, progress: progress)
-        let model = Fitness.build(found.digests, runs: wanted, anchors: await anchors?.value ?? [], range: range, today: today, timeZone: timeZone)
+        let model = Fitness.build(found.digests, runs: wanted, anchors: await anchors?.value ?? [], waiting: await waiting?.value ?? [], range: range, today: today, timeZone: timeZone)
         return Cached(value: FitnessPage(model: model, missing: found.missing, runs: wanted.count), fetchedAt: runs.fetchedAt, stale: runs.stale)
     }
 
