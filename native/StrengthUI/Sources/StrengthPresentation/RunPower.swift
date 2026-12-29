@@ -107,7 +107,7 @@ public enum RunPower {
 
     // MARK: many runs
 
-    /// Watts at one heart rate, run by run, as if all of it were on the level.
+    /// Watts at one heart rate, run by run, as if all of it were on the level and on a cool day.
     public struct AtHeart: Equatable, Sendable {
         public struct Point: Equatable, Sendable, Identifiable {
             /// The activity.
@@ -115,6 +115,8 @@ public enum RunPower {
             /// Its local day, `Dates.dayNumber`.
             public var day: Int
             public var watts: Double
+            /// Share the heat costs a usual runner (`RunHeat`), taken off already; nil where nothing says how warm it was.
+            public var heat: Double?
         }
         public var bpm: Int
         /// Oldest first. Trail runs or road runs, never both.
@@ -122,21 +124,31 @@ public enum RunPower {
         public var isTrail: Bool
         /// What to add to the watts on a climb of 2.5 to 12.5%, by these runs; near nought when they have little level running to hold it against, nil when they hardly climb.
         public var uphill: Double?
-        /// The mean of the last six weeks before the newest run, or of its last three runs when that is more; nil under three runs.
-        public var now: Double? {
-            guard points.count >= Fitness.fewest, let last = points.last?.day else { return nil }
-            let recent = points.filter { last - $0.day < 42 }, some = recent.count >= Fitness.fewest ? recent : Array(points.suffix(Fitness.fewest))
-            return some.reduce(0) { $0 + $1.watts } / Double(some.count)
+        /// The mean of the six weeks up to the newest run. nil when that run is more than six weeks old, or fewer than three lie in them: `HeldTrend.now`'s rule.
+        public func now(_ today: Int) -> Double? {
+            guard let last = points.last?.day, today - last <= HeldTrend.near else { return nil }
+            let some = points.filter { last - $0.day <= HeldTrend.near }
+            return some.count >= HeldTrend.fewest ? some.reduce(0) { $0 + $1.watts } / Double(some.count) : nil
         }
     }
 
     /// The watts these runs were run with at `bpm`: the top of zone 2, say. nil for `bpm` means the heart rate they were run most at.
     /// Only runs with a chest strap and power from the newest run's watch count. nil when none can say.
-    /// `runs` and `digests` are what `FitnessReads` gives; a range is the caller's to cut.
-    public static func atHeart(_ bpm: Double?, _ digests: [FitnessDigest], runs: [LongRun], timeZone: TimeZone) -> AtHeart? {
-        let all = same(digests, runs, timeZone).filter { !$0.power.hearts.isEmpty && HeartSource.of($0.run).isStrap }
+    /// `runs` and `digests` are what `FitnessReads` gives; a range is the caller's to cut. `own`: how the athlete takes heat, `Fitness.Held.heat`.
+    public static func atHeart(_ bpm: Double?, _ digests: [FitnessDigest], runs: [LongRun], timeZone: TimeZone, own: OwnHeat? = nil) -> AtHeart? {
+        atHeart(bpm, level(same(digests, runs, timeZone), of: Fitness.known(digests, runs, timeZone)), own)
+    }
+
+    /// Those with a chest strap and near the height this athlete mostly runs at, by the pace's own rule. `known`: every run that says what is usual.
+    static func level(_ runs: [One], of known: [Fitness.Run]) -> [One] {
+        let usual = Set(Fitness.atUsualHeight(known.filter { $0.isStrap && !Sport.isIndoor($0.run.sport) }).map(\.run.id))
+        return runs.filter { usual.contains($0.run.id) }
+    }
+
+    static func atHeart(_ bpm: Double?, _ runs: [One], _ own: OwnHeat?) -> AtHeart? {
+        let all = runs.filter { !$0.power.hearts.isEmpty }
         return Dictionary(grouping: all) { $0.run.sport == "trail_run" }.sorted { !$0.key && $1.key }
-            .compactMap { trail, some in some.isEmpty ? nil : fit(bpm, some, isTrail: trail) }.max { $0.points.count < $1.points.count }
+            .compactMap { trail, some in some.isEmpty ? nil : fit(bpm, some, isTrail: trail, own) }.max { $0.points.count < $1.points.count }
     }
 
     /// How much more the watch gives for the same level running now than at the start, as a share; nil when that has not clearly changed.
@@ -151,20 +163,21 @@ public enum RunPower {
         var run: LongRun
         var day: Int
         var power: FitnessDigest.Power
+        var heat: Double?
     }
 
     /// The runs whose watts are the newest run's kind: another source or another watch is another scale.
     static func same(_ digests: [FitnessDigest], _ runs: [LongRun], _ zone: TimeZone) -> [One] {
         let made = Dictionary(digests.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         let all = runs.compactMap { r -> One? in
-            guard let p = made[r.id]?.power, let at = Dates.instant(r.startedAt) else { return nil }
-            return One(run: r, day: Dates.localDay(at, zone), power: p)
+            guard let d = made[r.id], let p = d.power, let at = Dates.instant(r.startedAt) else { return nil }
+            return One(run: r, day: Dates.localDay(at, zone), power: p, heat: RunHeat.share(r.heat, watch: d.air))
         }.sorted { ($0.day, $0.run.startedAt, $0.run.id) < ($1.day, $1.run.startedAt, $1.run.id) }
         guard let last = all.last else { return [] }
         return all.filter { $0.power.source == last.power.source && $0.run.device == last.run.device }
     }
 
-    private static func fit(_ asked: Double?, _ runs: [One], isTrail: Bool) -> AtHeart? {
+    private static func fit(_ asked: Double?, _ runs: [One], isTrail: Bool, _ own: OwnHeat?) -> AtHeart? {
         let all = runs.flatMap(\.power.hearts).sorted { $0.bpm < $1.bpm }, whole = all.reduce(0) { $0 + $1.seconds }
         var sum = 0.0, middle = 0.0
         for h in all where sum < whole / 2 {
@@ -200,10 +213,12 @@ public enum RunPower {
         b[0] += lean * perBeat
         for i in 1...2 { a[i][i] += 300 }
         let x = solve(a, b), slope = min(4 * perBeat, max(0, x[0]))
+        // On one stretch watts go with speed, so heat takes the same share of both.
+        let times = own?.times ?? HeldTrend.heat
         let points = kept.map { r -> AtHeart.Point in
             let h = some(r)
             let watts = h.reduce(0) { $0 + ($1.watts - slope * ($1.bpm - at) - ($1.slope == 1 ? x[1] : $1.slope >= 2 ? x[2] : 0)) * $1.seconds } / total(h)
-            return .init(id: r.run.id, day: r.day, watts: watts)
+            return .init(id: r.run.id, day: r.day, watts: watts * exp((r.heat ?? 0) * times), heat: r.heat)
         }
         return AtHeart(bpm: bpm, points: points, isTrail: isTrail, uphill: climbed >= 600 ? (x[1] + x[2]) / 2 : nil)
     }
@@ -240,22 +255,24 @@ public struct PowerTrend: Equatable, Sendable {
     public static let choice = "Power, hills too"
     static let recent = 42
 
-    static func build(_ digests: [FitnessDigest], runs: [LongRun], anchors: [RunAnchor], held: Fitness.Held?, today: String, timeZone: TimeZone) -> PowerTrend? {
-        let all = RunPower.same(digests, runs, timeZone)
+    /// `known`: every run read, also those before the range, for they say what height is usual.
+    static func build(_ digests: [FitnessDigest], runs: [LongRun], known: [Fitness.Run], anchors: [RunAnchor], held: Fitness.Held?, today: String, timeZone: TimeZone) -> PowerTrend? {
+        let all = RunPower.same(digests, runs, timeZone), level = RunPower.level(all, of: known), day = Dates.dayNumber(today) ?? .max
         let cp = anchors.first { $0.anchor == "critical_power" && $0.inUse }
         guard !all.isEmpty || cp != nil else { return nil }
         // The page's pace and these watts are of one heart rate, the top of zone 2 where enough runs reach it. Without a pace the watts look for it alone, for climbs count for them.
         let top = anchors.first { $0.anchor == "aet_hr" && $0.inUse }?.value.map { HeartZone.top(2, $0) }
-        let alone = held == nil ? top.flatMap { RunPower.atHeart($0, digests, runs: runs, timeZone: timeZone) }.flatMap { $0.points.count >= Fitness.fewest ? $0 : nil } : nil
+        let alone = held == nil ? top.flatMap { RunPower.atHeart($0, level, nil) }.flatMap { $0.points.count >= Fitness.fewest ? $0 : nil } : nil
         let isTop = held?.isAtEdge == true || alone != nil
-        let found = alone ?? RunPower.atHeart(held?.bpm, digests, runs: runs, timeZone: timeZone)
+        let found = alone ?? RunPower.atHeart(held?.bpm, level, held?.heat)
         var out = PowerTrend(bests: bests(all, today), critical: RunIntensityModel.anchorFacts(anchors.filter { $0.anchor == "critical_power" }).0.first)
         if let found, found.points.count >= Fitness.fewest {
             out.trend = trend(found, isTop: isTop, Dictionary(all.map { ($0.run.id, $0) }, uniquingKeysWith: { a, _ in a }), today)
-            if isTop, top != nil, let now = found.now, let up = found.uphill {
-                out.act = "On an easy climb, stay under about \(Int(((now + up) / 5).rounded(.down)) * 5) W. Your heart takes a minute or more to show what the watts show at once."
-            } else if top == nil {
-                out.act = "Once the top of your zone 2 is confirmed, this can say what watts to stay under on an easy climb."
+            let now = found.now(day)
+            if isTop, top != nil, let now, let up = found.uphill {
+                out.act = "On an easy climb, stay under about \(Int(((now + up) / 5).rounded(.down)) * 5) W, and less on a hot day. Your heart takes a minute or more to show what the watts show at once."
+            } else if top == nil, now != nil {
+                out.act = "The top of your zone 2 is still an estimate. Set it under Your zones, and this can say what watts to stay under on an easy climb."
             }
         }
         if !all.isEmpty, cp == nil || ["cp_floor", "cp_bests"].contains(cp?.method) {
@@ -268,13 +285,20 @@ public struct PowerTrend: Equatable, Sendable {
         let dots = f.points.map { Fitness.Dot(id: $0.id, day: $0.day, value: $0.watts) }
         let usual = dots.reduce(0) { $0 + $1.value } / Double(dots.count)
         let change = MonthsChange.of(dots.map { .init(day: $0.day, value: $0.value) }, least: usual * 0.03)
+        let last = f.points.last?.day ?? 0, day = Dates.dayNumber(today) ?? .max, isNow = f.now(day) != nil
         let byId = Set(dots.map(\.id)), scaled = RunPower.scaled(runs.values.filter { byId.contains($0.run.id) })
+        let blind = f.points.filter { $0.heat == nil }.count
+        let unsure = blind == 0 ? "" : " How warm it was is not known for \(blind) of these \(dots.count) runs, so heat may be part of it."
         let at = "At \(f.bpm) bpm" + (isTop ? ", the top of your zone 2," : "")
         let sentence: String
-        if let c = change {
+        if !isNow {
+            // As the pace says it.
+            sentence = day - last > HeldTrend.near ? "Your last run that can say was \(Dates.day(Dates.day(fromNumber: last), today: today)), so where you are now is not known."
+                : "It takes \(HeldTrend.fewest) runs with a chest strap in six weeks to say where you are now."
+        } else if let c = change {
             let from = Int(c.early.mean.rounded()), to = Int(c.late.mean.rounded())
             sentence = scaled.map { "\(at) \(Int(usual.rounded())) W on average. Your watch now gives about \(max(1, Int((abs($0) * 100).rounded())))% \($0 > 0 ? "more" : "less") for the same level running than at the start of this time, so the watts are not compared. A new weight in the watch or new software does that." }
-                ?? (c.isClear ? "\(at) you run with about \(abs(to - from)) W \(to > from ? "more" : "less") than at the start of this time: \(from) W then, \(to) W now."
+                ?? (c.isClear ? "\(at) you run with about \(abs(to - from)) W \(to > from ? "more" : "less") than at the start of this time: \(from) W then, \(to) W now.\(unsure)"
                 : "\(at) no clear change: \(Int(usual.rounded())) W on average, and one run differs from the next by about \(Int(c.scatter.rounded())) W.")
         } else {
             sentence = "\(at) you run with \(Int(usual.rounded())) W on average. Too few runs yet to say whether it changes."
@@ -282,8 +306,8 @@ public struct PowerTrend: Equatable, Sendable {
         let rows = f.points.reversed().enumerated().map { i, p in
             WeekText(monday: i, title: runs[p.id].map { Fitness.when($0.run, $0.day, today) } ?? "", text: "\(Int(p.watts.rounded())) W")
         }
-        return Fitness.Trend(sentence: sentence, key: "Each dot is one \(f.isTrail ? "trail run" : "road run"): its watts at \(f.bpm) bpm, level and uphill. Higher is more for the same heart rate.",
-                             dots: dots, levels: scaled == nil ? Fitness.levels(change) : [], axis: MonthAxis(dots.map(\.day)), rows: rows,
+        return Fitness.Trend(sentence: sentence, key: "Each dot is one \(f.isTrail ? "trail run" : "road run"): its watts at \(f.bpm) bpm, level and uphill, evened out for the heat. Higher is more for the same heart rate.",
+                             dots: dots, levels: isNow && scaled == nil ? Fitness.levels(change) : [], axis: MonthAxis(dots.map(\.day)), rows: rows,
                              spoken: "Power at the same heart rate, \(TrendsText.count(dots.count, "run")). \(sentence)")
     }
 
@@ -307,5 +331,6 @@ public struct PowerTrend: Equatable, Sendable {
         "Power is your watch's own estimate, from pace, slope and the weight it was told. It is not exact, so it is only held against your own, from one watch and one source. With another watch the line starts again.",
         "A check of our own stands beside it: how much work the watch counts for the same level ground, with small slopes counted by what they cost. When that has changed over this time, the watch has changed and not you, and the watts are not compared.",
         "Power at the same heart rate is read after the first ten minutes and within the first 70, from level ground up to 12.5% uphill, on steady running. What your own runs show hills to add or take away is taken out. Downhill, walking and treadmills are left out: there the watts say little.",
+        "Heat is taken off these watts by the same figure as for pace, and runs much higher or lower than you mostly run are left out too. The best averages, and the critical power made of them, are what the watch gave on the day, hot or not, so after a hot spell they are likely low.",
     ]
 }

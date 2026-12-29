@@ -11178,3 +11178,33 @@ The owner chose both from samples and asked for depth in the painted one and fin
 - **The route lies on a dark stroke in Hand-painted.** Without it the contrast test found it lost on many grounds. Houses are drawn before
   the route, so the stroke and the route show through a roof together.
 - **Not known yet:** what they cost a phone per frame. That is measured on a device before a release.
+
+## 2026-12-29: Heat and old runs in running power (fix/power-heat)
+
+A review found that the watts at one heart rate were not corrected for heat while the pace beside them was, and that a last run in June was
+still called "now" in December. Thirty made-up runs of someone who stays the same, with heat costing 0 to 5% more over six months, read as 8 W lost, and the other way round as 8 W won.
+
+- **Heat comes off the watts by the pace's own figure:** `RunHeat.share`, times how this athlete takes heat, as learned with the pace
+  (`Held.heat`). On one stretch a watch's watts go with speed, so the same share is used, also uphill, where nobody has measured it. Runs more than 500 m from
+  the usual height are left out by the pace's `atUsualHeight`, over all runs read and not only the range shown, so both leave out the same ones.
+- **Where nothing says how warm it was** the watts stay as they are, and a change is said with how many runs that is, "so heat may be part of it".
+- **The watts to stay under on a climb** are therefore those of a cool day, and the sentence says "and less on a hot day".
+- **"Now" follows the pace's rule and words:** the newest run at most 42 days old and three runs in the six weeks up to it, or no watts, no
+  change and no advice. Before, the last three runs counted however old they were.
+- **Best averages are not corrected.** They say what was done on a day, with a link to that run; a corrected one would be a figure no run has.
+- **Critical power is not corrected either.** It is fitted from those averages and sets zones by the watch's own watts. Heat makes it low rather than high in the usual
+  case: the efforts themselves are lower, and a hot heart is higher, so an effort that was less than all out can pass as hard (93% of the
+  highest). A best of eight weeks picks the cooler days by itself. Only a short effort in heat beside a long one on a cool day would read high.
+  Correcting would add the error of the heat figure, made for easy running at a held heart rate, to efforts of 3 to 12 minutes. The page says that after a hot spell it is likely low.
+- **How often the line is wrong** (`RunPowerMonthsTests/rates`, 200 made-up half years each, 20 runs, noise as in the entry of 2026-12-28; "hot" is humid summers
+  13 degrees over the middle of the year, each runner with their own cost of heat, half more or less, and weather known to a degree):
+
+  | | a change said with none | 8% gain found | 15% gain found | watts now, off by at most, 95 in 100 |
+  |---|---|---|---|---|
+  | hot, before | 12 (6%) | 50 (25%) | 128 (64%) | 5.9% |
+  | hot, now | 2 (1%) | 33 (17%) | 112 (56%) | 5.0% |
+  | no heat, before and now | 1 (0.5%) | 42 (21%) | 133 (67%) | 4.7% |
+
+  A gain was never called a loss. Some of the 8% "found" before was the summer. It still misses most gains of 8%; the pace beside it finds them far more often.
+- **Tried and dropped:** asking more of a change by how unsure the athlete's own heat figure is. It changed none of these numbers.
+- **Not covered:** the made-up runners lose the same share of watts as of speed, which is what the correction assumes. No real file has been checked.

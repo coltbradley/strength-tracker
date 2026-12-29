@@ -115,7 +115,7 @@ public struct Fitness: Equatable, Sendable {
         if long.count >= fewest { out.drift = drift(long, today, timeZone) }
         (out.distances, out.times) = bests(all, today)
         out.criticalSpeed = RunIntensityModel.anchorFacts(anchors.filter { $0.anchor == "critical_speed" }).0.first
-        out.power = PowerTrend.build(all.map(\.digest), runs: all.map(\.run), anchors: anchors, held: out.held.first, today: today, timeZone: timeZone)
+        out.power = PowerTrend.build(all.map(\.digest), runs: all.map(\.run), known: known, anchors: anchors, held: out.held.first, today: today, timeZone: timeZone)
         return out
     }
 
