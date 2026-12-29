@@ -139,7 +139,7 @@ public struct FilmPlan: Sendable {
         var strength = [Float?](repeating: nil, count: peaks.count), frames: [FilmFrame] = []
         let way = (0...400).map { line.point(Float($0) / 400) }
         let quick = 1 - pow(1 - 0.16, last * Float(Self.fps) / Float(count))
-        for (k, t) in times.enumerated() {
+        for t in times {
             let view = Self.lens.view(path.camera(at: t)), drawn = pace.drawn(t)
             let far = Self.mix(24, max(9.5, path.distance * 1.7), pace.near(t, 0.5, 2.8, 0.4, 3))
             var signs: [SceneSigns.Shown] = []
