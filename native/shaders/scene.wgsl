@@ -2526,7 +2526,7 @@ struct Crown {
     let other = sway(v.p.xz * 2.1 + 31.0) + (fract(v.tone * 0.382) - 0.5) * 0.5;
     let tiles = f.roof.rgb * mix(0.90, 1.10, fract(v.tone * 0.618));
     var top_ = mix(tiles, mix(mix(f.inks[2].rgb, f.back1.rgb, 0.25), f.wallA.rgb, 0.22), smoothstep(-0.14, -0.26, quarter));
-    top_ = mix(top_, f.wallA.rgb * vec3f(0.98, 0.95, 0.90), smoothstep(0.10, 0.24, quarter));
+    top_ = mix(top_, f.wallA.rgb * vec3f(0.98, 0.95, 0.90), smoothstep(0.17, 0.30, quarter));
     top_ = mix(top_, mix(f.lawn.rgb, f.wallA.rgb, 0.45), 0.8 * smoothstep(0.30, 0.36, other));
     top_ = mix(top_ * vec3f(0.74, 0.78, 0.88), top_, hill);
     top_ = mix(top_, f.wallA.rgb * mix(vec3f(0.72, 0.80, 0.94), vec3f(1.0), hill), 0.20 * far);

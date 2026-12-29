@@ -480,6 +480,8 @@ public struct FilmPlan: Sendable {
 extension SceneLook {
     /// The dark under a film's numbers.
     var filmShade: Colour {
+        // On white cloud and pale air a film's words stand on the look's own deep blue.
+        if isSummer { return Self.colour("#122c49") }
         let c = Self.colour("#24160e")
         return land.snow > 0 ? Self.colour("#162246") : c
     }

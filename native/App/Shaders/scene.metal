@@ -1,5 +1,5 @@
 // Written by native/scripts/shaders.sh from native/shaders/scene.wgsl. Do not edit.
-// source sha256 f62b734f08d3a5a0c0b8993cbab4888549e0c173c5194f5adcbf40172b1be1bb
+// source sha256 fe9e1a9269eb20ee91fe1f6cfdd850547159e831843ff745bcd943f63bc18221
 // language: metal2.4
 #include <metal_stdlib>
 #include <simd/simd.h>
@@ -6367,7 +6367,7 @@ fragment cottage_fOutput cottage_f(
     top = metal::mix(tiles, metal::mix(metal::mix(_e219.xyz, _e223.xyz, 0.25), _e229.xyz, 0.22), metal::smoothstep(-0.14, -0.26, quarter));
     metal::float3 _e238 = top;
     metal::float4 _e241 = f.wallA;
-    top = metal::mix(_e238, _e241.xyz * metal::float3(0.98, 0.95, 0.9), metal::smoothstep(0.1, 0.24, quarter));
+    top = metal::mix(_e238, _e241.xyz * metal::float3(0.98, 0.95, 0.9), metal::smoothstep(0.17, 0.3, quarter));
     metal::float3 _e252 = top;
     metal::float4 _e255 = f.lawn;
     metal::float4 _e259 = f.wallA;

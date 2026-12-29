@@ -338,7 +338,7 @@ public struct SceneLook: Equatable, Sendable {
         l.rays = 0
         l.lineWide = 1.4
         l.back = ["#c4b08e", "#a4cbdc", "#d2d47f", "#93b1d2", "#d3ecf2", "#2f86c0", "#fffcf2", "#6cc9bd"].map(colour)
-        l.inks = ["#4f8f68", "#37706a", "#8c9bac", "#a3c6e2", "#fffdf5"].map(colour)
+        l.inks = ["#589a64", "#3c7a62", "#8c9bac", "#a3c6e2", "#fffdf5"].map(colour)
         l.bounce = colour("#2b7ba4")
         l.trail = colour("#fff6dc")
         l.trailEdge = SIMD4(colour("#2b7ba4"), 0)
