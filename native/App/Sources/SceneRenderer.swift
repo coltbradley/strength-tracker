@@ -40,6 +40,8 @@ final class SceneShop: @unchecked Sendable {
     let writes: MTLDepthStencilState
     let reads: MTLDepthStencilState
     let ignores: MTLDepthStencilState
+    /// Only what something nearer hides.
+    let hidden: MTLDepthStencilState
     private let pipelines: [String: MTLRenderPipelineState]
 
     private init() throws {
@@ -88,6 +90,7 @@ final class SceneShop: @unchecked Sendable {
         writes = try depth(.lessEqual, true)
         reads = try depth(.lessEqual, false)
         ignores = try depth(.always, false)
+        hidden = try depth(.greater, false)
 
         /// `floats` is how many numbers each of a corner's parts has.
         func pipeline(_ vertex: String, _ fragment: String, _ floats: [Int] = [], each: MTLVertexStepFunction = .perVertex, solid: Bool = false,
@@ -163,7 +166,7 @@ final class SceneShop: @unchecked Sendable {
             "hut": try pipeline("hut_v", "block_f", [4], solid: true),
             "wipe": try pipeline("wipe_v", "wipe_f", band, solid: true),
             "pull": try pipeline("pull_v", "pull_f", band, solid: true),
-            "ghost": try pipeline("pull_v", "ghost_f", band, solid: true, far: false),
+            "ghost": try pipeline("ghost_v", "ghost_f", band, solid: true, far: false),
             "air": try pipeline("whole_v", "air_f"),
             "soft": try pipeline("whole_v", "soft_f"),
             "rays": try pipeline("whole_v", "rays_f"),
@@ -644,16 +647,21 @@ extension SceneRenderer {
             begin("street", shop.reads, .none)
             fill(streets)
         }
-        for (name, shape) in [("trailEdge", set.trails), ("trail", set.trails), ("touch", set.touch), ("wipe", now.band)] {
+        for (name, shape) in [("trailEdge", set.trails), ("trail", set.trails), ("touch", set.touch)] {
             begin(name, shop.reads, .none)
             fill(shape)
         }
-        begin("pull", shop.writes, .none)
-        fill(now.band)
+        // Houses before the run, so that they hide the run and its edge alike.
         if let blocks = set.blocks {
             begin("hut", shop.writes, .none)
             fill(blocks)
-            begin("ghost", shop.ignores, .none)
+        }
+        begin("wipe", shop.reads, .none)
+        fill(now.band)
+        begin("pull", shop.writes, .none)
+        fill(now.band)
+        if set.blocks != nil {
+            begin("ghost", shop.hidden, .none)
             fill(now.band)
         }
         if set.plantCount > 0 {
