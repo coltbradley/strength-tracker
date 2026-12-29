@@ -69,6 +69,9 @@ public struct SceneFrame: Sendable {
     public var raySteps = 20
     public var contours = true
     public var hills = true
+    /// How many of a painting's strokes are made anew, 0 to 1: fewer while
+    /// things move or the phone is warm (`StrokeCount`), all in a film.
+    public var strokes: Float = 1
     /// Snow, dust or pollen in the air.
     public var flakes = true
 
@@ -77,6 +80,16 @@ public struct SceneFrame: Sendable {
         self.width = width
         self.height = height
         self.pixelsPerPoint = pixelsPerPoint
+    }
+
+    /// Of the strokes in the ground's own picture, in its pixels; nil in any other.
+    private var stroke: Float?
+
+    /// The same, for a level of that picture that is painted in strokes.
+    public static func painting(width: Int, height: Int) -> SceneFrame {
+        var out = baking(width: width, height: height)
+        out.stroke = ScenePaint.stroke
+        return out
     }
 
     /// For the pass that paints the ground's own picture, which no camera sees.
@@ -101,7 +114,7 @@ public struct SceneFrame: Sendable {
             ("ahead", of(window.middle, Self.opened(lineRadius, model.unitsPerMetre))),
             ("ground", SIMD4(model.reach.x, model.reach.z, top, model.unitsPerMetre * TerrainModel.exaggeration)),
             ("sunAt", SIMD4(sunAt?.x ?? 0, sunAt?.y ?? 0, sunAt == nil ? 0 : max(0, facing - 0.6), shape)),
-            ("size", SIMD4(width, height, lineRadius * look.lineWide, pixel)),
+            ("size", SIMD4(width, height, stroke ?? lineRadius * look.lineWide, pixel)),
             ("head", of(head, drawn)),
             ("steps", SIMD4(Float(airSteps), Float(raySteps), Float(model.box.columns), Float(model.box.rows))),
             ("paint", SIMD4(contours ? look.contours : 0, hills ? 1 : 0, model.lowest, pixelsPerPoint)),
@@ -136,7 +149,7 @@ public struct SceneFrame: Sendable {
         out += PlantShape.sides.enumerated().map { ("shapes\($0)", $1.1) }
         out += zip(look.back, SceneLook.heights).enumerated().map { ("back\($0)", of($1.0, $1.1)) }
         out += (0..<32).map { ("names\($0)", four($0 * 4)) }
-        out += [("style", SIMD4(look.style.rawValue, look.cloudShade, 0, 0))]
+        out += [("style", SIMD4(look.style.rawValue, look.cloudShade, look.variety, strokes))]
         out += look.inks.enumerated().map { ("inks\($0)", of($1)) }
         return out
     }

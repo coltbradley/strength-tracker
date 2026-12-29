@@ -94,7 +94,7 @@ public struct SceneDressing: Sendable {
     /// What stands on the ground (`SceneGround.plants`).
     public let plants: [Float]
     /// The corners each is drawn with: a wood of conifers alone needs fewer.
-    public var plantCorners: Int { stride(from: 7, to: plants.count, by: 8).contains { plants[$0] > 0 } ? 54 : 36 }
+    public var plantCorners: Int { stride(from: 7, to: plants.count, by: 8).contains { plants[$0] >= 1 } ? 54 : 36 }
     let model: TerrainModel
     /// The run's line, only as fine as names need it.
     let route: [SIMD3<Float>]
@@ -124,7 +124,8 @@ public struct SceneDressing: Sendable {
         self.solids = solids
         streets = SceneCity.streets(scene.cover.city, scene.model)
         blocks = SceneCity.blocks(scene.cover.city, scene.model, line: line)
-        plants = SceneGround.plants(scene.model, scene.cover, look, clear: SceneClearing(scene.cover, line: line, names: names, around: off.contains(.buildings) ? nil : scene.model), most: most)
+        let all = SceneGround.plants(scene.model, scene.cover, look, clear: SceneClearing(scene.cover, line: line, names: names, around: off.contains(.buildings) ? nil : scene.model), most: most)
+        plants = look.isPainted ? ScenePaint.beside(all, line) : all
     }
 
     static func thin(_ line: SceneLine) -> [SIMD3<Float>] {

@@ -6,7 +6,7 @@
 import Foundation
 
 public enum PaintedLook: String, CaseIterable, Sendable, Identifiable {
-    case golden, frost, tabletop, ink
+    case golden, frost, tabletop, ink, painted
 
     public var id: String { rawValue }
     public var label: String {
@@ -15,6 +15,7 @@ public enum PaintedLook: String, CaseIterable, Sendable, Identifiable {
         case .frost: "Frost"
         case .tabletop: "Tabletop"
         case .ink: "Ink and wash"
+        case .painted: "Hand-painted"
         }
     }
 }
@@ -35,6 +36,8 @@ struct PaintedStyle: Sendable {
     var hasClouds = true
     /// A pen's outline round ridges and trees, on paper.
     var pen: Colour?
+    /// All of it in strokes of a brush.
+    var hasStrokes = false
 
     static func of(_ look: PaintedLook) -> PaintedStyle {
         func c(_ hex: String) -> Colour {
@@ -61,6 +64,12 @@ struct PaintedStyle: Sendable {
                                 air: c("#e3eaf0"), glint: c("#e8f6fb"), shadow: c("#8fa6c8"), beam: c("#ffffff"),
                                 steps: 6, softness: 0.9, lit: -0.05, sun: SIMD2(0.86, 0.30), treeSize: 1.1, mist: 0.35, clearFor: 9_000, beams: 0, glows: false, boards: all("#fbf3e6", "#d9a58a"), window: c("#8a6a58"),
                                 ink: "#3a2f2a", track: "#e63a10", trackCore: "#ff8a5c", cable: "#3a2f2a", plate: "#a11d33", hasClouds: false)
+        case .painted:
+            return PaintedStyle(floor: all("#1f3f50", "#3f6f72"), snow: all("#8f8cd8", "#fff0dc"), lake: all("#f0b48c", "#2f7f8f", "#5cb4d0"),
+                                tree: all("#1d3a4c", "#b8745a", "#2a5a5c", "#d9905e"), cloud: all("#c9869a", "#ffe4b4"), sky: all("#4d6fb8", "#e5917f", "#ffcf8c"),
+                                air: c("#f4bd9c"), glint: c("#ffe4b4"), shadow: c("#6a66c0"), beam: c("#ffe4b4"),
+                                steps: 3, softness: 0.35, lit: -0.35, sun: SIMD2(0.92, 0.22), treeSize: 1.2, mist: 0.55, clearFor: 6_500, beams: 0.6, glows: true, boards: all("#d9785a", "#5a2f5a"), window: c("#ffdc98"),
+                                ink: "#2c1f3d", track: "#d92a12", trackCore: "#ff8a5c", cable: "#2c1f3d", plate: "#781840", hasStrokes: true)
         case .ink:
             return PaintedStyle(floor: all("#a3b8bd", "#ccd8d6"), snow: all("#c3d0e4", "#fbfaf5"), lake: all("#dbe8ee", "#8dbcd0", "#b7d6e2"),
                                 tree: all("#2c3648", "#c4d2d2", "#38445a", "#dbe3e0"), cloud: all("#dfe6ea", "#fbfaf5"), sky: all("#bdd2e2", "#dfe8ea", "#fbfaf5"),
@@ -118,6 +127,7 @@ private struct Brush {
             line.withUnsafeBufferPointer { wood(picture, far, trees, line: $0.baseAddress!, front: front.baseAddress!) }
         }
         if let pen = style.pen { outlines(picture, far, pen) }
+        if style.hasStrokes { strokes(picture, far) }
         return (finish(picture), front)
     }
 
@@ -490,6 +500,81 @@ private struct Brush {
         let row = (at.foot / 2.6).rounded(.down), joint: Float = at.foot / 2.6 - row < 0.2 ? 0.62 : 1
         let tone = 1 + fine.at(p.x / 16 + row * 5.7 + seed.x, row * 3.1) * 0.9 + g * 0.35
         return (face == .front ? style.boards[0] : style.boards[1]) * joint * max(0.4, tone) * (at.eaves < 4 ? 0.55 : 1)
+    }
+
+    // MARK: strokes
+
+    private struct Stroke {
+        var at, way: SIMD2<Float>
+        var long, thin, seed: Float
+        var colour: Colour
+        var d: Float
+        /// How far a pixel's own colour may be from the stroke's.
+        var strays: Float
+    }
+
+    /// Everything once more with a loaded brush: long strokes first, then short
+    /// ones where those lost something. A stroke has one colour, lies down the
+    /// slope, and stops where something else begins, so pistes keep clean edges.
+    private func strokes(_ picture: UnsafeMutablePointer<Colour>, _ far: UnsafePointer<Float>) {
+        let source = UnsafeMutablePointer<Colour>.allocate(capacity: w * h)
+        defer { source.deallocate() }
+        source.initialize(from: picture, count: w * h)
+        var dice = Dice(31)
+        for (long, thin, strays) in [(64, 13, 0.30), (34, 7.5, 0.18), (17, 4, 0.10)] as [(Float, Float, Float)] {
+            var all: [Stroke] = []
+            let stepX = max(3, long * 0.8 * unit), stepY = max(2, thin * 1.1 * unit)
+            all.reserveCapacity(Int(Float(w) / stepX + 1) * Int(Float(h) / stepY + 1))
+            var y: Float = 0
+            while y < Float(h) {
+                var x: Float = 0
+                while x < Float(w) {
+                    let at = SIMD2(x + dice.next() * stepX, y + dice.next() * stepY), a = dice.next(), b = dice.next(), k = dice.next()
+                    x += stepX
+                    guard at.x < Float(w), at.y < Float(h) else { continue }
+                    let i = Int(at.y) * w + Int(at.x), d = far[i]
+                    var way = SIMD2<Float>(1, 0.05), calm: Float = 0
+                    if d < 1e8 {
+                        let u = (at.x - Float(w) / 2) / view.depth(d).size + view.across, p = view.place(u, d), e: Float = 25
+                        if ground.shore.read(p.x, p.y) <= 0 {
+                            // One step down the slope, as it is seen.
+                            let here = ground.height(p.x, p.y), right = view.place(u + e, d), back = view.place(u, d + e)
+                            let gu = ground.height(right.x, right.y) - here, gd = ground.height(back.x, back.y) - here, steep = max(1e-3, (gu * gu + gd * gd).squareRoot())
+                            let to = view.place(u - gu / steep * e, d - gd / steep * e), from = view.pixel(u, d, here), down = view.pixel(u - gu / steep * e, d - gd / steep * e, ground.height(to.x, to.y))
+                            let fall = SIMD2(Float(down.x - from.x), Float(down.y - from.y)), size = (fall * fall).sum().squareRoot()
+                            if size > 1e-3 { way = fall / size }
+                            calm = ground.near.inside(p.x, p.y) > 0 ? min(1, ground.clear.read(p.x, p.y) * 1.5) : 0
+                        }
+                    }
+                    let turn = (a - 0.5) * (0.9 - 0.7 * calm), c = Float(cos(Double(turn))), s = Float(sin(Double(turn)))
+                    let vary = (b - 0.5) * (0.22 - 0.15 * calm), warm = (k - 0.5) * (0.26 - 0.18 * calm)
+                    all.append(Stroke(at: at, way: SIMD2(way.x * c - way.y * s, way.x * s + way.y * c), long: long * unit * (0.7 + 0.6 * b) * (1 + 0.6 * calm) / 2, thin: max(1, thin * unit * (0.8 + 0.4 * a) / 2),
+                                      seed: a * 61 + b * 17, colour: source[i] * (1 + vary) * Colour(1 + warm, 1, 1 - warm), d: d, strays: strays))
+                }
+                y += stepY
+            }
+            // In no order, or their rows would show.
+            for i in stride(from: all.count - 1, to: 0, by: -1) { all.swapAt(i, min(i, Int(dice.next() * Float(i + 1)))) }
+            let bands = 24
+            each(bands) { band in
+                let from = band * h / bands, to = (band + 1) * h / bands
+                for s in all {
+                    let reach = SIMD2(abs(s.way.x) * s.long + abs(s.way.y) * s.thin + 1, abs(s.way.y) * s.long + abs(s.way.x) * s.thin + 1)
+                    let r0 = max(from, Int(s.at.y - reach.y)), r1 = min(to, Int(s.at.y + reach.y) + 1), c0 = max(0, Int(s.at.x - reach.x)), c1 = min(w, Int(s.at.x + reach.x) + 1)
+                    guard r0 < r1, c0 < c1 else { continue }
+                    for r in r0..<r1 {
+                        for c in c0..<c1 {
+                            let o = SIMD2(Float(c), Float(r)) - s.at, u = (o.x * s.way.x + o.y * s.way.y) / s.long, v = (o.y * s.way.x - o.x * s.way.y) / s.thin
+                            let hair = fine.at(v * 2.2 + s.seed, u * 0.8 + s.seed * 1.7), a = min(1, (1 - abs(v) + hair * 0.4) * s.thin) * min(1, (1 - abs(u) + hair * (u > 0 ? 0.9 : 0.3)) * 4)
+                            guard a > 0 else { continue }
+                            let i = r * w + c, off = source[i] - s.colour, apart = max(abs(off.x), max(abs(off.y), abs(off.z)))
+                            guard apart < s.strays * (0.25 + max(s.colour.y, source[i].y)) + 0.02, abs(far[i] - s.d) < s.d * 0.08 + 1 else { continue }
+                            picture[i] = mix(picture[i], s.colour * (1 + hair * 0.24 - v * 0.05), min(1, a) * 0.95)
+                        }
+                    }
+                }
+            }
+        }
     }
 
     /// The low sun, its beams through the air, and out to bytes.

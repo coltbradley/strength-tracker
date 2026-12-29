@@ -52,7 +52,7 @@ public struct SceneLook: Equatable, Sendable {
     var lawn = colour("#6f8a3c")
     public var line = colour("#ff5a1f")
     /// Where the line went up in a lift.
-    var lift = colour("#243a73")
+    var lift = colour("#3d9bff")
     /// Beside the line, and beside that. No one edge keeps 3 to 1 on every
     /// ground: these two are so far apart that one of them always does.
     var lineEdge = colour("#1c1410")
@@ -64,21 +64,31 @@ public struct SceneLook: Equatable, Sendable {
     public var flakes = Scenery.Flakes.none
 
     /// What the picture is made of; the shader knows them by these numbers.
-    enum Style: Float { case light = 0, ink = 1, model = 2 }
+    enum Style: Float { case light = 0, ink = 1, model = 2, paint = 3 }
     var style = Style.light
     /// How much clouds shade a model's ground. None are seen over it.
     var cloudShade: Float = 0
     /// Ink: the paper, the ink, the washes of woods, of shade and of the sky.
     /// Model: the table, the wall behind it, two layers of soil, snow.
+    /// Paint: its shade, the sky's light in that, the haze, the sun's glow, snow.
     var inks = [Colour](repeating: .zero, count: 5)
+    /// Paint: how much its strokes differ in colour.
+    var variety: Float = 0
     /// Of the line's usual width.
     var lineWide: Float = 1
+
+    /// For a developer's readout.
+    public var name: String { "\(style)" }
 
     /// A picture of light and air. The others have no sky, haze, rays or
     /// flakes, and none of the passes that draw them.
     public var isLight: Bool { style == .light }
+    /// Clouds, or their shade on the ground.
+    public var hasAir: Bool { isLight || cloudShade > 0 }
     /// A model is cut from its land; the shader makes its four sides, 256 pieces each.
     public var hasSides: Bool { style == .model }
+    /// Its ground, its trees and the run are strokes of a brush (`SceneFrame.tiles`).
+    public var isPainted: Bool { style == .paint }
     public static let sideCorners = 4 * 256 * 6
     static func isLight(_ look: MapLook) -> Bool { look == .standard || look == .sunlight }
 
@@ -93,6 +103,7 @@ public struct SceneLook: Equatable, Sendable {
         case .standard, .sunlight: out = dark ? dusk : golden
         case .tabletop: out = model
         case .ink: out = ink
+        case .painted: out = paint
         }
         var land = setting.place.scenery
         if setting.isSnowy { land.snow = 1 }
@@ -150,6 +161,7 @@ public struct SceneLook: Equatable, Sendable {
     private static func styled(_ look: SceneLook, _ setting: Setting) -> SceneLook {
         var l = look
         l.land.air = Scenery.Air(clouds: 0, cloudUp: l.land.air.cloudUp, fogTop: -9, haze: 0, shafts: 0, flakes: .none)
+        if l.style == .paint { return painted(l, setting) }
         let isInk = l.style == .ink
         if setting.isPale {
             l.ground.open = [colour("#f6f0e2"), colour("#f6f0e2")]
@@ -198,6 +210,7 @@ public struct SceneLook: Equatable, Sendable {
         l.roof = colour("#fdf8f0")
         l.lawn = colour("#86b85a")
         l.line = colour("#ff4a1c")
+        l.lift = colour("#243a73")
         l.lineEdge = colour("#fffaf0")
         l.lineRim = colour("#5a2414")
         l.nameInk = colour("#3a2f2a")
@@ -223,6 +236,7 @@ public struct SceneLook: Equatable, Sendable {
         l.roof = colour("#ffffff")
         l.lawn = colour("#c9d6b0")
         l.line = colour("#e02a1e")
+        l.lift = colour("#243a73")
         l.lineEdge = colour("#fbf7ea")
         l.lineRim = colour("#23242c")
         l.nameInk = colour("#1c1c24")
@@ -231,6 +245,49 @@ public struct SceneLook: Equatable, Sendable {
         l.signEdge = l.nameEdge
         return l
     }()
+
+    /// Thick paint in the last light: a warm side and a cool one on everything.
+    static let paint: SceneLook = {
+        var l = golden
+        l.style = .paint
+        l.sunHeight = 24
+        l.rays = 0
+        l.lineWide = 1.25
+        l.variety = 0.34
+        l.inks = ["#4b3f96", "#2f8fa6", "#f7b98a", "#ffdc98", "#fbeedb"].map(colour)
+        l.trail = colour("#ffe6bd")
+        l.trailEdge = SIMD4(colour("#e8603c"), 0.45)
+        l.paving = colour("#a8707a")
+        l.street = SIMD4(colour("#5c3f63"), 1)
+        l.walls = [colour("#f6d7ab"), colour("#cf8064")]
+        l.roof = colour("#f3d3b0")
+        l.lawn = colour("#8f9a4a")
+        l.line = colour("#ff4a1e")
+        l.lift = colour("#2f6cf0")
+        l.lineEdge = colour("#2b1f45")
+        l.lineRim = colour("#1d1430")
+        l.nameInk = colour("#fff3dc")
+        l.nameEdge = SIMD4(colour("#2c1f3d"), 0.94)
+        l.signInk = l.nameInk
+        l.signEdge = l.nameEdge
+        return l
+    }()
+
+    private static func painted(_ look: SceneLook, _ setting: Setting) -> SceneLook {
+        var l = look
+        if setting.place == .highMountain { l.inks = ["#4f449a", "#3092ac", "#f8c09a", "#ffe0a4", "#fff2e2"].map(colour) }
+        if setting.isPale {
+            l.ground.open = [colour("#f6ead2"), colour("#f6ead2")]
+            (l.trail, l.trailEdge) = (colour("#8a4a3a"), SIMD4(colour("#fff4dc"), 0.45))
+        }
+        guard setting.isSnowy else { return l }
+        l.variety = 0.30
+        l.inks = ["#7472c4", "#5cb4d0", "#f9c8a6", "#ffe4b4", "#fbf0e0"].map(colour)
+        l.ground = Scenery.paintedSnow
+        l.paving = colour("#dcb09c")
+        l.trail = colour("#fff6e6")
+        return l
+    }
 
     /// "#ffbf74" as light: twice the number is twice as bright.
     public static func colour(_ hex: String) -> Colour {
