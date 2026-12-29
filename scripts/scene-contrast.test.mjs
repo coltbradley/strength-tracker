@@ -149,7 +149,7 @@ async function measure({ source, looks, grounds, tops, places }) {
     const isPaint = field(look, "style")[0] === 3;
     if (isPaint) {
       const strokes = d.createBuffer({ size: looks.order.length * 16, usage: B.UNIFORM | B.COPY_DST });
-      d.queue.writeBuffer(strokes, 0, new Float32Array(looks.order.flatMap((n) => (n === "size" ? [long, long, 64, 0] : field(look, n)))));
+      d.queue.writeBuffer(strokes, 0, new Float32Array(looks.order.flatMap((n) => (n === "size" ? [long, long, 96, 0] : field(look, n)))));
       whole(draws.coat, [t.under, t.sorts]);
       const e = q.beginRenderPass({ colorAttachments: [{ view: t.colour.createView(), loadOp: "clear", storeOp: "store" }] });
       run(e, draws.thin, { 4: t.under });

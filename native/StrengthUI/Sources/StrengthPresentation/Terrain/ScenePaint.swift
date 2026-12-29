@@ -13,12 +13,12 @@ public enum ScenePaint {
     public static let coats = 3, cornersOfTile = 7 * 7 * 6
 
     /// Strokes in the ground's own picture are so many pixels long, at each of its levels.
-    public static let stroke: Float = 64
+    public static let stroke: Float = 96
     /// Two to the power of these are the lengths of the strokes made anew, on the
     /// model. The first is shorter than the shortest in the ground's picture.
     static let sizes: [Float] = [-2, -3, -4]
     /// They grow in between these lengths on the screen, in points.
-    public static let grows: ClosedRange<Float> = 14...22
+    public static let grows: ClosedRange<Float> = 20...34
 
     /// The strokes that cover one level of the ground's picture.
     public static func count(width: Int, height: Int) -> Int {

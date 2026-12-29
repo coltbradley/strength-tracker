@@ -226,6 +226,9 @@ final class SceneBase: @unchecked Sendable {
     fileprivate let tint: MTLTexture
     fileprivate let colour: MTLTexture
     fileprivate let light: MTLTexture
+    /// A painting's first coat, half as large: strokes made anew take their
+    /// colour from it, not from other strokes.
+    fileprivate let coat: MTLTexture?
 
     /// `other` is the same ground in another look, or with other parts turned off.
     init(_ shop: SceneShop, _ scene: RunScene, _ look: SceneLook, off: Set<MapPart> = [], sharing other: SceneBase? = nil) throws {
@@ -249,7 +252,11 @@ final class SceneBase: @unchecked Sendable {
         let (width, height) = Self.size(model)
         colour = try shop.texture(.rgba8Unorm_srgb, width, height, usage: [.shaderRead, .renderTarget], mips: true, storage: .private)
         light = try shop.texture(look.isPainted ? .rgba8Unorm : .rg8Unorm, width, height, usage: [.shaderRead, .renderTarget], mips: true, storage: .private)
-        guard !look.isPainted else { return try paint(shop, width, height) }
+        coat = look.isPainted ? try shop.texture(.rgba8Unorm_srgb, max(1, width / 2), max(1, height / 2), mips: true, storage: .private) : nil
+        if look.isPainted {
+            try paint(shop, width, height)
+            return
+        }
         let pass = MTLRenderPassDescriptor()
         for (i, target) in [colour, light].enumerated() {
             pass.colorAttachments[i].texture = target
@@ -311,6 +318,13 @@ final class SceneBase: @unchecked Sendable {
         guard let blit = commands.makeBlitCommandEncoder() else { throw SceneFailure.noMemory }
         blit.generateMipmaps(for: under)
         blit.generateMipmaps(for: light)
+        if let coat {
+            for level in 0..<min(coat.mipmapLevelCount, under.mipmapLevelCount - 1) {
+                blit.copy(from: under, sourceSlice: 0, sourceLevel: level + 1, sourceOrigin: MTLOrigin(x: 0, y: 0, z: 0),
+                          sourceSize: MTLSize(width: max(1, coat.width >> level), height: max(1, coat.height >> level), depth: 1),
+                          to: coat, destinationSlice: 0, destinationLevel: level, destinationOrigin: MTLOrigin(x: 0, y: 0, z: 0))
+            }
+        }
         blit.endEncoding()
         for level in 0..<colour.mipmapLevelCount {
             let wide = max(1, width >> level), high = max(1, height >> level), count = ScenePaint.count(width: wide, height: high)
@@ -619,6 +633,7 @@ extension SceneRenderer {
         let strokes = now.frame.strokes, tiles = ScenePaint.tiles(now.frame, set.base.scene.model)
         if !tiles.isEmpty, strokes > 0 {
             begin("dab", shop.reads, .none)
+            e.setVertexTexture(set.base.coat, index: 4)
             e.setVertexBuffer(try shop.buffer(tiles), offset: 0, index: SceneShop.vertices)
             let coats = min(ScenePaint.coats, Int((strokes * Float(ScenePaint.coats)).rounded(.up)))
             e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: ScenePaint.cornersOfTile * coats, instanceCount: tiles.count / 4)

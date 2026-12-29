@@ -65,10 +65,10 @@ struct PaintedStyle: Sendable {
                                 steps: 6, softness: 0.9, lit: -0.05, sun: SIMD2(0.86, 0.30), treeSize: 1.1, mist: 0.35, clearFor: 9_000, beams: 0, glows: false, boards: all("#fbf3e6", "#d9a58a"), window: c("#8a6a58"),
                                 ink: "#3a2f2a", track: "#e63a10", trackCore: "#ff8a5c", cable: "#3a2f2a", plate: "#a11d33", hasClouds: false)
         case .painted:
-            return PaintedStyle(floor: all("#1f3f50", "#3f6f72"), snow: all("#8f8cd8", "#fff0dc"), lake: all("#f0b48c", "#2f7f8f", "#5cb4d0"),
-                                tree: all("#1d3a4c", "#b8745a", "#2a5a5c", "#d9905e"), cloud: all("#c9869a", "#ffe4b4"), sky: all("#4d6fb8", "#e5917f", "#ffcf8c"),
-                                air: c("#f4bd9c"), glint: c("#ffe4b4"), shadow: c("#6a66c0"), beam: c("#ffe4b4"),
-                                steps: 3, softness: 0.35, lit: -0.35, sun: SIMD2(0.92, 0.22), treeSize: 1.2, mist: 0.55, clearFor: 6_500, beams: 0.6, glows: true, boards: all("#d9785a", "#5a2f5a"), window: c("#ffdc98"),
+            return PaintedStyle(floor: all("#1c4152", "#3f7068"), snow: all("#74abd6", "#fff2dc"), lake: all("#f0b48c", "#2f7f8f", "#5cb4d0"),
+                                tree: all("#173c4e", "#74885c", "#245a62", "#a9a268"), cloud: all("#c9869a", "#ffe4b4"), sky: all("#3a88a8", "#f0a884", "#ffd694"),
+                                air: c("#f4bd9c"), glint: c("#ffe4b4"), shadow: c("#4a86bc"), beam: c("#ffe4b4"),
+                                steps: 3, softness: 0.35, lit: -0.35, sun: SIMD2(0.92, 0.22), treeSize: 1.2, mist: 0.55, clearFor: 7_500, beams: 0.3, glows: true, boards: all("#d9785a", "#5a2f5a"), window: c("#ffdc98"),
                                 ink: "#2c1f3d", track: "#d92a12", trackCore: "#ff8a5c", cable: "#2c1f3d", plate: "#781840", hasStrokes: true)
         case .ink:
             return PaintedStyle(floor: all("#a3b8bd", "#ccd8d6"), snow: all("#c3d0e4", "#fbfaf5"), lake: all("#dbe8ee", "#8dbcd0", "#b7d6e2"),

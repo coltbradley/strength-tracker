@@ -263,7 +263,7 @@ public struct SceneLook: Equatable, Sendable {
         l.roof = colour("#f3d3b0")
         l.lawn = colour("#8f9a4a")
         l.line = colour("#ff4a1e")
-        l.lift = colour("#2f6cf0")
+        l.lift = colour("#12a6f0")
         l.lineEdge = colour("#2b1f45")
         l.lineRim = colour("#1d1430")
         l.nameInk = colour("#fff3dc")
