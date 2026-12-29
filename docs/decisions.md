@@ -10931,7 +10931,7 @@ page: Program has them, and there they can be opened.
   from the lifts it counts climb and descent. `RunCard` holds a list of figures, so another kind of film is another list.
 - **Lifts pass quickly and are not cut,** so the eye keeps its place: 0.45 to 0.7 parts of time each, a run 0.9 to 2.4. A run skied
   again gets 0.6 of that, the longest of the day 1.3 times. All of it is then fitted into 30 seconds at most.
-- **A lift is thin and blue-grey, a run thick and in the colour of the line,** on the ground, in the 3D view and in the height profile.
+- **A lift is thin and dark blue (pale on a dark phone), a run thick and in the colour of the line,** on the ground, in the 3D view and in the height profile.
   Ridden ten times it is still one cable: only a run grows wider and opens where the same ground is gone over again.
 - **For laps on one slope the camera holds the whole slope** and drifts round it; it does not go up and down with each lap. The first and the
   last picture have the route in their middle, by where most of it lies and not only by its ends.

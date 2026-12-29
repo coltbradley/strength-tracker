@@ -314,6 +314,8 @@ public struct SceneSigns: Sendable {
         var post: Float
         /// Of the item's own size.
         var scale: Float
+        /// Points to the right, for a plate that would be cut at the picture's edge.
+        var aside: Float = 0
     }
 
     /// The words of the labels that stand in the live view.
@@ -349,7 +351,13 @@ public struct SceneSigns: Sendable {
                 let half = (lines(label).map(advance).max() ?? 0) * each / 2
                 if x < half || x > width - half { return nil }
             }
-            return Shown(at: label.at, strength: place.hidden ? 0.35 : 1, lines: lines(label), post: post(label), scale: each)
+            var shown = Shown(at: label.at, strength: place.hidden ? 0.35 : 1, lines: lines(label), post: post(label), scale: each)
+            // Where the run begins stays readable while that place is in the picture.
+            if label.kind == .end, let x = camera.screen(label.at, width: width, height: height)?.x, (0...width).contains(x) {
+                let half = (lines(label).map { advance($0) + $0.pad * 2 }.max() ?? 0) * each / 2 + 6
+                if half * 2 < width { shown.aside = min(max(x, half), width - half) - x }
+            }
+            return shown
         }
     }
 
@@ -370,10 +378,17 @@ public struct SceneSigns: Sendable {
             for item in s.lines.reversed() {
                 guard let place = words.places[item] else { continue }
                 let wide = place.width * s.scale, high = place.height * s.scale, over = item.pad * s.scale * 0.75
-                // A plate is the line's own colour, its words the line's edge.
-                let ink = item.plate ? look.plateInk : look.signInk
-                let edge = item.plate ? SIMD4(look.line, 0.95) : look.signEdge
-                quad((-wide / 2)...(wide / 2), (foot - over)...(foot - over + high), words.uv(place), ink, edge)
+                // A plate is the line's own colour, its words the line's edge. On
+                // paper and on a model that is too loud: there only its rim is.
+                let isQuiet = item.plate && !look.isLight
+                if isQuiet {
+                    let rim: Float = 1.6
+                    quad((s.aside - wide / 2 - rim)...(s.aside + wide / 2 + rim), (foot - over - rim)...(foot - over + high + rim), words.uv(place), look.line, SIMD4(look.line, 1))
+                }
+                let ink = item.plate && !isQuiet ? look.plateInk : look.signInk
+                var edge = item.plate && !isQuiet ? SIMD4(look.line, 0.95) : look.signEdge
+                if isQuiet { edge.w = 1 }
+                quad((s.aside - wide / 2)...(s.aside + wide / 2), (foot - over)...(foot - over + high), words.uv(place), ink, edge)
                 foot += high - over * 2
             }
         }

@@ -9574,8 +9574,9 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
       ["an unknown status", await ctx("fine", 0), ["rejected", "23514"]],
       ["a length that is not a number", await ctx("natural", 0, { typical_length_days: "28" }), ["rejected", "invalid_args"]],
     ]) assertEq([r.status, r.code], want, what);
+    // Days long past: the ledger does hold today's, in its own timestamps.
     const ev = (id, d) => run(SU, "log_cycle_event", { id, kind: "period_start", local_date: d });
-    assertEq([(await ev(RW(153), "2026-12-01")).data.created, (await ev(RW(154), "2026-12-01")).data.created, (await ev(RW(155), "2026-12-29")).data.created],
+    assertEq([(await ev(RW(153), "2025-11-01")).data.created, (await ev(RW(154), "2025-11-01")).data.created, (await ev(RW(155), "2025-11-29")).data.created],
       [true, false, true], "the same day twice is one event");
     const count = async (uid) => (await db.query(`select (select count(*) from cycle_events where user_id = $1)::int as e, (select count(*) from cycle_context where user_id = $1)::int as c`, [uid])).rows[0];
     assertEq((await run(SO, "delete_cycle_event", { id: RW(153) })).status, "accepted", "says nothing about another account's");
@@ -9587,7 +9588,7 @@ await db.exec("reset role; select set_config('app.user_id', '', false);");
     await run(SU, "stop_cycle_tracking", {});
     assertEq(await count(SU), { e: 0, c: 0 }, "all of it gone");
     const kept = JSON.stringify((await db.query(`select result from client_mutations where user_id = $1`, [SU])).rows);
-    assert(!/period_start|irregular_known|2026-12-29/.test(kept), "no status, kind or date in the ledger");
+    assert(!/period_start|irregular_known|2025-11-29/.test(kept), "no status, kind or date in the ledger");
   });
 
   await check("ST-151 add_prescriptions: whole or not at all, only to the caller's open day", async () => {

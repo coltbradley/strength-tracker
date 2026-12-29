@@ -317,6 +317,41 @@ struct SceneLineTests {
     }
 }
 
+@Suite("Words that stand in the scene")
+struct SceneSignsTests {
+    @Test("a plate at the run's start is never cut at the edge of the picture")
+    func plates() throws {
+        let s = try Scene(), width: Float = 393, height: Float = 700, home = TerrainCamera.opening(s.model, width: width, height: height)
+        var moved = 0, seen = 0
+        for turn in 0..<24 {
+            for far in [0.35, 0.6, 1] as [Float] {
+                var c = home
+                c.turn += Float(turn) * .pi / 12
+                c.distance *= far
+                for sign in SceneSigns.standing(s.model, camera: c, width: width, height: height, names: true, scale: 0.32 * 3, advance: advance) where sign.lines[0].plate {
+                    let x = try #require(c.screen(sign.at, width: width, height: height)).x, half = advance(sign.lines[0]) * sign.scale / 2
+                    guard x >= 0, x <= width else { continue }
+                    seen += 1
+                    if sign.aside != 0 { moved += 1 }
+                    #expect(x + sign.aside - half >= 0 && x + sign.aside + half <= width)
+                }
+            }
+        }
+        #expect(seen > 20 && moved > 0)
+    }
+
+    @Test("on a model and on paper the plates are quiet: only their rim is the line's colour")
+    func quiet() throws {
+        let s = try Scene(), item = WordItem("Start", size: 40, weight: 700, edge: 5, plate: true), words = SceneWords([item], advance: advance)
+        let sign = SceneSigns.Shown(at: s.line.pieces[0][0], strength: 1, lines: [item], post: 9, scale: 0.32)
+        for look in [SceneLook.golden, .model, .ink] {
+            let corners = SceneSigns.corners([sign], words: words, look: look), last = Array(corners.suffix(16))
+            #expect(corners.count == 16 * 6 * (look.isLight ? 2 : 3))
+            #expect((last[13] == look.line.y) == look.isLight)
+        }
+    }
+}
+
 @Suite("Scene picture")
 struct SceneFrameTests {
     @Test("the shader's camera agrees with the one the labels are placed by")
