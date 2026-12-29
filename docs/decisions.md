@@ -11112,3 +11112,50 @@ critical power, which sets the power zones, never as a figure to compare with an
 - **The title stands at the top and the numbers at the foot,** clear of the ground, and no name lies across the route in the first and the last
   picture. The credit has all its words, at 10 points at the bottom edge.
 - **A wood has the shape of its hill:** lighter where that faces the sun.
+
+## 2026-12-28: Weather of a run, and one correction for heat (feat/run-conditions)
+
+The owner asked for the weather during a run and to correct for it, with whatever else matters for measurement. Migration
+`20261230100000_run_conditions.sql`, fetching in `supabase/functions/endurance-sync/weather.ts`; rules in
+`docs/rules/endurance-and-wellbeing.md`, "Weather of a run".
+
+- **Why not the watch's thermometer.** It sits on a warm wrist, in the sun or under a sleeve, and knows nothing of humidity, sun or wind.
+  It stays as the fallback where there is no weather, with its own threshold (18 C on the watch).
+- **Sources.** Past weather: Open-Meteo's saved forecasts (2022 on, fine grid), then its ERA5 archive, then NASA POWER. Air quality:
+  Open-Meteo (CAMS). To come: Open-Meteo, then the US National Weather Service. None needs a key. Open-Meteo is free for non-commercial use
+  under 10,000 calls a day, CC BY 4.0. Its limits count by address, which our host shares with others, so a 429 is met with waiting. MET
+  Norway was left out: it wants contact details with every request.
+- **What is sent** is a place to 0.1 degree and whole UTC days. Days rather than the hour the task allowed: every service answers by days, and it says less.
+- **One figure for heat stress: WBGT,** from temperature, dew point, sun and wind (Ono and Tonouchi 2014), at the run's own height (6.5 C a
+  km, dew point 2 C a km). **The cost:** 0.4% of speed for each degree over 13. Mantzios et al. 2022 (1,258 races) found 0.3 to 0.4% a degree outside
+  7.5 to 15; Ely et al. 2007 and El Helou et al. 2012 find the same direction and a larger cost for slower runners. These are races.
+  That an easy run at a held heart rate loses the same share is an assumption, which is why the athlete's own figure replaces it.
+- **Getting used to heat** takes 5% off that cost for each day with a hot run in the last 14, 40% at most. That it shrinks over one to
+  two weeks is well shown (Périard, Racinais); the size here is our own cautious choice, not a published one.
+- **The athlete's own figure** is learned with the trend (`HeldTrend`): the published cost times 1, give or take a half, moved by their own
+  hot and cool runs. It is said only once its error is 0.3 or less.
+- **What reads it:** pace at the top of zone 2 and at threshold, our VO2 max (made of the same runs), fading late in a run, ground per heartbeat, race
+  readiness, and the page of a run.
+- **Measured, runs against runs in SQL** (`scripts/run-status-noise.mjs`, 36 made-up runners, 3,476 runs, hot summers, nothing changed): a change was claimed
+  after 1.8% of runs before and 2.0% now. Ground per heartbeat was wrong 15 times before and 20 now; the rest is long runs against long runs. A true
+  5% gain was found for 20 of 36 runners before and 18 now. So **these verdicts did not get better or worse**: the old rule (runs within 8 C of each
+  other) already kept hot and cool runs apart. Letting runs differ by 2.5 points of heat cost instead of 1.5 found the gain in 28 of 36
+  but was wrong 38 times, so it stays at 1.5.
+- **Measured, pace at a heart rate** (`HeldRates`): 1,000 made-up athletes a case. With hot, humid summers and nothing changed, a change was
+  said to 0.1% by the watch's thermometer and to 0.1% by the weather; a true 8% in half a year was found for 83% and 84%. With heat that costs the
+  athlete nothing: 0.1%. A third of the last months run in the mountains: none. So the weather **did not lower the share of wrong sentences here**:
+  `HeldTrend` with the watch had already brought it down (before it, `MonthsChange` was wrong for 24 of 100 with summer heat). What the weather adds is
+  humidity and sun, runs whose watch has no thermometer, and a figure that can be told on a run's page.
+- **Judged and kept:** air quality (it changes where or when to run), hot days in the last two weeks, height as a reason not to compare (500 m; VO2 max falls
+  about 6% a km, Wehrlin and Hallén 2006). Already here: strap or wrist, treadmill, shoes, the night before, HRV.
+- **Dropped:** a correction for height (how used to it someone is is unknown, and it swings the size); surface and technicality from the map (tags
+  are patchy on trails, and trail and road are already apart); wind on road pace (a grid's wind is not the wind between houses, and out and back
+  mostly cancels; it does count in WBGT); time of day (a small effect mixed up with heat and sleep); darkness (changes nothing we conclude).
+- **What the forecast line advises.** Air: the US index and the advice of AirNow's Air Quality Guide for Particle Pollution (US EPA): 101 to 150
+  "shorter and less intense", 151 to 200 "avoid long or intense outdoor activities; consider ... moving activities indoors". Both are its rows for
+  sensitive groups; for everyone else it asks for less only from 151 and for indoors from 201. We give the stricter row to
+  everyone, because running breathes in many times as much air. It says "or run tomorrow" only when that day's forecast is 100 or lower, 25 points
+  better and not hot. Heat: an earlier or later start is named only when it is still to come, halves the cost and the air is clean.
+- **Not covered:** a run without a stored route has no weather. Race day is not forecast from the race's place, because no place is stored
+  for an event; near the race the line is about where the athlete has lately run.
+- **No new cron, key, function setting or tool.** The hourly sweep carries it where that job is set up, otherwise the next sync does.

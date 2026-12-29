@@ -202,7 +202,9 @@ without ever pulling `my_endurance`.
 `push_subscriptions`, `push_subscription_revocations`, `rest_alerts`, `rest_alert_deliveries`,
 `report_prompts`, `coach_access`, `feedback`, `plan_creation_receipts`, `exercise_owners`
 (routing only), `valid_time_zones`, `activity_streams` (samples: fetch on demand),
-`activity_routes` (GPS geometry, ST-178: fetch on demand), `activity_ski_legs` (placed on it: the same), `endurance_sync_usage`.
+`activity_routes` (GPS geometry, ST-178: fetch on demand), `activity_ski_legs` (placed on it: the same), `endurance_sync_usage`,
+`activity_weather` (read through `v_activity_conditions`), `area_forecast` (read through
+`run_outlook`, stale within a day), `weather_fetches` and `weather_sources` (the sync's own queue).
 
 A new public table fails validate-db until it is registered or listed as never-sync, so this list
 cannot silently go stale.

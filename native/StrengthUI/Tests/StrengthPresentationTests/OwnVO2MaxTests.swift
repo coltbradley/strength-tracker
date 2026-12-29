@@ -82,7 +82,10 @@ struct OwnVO2MaxTests {
                     var a = 0.5, b = 9.0
                     for _ in 0..<40 { if OwnVO2Max.cost((a + b) / 2) < oxygen { a = (a + b) / 2 } else { b = (a + b) / 2 } }
                     // On the wrist it reads about 3 high.
-                    points.append(.init(id: "\(k)", day: 19_600 + Int(d), speed: a * exp(0.03 * c.bell()), seconds: 1_800, air: air ? (warm + 3 + 2 * c.bell()).rounded() : nil, off: 0, minute: 30))
+                    let speed: Double = a * exp(0.03 * c.bell())
+                    let watch: Double? = air ? (warm + 3 + 2 * c.bell()).rounded() : nil
+                    let heat: Double? = RunHeat.share(nil, watch: watch)
+                    points.append(HeldTrend.Point(id: "\(k)", day: 19_600 + Int(d), speed: speed, seconds: 1_800, heat: heat, off: 0, minute: 30))
                 }
                 let clear = HeldTrend(points, today: 20_000)?.changes.compactMap { $0 }.filter(\.isClear) ?? []
                 any += clear.isEmpty ? 0 : 1

@@ -23,24 +23,35 @@ const CASES = {
   "long runs grow 5% a week": { change: (day) => ({ long: day < CHANGE ? 0 : ((day - CHANGE) / 7) * 0.05 }), code: "longest" },
 };
 
-const only = process.env.CASE;
-const { db } = await bootChain();
+// Years of real weather (lib/run-athlete.mjs `climate`), the summer in the part
+// that is counted: what the correction for heat is measured on. BEFORE=1 leaves
+// the correction and its weather out (up to 20261229230000).
+const HOT = { mean: 18, swing: 12, begins: 105 }, MILD = { mean: 13, swing: 6, begins: 105 };
+CASES["nothing changed, mild summers"] = { change: () => ({}), climate: MILD };
+CASES["nothing changed, hot summers"] = { change: () => ({}), climate: HOT };
+CASES["hot summers, 5% more ground per heartbeat"] = { change: step({ beat: 0.05 }), code: "beat_up", climate: HOT };
+CASES["hot summers, 10% more ground per heartbeat"] = { change: step({ beat: 0.1 }), code: "beat_up", climate: HOT };
+
+const only = process.env.CASE, before = !!process.env.BEFORE;
+const { db } = await bootChain({ beforeMigration: async (_, file) => !before || file < "20261230" });
 let k = 0;
 const pct = (a, b) => `${((100 * a) / b).toFixed(1)}%`;
 for (const [name, c] of Object.entries(CASES)) {
   if (only && !name.includes(only)) continue;
   const codes = {}, silent = {}, first = [];
-  let runs = 0, quiet = 0, also = 0;
+  let runs = 0, quiet = 0, also = 0, claims = 0;
   for (let i = 0; i < RUNNERS; i++) {
     const user = await person(db, ++k);
     await db.query(`insert into events (user_id, kind, name, event_on, priority, distance_km, ascent_m, descent_m) values ($1, 'race', 'Made-up 50', current_date + 60, 'A', 50, 2000, 2000)`, [user]);
-    const all = await store(db, user, year({ seed: 1000 + i, change: c.change }));
+    const all = await store(db, user, year({ seed: 1000 + i, change: c.change, climate: c.climate }), { weather: !before });
+    await db.exec("analyze"); // plans as on a database that has lived a while
     const seen = await statuses(db, user, all.filter((x) => x.day >= (c.code ? CHANGE : FROM)));
     runs += seen.length;
     for (const x of seen) {
       codes[x.status.code] = (codes[x.status.code] ?? 0) + 1;
       if (x.status.kind === "quiet") quiet++;
       also += x.status.also.length;
+      if ([x.status.code, ...x.status.also].some((y) => ["held", "faded", "beat_up", "beat_down"].includes(y))) claims++;
     }
     if (c.code) {
       const testable = seen.filter((x) => (c.code.startsWith("beat") ? x.strap : x.kind === "long"));
@@ -52,7 +63,7 @@ for (const [name, c] of Object.entries(CASES)) {
   }
   if (process.env.WHY) console.log(silent);
   const found = first.filter((x) => x !== null).sort((a, b) => a - b);
-  console.log(`${name}: ${runs} runs, ${pct(quiet, runs)} quiet, ${JSON.stringify(codes)}` +
+  console.log(`${name}: ${runs} runs, ${pct(quiet, runs)} quiet, ${pct(claims, runs)} claim a change, ${JSON.stringify(codes)}` +
     (c.code ? `\n   ${c.code}: found for ${found.length} of ${RUNNERS} runners, after a median of ${found[Math.floor(found.length / 2)] ?? "-"} runs that could test it (${found.join(", ")})` : ""));
 }
 process.exit(0);

@@ -3,7 +3,7 @@
 // docs/decisions.md, 2026-12-28, "Zones over time".
 //
 // Each run gives one speed at the heart rate. What a run was run in is taken off
-// (warm air, how far into the run, how far from the heart rate it was), and what
+// (heat, how far into the run, how far from the heart rate it was), and what
 // is left is a level that drifts, a spell of good or bad form that passes, and
 // the run's own scatter. Only the level is spoken of. How large the spells and
 // the scatter are is the athlete's own: every size is tried on these runs, and
@@ -20,8 +20,8 @@ struct HeldTrend: Equatable, Sendable {
         /// Metres a second at the heart rate.
         var speed: Double
         var seconds: Double
-        /// Degrees the watch showed; nil without them.
-        var air: Double?
+        /// Share of speed the heat costs a usual runner (`RunHeat`); nil where nothing says how warm it was.
+        var heat: Double?
         /// Beats from the heart rate asked for.
         var off: Double
         /// How far into the run, in minutes.
@@ -56,6 +56,9 @@ struct HeldTrend: Equatable, Sendable {
     /// For each of `asked`, nil where too few runs lie near it.
     var changes: [Change?]
 
+    /// How the athlete takes heat, as these runs bear it out.
+    var ownHeat: OwnHeat
+
     static func == (a: HeldTrend, b: HeldTrend) -> Bool {
         a.now == b.now && a.lines == b.lines && a.changes == b.changes && a.dots.elementsEqual(b.dots) { $0 == $1 }
     }
@@ -72,8 +75,8 @@ struct HeldTrend: Equatable, Sendable {
     private static let drift = 0.02
     /// Spells of form: how large they may be, what is likely before any run, and the days one lasts.
     private static let forms = [0.006, 0.012, 0.018, 0.025, 0.035], form = 0.015, spell = 21.0
-    /// Each degree over 18 on the watch, which reads about 3 high on the wrist.
-    private static let warm = 18.0, heat = 0.003, heatSure = 0.0015
+    /// Times the usual cost of heat. Half more or half less is common; the athlete's own runs say which.
+    static let heat = 1.0, heatSure = 0.5
     /// Each beat left over after `slope`, and each minute from the thirtieth.
     private static let offSure = 0.003, minute = -0.0006, minuteSure = 0.0004
     /// Summer against winter, where the air is not known.
@@ -93,8 +96,8 @@ struct HeldTrend: Equatable, Sendable {
         guard points.count >= Self.fewest, let first = points.first?.day, let last = points.last?.day else { return nil }
 
         func parts(_ p: Point) -> [Double] {
-            let year = 2 * Double.pi * Double(p.day) / 365.25, blind = p.air == nil ? 1.0 : 0
-            return [max(0, (p.air ?? 0) - Self.warm), p.off, p.minute - 30, blind * sin(year), blind * cos(year)]
+            let year = 2 * Double.pi * Double(p.day) / 365.25, blind = p.heat == nil ? 1.0 : 0
+            return [p.heat ?? 0, p.off, p.minute - 30, blind * sin(year), blind * cos(year)]
         }
         let usual = [-Self.heat, 0, Self.minute, 0, 0], sure = [Self.heatSure, Self.offSure, Self.minuteSure, Self.season, Self.season]
         func dot(_ a: [Double], _ b: [Double]) -> Double { zip(a, b).reduce(0) { $0 + $1.0 * $1.1 } }
@@ -177,6 +180,8 @@ struct HeldTrend: Equatable, Sendable {
         }
         // What of the air and the minutes these runs bear out.
         let borne = sure.indices.map { k in usual[k] + sure[k] * sure[k] * likely.reduce(0) { $0 + $1.share * dot(weeks.map { $0.x[k] }, $1.pull) } / shares }
+        let heatWay = weeks.map { -sure[0] * sure[0] * $0.x[0] }, heatIs = told(heatWay, own: sure[0] * sure[0])
+        ownHeat = OwnHeat(times: Self.heat + heatIs.mean, error: heatIs.spread.squareRoot())
         dots = points.map { ($0.id, $0.day, $0.speed * exp(-dot(parts($0), borne))) }
         var stretches: [ClosedRange<Int>] = []
         for d in points.map(\.day) {

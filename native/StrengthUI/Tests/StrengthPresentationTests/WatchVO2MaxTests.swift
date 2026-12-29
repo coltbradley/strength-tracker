@@ -20,7 +20,7 @@ private func readings(from a: Double, to b: Double, every: Int = 3, days: Int = 
 private func pace(from a: Int, to b: Int, runs: Int = 40) -> Fitness.Held {
     let steps = runs < 10 ? [] : [Fitness.Held.Step(id: 365, when: "A year ago", pace: "", change: "", isClear: a != b, by: b - a)]
     return Fitness.Held(kind: .easy, title: "", sentence: "", steps: steps, dots: [], lines: [], axis: MonthAxis([1, 2]), rows: [], key: "", spoken: "",
-                        saysChange: a != b, isAtEdge: true, bpm: 150, isTrail: false)
+                        saysChange: a != b, isAtEdge: true, bpm: 150, isTrail: false, heat: OwnHeat(times: 1, error: 0.5))
 }
 
 @Suite("VO2 max from the watch")

@@ -9,6 +9,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { BudgetStore } from "./budget.ts";
 import type { CachedToken, WeightSample } from "./garmin.ts";
 import { credentialRejectionOf, type DeviceKind, type ScheduleHold, type RouteRow, type SkiLegRow, type StatusPatch, type Store, type WellnessRow } from "./ingest.ts";
+import type { Box, DueRun, Service, WeatherStore } from "./weather.ts";
+import { WEATHER_VERSION } from "./weather.ts";
 import { FIDELITY, type LapRow, measurementsOnly, type NormalizedActivity, type Source, type StreamRow } from "./normalize.ts";
 
 export const BUCKET = "activity-files";
@@ -463,6 +465,88 @@ export function supabaseStore(db: SupabaseClient): Store {
             : null,
         };
       });
+    },
+  };
+}
+
+/** What weather.ts reads and writes. The box of a stored route goes no further than its rounding there. */
+export function supabaseWeatherStore(db: SupabaseClient): WeatherStore {
+  const box = (r: Record<string, unknown>): Box => ({
+    min_lat: Number(r.min_lat), max_lat: Number(r.max_lat), min_lon: Number(r.min_lon), max_lon: Number(r.max_lon),
+  });
+  return {
+    async due(limit, userId) {
+      const { data, error } = await db.rpc("weather_due", { p_limit: limit, p_user: userId });
+      if (error) fail("weather due", error);
+      return (data ?? []) as DueRun[];
+    },
+
+    async boxes(runs) {
+      const { data, error } = await db.from("activity_routes").select("activity_id, user_id, min_lat, max_lat, min_lon, max_lon")
+        .in("user_id", [...new Set(runs.map((r) => r.user_id))]).in("activity_id", runs.map((r) => r.activity_id));
+      if (error) fail("weather areas", error);
+      return new Map((data ?? []).map((r) => [r.activity_id as string, box(r)]));
+    },
+
+    async holds() {
+      const { data, error } = await db.from("weather_sources").select("source, held_until").gt("held_until", new Date().toISOString());
+      if (error) fail("weather holds", error);
+      return Object.fromEntries((data ?? []).map((r) => [r.source as Service, Date.parse(r.held_until as string)]));
+    },
+
+    async hold(service, until) {
+      const { error } = await db.from("weather_sources").upsert({ source: service, held_until: until }, { onConflict: "source" });
+      if (error) fail("hold weather source", error);
+    },
+
+    async saveWeather(run, row, fetchedAt) {
+      const { error } = await db.from("activity_weather").upsert({
+        ...row, activity_id: run.activity_id, user_id: run.user_id, fetched_at: fetchedAt, version: WEATHER_VERSION,
+      }, { onConflict: "activity_id" });
+      if (error) fail("store weather", error);
+    },
+
+    async saveAir(run, row) {
+      const { error } = await db.from("activity_weather").update(row).eq("user_id", run.user_id).eq("activity_id", run.activity_id);
+      if (error) fail("store air quality", error);
+    },
+
+    async saveState(run, state) {
+      const { error } = await db.from("weather_fetches").upsert({
+        ...state, activity_id: run.activity_id, user_id: run.user_id,
+      }, { onConflict: "activity_id" });
+      if (error) fail("store weather state", error);
+    },
+
+    async forecastDue(limit, userId) {
+      const { data, error } = await db.rpc("forecast_due", { p_limit: limit, p_user: userId });
+      if (error) fail("forecast due", error);
+      return ((data ?? []) as { user_id: string }[]).map((r) => r.user_id);
+    },
+
+    async recentPlaces(userId, since) {
+      const { data, error } = await db.from("v_live_activities").select("id").eq("user_id", userId)
+        .in("sport", ["run", "trail_run", "track"]).gt("started_at", since).order("started_at", { ascending: false }).limit(30);
+      if (error) fail("recent runs", error);
+      const ids = (data ?? []).map((r) => r.id as string);
+      if (ids.length === 0) return [];
+      const [routes, heights] = await Promise.all([
+        db.from("activity_routes").select("activity_id, min_lat, max_lat, min_lon, max_lon").eq("user_id", userId).in("activity_id", ids),
+        db.rpc("run_heights", { p_ids: ids }),
+      ]);
+      if (routes.error) fail("recent areas", routes.error);
+      if (heights.error) fail("recent heights", heights.error);
+      const boxes = new Map((routes.data ?? []).map((r) => [r.activity_id as string, box(r)]));
+      const high = new Map(((heights.data ?? []) as { activity_id: string; height_m: number }[]).map((h) => [h.activity_id, h.height_m]));
+      return ids.flatMap((id) => {
+        const b = boxes.get(id);
+        return b ? [{ box: b, height_m: high.get(id) ?? null }] : [];
+      });
+    },
+
+    async saveForecast(userId, row) {
+      const { error } = await db.from("area_forecast").upsert({ ...row, user_id: userId }, { onConflict: "user_id" });
+      if (error) fail("store forecast", error);
     },
   };
 }

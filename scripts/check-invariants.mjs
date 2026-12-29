@@ -271,6 +271,8 @@ export function screeningAnswerReads(files) {
 // context block. The SQL side (no view, and no function but export_catalogue,
 // reads the table) is validate-db's. A ski day's legs lie on the route by
 // fractions of it, so their table and the two views over it are kept the same.
+// The raw weather of a run says how far the service's grid point was, so its table
+// stays there too: every other reader has v_activity_conditions, without a place.
 export const ROUTE_TABLE_DIR = "supabase/functions/endurance-sync/";
 
 /** files: [{ path, text }]. Returns "path:line name" findings outside endurance-sync. */
@@ -280,7 +282,7 @@ export function routeTableReads(files) {
     if (path.startsWith(ROUTE_TABLE_DIR)) continue;
     const code = stripJsComments(text);
     const lineOf = (i) => code.slice(0, i).split("\n").length;
-    for (const m of code.matchAll(/\b(?:activity_routes|activity_ski_legs|v_ski_legs|v_ski_days)\b/g)) found.push(`${path}:${lineOf(m.index)} ${m[0]}`);
+    for (const m of code.matchAll(/\b(?:activity_routes|activity_ski_legs|v_ski_legs|v_ski_days|activity_weather|area_forecast|weather_fetches)\b/g)) found.push(`${path}:${lineOf(m.index)} ${m[0]}`);
   }
   return found;
 }

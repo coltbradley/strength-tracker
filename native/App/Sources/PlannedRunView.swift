@@ -38,6 +38,7 @@ struct PlannedRunSheet: View {
                 VStack(alignment: .leading, spacing: Tokens.s8) {
                     if let hold { RunHoldLine(hold: hold) } else if holdUnknown { RunHoldUnknown() }
                     head(page)
+                    if hold == nil { RunOutlookView(reads: RunReads.source(for: model), day: run.content.plannedOn, today: today) }
                     if !page.steps.isEmpty { part("Steps") { ForEach(page.steps) { PlannedStepRow(step: $0) } } }
                     if let target = page.target { part("Target") { words(target) } }
                     if let meant = PlannedRunZone.build(run.content, zones: zones, lately: lately) {

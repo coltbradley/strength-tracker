@@ -21,6 +21,20 @@ struct Athlete: Sendable {
     var hasAir = true
     /// Beats the runs of summer lie from those of winter.
     var shift = 0.0
+    /// Slower still for each degree of dew point over 14, and a third less of all of it once summer is there.
+    var humid = 0.0
+    /// Whether a weather service knows the hours of the runs.
+    var hasWeather = false
+    /// Share of the runs at 2,300 m, a tenth slower there.
+    var high = 0.0
+
+    /// `heat_slower(wbgt_c(...))`, the server's.
+    static func cost(_ temp: Double, _ dew: Double, sun: Double) -> Double {
+        func damp(_ t: Double) -> Double { exp(17.625 * t / (243.04 + t)) }
+        let rh = 100 * damp(min(dew, temp)) / damp(temp)
+        let globe = 0.735 * temp + 0.0374 * rh + 0.00292 * temp * rh + 7.619 * sun - 4.557 * sun * sun - 0.0572 * 2 - 4.064
+        return 0.004 * max(0, globe - 13)
+    }
 
     /// The runs, their digests and the zone edge at 145.
     func made(_ seed: Int, days: Int = 400) -> (runs: [LongRun], digests: [FitnessDigest]) {
@@ -30,6 +44,8 @@ struct Athlete: Sendable {
         let beat = Double.random(in: 0.008..<0.0125, using: &c), drift = Double.random(in: 0.0002..<0.001, using: &c)
         let newest = Int.random(in: 0..<5, using: &c)
         var spell = 0.0, before = 0
+        // Its own draws, so the other athletes stay who they were.
+        var sky = MadeUpRun.Chance(state: UInt64(seed + 1) &* 104_729)
         for d in 0..<days {
             let ago = days - 1 - d
             guard ago == newest || Double.random(in: 0..<1, using: &c) < perWeek / 7 * strap else { continue }
@@ -37,9 +53,12 @@ struct Athlete: Sendable {
             let keep = exp(-Double(d - before) / 21)
             spell = spell * keep + spells * (1 - keep * keep).squareRoot() * c.bell()
             before = d
+            let dew = min(air - 1, air - 8 + 4 * sky.bell()), used = humid > 0 ? 1 - 0.33 * max(0, sin(year + phase)) : 1
+            let isHigh = Double.random(in: 0..<1, using: &sky) < high && ago < 120
+            let warmth = used * (heat * max(0, air - 15) + humid * max(0, dew - 14))
             // Now and then a bad day is a very bad one.
             let odd = Double.random(in: 0..<1, using: &c) < 0.08 ? 2.2 : 0.9
-            let form = gain * min(1, max(0, (over - Double(ago)) / over)) + spell + noise * odd * c.bell() - heat * max(0, air - 15)
+            let form = gain * min(1, max(0, (over - Double(ago)) / over)) + spell + noise * odd * c.bell() - warmth - (isHigh ? 0.11 : 0)
             let mean = 138 + 4 * c.bell() + shift * sin(year + turn), minute = Double.random(in: 18...42, using: &c), id = "\(seed)-\(d)"
             let level = [-7.5, -2.5, 2.5, 7.5].map { off -> FitnessDigest.Level in
                 let bpm = mean + off, s = abs(off) < 5 ? 900.0 : 420, at = minute + off
@@ -49,6 +68,10 @@ struct Athlete: Sendable {
             run.hrSource = "chest_strap"
             // On the wrist it reads about 3 high.
             if hasAir { digest.air = (air + 3 + 2 * c.bell()).rounded() }
+            if hasWeather {
+                let shown = air + sky.bell()
+                run.heat = RunHeatCost(slower: Self.cost(shown, dew + sky.bell(), sun: Double.random(in: 0.1...0.6, using: &sky)), height: isHigh ? 2_300 : 120)
+            }
             runs.append(run)
             digests.append(digest)
         }
@@ -100,7 +123,7 @@ struct FitnessHeldTests {
     func both() throws {
         let points = (0..<130).map { i -> HeldTrend.Point in
             let ago = 390 - i * 3, up = 0.14 * min(1, Double(390 - ago) / 200), down = 0.09 * max(0, 1 - Double(ago) / 120)
-            return .init(id: "\(i)", day: 20_000 - ago, speed: 2.8 * exp(up - down + (i % 2 == 0 ? 0.006 : -0.006)), seconds: 2_000, air: 12, off: 0, minute: 30)
+            return .init(id: "\(i)", day: 20_000 - ago, speed: 2.8 * exp(up - down + (i % 2 == 0 ? 0.006 : -0.006)), seconds: 2_000, heat: 0, off: 0, minute: 30)
         }
         let t = try #require(HeldTrend(points, today: 20_000))
         #expect(t.changes[3].map { $0.isClear && $0.by > 0 } == true && t.changes[1].map { $0.isClear && $0.by < 0 } == true)
@@ -215,6 +238,10 @@ struct HeldRates {
             ("as usual", Athlete(), 0.02), ("even runs", Athlete(noise: 0.02), 0.02), ("uneven runs", Athlete(noise: 0.045), 0.02),
             ("five a week", Athlete(perWeek: 5, strap: 0.9), 0.02), ("two a week", Athlete(perWeek: 2, strap: 0.6), 0.02),
             ("heat costs nothing", Athlete(heat: 0), 0.02), ("heat costs double, hot summers", Athlete(heat: 0.006, summer: 13), 0.05),
+            ("hot humid summers, by the watch", Athlete(heat: 0.005, summer: 13, humid: 0.003), 0.05),
+            ("hot humid summers, by the weather", Athlete(heat: 0.005, summer: 13, humid: 0.003, hasWeather: true), 0.02),
+            ("mild summers, by the weather", Athlete(hasWeather: true), 0.02), ("heat costs nothing, by the weather", Athlete(heat: 0, summer: 13, hasWeather: true), 0.02),
+            ("a third of the last months in the mountains", Athlete(hasWeather: true, high: 0.35), 0.02),
             ("no thermometer", Athlete(hasAir: false), 0.05), ("harder in summer", Athlete(shift: 5), 0.02),
             ("spells of 1%", Athlete(spells: 0.01), 0.02), ("spells of 1.5%", Athlete(spells: 0.015), 0.02), ("spells of 2%", Athlete(spells: 0.02), 0.03),
             ("spells of 2%, five a week", Athlete(perWeek: 5, strap: 0.9, spells: 0.02), 0.03),
@@ -231,7 +258,9 @@ struct HeldRates {
         let all: [(String, Athlete, Int, Double)] = [
             ("3% in 6 months", Athlete(gain: 0.03), 2, 0), ("5% in 6 months", Athlete(gain: 0.05), 2, 0.1), ("8% in 6 months", Athlete(gain: 0.08), 2, 0.75),
             ("5% in 3 months", Athlete(gain: 0.05, over: 91), 1, 0), ("5% in a year", Athlete(gain: 0.05, over: 365), 3, 0.35), ("8% in 6 months, spells of 1.5%", Athlete(gain: 0.08, spells: 0.015), 2, 0.6),
-            ("8% in 6 months, two a week", Athlete(gain: 0.08, perWeek: 2, strap: 0.6), 2, 0.6), ("8% lost in 6 months", Athlete(gain: -0.08), 2, 0.75),
+            ("8% in 6 months, two a week", Athlete(gain: 0.08, perWeek: 2, strap: 0.6), 2, 0.6), ("8% in 6 months, hot humid summers, by the watch", Athlete(gain: 0.08, heat: 0.005, summer: 13, humid: 0.003), 2, 0.6),
+            ("8% in 6 months, hot humid summers, by the weather", Athlete(gain: 0.08, heat: 0.005, summer: 13, humid: 0.003, hasWeather: true), 2, 0.6),
+            ("8% lost in 6 months", Athlete(gain: -0.08), 2, 0.75),
         ]
         for (name, a, at, least) in all {
             let r = await Self.told(a)

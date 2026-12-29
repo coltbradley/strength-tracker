@@ -460,6 +460,12 @@
     {
       "file": "supabase/functions/endurance-sync/store.ts",
       "kind": "rpc",
+      "target": "forecast_due",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/endurance-sync/store.ts",
+      "kind": "rpc",
       "target": "integration_vault_secret",
       "count": 1
     },
@@ -477,8 +483,26 @@
     },
     {
       "file": "supabase/functions/endurance-sync/store.ts",
+      "kind": "rpc",
+      "target": "run_heights",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/endurance-sync/store.ts",
+      "kind": "rpc",
+      "target": "weather_due",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/endurance-sync/store.ts",
       "kind": "update",
       "target": "activities",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/endurance-sync/store.ts",
+      "kind": "update",
+      "target": "activity_weather",
       "count": 1
     },
     {
@@ -532,6 +556,18 @@
     {
       "file": "supabase/functions/endurance-sync/store.ts",
       "kind": "upsert",
+      "target": "activity_weather",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/endurance-sync/store.ts",
+      "kind": "upsert",
+      "target": "area_forecast",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/endurance-sync/store.ts",
+      "kind": "upsert",
       "target": "bodyweight_log",
       "count": 1
     },
@@ -545,6 +581,18 @@
       "file": "supabase/functions/endurance-sync/store.ts",
       "kind": "upsert",
       "target": "integration_tokens",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/endurance-sync/store.ts",
+      "kind": "upsert",
+      "target": "weather_fetches",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/endurance-sync/store.ts",
+      "kind": "upsert",
+      "target": "weather_sources",
       "count": 1
     },
     {

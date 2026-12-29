@@ -391,6 +391,8 @@ public struct ActivityDetailModel: Equatable, Sendable {
     /// What the Fuel card is about; nil when it is not a run.
     public var fuel: FuelSubject?
     public var isRun = false
+    /// Metres a second over the whole of it, on the move where that is known.
+    public var speed: Double?
 
     /// nil when the activity no longer counts.
     public static func build(_ d: ActivityDetail, timeZone: TimeZone) -> ActivityDetailModel? {
@@ -427,6 +429,7 @@ public struct ActivityDetailModel: Equatable, Sendable {
         if model.splits != nil, RunSplits.replace(d.laps) { model.laps = [] }
         model.fuel = FuelSubject(a)
         model.isRun = Sport.isRun(a.sport)
+        if let m = a.distanceM, let s = a.movingS ?? a.elapsedS, s > 0 { model.speed = m / s }
         if skis { model.ski = .build(a, d, route: route, charts: charts.charts) }
         if let route {
             model.track = RouteTrack.build(route, d.streams, distanceM: a.distanceM)
@@ -583,7 +586,7 @@ public struct ActivityDetailModel: Equatable, Sendable {
         if Sport.isIndoor(a.sport) { return "No route: indoors, no GPS." }
         // Hidden, not lost: the server leaves off everything near the start.
         if a.sport == "track" { return "No route: a track lies wholly within the part near the start that is left off." }
-        return "No route for this activity."
+        return "No route for this activity.\(a.sport == "run" || a.sport == "trail_run" ? " \(RunWeatherLine.missing)" : "")"
     }
 }
 
