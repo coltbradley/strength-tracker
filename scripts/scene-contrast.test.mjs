@@ -94,7 +94,7 @@ async function measure({ source, looks, grounds, tops, places }) {
   };
   const both = ["rgba16float", "rg16float"];
   const draws = {
-    bake: pipeline("whole_v", "bake_f", [], ["rgba8unorm-srgb", "rg8unorm"]), ground: pipeline("ground_v", "ground_f", [3], both, "writes"),
+    bake: pipeline("whole_v", "bake_f", [], ["rgba8unorm-srgb", "rg8unorm"]), cut: pipeline("whole_v", "bake_f", [], ["rgba8unorm-srgb", "rgba16float"]), ground: pipeline("ground_v", "ground_f", [3], both, "writes"),
     block: pipeline("block_v", "block_f", [4], both, "writes"), lift: pipeline("lift_v", "lift_f", [3, 3, 3], both, "writes"),
     letter: pipeline("letter_v", "letter_f", [4, 2], both, "reads"), edge: pipeline("line_edge_v", "line_edge_f", [4, 4, 4, 4], both, "reads"),
     line: pipeline("line_v", "line_f", [4, 4, 4, 4], both, "writes"), air: pipeline("whole_v", "air_f", [], ["rgba16float"]), soft: pipeline("whole_v", "soft_f", [], ["rgba16float"]),
@@ -125,7 +125,7 @@ async function measure({ source, looks, grounds, tops, places }) {
 
   const half = [Math.ceil(W / 2), Math.ceil(H / 2)], long = 1024;
   const t = { many: texture(W, H, "rgba16float", null, { samples: 4 }), nearMany: texture(W, H, "rg16float", null, { samples: 4 }), depth: texture(W, H, "depth32float", null, { samples: 4 }), solid: texture(W, H, "rgba16float"), near: texture(W, H, "rg16float"),
-    air: texture(...half, "rgba16float"), soft: texture(...half, "rgba16float"), rays: texture(...half, "rgba16float"), last: texture(W, H, "rgba8unorm-srgb"), colour: texture(long, long, "rgba8unorm-srgb"), light: texture(long, long, "rg8unorm"), under: texture(long, long, "rgba8unorm-srgb"), sorts: texture(long, long, "rgba8unorm") };
+    air: texture(...half, "rgba16float"), soft: texture(...half, "rgba16float"), rays: texture(...half, "rgba16float"), last: texture(W, H, "rgba8unorm-srgb"), colour: texture(long, long, "rgba8unorm-srgb"), light: texture(long, long, "rg8unorm"), cut: texture(long, long, "rgba16float"), under: texture(long, long, "rgba8unorm-srgb"), sorts: texture(long, long, "rgba8unorm") };
   const linear = (v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4);
   const contrast = (a, b) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
   const out = [];
@@ -158,6 +158,10 @@ async function measure({ source, looks, grounds, tops, places }) {
       e.draw(6, (Math.ceil(long / 38.4) + 2) ** 2 * 3);
       e.end();
       res[5] = t.sorts;
+    } else if (field(look, "style")[0] === 4) {
+      // Paper keeps the ground's height there, which bytes are too coarse for.
+      whole(draws.cut, [t.colour, t.cut]);
+      res[5] = t.cut;
     } else whole(draws.bake, [t.colour, t.light]);
     const r = q.beginRenderPass({ colorAttachments: [[t.many, t.solid], [t.nearMany, t.near]].map(([a, b]) => ({ view: a.createView(), resolveTarget: b.createView(), loadOp: "clear", storeOp: "discard" })),
       depthStencilAttachment: { view: t.depth.createView(), depthClearValue: 1, depthLoadOp: "clear", depthStoreOp: "discard" } });

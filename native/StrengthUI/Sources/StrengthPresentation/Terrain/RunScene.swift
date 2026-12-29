@@ -125,7 +125,13 @@ public struct SceneDressing: Sendable {
         streets = SceneCity.streets(scene.cover.city, scene.model)
         blocks = SceneCity.blocks(scene.cover.city, scene.model, line: line)
         let all = SceneGround.plants(scene.model, scene.cover, look, clear: SceneClearing(scene.cover, line: line, names: names, around: off.contains(.buildings) ? nil : scene.model), most: most)
-        plants = look.isPainted ? ScenePaint.beside(all, line) : all
+        plants = look.isPainted ? ScenePaint.beside(all, line) : look.isPaper ? Self.few(all) : all
+    }
+
+    /// On paper three in ten stand for all of them: the sheets are the picture,
+    /// and a wood is dark by itself.
+    static func few(_ plants: [Float]) -> [Float] {
+        (0..<plants.count / 8).filter { $0 * 7 % 10 < 3 }.flatMap { plants[$0 * 8..<$0 * 8 + 8] }
     }
 
     static func thin(_ line: SceneLine) -> [SIMD3<Float>] {

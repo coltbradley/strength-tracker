@@ -64,15 +64,17 @@ public struct SceneLook: Equatable, Sendable {
     public var flakes = Scenery.Flakes.none
 
     /// What the picture is made of; the shader knows them by these numbers.
-    enum Style: Float { case light = 0, ink = 1, model = 2, paint = 3 }
+    enum Style: Float { case light = 0, ink = 1, model = 2, paint = 3, paper = 4 }
     var style = Style.light
     /// How much clouds shade a model's ground. None are seen over it.
     var cloudShade: Float = 0
     /// Ink: the paper, the ink, the washes of woods, of shade and of the sky.
     /// Model: the table, the wall behind it, two layers of soil, snow.
     /// Paint: its shade, the sky's light in that, the haze, the sun's glow, snow.
+    /// Paper: the table, the wall behind it, the sheets' edges, shade, snow.
     var inks = [Colour](repeating: .zero, count: 5)
-    /// Paint: how much its strokes differ in colour.
+    /// Paint: how much its strokes differ in colour. Paper: how many sheets
+    /// there are to the highest ground.
     var variety: Float = 0
     /// Of the line's usual width.
     var lineWide: Float = 1
@@ -86,9 +88,10 @@ public struct SceneLook: Equatable, Sendable {
     /// Clouds, or their shade on the ground.
     public var hasAir: Bool { isLight || cloudShade > 0 }
     /// A model is cut from its land; the shader makes its four sides, 256 pieces each.
-    public var hasSides: Bool { style == .model }
+    public var hasSides: Bool { style == .model || style == .paper }
     /// Its ground, its trees and the run are strokes of a brush (`SceneFrame.tiles`).
     public var isPainted: Bool { style == .paint }
+    public var isPaper: Bool { style == .paper }
     public static let sideCorners = 4 * 256 * 6
     static func isLight(_ look: MapLook) -> Bool { look == .standard || look == .sunlight }
 
@@ -104,6 +107,7 @@ public struct SceneLook: Equatable, Sendable {
         case .tabletop: out = model
         case .ink: out = ink
         case .painted: out = paint
+        case .paper: out = paper
         }
         var land = setting.place.scenery
         if setting.isSnowy { land.snow = 1 }
@@ -162,6 +166,7 @@ public struct SceneLook: Equatable, Sendable {
         var l = look
         l.land.air = Scenery.Air(clouds: 0, cloudUp: l.land.air.cloudUp, fogTop: -9, haze: 0, shafts: 0, flakes: .none)
         if l.style == .paint { return painted(l, setting) }
+        if l.style == .paper { return cut(l, setting) }
         let isInk = l.style == .ink
         if setting.isPale {
             l.ground.open = [colour("#f6f0e2"), colour("#f6f0e2")]
@@ -246,6 +251,32 @@ public struct SceneLook: Equatable, Sendable {
         return l
     }()
 
+    /// Hills cut from sheets of coloured card, and white paper houses.
+    static let paper: SceneLook = {
+        var l = golden
+        l.style = .paper
+        l.sunHeight = 24
+        l.rays = 0
+        l.lineWide = 1.15
+        l.inks = ["#cdbfae", "#f6ecdc", "#fffdf6", "#6b6488", "#fdf8ee"].map(colour)
+        l.trail = colour("#fffdf4")
+        l.trailEdge = SIMD4(colour("#8a7a62"), 0.5)
+        l.paving = colour("#ecd0a4")
+        l.street = SIMD4(colour("#d8c5a6"), 1)
+        l.walls = [colour("#fffaf0"), colour("#efe2cd")]
+        l.roof = colour("#fffdf7")
+        l.lawn = colour("#8fb27c")
+        l.line = colour("#f0442a")
+        l.lift = colour("#243a73")
+        l.lineEdge = colour("#fffdf6")
+        l.lineRim = colour("#6b3a30")
+        l.nameInk = colour("#3a3344")
+        l.nameEdge = SIMD4(colour("#fffaf0"), 0.94)
+        l.signInk = l.nameInk
+        l.signEdge = l.nameEdge
+        return l
+    }()
+
     /// Thick paint in the last light: a warm side and a cool one on everything.
     static let paint: SceneLook = {
         var l = golden
@@ -286,6 +317,26 @@ public struct SceneLook: Equatable, Sendable {
         l.ground = Scenery.paintedSnow
         l.paving = colour("#dcb09c")
         l.trail = colour("#fff6e6")
+        return l
+    }
+
+    /// Finer sheets the higher the land goes.
+    private static func cut(_ look: SceneLook, _ setting: Setting) -> SceneLook {
+        var l = look
+        l.variety = switch setting.place {
+        case .forest: 22
+        case .dryHills, .desert: 24
+        case .highMountain: 28
+        }
+        if setting.isPale {
+            l.ground.open = [colour("#f6f0e2"), colour("#f6f0e2")]
+            (l.trail, l.trailEdge) = (colour("#7a5638"), SIMD4(colour("#fffaf0"), 0.6))
+        }
+        guard setting.isSnowy else { return l }
+        l.variety = 28
+        l.inks = ["#b7c7d8", "#f1f4f7", "#ffffff", "#6377a8", "#ffffff"].map(colour)
+        l.ground = Scenery.paperSnow
+        (l.trail, l.trailEdge) = (colour("#ffffff"), SIMD4(colour("#5f86b4"), 0.7))
         return l
     }
 

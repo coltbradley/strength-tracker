@@ -7,7 +7,7 @@
 // and every name are among the solid things, so clouds and fog cover them.
 //
 // Two looks are made of something else than light and air: ink and wash on
-// paper, and a model on a table (`style.x`). They share the ground, the plants,
+// paper, a model on a table, a painting and hills of paper (`style.x`). They share the ground, the plants,
 // the line and the words, are shaded in "drawn and modelled" near the end, and
 // have one pass after the solid things, `print_f`.
 
@@ -279,6 +279,8 @@ struct Baked {
     let sun = mix(0.45, facing(n) * reach, f.paint.y);
     // A drawing needs no light here, but where the pen goes.
     if (isInk()) { return Baked(vec4f(a, 1.0), vec4f(strokes(xz, 1.0), strokes(xz, 2.3), 0.0, 1.0)); }
+    // Paper needs the height its sheets are cut from, and where they are.
+    if (isPaper()) { return Baked(vec4f(a, 1.0), vec4f((high(xz) + LOWEST) / deepest(), textureSampleLevel(coverT, held, v.uv, 0.0).x, 0.0, 1.0)); }
     return Baked(vec4f(a, textureSampleLevel(openT, held, corner(xz), 0.0).r), vec4f(sun, n.y * 0.5 + 0.5, 0.0, 1.0));
 }
 
@@ -1035,6 +1037,14 @@ struct Side {
 /// What grows on it, then two layers of soil.
 @fragment fn side_f(v: Side) -> Solid {
     let l = 0.62 + 0.38 * max(0.0, dot(normalize(v.n.xz), normalize(f.sun.xz)));
+    if (isPaper()) {
+        // The sheets' edges, as long as there is room between them.
+        let ply = plies(distance(v.p, f.eye.xyz));
+        let wide = fwidth(v.p.y / ply.x);
+        if (v.p.y > sheet(v.p.xz, ply)) { discard; }
+        let line = smoothstep(1.0 - min(0.9, wide * 3.0), 1.0, abs(fract(v.p.y / ply.x) - 0.5) * 2.0) * smoothstep(0.55, 0.3, wide);
+        return solid(f.inks[2].rgb * l * (1.0 - 0.35 * line), 1.0, v.p);
+    }
     let deep = shade(v.p.xz).y - v.p.y;
     let wave = noise(vec3f(v.p.x * 0.6, 0.2, v.p.z * 0.6)).x - 0.5;
     let k = kind(v.p.xz * 0.998, 1.0, 0.0);
@@ -1078,6 +1088,12 @@ fn land(p: vec3f) -> Solid {
         return solid(mix(airy(c, p), c, 0.7 * textureSample(lightT, held, uv).z), edge, p);
     }
     let reach = lit(vec3f(p.x, s.y + 0.012, p.z)) * under(p);
+    if (isPaper()) {
+        let ply = plies(distance(p, f.eye.xyz));
+        let blur = smoothstep(0.30, 0.55, fwidth(p.y / ply.x));
+        if (far > EDGE) { discard; }
+        return paper(p, ply, blur);
+    }
     if (!isInk()) {
         if (far > EDGE) { discard; }
         let k = kind(p.xz, n.y, 0.35);
@@ -1187,11 +1203,132 @@ fn outline(uv: vec2f, wide: f32) -> f32 {
     let q = v.uv - 0.5;
     let point = v.at.xy / f.paint.w;
     if (isPaint()) { return vec4f(rimmed(v.uv, point, c) * (1.0 - dot(q, q) * 0.30) * (1.0 + (grain(point * 0.9) - 0.5) * 0.05), 1.0); }
+    // Between two sheets of paper far apart lies a little shade.
+    if (isPaper()) { return vec4f(c * (1.0 - 0.25 * smoothstep(0.05, 0.5, outline(v.uv, 0.6)) * (1.0 - nearer(v.uv).y)) * (1.0 - dot(q, q) * 0.25), 1.0); }
     if (!isInk()) { return vec4f(c * (1.0 - dot(q, q) * 0.25), 1.0); }
     let shake = (vec2f(grain(point * 0.09), grain(point * 0.09 + 50.0)) - 0.5) * 2.2 * f.paint.w / f.size.xy;
     let o = outline(v.uv + shake, 0.65) * (0.55 + 0.6 * grain(point * 0.05 + 7.0));
     let calm = 1.0 - clamp(nearer(v.uv).y, 0.0, 1.0);
     return vec4f(mix(c * (0.955 + 0.07 * grain(point * 1.1)), f.inks[1].rgb, 0.9 * smoothstep(0.045, 0.16, o) * calm), 1.0);
+}
+
+// MARK: paper
+//
+// Hills cut from sheets of card, `style.z` of them to the highest ground. The
+// ground's own mesh is the shell over them. Its colours go by height: open
+// ground for the lowest sheets, then scrub, then rock, then sand. The inks: the
+// table, the wall, the sheets' edges, shade, snow.
+
+fn isPaper() -> bool { return f.style.x > 3.5; }
+
+/// The heights in the baked picture, 0 to 1, begin so far under the model's 0.
+const LOWEST = 0.2;
+fn deepest() -> f32 { return f.ground.z * 1.05 + 2.0 * LOWEST; }
+
+/// The ground's height without the corners of its cells: four samples. Only for
+/// the baked picture, which has it in one.
+fn high(xz: vec2f) -> f32 {
+    let n = f.steps.zw;
+    let p = clamp((xz / f.ground.xy * 0.5 + 0.5) * (n - 1.0), vec2f(1.0), n - 2.0);
+    let i = floor(p);
+    let t = p - i;
+    let w0 = (1.0 - t) * (1.0 - t) * (1.0 - t) / 6.0;
+    let w1 = (4.0 - 6.0 * t * t + 3.0 * t * t * t) / 6.0;
+    let w3 = t * t * t / 6.0;
+    let g0 = w0 + w1;
+    let g1 = 1.0 - g0;
+    let a = (i - 0.5 + w1 / g0) / n;
+    let b = (i + 1.5 + w3 / g1) / n;
+    return mix(mix(textureSampleLevel(shadeT, held, vec2f(b.x, b.y), 0.0).y, textureSampleLevel(shadeT, held, vec2f(a.x, b.y), 0.0).y, g0.x),
+               mix(textureSampleLevel(shadeT, held, vec2f(b.x, a.y), 0.0).y, textureSampleLevel(shadeT, held, a, 0.0).y, g0.x), g0.y);
+}
+
+fn thick() -> f32 { return f.ground.z / f.style.z; }
+
+/// How thick the sheets are drawn at a distance, and how far every other one of
+/// them has sunk into the one below, 0 to 1: where a step would be lower than
+/// this many pixels two of them become one, slowly, so that nothing flickers.
+fn plies(distance_: f32) -> vec2f {
+    let o = log2(max(1.0, 2.4 * distance_ * f.size.w / thick()));
+    return vec2f(thick() * exp2(floor(o)), smoothstep(0.0, 1.0, fract(o)));
+}
+
+/// The top of the sheet at a place.
+fn sheet(xz: vec2f, ply: vec2f) -> f32 {
+    let b = textureSampleLevel(lightT, held, xz / f.ground.xy * 0.5 + 0.5, 0.0).xy;
+    let h = b.x * deepest() - LOWEST + 2.0 * f.ground.w;
+    let i = floor(h / ply.x);
+    let cut = (i - ply.y * abs(i % 2.0)) * ply.x;
+    // A groomed run is one smooth band of paper, however it lies on the slope.
+    return mix(cut, h - 0.5 * ply.x, f.clouds.w * smoothstep(0.56, 0.44, b.y));
+}
+
+/// From the shell the ray goes on until it is in a sheet, so the steps are
+/// real, with edges that hide what is behind them. `blur` is 1 where a slope
+/// seen from its side has more steps than pixels: there is only their mean.
+fn paper(p: vec3f, ply: vec2f, blur: f32) -> Solid {
+    let step_ = ply.x;
+    let d = normalize(p - f.eye.xyz);
+    let most = step_ * (2.4 + 1.2 * ply.y) / max(-d.y, 0.22);
+    var near = 0.0;
+    // Over the edge of the last sheet there is only its rim.
+    var far = 0.0;
+    if (blur < 1.0) {
+        for (var k = 1; k <= 12; k++) {
+            let t = most * f32(k) / 12.0;
+            if (p.y + d.y * t < sheet(p.xz + d.xz * t, ply)) { far = t; break; }
+            near = t;
+        }
+        near = min(near, far);
+        for (var k = 0; k < 5; k++) {
+            let t = (near + far) * 0.5;
+            if (p.y + d.y * t < sheet(p.xz + d.xz * t, ply)) { far = t; } else { near = t; }
+        }
+    }
+    let q = p + d * far;
+    let uv = q.xz / f.ground.xy * 0.5 + 0.5;
+    let top = sheet(q.xz, ply);
+    let s = shade(q.xz);
+    let k = kind(q.xz, 1.0, 0.0);
+    // Water is one sheet.
+    let dry_ = 1.0 - k.water;
+    // Met at once is on top: only further on can it be an edge.
+    let cut = mix(smoothstep(0.05, 0.12, (top - q.y) / step_) * step(most / 200.0, far), 0.35, blur) * (1.0 - textureSampleLevel(coverT, held, uv, 0.0).z);
+    let share = clamp(top / max(f.ground.z, 0.01), 0.0, 1.0) * 3.0;
+    var c = mix(mix(mix(f.grassA.rgb, f.scrubA.rgb, clamp(share, 0.0, 1.0)), f.rockA.rgb, clamp(share - 1.0, 0.0, 1.0)), f.sandA.rgb, clamp(share - 2.0, 0.0, 1.0));
+    // A town stands on card of its own colour; under snow it is as white as the rest.
+    c = mix(c, f.paving.rgb, k.town * (1.0 - k.snow));
+    c = mix(c, f.lawn.rgb, k.lawn);
+    c = mix(c, f.forestA.rgb, k.wood * 0.86);
+    c = mix(c, f.water.rgb, k.water);
+    // Every other sheet is a little darker.
+    c *= 1.0 + 0.06 * (step(0.5, fract(top / step_ * 0.5 + 0.1)) - 0.5) * dry_ * (1.0 - ply.y) * step(step_, thick() * 1.01) * (1.0 - blur);
+    // Shade from the sheets above it: near and dark at their foot, soft further out.
+    let sun = normalize(f.sun.xz);
+    var dark = 0.3;
+    var close = 1.5;
+    if (blur < 1.0 && dry_ > 0.0) {
+        var most_ = 0.0;
+        var round_ = 0.0;
+        for (var i = 0; i < 6; i++) {
+            let t = step_ * (0.2 + 0.42 * f32(i));
+            let rise = sheet(q.xz + sun * t, ply) - top;
+            most_ = max(most_, smoothstep(0.0, 0.5, rise / step_ - t / step_ * 0.42) * (1.0 - f32(i) / 7.5));
+            let a = f32(i) * 1.0472 + 0.4;
+            round_ += clamp((sheet(q.xz + vec2f(cos(a), sin(a)) * step_ * 0.55, ply) - top) / step_, 0.0, 1.0);
+        }
+        dark = mix(most_, dark, blur);
+        close = mix(round_, close, blur);
+    }
+    let reach = lit(vec3f(q.x, q.y + 0.02, q.z)) * under(q);
+    var l = (1.0 - 0.48 * dark * dry_) * (1.0 - 0.30 * close / 6.0 * dry_) * mix(1.0, mix(0.66, 1.0, reach), f.paint.y);
+    l *= mix(1.0, 0.62 + 0.75 * sloped(vec3f(s.z, sqrt(max(0.0, 1.0 - s.z * s.z - s.w * s.w)), s.w)), 0.55);
+    l = mix(l, max(l, 0.55 + 0.45 * l), k.snow * (1.0 - k.wood));
+    let shaded = mix(f.inks[3].rgb, vec3f(1.0), clamp(l, 0.0, 1.0));
+    let tooth = noise(vec3f(q.xz * 5.1, 0.4)).y * 0.5 + noise(vec3f(q.z * 18.9, 0.7, q.x * 18.9)).y * 0.5;
+    let fall = normalize(s.zw + vec2f(1e-4, 0.0));
+    let edge = mix(c, f.inks[2].rgb, mix(0.55, 0.22, k.wood)) * mix(f.inks[3].rgb, vec3f(1.0), clamp(0.55 + 0.45 * dot(fall, sun), 0.0, 1.0) * mix(0.75, 1.0, reach));
+    return solid(mix(c * shaded * (0.97 + 0.06 * tooth), edge, cut), 1.0, q);
 }
 
 // MARK: painted by hand
@@ -1205,7 +1342,7 @@ fn outline(uv: vec2f, wide: f32) -> f32 {
 // `style.z` is how much their colours vary, `style.w` how many there are, 0 to 1.
 // The inks: shade, the sky's light in it, the haze, the sun's glow, snow.
 
-fn isPaint() -> bool { return f.style.x > 2.5; }
+fn isPaint() -> bool { return f.style.x > 2.5 && f.style.x < 3.5; }
 
 /// Four numbers, 0 to 1, for a cell of the ground.
 fn die(c: vec2i, k: i32) -> vec4f {

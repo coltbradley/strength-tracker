@@ -131,6 +131,8 @@ final class SceneShop: @unchecked Sendable {
         let strip = [4, 4], band = [4, 4, 4, 4]
         pipelines = [
             "bake": try pipeline("whole_v", "bake_f", to: [.rgba8Unorm_srgb, .rg8Unorm]),
+            // Paper keeps the height of the ground beside its colour.
+            "cut": try pipeline("whole_v", "bake_f", to: [.rgba8Unorm_srgb, .rg16Unorm]),
             "plantFoot": try pipeline("plant_foot_v", "foot_f", strip, each: .perInstance, over: true, to: [.r8Unorm]),
             "blockFoot": try pipeline("block_foot_v", "foot_f", [4], over: true, to: [.r8Unorm]),
             "solidFoot": try pipeline("lift_foot_v", "foot_f", [3, 3, 3], over: true, to: [.r8Unorm]),
@@ -251,7 +253,7 @@ final class SceneBase: @unchecked Sendable {
         // once, not in every picture.
         let (width, height) = Self.size(model)
         colour = try shop.texture(.rgba8Unorm_srgb, width, height, usage: [.shaderRead, .renderTarget], mips: true, storage: .private)
-        light = try shop.texture(look.isPainted ? .rgba8Unorm : .rg8Unorm, width, height, usage: [.shaderRead, .renderTarget], mips: true, storage: .private)
+        light = try shop.texture(look.isPainted ? .rgba8Unorm : look.isPaper ? .rg16Unorm : .rg8Unorm, width, height, usage: [.shaderRead, .renderTarget], mips: true, storage: .private)
         coat = look.isPainted ? try shop.texture(.rgba8Unorm_srgb, max(1, width / 2), max(1, height / 2), mips: true, storage: .private) : nil
         if look.isPainted {
             try paint(shop, width, height)
@@ -266,7 +268,7 @@ final class SceneBase: @unchecked Sendable {
         guard let commands = shop.queue.makeCommandBuffer(), let e = commands.makeRenderCommandEncoder(descriptor: pass) else { throw SceneFailure.noMemory }
         let still = SceneFrame.baking(width: width, height: height)
         var numbers = still.numbers(model, look)
-        e.setRenderPipelineState(shop.pipeline("bake"))
+        e.setRenderPipelineState(shop.pipeline(look.isPaper ? "cut" : "bake"))
         e.setFragmentBytes(&numbers, length: numbers.count * 16, index: 0)
         e.setFragmentTexture(shade, index: 1)
         e.setFragmentTexture(cover, index: 3)

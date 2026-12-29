@@ -19,6 +19,16 @@ extension Scenery {
     static let paintedSnow = Ground.flat(open: "#f6ead9", wood: "#24485a", rock: "#9c8088", scrub: "#c9b6b4", sand: "#f6ead9", water: "#2f7f8f",
                                          plants: ["#2a5a5c", "#346a66", "#234c52", "#3f7668", "#346a66", "#346a66", "#8d8698", "#7c7688"])
 
+    /// Sheets of card, coloured by height: the lowest, two between, the highest.
+    private static func sheets(_ low: String, _ middle: String, _ high: String, _ top: String, wood: String, water: String, plants: [String]? = nil) -> Ground {
+        .flat(open: low, wood: wood, rock: high, scrub: middle, sand: top, water: water,
+              plants: plants ?? ["#3f7257", "#4f8465", "#356650", "#5d9070", "#7d9a6c", "#6d8a5f", "#cfc3b0", "#b9ad9b"])
+    }
+
+    /// Paper under snow, in any land.
+    static let paperSnow = sheets("#cfe2f0", "#deebf5", "#eef5fa", "#ffffff", wood: "#3f6f78", water: "#3f7f96",
+                                  plants: ["#2f6068", "#3a6f76", "#28555f", "#447a80", "#3a6f76", "#3a6f76", "#90a0b0", "#8090a0"])
+
     /// Dry grass and dark firs: the hills most runs here are on.
     static let forest = Scenery(
         place: .forest,
@@ -31,6 +41,7 @@ extension Scenery {
             .ink: paper,
             .painted: .flat(open: "#c99a55", wood: "#3f6a50", rock: "#a07a70", scrub: "#9a8f4e", sand: "#e8c489", water: "#2f7f8f",
                             plants: ["#3f7355", "#4f8259", "#33634f", "#66904f", "#8a8f4a", "#74823f", "#a98676", "#8a6c66"]),
+            .paper: sheets("#5f8f86", "#a9bd95", "#ecd9ae", "#fdf8ee", wood: "#4f7f63", water: "#3f7f96"),
         ],
         plants: Plants(few: 0.02),
         air: Air(clouds: 0.66, cloudUp: 1.2, fogTop: 0.16, haze: 0.42, shafts: 0.8))
@@ -47,6 +58,7 @@ extension Scenery {
             .ink: paper,
             .painted: .flat(open: "#d9a457", wood: "#66793f", rock: "#b08470", scrub: "#a88f4a", sand: "#ecca8c", water: "#2f7f8f",
                             plants: ["#4f6f3c", "#66823f", "#43613a", "#7d8c42", "#969048", "#a08a4c", "#ad8a74", "#8f7064"]),
+            .paper: sheets("#e9cfa6", "#eebf8c", "#e69a72", "#d57a62", wood: "#568767", water: "#3f7f96"),
         ],
         plants: Plants(few: 0.03, single: Plant(shape: .round, size: 1.25), conifers: 0.3, scrub: 0.4),
         air: Air(clouds: 0.42, cloudUp: 1.5, fogTop: 0.17, haze: 0.32, shafts: 0.8),
@@ -64,6 +76,7 @@ extension Scenery {
             .ink: washed("#f0cfa0", rock: "#e8ad8a"),
             .painted: .flat(open: "#dc9a62", wood: "#8a8a4c", rock: "#c4613f", scrub: "#c48f58", sand: "#f0cc8e", water: "#2f8f9a",
                             plants: ["#4f7a50", "#66884a", "#437048", "#7f9c54", "#928f50", "#7f8848", "#bf6c4a", "#9c5040"]),
+            .paper: sheets("#f2d3a0", "#eab583", "#d98d62", "#c26a4c", wood: "#8f9a68", water: "#4f97a0"),
         ],
         plants: Plants(few: 0.05, single: .scrub, conifers: 0, scrub: 0.22, stones: 0.03),
         air: Air(clouds: 0.26, cloudUp: 1.8, fogTop: -0.12, billows: 0.12, haze: 0.2, shafts: 0.6, flakes: .dust),
@@ -82,6 +95,7 @@ extension Scenery {
             .ink: paper,
             .painted: .flat(open: "#bd9a5a", wood: "#446f58", rock: "#b58e80", scrub: "#98925a", sand: "#dcc4a4", water: "#2a9a9a",
                             plants: ["#3f7355", "#4f8259", "#33634f", "#66904f", "#8a8f4a", "#74823f", "#a98676", "#8a6c66"]),
+            .paper: sheets("#6d9a80", "#c3bd8d", "#d9a883", "#fdf6ec", wood: "#4f7f63", water: "#3f7f96"),
         ],
         plants: Plants(few: 0.02, single: .stone, scrub: 0.2, stones: 0.09),
         air: Air(clouds: 0.5, cloudUp: 0.8, fogTop: 0.34, haze: 0.2, shafts: 0.9, flakes: .flurry),

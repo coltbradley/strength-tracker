@@ -455,7 +455,7 @@ struct SceneFrameTests {
 
     @Test("every look of the map has a light of its own, whole colours, and a line that stands out")
     func looks() {
-        let all = [SceneLook.of(.standard, dark: false), .of(.standard, dark: true), .of(.tabletop, dark: false), .of(.ink, dark: false), .of(.painted, dark: false)]
+        let all = [SceneLook.of(.standard, dark: false), .of(.standard, dark: true), .of(.tabletop, dark: false), .of(.ink, dark: false), .of(.painted, dark: false), .of(.paper, dark: false)]
         for (i, look) in all.enumerated() {
             #expect(look.back.count == SceneLook.heights.count)
             #expect(!all[(i + 1)...].contains(look))
@@ -465,7 +465,7 @@ struct SceneFrameTests {
         }
         #expect(SceneLook.heights == SceneLook.heights.sorted())
         for land in Scenery.all {
-            for ground in [land.ground(.standard), land.ground(.tabletop), land.ground(.ink), land.ground(.painted)] {
+            for ground in [land.ground(.standard), land.ground(.tabletop), land.ground(.ink), land.ground(.painted), land.ground(.paper)] {
                 let counts = [ground.open.count, ground.wood.count, ground.rock.count, ground.scrub.count, ground.sand.count, ground.plants.count]
                 #expect(counts == [2, 2, 2, 2, 2, 8])
                 // A colour that could not be read shows as pink.
@@ -474,6 +474,26 @@ struct SceneFrameTests {
             }
         }
         #expect(SceneLook.colour("#ffffff") == SIMD3(1, 1, 1) && SceneLook.colour("#000000") == SIMD3(0, 0, 0))
+    }
+}
+
+@Suite("Paper relief")
+struct ScenePaperTests {
+    @Test("every land has twenty sheets or more, high ground the most, and the block shows their edges")
+    func sheets() {
+        func count(_ s: Setting) -> Float { SceneLook.of(.paper, dark: false, s).variety }
+        #expect(Place.allCases.allSatisfy { count(Setting($0)) >= 20 && count(Setting($0)) <= count(Setting(.highMountain)) })
+        #expect(count(Setting(.forest, isSnowy: true)) == count(Setting(.highMountain)))
+        let look = SceneLook.of(.paper, dark: false)
+        #expect(look.hasSides && !look.hasAir && !look.isPainted)
+    }
+
+    @Test("three trees in ten stand, each as it was")
+    func few() {
+        let plants = (0..<100).flatMap { n in (0..<8).map { Float(n * 8 + $0) } }, some = SceneDressing.few(plants)
+        #expect(some.count == 30 * 8)
+        #expect(stride(from: 0, to: some.count, by: 8).allSatisfy { i in Int(some[i]) % 8 == 0 && Array(some[i..<i + 8]) == Array(plants[Int(some[i])..<Int(some[i]) + 8]) })
+        #expect(SceneDressing.few([]).isEmpty)
     }
 }
 

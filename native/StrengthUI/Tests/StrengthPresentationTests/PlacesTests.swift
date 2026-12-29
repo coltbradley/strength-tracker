@@ -97,7 +97,7 @@ struct PlacesTests {
         let look = SceneLook.of(.standard, dark: false, Setting(.forest, isSnowy: true))
         #expect(look.land.snow == 1 && look.flakes == .snow)
         #expect(SceneLook.of(.standard, dark: false, Setting(.desert)).flakes == .dust)
-        for look in [MapLook.ink, .tabletop, .painted] {
+        for look in [MapLook.ink, .tabletop, .painted, .paper] {
             let made = SceneLook.of(look, dark: false, Setting(.forest, isSnowy: true))
             #expect(made.land.snow == 1 && made.flakes.much == 0 && !made.isLight)
             // The same on a dark phone: a sheet of paper stays white there too.
