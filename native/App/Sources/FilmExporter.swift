@@ -469,7 +469,7 @@ final class FilmStudio: @unchecked Sendable {
         let usage: MTLTextureUsage = [.renderTarget, .shaderRead]
         CVMetalTextureCacheCreate(kCFAllocatorDefault, nil, shop.device, [kCVMetalTextureUsage: usage.rawValue] as CFDictionary, &cache)
         guard let cache else { throw SceneFailure.noMemory }
-        let made = Stage(shop: shop, set: set, plan: plan, band: try SceneSet.shape(shop, line.band(look.line, on: base.scene.model)), letters: try shop.buffer(letters),
+        let made = Stage(shop: shop, set: set, plan: plan, band: try SceneSet.shape(shop, line.band(look.line, over: SceneLine.lifts(base.scene.model, look), on: base.scene.model)), letters: try shop.buffer(letters),
                          letterCount: letters.count / 6, targets: try SceneTargets(shop, width: Self.width, height: Self.height), cache: cache)
         stage = made
         self.base = nil

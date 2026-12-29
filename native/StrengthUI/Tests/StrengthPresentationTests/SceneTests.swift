@@ -157,6 +157,44 @@ struct SceneGroundTests {
 
 @Suite("Scene line and names")
 struct SceneLineTests {
+    @Test("strands come together round a tight bend and never turn back on themselves there")
+    func tightBend() throws {
+        let m = try Scene { _, _ in 300 }.model, half = max(0.010, Float(RouteStrands.open * 2.8) * m.unitsPerMetre), step = half * 0.4
+        // Straight on, round within half the width of the line, and back beside it.
+        var way = (0..<60).map { SIMD3<Float>(Float($0 - 60) * step, 0, 0) }
+        way += (0...6).map { let a = Float($0) / 6 * .pi; return SIMD3(sine(a) * half / 2, 0, (1 - cosine(a)) * half / 2) }
+        way += (1...60).map { SIMD3(-Float($0) * step, 0, half) }
+        func worst(_ line: [SceneLine.Drawn]) -> Float {
+            let at = line.indices.map { i -> SIMD2<Float> in
+                let d = line[min(i + 1, line.count - 1)].at - line[max(i - 1, 0)].at, n = max(1e-9, flatLength(SIMD2(d.x, d.z)))
+                return SIMD2(line[i].at.x, line[i].at.z) + SIMD2(-d.z, d.x) / n * line[i].lane * 2 * half
+            }
+            return line.indices.dropFirst().map { i in
+                let d = line[i].at - line[i - 1].at, by = at[i] - at[i - 1]
+                return (d.x * by.x + d.z * by.y) / max(1e-9, flatLength(SIMD2(d.x, d.z)))
+            }.min() ?? 0
+        }
+        for lane in [Float(1), -1] {
+            let line = way.map { SceneLine.Drawn(at: $0, lane: lane, wide: 0.64) }, calm = SceneLine.smooth(line, m)
+            if lane > 0 { #expect(worst(line) < -half * 0.3) }
+            #expect(worst(calm) > -half * 0.1)
+            #expect(calm.count == line.count && calm.first?.at.x == line.first?.at.x && calm.last?.at.x == line.last?.at.x)
+            // Away from the bend nothing changes.
+            #expect(abs(calm[20].lane - lane) < 1e-3 && abs(calm[20].at.x - line[20].at.x) < 1e-3)
+        }
+        let once = way.map { SceneLine.Drawn(at: $0) }
+        #expect(SceneLine.smooth(once, m) == once)
+    }
+
+    #if DEBUG
+    @Test("the city run by hand is a run that ends on ground it began on")
+    func cityRun() throws {
+        let detail = FixtureReads.cityDetail, route = try #require(detail.route.flatMap(RouteDrawing.init))
+        #expect(abs(route.lengths.compactMap(\.last).reduce(0, +) - (detail.activity?.distanceM ?? 0)) < 200)
+        #expect(route.passes() != nil && !FixtureReads.hasCity)
+    }
+    #endif
+
     @Test("the band lies on the ground and faces outward")
     func band() throws {
         let s = try Scene()
@@ -275,6 +313,41 @@ struct SceneLineTests {
             for b in places[(i + 1)...] {
                 #expect(a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y)
             }
+        }
+    }
+}
+
+@Suite("Words that stand in the scene")
+struct SceneSignsTests {
+    @Test("a plate at the run's start is never cut at the edge of the picture")
+    func plates() throws {
+        let s = try Scene(), width: Float = 393, height: Float = 700, home = TerrainCamera.opening(s.model, width: width, height: height)
+        var moved = 0, seen = 0
+        for turn in 0..<24 {
+            for far in [0.35, 0.6, 1] as [Float] {
+                var c = home
+                c.turn += Float(turn) * .pi / 12
+                c.distance *= far
+                for sign in SceneSigns.standing(s.model, camera: c, width: width, height: height, names: true, scale: 0.32 * 3, advance: advance) where sign.lines[0].plate {
+                    let x = try #require(c.screen(sign.at, width: width, height: height)).x, half = advance(sign.lines[0]) * sign.scale / 2
+                    guard x >= 0, x <= width else { continue }
+                    seen += 1
+                    if sign.aside != 0 { moved += 1 }
+                    #expect(x + sign.aside - half >= 0 && x + sign.aside + half <= width)
+                }
+            }
+        }
+        #expect(seen > 20 && moved > 0)
+    }
+
+    @Test("on a model and on paper the plates are quiet: only their rim is the line's colour")
+    func quiet() throws {
+        let s = try Scene(), item = WordItem("Start", size: 40, weight: 700, edge: 5, plate: true), words = SceneWords([item], advance: advance)
+        let sign = SceneSigns.Shown(at: s.line.pieces[0][0], strength: 1, lines: [item], post: 9, scale: 0.32)
+        for look in [SceneLook.golden, .model, .ink] {
+            let corners = SceneSigns.corners([sign], words: words, look: look), last = Array(corners.suffix(16))
+            #expect(corners.count == 16 * 6 * (look.isLight ? 2 : 3))
+            #expect((last[13] == look.line.y) == look.isLight)
         }
     }
 }
