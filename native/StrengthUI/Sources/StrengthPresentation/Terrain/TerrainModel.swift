@@ -58,8 +58,6 @@ public struct TerrainModel: Sendable {
     let lanes: [[Lane]]
     /// The same for `tints`, piece for piece.
     let tintLanes: [TintKind: [[[Lane]]]]
-    /// The parts of a ski day that were ridden and not skied, and how each is drawn.
-    let ridden: [(line: [SIMD3<Float>], lanes: [Lane])]
     /// Most important first: a later one gives way where two would overlap.
     public let labels: [TerrainLabel]
 
@@ -73,6 +71,8 @@ public struct TerrainModel: Sendable {
     let landmarks: [Landed]
     /// Its bridges. A run over one is up there, not on the water.
     private(set) var decks: [Deck]
+    /// A ski day's runs, lifts and climbs, where on `line` each begins and ends.
+    let legs: [Leg]
     public var columns: Int { box.columns }
     public var rows: Int { box.rows }
     /// The top of the highest ground, in the model's units.
@@ -154,6 +154,7 @@ public struct TerrainModel: Sendable {
         self.line = line
         around = Self.around(line) ?? SIMD3(0, 0, Self.size / 2)
         lanes = route.strands == nil ? [] : whole.map(\.lanes)
+        legs = Self.legs(route, line, spot: spot)
         var tints: [TintKind: [(band: TintBand, line: [[SIMD3<Float>]])]] = [:], tintLanes: [TintKind: [[[Lane]]]] = [:]
         for tint in route.tints where tints[tint.kind] == nil {
             let bands = tint.bands.enumerated().map { i, band in (band, followed(tint.lines.filter { $0.band == i }.flatMap { laid($0.line, $0.on) })) }.filter { !$0.1.isEmpty }
@@ -161,7 +162,6 @@ public struct TerrainModel: Sendable {
             tintLanes[tint.kind] = bands.map { $0.1.map(\.lanes) }
         }
         (self.tints, self.tintLanes) = (tints, tintLanes)
-        ridden = followed(route.legs.filter { $0.kind == .lift }.flatMap { leg in zip(leg.lines, leg.on).flatMap { laid($0, $1) } })
         self.decks = decks
 
         var labels: [TerrainLabel] = []
@@ -361,6 +361,47 @@ public struct TerrainModel: Sendable {
     }
 
     // MARK: the run
+
+    struct Leg: Equatable, Sendable {
+        var id: Int
+        var kind: SkiKind
+        /// A piece of `line` and a point of it.
+        var from: SIMD2<Int>
+        var to: SIMD2<Int>
+        /// How long a film shows it.
+        var seconds: Float
+    }
+
+    /// The ends of each leg on the drawn line: near where its share of the way says, the closest point.
+    private static func legs(_ route: RouteDrawing, _ line: [[SIMD3<Float>]], spot: (RouteDrawing.Point) -> SIMD2<Float>) -> [Leg] {
+        guard !route.legs.isEmpty else { return [] }
+        var along: [Float] = [], places: [SIMD2<Int>] = [], far: Float = 0
+        for (p, piece) in line.enumerated() {
+            for i in piece.indices {
+                if i > 0 { far += flat(piece[i - 1], piece[i]) }
+                along.append(far)
+                places.append(SIMD2(p, i))
+            }
+        }
+        let lengths = route.lines.map { l in zip(l, l.dropFirst()).reduce(0.0) { $0 + hypot($1.0.x - $1.1.x, $1.0.y - $1.1.y) } * route.metresPerUnit }, whole = max(lengths.reduce(0, +), 1)
+        func find(_ at: Int, _ metres: Double, _ p: RouteDrawing.Point) -> SIMD2<Int> {
+            let share = Float((lengths.prefix(at).reduce(0, +) + metres) / whole) * far, near = far * 0.02 + 0.05, q = spot(p)
+            var best = 0, least = Float.infinity
+            for i in along.indices where abs(along[i] - share) < near {
+                let o = Self.line(line, places[i]), d = flatLength(SIMD2(o.x, o.z) - q) + abs(along[i] - share) * 0.05
+                if d < least { (best, least) = (i, d) }
+            }
+            return least < .infinity ? places[best] : places[along.indices.min { abs(along[$0] - share) < abs(along[$1] - share) }!]
+        }
+        return zip(route.legs, route.filmSeconds).compactMap { leg, seconds -> Leg? in
+            guard let first = leg.on.first, let last = leg.on.last, let a = leg.lines.first?.first, let b = leg.lines.last?.last else { return nil }
+            let from = find(first.line, first.from, a), to = find(last.line, last.to, b)
+            guard from.x < to.x || from.x == to.x && from.y < to.y else { return nil }
+            return Leg(id: leg.id, kind: leg.kind, from: from, to: to, seconds: Float(seconds))
+        }
+    }
+
+    private static func line(_ line: [[SIMD3<Float>]], _ at: SIMD2<Int>) -> SIMD3<Float> { line[at.x][at.y] }
 
     /// Points close enough together that the line follows every fold of the
     /// ground, broken where there is no ground to lie on.

@@ -51,28 +51,36 @@ public struct Fitness: Equatable, Sendable {
         public var activityId: String
     }
 
-    /// Speed at one heart rate; nil when too few runs can say.
-    public var speed: Trend?
-    /// "145 bpm".
-    public var bpm: String?
+    /// Pace at the top of zone 2, and at threshold where the runs can say; empty when too few can.
+    public var held: [Held]
+    /// A better number for a zone is waiting for the athlete.
+    public var suggestion: String?
     /// Heart rate over long runs.
     public var drift: Trend?
     /// Why a trend is not here.
-    public var speedMissing: String
+    public var heldMissing: String
     public var driftMissing: String
     public var distances: [Best]
     public var times: [Best]
     /// Which runs heart rate was taken from.
     public var hearts: String
     public var criticalSpeed: Fact?
+    /// What `speed` is made of, for our own VO2 max.
+    var steady: OwnVO2Max.Steady?
+    /// VO2 max two ways, held against `speed`.
+    public var watch: WatchVO2Max?
+    /// Watts at the heart rate of `held`, and what hard running gave; nil when no run has power.
+    public var power: PowerTrend?
     public var runs: Int
 
+    /// The numbers that hard running gives, and what would make them surer.
+    public var criticals: [Fact] { [criticalSpeed, power?.critical].compactMap { $0 } }
+
     static let fewest = 3
-    /// Six minutes on the level near that heart rate, and how near.
-    static let enough = 360.0, near = 7.5
 
     public static let title = "Are you getting fitter?"
-    public static let speedTitle = "Speed at the same heart rate"
+    /// Where pace and power share the card.
+    public static let edgeTitle = "At the top of your zone 2", heartTitle = "At the same heart rate", wattsTitle = "Power at the same heart rate"
     public static let driftTitle = "Heart rate over long runs"
     public static let effortsTitle = "Best efforts"
     public static let effortsNote = "The quickest stretch inside any run, stops included. A stretch that ends more than 1% lower than it began was run downhill, and is left out."
@@ -80,41 +88,43 @@ public struct Fitness: Equatable, Sendable {
     /// Read under "How this is worked out".
     public static let meaning = [
         "Heart rate is only used from runs where a chest strap was worn: you said so, or the file has beat-to-beat times. A watch on the wrist is too far off to compare months by.",
-        "Speed at the same heart rate is read on ground under 2.5% steep, after the first ten minutes and within the first 70, without stops. The heart rate is the one you run most at in this time. Road and trail are never mixed.",
-        "Heat, tired legs, coffee and rough ground move it too, so single dots say little.",
+        "Pace at a heart rate is read on ground under 2.5% steep, after the first ten minutes and within the first 70, without stops. Road and trail are never mixed. Warm air by the watch, and how far into the run it was, are taken off as far as your own runs bear them out.",
+        "The heart rate is the top of your zone 2 as it is now, for all the months, so a zone that is moved never looks like a change of pace.",
+        "Tired legs, coffee and rough ground move it too, so single dots say little. How much your form comes and goes is learned from your own runs, and the band is as wide as that asks. A change is only said when it is at least 1.5% and more than twice what your runs leave open. In made-up years of runs, someone who does not change heard of one at most 1 or 2 times in 100. A gain of 8% over six months was found in about 9 of 10, one of 5% in half by the end of a year. With less than a year of runs it takes longer, and the size said is on the small side.",
         "Over long runs, the last third is held against the first on slopes that are alike, as on a run's own page. A long run is an hour and a half or more.",
-        "A change is only said when the first and last third of this time differ by more than your runs usually differ from each other, and by more than chance would give 1 time in 100.",
-        "Your watch's VO2 max is not here: it is not among what is saved from it.",
-    ]
+        "Over long runs, a change is only said when the first and last third of this time differ by more than your runs usually differ from each other, and by more than chance would give 1 time in 100.",
+    ] + WatchVO2Max.meaning
 
     /// `runs` are those of the range, `digests` what is known of them.
-    public static func build(_ digests: [FitnessDigest], runs: [LongRun], anchors: [RunAnchor] = [], range: LookBack, today: String, timeZone: TimeZone) -> Fitness {
-        let made = Dictionary(digests.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        let since = range.since(today).flatMap(Dates.dayNumber) ?? .min
-        let all = runs.compactMap { r -> Run? in
-            guard let d = made[r.id], let at = Dates.instant(r.startedAt) else { return nil }
-            let day = Dates.localDay(at, timeZone)
-            return day >= since ? Run(run: r, digest: d, day: day, isStrap: HeartSource.of(r).isStrap) : nil
-        }.sorted { ($0.day, $0.run.startedAt, $0.run.id) < ($1.day, $1.run.startedAt, $1.run.id) }
-
-        let straps = all.filter(\.isStrap)
+    public static func build(_ digests: [FitnessDigest], runs: [LongRun], anchors: [RunAnchor] = [], zones: AthleteZones? = nil, range: LookBack, today: String, timeZone: TimeZone) -> Fitness {
+        let since = range.since(today).flatMap(Dates.dayNumber) ?? .min, known = known(digests, runs, timeZone)
+        let all = known.filter { $0.day >= since }, straps = all.filter(\.isStrap)
         let hearts = straps.isEmpty ? "None of these \(TrendsText.count(all.count, "run")) shows a chest strap, so nothing is made of their heart rate."
             : "Heart rate from the \(straps.count) of \(TrendsText.count(all.count, "run")) with a chest strap."
-        // The kind of ground with the most to say.
-        let kinds = Dictionary(grouping: straps.filter { !Sport.isIndoor($0.run.sport) }) { $0.run.sport == "trail_run" }
-        let found = [false, true].compactMap { trail in kinds[trail].flatMap { speeds($0) }.map { (trail, $0) } }.max { $0.1.runs.count < $1.1.runs.count }
-        var out = Fitness(speedMissing: straps.isEmpty ? hearts : "It takes \(fewest) runs with a chest strap and a few minutes on level ground at one heart rate.",
+        var out = Fitness(held: held(known.filter(\.isStrap), edges: HeartEdges(zones), since: since, today: Dates.dayNumber(today) ?? .max, today),
+                          heldMissing: straps.isEmpty ? hearts : "It takes \(fewest) runs with a chest strap and a few minutes on level ground near one heart rate.",
                           driftMissing: straps.isEmpty ? hearts : "It takes \(fewest) runs of an hour and a half or more with a chest strap, on ground that is alike early and late.",
                           distances: [], times: [], hearts: hearts, runs: all.count)
-        if let (trail, s) = found, s.runs.count >= fewest {
-            out.bpm = "\(s.bpm) bpm"
-            out.speed = speed(s, isTrail: trail, today, timeZone)
+        // On a trail the ground, and not the lungs, decides how fast one runs.
+        if let h = out.held.first, !h.isTrail {
+            let metres = DistanceUnit.current.metres
+            out.steady = .init(bpm: h.bpm, runs: h.dots.map { .init(day: $0.day, speed: metres / $0.value) },
+                               lines: h.lines.map { $0.levels.map { .init(day: $0.day, speed: metres / $0.value) } })
         }
         let long = straps.compactMap { r in r.digest.perBeat.map { (r, $0) } }
         if long.count >= fewest { out.drift = drift(long, today, timeZone) }
         (out.distances, out.times) = bests(all, today)
         out.criticalSpeed = RunIntensityModel.anchorFacts(anchors.filter { $0.anchor == "critical_speed" }).0.first
+        out.power = PowerTrend.build(all.map(\.digest), runs: all.map(\.run), anchors: anchors, held: out.held.first, today: today, timeZone: timeZone)
         return out
+    }
+
+    static func known(_ digests: [FitnessDigest], _ runs: [LongRun], _ timeZone: TimeZone) -> [Run] {
+        let made = Dictionary(digests.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        return runs.compactMap { r -> Run? in
+            guard let d = made[r.id], let at = Dates.instant(r.startedAt) else { return nil }
+            return Run(run: r, digest: d, day: Dates.localDay(at, timeZone), isStrap: HeartSource.of(r).isStrap)
+        }.sorted { ($0.day, $0.run.startedAt, $0.run.id) < ($1.day, $1.run.startedAt, $1.run.id) }
     }
 
     struct Run {
@@ -123,67 +133,16 @@ public struct Fitness: Equatable, Sendable {
         var day: Int
         var isStrap: Bool
         func when(_ today: String) -> String {
-            let at = Dates.day(Dates.day(fromNumber: day), today: today), name = run.name?.trimmingCharacters(in: .whitespaces) ?? ""
-            return "\(at) · \(name.isEmpty ? Sport.label(run.sport) : name)"
+            Fitness.when(run, day, today)
         }
     }
 
-    // MARK: speed at one heart rate
-
-    /// Metres a second in each run at `bpm`.
-    static func speeds(_ runs: [Run]) -> (bpm: Int, runs: [(run: Run, speed: Double)])? {
-        // The one run most at: the middle of all the level minutes.
-        let all = runs.flatMap(\.digest.level).sorted { $0.bpm < $1.bpm }, whole = all.reduce(0) { $0 + $1.seconds }
-        guard whole > 0 else { return nil }
-        var sum = 0.0, middle = 0.0
-        for l in all where sum < whole / 2 {
-            sum += l.seconds
-            middle = l.bpm
-        }
-        let bpm = Int((middle / 5).rounded()) * 5, at = Double(bpm)
-        func some(_ r: Run) -> [FitnessDigest.Level] { r.digest.level.filter { abs($0.bpm - at) <= near && $0.metres > 0 } }
-        // How much quicker a beat more is, within a run and over all of them; little to go on leans on proportion.
-        var up = 0.0, across = 0.0
-        for r in runs {
-            let l = some(r), n = l.reduce(0) { $0 + $1.seconds }
-            guard l.count > 1 else { continue }
-            let b = l.reduce(0) { $0 + $1.bpm * $1.seconds } / n, v = l.reduce(0) { $0 + $1.metres } / n
-            for x in l {
-                up += x.seconds * (x.bpm - b) * (x.metres / x.seconds - v)
-                across += x.seconds * (x.bpm - b) * (x.bpm - b)
-            }
-        }
-        let usual = all.reduce(0) { $0 + $1.metres } / whole / at, lean = 60_000.0
-        let slope = min(2 * usual, max(0, (up + lean * usual) / (across + lean)))
-        let found = runs.compactMap { r -> (Run, Double)? in
-            let l = some(r), n = l.reduce(0) { $0 + $1.seconds }
-            guard n >= enough else { return nil }
-            return (r, l.reduce(0) { $0 + $1.metres - slope * ($1.bpm - at) * $1.seconds } / n)
-        }
-        return (bpm, found)
+    static func when(_ run: LongRun, _ day: Int, _ today: String) -> String {
+        let at = Dates.day(Dates.day(fromNumber: day), today: today), name = run.name?.trimmingCharacters(in: .whitespaces) ?? ""
+        return "\(at) · \(name.isEmpty ? Sport.label(run.sport) : name)"
     }
 
-    private static func speed(_ s: (bpm: Int, runs: [(run: Run, speed: Double)]), isTrail: Bool, _ today: String, _ zone: TimeZone) -> Trend {
-        let unit = DistanceUnit.current
-        let dots = s.runs.map { Dot(id: $0.run.run.id, day: $0.run.day, value: unit.seconds($0.speed)) }
-        let usual = dots.reduce(0) { $0 + $1.value } / Double(dots.count)
-        let change = MonthsChange.of(dots.map { .init(day: $0.day, value: $0.value) }, least: usual * 0.02)
-        let sentence: String
-        if let c = change {
-            // As the two paces are written, so the difference is theirs.
-            let by = Int(c.late.mean.rounded()) - Int(c.early.mean.rounded())
-            sentence = c.isClear ? "At \(s.bpm) bpm you run about \(abs(by)) s\(unit.paceSymbol) \(by < 0 ? "quicker" : "slower") than at the start of this time: \(unit.pace(seconds: c.early.mean)) then, \(unit.pace(seconds: c.late.mean)) now."
-                : "At \(s.bpm) bpm, no clear change: \(unit.pace(seconds: usual)) on average, and one run differs from the next by about \(Int(c.scatter.rounded())) s."
-        } else {
-            sentence = "At \(s.bpm) bpm you run \(unit.pace(seconds: usual)) on average. Too few runs yet to say whether it changes."
-        }
-        let rows = s.runs.reversed().enumerated().map { WeekText(monday: $0, title: $1.run.when(today), text: unit.pace($1.speed) ?? "") }
-        return Trend(sentence: sentence, key: "Each dot is one \(isTrail ? "trail run" : "road run"): its pace at \(s.bpm) bpm. Higher is quicker.",
-                     dots: dots, levels: levels(change), axis: MonthAxis(dots.map(\.day)), rows: rows,
-                     spoken: "\(speedTitle), \(TrendsText.count(dots.count, "run")). \(sentence)")
-    }
-
-    private static func levels(_ c: MonthsChange?) -> [Level] {
+    static func levels(_ c: MonthsChange?) -> [Level] {
         guard let c, c.isClear else { return [] }
         return [c.early, c.late].map { Level(from: $0.days.lowerBound, to: $0.days.upperBound, value: $0.mean) }
     }

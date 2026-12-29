@@ -51,8 +51,8 @@ public struct SceneLook: Equatable, Sendable {
     var landmarkCalm: Float = 0.12
     var lawn = colour("#6f8a3c")
     public var line = colour("#ff5a1f")
-    /// Where the line went up in a lift.
-    var lift = colour("#3d9bff")
+    /// Where the line went up in a lift: up is never drawn like down.
+    public var lift = colour("#3d9bff")
     /// Beside the line, and beside that. No one edge keeps 3 to 1 on every
     /// ground: these two are so far apart that one of them always does.
     var lineEdge = colour("#1c1410")

@@ -23,7 +23,7 @@
 // write for a connection the server, or the other kind of device, pulls.
 //
 // The token is never logged; neither is a body.
-import { type GarminActivitySummary, sha256Hex, type WeightSample } from "./garmin.ts";
+import { type GarminActivitySummary, sha256Hex, type Vo2MaxDay, type WeightSample } from "./garmin.ts";
 import { json, readBounded } from "./http.ts";
 import {
   backfillRoutes,
@@ -111,6 +111,8 @@ export function validateStatusPatch(raw: unknown, by: DeviceKind = "mac"): Statu
       case "key_expires_at":
       case "activities_pending_from":
       case "retry_after":
+      case "vo2max_ask_after":
+      case "threshold_ask_after":
         out[k] = nullable(v, (x) => instant(x, k));
         break;
       case "wellness_through":
@@ -118,6 +120,7 @@ export function validateStatusPatch(raw: unknown, by: DeviceKind = "mac"): Statu
       case "wellness_backfill_next":
       case "wellness_backfill_from":
       case "weight_pending_from":
+      case "vo2max_through":
         out[k] = nullable(v, (x) => day(x, k));
         break;
       case "last_error":
@@ -166,6 +169,21 @@ export function validateWellnessRows(raw: unknown, now = new Date()): Omit<Welln
       hrv_overnight_ms: hrv === null ? null : Math.round((hrv as number) * 10) / 10,
       sleep_s: sleep as number | null,
     };
+  });
+}
+
+/** VO2 max days as parseVo2Max produces them. */
+export function validateVo2MaxRows(raw: unknown, now = new Date()): Vo2MaxDay[] {
+  if (!Array.isArray(raw) || raw.length > MAX_WELLNESS_ROWS) throw new Invalid(`rows must be an array of at most ${MAX_WELLNESS_ROWS}`);
+  const days = new Set<string>();
+  return raw.map((r, i) => {
+    if (!isObj(r)) throw new Invalid(`row ${i} is not an object`);
+    const v = r.vo2max_running;
+    if (!(typeof v === "number" && v >= 10 && v < 99.95)) throw new Invalid(`row ${i}: vo2max_running`);
+    const d = day(r.day, `row ${i} day`, now);
+    if (days.has(d)) throw new Invalid(`row ${i}: ${d} twice`);
+    days.add(d);
+    return { day: d, vo2max_running: Math.round(v * 10) / 10 };
   });
 }
 
@@ -341,6 +359,18 @@ export async function handleMac(req: Request, path: string, store: Store, deps: 
         const rows = validateWellnessRows(body.rows, now);
         if (rows.length) await store.upsertWellness(rows.map((r) => ({ ...r, user_id: userId })));
         out = { upserted: rows.length };
+        break;
+      }
+      case "vo2max": {
+        const rows = validateVo2MaxRows(body.rows, now);
+        if (rows.length) await store.upsertVo2Max(userId, rows);
+        out = { upserted: rows.length };
+        break;
+      }
+      case "threshold": {
+        const bpm = body.bpm;
+        if (!(Number.isInteger(bpm) && (bpm as number) >= 80 && (bpm as number) <= 230)) throw new Invalid("bpm");
+        out = { proposed: await store.proposeThreshold(userId, bpm as number) };
         break;
       }
       case "weight": {

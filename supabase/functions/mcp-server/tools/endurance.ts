@@ -338,7 +338,8 @@ export function registerGetWellness(server: McpServer, db: Db, ctx: RequestConte
               .range(page * WELLNESS_PAGE, (page + 1) * WELLNESS_PAGE - 1),
             "wellness",
           ) as unknown as WellnessRow[];
-          rows.push(...got);
+          // A day the watch only made a VO2 max on has none of these three.
+          rows.push(...got.filter((r) => r.resting_hr !== null || r.hrv_overnight_ms !== null || r.sleep_s !== null));
           if (got.length < WELLNESS_PAGE) break;
         }
         const verdicts = await originVerdicts(db, rows.map((r) => r.origin));

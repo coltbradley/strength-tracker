@@ -11,13 +11,21 @@ struct TerrainView: UIViewRepresentable {
     let returns: Int
     let here: RouteDrawing.Place?
     let rival: RouteDrawing.Place?
+    /// The playhead playing: the view goes along.
+    let play: RoutePlay?
+    /// The map is under the person's own hand.
+    let isFree: Bool
+    /// A finger moved the map.
+    let taken: () -> Void
     let tapped: () -> Void
 
     func makeUIView(context: Context) -> TerrainStage { TerrainStage(set, tint: tint, gradesAreDark: gradesAreDark, returns: returns) }
 
     func updateUIView(_ view: TerrainStage, context: Context) {
         view.tapped = tapped
+        view.taken = taken
         view.wear(set, tint: tint, gradesAreDark: gradesAreDark)
+        view.follow(play, isFree: isFree)
         view.whole(returns)
         view.mark(here, rival: rival)
     }
@@ -36,6 +44,7 @@ final class TerrainStage: UIView, UIGestureRecognizerDelegate, MTKViewDelegate {
 
     /// One tap; two show the whole run.
     var tapped: (() -> Void)?
+    var taken: (() -> Void)?
     private let painter: TerrainPainter
     private let dot = PlayheadDot(), rivalDot = PlayheadDot(isRival: true)
     private var marked: RouteDrawing.Place?
@@ -53,6 +62,24 @@ final class TerrainStage: UIView, UIGestureRecognizerDelegate, MTKViewDelegate {
     private var lastTick: CFTimeInterval = 0
     private var lastTouch: CFTimeInterval = 0
     private weak var acrossPan: UIPanGestureRecognizer?
+
+    /// The way along with the playhead, and how far the day had played when it was planned.
+    private struct Along {
+        let path: FollowPath
+        let gone: Double
+        /// The view it takes over from, a moment later.
+        let from: TerrainCamera
+        let since: CFTimeInterval
+    }
+
+    private var play: RoutePlay?
+    private var isFree = false
+    private var along: Along?
+    private var planning: Task<Void, Never>?
+    private var sight: (set: SceneSet, map: SceneSight)?
+    /// Coming slowly after a dot that was dragged out of sight.
+    private var after: (camera: SlowCamera, goal: TerrainCamera)?
+    private var lastCut: CFTimeInterval = 0
 
     private var view: MTKView { painter.view }
     private var model: TerrainModel { painter.model }
@@ -77,7 +104,7 @@ final class TerrainStage: UIView, UIGestureRecognizerDelegate, MTKViewDelegate {
         accessibilityCustomActions = [
             action("Turn left") { stage in stage.change { $0.turn -= .pi / 4 } },
             action("Turn right") { stage in stage.change { $0.turn += .pi / 4 } },
-            action(TerrainText.whole) { stage in stage.goHome() },
+            action(TerrainText.whole) { stage in stage.tappedTwice() },
         ]
         for name in [UIApplication.willResignActiveNotification, UIApplication.didBecomeActiveNotification,
                      UIAccessibility.reduceMotionStatusDidChangeNotification, .NSProcessInfoPowerStateDidChange] {
@@ -125,6 +152,94 @@ final class TerrainStage: UIView, UIGestureRecognizerDelegate, MTKViewDelegate {
         marked = place
         rival = other
         putDot()
+        keepInSight()
+    }
+
+    // MARK: along with the playhead
+
+    /// The playhead plays or was stopped, or the map changed hands.
+    func follow(_ now: RoutePlay?, isFree nowFree: Bool) {
+        guard now != play || nowFree != isFree else { return }
+        play = now
+        isFree = nowFree
+        stand()
+        guard !isFree else { return }
+        if play != nil, !UIAccessibility.isReduceMotionEnabled { plan() } else { keepInSight() }
+    }
+
+    /// The view stays where it is.
+    private func stand() {
+        planning?.cancel()
+        planning = nil
+        along = nil
+        after = nil
+    }
+
+    /// The way for the rest of the day, worked out off the main thread while the view stands.
+    private func plan() {
+        guard let play, let camera, width > 80, height > 80 else { return }
+        move = nil
+        isWhole = false
+        let set = painter.worn, kept = sight.flatMap { $0.set === set ? $0.map : nil }, gone = play.started.duration(to: .now) / .seconds(1), size = (width, height)
+        planning = Task { [weak self] in
+            let made = await Task.detached(priority: .userInitiated) {
+                let sight = kept ?? SceneSight(set.base.scene.model, set.dressing)
+                return (sight, FollowLive.path(play, set.base.scene.model, sight, from: camera, gone: gone, width: size.0, height: size.1))
+            }.value
+            guard !Task.isCancelled, let self else { return }
+            self.planning = nil
+            self.sight = (set, made.0)
+            guard let path = made.1 else { return }
+            self.along = Along(path: path, gone: gone, from: camera, since: CACurrentMediaTime())
+            self.runClock()
+        }
+    }
+
+    /// Dragged by hand, or with Reduce Motion: only when the dot could not be
+    /// seen does the view come after it, slowly, or with Reduce Motion in one cut.
+    private func keepInSight() {
+        guard !isFree, along == nil, planning == nil, move == nil, let marked, let camera, width > 80, height > 80, let spot = model.ground(at: marked) else { return }
+        let set = painter.worn
+        guard let sight, sight.set === set else {
+            planning = Task { [weak self] in
+                let made = await Task.detached(priority: .userInitiated) { SceneSight(set.base.scene.model, set.dressing) }.value
+                guard !Task.isCancelled, let self else { return }
+                self.planning = nil
+                self.sight = (set, made)
+                self.keepInSight()
+            }
+            return
+        }
+        guard let goal = FollowLive.seeing(spot, from: after?.goal ?? camera, sight.map, width: width, height: height) else { return }
+        isWhole = false
+        guard UIAccessibility.isReduceMotionEnabled else {
+            after = (after?.camera ?? SlowCamera(camera), goal)
+            return runClock()
+        }
+        let now = CACurrentMediaTime(), rest = lastCut + 3 - now
+        if rest > 0 {
+            planning = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(rest))
+                guard !Task.isCancelled, let self else { return }
+                self.planning = nil
+                self.keepInSight()
+            }
+            return
+        }
+        lastCut = now
+        let fade = CATransition()
+        fade.type = .fade
+        fade.duration = 0.4
+        layer.add(fade, forKey: "cut")
+        self.camera = goal
+        show()
+    }
+
+    /// A finger, or a wish for another view: the map is the person's from here on.
+    private func take() {
+        stand()
+        guard marked != nil, !isFree else { return }
+        taken?()
     }
 
     /// Over the picture, where the ground of that moment is in it.
@@ -161,6 +276,8 @@ final class TerrainStage: UIView, UIGestureRecognizerDelegate, MTKViewDelegate {
                 far.distance *= 1.3
                 camera = far
                 go(to: first, in: 1.6)
+                // Opened while it plays.
+                if play != nil, !isFree { plan() }
             }
         }
         show()
@@ -178,8 +295,11 @@ final class TerrainStage: UIView, UIGestureRecognizerDelegate, MTKViewDelegate {
         laid = (bounds.size, middle)
         guard let old, let now = camera else { return false }
         guard old.size != bounds.size else { return true }
-        let isTurn = MapPlaces.isTurn(from: old.size, to: bounds.size), wasMoving = move != nil
+        let isTurn = MapPlaces.isTurn(from: old.size, to: bounds.size), wasMoving = move != nil, wasFollowing = along != nil || planning != nil && play != nil
         move = nil
+        stand()
+        // The new shape of the picture needs a way of its own.
+        defer { if wasFollowing { plan() } else { keepInSight() } }
         if isWhole, isTurn || wasMoving {
             camera = home
         } else {
@@ -198,6 +318,7 @@ final class TerrainStage: UIView, UIGestureRecognizerDelegate, MTKViewDelegate {
 
     private func goHome() {
         guard camera != nil else { return }
+        stand()
         if UIAccessibility.isReduceMotionEnabled {
             let first = home
             change { $0 = first }
@@ -245,6 +366,16 @@ final class TerrainStage: UIView, UIGestureRecognizerDelegate, MTKViewDelegate {
             painter.stale = true
             if share >= 1 { self.move = nil }
         }
+        if let along, let play {
+            let gone = play.started.duration(to: .now) / .seconds(1) - along.gone
+            camera = along.from.toward(along.path.camera(at: Float(gone)), Float((now - along.since) / 2))
+            painter.stale = true
+        } else if var slow = after?.camera, let goal = after?.goal {
+            slow.step(to: goal, Float(now - lastTick))
+            camera = slow.camera
+            after = slow.isStill ? nil : (slow, goal)
+            painter.stale = true
+        }
         if painter.stale {
             lastTouch = now
             putDot()
@@ -258,7 +389,7 @@ final class TerrainStage: UIView, UIGestureRecognizerDelegate, MTKViewDelegate {
         let counts = painter.count(Float(now - lastTick), isMoving: moves)
         lastTick = now
         if painter.stale || drifts || painter.names.isMoving || counts { view.draw() }
-        if !painter.stale, !drifts, !painter.names.isMoving, !counts, move == nil, !moves { stopClock() }
+        if !painter.stale, !drifts, !painter.names.isMoving, !counts, move == nil, along == nil, after == nil, !moves { stopClock() }
     }
 
     @objc private func circumstancesChanged(_ note: Notification) {
@@ -276,6 +407,7 @@ final class TerrainStage: UIView, UIGestureRecognizerDelegate, MTKViewDelegate {
     /// The graphics memory goes with the view.
     func close() {
         move = nil
+        stand()
         stopClock()
         NotificationCenter.default.removeObserver(self)
         FilmExporter.shared.screenIsMoving = false
@@ -315,6 +447,7 @@ final class TerrainStage: UIView, UIGestureRecognizerDelegate, MTKViewDelegate {
 
     private func change(_ act: (inout TerrainCamera) -> Void) {
         move = nil
+        take()
         isWhole = false
         guard var now = camera else { return }
         act(&now)
@@ -361,7 +494,10 @@ final class TerrainStage: UIView, UIGestureRecognizerDelegate, MTKViewDelegate {
         hold(spot(g), to: spot(g), turned: by)
     }
 
-    @objc private func tappedTwice() { goHome() }
+    @objc private func tappedTwice() {
+        take()
+        goHome()
+    }
 
     @objc private func tappedOnce() { tapped?() }
 

@@ -26,6 +26,31 @@ extension FixtureReads: FitnessReads {
         await runIntensity(TrendWindow(weeks: 9, since: "2026-10-12", today: "2026-12-08")).map { wrap($0.value.anchors) }
     }
 
+    /// Better by about four over the same months, with a hot spell in the middle.
+    public func fitnessVO2Max(since: String?) async -> Cached<[VO2MaxReading]>? {
+        let wobble: [Double] = [0.3, -0.4, 0.1, 0.5, -0.2, -0.3, 0]
+        var out: [VO2MaxReading] = []
+        for ago in stride(from: 177, through: 1, by: -3) {
+            let share: Double = Double(177 - ago) / 176
+            let hot: Double = 1.6 * max(0, 1 - abs(Double(ago) - 120) / 18)
+            let value: Double = 47.6 + 5.6 * share - hot + wobble[(ago / 3) % 7]
+            let day = PostgRESTAnalysisReads.day("2026-12-07", minus: ago)
+            if let since, day < since { continue }
+            out.append(VO2MaxReading(day: day, value: (value * 10).rounded() / 10))
+        }
+        return wrap(out)
+    }
+
+    public func fitnessHeart(today: String) async -> Cached<FitnessHeart>? {
+        let peaks = [186.0, 184, 183, 181].enumerated().map { i, bpm -> LongRun in
+            var run = LongRun(id: "fit-peak-\(i)", sport: "run", startedAt: "2026-10-0\(i + 1)T06:40:00+00:00")
+            run.hrSource = "chest_strap"
+            run.maxHr = bpm
+            return run
+        }
+        return wrap(FitnessHeart(resting: (0..<30).map { Double(49 + $0 % 3) }, peaks: peaks))
+    }
+
     /// One of those runs, for its own page.
     static func fitnessDetail(_ id: String) -> ActivityDetail? {
         fitness.first { $0.run.id == id }.map { f in
@@ -51,6 +76,11 @@ extension FixtureReads: FitnessReads {
             let ground: MadeUpRun.Ground = (0..<(k % 7 == 3 ? 12 : 8)).map { ($0 % 2 == 0 ? 700 : 600, $0 % 3 == 2 ? 0.03 : $0 % 3 == 1 ? -0.03 : 0.002) }
             add("fit-road-\(k)", "run", k % 7 == 3 ? "River path" : "Before work", daysAgo: ago,
                 MadeUpRun(ground: ground, pace: (2.62 + 0.2 * share) * (1 + off), rough: 0.04, stony: 0.02, every: 5, seed: UInt64(100 + k)), strap: k % 9 != 5)
+        }
+        // The half year before, all at one pace.
+        for k in 0..<24 {
+            let off = [0.01, -0.02, 0.02, -0.01][k % 4], ground: MadeUpRun.Ground = (0..<6).map { ($0 % 2 == 0 ? 900 : 500, $0 % 3 == 2 ? 0.03 : $0 % 3 == 1 ? -0.03 : 0.002) }
+            add("fit-before-\(k)", "run", "Before work", daysAgo: 186 + k * 8, MadeUpRun(ground: ground, pace: 2.6 * (1 + off), rough: 0.04, stony: 0.02, every: 5, seed: UInt64(500 + k)), strap: true)
         }
         for k in 0..<12 {
             let share = Double(k) / 11, approach = 3_600.0 + Double(k * 5 % 4) * 400, both = k % 3 != 1

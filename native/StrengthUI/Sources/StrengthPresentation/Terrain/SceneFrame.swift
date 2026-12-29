@@ -51,6 +51,17 @@ public struct SceneView: Equatable, Sendable {
     }
 }
 
+extension SceneView {
+    /// Many points at once; those behind the camera are left out.
+    func places(_ all: [SIMD3<Float>], _ shape: Float) -> [SIMD2<Float>] {
+        let m = clip(shape)
+        return all.compactMap { p in
+            let c = m[0] * p.x + m[1] * p.y + m[2] * p.z + m[3]
+            return c.w > 0.01 ? SIMD2(c.x / c.w / 2 + 0.5, 0.5 - c.y / c.w / 2) : nil
+        }
+    }
+}
+
 public struct SceneFrame: Sendable {
     public var view: SceneView
     public var seconds: Float = 0
