@@ -341,7 +341,7 @@ public struct FuelSheet: View {
     private func stomach(_ draft: FuelDraft) -> some View {
         VStack(alignment: .leading, spacing: Tokens.s4) {
             Text("Stomach trouble (optional)").font(Words.strong).foregroundStyle(Theme.text).accessibilityAddTraits(.isHeader)
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Tokens.s4), count: type.isAccessibilitySize ? 1 : 2), spacing: Tokens.s4) {
+            EvenGrid(most: type.isAccessibilitySize ? 1 : 2, spacing: Tokens.s4, rowSpacing: Tokens.s4) {
                 ForEach(Array(FuelStomach.choices.enumerated()), id: \.offset) { level, name in
                     Button(name) { self.draft?.gut = draft.gut == level ? nil : level }
                         .buttonStyle(KeyButtonStyle(selected: draft.gut == level))

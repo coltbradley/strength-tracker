@@ -71,7 +71,7 @@ public struct TrainingTrendsScreen: View {
             VStack(alignment: .leading, spacing: 16) {
                 if let page {
                     if let openYear { YearLink(open: openYear) }
-                    LazyVGrid(columns: cardColumns(minimum: 420), spacing: 16) {
+                    EvenGrid.cards(minimum: 420) {
                         ForEach(page.shown(notices)) { block($0, page) }
                     }
                     links(page)
@@ -315,15 +315,6 @@ enum TrendInk {
     )
 }
 
-/// Cards side by side on a Mac, one under the other on a phone.
-func cardColumns(minimum: CGFloat) -> [GridItem] {
-    #if os(macOS)
-    [GridItem(.adaptive(minimum: minimum), spacing: 16, alignment: .top)]
-    #else
-    [GridItem(.flexible(), alignment: .top)]
-    #endif
-}
-
 /// The way from a card to the screen behind it. On a phone, a full 44 points.
 struct CardLink: View {
     let title: String
@@ -542,7 +533,7 @@ struct LoadCard: View {
     }
 
     var key: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), alignment: .leading)], alignment: .leading, spacing: 4) {
+        EvenGrid.key() {
             ForEach(model.parts) { part in KeyItem(label: part.label) { Rectangle().fill(style(part)) } }
             KeyItem(label: "Your usual range") { Rectangle().fill(Theme.textDim.opacity(0.25)) }
             KeyItem(label: "6-week load") { Rectangle().fill(Theme.text).frame(height: 2.5) }
@@ -666,7 +657,7 @@ struct IntensityCard: View {
         .chartYAxisLabel("Minutes")
         .frame(height: 140)
         .chartSpoken("Minutes by intensity in each run, oldest first. Newest: \(model.headline)")
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), alignment: .leading)], alignment: .leading, spacing: 4) {
+        EvenGrid.key() {
             ForEach(model.domains) { d in KeyItem(label: d.label) { Rectangle().fill(style(d)) } }
             Text("One bar per run, oldest first; stacked in this order, from the bottom").font(Words.note).foregroundStyle(Theme.textDim)
         }

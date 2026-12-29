@@ -392,7 +392,7 @@ private struct MonthDays: View {
 
     private var weeks: some View {
         let first = month.days.first?.column ?? 0
-        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: 7), spacing: 0) {
+        return EvenGrid(most: 7, spacing: 0, rowSpacing: 0, isCentred: true) {
             ForEach(Array(weekdays.enumerated()), id: \.offset) { Text($0.element).font(Words.small).foregroundStyle(Theme.textDim).accessibilityHidden(true) }
             // Names of their own: a day's is its date.
             ForEach(Array(0..<first).map { "blank-\($0)" }, id: \.self) { _ in Color.clear.frame(height: 1) }
