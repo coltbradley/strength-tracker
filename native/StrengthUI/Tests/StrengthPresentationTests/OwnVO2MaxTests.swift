@@ -41,7 +41,7 @@ struct OwnVO2MaxTests {
         #expect(OwnVO2Max(steady(3), heart(top: [156, 155])) == nil, "no harder than the easy runs is no highest")
         let r = [VO2MaxReading(day: "2026-12-01", value: 50)]
         #expect(WatchVO2Max.build(r, pace: nil, steady: steady(3), heart: nil, range: .year, today: "2026-12-08")?.ours.contains("resting heart rate") == true)
-        #expect(WatchVO2Max.build(r, speed: nil, range: .year, today: "2026-12-08")?.ours.contains("road runs with a chest strap") == true)
+        #expect(WatchVO2Max.build(r, pace: nil, range: .year, today: "2026-12-08")?.ours.contains("road runs with a chest strap") == true)
     }
 
     @Test("it goes the way the speed goes, whatever the two heart rates are")
