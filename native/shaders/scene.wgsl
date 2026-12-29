@@ -1863,7 +1863,7 @@ fn heap(under_: vec4f, a: f32, e: f32, n: f32, seed: f32, foot: f32, wide: f32, 
     let e = mix(HIGH, LOW, v.uv.y);
     // Far ones all round, then the towers, then a low bank before them.
     var c = heap(vec4f(1.0, 1.0, 0.0, 0.0), a, e, 7.0, 4.0, 0.005, 0.13, vec2f(0.05, 0.10), 0.85, 0.50);
-    c = heap(c, a, e, 4.0, 21.0, -0.04, 0.215, vec2f(0.17, 0.36), 1.0, 0.0);
+    c = heap(c, a, e, 4.0, 21.0, -0.04, 0.30, vec2f(0.15, 0.33), 1.0, 0.0);
     return heap(c, a, e, 5.0, 57.0, -0.045, 0.19, vec2f(0.06, 0.11), 0.80, 0.16);
 }
 
@@ -1890,7 +1890,8 @@ fn day_sky(d: vec3f) -> vec3f {
         let t = textureSampleLevel(cloudsT, tiled, vec2f(a / THIRD, clamp((HIGH - e) / (HIGH - LOW), 0.002, 0.998)), 0.0);
         let side = 0.5 - 0.5 * dot(vec2f(round_.y, -round_.x), normalize(f.sun.xz));
         let own = mix(f.back3.rgb, f.back6.rgb, mix(t.x, t.y, side));
-        c = mix(c, mix(own, f.back4.rgb, t.z), t.a);
+        // Its edge is cut on the screen, not where the picture's pixels are.
+        c = mix(c, mix(own, f.back4.rgb, t.z), clamp((t.a - 0.5) * max(1.0, 0.0005 / f.size.w) + 0.5, 0.0, 1.0));
     }
     // Under the horizon there is only air, and thin cloud far below.
     var deep = mix(mix(f.back4.rgb, warm, glow * 0.7), f.back1.rgb, smoothstep(0.0, -0.60, e + level * 0.10));
@@ -1961,15 +1962,15 @@ fn wash(p: vec2f, s: f32) -> f32 {
 /// A wood from afar as a few rounded masses, each lit on one side only: -1 in its
 /// own shade to 1 on its lit edge.
 fn masses(p: vec2f, apart: f32) -> f32 {
-    let q = p / apart;
+    let q = p / apart + vec2f(sway(p * 4.0), sway(p * 4.0 + 33.0)) * 0.9;
     let i = floor(q);
     let sun = normalize(f.sun.xz);
     var top_ = -99.0;
     var light_ = -0.6;
     for (var c = 0; c < 25; c++) {
         let cell = i + vec2f(f32(c % 5) - 2.0, f32(c / 5) - 2.0);
-        let at = cell + 0.5 + (vec2f(hash(cell + 3.1), hash(cell + 71.7)) - 0.5) * 0.7;
-        let d = (q - at) / (0.72 + 0.34 * hash(cell + 19.0));
+        let at = cell + 0.5 + (vec2f(hash(cell + 3.1), hash(cell + 71.7)) - 0.5) * 0.95;
+        let d = (q - at) / (0.62 + 0.62 * hash(cell + 19.0));
         if (dot(d, d) > 1.0) { continue; }
         // Like scales: the one farther from the sun lies on top, so that of each of
         // the others the side in the sun is what shows.
@@ -2004,7 +2005,7 @@ fn masses(p: vec2f, apart: f32) -> f32 {
     let bare_ = max(cut(m.y, 0.42) * (1.0 - town) * (1.0 - wood), f.style.z * smoothstep(0.64, 0.74, up) * (1.0 - wood)) * (1.0 - snow);
     let hand = sway(xz * 5.0) * 0.07 + b * mix(0.055, 0.105, bare_) + broad * 0.075;
     let t = l.y * 0.80 + l.x * 0.26 * mix(0.55, 1.0, bare_) + (l.z - 0.5) * mix(0.18, 0.40, bare_) + hand;
-    let sun = mix(0.72, 1.0, l.w) * (1.0 - 0.40 * overcast(xz));
+    let sun = mix(0.72, 1.0, l.w) * (1.0 - 0.34 * overcast(xz));
     // Two meadows, one a little yellower, and scrub and sand where they are.
     var lit_ = mix(f.grassA.rgb, f.grassB.rgb, 0.60 * smoothstep(-0.02, 0.12, sway(xz * 1.1 + 70.0) + hand * 0.7));
     lit_ = mix(lit_, f.scrubA.rgb, smoothstep(0.35, 0.60, more.y + b * 0.3));
@@ -2020,7 +2021,7 @@ fn masses(p: vec2f, apart: f32) -> f32 {
     // Parks have their own light and dark greens, as from trees in them.
     let grove = smoothstep(-0.05, 0.14, sway(xz * 9.0 + 5.0) + b * 0.3);
     lit_ = mix(lit_, mix(f.lawn.rgb, f.forestA.rgb, 0.62 * grove), lawn);
-    var half_ = mix(mix(f.inks[0].rgb * mix(vec3f(1.0), open / max(f.grassA.rgb, vec3f(0.02)), 0.75 * max(smoothstep(0.35, 0.6, more.x), smoothstep(0.35, 0.6, more.y))), f.inks[2].rgb, bare_), f.inks[1].rgb, wood);
+    var half_ = mix(mix(mix(f.inks[0].rgb, open * vec3f(0.62, 0.72, 0.82), 0.85 * max(smoothstep(0.35, 0.6, more.x), smoothstep(0.35, 0.6, more.y))), f.inks[2].rgb, bare_), f.inks[1].rgb, wood);
     half_ = mix(mix(half_, f.inks[3].rgb, snow), paved * vec3f(0.68, 0.76, 0.84), town);
     half_ = mix(half_, mix(f.inks[0].rgb, f.inks[1].rgb, grove), lawn);
     let top_ = mix(mix(mix(f.back2.rgb, min(open * 1.15, vec3f(1.0)), max(more.x, more.y)), min(f.rockA.rgb * vec3f(1.16, 1.13, 1.06), vec3f(1.0)), bare_), mix(f.forestA.rgb, f.grassA.rgb, 0.42), wood);
@@ -2297,7 +2298,7 @@ struct Crown {
     let e = abs(v.p.xz) / f.ground.xy;
     let a = 1.0 - v.across * v.across - v.along * v.along;
     if (a < 0.02 || max(e.x, e.y) > EDGE) { discard; }
-    return solid(mix(f.inks[1].rgb, f.inks[3].rgb, f.clouds.w) * 0.55, 0.36 * smoothstep(0.0, 0.45, a), v.p);
+    return solid(mix(f.inks[1].rgb * 0.55, f.inks[3].rgb * 0.80, f.clouds.w), 0.36 * smoothstep(0.0, 0.45, a), v.p);
 }
 
 // A town, lifts and landmarks.
@@ -2325,13 +2326,14 @@ struct Crown {
     let quarter = sway(v.p.xz * 1.3 + 8.0) * 1.5 + sway(v.p.xz * 4.6 + 3.0) * 0.8 + (v.tone / 7.0 - 0.5) * mix(0.75, 0.40, far);
     let other = sway(v.p.xz * 2.1 + 31.0) + (fract(v.tone * 0.382) - 0.5) * 0.5;
     let tiles = f.roof.rgb * mix(0.90, 1.10, fract(v.tone * 0.618));
-    var top_ = mix(tiles, mix(f.inks[2].rgb, f.back1.rgb, 0.25), smoothstep(-0.06, -0.16, quarter));
-    top_ = mix(top_, f.wallA.rgb * vec3f(0.98, 0.95, 0.90), smoothstep(0.08, 0.20, quarter));
+    var top_ = mix(tiles, mix(mix(f.inks[2].rgb, f.back1.rgb, 0.25), f.wallA.rgb, 0.22), smoothstep(-0.14, -0.26, quarter));
+    top_ = mix(top_, f.wallA.rgb * vec3f(0.98, 0.95, 0.90), smoothstep(0.10, 0.24, quarter));
     top_ = mix(top_, mix(f.lawn.rgb, f.wallA.rgb, 0.45), 0.8 * smoothstep(0.30, 0.36, other));
-    top_ = mix(top_ * vec3f(0.66, 0.74, 0.88), top_, hill);
+    top_ = mix(top_ * vec3f(0.74, 0.78, 0.88), top_, hill);
     top_ = mix(top_, f.wallA.rgb * mix(vec3f(0.72, 0.80, 0.94), vec3f(1.0), hill), 0.20 * far);
     top_ = mix(top_, mix(f.inks[3].rgb, f.inks[4].rgb, hill), f.clouds.w);
-    c = mix(mix(c, top_, far * 0.55), top_, roof) * mix(vec3f(1.0), vec3f(0.80, 0.87, 0.96), overcast(v.p.xz));
+    // From afar a street of walls in the shade would turn a whole town grey.
+    c = mix(mix(c, top_ * mix(vec3f(0.80, 0.84, 0.94), vec3f(1.0), sunny), far * 0.80), top_, roof) * mix(vec3f(1.0), vec3f(0.80, 0.87, 0.96), overcast(v.p.xz));
     return solid(hazed(c, v.p), 1.0, v.p);
 }
 

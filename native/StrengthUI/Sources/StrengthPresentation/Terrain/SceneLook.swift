@@ -338,7 +338,6 @@ public struct SceneLook: Equatable, Sendable {
         l.back = ["#c4b08e", "#9cc6e0", "#a9cbb8", "#93b1d2", "#d3ecf2", "#2f86c0", "#fffcf2", "#6cc9bd"].map(colour)
         l.inks[1] = colour("#3f7678")
         l.ground = Scenery.summerSnow
-        l.lift = colour("#3f5f8c")
         (l.trail, l.trailEdge) = (colour("#ffffff"), SIMD4(colour("#6f97c8"), 0.6))
         return l
     }

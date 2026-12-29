@@ -344,7 +344,7 @@ struct SceneSignsTests {
     func quiet() throws {
         let s = try Scene(), item = WordItem("Start", size: 40, weight: 700, edge: 5, plate: true), words = SceneWords([item], advance: advance)
         let sign = SceneSigns.Shown(at: s.line.pieces[0][0], strength: 1, lines: [item], post: 9, scale: 0.32)
-        for look in [SceneLook.golden, .model, .ink] {
+        for look in [SceneLook.golden, .model, .ink, .summer] {
             let corners = SceneSigns.corners([sign], words: words, look: look), last = Array(corners.suffix(16))
             #expect(corners.count == 16 * 6 * (look.isLight ? 2 : 3))
             #expect((last[13] == look.line.y) == look.isLight)
@@ -446,7 +446,7 @@ struct SceneFrameTests {
     func leftSun() throws {
         let model = try Scene().model
         #expect(SceneLook.golden.lit(for: model) == .golden)
-        for look in [SceneLook.ink, .model, .paint] {
+        for look in [SceneLook.ink, .model, .paint, .summer] {
             let sun = look.lit(for: model).sunward, camera = TerrainCamera.opening(model, width: 393, height: 760)
             let ahead = TerrainModel.unit(camera.target - camera.position), left = TerrainModel.unit(TerrainModel.cross(SIMD3(0, 1, 0), ahead))
             #expect((sun * left).sum() > 0.7 && sun.y > 0.3 && sun.y < 0.5)
@@ -455,7 +455,7 @@ struct SceneFrameTests {
 
     @Test("every look of the map has a light of its own, whole colours, and a line that stands out")
     func looks() {
-        let all = [SceneLook.of(.standard, dark: false), .of(.standard, dark: true), .of(.tabletop, dark: false), .of(.ink, dark: false), .of(.painted, dark: false)]
+        let all = [SceneLook.of(.standard, dark: false), .of(.standard, dark: true), .of(.tabletop, dark: false), .of(.ink, dark: false), .of(.painted, dark: false), .of(.summer, dark: false)]
         for (i, look) in all.enumerated() {
             #expect(look.back.count == SceneLook.heights.count)
             #expect(!all[(i + 1)...].contains(look))
@@ -465,7 +465,7 @@ struct SceneFrameTests {
         }
         #expect(SceneLook.heights == SceneLook.heights.sorted())
         for land in Scenery.all {
-            for ground in [land.ground(.standard), land.ground(.tabletop), land.ground(.ink), land.ground(.painted)] {
+            for ground in [land.ground(.standard), land.ground(.tabletop), land.ground(.ink), land.ground(.painted), land.ground(.summer)] {
                 let counts = [ground.open.count, ground.wood.count, ground.rock.count, ground.scrub.count, ground.sand.count, ground.plants.count]
                 #expect(counts == [2, 2, 2, 2, 2, 8])
                 // A colour that could not be read shows as pink.
@@ -474,6 +474,63 @@ struct SceneFrameTests {
             }
         }
         #expect(SceneLook.colour("#ffffff") == SIMD3(1, 1, 1) && SceneLook.colour("#000000") == SIMD3(0, 0, 0))
+    }
+}
+
+@Suite("Scene on a summer's day")
+struct SceneGroveTests {
+    /// A wood on the whole block, planted without a plan.
+    private static func wood(_ count: Int, _ model: TerrainModel) -> [Float] {
+        var dice = Dice(5), out: [Float] = []
+        for i in 0..<count {
+            let x = (dice.next() * 2 - 1) * model.reach.x * 0.9, z = (dice.next() * 2 - 1) * model.reach.z * 0.9
+            out += [x, model.height(x: x, z: z) ?? 0, z, 0.06, 1, Float(i % 4), 0.5, i % 3 == 0 ? 0 : 1]
+        }
+        return out
+    }
+
+    @Test("trees stand apart, as far as each says, and a film's wood begins with the view's largest gaps")
+    func apart() throws {
+        let s = try Scene(), cover = try LandCover(model: s.model, streets: nil, trails: nil), look = SceneLook.summer
+        let out = SceneGrove.grown(Self.wood(6_000, s.model), s.model, cover, look)
+        let firsts = Array(stride(from: 0, to: out.count, by: 8)), apart: [Float] = firsts.map { out[$0 + 6] }, tall: [Float] = firsts.map { out[$0 + 3] }
+        let places: [SIMD2<Float>] = firsts.map { SIMD2(out[$0], out[$0 + 2]) }
+        #expect(places.count > 300 && places.count < 6_000)
+        #expect(apart == apart.sorted(by: >) && Set(apart).isSubset(of: SceneGrove.spacings))
+        #expect(tall.allSatisfy { $0 > 0.2 && $0 < 2.2 })
+        // No wood on this ground, so none is drawn into a clump.
+        var tooNear = 0
+        for i in places.indices { for k in 0..<i where flatLength(places[i] - places[k]) < apart[i] { tooNear += 1 } }
+        #expect(tooNear == 0)
+        let film = SceneGrove.grown(Self.wood(12_000, s.model), s.model, cover, look)
+        func widest(_ all: [Float]) -> Set<SIMD2<Float>> {
+            var found: Set<SIMD2<Float>> = []
+            for i in stride(from: 0, to: all.count, by: 8) where all[i + 6] == SceneGrove.spacings[0] { found.insert(SIMD2(all[i], all[i + 2])) }
+            return found
+        }
+        #expect(widest(out).isSubset(of: widest(film)))
+    }
+
+    @Test("a summer wood says how far each tree is from the run, and none is spared: the shader makes them lower by that, not by where the camera is")
+    func beside() throws {
+        let s = try Scene(), wood = SceneGrove.grown(Self.wood(3_000, s.model), s.model, try LandCover(model: s.model, streets: nil, trails: nil), .summer), out = ScenePaint.beside(wood, s.line, few: 0)
+        let line: [SIMD2<Float>] = s.line.pieces.joined().map { SIMD2($0.x, $0.z) }
+        var near = 0
+        for i in stride(from: 0, to: out.count, by: 8) {
+            let said = out[i + 7] - out[i + 7].rounded(.down), at = SIMD2<Float>(out[i], out[i + 2])
+            let away = line.reduce(Float(9)) { min($0, flatLength($1 - at)) }
+            #expect(abs(said - min(0.48, away)) < 0.03)
+            if away < 0.1 { near += 1 }
+        }
+        #expect(near > 0)
+    }
+
+    @Test("the pictures every map shares are asked for in their own size")
+    func shared() throws {
+        let fields = SceneFrame.baking(width: 10, height: 10).fields(try Scene().model, .summer)
+        #expect(fields[SceneFrame.sizeAt].0 == "size")
+        let plain = SceneFrame.plain(width: 40, height: 30)
+        #expect(plain.count == SceneFrame.sizeAt + 1 && plain[SceneFrame.sizeAt] == SIMD4(40, 30, 0, 0))
     }
 }
 

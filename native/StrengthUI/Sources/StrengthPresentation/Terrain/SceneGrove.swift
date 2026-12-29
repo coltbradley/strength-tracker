@@ -14,12 +14,11 @@ enum SceneGrove {
     /// Eight numbers each, as they were, but with how tall it is as a share of the
     /// tallest, and in place of its white the widest spacing at which it stands.
     static func grown(_ plants: [Float], _ model: TerrainModel, _ cover: LandCover, _ look: SceneLook) -> [Float] {
-        var out = plants, dice = Dice(23)
+        var out = thinned(plants, model), dice = Dice(23)
         let isLeafy = look.land.snow == 0 && look.land.place != .highMountain
-        var stands = [Bool](repeating: true, count: plants.count / 8)
-        for i in stands.indices {
-            let k = i * 8, shape = PlantShape(rawValue: Int(plants[k + 7])) ?? .cone
-            let size = dice.next(), pick = dice.next(), at = SIMD2(plants[k], plants[k + 2])
+        for k in stride(from: 0, to: out.count, by: 8) {
+            let shape = PlantShape(rawValue: Int(out[k + 7])) ?? .cone
+            let size = dice.next(), pick = dice.next(), at = SIMD2(out[k], out[k + 2])
             let built = Float(cover.city.near.values[cover.index(at.x, at.y)]) / 255
             var tall = (0.66 + 0.62 * Float(pow(Double(size), 1.3))) * (1 - 0.35 * built)
             switch shape {
@@ -30,16 +29,13 @@ enum SceneGrove {
                 guard let y = model.height(x: to.x, z: to.y) else { break }
                 (out[k], out[k + 1], out[k + 2]) = (to.x, y - 0.004, to.y)
                 tall *= group
-            case .column:
-                // One picture has the arms on it already.
-                if let y = model.height(x: at.x, z: at.y), plants[k + 1] > y + 0.01 { stands[i] = false }
-                tall *= 0.8
+            case .column: tall *= 0.8
             case .tuft: tall *= 0.6
             case .boulder: tall *= 0.45
             }
             out[k + 3] = tall
         }
-        return thinned(out, stands)
+        return out
     }
 
     /// Trees draw together, large in the middle and small at the rim. Only within a wood.
@@ -57,9 +53,13 @@ enum SceneGrove {
 
     /// In the order they were planted, so that the first of them are the same in a
     /// view and in a film, which has more.
-    private static func thinned(_ plants: [Float], _ stands: [Bool]) -> [Float] {
+    private static func thinned(_ plants: [Float], _ model: TerrainModel) -> [Float] {
         let cell = spacings[0]
-        var near: [SIMD2<Int>: [SIMD2<Float>]] = [:], left = stands.indices.filter { stands[$0] }, out: [Float] = []
+        var near: [SIMD2<Int>: [SIMD2<Float>]] = [:], out: [Float] = []
+        // A cactus's arms are on its picture already.
+        var left = (0..<(plants.count / 8)).filter { i in
+            PlantShape(rawValue: Int(plants[i * 8 + 7])) != .column || plants[i * 8 + 1] < (model.height(x: plants[i * 8], z: plants[i * 8 + 2]) ?? 0) + 0.01
+        }
         out.reserveCapacity(plants.count)
         for apart in spacings {
             left.removeAll { i in
