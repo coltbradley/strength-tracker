@@ -16,9 +16,13 @@
 // failure here is recorded in integration_status and nowhere else.
 import { createClient } from "@supabase/supabase-js";
 import { budgetLimitsFromEnv } from "./budget.ts";
-import { handle, json } from "./handler.ts";
+import { handle, json, routeOf } from "./handler.ts";
 import { captureError, pgCodeOf, withRequestScope } from "./sentry.ts";
-import { supabaseBudgetStore, supabaseStore } from "./store.ts";
+import { supabaseBudgetStore, supabaseStore, supabaseWeatherStore } from "./store.ts";
+import { ARRIVAL_RUNS, runWeather, SWEEP_RUNS } from "./weather.ts";
+
+// Provided by the Supabase edge runtime; absent under plain `deno run`.
+declare const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void } | undefined;
 
 function serviceClient() {
   return createClient(
@@ -55,6 +59,29 @@ export function enduranceHealth(): Response {
   );
 }
 
+/** One at a time in this worker, a minute apart: a device that sends ten files asks once. */
+let weatherRunning = false;
+let weatherLast = 0;
+const WEATHER_APART_MS = 60_000;
+
+/**
+ * The weather of runs that lack it, after the answer has gone out: it can
+ * neither delay a sync nor fail one (weather.ts). The hourly sweep takes everyone's
+ * runs, a request that may have brought one a few of the newest.
+ */
+export function weatherAfter(req: Request, res: Response, start: (limit: number) => Promise<unknown>, now = Date.now()): Promise<unknown> | null {
+  const route = routeOf(new URL(req.url).pathname);
+  const limit = route === "sweep" ? SWEEP_RUNS : route === "poll" || route === "backfill" || route === "upload" || route === "mac" || route === "mac/file" ? ARRIVAL_RUNS : 0;
+  // A refused request (no secret, no token, over budget) starts nothing.
+  if (limit === 0 || !res.ok || weatherRunning) return null;
+  if (route !== "sweep" && now - weatherLast < WEATHER_APART_MS) return null;
+  weatherRunning = true;
+  weatherLast = now;
+  return start(limit).catch(() => null).finally(() => {
+    weatherRunning = false;
+  });
+}
+
 /** One request id per request, carried by every Sentry capture below it. */
 export function handleSyncRequest(req: Request): Promise<Response> {
   const requestId = crypto.randomUUID();
@@ -66,7 +93,7 @@ export function handleSyncRequest(req: Request): Promise<Response> {
       }
       try {
         const db = serviceClient();
-        return await handle(req, {
+        const res = await handle(req, {
           store: supabaseStore(db),
           // ST-141: per-athlete daily request and byte budget for /upload,
           // /poll and /backfill (docs/deploy.md has the settings).
@@ -86,6 +113,16 @@ export function handleSyncRequest(req: Request): Promise<Response> {
           sweepSecret: Deno.env.get("ENDURANCE_SWEEP_SECRET") || null,
           capture: (e, tags) => captureError(e, tags),
         });
+        const weather = weatherAfter(req, res, (limit) =>
+          runWeather({
+            store: supabaseWeatherStore(db),
+            fetchFn: (url, init) => fetch(url, init),
+            now: () => new Date(),
+            log: (f) => console.log(JSON.stringify({ fn: "endurance-sync", ...f })),
+            capture: (e, tags) => captureError(e, tags),
+          }, { limit }));
+        if (weather && typeof EdgeRuntime !== "undefined") EdgeRuntime.waitUntil(weather);
+        return res;
       } catch (e) {
         // Structured, and never the request body or a credential.
         console.error(JSON.stringify({
