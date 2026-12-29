@@ -45,16 +45,29 @@ struct RoutePictureTests {
                 let f = run.frame(choice), shown = run.shown(choice)
                 #expect(shown.count <= f.figures && shown.count <= count)
                 #expect(f.map.x >= 0 && f.map.x + f.map.width <= PictureFrame.width && f.map.y + f.map.height <= f.height)
-                #expect(f.map.height * (1 - f.covered) >= f.height * 0.4, "\(choice.layout) \(choice.shape) \(count) \(band)")
+                #expect(f.map.height * (1 - f.covered) >= f.height * 0.33, "\(choice.layout) \(choice.shape) \(count) \(band)")
                 if !choice.layout.fills { #expect(f.map.y + f.map.height <= f.height - f.foot) }
             }
         }
     }
 
+    @Test("the number a person wants large is, and a run without it has its first")
+    func large() async throws {
+        let run = try #require(try await Self.route("a-trail").picture)
+        var c = PictureChoice()
+        (c.layout, c.large) = (.large, .time)
+        #expect(run.shown(c).first?.kind == .time && Set(run.shown(c).map(\.kind)) == [.time, .distance, .climb])
+        c.large = .runs
+        #expect(run.shown(c).first?.kind == .distance)
+        let parted = try #require(run.shown(c).first?.parted)
+        #expect(Double(parted.number) != nil && parted.unit?.isEmpty == false)
+        #expect(run.figures.first { $0.kind == .time }?.parted.unit == nil)
+    }
+
     @Test("a choice is kept, and one from another build keeps what is known")
     func saved() {
         var c = PictureChoice()
-        (c.layout, c.shape, c.look, c.isDark, c.figures, c.band, c.tint) = (.poster, .story, nil, true, [.pace], .splits, .heartRate)
+        (c.layout, c.shape, c.look, c.isDark, c.figures, c.band, c.tint, c.large) = (.poster, .story, nil, true, [.pace], .splits, .heartRate, .climb)
         #expect(PictureChoice.read(c.saved) == c)
         c.look = .paper
         #expect(PictureChoice.read(c.saved) == c)

@@ -140,7 +140,7 @@ final class TerrainPainter {
     private func prepare(_ shop: SceneShop) throws {
         let line = worn.dressing.line, look = worn.base.look
         if band == nil {
-            let parts = tint.map { SceneLine.parts(model, $0) { SceneLook.colour($0.hex(dark: gradesAreDark)) } } ?? []
+            let parts = tint.map { line.parts(model, $0) { SceneLook.colour($0.hex(dark: gradesAreDark)) } } ?? []
             band = try SceneSet.shape(shop, line.band(look.line, lift: look.lift, over: parts, on: model))
         }
         if letters == nil {

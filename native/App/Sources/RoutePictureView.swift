@@ -40,7 +40,7 @@ struct PictureWords: View {
                 if choice.layout.fills { shade }
                 words
                     .padding(.horizontal, PictureFrame.margin)
-                    .padding(.bottom, 24)
+                    .padding(.bottom, frame.under)
                     .frame(width: PictureFrame.width, alignment: choice.layout == .poster ? .center : .leading)
             }
             credits
@@ -53,9 +53,9 @@ struct PictureWords: View {
     private var shade: some View {
         let paper = Color(mapHex: ink.paper)
         return LinearGradient(stops: [
-            .init(color: paper.opacity(0), location: 0), .init(color: paper.opacity(0.6), location: 0.16), .init(color: paper.opacity(0.88), location: 0.3), .init(color: paper.opacity(0.95), location: 1),
+            .init(color: paper.opacity(0), location: 0), .init(color: paper.opacity(0.55), location: 0.1), .init(color: paper.opacity(0.86), location: 0.19), .init(color: paper.opacity(0.94), location: 1),
         ], startPoint: .top, endPoint: .bottom)
-        .frame(height: frame.foot + 70)
+        .frame(height: frame.foot + PictureFrame.shade)
     }
 
     @ViewBuilder private var words: some View {
@@ -70,13 +70,21 @@ struct PictureWords: View {
             }
         case .large:
             VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 8) {
-                    title(15, .bold)
-                    if picture.day != nil { day.fixedSize() }
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        title(15, .bold).fixedSize()
+                        if picture.day != nil { day.fixedSize() }
+                    }
+                    VStack(alignment: .leading, spacing: 1) {
+                        title(15, .bold)
+                        if picture.day != nil { day }
+                    }
                 }
                 if let first = figures.first {
-                    Text(first.value).font(Typeface.fixed(62, .black)).tracking(-1.5).foregroundStyle(text)
-                        .lineLimit(1).minimumScaleFactor(0.5).frame(height: 66, alignment: .leading)
+                    let parted = first.parted
+                    (Text(parted.number).font(Typeface.fixed(78, .black)).tracking(-2) + Text(parted.unit.map { " \($0)" } ?? "").font(Typeface.fixed(30, .bold)))
+                        .foregroundStyle(text)
+                        .lineLimit(1).minimumScaleFactor(0.5).frame(height: 78, alignment: .leading)
                 }
                 rows(Array(figures.dropFirst()), .leading)
                 band
@@ -108,15 +116,15 @@ struct PictureWords: View {
             HStack(alignment: .top, spacing: 12) {
                 ForEach(own) { figure in
                     VStack(alignment: side, spacing: 1) {
-                        Text(figure.value).font(Typeface.fixed(19, .bold)).foregroundStyle(text).lineLimit(1).minimumScaleFactor(0.6)
+                        Text(figure.value).font(Typeface.fixed(frame.isLarger ? 28 : 19, .bold)).foregroundStyle(text).lineLimit(1).minimumScaleFactor(0.6)
                         Text(figure.label).font(Typeface.fixed(11)).foregroundStyle(dim).lineLimit(1)
                     }
                     .frame(maxWidth: .infinity, alignment: Alignment(horizontal: side, vertical: .top))
                 }
                 // A short last row stands under the first one's columns.
-                if side == .leading { ForEach(own.count..<3, id: \.self) { _ in Color.clear.frame(maxWidth: .infinity, maxHeight: 1) } }
+                if side == .leading { ForEach(own.count..<max(own.count, frame.isLarger ? 2 : 3), id: \.self) { _ in Color.clear.frame(maxWidth: .infinity, maxHeight: 1) } }
             }
-            .frame(height: 46, alignment: .top)
+            .frame(height: frame.isLarger ? 56 : 46, alignment: .top)
         }
     }
 
@@ -147,16 +155,17 @@ struct PictureWords: View {
                     }
                 }
                 .frame(height: 38)
-                Text("Each \(picture.splitUnit), taller is faster").font(Typeface.fixed(8)).foregroundStyle(dim).frame(height: 10)
+                Text("Each \(picture.splitUnit), taller is faster").font(Typeface.fixed(8, least: 8)).foregroundStyle(dim).frame(height: 10)
             }
             .padding(.bottom, 8)
         }
     }
 
     private var credits: some View {
-        Text(credit.joined(separator: " · ")).font(Typeface.fixed(5)).foregroundStyle(choice.layout == .map ? Color.white : dim)
+        Text(credit.joined(separator: " · ")).font(Typeface.fixed(5, least: 4)).foregroundStyle(choice.layout == .map ? Color.white : dim)
             .shadow(color: choice.layout == .map ? .black.opacity(0.7) : .clear, radius: 1)
-            .lineLimit(2).padding(.horizontal, choice.layout == .poster ? 14 : PictureFrame.margin).padding(.bottom, 6)
+            .lineLimit(2).padding(.horizontal, choice.layout == .poster ? 14 : PictureFrame.margin)
+            .padding(.bottom, frame.under - 18)
             .frame(width: PictureFrame.width, alignment: choice.layout == .poster ? .center : .leading)
     }
 }

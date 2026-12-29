@@ -97,7 +97,7 @@ struct RunWeatherTests {
         let reads = FixtureReads()
         let detail = try #require(await reads.activity(id: "a-long")?.value), model = try #require(ActivityDetailModel.build(detail, timeZone: utc))
         let c = try #require(await reads.runConditions(id: "a-long")?.value), line = try #require(RunWeatherLine.build(c, speed: model.speed))
-        #expect(line.text.hasPrefix("\(DegreeUnit.current.text(24)) and humid: about ") && line.text.hasSuffix(" slower than on a cool day."))
+        #expect(line.text.hasPrefix("\(DegreeUnit.current.text(c.tempC)) and humid: about ") && line.text.hasSuffix(" slower than on a cool day."))
         let day = "2026-12-08", ahead = try #require(RunOutlookLine.text(await reads.runOutlook()?.value ?? [], day: day, today: day))
         #expect(ahead == "Hot at 16:00, \(DegreeUnit.current.text(29.2)): run by heart rate, or start by 8:00.")
         guard ProcessInfo.processInfo.environment["WEATHER_DUMP"] != nil else { return }

@@ -144,6 +144,15 @@ public struct TerrainCamera: Equatable, Sendable {
         return out
     }
 
+    /// The same view in a smaller or larger window: as much of the ground from
+    /// side to side, and the middle in the part that is not under words.
+    public func placed(in new: (width: Float, height: Float, covered: Float), from old: (width: Float, height: Float, covered: Float)) -> TerrainCamera {
+        guard old.width > 0, new.width > 0 else { return self }
+        var out = resized(from: old.height * new.width / old.width, to: new.height)
+        out.target -= out.up * ((new.covered * new.height - old.covered * old.height * new.width / old.width) / 2 * Self.pointSize(at: out.distance, height: new.height))
+        return out
+    }
+
     /// The phone was turned: the ground stays as large as it was, but never
     /// smaller than where the whole of the way fills the new shape.
     public func turned(from old: Float, to new: Float, home: TerrainCamera) -> TerrainCamera {

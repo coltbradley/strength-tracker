@@ -259,7 +259,27 @@ public struct SceneLine: Sendable {
     }
 
     /// The route painted by one thing known of it, in the colours of `colour`.
-    public static func parts(_ model: TerrainModel, _ kind: TintKind, _ colour: (TintBand) -> SceneLook.Colour) -> [Part] {
+    /// Only where this line goes: with its ends left off, the paint leaves them off too.
+    public func parts(_ model: TerrainModel, _ kind: TintKind, _ colour: (TintBand) -> SceneLook.Colour) -> [Part] {
+        let all = Self.parts(model, kind, colour)
+        guard hidesEnds, let first = model.line.first?.first, let last = model.line.last?.last else { return all }
+        // Nothing farther than this from an end was left off, so only what is nearer is looked for.
+        let near = Self.hiddenM * model.unitsPerMetre * 1.05, beside = 8 * model.unitsPerMetre
+        func isNear(_ p: SIMD3<Float>) -> Bool { TerrainModel.flat(p, first) <= near || TerrainModel.flat(p, last) <= near }
+        let kept = pieces.flatMap { zip($0, $0.dropFirst()).filter { isNear($0) || isNear($1) } }
+        func isKept(_ p: SIMD3<Float>) -> Bool {
+            !isNear(p) || kept.contains { a, b in
+                let way = SIMD2(b.x - a.x, b.z - a.z), to = SIMD2(p.x - a.x, p.z - a.z), long = (way * way).sum()
+                let f = long > 0 ? min(1, max(0, (way * to).sum() / long)) : 0, off = to - way * f
+                return (off * off).sum() <= beside * beside
+            }
+        }
+        return all.map { part in
+            Part(colour: part.colour, lines: part.lines.flatMap { line in line.split { !isKept($0.at) }.filter { $0.count > 1 }.map(Array.init) })
+        }
+    }
+
+    static func parts(_ model: TerrainModel, _ kind: TintKind, _ colour: (TintBand) -> SceneLook.Colour) -> [Part] {
         zip(model.tints[kind] ?? [], model.tintLanes[kind] ?? []).map { band, lanes in
             Part(colour: colour(band.band), lines: zip(band.line, lanes).map { line, lanes in
                 lanes.count == line.count ? drawn(line, lanes, model) : line.map { Drawn(at: $0) }

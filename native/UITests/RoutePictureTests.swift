@@ -39,6 +39,12 @@ final class RoutePictureTests: XCTestCase {
             ready(app)
             shot(app, "picture-look-\(look)", "light")
         }
+        let paint = app.buttons["route-picture-tint"].firstMatch
+        if !paint.isHittable { app.scrollViews.element(boundBy: app.scrollViews.count - 1).swipeUp(velocity: .slow) }
+        paint.tapAtRest()
+        app.buttons["Heart rate"].firstMatch.tapAtRest()
+        Thread.sleep(forTimeInterval: 2)
+        shot(app, "picture-painted-by-heart-rate", "light")
         XCTAssertEqual(app.switches["route-picture-hide-ends"].firstMatch.value as? String, "1", "the ends are left off unless asked for")
 
         part(app, "Numbers")

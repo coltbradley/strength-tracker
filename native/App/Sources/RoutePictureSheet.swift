@@ -13,7 +13,7 @@ extension View {
         return fullScreenCover(isPresented: $asks.picturing) {
             if let picture = route.picture {
                 RoutePictureSheet(route: route, picture: picture, folder: folder.flatMap { FilmExporter.canFilm(in: $0) ? $0 : nil },
-                                  base: asks.base, start: asks.seat.view)
+                                  base: asks.base, start: asks.seat.view, wears: asks.wears)
             }
         }
     }
@@ -42,7 +42,9 @@ struct RoutePictureSheet: View {
     let folder: URL?
     /// The open 3D view's scene, which this one can use too, and where it looks from.
     let base: SceneBase?
-    let start: (camera: TerrainCamera, height: Float)?
+    let start: TerrainSeat.View?
+    /// What it wears, which this picture then wears too.
+    var wears: (look: MapLook, tint: TintKind?)?
 
     private enum Part: String, CaseIterable { case layout = "Layout", map = "Map", numbers = "Numbers" }
 
@@ -56,6 +58,8 @@ struct RoutePictureSheet: View {
     @State private var asks = TerrainAsks()
     @State private var placed = LinePlacement()
     @State private var held = (zoom: 1.0, turn: 0.0, x: 0.0, y: 0.0)
+    /// Nothing says any more how it is placed once a finger did.
+    @State private var hasPlaced = false
     @State private var isDrawing = false
     @State private var hasFailed = false
     @State private var file: ExportFile?
@@ -89,20 +93,16 @@ struct RoutePictureSheet: View {
         NavigationStack {
             GeometryReader { geo in
                 let isWide = geo.size.width > geo.size.height
+                // Beside a wide window the button takes nothing from the picture.
                 let layout = isWide ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
                 layout {
                     preview
-                    controls.frame(width: isWide ? geo.size.width * 0.45 : nil, height: isWide ? nil : max(250, geo.size.height * 0.37))
+                    VStack(spacing: 0) {
+                        controls
+                        send
+                    }
+                    .frame(width: isWide ? geo.size.width * 0.45 : nil, height: isWide ? nil : max(300, geo.size.height * 0.43))
                 }
-            }
-            .safeAreaInset(edge: .bottom) {
-                Button(PictureText.share) { Task { await share() } }
-                    .buttonStyle(PrimaryButtonStyle(height: Tokens.tap, size: 20))
-                    .disabled(!isReady || isDrawing)
-                    .padding(.horizontal, Theme.gutter)
-                    .padding(.vertical, Tokens.s4)
-                    .background(Theme.paper)
-                    .accessibilityIdentifier("route-picture-share")
             }
             .background(Theme.paper.ignoresSafeArea())
             .navigationTitle(PictureText.share)
@@ -114,16 +114,32 @@ struct RoutePictureSheet: View {
                 }
             }
         }
-        .onAppear { asks.seat.start = start }
+        .onAppear {
+            asks.seat.isKept = true
+            asks.seat.start = start
+            guard let wears, PictureChoice.looks.contains(wears.look) else { return }
+            change { ($0.look, $0.tint) = (wears.look, wears.tint) }
+        }
         .sheet(item: $file, onDismiss: clear) { file in
             ShareSheet(items: [file.url]) { self.file = nil }
                 .presentationDetents([.medium, .large])
         }
     }
 
+    private var send: some View {
+        Button(PictureText.share) { Task { await share() } }
+            .buttonStyle(PrimaryButtonStyle(height: Tokens.tap, size: 20))
+            .disabled(!isReady || isDrawing)
+            .padding(.horizontal, Theme.gutter)
+            .padding(.vertical, Tokens.s4)
+            .background(Theme.paper)
+            .accessibilityIdentifier("route-picture-share")
+    }
+
     private func whole() {
         withAnimation(.snappy) { placed = LinePlacement() }
         held = (1, 0, 0, 0)
+        asks.seat.start = nil
         asks.returns += 1
     }
 
@@ -148,8 +164,19 @@ struct RoutePictureSheet: View {
             .frame(width: PictureFrame.width * scale, height: frame.height * scale)
             .clipped()
             .overlay(Rectangle().stroke(Theme.rule, lineWidth: 1).allowsHitTesting(false))
+            .overlay(alignment: .top) {
+                if !hasPlaced, isReady {
+                    Text(choice.look == nil ? PictureText.placeLine : PictureText.placeMap).font(Typeface.sans(12, .bold, relativeTo: .caption))
+                        .foregroundStyle(.white).padding(.horizontal, Tokens.s5).padding(.vertical, Tokens.s2)
+                        .background(.black.opacity(0.66), in: Capsule())
+                        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                        .padding(.top, Tokens.s4).allowsHitTesting(false)
+                }
+            }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .onChange(of: asks.isFree) { if asks.isFree { hasPlaced = true } }
+        .onChange(of: placed) { if placed != LinePlacement() { hasPlaced = true } }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(picture.spoken(choice))
         .accessibilityIdentifier("route-picture")
@@ -158,7 +185,7 @@ struct RoutePictureSheet: View {
     @ViewBuilder private func ground(_ choice: PictureChoice, _ frame: PictureFrame, _ scale: CGFloat) -> some View {
         if let look = choice.look, let folder {
             RunTerrain(route: route, folder: folder, tint: choice.tint, asks: asks, tapped: {},
-                       pose: TerrainPose(look: look, hidesEnds: hidesEnds, covered: frame.covered), ready: base)
+                       pose: TerrainPose(look: look, hidesEnds: hidesEnds, covered: frame.covered, scale: scale), ready: base)
         } else {
             RouteInk(route: route, choice: choice, hidesEnds: hidesEnds, placed: placed, covered: frame.covered, scale: scale)
                 .contentShape(Rectangle())
@@ -167,6 +194,17 @@ struct RoutePictureSheet: View {
                 .accessibilityElement()
                 .accessibilityLabel("Route line")
                 .accessibilityIdentifier("route-ink")
+                .accessibilityActions {
+                    Button("Larger") { placed.scale(1.3) }
+                    Button("Smaller") { placed.scale(1 / 1.3) }
+                    Button("Turn left") { placed.turn -= .pi / 8 }
+                    Button("Turn right") { placed.turn += .pi / 8 }
+                    Button("Move up") { placed.move(0, -30) }
+                    Button("Move down") { placed.move(0, 30) }
+                    Button("Move left") { placed.move(-30, 0) }
+                    Button("Move right") { placed.move(30, 0) }
+                    Button(PictureText.whole, action: whole)
+                }
         }
     }
 
@@ -229,7 +267,6 @@ struct RoutePictureSheet: View {
         .pickerStyle(.segmented)
         .accessibilityIdentifier("route-picture-shape")
         if choice.layout == .plain || choice.look == nil { paper }
-        Text(PictureText.place).font(Words.note).foregroundStyle(Theme.textDim)
     }
 
     private var paper: some View {
@@ -299,8 +336,18 @@ struct RoutePictureSheet: View {
             choices(picture.figures, \.label, "figure", isOn: { choice.figures.contains($0.kind) }) { f in
                 change { if $0.figures.remove(f.kind) == nil { $0.figures.insert(f.kind) } }
             }
+            let chosen = picture.figures.filter { choice.figures.contains($0.kind) }
+            if choice.layout == .large, chosen.count > 1 {
+                LabeledContent(PictureText.large) {
+                    Picker(PictureText.large, selection: Binding(get: { picture.shown(choice).first?.kind ?? choice.large }, set: { kind in change { $0.large = kind } })) {
+                        ForEach(chosen) { Text($0.label).tag($0.kind) }
+                    }
+                    .accessibilityIdentifier("route-picture-large")
+                }
+                .frame(minHeight: Theme.minTarget)
+            }
             let shown = picture.shown(choice).count
-            if shown < picture.figures.filter({ choice.figures.contains($0.kind) }).count { Text(PictureText.room(shown)).font(Words.note).foregroundStyle(Theme.textDim) }
+            if shown < chosen.count { Text(PictureText.room(shown)).font(Words.note).foregroundStyle(Theme.textDim) }
             let bands = PictureChoice.Band.allCases.filter { $0 == .none || $0 == .heights && !picture.heights.isEmpty || $0 == .splits && !picture.splits.isEmpty }
             if bands.count > 1 {
                 Text("Under the numbers").font(Typeface.sans(16, .bold))

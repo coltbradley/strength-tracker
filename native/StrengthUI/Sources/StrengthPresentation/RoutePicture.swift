@@ -100,8 +100,9 @@ public struct RoutePicture: Equatable, Sendable {
 
     /// The figures a person chose, in the picture's own order.
     public func shown(_ choice: PictureChoice) -> [Figure] {
-        let most = PictureFrame(choice, figures: figures.filter { choice.figures.contains($0.kind) }.count, hasBand: band(choice) != .none).figures
-        return Array(figures.filter { choice.figures.contains($0.kind) }.prefix(most))
+        var chosen = figures.filter { choice.figures.contains($0.kind) }
+        if choice.layout == .large, let i = chosen.firstIndex(where: { $0.kind == choice.large }) { chosen.insert(chosen.remove(at: i), at: 0) }
+        return Array(chosen.prefix(frame(choice).figures))
     }
 
     /// What can be drawn under the numbers: nothing where this activity has no such thing.
@@ -196,6 +197,8 @@ public struct PictureChoice: Codable, Equatable, Sendable {
     /// Of plain paper.
     public var isDark = false
     public var figures: Set<RoutePicture.Figure.Kind> = [.distance, .time, .climb, .skied, .runs]
+    /// The one that is large where one is; the first there is when this activity has none such.
+    public var large = RoutePicture.Figure.Kind.distance
     public var band = Band.heights
     public var tint: TintKind?
 
@@ -205,7 +208,7 @@ public struct PictureChoice: Codable, Equatable, Sendable {
     public static let looks = MapLook.allCases.filter { $0 != .sunlight }
 
     // A choice saved by another build keeps what this one knows.
-    enum CodingKeys: String, CodingKey { case layout, shape, look, isLine, isDark, figures, band, tint }
+    enum CodingKeys: String, CodingKey { case layout, shape, look, isLine, isDark, figures, large, band, tint }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -216,6 +219,7 @@ public struct PictureChoice: Codable, Equatable, Sendable {
         look = isLine ? nil : word(.look).flatMap(MapLook.init).flatMap { Self.looks.contains($0) ? $0 : nil } ?? .standard
         isDark = (try? c.decodeIfPresent(Bool.self, forKey: .isDark)) ?? isDark
         band = word(.band).flatMap(Band.init) ?? band
+        large = word(.large).flatMap(RoutePicture.Figure.Kind.init) ?? large
         tint = word(.tint).flatMap(TintKind.init)
         if let known = try? c.decodeIfPresent([String].self, forKey: .figures) { figures = Set(known.compactMap(RoutePicture.Figure.Kind.init)) }
     }
@@ -227,6 +231,7 @@ public struct PictureChoice: Codable, Equatable, Sendable {
         try c.encodeIfPresent(look?.rawValue, forKey: .look)
         try c.encode(look == nil, forKey: .isLine)
         try c.encode(isDark, forKey: .isDark)
+        try c.encode(large.rawValue, forKey: .large)
         try c.encode(band.rawValue, forKey: .band)
         try c.encodeIfPresent(tint?.rawValue, forKey: .tint)
         try c.encode(RoutePicture.Figure.Kind.allCases.filter(figures.contains).map(\.rawValue), forKey: .figures)
@@ -254,19 +259,28 @@ public struct PictureFrame: Equatable, Sendable {
     /// How many figures there is room for.
     public var figures: Int
 
-    static let row = 46.0, band = 58.0
+    /// One or two figures are larger, so that they do not look lost.
+    public var isLarger: Bool
+    /// Below the last of the words. A story's foot is where other apps put their own buttons.
+    public var under: Double
+
+    static let row = 46.0, larger = 56.0, band = 58.0
+    /// How far the shade begins above the words.
+    public static let shade = 40.0
 
     init(_ choice: PictureChoice, figures wanted: Int, hasBand: Bool) {
         height = choice.shape.height
+        let isLarger = choice.layout != .large && wanted <= 2, high = isLarger ? Self.larger : Self.row, under = choice.shape == .story ? 64.0 : 24.0
+        (self.isLarger, self.under) = (isLarger, under)
         /// The least of its height a picture leaves to the map.
         let least = height * 0.44
         func foot(_ rows: Int) -> Double {
             let title = switch choice.layout {
             case .poster: 74.0
-            case .large: 92.0
+            case .large: wanted == 0 ? 34.0 : 110.0
             default: 56.0
             }
-            return title + Double(rows) * Self.row + (hasBand ? Self.band : 0) + 26
+            return title + Double(rows) * high + (hasBand ? Self.band : 0) + under + 2
         }
         /// The large one stands above the row of the others.
         let first = choice.layout == .large ? 1 : 0
@@ -282,7 +296,7 @@ public struct PictureFrame: Equatable, Sendable {
     }
 
     /// Of the map's own height, how much of its foot is under words.
-    public var covered: Double { map.height == height ? foot / height : 0 }
+    public var covered: Double { map.height == height && foot > 0 ? (foot + Self.shade / 2) / height : 0 }
 
     public static func == (a: PictureFrame, b: PictureFrame) -> Bool { a.height == b.height && a.map == b.map && a.foot == b.foot && a.figures == b.figures }
 }
@@ -396,11 +410,21 @@ extension RouteDrawing {
 public enum PictureText {
     public static let share = "Share picture"
     public static let ask = "Make a picture"
-    public static let place = "Drag, pinch or turn the map to place it."
+    public static let placeLine = "Drag, pinch or turn to place it"
+    public static let placeMap = "One finger turns, two move, pinch to zoom"
+    public static let large = "Large number"
     public static let whole = "Show the whole route"
     public static let lineOnly = "Line only"
     public static let noMap = "The 3D looks need this area’s map on the phone. The line alone works without it."
     public static let hideMore = "Leaves the first and last part of the way off the picture. The numbers stay those of all of it."
     public static let failed = "The picture could not be made. Try again."
     public static func room(_ shown: Int) -> String { "There is room for \(shown) numbers in this layout." }
+}
+
+extension RoutePicture.Figure {
+    /// "26.2" and "mi", for a number that stands large; a time has no unit.
+    public var parted: (number: String, unit: String?) {
+        guard let gap = value.lastIndex(where: { $0 == " " || $0 == "\u{00a0}" || $0 == "\u{202f}" }) else { return (value, nil) }
+        return (String(value[..<gap]), String(value[value.index(after: gap)...]))
+    }
 }

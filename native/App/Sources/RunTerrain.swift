@@ -59,6 +59,8 @@ struct MapDimension: View {
     var picturing = false
     /// The view itself, for a picture that starts from it.
     let seat = TerrainSeat()
+    /// What the open 3D map wears, for a picture of it.
+    var wears: (look: MapLook, tint: TintKind?)?
     /// The film of this run that is ready, while it is watched.
     var film: SharedFilm?
     /// The scene of the 3D view that was open, which a film can use again.
@@ -85,6 +87,8 @@ struct TerrainPose: Equatable {
     var hidesEnds: Bool
     /// Of its height, how much of the foot is under words.
     var covered: Double
+    /// Points on the screen for each point of the picture: its signs are the picture's.
+    var scale: Double
 }
 
 struct RunTerrain: View {
@@ -194,7 +198,7 @@ struct RunTerrain: View {
         #if os(iOS)
         TerrainView(set: set, tint: tint, gradesAreDark: SceneLook.gradesAreDark(look), returns: asks.returns, here: here.map(route.place), rival: rival,
                     play: asks.play, isFree: asks.isFree, taken: { asks.isFree = true }, tapped: tapped,
-                    seat: asks.seat, covered: Float(pose?.covered ?? 0))
+                    seat: asks.seat, covered: Float(pose?.covered ?? 0), signs: pose.map { CGFloat($0.scale) })
         #else
         TerrainView(set: set, tint: tint, gradesAreDark: SceneLook.gradesAreDark(look), returns: returns, nearer: nearer, moves: moves, here: here.map(route.place), rival: rival)
         #endif
