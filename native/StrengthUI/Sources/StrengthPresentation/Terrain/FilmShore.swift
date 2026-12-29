@@ -23,13 +23,17 @@ enum FilmShore {
         var wet = 0
         for i in 0..<across {
             for j in 0..<down {
-                let x: Float = (Float(i) + 0.5) / Float(across), y: Float = 0.5 + (Float(j) + 0.5) / Float(down) / 2
-                let way = w.middle + w.right * (x * 2 - 1) + w.up * (1 - y * 2)
+                // From the middle of the picture: to the right, and up, in its lower half.
+                let right: Float = (Float(i) + 0.5) / Float(across) * 2 - 1
+                let up: Float = -(Float(j) + 0.5) / Float(down)
+                let aside: SIMD3<Float> = w.right * right, above: SIMD3<Float> = w.up * up
+                let way: SIMD3<Float> = w.middle + aside + above
                 guard way.y < -0.02 else { continue }
                 // Where it meets the ground, found from the height it had there a step before.
                 var high = view.target.y, at = view.eye
                 for _ in 0..<3 {
-                    at = view.eye + way * ((high - view.eye.y) / way.y)
+                    let far: Float = (high - view.eye.y) / way.y
+                    at = view.eye + way * far
                     high = sight.ground(at.x, at.z) ?? high
                 }
                 if sight.isWater(at.x, at.z) { wet += 1 }
@@ -50,17 +54,22 @@ enum FilmShore {
         let times = times(shot)
         guard sight.hasWater, !times.isEmpty else { return usual }
         func seen(_ path: FollowPath) -> Float {
-            times.reduce(Float(0)) { $0 + water(shot.lens.view(path.camera(at: Float($1) / FollowShot.rate)), sight) } / Float(times.count)
+            var sum: Float = 0
+            for k in times { sum += water(shot.lens.view(path.camera(at: Float(k) / FollowShot.rate)), sight) }
+            return sum / Float(times.count)
         }
         let now = seen(usual), least = now + gain
         guard now < enough else { return usual }
         // About how much there is from each side, without planning the way.
-        let turns = (0..<sides).map { Float($0) / Float(sides) * 2 * .pi }
-        let open = turns.map { turn -> Float in
-            times.reduce(Float(0)) { sum, k in
+        let step: Float = 2 * .pi / Float(sides)
+        let turns: [Float] = (0..<sides).map { Float($0) * step }
+        let open: [Float] = turns.map { turn -> Float in
+            var sum: Float = 0
+            for k in times {
                 let camera = TerrainCamera(target: shot.dots[k], turn: turn, tilt: 0.6, distance: usual.distance)
-                return sum + water(shot.lens.view(camera), sight)
-            } / Float(times.count)
+                sum += water(shot.lens.view(camera), sight)
+            }
+            return sum / Float(times.count)
         }
         let ranked = turns.indices.filter { open[$0] >= least }.sorted { open[$0] > open[$1] }
         guard let best = ranked.first else { return usual }
@@ -112,6 +121,7 @@ enum FilmShore {
         }
         widths.sort()
         guard along > 0, !widths.isEmpty else { return false }
-        return Float(gone) <= Float(shown) * 0.01 && Float(amid) >= Float(along) * FollowLens.Core.share && widths[widths.count / 20] >= thin * widths[widths.count / 2]
+        let isSeen = Float(gone) <= Float(shown) * 0.01, isAmid = Float(amid) >= Float(along) * FollowLens.Core.share
+        return isSeen && isAmid && widths[widths.count / 20] >= thin * widths[widths.count / 2]
     }
 }

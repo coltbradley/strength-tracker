@@ -36,7 +36,8 @@ public struct SceneSight: Sendable {
 
     init(_ model: TerrainModel, plants: [Float], shapes: [(corners: [Float], triangles: [UInt32], stride: Int)], look: SceneLook?, water: Mask? = nil) {
         self.water = water
-        hasWater = water.map { m in m.values.reduce(0) { $0 + ($1 > 127 ? 1 : 0) } * 50 > m.values.count } ?? false
+        let wet = water?.values.lazy.filter { $0 > 127 }.count ?? 0, all = water?.values.count ?? 0
+        hasWater = wet * 50 > all
         sun = look.flatMap { $0.isLight ? $0.discward : nil }
         reach = SIMD2(model.reach.x, model.reach.z)
         let columns = model.box.columns, rows = model.box.rows, fine = model.unitsPerCell / 2
@@ -123,7 +124,8 @@ public struct SceneSight: Sendable {
 
     func isWater(_ x: Float, _ z: Float) -> Bool {
         guard let water, abs(x) < reach.x, abs(z) < reach.y else { return false }
-        let c = Int((x / reach.x + 1) / 2 * Float(water.columns)), r = Int((z / reach.y + 1) / 2 * Float(water.rows))
+        let across: Float = (x / reach.x + 1) / 2, down: Float = (z / reach.y + 1) / 2
+        let c = Int(across * Float(water.columns)), r = Int(down * Float(water.rows))
         return water.values[min(water.rows - 1, r) * water.columns + min(water.columns - 1, c)] > 127
     }
 

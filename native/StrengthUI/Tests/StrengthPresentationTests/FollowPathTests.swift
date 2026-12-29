@@ -71,8 +71,11 @@ private struct Shape {
             var mask = Mask(200, 200)
             for r in 0..<200 {
                 for c in 0..<200 {
-                    let u = (Double(c) + 0.5) / 200 * Double(box.columns - 1), v = (Double(r) + 0.5) / 200 * Double(box.rows - 1)
-                    if wet(P((box.west + u * box.cell) * 360 - 180, Mercator.lat(box.north + v * box.cell)) * 111_320) { mask.values[r * 200 + c] = 255 }
+                    let u: Double = (Double(c) + 0.5) / 200 * Double(box.columns - 1)
+                    let v: Double = (Double(r) + 0.5) / 200 * Double(box.rows - 1)
+                    let lon: Double = (box.west + u * box.cell) * 360 - 180
+                    let lat: Double = Mercator.lat(box.north + v * box.cell)
+                    if wet(P(lon, lat) * 111_320) { mask.values[r * 200 + c] = 255 }
                 }
             }
             return mask
@@ -389,8 +392,9 @@ struct FilmShoreTests {
         func at(_ u: Double, _ inland: Double) -> P { along * u - sea * inland }
         let way = Shape.bend([at(-2_400, 100), at(2_400, 100), at(2_400, 1_300), at(-2_400, 1_300)])
         return try Shape(name, way, water: water ? { ($0 * sea).sum() > 60 } : nil) { p in
-            let inland = -(p * sea).sum()
-            return inland < 0 ? 0 : min(60, inland * 0.04) + 5 * sin((p * along).sum() / 500)
+            let inland: Double = -(p * sea).sum(), wave: Double = sin((p * along).sum() / 500)
+            guard inland >= 0 else { return 0 }
+            return min(60, inland * 0.04) + 5 * wave
         }
     }
 
@@ -402,12 +406,18 @@ struct FilmShoreTests {
             let usual = clock.measure { before = dry.film() }, longer = clock.measure { after = wet.film() }
             let film = try #require(after), old = try #require(before), r = ride(film, wet)
             let times = film.frames.indices.filter { film.frames[$0].head != nil && film.frames[$0].seconds > 5.5 && $0 < film.frames.count / 2 }
-            func share(_ f: FilmPlan) -> Float { times.reduce(Float(0)) { $0 + FilmShore.water(f.frames[$1].view, wet.sight) } / Float(times.count) }
+            func share(_ f: FilmPlan) -> Float {
+                var sum: Float = 0
+                for k in times { sum += FilmShore.water(f.frames[k].view, wet.sight) }
+                return sum / Float(times.count)
+            }
             // North is where z is least.
-            let seaward = times.reduce(Float(0)) { sum, k in
+            var seaward: Float = 0
+            for k in times {
                 let v = film.frames[k].view, d = v.eye - v.target
-                return sum + (d.x * Float(sea.x) - d.z * Float(sea.y)) / flatLength(SIMD2(d.x, d.z))
-            } / Float(times.count)
+                let out: Float = d.x * Float(sea.x) - d.z * Float(sea.y)
+                seaward += out / flatLength(SIMD2(d.x, d.z)) / Float(times.count)
+            }
             print("coast \(name): water \(share(old)) before, \(share(film)) now, planned in \(usual) and \(longer)")
             print(r.row(name))
             #expect(share(film) > 0.12 && share(film) >= share(old), "\(name)")
