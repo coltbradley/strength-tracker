@@ -19,6 +19,7 @@ import {
   runnerScale,
   judge,
   decemberViews,
+  powerRunsSql,
   CALIBRATION_REFERENCE_MS,
   MAX_SCALE,
   MIN_SCALE,
@@ -49,6 +50,14 @@ const ELIGIBILITY_REWRITES = {
   v_run_domain_time: "20261208162000_run_intensity_views.sql",
   v_anchor_candidates: "20261208162000_run_intensity_views.sql",
 };
+// 20261229020000 gave the first a column at its end and the second another rule
+// for critical power; the rest of each is compared as before.
+const LIVE_FOR_PARITY = {
+  v_run_best_efforts: `(select user_id, activity_id, started_at, sport, duration_s, best_speed_mps, best_power_w, power_source, model_eligible
+                          from public.v_run_best_efforts) x`,
+};
+const PARITY_WHERE = { v_anchor_candidates: "anchor <> 'critical_power'" };
+const parityAs = (user, v, old) => diffAs(user, LIVE_FOR_PARITY[v] ?? `public.${v}`, old, PARITY_WHERE[v]);
 // #175: training_picture_today joined the eligibility view per activity in two
 // statements (4.7 of its 6.2 s here without statistics). 20261209040000 fences
 // both as the views are fenced; without statistics the function is held to its
@@ -449,7 +458,7 @@ async function eligibilityWithoutStatistics() {
   }
   const parity = [];
   for (const [v, o] of Object.entries(old)) {
-    for (const u of NOISE_USERS.slice(0, 4)) parity.push({ view: v, user: u.id, ...(await diffAs(u.id, `public.${v}`, o)) });
+    for (const u of NOISE_USERS.slice(0, 4)) parity.push({ view: v, user: u.id, ...(await parityAs(u.id, v, o)) });
   }
   // #175: the functions that read the view, each against its own budget (the
   // one it has with statistics), and training_picture_today against TP-12's
@@ -693,7 +702,7 @@ test("20261209020000: the eligibility readers return the same rows as before the
   const compared = {};
   for (const [v, old] of Object.entries(noStats.old)) {
     for (const u of [...MAIN_USERS, ...NOISE_USERS]) {
-      const d = await diffAs(u.id, `public.${v}`, old);
+      const d = await parityAs(u.id, v, old);
       assert.deepEqual([d.onlyNew, d.onlyOld], [0, 0], `${v}, ${u.id}: ${JSON.stringify(d)}`);
       compared[v] = (compared[v] ?? 0) + d.total;
     }
@@ -810,4 +819,17 @@ test("20261209040000: training_picture_today returns the same JSON as before the
   };
   for (const [k, n] of Object.entries(cover)) assert.ok(n > 0, `case ${k} not in the data: ${JSON.stringify(cover)}`);
   assert.deepEqual(legs.attribution, statements.origin.attribution, "the legs line shows the statement's attribution");
+});
+
+test("20261229020000: three years of runs with 1 s power cost the critical power reads nothing: only 56 days are read", async (t) => {
+  const U = `'${MAIN_USERS[0].id}'`;
+  // Beside the last weeks' (tp6Sql), one run every three days before them.
+  await db.exec(`${powerRunsSql(U, 350, "3 days", "py").replaceAll("interval '30 hours'", "interval '57 days'")} analyze activities; analyze activity_streams;`);
+  const [{ n }] = (await db.query(`select count(*)::int n from activity_streams where user_id = ${U} and channel = 'power'`)).rows;
+  assert.ok(n >= 350, `${n} runs with power`);
+  const rows = await measure(db, { filter: (p) => ["v_run_best_efforts", "v_run_domain_time", "v_anchor_candidates"].includes(p.object) });
+  t.diagnostic(`${n} runs with power:\n${formatTable(rows)}`);
+  assert.deepEqual(rows.filter((r) => r.over).map((r) => `${r.name}: ${r.best_ms} ms > ${r.budget_ms} ms`), []);
+  const cp = (await db.query(`select method, supporting_runs from v_anchor_candidates where user_id = ${U} and anchor = 'critical_power'`)).rows;
+  assert.deepEqual(cp, [{ method: "cp_floor", supporting_runs: 2 }], "and there was a critical power to work out");
 });

@@ -1,11 +1,22 @@
 // The running zones screen's read: the confirmed thresholds, the zones they
 // give, and the proposed updates waiting. Its own protocol, so no strength
-// screen can come to need it. Read-only.
+// screen can come to need it. Read-only, but for the athlete's answer to a proposal.
 
 import Foundation
 
-public protocol RunningZonesReads: Sendable {
+public protocol RunningZonesReads: ZoneProposalAnswers {
     func runningZones() async -> Cached<RunningZones>?
+}
+
+public protocol ZoneProposalAnswers: Sendable {
+    /// Confirms or declines a waiting proposal, in the athlete's own name. One already answered stays as it was, and says so.
+    func answerZoneProposal(id: String, isConfirmed: Bool) async throws(ZoneAnswerError)
+}
+
+/// Why an answer was not taken, in words to show.
+public struct ZoneAnswerError: Error, Equatable, Sendable {
+    public var message: String
+    public init(_ message: String) { self.message = message }
 }
 
 /// One `v_zone_sets` row: a live threshold the athlete confirmed.

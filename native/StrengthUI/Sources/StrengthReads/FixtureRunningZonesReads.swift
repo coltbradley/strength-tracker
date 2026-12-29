@@ -7,6 +7,9 @@ import Foundation
 extension FixtureReads: RunningZonesReads {
     public func runningZones() async -> Cached<RunningZones>? { wrap(Self.zones) }
 
+    /// Made-up proposals take any answer and stay as they are.
+    public func answerZoneProposal(id: String, isConfirmed: Bool) async throws(ZoneAnswerError) {}
+
     public static let zones = RunningZones(
         zones: AthleteZones(
             powerSource: nil,

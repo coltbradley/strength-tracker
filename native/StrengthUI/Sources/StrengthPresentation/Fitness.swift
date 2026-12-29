@@ -65,13 +65,23 @@ public struct Fitness: Equatable, Sendable {
     /// Which runs heart rate was taken from.
     public var hearts: String
     public var criticalSpeed: Fact?
+    /// nil when no run has power.
+    public var power: PowerTrend?
+    /// "Waiting for your answer: critical power."
+    public var waiting: String?
     public var runs: Int
+
+    /// The parts of the first card that have something to say.
+    public var atHeart: [Trend] { [speed, power?.trend].compactMap { $0 } }
+    /// The numbers that hard running gives, and what would make them surer.
+    public var criticals: [Fact] { [criticalSpeed, power?.critical].compactMap { $0 } }
 
     static let fewest = 3
     /// Six minutes on the level near that heart rate, and how near.
     static let enough = 360.0, near = 7.5
 
     public static let title = "Are you getting fitter?"
+    public static let heartTitle = "At the same heart rate"
     public static let speedTitle = "Speed at the same heart rate"
     public static let driftTitle = "Heart rate over long runs"
     public static let effortsTitle = "Best efforts"
@@ -88,7 +98,7 @@ public struct Fitness: Equatable, Sendable {
     ]
 
     /// `runs` are those of the range, `digests` what is known of them.
-    public static func build(_ digests: [FitnessDigest], runs: [LongRun], anchors: [RunAnchor] = [], range: LookBack, today: String, timeZone: TimeZone) -> Fitness {
+    public static func build(_ digests: [FitnessDigest], runs: [LongRun], anchors: [RunAnchor] = [], waiting: [String] = [], range: LookBack, today: String, timeZone: TimeZone) -> Fitness {
         let made = Dictionary(digests.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         let since = range.since(today).flatMap(Dates.dayNumber) ?? .min
         let all = runs.compactMap { r -> Run? in
@@ -114,6 +124,9 @@ public struct Fitness: Equatable, Sendable {
         if long.count >= fewest { out.drift = drift(long, today, timeZone) }
         (out.distances, out.times) = bests(all, today)
         out.criticalSpeed = RunIntensityModel.anchorFacts(anchors.filter { $0.anchor == "critical_speed" }).0.first
+        out.power = PowerTrend.build(all.map(\.digest), runs: all.map(\.run), anchors: anchors, today: today, timeZone: timeZone)
+        let names = RunningZonesModel.order.filter(waiting.contains).map { RunningZonesModel.name($0).lowercased() }
+        out.waiting = names.isEmpty ? nil : "Waiting for your answer: \(names.joined(separator: ", "))."
         return out
     }
 
@@ -123,9 +136,13 @@ public struct Fitness: Equatable, Sendable {
         var day: Int
         var isStrap: Bool
         func when(_ today: String) -> String {
-            let at = Dates.day(Dates.day(fromNumber: day), today: today), name = run.name?.trimmingCharacters(in: .whitespaces) ?? ""
-            return "\(at) · \(name.isEmpty ? Sport.label(run.sport) : name)"
+            Fitness.when(run, day, today)
         }
+    }
+
+    static func when(_ run: LongRun, _ day: Int, _ today: String) -> String {
+        let at = Dates.day(Dates.day(fromNumber: day), today: today), name = run.name?.trimmingCharacters(in: .whitespaces) ?? ""
+        return "\(at) · \(name.isEmpty ? Sport.label(run.sport) : name)"
     }
 
     // MARK: speed at one heart rate
@@ -183,7 +200,7 @@ public struct Fitness: Equatable, Sendable {
                      spoken: "\(speedTitle), \(TrendsText.count(dots.count, "run")). \(sentence)")
     }
 
-    private static func levels(_ c: MonthsChange?) -> [Level] {
+    static func levels(_ c: MonthsChange?) -> [Level] {
         guard let c, c.isClear else { return [] }
         return [c.early, c.late].map { Level(from: $0.days.lowerBound, to: $0.days.upperBound, value: $0.mean) }
     }

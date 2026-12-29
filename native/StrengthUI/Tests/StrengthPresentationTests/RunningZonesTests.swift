@@ -37,7 +37,7 @@ struct RunningZonesTests {
         #expect(m.thresholds.map(\.name) == ["Critical speed", "Aerobic threshold", "Lactate threshold", "Critical power"])
         #expect(m.thresholds.allSatisfy { $0.value == "Not set" && !$0.isSet && $0.staleness == nil })
         #expect(m.tables.allSatisfy { $0.rows.isEmpty && $0.lines.count == 1 })
-        #expect(m.tables[2].lines == ["None: you have not chosen a power source."])
+        #expect(m.tables[2].lines == ["None. \(RunningZonesModel.noPower)"])
         #expect(m.proposals.isEmpty)
     }
 

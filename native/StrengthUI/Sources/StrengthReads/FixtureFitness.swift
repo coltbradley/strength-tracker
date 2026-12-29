@@ -26,6 +26,8 @@ extension FixtureReads: FitnessReads {
         await runIntensity(TrendWindow(weeks: 9, since: "2026-10-12", today: "2026-12-08")).map { wrap($0.value.anchors) }
     }
 
+    public func fitnessWaiting() async -> Cached<[String]>? { wrap(Self.zones.proposals.map(\.anchor)) }
+
     /// One of those runs, for its own page.
     static func fitnessDetail(_ id: String) -> ActivityDetail? {
         fitness.first { $0.run.id == id }.map { f in
