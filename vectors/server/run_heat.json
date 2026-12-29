@@ -1,0 +1,30 @@
+{
+  "format": 1,
+  "module": "run_heat",
+  "about": "What heat takes from a run, as a share of its speed (heat_slower, wbgt_c, heat_slower_by_watch, air_quality_index: migration 20261230100000; docs/decisions.md 2026-12-28). The server works out the weather's share; a device only has the fallback by the watch's thermometer.",
+  "wbgt": [
+    { "temp": 24, "dew": 18, "sun": 600, "wind": 2, "wbgt": 23.8, "tag": "a warm humid morning in the sun" },
+    { "temp": 24, "dew": 8, "sun": 600, "wind": 2, "wbgt": 20.3, "tag": "the same, dry" },
+    { "temp": 10, "dew": 5, "sun": 100, "wind": 3, "wbgt": 8.6, "tag": "a cool day" },
+    { "temp": 35, "dew": 10, "sun": 900, "wind": 3, "wbgt": 27.7, "tag": "dry and hot" }
+  ],
+  "slower": [
+    { "wbgt": 5, "days": 0, "slower": 0 },
+    { "wbgt": 13, "days": 0, "slower": 0 },
+    { "wbgt": 23, "days": 0, "slower": 0.04 },
+    { "wbgt": 23, "days": 4, "slower": 0.032 },
+    { "wbgt": 23, "days": 14, "slower": 0.024 }
+  ],
+  "by_watch": [
+    { "temp": 10, "slower": 0 },
+    { "temp": 18, "slower": 0 },
+    { "temp": 28, "slower": 0.03 }
+  ],
+  "aqi": [
+    { "pm25": 9, "ozone": null, "aqi": 50 },
+    { "pm25": 35.4, "ozone": 20, "aqi": 100 },
+    { "pm25": 90, "ozone": 60, "aqi": 175 },
+    { "pm25": 5, "ozone": 150, "aqi": 120 },
+    { "pm25": null, "ozone": null, "aqi": null }
+  ]
+}

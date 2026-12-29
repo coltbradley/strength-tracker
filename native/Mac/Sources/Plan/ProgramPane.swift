@@ -36,7 +36,7 @@ struct ProgramPane: View {
         // Not a Group: that would hand the task to each branch, and read twice.
         ZStack {
             if let desk {
-                PlanDeskView(desk: desk, timeZone: timeZone).id(distance)
+                PlanDeskView(desk: desk, timeZone: timeZone, weather: reads as? any ConditionsReads, today: today).id(distance)
             } else {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -70,6 +70,8 @@ enum PlanSide: Equatable {
 struct PlanDeskView: View {
     let desk: PlanDesk
     let timeZone: TimeZone
+    let weather: (any ConditionsReads)?
+    let today: String
     @State private var side: PlanSide?
 
     var body: some View {
@@ -134,7 +136,7 @@ struct PlanDeskView: View {
     private func panel(_ side: PlanSide) -> some View {
         HStack(spacing: 0) {
             Rectangle().fill(Theme.rule).frame(width: 1)
-            PlanPanel(side: side, desk: desk, timeZone: timeZone, close: close)
+            PlanPanel(side: side, desk: desk, timeZone: timeZone, weather: weather, today: today, close: close)
                 .frame(width: side == .saved ? 300 : 500)
         }
     }
@@ -144,6 +146,8 @@ struct PlanPanel: View {
     let side: PlanSide
     let desk: PlanDesk
     let timeZone: TimeZone
+    let weather: (any ConditionsReads)?
+    let today: String
     let close: () -> Void
 
     var body: some View {
@@ -167,7 +171,11 @@ struct PlanPanel: View {
             if let day = desk.day, let page = desk.page { PlanInspector(desk: desk, day: day, page: page).id(day.id) } else {
                 Text("This day is not in the weeks shown.").font(Words.plain).foregroundStyle(Theme.textDim)
             }
-        case .run(let run): PlanRunView(page: PlannedRunPage.build(run, zone: timeZone))
+        case .run(let run):
+            VStack(alignment: .leading, spacing: Tokens.s8) {
+                RunOutlookView(reads: weather, day: run.content.plannedOn, today: today)
+                PlanRunView(page: PlannedRunPage.build(run, zone: timeZone))
+            }
         case .draft(let id):
             if let draft = desk.drafts.first(where: { $0.id == id }) {
                 PlanDraftView(desk: desk, draft: draft)

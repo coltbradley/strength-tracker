@@ -134,6 +134,11 @@ begin
   -- One leg of a made-up ski day (the table does not ask the sport).
   insert into activity_ski_legs (activity_id, user_id, leg_index, kind, started_at, ended_at, vertical_m)
     values (act, u, 0, 'run', now() - interval '2 days', now() - interval '47 hours', 300);
+  -- Made-up weather, of the run and of the days to come.
+  insert into activity_weather (activity_id, user_id, source, temp_c, dew_c, max_temp_c, early_temp_c, early_dew_c, late_temp_c, late_dew_c, fetched_at, version)
+    values (act, u, 'nasa_power', 20, 12, 22, 18, 12, 22, 12, now(), 1);
+  insert into area_forecast (user_id, source, fetched_at, hours)
+    values (u, 'us_weather_service', now(), jsonb_build_array(jsonb_build_object('at', now(), 'temp_c', 20, 'dew_c', 12)));
   insert into gear (id, user_id, name) values (gr, u, 'Fixture shoe ' || tag);
   insert into activity_annotations (user_id, activity_id, gear_id, note) values (u, act, gr, 'hot day');
   insert into wellness_daily (user_id, day, source, origin, resting_hr) values (u, d, 'garmin', 'garmin_api', 50);

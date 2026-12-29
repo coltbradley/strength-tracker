@@ -6890,6 +6890,8 @@ await db.exec("reset role;");
     // TP-10 (ST-129): the fuel history (which runs are asked about fuel, and
     // what was said) is endurance. No strength view reads it (validate-db TP-10).
     allowed.add("v_fuel_history");
+    // The weather of a run and what its heat cost: endurance.
+    allowed.add("v_activity_conditions");
     // ST-48: a connection's health says which days may be missing runs. Endurance.
     allowed.add("v_integration_health");
     const strange = deps.rows.filter((x) => !allowed.has(x.view)).map((x) => `${x.view} -> ${x.uses}`);

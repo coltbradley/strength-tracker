@@ -46,7 +46,7 @@ struct RunStoryRates {
             if i % 4 == 0 { made.queue = 1_800...2_200 }
             make(&made, seed)
             guard let p = RunPieces(longRun(made)) else { continue }
-            out.add(RunStory.Finding(p, UsualSpread(), p.along, isStrap: true), most: most, turn: turn, metres: p.metres)
+            out.add(RunStory.Finding(p, UsualSpread(), p.along, isStrap: true, heat: 0), most: most, turn: turn, metres: p.metres)
         }
         return out
     }

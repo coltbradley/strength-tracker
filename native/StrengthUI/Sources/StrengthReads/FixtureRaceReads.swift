@@ -31,7 +31,7 @@ final class FixtureRaces: @unchecked Sendable {
 }
 
 extension FixtureReads: RaceWrites {
-    public func saveRace(_ race: RaceEvent, isNew: Bool) async throws { FixtureRaces.shared.set(race.id, race) }
+    public func saveRace(_ race: RaceEvent, was: RaceEvent?, isNew: Bool) async throws { FixtureRaces.shared.set(race.id, race) }
     public func removeRace(id: String) async throws { FixtureRaces.shared.set(id, nil) }
 }
 

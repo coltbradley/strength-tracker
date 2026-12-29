@@ -280,14 +280,17 @@ extension PostgRESTAnalysisReads: FitnessReads {
                     ("select", "activity_id,hr_source"), ("activity_id", ids), ("hr_source", "not.is.null"),
                 ])
             }
+            async let heat = heatCosts(runs.map(\.id))
             let channels = Dictionary(grouping: try await found, by: \.activityId)
             let source = Dictionary(try await said.map { ($0.activityId, $0.hrSource) }, uniquingKeysWith: { a, _ in a })
+            let cost = try await heat
             return runs.compactMap { r in
                 // One without a watch file has nothing more to say.
                 guard let has = channels[r.id], has.contains(where: { $0.channel == "time" }) else { return nil }
                 var run = LongRun(id: r.id, sport: r.sport, name: r.name, startedAt: r.startedAt, elapsedS: r.elapsedS, movingS: r.movingS, distanceM: r.distanceM)
                 run.device = r.sourceDevice
                 run.hrSource = source[r.id] ?? nil
+                run.heat = cost[r.id]
                 run.beats = has.first { $0.channel == "rr" }?.sampleCount
                 run.hasBalance = has.contains { $0.channel == "gct_balance" && $0.sampleCount > 0 }
                 return run
