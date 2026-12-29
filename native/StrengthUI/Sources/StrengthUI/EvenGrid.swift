@@ -16,7 +16,7 @@ struct EvenGrid: Layout {
     var isCentred = false
 
     /// Cards side by side on a Mac, one under the other on a phone.
-    static func cards<Content: View>(minimum: CGFloat, @ViewBuilder _ content: () -> Content) -> some View {
+    @MainActor static func cards<Content: View>(minimum: CGFloat, @ViewBuilder _ content: () -> Content) -> some View {
         #if os(macOS)
         let grid = EvenGrid(minimum: minimum, spacing: 16, rowSpacing: 16)
         #else
@@ -26,7 +26,7 @@ struct EvenGrid: Layout {
     }
 
     /// What a chart's marks mean, below it.
-    static func key<Content: View>(minimum: CGFloat = 150, @ViewBuilder _ content: () -> Content) -> some View {
+    @MainActor static func key<Content: View>(minimum: CGFloat = 150, @ViewBuilder _ content: () -> Content) -> some View {
         EvenGrid(minimum: minimum, rowSpacing: 4).callAsFunction(content)
     }
 
