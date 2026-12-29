@@ -22,13 +22,23 @@ public struct SceneSight: Sendable {
     private let ground: Level
     private let levels: [Level]
     private let highest: Float
+    /// Where water is, over all of the ground; none is known without it.
+    private let water: Mask?
+    /// Whether there is enough of it to look at, a fiftieth of the ground.
+    let hasWater: Bool
+    /// Towards the sun that is seen.
+    let sun: SIMD3<Float>?
 
     /// `dressing` is what stands on the ground; without it the ground is bare.
     public init(_ model: TerrainModel, _ dressing: SceneDressing? = nil) {
-        self.init(model, plants: dressing?.plants ?? [], shapes: dressing.map { [($0.blocks.corners, $0.blocks.triangles, 4), ($0.solids.corners, $0.solids.triangles, 9)] } ?? [], look: dressing?.look)
+        self.init(model, plants: dressing?.plants ?? [], shapes: dressing.map { [($0.blocks.corners, $0.blocks.triangles, 4), ($0.solids.corners, $0.solids.triangles, 9)] } ?? [], look: dressing?.look, water: dressing?.water)
     }
 
-    init(_ model: TerrainModel, plants: [Float], shapes: [(corners: [Float], triangles: [UInt32], stride: Int)], look: SceneLook?) {
+    init(_ model: TerrainModel, plants: [Float], shapes: [(corners: [Float], triangles: [UInt32], stride: Int)], look: SceneLook?, water: Mask? = nil) {
+        self.water = water
+        let wet = water?.values.lazy.filter { $0 > 127 }.count ?? 0, all = water?.values.count ?? 0
+        hasWater = wet * 50 > all
+        sun = look.flatMap { $0.isLight ? $0.discward : nil }
         reach = SIMD2(model.reach.x, model.reach.z)
         let columns = model.box.columns, rows = model.box.rows, fine = model.unitsPerCell / 2
         let ground = Level(columns: columns, rows: rows, tops: model.tops.map { $0.isNaN ? -1 : $0 })
@@ -110,6 +120,13 @@ public struct SceneSight: Sendable {
             let north = g[k] + (g[k + 1] - g[k]) * u, south = g[k + ground.columns] + (g[k + ground.columns + 1] - g[k + ground.columns]) * u
             return north + (south - north) * v
         }
+    }
+
+    func isWater(_ x: Float, _ z: Float) -> Bool {
+        guard let water, abs(x) < reach.x, abs(z) < reach.y else { return false }
+        let across: Float = (x / reach.x + 1) / 2, down: Float = (z / reach.y + 1) / 2
+        let c = Int(across * Float(water.columns)), r = Int(down * Float(water.rows))
+        return water.values[min(water.rows - 1, r) * water.columns + min(water.columns - 1, c)] > 127
     }
 
     /// The top of whatever is highest there.

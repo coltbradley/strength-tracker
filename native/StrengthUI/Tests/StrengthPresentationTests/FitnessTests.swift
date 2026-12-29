@@ -100,9 +100,8 @@ struct FitnessTests {
 
     @Test("the demo has gained, and says by how much")
     func demo() async throws {
-        let f = await page(), s = try #require(f.speed), d = try #require(f.drift)
-        #expect(s.sentence.contains("quicker than at the start of this time"))
-        #expect(s.levels.count == 2 && s.levels[0].value > s.levels[1].value)
+        let f = await page(), s = try #require(f.held.first), d = try #require(f.drift)
+        #expect(s.saysChange && s.sentence.contains("s faster than"), "\(s.sentence)")
         #expect(d.sentence.contains("Your heart worked about") || d.sentence.contains("your heart worked about"))
         #expect(f.distances.map(\.id).contains("5 km") && f.times.map(\.id).contains("30 min"))
         #expect(f.hearts.contains("with a chest strap"))
@@ -118,44 +117,44 @@ struct FitnessTests {
     @Test("heart rate only from runs with evidence of a strap")
     func strap() async {
         let none = await page { r, _ in for i in r.indices { r[i].hrSource = "wrist_optical"; r[i].beats = nil; r[i].hasBalance = false } }
-        #expect(none.speed == nil && none.drift == nil)
-        #expect(none.speedMissing.contains("shows a chest strap"))
+        #expect(none.held.isEmpty && none.drift == nil)
+        #expect(none.heldMissing.contains("shows a chest strap"))
         #expect(!none.distances.isEmpty)
     }
 
     @Test("road and trail are never one line")
     func kinds() async throws {
         let f = await page(), runs = await Made.one.get().runs, trail = Set(runs.filter { $0.sport == "trail_run" }.map(\.id))
-        #expect(try #require(f.speed).dots.allSatisfy { !trail.contains($0.id) })
+        #expect(try #require(f.held.first).dots.allSatisfy { !trail.contains($0.id) })
     }
 
     @Test("few runs are drawn, and nothing is said to have changed")
     func few() async throws {
         let f = await page { r, _ in r = Array(r.filter { $0.sport == "run" }.prefix(5)) }
-        let s = try #require(f.speed)
-        #expect(s.levels.isEmpty && s.sentence.contains("Too few runs yet"))
+        let s = try #require(f.held.first)
+        #expect(!s.saysChange && s.sentence.contains("It takes"), "\(s.sentence)")
         let none = await page { r, _ in r = Array(r.filter { $0.sport == "run" }.prefix(1)) }
-        #expect(none.speed == nil && !none.speedMissing.isEmpty)
+        #expect(none.held.isEmpty && !none.heldMissing.isEmpty)
     }
 
     @Test("a shorter time leaves out what was before it")
     func range() async throws {
         let f = await page(range: .quarter), since = try #require(Dates.dayNumber(LookBack.quarter.since(today)!))
-        #expect(try #require(f.speed).dots.allSatisfy { $0.day >= since })
+        #expect(try #require(f.held.first).dots.allSatisfy { $0.day >= since })
     }
 
     @Test("in miles the paces are to the mile, and races keep their names")
     func miles() async throws {
         await DistanceUnit.$override.withValue(.mi) {
             let f = await page()
-            #expect(f.speed?.sentence.contains("/mi") == true)
+            #expect(f.held.first?.sentence.contains("/mi") == true)
             #expect(f.distances.map(\.id).contains("1 mile") && f.distances.map(\.id).contains("5 km") && !f.distances.map(\.id).contains("1 km"))
         }
     }
 
     @Test("no score, no ratio, no advice in its words")
     func words() async throws {
-        let f = await page(), all = ([f.speed?.sentence, f.drift?.sentence, f.speed?.key, f.drift?.key, f.hearts, Fitness.effortsNote].compactMap { $0 } + Fitness.meaning).joined(separator: " ").lowercased()
+        let f = await page(), all = ([f.held.first?.sentence, f.held.first?.key, f.held.first?.note, f.drift?.sentence, f.drift?.key, f.hearts, Fitness.effortsNote].compactMap { $0 } + Fitness.meaning).joined(separator: " ").lowercased()
         for w in ["score", "ready", "you should", "because", "ratio", "improv", "fitter"] { #expect(!all.contains(w), "\(w)") }
     }
 
@@ -304,8 +303,8 @@ struct FitnessRates {
                 runs.append(r)
             }
             let f = Fitness.build(runs.map { RunFitness.digest($0, nil) }, runs: runs, range: .year, today: "2026-09-15", timeZone: utc)
-            if f.speed != nil { told += 1 }
-            if f.speed?.levels.isEmpty == false { speed += 1 }
+            if !f.held.isEmpty { told += 1 }
+            if f.held.first?.saysChange == true { speed += 1 }
             if f.drift?.levels.isEmpty == false { drift += 1 }
         }
         print("RATES whole: \(years) half years, \(told) with a line, speed said \(speed), long runs said \(drift)")

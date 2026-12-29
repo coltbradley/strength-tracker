@@ -426,18 +426,59 @@ about, never refused, edited or moved.
 - One power source per athlete (`athlete_training_prefs.power_source`). CP,
   power zones, power domains and the CP candidate use only that source; a CP
   from the other source is kept, `in_use = false`, and never converted.
+  Confirming a CP chooses its source when none is chosen (an invoker trigger,
+  20261229020000), never over a choice and never from a proposal. The candidate
+  uses the chosen source, or the only one seen in 56 days; with two and no
+  choice there is none.
+- A critical power is only fitted (`cp_bests`) over efforts that were hard to the
+  end, by the heart rate of their last minute. From firm ones it is `cp_floor`, a
+  lower bound, low confidence, never proposed over a higher live value unless that
+  is over 12 weeks old. From easy running there is none: fitting that gave a
+  value 22% too low. `scripts/running-power.test.mjs` holds both to made-up runners.
+- Power at a heart rate (`RunPower`) is worked out on the device from one source
+  and one watch, chest strap only, and is only held against the athlete's own past.
 - `v_run_domain_time`, `v_run_best_efforts` and `v_anchor_candidates`
-  (20261208162000) read streams of runs started in the last 56 days only,
+  (20261208162000, 20261229020000) read streams of runs started in the last 56 days only,
   inside a per-run LATERAL, so a caller's user filter reaches the run before
   an array is unnested. Domain time resolves each boundary from the anchors
-  live now and names its basis; a run, a boundary or a sample that cannot be
+  of the run's own day (below) and names its basis; a run, a boundary or a sample that cannot be
   placed is `not_evaluable_s`, never moderate. Without a confirmed AeT the
   lower boundary is 0.90 x LTHR, labelled `lthr_default`.
 - `activity_hr_zone_time(activity)` (20261222300000) is seconds per HR zone for
-  one counted activity, from `zone_set_zones`. An interval over 15 s
+  one counted activity, from the zones of its own day; `zones_differ` says
+  those of today have other edges. An interval over 15 s
   (`v_run_domain_time`'s limit; the stride when that is longer), or without a
   30-250 bpm reading, is `uncovered_s`, never the previous zone; the zones and it add up to the elapsed time. No service-role
   grant: it is not a coach or MCP read.
+- **Zones over time** (20261229230000). A set counts from `zone_set_from`: its
+  `starts_on`, else the day it was confirmed; the first of its kind counts for
+  all runs before it too. `zone_set_on(user, anchor, source, day)` is the one
+  place that picks the set of a day, and every time in zone goes through it,
+  so confirming a new set never rewrites an old run. "The same runs by today's
+  zones" is a view choice (`v_run_domain_time_zones.zones_of = 'now'`), never
+  stored and never the default.
+- The athlete's own edit is `set_zone_sets(sets, starts_on)`: new confirmed
+  rows, idempotent by id, all or none, from their own session only. Methods
+  `by_hand` and `max_hr` are low confidence and the engine never proposes
+  them. `zone_floor` is where the zone below the anchor's edge starts, sent by
+  the editor so that what was shown is what counts.
+- A heart-rate edge is stored as the first beat of the next zone; every place
+  that says, charts or proposes where a zone ends gives the last beat still in
+  it (`HeartZone.top`; 151 is said as 150). Zone 4 ends at the threshold, said
+  as it is. Coach tools take and give the same last beat.
+- A suggestion is answered by `answer_zone_proposal(id, takes)`, never by a bare
+  update: the same lock and the same check (`zone_sets_check`) as an edit. A
+  change that would leave no heart-rate zones is refused with a sentence that
+  says what to change; a start of a zone set by hand is kept. The editor sends
+  only the thresholds the athlete moved, never an edge that was only filled in.
+- The athlete's threshold heart rate is ours: `threshold_from_runs(user)` is the
+  one function that says it, from their own races and 30-minute trials, and it
+  reads no watch maker's threshold, zones, training effect or VO2 max. The
+  watch's figure (`watch_estimate`) is a second opinion beside it
+  (`threshold_opinions`); the two are never averaged, and the athlete picks.
+- A change of zones is not a change of fitness. Whether the athlete got faster
+  is said only by pace at one fixed heart rate (`HeldTrend`, one method, beside
+  no other verdict), and only past twice its error and 1.5%.
 - The `rr` stream (20261208160000) is beat-to-beat intervals in ms, one per
   heartbeat: NOT index-aligned with `time`; its clock is its own running sum.
   An invalid beat is NULL and keeps its place; beats are never decimated.
@@ -579,3 +620,69 @@ about, never refused, edited or moved.
   Its figures and On track's are the same (`vectors/server/race_build.json`).
 - Decision and measured error rates: `docs/decisions.md` 2026-12-28 "What a run
   says, and where the person stands for the race".
+
+## Weather of a run
+
+- `activity_weather` is evidence from outside, written only by `endurance-sync`
+  (`weather.ts`) and never deleted by it: what a weather service answered for the
+  run's own hours, with its source, how far its grid point was and when it was
+  asked. No row is "not known", never "mild". An outdoor run without a stored
+  route has no place and gets no weather; a place is never guessed.
+- **What leaves the server** is the middle of the stored route's box (its ends are
+  already cut off) to 0.1 degree, and whole UTC days. No time of day, person,
+  activity or app. No coordinate is logged, stored with the answer or reported, and an
+  error never quotes a URL (`weather.test.ts`). Only `endurance-sync` names
+  `activity_weather`, `area_forecast` and `weather_fetches` (check);
+  everyone else reads `v_activity_conditions`, which has no place and no grid
+  distance.
+- A 429 or a failing service is left alone by every run of the sync until the time it
+  gave, an hour at least (`weather_sources`). The next source is another service,
+  never another way into the same one. Open-Meteo's data is CC BY 4.0: its name
+  stands wherever its figures do.
+- Weather is asked for after the sync has answered (`weatherAfter`). It may never
+  delay a sync, fail one or be counted in its result.
+- **There is one correction for heat**, `heat_slower(wbgt_c(...), heat_days)` in SQL.
+  `v_activity_conditions.slower` carries it, and `run_efforts`, `run_statuses`, `race_readiness`
+  and the app's `RunHeat.share` take it from there. Where no weather is known it is
+  `heat_slower_by_watch`, on both sides (`vectors/server/run_heat.json`); without
+  either it is unknown, never 0. Never write another, and never store a corrected
+  figure.
+- The published cost is off by half either way for one person. The app learns the
+  athlete's own (`HeldTrend.ownHeat`) and starts from the published one; runs are
+  only compared in SQL when their heat costs differ by 3 points at most.
+- Ground per heartbeat is compared among runs whose heat is all known by the weather, or
+  else all by the watch. Only when neither gives enough runs does a run of unknown heat
+  count, as it was run, and then the words do not say the heat was allowed for.
+- Hot days are days in the athlete's zone (`app_tz`), never UTC days. What a run is said
+  to have been is judged by the zones of its own day (`zone_set_on`).
+- Runs over 500 m higher or lower than those they would be held against are not
+  compared. No correction is made for height.
+- A line about conditions appears only when they mattered: 2% of pace for a run
+  done, 3% or poor air (index over 100) for one to come. A cool day says nothing.
+  Nor is the outlook shown once the run is done or while running is on hold (`RunOutlookLine.read`).
+
+## What the watch works out
+
+- `wellness_daily.vo2max_running` is Garmin's estimate on a day it made a new
+  one. NULL is a day without one: never zero, never carried forward in SQL. It
+  has the row's `origin`, so what may go to a model is `data_origin_policy`'s to
+  say; no tool reads it today.
+- It is read as a change over months, never as a level, a grade or a fitness
+  age, and never put into a score. On the Running page it stands under speed at
+  the same heart rate and says how it compares. It may never give an
+  answer of its own that differs without saying which to go by.
+- The watch's threshold heart rate enters only through
+  `propose_watch_threshold` (service role): an unconfirmed `lthr` row, method
+  `watch_estimate`, confidence low. It is not proposed while another waits, not
+  within `zones.change_threshold` of the value in use or of one dismissed in the
+  last 56 days, and not over a tested or hand-set value that is not stale. A waiting one
+  is not shown to the coach.
+- The pull asks for both last, in `runGarmin` and in `GarminRun` alike. A
+  refusal, an unreadable answer or a failed write is kept in `integration_status`
+  (`vo2max_ask_after`, `threshold_ask_after`) and in the result's `fitness`, and is
+  never an error of the run. A server that does not name `vo2max_through` in its
+  progress is not asked to store it.
+- Our own VO2 max (`OwnVO2Max.swift`) takes nothing Garmin worked out. It is
+  always a range, never called a test, needs a measured resting and highest
+  heart rate, and takes its direction from the page's own answer. It never
+  has a verdict of its own.

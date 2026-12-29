@@ -460,7 +460,19 @@
     {
       "file": "supabase/functions/endurance-sync/store.ts",
       "kind": "rpc",
+      "target": "forecast_due",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/endurance-sync/store.ts",
+      "kind": "rpc",
       "target": "integration_vault_secret",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/endurance-sync/store.ts",
+      "kind": "rpc",
+      "target": "propose_watch_threshold",
       "count": 1
     },
     {
@@ -471,8 +483,26 @@
     },
     {
       "file": "supabase/functions/endurance-sync/store.ts",
+      "kind": "rpc",
+      "target": "run_heights",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/endurance-sync/store.ts",
+      "kind": "rpc",
+      "target": "weather_due",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/endurance-sync/store.ts",
       "kind": "update",
       "target": "activities",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/endurance-sync/store.ts",
+      "kind": "update",
+      "target": "activity_weather",
       "count": 1
     },
     {
@@ -526,6 +556,18 @@
     {
       "file": "supabase/functions/endurance-sync/store.ts",
       "kind": "upsert",
+      "target": "activity_weather",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/endurance-sync/store.ts",
+      "kind": "upsert",
+      "target": "area_forecast",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/endurance-sync/store.ts",
+      "kind": "upsert",
       "target": "bodyweight_log",
       "count": 1
     },
@@ -544,8 +586,20 @@
     {
       "file": "supabase/functions/endurance-sync/store.ts",
       "kind": "upsert",
-      "target": "wellness_daily",
+      "target": "weather_fetches",
       "count": 1
+    },
+    {
+      "file": "supabase/functions/endurance-sync/store.ts",
+      "kind": "upsert",
+      "target": "weather_sources",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/endurance-sync/store.ts",
+      "kind": "upsert",
+      "target": "wellness_daily",
+      "count": 2
     },
     {
       "file": "supabase/functions/mcp-server/lib/auth.ts",
@@ -881,6 +935,12 @@
       "file": "supabase/functions/mcp-server/tools/zone_sets.ts",
       "kind": "rpc",
       "target": "zone_set_resolve",
+      "count": 1
+    },
+    {
+      "file": "supabase/functions/mcp-server/tools/zone_sets.ts",
+      "kind": "rpc",
+      "target": "zone_set_timeline",
       "count": 1
     },
     {

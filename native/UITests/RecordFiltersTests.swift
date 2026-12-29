@@ -102,7 +102,7 @@ final class RecordFiltersTests: XCTestCase {
         }
         tapWhenReady(run)
         XCTAssertTrue(app.buttons["Overview"].waitForExistence(timeout: 8))
-        XCTAssertFalse(app.buttons["Endurance"].exists || app.buttons["record-dates"].exists)
+        XCTAssertTrue(app.buttons["Endurance"].waitForNonExistence(timeout: 5) && app.buttons["record-dates"].waitForNonExistence(timeout: 5))
         app.navigationBars.buttons.firstMatch.tap()
         XCTAssertTrue(app.buttons["Endurance"].waitForExistence(timeout: 5))
 

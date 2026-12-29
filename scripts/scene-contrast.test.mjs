@@ -84,20 +84,25 @@ async function measure({ source, looks, grounds, tops, places }) {
     return own;
   };
   const over = { color: { srcFactor: "src-alpha", dstFactor: "one-minus-src-alpha" }, alpha: { srcFactor: "one", dstFactor: "one-minus-src-alpha" } };
-  const pipeline = (vertex, fragment, floats, formats, solid) => {
+  const pipeline = (vertex, fragment, floats, formats, solid, blends = solid) => {
     let at = 0;
     const attributes = floats.map((n, shaderLocation) => ({ shaderLocation, offset: (at += n * 4) - n * 4, format: `float32x${n}` }));
     const made = d.createRenderPipeline({ layout: "auto", vertex: { module, entryPoint: vertex, buffers: at ? [{ arrayStride: at, attributes }] : [] },
-      fragment: { module, entryPoint: fragment, targets: formats.map((format) => ({ format, blend: solid ? over : undefined })) },
+      fragment: { module, entryPoint: fragment, targets: formats.map((format) => ({ format, blend: blends ? over : undefined })) },
       ...(solid ? { multisample: { count: 4 }, depthStencil: { format: "depth32float", depthWriteEnabled: solid === "writes", depthCompare: "less-equal" } } : {}) });
     return { made, slots: [...new Set([...reads(vertex), ...reads(fragment)])] };
   };
   const both = ["rgba16float", "rg16float"];
   const draws = {
-    bake: pipeline("whole_v", "bake_f", [], ["rgba8unorm-srgb", "rg8unorm"]), ground: pipeline("ground_v", "ground_f", [3], both, "writes"),
+    bake: pipeline("whole_v", "bake_f", [], ["rgba8unorm-srgb", "rg8unorm"]), cut: pipeline("whole_v", "bake_f", [], ["rgba8unorm-srgb", "rgba16float"]), ground: pipeline("ground_v", "ground_f", [3], both, "writes"),
     block: pipeline("block_v", "block_f", [4], both, "writes"), lift: pipeline("lift_v", "lift_f", [3, 3, 3], both, "writes"),
     letter: pipeline("letter_v", "letter_f", [4, 2], both, "reads"), edge: pipeline("line_edge_v", "line_edge_f", [4, 4, 4, 4], both, "reads"),
     line: pipeline("line_v", "line_f", [4, 4, 4, 4], both, "writes"), air: pipeline("whole_v", "air_f", [], ["rgba16float"]), soft: pipeline("whole_v", "soft_f", [], ["rgba16float"]),
+    coat: pipeline("whole_v", "coat_f", [], ["rgba8unorm-srgb", "rgba8unorm"]), thin: pipeline("whole_v", "thin_f", [], ["rgba8unorm-srgb"]), daub: pipeline("daub_v", "daub_f", [], ["rgba8unorm-srgb"], "", true),
+    wipe: pipeline("wipe_v", "wipe_f", [4, 4, 4, 4], both, "reads"), pull: pipeline("pull_v", "pull_f", [4, 4, 4, 4], both, "writes"), hut: pipeline("hut_v", "block_f", [4], both, "writes"),
+    survey: pipeline("whole_v", "survey_f", [], ["rgba8unorm", "rgba8unorm"]), field: pipeline("whole_v", "field_f", [], ["rgba8unorm-srgb"]), dayGround: pipeline("ground_v", "day_ground_f", [3], both, "writes"),
+    cottage: pipeline("block_v", "cottage_f", [4], both, "writes"), dayLift: pipeline("lift_v", "day_lift_f", [3, 3, 3], both, "writes"), ribbonEdge: pipeline("ribbon_edge_v", "line_edge_f", [4, 4, 4, 4], both, "reads"),
+    ribbon: pipeline("ribbon_v", "ribbon_f", [4, 4, 4, 4], both, "writes"), dayPrint: pipeline("whole_v", "day_print_f", [], ["rgba8unorm-srgb"]),
     rays: pipeline("whole_v", "rays_f", [], ["rgba16float"]), last: pipeline("whole_v", "last_f", [], ["rgba8unorm-srgb"]), print: pipeline("whole_v", "print_f", [], ["rgba8unorm-srgb"]),
   };
   const field = (look, name) => looks.shared[name] ?? looks.looks[look][name];
@@ -123,7 +128,7 @@ async function measure({ source, looks, grounds, tops, places }) {
 
   const half = [Math.ceil(W / 2), Math.ceil(H / 2)], long = 1024;
   const t = { many: texture(W, H, "rgba16float", null, { samples: 4 }), nearMany: texture(W, H, "rg16float", null, { samples: 4 }), depth: texture(W, H, "depth32float", null, { samples: 4 }), solid: texture(W, H, "rgba16float"), near: texture(W, H, "rg16float"),
-    air: texture(...half, "rgba16float"), soft: texture(...half, "rgba16float"), rays: texture(...half, "rgba16float"), last: texture(W, H, "rgba8unorm-srgb"), colour: texture(long, long, "rgba8unorm-srgb"), light: texture(long, long, "rg8unorm") };
+    air: texture(...half, "rgba16float"), soft: texture(...half, "rgba16float"), rays: texture(...half, "rgba16float"), last: texture(W, H, "rgba8unorm-srgb"), colour: texture(long, long, "rgba8unorm-srgb"), light: texture(long, long, "rg8unorm"), cut: texture(long, long, "rgba16float"), under: texture(long, long, "rgba8unorm-srgb"), sorts: texture(long, long, "rgba8unorm"), what: texture(long, long, "rgba8unorm") };
   const linear = (v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4);
   const contrast = (a, b) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
   const out = [];
@@ -143,20 +148,41 @@ async function measure({ source, looks, grounds, tops, places }) {
       r.draw(3);
       r.end();
     };
-    whole(draws.bake, [t.colour, t.light]);
+    // A painting's ground is strokes over a first coat (SceneBase).
+    const isPaint = field(look, "style")[0] === 3, isSummer = field(look, "style")[0] === 5;
+    const strokes = d.createBuffer({ size: looks.order.length * 16, usage: B.UNIFORM | B.COPY_DST });
+    d.queue.writeBuffer(strokes, 0, new Float32Array(looks.order.flatMap((n) => (n === "size" ? [long, long, 96, 0] : field(look, n)))));
+    if (isSummer) {
+      whole(draws.survey, [t.what, t.sorts], { 0: { buffer: strokes } });
+      whole(draws.field, [t.colour], { 0: { buffer: strokes }, 4: t.what, 5: t.sorts });
+      res[5] = t.sorts;
+    } else if (isPaint) {
+      whole(draws.coat, [t.under, t.sorts]);
+      const e = q.beginRenderPass({ colorAttachments: [{ view: t.colour.createView(), loadOp: "clear", storeOp: "store" }] });
+      run(e, draws.thin, { 4: t.under });
+      e.draw(3);
+      run(e, draws.daub, { 0: { buffer: strokes }, 4: t.under, 5: t.sorts });
+      e.draw(6, (Math.ceil(long / 38.4) + 2) ** 2 * 3);
+      e.end();
+      res[5] = t.sorts;
+    } else if (field(look, "style")[0] === 4) {
+      // Paper keeps the ground's height there, which bytes are too coarse for.
+      whole(draws.cut, [t.colour, t.cut]);
+      res[5] = t.cut;
+    } else whole(draws.bake, [t.colour, t.light]);
     const r = q.beginRenderPass({ colorAttachments: [[t.many, t.solid], [t.nearMany, t.near]].map(([a, b]) => ({ view: a.createView(), resolveTarget: b.createView(), loadOp: "clear", storeOp: "discard" })),
       depthStencilAttachment: { view: t.depth.createView(), depthClearValue: 1, depthLoadOp: "clear", depthStoreOp: "discard" } });
     const lines = looks.lines[look].map(line);
     const flat = Object.entries(tops).filter(([kind]) => grounds[kind]).map(([kind, of]) =>
-      of === "road" ? [draws.lift, top(kind, [0, 1, 0, ...field(look, "street").slice(0, 3)]), 6, 1] : [draws.block, top(kind, [256 + 512 * of + 4096]), 6, 1]);
-    for (const [p, corners, count, times] of [[draws.ground, ground, 6, 1], ...flat, [draws.letter, name, 12, 1], ...lines.flatMap((l) => [[draws.edge, l, around * 6, 2], [draws.line, l, around * 6, 1]])]) {
+      of === "road" ? [isSummer ? draws.dayLift : draws.lift, top(kind, [0, 1, 0, ...field(look, "street").slice(0, 3)]), 6, 1] : [isPaint ? draws.hut : isSummer ? draws.cottage : draws.block, top(kind, [256 + 512 * of + 4096]), 6, 1]);
+    for (const [p, corners, count, times] of [[isSummer ? draws.dayGround : draws.ground, ground, 6, 1], ...flat, [draws.letter, name, 12, 1], ...lines.flatMap((l) => isPaint ? [[draws.wipe, l, around * 6, 1], [draws.pull, l, around * 6, 1]] : [[isSummer ? draws.ribbonEdge : draws.edge, l, around * 6, 2], [isSummer ? draws.ribbon : draws.line, l, around * 6, 1]])]) {
       run(r, p);
       r.setVertexBuffer(0, corners);
       r.draw(count, times);
     }
     r.end();
     // A drawing and a model have no air (SceneRenderer).
-    if (field(look, "style")[0] > 0) whole(draws.print, [t.last]);
+    if (field(look, "style")[0] > 0) whole(isSummer ? draws.dayPrint : draws.print, [t.last]);
     else {
       whole(draws.air, [t.air]);
       whole(draws.soft, [t.soft], { 9: t.air });

@@ -131,7 +131,13 @@ extension FixtureReads: TrainingTrendsReads {
                       measuredOn: "2026-11-21", stale: false, staleReason: nil),
             RunAnchor(anchor: "aet_hr", method: "hr_drift", confidence: "medium", value: 146, powerSource: nil, inUse: true,
                       measuredOn: "2026-09-05", stale: true, staleReason: "older_than_12_weeks"),
-        ]))
+        ], inTodays: runs.enumerated().map { i, r in
+            // Before the zones moved, in November, some of what counted as heavy would be moderate today.
+            guard i < 4 else { return r }
+            var r = r
+            (r.moderateS, r.heavyS) = (r.moderateS + r.heavyS / 2, r.heavyS - r.heavyS / 2)
+            return r
+        }))
     }
 
     public func noticing(_ window: TrendWindow) async -> Cached<NoticingData>? {

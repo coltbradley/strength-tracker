@@ -99,8 +99,10 @@ struct MapLookChoices: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Tokens.s8) {
-            let row = type.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: Tokens.s8)) : AnyLayout(HStackLayout(spacing: Tokens.s8))
-            row { ForEach(MapLook.allCases) { card($0) } }
+            // Three beside each other keep their names whole.
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Tokens.s8), count: type.isAccessibilitySize ? 1 : 3), spacing: Tokens.s8) {
+                ForEach(MapLook.allCases) { card($0) }
+            }
             if let note = look.note {
                 Text(note).font(Typeface.sans(13, relativeTo: .footnote)).foregroundStyle(Theme.textDim)
                     .accessibilityIdentifier("map-look-note")

@@ -4,7 +4,7 @@
 // nothing, the length of a real key so the truncation hint is exercised.
 import { Encoder, Profile } from "@garmin/fitsdk";
 import type { BudgetLimits, BudgetStore, BudgetUsage, SyncBudget } from "./budget.ts";
-import type { CachedToken, WeightSample } from "./garmin.ts";
+import type { CachedToken, Vo2MaxDay, WeightSample } from "./garmin.ts";
 import { credentialRejectionOf, type DeviceKind, type ScheduleHold, type GarminConnection, type RouteRow, type SkiLegRow, type StatusPatch, type Store, type WellnessRow } from "./ingest.ts";
 import { heldFlags } from "./store.ts";
 import type { LapRow, NormalizedActivity, Source, StreamRow } from "./normalize.ts";
@@ -245,6 +245,9 @@ export class FakeStore implements Store {
       activities_pending_from: s.activities_pending_from ?? null,
       weight_pending_from: s.weight_pending_from ?? null,
       activity_gaps: s.activity_gaps ?? {},
+      ...(this.knowsFitness
+        ? { vo2max_through: s.vo2max_through ?? null, vo2max_ask_after: s.vo2max_ask_after ?? null, threshold_ask_after: s.threshold_ask_after ?? null }
+        : {}),
     });
   }
   putRawFile(path: string, bytes: Uint8Array) {
@@ -269,6 +272,18 @@ export class FakeStore implements Store {
   upsertWellness(rows: WellnessRow[]) {
     for (const r of rows) this.wellness.set(`${r.user_id}|${r.day}`, r);
     return Promise.resolve();
+  }
+  /** False: a server from before VO2 max, whose progress does not name it. */
+  knowsFitness = false;
+  vo2max = new Map<string, number>();
+  thresholds: number[] = [];
+  upsertVo2Max(userId: string, rows: Vo2MaxDay[]) {
+    for (const r of rows) this.vo2max.set(`${userId}|${r.day}`, r.vo2max_running);
+    return Promise.resolve();
+  }
+  proposeThreshold(_userId: string, bpm: number) {
+    this.thresholds.push(bpm);
+    return Promise.resolve(true);
   }
   insertBodyweight(userId: string, rows: WeightSample[]) {
     let n = 0;
@@ -485,6 +500,9 @@ export interface MockGarmin {
 }
 
 export interface MockGarminOptions {
+  /** Bodies of the two fitness answers; left out, Garmin has no such thing (404). */
+  vo2max?: unknown;
+  zones?: unknown;
   activities?: Record<string, unknown>[];
   /** activityId -> bytes to serve, or an HTTP status to fail with. */
   downloads?: Record<string, Uint8Array | number>;
@@ -553,6 +571,8 @@ export function mockGarmin(o: MockGarminOptions = {}): MockGarmin {
       return reply(JSON.stringify({ dailySleepDTO: { sleepTimeSeconds: o.sleepS ?? null } }));
     }
     if (url.pathname.startsWith("/weight-service/weight/range/")) return reply(JSON.stringify(o.weights ?? {}));
+    if (url.pathname.startsWith("/metrics-service/metrics/maxmet/daily/") && o.vo2max !== undefined) return reply(JSON.stringify(o.vo2max));
+    if (url.pathname === "/biometric-service/heartRateZones/v2" && o.zones !== undefined) return reply(JSON.stringify(o.zones));
     return reply("not found", 404);
   };
   return m;

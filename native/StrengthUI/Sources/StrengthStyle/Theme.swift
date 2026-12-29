@@ -111,10 +111,11 @@ public enum Typeface {
     #endif
 
     /// For a picture, which is the same size whatever the device's text size is.
-    public static func fixed(_ size: CGFloat, _ weight: Font.Weight = .regular, isMono: Bool = false) -> Font {
+    /// `least` lets a map's credit be as small as it is meant to be there; on a screen nothing is below 11.
+    public static func fixed(_ size: CGFloat, _ weight: Font.Weight = .regular, isMono: Bool = false, least: CGFloat = 11) -> Font {
         let name = isMono ? "ChivoMono-Medium" : "Chivo-Medium"
         #if canImport(UIKit)
-        return Font(plain(name, size, weight))
+        return Font(plain(name, size, weight, least: least))
         #else
         return Font(nsFont(name, size, weight) as CTFont)
         #endif
@@ -158,8 +159,8 @@ public enum Typeface {
         UIFontMetrics(forTextStyle: uiStyle(style)).scaledFont(for: plain(postscript, size, weight))
     }
 
-    private static func plain(_ postscript: String, _ size: CGFloat, _ weight: Font.Weight) -> UIFont {
-        let base = max(size, 11)
+    private static func plain(_ postscript: String, _ size: CGFloat, _ weight: Font.Weight, least: CGFloat = 11) -> UIFont {
+        let base = max(size, least)
         let wghtTag = 0x7767_6874 // 'wght'
         let descriptor = UIFontDescriptor(fontAttributes: [
             .name: postscript,

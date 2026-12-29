@@ -84,7 +84,7 @@ final class TrailMapTests: XCTestCase {
         let map = app.buttons["run-map"]
         XCTAssertTrue(map.waitForExistence(timeout: 8))
         // Its page alone: the record's own switch is gone, and the page has one of its parts.
-        XCTAssertFalse(app.buttons["Strength"].exists)
+        XCTAssertTrue(app.buttons["Strength"].waitForNonExistence(timeout: 5)) // It leaves as the page slides in.
         // From far down one part, each other part starts at its top.
         let title = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Long trail run'"))
         for part in ["Splits", "Charts"] {

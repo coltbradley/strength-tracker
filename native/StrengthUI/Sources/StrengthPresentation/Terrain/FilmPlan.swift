@@ -318,11 +318,12 @@ public struct FilmPlan: Sendable {
         let usual = told.reduce(0, +) / Float(count), story = FollowPath.soft(told.map { min(1, max(-1, $0 - usual)) }, 1.3)
         // Its strands lie as far apart as they do from there.
         let radius = 7.5 / 2 * 2 * tangent(view / 2) / height * close
-        return FollowPath(FollowShot(seconds: pace.seconds, dots: times.map { line.tip(max(0.0001, pace.pace($0)), radius: radius) },
+        let shot = FollowShot(seconds: pace.seconds, dots: times.map { line.tip(max(0.0001, pace.pace($0)), radius: radius) },
                                      isShown: times.map { let p = pace.drawn($0); return $0 > opening * 0.85 && p < 1 }, near: times.map(pace.near),
                                      home: round, veiled: round.all.map { veiled($0, few) }, closest: min(close, least * 0.9), farthest: max(close, least * 0.94), lens: lens.inner,
                                      story: story, last: ViewRound(all: heroes.map(\.0)), faults: heroes.map { min(30, 4 * ($0.1 - best)) }, hold: hold,
-                                     turnedTo: times.map { ease(($0 - 6) / (pace.seconds - closing - 8)) }), sight)
+                                     turnedTo: times.map { ease(($0 - 6) / (pace.seconds - closing - 8)) })
+        return FilmShore.path(FollowPath(shot, sight), shot, sight)
     }
 
     /// How low the camera stands with the whole run in sight, and how near it comes.
@@ -480,6 +481,8 @@ public struct FilmPlan: Sendable {
 extension SceneLook {
     /// The dark under a film's numbers.
     var filmShade: Colour {
+        // On white cloud and pale air a film's words stand on the look's own deep blue.
+        if isSummer { return Self.colour("#122c49") }
         let c = Self.colour("#24160e")
         return land.snow > 0 ? Self.colour("#162246") : c
     }

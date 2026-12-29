@@ -93,8 +93,9 @@ public struct SceneDressing: Sendable {
     public let names: [PaintedName]
     /// What stands on the ground (`SceneGround.plants`).
     public let plants: [Float]
+    let water: Mask
     /// The corners each is drawn with: a wood of conifers alone needs fewer.
-    public var plantCorners: Int { stride(from: 7, to: plants.count, by: 8).contains { plants[$0] > 0 } ? 54 : 36 }
+    public var plantCorners: Int { stride(from: 7, to: plants.count, by: 8).contains { plants[$0] >= 1 } ? 54 : 36 }
     let model: TerrainModel
     /// The run's line, only as fine as names need it.
     let route: [SIMD3<Float>]
@@ -113,6 +114,7 @@ public struct SceneDressing: Sendable {
         self.look = look
         self.line = line
         model = scene.model
+        water = scene.cover.water
         route = SceneDressing.thin(line)
         let paths = !off.contains(.trails), tracks = !off.contains(.tracks)
         names = off.contains(.names) ? [] : PaintedName.choose(scene.cover, scene.model, followed: scene.followed, line: line, paths: paths, tracks: tracks, advance: advance)
@@ -124,7 +126,19 @@ public struct SceneDressing: Sendable {
         self.solids = solids
         streets = SceneCity.streets(scene.cover.city, scene.model)
         blocks = SceneCity.blocks(scene.cover.city, scene.model, line: line)
-        plants = SceneGround.plants(scene.model, scene.cover, look, clear: SceneClearing(scene.cover, line: line, names: names, around: off.contains(.buildings) ? nil : scene.model), most: most)
+        let all = SceneGround.plants(scene.model, scene.cover, look, clear: SceneClearing(scene.cover, line: line, names: names, around: off.contains(.buildings) ? nil : scene.model), most: most)
+        plants = switch look.style {
+        case .paint: ScenePaint.beside(all, line)
+        case .summer: ScenePaint.beside(SceneGrove.grown(all, scene.model, scene.cover, look), line, few: 0)
+        case .paper: Self.few(all)
+        default: all
+        }
+    }
+
+    /// On paper three in ten stand for all of them: the sheets are the picture,
+    /// and a wood is dark by itself.
+    static func few(_ plants: [Float]) -> [Float] {
+        (0..<plants.count / 8).filter { $0 * 7 % 10 < 3 }.flatMap { plants[$0 * 8..<$0 * 8 + 8] }
     }
 
     static func thin(_ line: SceneLine) -> [SIMD3<Float>] {

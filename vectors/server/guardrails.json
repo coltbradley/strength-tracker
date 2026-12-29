@@ -2922,12 +2922,16 @@
       "args": [
         "numeric",
         "numeric",
+        "numeric",
+        "numeric",
         "numeric"
       ],
       "params": [
         "lthr",
         "aet",
-        "z2_width_pct"
+        "z2_width_pct",
+        "z2_low",
+        "z4_low"
       ],
       "cases": [
         {
@@ -2935,7 +2939,9 @@
           "args": [
             172,
             140,
-            10
+            10,
+            null,
+            null
           ],
           "expect": {
             "rule": "zones.aet_bands",
@@ -2976,7 +2982,9 @@
           "args": [
             172,
             140,
-            5
+            5,
+            null,
+            null
           ],
           "expect": {
             "outcome": "ok",
@@ -3014,7 +3022,9 @@
           "args": [
             170,
             null,
-            10
+            10,
+            null,
+            null
           ],
           "expect": {
             "outcome": "ok",
@@ -3054,7 +3064,9 @@
           "args": [
             null,
             140,
-            10
+            10,
+            null,
+            null
           ],
           "expect": {
             "outcome": "ok",
@@ -3083,7 +3095,9 @@
           "args": [
             150,
             145,
-            10
+            10,
+            null,
+            null
           ],
           "expect": {
             "outcome": "block"
@@ -3094,7 +3108,105 @@
           "args": [
             null,
             null,
-            10
+            10,
+            null,
+            null
+          ],
+          "expect": {
+            "outcome": "block"
+          }
+        },
+        {
+          "name": "zones.aet_bands: hand-set starts of zones 2 and 4 replace the shares",
+          "args": [
+            172,
+            140,
+            10,
+            120,
+            160
+          ],
+          "expect": {
+            "outcome": "ok",
+            "basis": "measured_aet",
+            "zones": [
+              {
+                "zone": 1,
+                "low": 0,
+                "high": 120
+              },
+              {
+                "zone": 2,
+                "low": 120,
+                "high": 140
+              },
+              {
+                "zone": 3,
+                "low": 140,
+                "high": 160
+              },
+              {
+                "zone": 4,
+                "low": 160,
+                "high": 172
+              },
+              {
+                "zone": 5,
+                "low": 172,
+                "high": null
+              }
+            ]
+          }
+        },
+        {
+          "name": "zones.aet_bands: a hand-set start of zone 4 with no AeT keeps the other LTHR fractions",
+          "args": [
+            170,
+            null,
+            10,
+            null,
+            160
+          ],
+          "expect": {
+            "outcome": "ok",
+            "basis": "lthr_fractions",
+            "estimated": true,
+            "zones": [
+              {
+                "zone": 1,
+                "low": 0,
+                "high": 145
+              },
+              {
+                "zone": 2,
+                "low": 145,
+                "high": 153
+              },
+              {
+                "zone": 3,
+                "low": 153,
+                "high": 160
+              },
+              {
+                "zone": 4,
+                "low": 160,
+                "high": 170
+              },
+              {
+                "zone": 5,
+                "low": 170,
+                "high": null
+              }
+            ]
+          }
+        },
+        {
+          "name": "zones.aet_bands: zone 2 ending at the hand-set start of zone 4 is refused",
+          "args": [
+            172,
+            160,
+            10,
+            null,
+            160
           ],
           "expect": {
             "outcome": "block"
@@ -3407,6 +3519,112 @@
             }
           ],
           "throws": "22023"
+        },
+        {
+          "name": "zones over time: a heart rate given by hand, with the start of its zone (low)",
+          "args": [
+            "aet_hr",
+            "by_hand",
+            {
+              "bpm": 146,
+              "zone_floor": 128
+            }
+          ],
+          "expect": {
+            "outcome": "ok",
+            "value": 146,
+            "zone_floor": 128,
+            "confidence": "low"
+          }
+        },
+        {
+          "name": "zones over time: a zone that starts where it ends is refused",
+          "args": [
+            "lthr",
+            "by_hand",
+            {
+              "bpm": 165,
+              "zone_floor": 165
+            }
+          ],
+          "expect": {
+            "outcome": "block"
+          }
+        },
+        {
+          "name": "zones over time: 82% of a maximum heart rate ends zone 2, 72% starts it (low)",
+          "args": [
+            "aet_hr",
+            "max_hr",
+            {
+              "max_bpm": 190
+            }
+          ],
+          "expect": {
+            "outcome": "ok",
+            "value": 156,
+            "zone_floor": 137,
+            "confidence": "low"
+          }
+        },
+        {
+          "name": "zones over time: 92% of a maximum heart rate is the threshold, 87% starts zone 4",
+          "args": [
+            "lthr",
+            "max_hr",
+            {
+              "max_bpm": 190
+            }
+          ],
+          "expect": {
+            "outcome": "ok",
+            "value": 175,
+            "zone_floor": 165,
+            "confidence": "low"
+          }
+        },
+        {
+          "name": "zones over time: a maximum heart rate of 250 is refused",
+          "args": [
+            "lthr",
+            "max_hr",
+            {
+              "max_bpm": 250
+            }
+          ],
+          "expect": {
+            "outcome": "block"
+          }
+        },
+        {
+          "name": "zones over time: a threshold pace given by hand",
+          "args": [
+            "critical_speed",
+            "by_hand",
+            {
+              "speed_mps": 3.9
+            }
+          ],
+          "expect": {
+            "outcome": "ok",
+            "value": 3.9,
+            "confidence": "low"
+          }
+        },
+        {
+          "name": "zones over time: a threshold power given by hand",
+          "args": [
+            "critical_power",
+            "by_hand",
+            {
+              "watts": 280
+            }
+          ],
+          "expect": {
+            "outcome": "ok",
+            "value": 280,
+            "confidence": "low"
+          }
         }
       ]
     },

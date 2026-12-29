@@ -90,9 +90,11 @@ test("the shared vectors: the weeks before a race, as the app's card counts them
 });
 
 const TREND = ["held", "faded", "beat_up", "beat_down"];
+/** A race ahead: without one a run says nothing of the trend. */
+const race = (user) => db.query(`insert into events (user_id, kind, name, event_on, priority, distance_km, ascent_m, descent_m) values ($1, 'race', 'Made-up 50', current_date + 60, 'A', 50, 2000, 2000)`, [user]);
 const half = async (seed, change) => {
   const user = await person(db, ++n);
-  await db.query(`insert into events (user_id, kind, name, event_on, priority, distance_km, ascent_m, descent_m) values ($1, 'race', 'Made-up 50', current_date + 60, 'A', 50, 2000, 2000)`, [user]);
+  await race(user);
   const runs = await store(db, user, year({ seed, change }));
   return statuses(db, user, runs.filter((x) => x.day >= 240));
 };
@@ -116,4 +118,31 @@ test("slowing 10 points more late on is found within 6 long runs", async () => {
     const long = (await half(seed, (day) => (day >= 240 ? { fade: 0.1 } : {}))).filter((x) => x.kind === "long");
     assert.ok(long.slice(0, 6).some((x) => [x.status.code, ...x.status.also].includes("faded")), `runner ${seed}`);
   }
+});
+
+/** 28 flat runs, one every fourth day, newest last: `of(i)` gives ground per heartbeat beside the usual, and whether the heat is known. */
+const plain = async (of) => {
+  const user = await person(db, ++n), runs = [];
+  await race(user);
+  for (let i = 0; i < 28; i++) {
+    const { beat = 1, known = true } = of(i), v = 2.8 * beat, c = { time: [], distance: [], altitude: [], heart_rate: [] };
+    for (let t = 0; t <= 3000; t += 5) { c.time.push(t); c.distance.push(v * t); c.altitude.push(300); c.heart_rate.push(140); }
+    runs.push({ day: i * 4, trail: false, strap: true, moving: 3000, elapsed: 3000, metres: Math.round(3000 * v), up: 0, down: 0, hr: 140, carbs: null, streams: c,
+      ...(known ? { weather: { temp: 10, dew: 5, sun: 0, wind: 2, rise: 0 } } : {}) });
+  }
+  const seen = await statuses(db, user, (await store(db, user, runs, { days: 109 })).slice(-8));
+  return seen.map((x) => [x.status.code, ...x.status.also].find((c) => c.startsWith("beat_"))).filter(Boolean);
+};
+
+test("a run whose heat nobody knows is not held against runs whose heat is known, while there are enough of those", async () => {
+  // Two of three runs before the last six were slowed 8% by heat that nobody knows of.
+  assert.deepEqual(await plain((i) => (i < 22 && i % 3 ? { beat: 0.92, known: false } : {})), [], "nothing changed");
+  // With no heat known at all a gain is still found.
+  assert.deepEqual(await plain((i) => ({ beat: (i < 22 ? 1 : 1.08) * (i % 2 ? 1.01 : 0.99), known: false })), ["beat_up"]);
+});
+
+test("ground per heartbeat: a change that chance brings to most runners once a year is not said, a plain one is", async () => {
+  const last = (gain) => (i) => ({ beat: (i < 22 ? 1 : 1 + gain) * (i % 2 ? 1.033 : 0.967) });
+  assert.deepEqual(await plain(last(0.041)), [], "between 2 and 2.5 of the usual spread");
+  assert.deepEqual(await plain(last(0.08)), ["beat_up"]);
 });

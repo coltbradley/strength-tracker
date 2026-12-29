@@ -38,6 +38,7 @@ export const EXCLUDED = {
   integration_status: "sync health, operational",
   coach_access: "an operator's access switch, not the lifter's data",
   endurance_sync_usage: "endurance-sync's daily request budget, operational; service role only",
+  weather_fetches: "which runs a weather service is still to be asked about, operational; service role only",
 };
 
 let db;

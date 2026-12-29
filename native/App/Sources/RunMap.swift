@@ -26,17 +26,26 @@ struct RunMap: View {
     @AppStorage(SkiChoice.look) private var skiLook = PaintedLook.golden
     @AppStorage(SkiChoice.off) private var skiOff = SkiChoice.usuallyOff
 
+    @ViewBuilder private func shares(_ folder: URL) -> some View {
+        FilmHere(route: route, folder: folder)
+        PictureHere(route: route, folder: folder)
+    }
+
     var body: some View {
         let region = packs.region(for: route)
         VStack(alignment: .leading, spacing: 8) {
             if let region, let folder = packs.folder(region) {
                 map(folder, SkiSigns(region: region.skiSigns))
                     .fullScreenCover(isPresented: $open) { FullMap(route: route, folder: folder, region: region, picked: picked, timeline: asked.timeline, at: asked.at) }
-                FilmHere(route: route, folder: folder)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: Tokens.s8) { shares(folder) }
+                    VStack(alignment: .leading, spacing: 0) { shares(folder) }
+                }
                 // An earlier version is showing: the new one is offered under it.
                 if !region.isHere { MapOffer(region: region) }
             } else {
                 RouteView(route: route, here: here, picked: picked).frame(maxWidth: .infinity).frame(height: 260)
+                PictureHere(route: route, folder: nil)
                 AreaOffer(route: route)
             }
             if let timeline = asked.timeline { PlayheadBar(timeline: timeline, at: asked.at, picked: picked) }
@@ -111,6 +120,7 @@ struct FullMap: View {
     @State private var tools: MapTools
     @State private var cover = MapCover()
     @State private var terrain = TerrainAsks()
+    @AppStorage(MapChoice.look) private var look = MapLook.standard
 
     init(route: RouteDrawing?, folder: URL, region: MapRegion, picked: Int? = nil, timeline: RouteTimeline? = nil, at: Binding<Double?> = .constant(nil)) {
         self.route = route
@@ -192,6 +202,12 @@ struct FullMap: View {
             if let card = route?.card, FilmExporter.canFilm(in: folder) {
                 let isReady = FilmExporter.shared.film(of: card.activity) != nil
                 Button(isReady ? FilmText.ready : FilmText.share, systemImage: isReady ? "play.fill" : "film") { terrain.askForFilm(card) }
+            }
+            if route?.picture != nil {
+                Button(PictureText.share, systemImage: "photo") {
+                    terrain.wears = shows == .solid ? (look, tint?.kind) : nil
+                    terrain.picturing = true
+                }
             }
             if shows == .solid, terrain.scale != nil {
                 Button(TerrainText.whole, systemImage: "arrow.counterclockwise") { terrain.returns += 1 }

@@ -11,6 +11,7 @@ parse, validate and write.
 | --- | --- |
 | `register.sh` | One time: makes a device token, stores it in the Keychain and its sha256 in Supabase, and sets the connection's `pull_mode` to `mac`. `--status` and `--revoke` too. |
 | `run.sh` | One pull (the default), `backfill [--since YYYY-MM-DD]`, or `routes [--after <activity id>]` (ST-178). Deno is limited to Garmin's host, the project host, `/usr/bin/security`, `/bin/ps` and the hostname (both for the lock), and its own lock directory. It has no read access to the checkout, so it cannot read any `.env` file there. |
+| `fields.ts` | `run.sh fields`: three read-only requests to Garmin, none to our server. Prints the names of the fitness fields it gave and what each answer means, never a value. |
 | `install.sh` | Installs the LaunchAgent: hourly at :07, at load, and once on wake for a missed hour. `--uninstall`, `--print`. |
 | `pull.ts` | The entry point: the lock, the backfill loop and JSON-line logging. |
 | `lock.ts` | One run at a time (below). `lock.test.ts` tests it, with real processes for crashes and signals. |

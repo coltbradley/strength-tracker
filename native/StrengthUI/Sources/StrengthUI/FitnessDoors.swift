@@ -54,7 +54,7 @@ extension View {
 
 #if os(iOS)
 private struct FitnessPages: ViewModifier {
-    typealias Reads = EnduranceReads & FitnessReads & TrainingTrendsReads & RunningZonesReads
+    typealias Reads = EnduranceReads & FitnessReads & TrainingTrendsReads & RunningZonesReads & RunningZonesWrites
     let reads: any Reads
     let timeZone: TimeZone
     @State private var pushed: FitnessDoor?
@@ -86,7 +86,7 @@ private struct FitnessDoorPage: View {
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(item: $run) { ActivityScreen(reads: reads, id: $0, timeZone: timeZone, reload: 0) }
             .navigationDestination(isPresented: $showsClimbs) { FitnessDoorPage(door: .climbs, reads: reads, timeZone: timeZone) }
-            .navigationDestination(isPresented: $showsZones) { RunningZonesScreen(reads: reads, timeZone: timeZone, reload: 0).background(Theme.paper) }
+            .navigationDestination(isPresented: $showsZones) { RunningZonesScreen(reads: reads, timeZone: timeZone, today: today, reload: 0).background(Theme.paper) }
     }
 
     @ViewBuilder private var page: some View {

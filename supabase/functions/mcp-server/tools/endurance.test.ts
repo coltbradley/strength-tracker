@@ -99,6 +99,23 @@ Deno.test("get_activity: laps, dynamics, descent with provenance, summarized str
   assertEquals(body.data.streams[1].power_source, "native");
 });
 
+Deno.test("get_activity: the weather with the run, no place asked for, and nothing resting on a withheld run", async () => {
+  const c = { started_at: "2026-01-15T07:00:00Z", temp_c: 24, dew_c: 18, aqi: 40, wbgt_c: 23.8, heat_days: 2, slower: 0.039 };
+  const run = async (before: boolean) => {
+    const f = detailFixtures();
+    const t = toolHarness(registerGetActivity, "get_activity", {
+      ...f, v_activity_conditions: [c], v_live_activities: [activity(A1), activity(A2)],
+      v_activity_model_eligibility: [...f.v_activity_model_eligibility, { activity_id: A2, model_eligible: before, origins: ["garmin_api"], attribution: "Garmin" }],
+    }, undefined, undefined, SAYS);
+    return { got: payload(await t.run({ activity_id: A1 })).data.conditions, call: t.calls.find((x) => x.table === "v_activity_conditions")! };
+  };
+  const { started_at: _, ...all } = c, yes = await run(true);
+  assertEquals(yes.got, all);
+  assertEquals(yes.call.filters.includes(`eq:user_id=${TEST_USER}`), true);
+  assertEquals((await run(false)).got, { temp_c: 24, dew_c: 18, aqi: 40, wbgt_c: 23.8 });
+  assertEquals(payload(await toolHarness(registerGetActivity, "get_activity", detailFixtures(), undefined, undefined, SAYS).run({ activity_id: A1 })).data.conditions, null);
+});
+
 Deno.test("get_activity: refused when the activity's source is not cleared", async () => {
   const r = await toolHarness(registerGetActivity, "get_activity", detailFixtures(false)).run({ activity_id: A1 });
   assertEquals(r.isError, true);
@@ -139,6 +156,14 @@ Deno.test("get_wellness: per-origin policy, 7-day means with counts, no composit
   assertEquals(JSON.stringify(body).includes("readiness"), false);
   const policyCalls = t.rpcCalls.filter((c) => c.name === "origin_model_eligible");
   assertEquals(policyCalls.length > 0 && policyCalls.every((c) => (c.args as { p_user: string }).p_user === TEST_USER), true);
+});
+
+Deno.test("get_wellness: a day with nothing but the watch's VO2 max is no night, shown or withheld", async () => {
+  const none = { source: "garmin", origin: "garmin_api", resting_hr: null, hrv_overnight_ms: null, sleep_s: null };
+  const t = toolHarness(registerGetWellness, "get_wellness", { wellness_daily: [{ day: "2026-09-10", ...none }] }, undefined, undefined, eligible((o) => o === "manual"));
+  const body = payload(await t.run({ to: "2026-09-10" }));
+  assertEquals([body.data.days, body.metadata.withheld], [[], 0]);
+  assertEquals(t.calls[0].columns.includes("vo2max"), false, "and it is not read");
 });
 
 Deno.test("endurance tools are read-only", () => {

@@ -16,12 +16,13 @@ private struct Scene {
     var cover: LandCover
     var line: SceneLine
 
-    init(_ height: (Double, Double) -> Float = { x, y in Float(400 + 250 * sin(x * 5) * cos(y * 4)) }, hideEnds: Bool = false) throws {
-        let route = try #require(RouteDrawing(ActivityRoute(segments: [FixtureReads.demoRun], kmMarkers: FixtureReads.demoKm, trimRadiusM: 200)))
+    init(_ height: (Double, Double) -> Float = { x, y in Float(400 + 250 * sin(x * 5) * cos(y * 4)) }, hideEnds: Bool = false, route given: RouteDrawing? = nil) throws {
+        let route = try given ?? #require(RouteDrawing(ActivityRoute(segments: [FixtureReads.demoRun], kmMarkers: FixtureReads.demoKm, trimRadiusM: 200)))
         let (sw, ne) = route.corners, box = try #require(TerrainBox(south: sw.lat, west: sw.lon, north: ne.lat, east: ne.lon))
         var heights: [Float] = []
         for r in 0..<box.rows { for c in 0..<box.columns { heights.append(height(Double(c) / Double(box.columns - 1), Double(r) / Double(box.rows - 1))) } }
-        model = try #require(TerrainModel(route: route, grid: TerrainGrid(box: box, heights: heights)))
+        let peaks = try Peak.inside(box, streets: PMTiles(file: mapPack.appendingPathComponent("streets.pmtiles")))
+        model = try #require(TerrainModel(route: route, grid: TerrainGrid(box: box, heights: heights), peaks: peaks))
         cover = try LandCover(model: model, streets: PMTiles(file: mapPack.appendingPathComponent("streets.pmtiles")),
                               trails: PMTiles(file: mapPack.appendingPathComponent("trails.pmtiles")))
         line = try #require(SceneLine(model, hideEnds: hideEnds))
@@ -234,6 +235,71 @@ struct SceneLineTests {
         #expect(abs(less.metres / small.metres - Double(SceneLine.leastShare)) < 0.05)
     }
 
+    @Test("a picture without the ends of the way has no sign that says where they are")
+    func endSigns() throws {
+        let whole = try Scene(), cut = try Scene(hideEnds: true), hidden = SceneLine.hiddenM * whole.model.unitsPerMetre
+        let ends = [whole.model.line.first!.first!, whole.model.line.last!.last!]
+        var kinds: Set<String> = []
+        for turn in 0..<8 {
+            var c = TerrainCamera.opening(whole.model, width: 360, height: 450)
+            c.turn += Float(turn) * .pi / 4
+            func signs(_ line: SceneLine) -> [SceneSigns.Shown] {
+                SceneSigns.standing(whole.model, camera: c, width: 360, height: 450, names: true, line: line, scale: 1, advance: advance)
+            }
+            kinds.formUnion(signs(whole.line).flatMap(\.lines).map(\.text))
+            for sign in signs(cut.line) {
+                let said = sign.lines.map(\.text).joined()
+                #expect(!said.contains("Start") && !said.contains("Finish"))
+                if said.allSatisfy(\.isNumber) { #expect(ends.allSatisfy { TerrainModel.flat($0, sign.at) >= hidden }) }
+            }
+        }
+        #expect(kinds.contains { $0.contains("Start") || $0.contains("Finish") })
+    }
+
+    @Test("paint leaves the ends off with the line, and no more than that")
+    func paintedEnds() async throws {
+        let run = try #require(await FixtureReads().activity(id: "a-trail")).value, route = ActivityDetailModel.build(run, timeZone: .gmt)?.route
+        let whole = try Scene(route: route), cut = try Scene(hideEnds: true, route: route), m = whole.model, near = SceneLine.hiddenM * m.unitsPerMetre * 1.05
+        #expect(!m.tints.isEmpty)
+        func metres(_ parts: [SceneLine.Part]) -> Float {
+            parts.flatMap(\.lines).reduce(0) { $0 + zip($1, $1.dropFirst()).reduce(0) { $0 + TerrainModel.flat($1.0.at, $1.1.at) } }
+        }
+        for kind in m.tints.keys {
+            let paint: (TintBand) -> SceneLook.Colour = { SceneLook.colour($0.hex(dark: false)) }
+            let all = whole.line.parts(m, kind, paint), some = cut.line.parts(m, kind, paint), kept = cut.line.pieces.flatMap { $0 }
+            #expect(metres(all) == metres(SceneLine.parts(m, kind, paint)))
+            #expect(metres(some) < metres(all) && metres(some) > metres(all) - near * 4)
+            for p in some.flatMap(\.lines).flatMap({ $0 }) {
+                #expect(kept.contains { TerrainModel.flat($0, p.at) < 40 * m.unitsPerMetre }, "\(kind) is painted where the line was left off")
+            }
+        }
+    }
+
+    @Test("a view given to a smaller window shows the same ground, above its words")
+    func given() throws {
+        let s = try Scene(), old = (width: Float(393), height: Float(700), covered: Float(0)), new = (width: Float(300), height: Float(375), covered: Float(0.4))
+        let c = TerrainCamera.opening(s.model, width: old.width, height: old.height), small = c.placed(in: new, from: old)
+        let middle = try #require(SceneView(small).place(c.target, new.width / new.height))
+        #expect(abs(middle.x - 0.5) < 0.02 && abs(middle.y - 0.3) < 0.03)
+        let side = c.target + SIMD3(cos(c.turn), 0, -sin(c.turn)) * 0.5
+        let a = try #require(SceneView(c).place(side, old.width / old.height)), b = try #require(SceneView(small).place(side, new.width / new.height))
+        #expect(abs(a.x - b.x) < 0.03)
+        let back = small.placed(in: new, from: new)
+        #expect(TerrainModel.flat(back.target, small.target) < 1e-4 && abs(back.distance - small.distance) < 1e-4)
+    }
+
+    @Test("over words at the foot, the whole run opens in the part that is seen")
+    func covered() throws {
+        let s = try Scene(), wide: Float = 400
+        for (high, covered) in [(Float(500), Float(0.45)), (400, 0.4), (711, 0.35)] {
+            let view = SceneView(TerrainCamera.opening(s.model, width: wide, height: high, covered: covered))
+            let seen = s.line.pieces.flatMap { $0 }.compactMap { view.place($0, wide / high) }
+            #expect(seen.allSatisfy { $0.x > 0 && $0.x < 1 && $0.y > 0 && $0.y < 1 - covered }, "\(high)")
+            let top = seen.map(\.y).min()!, foot = seen.map(\.y).max()!, across = seen.map(\.x).max()! - seen.map(\.x).min()!
+            #expect(foot - top > (1 - covered) * 0.45 || across > 0.6, "\(high): too small")
+        }
+    }
+
     @Test("names lie beside gentle trails, and nothing runs through them")
     func names() throws {
         let s = try Scene { _, _ in 100 }
@@ -340,14 +406,105 @@ struct SceneSignsTests {
         #expect(seen > 20 && moved > 0)
     }
 
+    @Test("a peak's name is whole in the picture or not in it")
+    func peaks() throws {
+        let s = try Scene(), width: Float = 360, height: Float = 450, home = TerrainCamera.opening(s.model, width: width, height: height)
+        var seen = 0
+        for turn in 0..<12 {
+            for far in [0.3, 0.5, 0.75, 1] as [Float] {
+                var c = home
+                c.turn += Float(turn) * .pi / 6
+                c.distance *= far
+                for sign in SceneSigns.standing(s.model, camera: c, width: width, height: height, names: true, scale: 1, advance: advance)
+                where s.model.labels.contains(where: { $0.kind == .summit && $0.at == sign.at }) {
+                    let at = try #require(c.screen(sign.at, width: width, height: height))
+                    seen += 1
+                    #expect(at.y - sign.post - sign.lines.reduce(0) { $0 + $1.size * 1.2 } * sign.scale >= 0)
+                }
+            }
+        }
+        #expect(seen > 0)
+    }
+
     @Test("on a model and on paper the plates are quiet: only their rim is the line's colour")
     func quiet() throws {
         let s = try Scene(), item = WordItem("Start", size: 40, weight: 700, edge: 5, plate: true), words = SceneWords([item], advance: advance)
         let sign = SceneSigns.Shown(at: s.line.pieces[0][0], strength: 1, lines: [item], post: 9, scale: 0.32)
-        for look in [SceneLook.golden, .model, .ink] {
+        for look in [SceneLook.golden, .model, .ink, .summer] {
             let corners = SceneSigns.corners([sign], words: words, look: look), last = Array(corners.suffix(16))
             #expect(corners.count == 16 * 6 * (look.isLight ? 2 : 3))
             #expect((last[13] == look.line.y) == look.isLight)
+        }
+    }
+}
+
+@Suite("Scene in paint")
+struct ScenePaintTests {
+    @Test("the ground's own picture has all strokes from afar; close to it others are made, only where they are seen, and never too many")
+    func tiles() throws {
+        let s = try Scene()
+        func frame(_ c: TerrainCamera) -> SceneFrame { SceneFrame(view: SceneView(c.above(s.model)), width: 786, height: 1_400, pixelsPerPoint: 2) }
+        let home = TerrainCamera.opening(s.model, width: 393, height: 700)
+        #expect(ScenePaint.tiles(frame(home), s.model).isEmpty)
+        for turn in 0..<6 {
+            for tilt in [TerrainCamera.lowest, 0.6, TerrainCamera.highest] {
+                var c = home
+                c.target = s.line.point(0.4)
+                c.distance = TerrainCamera.closest
+                c.turn += Float(turn)
+                c.tilt = tilt
+                let f = frame(c), tiles = ScenePaint.tiles(f, s.model), kept = Set(stride(from: 0, to: tiles.count, by: 4).map { SIMD3(tiles[$0], tiles[$0 + 1], tiles[$0 + 2]) })
+                #expect(kept.count > 0 && kept.count == tiles.count / 4 && kept.count < 900, "\(kept.count)")
+                // No place in the picture that is near enough goes without.
+                let point = 2 * tangent(f.view.angle / 2) / f.height * f.pixelsPerPoint
+                for size in ScenePaint.sizes {
+                    let long = Float(exp2(Double(size))), side = ScenePaint.tile * ScenePaint.gap * long
+                    for i in -30...30 {
+                        for j in -30...30 {
+                            let x = Float(i) / 30 * s.model.reach.x * 0.92, z = Float(j) / 30 * s.model.reach.z * 0.92
+                            guard let y = s.model.height(x: x, z: z), let at = f.view.place(SIMD3(x, y, z), f.width / f.height), at.x >= 0, at.x <= 1, at.y >= 0, at.y <= 1 else { continue }
+                            guard long / (length(SIMD3(x, y, z) - f.view.eye) * point) > ScenePaint.grows.lowerBound else { continue }
+                            #expect(kept.contains(SIMD3((x / side).rounded(.down), (z / side).rounded(.down), size)))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Test("a plant says how far it stands from the run, but for a few, and keeps its shape")
+    func beside() throws {
+        let s = try Scene(), p = s.line.pieces[0][s.line.pieces[0].count / 2]
+        func plant(_ away: Float) -> [Float] { [p.x, p.y, p.z + away, 0.1, 0, 0, 0, 2] }
+        // The first stands as tall as it is.
+        let out = ScenePaint.beside(plant(0) + plant(0) + plant(0.02) + plant(5), s.line), kinds = (0..<4).map { out[$0 * 8 + 7] }
+        #expect(kinds[0] == 2.48 && kinds[1] < 2.01 && kinds[2] < 2.03 && kinds[3] == 2.48)
+        let was: [[Float]] = [plant(0), plant(0), plant(0.02), plant(5)]
+        for (i, one) in was.enumerated() {
+            let from: Int = i * 8
+            let now: [Float] = Array(out[from..<(from + 7)]), then: [Float] = Array(one[0..<7])
+            #expect(now == then)
+        }
+    }
+
+    @Test("strokes come and go a few at a time: fewer in motion or on a warm phone, all of them at rest")
+    func count() {
+        var c = StrokeCount(), steps = 0
+        #expect(!c.step(1, to: StrokeCount.wanted(isMoving: false, isSpent: false)) && c.now == 1)
+        while c.step(1.0 / 60, to: StrokeCount.wanted(isMoving: true, isSpent: false)) { steps += 1 }
+        #expect(steps > 10 && steps < 20 && c.now == 0.4)
+        #expect(StrokeCount.wanted(isMoving: true, isSpent: true) < 0.4 && StrokeCount.wanted(isMoving: false, isSpent: true) < 1)
+        #expect(SceneFrame.baking(width: 9, height: 9).strokes == 1, "a film and a still have all")
+    }
+
+    @Test("every level of the ground's picture large enough for a stroke is covered by them")
+    func levels() {
+        #expect(ScenePaint.count(width: 2_048, height: 1_500) > 0 && ScenePaint.count(width: 16, height: 16) == 0)
+        for (w, h) in [(2_048, 1_500), (1_024, 750), (64, 47)] {
+            let strokes: Float = Float(ScenePaint.count(width: w, height: h) / ScenePaint.coats)
+            let side: Float = ScenePaint.stroke * ScenePaint.gap
+            let covered: Float = strokes * side * side, screen: Float = Float(w * h)
+            #expect(covered >= screen)
         }
     }
 }
@@ -383,7 +540,7 @@ struct SceneFrameTests {
     func leftSun() throws {
         let model = try Scene().model
         #expect(SceneLook.golden.lit(for: model) == .golden)
-        for look in [SceneLook.ink, .model] {
+        for look in [SceneLook.ink, .model, .paint, .summer] {
             let sun = look.lit(for: model).sunward, camera = TerrainCamera.opening(model, width: 393, height: 760)
             let ahead = TerrainModel.unit(camera.target - camera.position), left = TerrainModel.unit(TerrainModel.cross(SIMD3(0, 1, 0), ahead))
             #expect((sun * left).sum() > 0.7 && sun.y > 0.3 && sun.y < 0.5)
@@ -392,7 +549,7 @@ struct SceneFrameTests {
 
     @Test("every look of the map has a light of its own, whole colours, and a line that stands out")
     func looks() {
-        let all = [SceneLook.of(.standard, dark: false), .of(.standard, dark: true), .of(.tabletop, dark: false), .of(.ink, dark: false)]
+        let all = [SceneLook.of(.standard, dark: false), .of(.standard, dark: true), .of(.tabletop, dark: false), .of(.ink, dark: false), .of(.painted, dark: false), .of(.summer, dark: false), .of(.paper, dark: false)]
         for (i, look) in all.enumerated() {
             #expect(look.back.count == SceneLook.heights.count)
             #expect(!all[(i + 1)...].contains(look))
@@ -402,7 +559,7 @@ struct SceneFrameTests {
         }
         #expect(SceneLook.heights == SceneLook.heights.sorted())
         for land in Scenery.all {
-            for ground in [land.ground(.standard), land.ground(.tabletop), land.ground(.ink)] {
+            for ground in [land.ground(.standard), land.ground(.tabletop), land.ground(.ink), land.ground(.painted), land.ground(.summer), land.ground(.paper)] {
                 let counts = [ground.open.count, ground.wood.count, ground.rock.count, ground.scrub.count, ground.sand.count, ground.plants.count]
                 #expect(counts == [2, 2, 2, 2, 2, 8])
                 // A colour that could not be read shows as pink.
@@ -411,6 +568,93 @@ struct SceneFrameTests {
             }
         }
         #expect(SceneLook.colour("#ffffff") == SIMD3(1, 1, 1) && SceneLook.colour("#000000") == SIMD3(0, 0, 0))
+    }
+}
+
+@Suite("Scene on a summer's day")
+struct SceneGroveTests {
+    /// A wood on the whole block, planted without a plan.
+    private static func wood(_ count: Int, _ model: TerrainModel) -> [Float] {
+        var dice = Dice(5), out: [Float] = []
+        for i in 0..<count {
+            let across: Float = dice.next() * 1.8 - 0.9, along: Float = dice.next() * 1.8 - 0.9
+            let x: Float = across * model.reach.x, z: Float = along * model.reach.z, y: Float = model.height(x: x, z: z) ?? 0
+            let kind: Float = i % 3 == 0 ? 0 : 1
+            out += [x, y, z, 0.06, 1, Float(i % 4), 0.5, kind]
+        }
+        return out
+    }
+
+    @Test("trees stand apart, as far as each says, and a film's wood begins with the view's largest gaps")
+    func apart() throws {
+        let s = try Scene(), cover = try LandCover(model: s.model, streets: nil, trails: nil), look = SceneLook.summer
+        let out = SceneGrove.grown(Self.wood(6_000, s.model), s.model, cover, look)
+        let firsts = Array(stride(from: 0, to: out.count, by: 8)), apart: [Float] = firsts.map { out[$0 + 6] }, tall: [Float] = firsts.map { out[$0 + 3] }
+        let places: [SIMD2<Float>] = firsts.map { SIMD2(out[$0], out[$0 + 2]) }
+        #expect(places.count > 300 && places.count < 6_000)
+        #expect(apart == apart.sorted(by: >) && Set(apart).isSubset(of: SceneGrove.spacings))
+        #expect(tall.allSatisfy { $0 > 0.2 && $0 < 2.2 })
+        // No wood on this ground, so none is drawn into a clump.
+        var tooNear = 0
+        for i in places.indices { for k in 0..<i where flatLength(places[i] - places[k]) < apart[i] { tooNear += 1 } }
+        #expect(tooNear == 0)
+        let film = SceneGrove.grown(Self.wood(12_000, s.model), s.model, cover, look)
+        func widest(_ all: [Float]) -> Set<SIMD2<Float>> {
+            var found: Set<SIMD2<Float>> = []
+            for i in stride(from: 0, to: all.count, by: 8) where all[i + 6] == SceneGrove.spacings[0] { found.insert(SIMD2(all[i], all[i + 2])) }
+            return found
+        }
+        #expect(widest(out).isSubset(of: widest(film)))
+    }
+
+    @Test("a summer wood says how far each tree is from the run, and none is spared: the shader makes them lower by that, not by where the camera is")
+    func beside() throws {
+        let s = try Scene(), cover = try LandCover(model: s.model, streets: nil, trails: nil)
+        let wood = SceneGrove.grown(Self.wood(3_000, s.model), s.model, cover, .summer), out = ScenePaint.beside(wood, s.line, few: 0)
+        let line: [SIMD2<Float>] = s.line.pieces.joined().map { SIMD2($0.x, $0.z) }
+        var near = 0
+        for i in stride(from: 0, to: out.count, by: 8) {
+            let said: Float = out[i + 7] - out[i + 7].rounded(.down), at = SIMD2<Float>(out[i], out[i + 2])
+            var away: Float = 9
+            for p in line { away = min(away, flatLength(p - at)) }
+            let off: Float = abs(said - min(0.48, away))
+            #expect(off < 0.03)
+            if away < 0.1 { near += 1 }
+        }
+        #expect(near > 0)
+    }
+
+    @Test("the pictures every map shares are asked for in their own size")
+    func shared() throws {
+        let fields = SceneFrame.baking(width: 10, height: 10).fields(try Scene().model, .summer)
+        #expect(fields[SceneFrame.sizeAt].0 == "size")
+        let plain = SceneFrame.plain(width: 40, height: 30)
+        #expect(plain.count == SceneFrame.sizeAt + 1 && plain[SceneFrame.sizeAt] == SIMD4(40, 30, 0, 0))
+    }
+}
+
+@Suite("Paper relief")
+struct ScenePaperTests {
+    @Test("every land has twenty sheets or more, high ground the most, and the block shows their edges")
+    func sheets() {
+        func count(_ s: Setting) -> Float { SceneLook.of(.paper, dark: false, s).variety }
+        #expect(Place.allCases.allSatisfy { count(Setting($0)) >= 20 && count(Setting($0)) <= count(Setting(.highMountain)) })
+        #expect(count(Setting(.forest, isSnowy: true)) == count(Setting(.highMountain)))
+        let look = SceneLook.of(.paper, dark: false)
+        #expect(look.hasSides && !look.hasAir && !look.isPainted)
+    }
+
+    @Test("three trees in ten stand, each as it was")
+    func few() {
+        let plants = (0..<100).flatMap { n in (0..<8).map { Float(n * 8 + $0) } }, some = SceneDressing.few(plants)
+        #expect(some.count == 30 * 8)
+        for i in stride(from: 0, to: some.count, by: 8) {
+            let was: Int = Int(some[i])
+            let now: [Float] = Array(some[i..<(i + 8)]), then: [Float] = Array(plants[was..<(was + 8)])
+            #expect(was % 8 == 0)
+            #expect(now == then)
+        }
+        #expect(SceneDressing.few([]).isEmpty)
     }
 }
 

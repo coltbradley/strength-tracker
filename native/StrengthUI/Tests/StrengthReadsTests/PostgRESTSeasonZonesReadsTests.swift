@@ -81,6 +81,8 @@ struct PostgRESTSeasonZonesReadsTests {
 
     func zones(_ server: StubServer) {
         server.route("zone_set_zones", 200, Self.zones)
+        server.route("threshold_opinions", 200, #"{"ours":{"value":168,"method":"race_effort","measured_on":"2026-11-01","in_use":true},"watch":{"value":174.000,"measured_on":"2026-12-07","zone_set_id":"w","in_use":false,"waiting":true},"agree":false}"#)
+        server.route("zone_set_timeline", 200, #"[{"from":"2026-11-01","is_first":true,"hr":{"outcome":"ok","zones":[{"zone":1,"low":0,"high":143}]},"speed":null,"power":null,"changed":["z1"],"anchors":[{"zone_set_id":"z1","anchor":"lthr","method":"tt_30min","confidence":"high","value":168.000,"power_source":null,"in_use":true,"measured_on":"2026-11-01","zone_floor":null,"note":null,"proposed_by":"athlete","from":"2026-11-01"}]}]"#)
         server.route("v_zone_sets", 200, #"[{"zone_set_id":"z1","anchor":"lthr","method":"tt_30min","confidence":"high","value":168.000,"d_prime_m":null,"w_prime_j":null,"power_source":null,"in_use":true,"measured_on":"2026-11-01","age_days":37,"longest_gap_days":4,"stale":false,"stale_reason":null,"note":null,"proposed_by":"athlete","confirmed_at":"2026-11-01T18:00:00+00:00"}]"#)
         server.route("v_zone_set_proposals", 200, #"[{"zone_set_id":"z2","anchor":"critical_speed","method":"training_bests","confidence":"medium","value":"4.012","d_prime_m":190.5,"w_prime_j":null,"power_source":null,"measured_on":"2026-12-05","note":null,"proposed_by":"engine","proposed_at":"2026-12-06T04:10:00+00:00","current_value":null,"current_measured_on":null}]"#)
     }
@@ -94,8 +96,10 @@ struct PostgRESTSeasonZonesReadsTests {
         #expect(got.value.zones.speed == nil && got.value.zones.noise == ZoneNoise(hrBpm: 3, csPct: 2.5))
         #expect(got.value.anchors.first?.value == 168 && got.value.anchors.first?.longestGapDays == 4)
         #expect(got.value.proposals.first?.value == 4.012 && got.value.proposals.first?.currentValue == nil)
-        #expect(server.query("zone_set_zones") == ["p_user": ["user-1"]])
-        #expect(Set(server.tables) == ["zone_set_zones", "v_zone_sets", "v_zone_set_proposals"])
+        #expect(server.query("zone_set_zones") == ["p_user": ["user-1"]] && server.query("zone_set_timeline") == ["p_user": ["user-1"]])
+        #expect(got.value.opinions?.watch?.value == 174 && got.value.opinions?.ours?.inUse == true)
+        #expect(got.value.timeline?.first?.isFirst == true && got.value.timeline?.first?.anchors.first?.value == 168)
+        #expect(Set(server.tables) == ["zone_set_zones", "threshold_opinions", "zone_set_timeline", "v_zone_sets", "v_zone_set_proposals"])
         #expect(server.requests.allSatisfy { ($0.httpMethod ?? "GET") == "GET" })
     }
 

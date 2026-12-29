@@ -55,6 +55,12 @@ struct MapDimension: View {
     var returns = 0
     /// The film's sheet is up: `askForFilm` puts it there, over any of the grounds.
     var filming = false
+    /// The picture's page is up.
+    var picturing = false
+    /// The view itself, for a picture that starts from it.
+    let seat = TerrainSeat()
+    /// What the open 3D map wears, for a picture of it.
+    var wears: (look: MapLook, tint: TintKind?)?
     /// The film of this run that is ready, while it is watched.
     var film: SharedFilm?
     /// The scene of the 3D view that was open, which a film can use again.
@@ -70,8 +76,20 @@ struct MapDimension: View {
     var isFree = false
     /// How tall the heights are drawn; none until there is a model to see.
     fileprivate(set) var scale: String?
+    /// What is seen is not yet what was asked for.
+    fileprivate(set) var isBuilding = false
 }
 #endif
+
+/// The 3D view on the page where a still picture is made, which has choices of its own.
+struct TerrainPose: Equatable {
+    var look: MapLook
+    var hidesEnds: Bool
+    /// Of its height, how much of the foot is under words.
+    var covered: Double
+    /// Points on the screen for each point of the picture: its signs are the picture's.
+    var scale: Double
+}
 
 struct RunTerrain: View {
     let route: RouteDrawing
@@ -85,6 +103,10 @@ struct RunTerrain: View {
     let asks: TerrainAsks
     /// A tap on the view, also while there is no model in it yet.
     let tapped: () -> Void
+    /// Set where it stands for a picture.
+    var pose: TerrainPose?
+    /// A scene of the same ground that is already there.
+    var ready: SceneBase?
     #else
     /// A page's own view stands still, so the page scrolls.
     var moves = true
@@ -97,7 +119,14 @@ struct RunTerrain: View {
     }
 
     @Environment(\.colorScheme) private var scheme
-    @AppStorage(MapChoice.look) private var look = MapLook.standard
+    @AppStorage(MapChoice.look) private var chosen = MapLook.standard
+    #if os(iOS)
+    private var look: MapLook { pose?.look ?? chosen }
+    private var hidesEnds: Bool { pose?.hidesEnds ?? false }
+    #else
+    private var look: MapLook { chosen }
+    private let hidesEnds = false
+    #endif
     @AppStorage(MapChoice.off) private var runOff = ""
     @AppStorage(MapChoice.skiOff) private var skiOff = MapChoice.usualSkiOff
     private var off: String { route.legs.isEmpty ? runOff : skiOff }
@@ -114,7 +143,7 @@ struct RunTerrain: View {
             Theme.paper
             content
         }
-        .task(id: "\(look.rawValue) \(scheme == .dark) \(off)") { await build() }
+        .task(id: "\(look.rawValue) \(scheme == .dark) \(off) \(hidesEnds)") { await build() }
         #if os(iOS)
         .onDisappear {
             asks.scale = nil
@@ -168,7 +197,8 @@ struct RunTerrain: View {
     private func stage(_ set: SceneSet) -> some View {
         #if os(iOS)
         TerrainView(set: set, tint: tint, gradesAreDark: SceneLook.gradesAreDark(look), returns: asks.returns, here: here.map(route.place), rival: rival,
-                    play: asks.play, isFree: asks.isFree, taken: { asks.isFree = true }, tapped: tapped)
+                    play: asks.play, isFree: asks.isFree, taken: { asks.isFree = true }, tapped: tapped,
+                    seat: asks.seat, covered: Float(pose?.covered ?? 0), signs: pose.map { CGFloat($0.scale) })
         #else
         TerrainView(set: set, tint: tint, gradesAreDark: SceneLook.gradesAreDark(look), returns: returns, nearer: nearer, moves: moves, here: here.map(route.place), rival: rival)
         #endif
@@ -204,7 +234,15 @@ struct RunTerrain: View {
     private func build() async {
         // A change of look keeps the old one in sight until the new one is ready.
         if case .failed = stage { stage = .building }
-        let route = self.route, folder = self.folder, kept = base
+        #if os(iOS)
+        asks.isBuilding = true
+        #endif
+        let route = self.route, folder = self.folder, hidesEnds = self.hidesEnds
+        #if os(iOS)
+        let kept = base ?? ready
+        #else
+        let kept = base
+        #endif
         let look = self.look, dark = scheme == .dark, off = MapPart.read(self.off)
         do {
             let set = try await Task.detached(priority: .userInitiated) { () throws -> SceneSet in
@@ -216,7 +254,7 @@ struct RunTerrain: View {
                 } else {
                     base = try SceneBase(shop, scene, light, off: off, sharing: kept)
                 }
-                guard let line = SceneLine(scene.model) else { throw RunScene.Failure.noGround }
+                guard let line = SceneLine(scene.model, hideEnds: hidesEnds) else { throw RunScene.Failure.noGround }
                 let dressing = SceneDressing(scene, look: light, line: line, off: off, plants: SceneDressing.livePlants, hidesFollowed: true, advance: SceneType.advance)
                 return try SceneSet(shop, base, dressing, items: SceneSigns.items(scene.model.labels), off: off)
             }.value
@@ -224,6 +262,7 @@ struct RunTerrain: View {
             stage = .ready(set)
             #if os(iOS)
             asks.scale = Self.scale(set)
+            asks.isBuilding = false
             asks.base = set.base
             #endif
         } catch is CancellationError {
@@ -232,6 +271,7 @@ struct RunTerrain: View {
             guard !Task.isCancelled else { return }
             #if os(iOS)
             asks.scale = nil
+            asks.isBuilding = false
             #endif
             #if DEBUG
             if MapHome.isFixture { assertionFailure("the 3D view was not built: \(error)") }

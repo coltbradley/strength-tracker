@@ -175,10 +175,11 @@ struct PostgRESTTrainingTrendsReadsTests {
     @Test("running intensity reads runs and live anchors")
     func intensity() async throws {
         let server = StubServer()
-        server.route("v_run_domain_time", 200, #"[{"activity_id":"a","started_at":"2026-12-05T07:00:00+00:00","sport":"run","moderate_s":0,"heavy_s":0,"severe_s":0,"not_evaluable_s":null,"lower_basis":null,"upper_basis":null}]"#)
+        server.route("v_run_domain_time_zones", 200, #"[{"zones_of":"day","activity_id":"a","started_at":"2026-12-05T07:00:00+00:00","sport":"run","moderate_s":0,"heavy_s":0,"severe_s":0,"not_evaluable_s":null,"lower_basis":null,"upper_basis":null},{"zones_of":"now","activity_id":"a","started_at":"2026-12-05T07:00:00+00:00","sport":"run","moderate_s":60,"heavy_s":0,"severe_s":0,"not_evaluable_s":null,"lower_basis":null,"upper_basis":null}]"#)
         server.route("v_zone_sets", 200, #"[{"anchor":"lthr","method":"tt_30min","confidence":"high","value":168.000,"power_source":null,"in_use":true,"measured_on":"2026-11-01","stale":false,"stale_reason":null}]"#)
         let got = try #require(await makeReads(server).runIntensity(window))
-        #expect(got.value.runs.first?.notEvaluableS == nil)
+        #expect(got.value.runs.count == 1 && got.value.runs.first?.notEvaluableS == nil && got.value.runs.first?.moderateS == 0)
+        #expect(got.value.inTodays?.map(\.moderateS) == [60])
         #expect(got.value.anchors.first?.value == 168)
     }
 

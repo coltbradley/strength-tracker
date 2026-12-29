@@ -156,6 +156,32 @@ export function registerGetActivities(server: McpServer, db: Db, ctx: RequestCon
   );
 }
 
+interface Conditions {
+  started_at: string;
+  heat_days: number;
+  slower: number | string;
+  [k: string]: unknown;
+}
+
+/**
+ * The weather as a model may read it. heat_days, and so slower, rest on the runs of
+ * the two weeks before: withheld when one of those may not reach the model.
+ */
+async function modelConditions(db: Db, c: Conditions | null): Promise<Record<string, unknown> | null> {
+  if (!c) return null;
+  const { started_at, ...rest } = c;
+  if (c.heat_days === 0) return rest;
+  const before = must(
+    await db.client.from("v_live_activities").select("id").eq("user_id", db.ownerId)
+      .gte("started_at", new Date(Date.parse(started_at) - 14 * 86_400_000).toISOString()).lt("started_at", started_at).limit(200),
+    "activities",
+  ) as unknown as { id: string }[];
+  const elig = await eligibilityFor(db, before.map((r) => r.id));
+  if (before.every((r) => elig.get(r.id)?.model_eligible)) return rest;
+  const { heat_days: _d, slower: _s, ...weather } = rest;
+  return weather;
+}
+
 export function registerGetActivity(server: McpServer, db: Db, ctx: RequestContext): void {
   server.registerTool(
     "get_activity",
@@ -173,7 +199,9 @@ export function registerGetActivity(server: McpServer, db: Db, ctx: RequestConte
         "zero. Power is one source per activity (power_source). The athlete's " +
         "confirmed post-run annotation comes with it: fuel totals and per hour, " +
         "gut symptoms (gi_symptoms 0 none to 3 severe), gear, HR source; a null " +
-        "is not reported, never zero or none. Refused when the activity's data " +
+        "is not reported, never zero or none. conditions is the weather over the run's own hours from a weather " +
+        "service (null: not known, never mild): slower is the share of speed the heat costs a usual runner (0.03: 3%, off by " +
+        "half either way for one person), already taken off in status; aqi over 100 is poor air. Refused when the activity's data " +
         "source is not cleared to reach the model.",
       inputSchema: {
         activity_id: z.string().guid().describe("The activity's id, from get_activities."),
@@ -218,7 +246,7 @@ export function registerGetActivity(server: McpServer, db: Db, ctx: RequestConte
           );
         }
 
-        const [laps, dynamics, descent, streams, annotation, proposals, statuses] = await Promise.all([
+        const [laps, dynamics, descent, streams, annotation, proposals, statuses, weather] = await Promise.all([
           db.client.from("activity_laps").select("*").eq("user_id", db.ownerId).eq("activity_id", id)
             .order("lap_index", { ascending: true }),
           db.client.from("v_activity_running_dynamics").select(
@@ -240,7 +268,12 @@ export function registerGetActivity(server: McpServer, db: Db, ctx: RequestConte
             .eq("user_id", db.ownerId).eq("canonical_activity_id", id),
           // What the app says this run says (run_statuses, as a model may read it).
           db.client.rpc("coach_run_statuses", { p_user: db.ownerId, p_activities: [id] }),
+          // No place, and nothing that would give one away: the view has none.
+          db.client.from("v_activity_conditions").select(
+            "started_at, temp_c, dew_c, max_temp_c, wind_mps, sun_wm2, rain_mm, aqi, wbgt_c, heat_days, slower",
+          ).eq("user_id", db.ownerId).eq("activity_id", id).maybeSingle(),
         ]);
+        const conditions = await modelConditions(db, maybe(weather, "conditions") as unknown as Conditions | null);
         const lapRows = (must(laps, "laps") as unknown as Record<string, unknown>[])
           .map(({ activity_id: _a, user_id: _u, ...rest }) => rest);
         const streamRows = must(streams, "streams") as unknown as StoredStream[];
@@ -264,6 +297,7 @@ export function registerGetActivity(server: McpServer, db: Db, ctx: RequestConte
             descent: maybe(descent, "descent"),
             streams: summarized,
             annotation: maybe(annotation, "annotation"),
+            conditions,
           },
           metadata: {
             activity_id: id,
@@ -338,7 +372,8 @@ export function registerGetWellness(server: McpServer, db: Db, ctx: RequestConte
               .range(page * WELLNESS_PAGE, (page + 1) * WELLNESS_PAGE - 1),
             "wellness",
           ) as unknown as WellnessRow[];
-          rows.push(...got);
+          // A day the watch only made a VO2 max on has none of these three.
+          rows.push(...got.filter((r) => r.resting_hr !== null || r.hrv_overnight_ms !== null || r.sleep_s !== null));
           if (got.length < WELLNESS_PAGE) break;
         }
         const verdicts = await originVerdicts(db, rows.map((r) => r.origin));

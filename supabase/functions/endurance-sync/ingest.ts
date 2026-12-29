@@ -16,6 +16,10 @@ import {
   keyFingerprint,
   mintToken,
   parseHrv,
+  parseThreshold,
+  parseVo2Max,
+  type Vo2MaxDay,
+  VO2MAX_RANGE_DAYS,
   parseRestingHr,
   parseSleepSeconds,
   parseWeights,
@@ -84,6 +88,11 @@ export interface StatusPatch {
   weight_pending_from?: string | null;
   /** The provider's Retry-After from this run, as an instant; null when it gave none. */
   retry_after?: string | null;
+  /** Last day VO2 max was asked for with an answer. */
+  vo2max_through?: string | null;
+  /** Not to be asked for before this instant: refused, unreadable, or (the threshold) asked lately. */
+  vo2max_ask_after?: string | null;
+  threshold_ask_after?: string | null;
   /** Activities that failed and are held in no form: Garmin id -> start. */
   activity_gaps?: Record<string, string>;
   /** Which side ran the pull that wrote this: Supabase ("server") or the owner's own device. */
@@ -108,6 +117,10 @@ export interface Progress {
   weight_pending_from: string | null;
   /** Absent from a server that predates it: read as none. */
   activity_gaps?: Record<string, string>;
+  /** Absent from a server that predates them: then it cannot store them, and a device does not ask Garmin. */
+  vo2max_through?: string | null;
+  vo2max_ask_after?: string | null;
+  threshold_ask_after?: string | null;
 }
 
 export interface HeldActivity {
@@ -148,6 +161,10 @@ export interface Store {
   /** The stored original, or null when there is none at `path`. */
   getRawFile(path: string): Promise<Uint8Array | null>;
   upsertWellness(rows: WellnessRow[]): Promise<void>;
+  /** Sets vo2max_running on those days and touches no other reading of theirs. */
+  upsertVo2Max(userId: string, rows: Vo2MaxDay[]): Promise<void>;
+  /** The watch's threshold heart rate as an unconfirmed zone set. False when there was nothing to propose. */
+  proposeThreshold(userId: string, bpm: number): Promise<boolean>;
   /** Insert scale readings, skipping sample ids already held. Returns inserted count. */
   insertBodyweight(userId: string, rows: WeightSample[]): Promise<number>;
   /**
@@ -658,6 +675,8 @@ export interface GarminRunResult {
   weights_inserted?: number;
   /** Scale readings left out, and why (never guessed into a time). */
   weights_skipped?: { count: number; reason: string };
+  /** What came of asking for VO2 max and the threshold; absent when neither was due. Never a failure of the run. */
+  fitness?: { vo2max?: FitnessOutcome; vo2max_days?: number; threshold?: FitnessOutcome | "proposed" };
   key_expires_at?: string | null;
   errors?: string[];
   retryable?: boolean;
@@ -706,6 +725,8 @@ export interface GarminTarget {
   /** Rebuild laps and streams of rows whose details never landed, from their stored files. */
   repairPending(limit: number): Promise<RepairResult>;
   upsertWellness(rows: Omit<WellnessRow, "user_id">[]): Promise<void>;
+  upsertVo2Max(rows: Vo2MaxDay[]): Promise<void>;
+  proposeThreshold(bpm: number): Promise<boolean>;
   insertBodyweight(samples: WeightSample[]): Promise<number>;
 }
 
@@ -713,6 +734,12 @@ export interface RepairResult {
   repaired: number;
   errors: { message: string; status: number | null; retryable: boolean }[];
 }
+
+/**
+ * `refused`: Garmin does not give this to this key. `later`: it did not answer
+ * now. `unreadable`: it answered with something else. `not_saved`: ours failed.
+ */
+export type FitnessOutcome = "read" | "refused" | "later" | "unreadable" | "not_saved";
 
 /** Tunables of one run. The server keeps the defaults; the Mac backfill raises them. */
 export interface RunLimits {
@@ -778,6 +805,11 @@ export const RUN_BUDGET_MS = 120_000;
 export const ACTIVITY_BUDGET_MS = 40_000;
 /** The weight stage: one range call on the server. */
 export const WEIGHT_BUDGET_MS = 15_000;
+/** VO2 max and the threshold: two short requests, after everything else. */
+const FITNESS_BUDGET_MS = 10_000;
+/** The first ask reaches back a year, which is one request. */
+const FITNESS_FIRST_DAYS = 365;
+const FITNESS_WEEK_MS = 7 * DAY_MS;
 /**
  * How long one athlete's server run holds its slot (BE-079): no second
  * server run for the athlete starts within this of the last one's start. The
@@ -1126,6 +1158,8 @@ export function storeTarget(store: Store, userId: string, capture?: GarminDeps["
     },
     repairPending: (limit) => repairPendingDetails(store, userId, limit, capture),
     upsertWellness: (rows) => store.upsertWellness(rows.map((r) => ({ ...r, user_id: userId }))),
+    upsertVo2Max: (rows) => store.upsertVo2Max(userId, rows),
+    proposeThreshold: (bpm) => store.proposeThreshold(userId, bpm),
     insertBodyweight: (samples) => store.insertBodyweight(userId, samples),
   };
 }
@@ -1406,6 +1440,8 @@ export async function runGarmin(
     await bookkeep("activities_pending_from", { activities_pending_from: since.toISOString() });
   }
   let stoppedAt: string | null = null;
+  /** GMT day of the oldest activity this run brought in: a VO2 max can only be new from there. */
+  let newRunDay: string | null = null;
   // Activities known to have failed and held in no form (spec section 10, 3).
   // The listing moves past one once something newer lands, so without this the
   // hole would be invisible.
@@ -1535,6 +1571,8 @@ export async function runGarmin(
         continue;
       }
       delete gaps[id];
+      const startDay = whenUtc(s.startTimeGMT)?.slice(0, 10);
+      if (startDay && (result.status === "inserted" || result.status === "duplicate") && (newRunDay === null || startDay < newRunDay)) newRunDay = startDay;
       if (result.route === "failed") {
         // The activity is in; only its route is missing (ST-178). Not a run
         // error: logged (the server reported it), and the route backfill
@@ -1755,11 +1793,93 @@ export async function runGarmin(
     endWeightStage();
   }
 
+  // VO2 max and the threshold heart rate the watch works out. Extras: last, on
+  // little time, and only after a run Garmin otherwise answered. Garmin saying
+  // no, saying nothing or saying something else is remembered (a week, or a
+  // day when it may pass) and is never an error of the run.
+  const fitness: NonNullable<GarminRunResult["fitness"]> = {};
+  const due = (after: string | null | undefined) => !after || !(Date.parse(after) > now.getTime());
+  const later = (ms: number) => new Date(now.getTime() + ms).toISOString();
+  if (progress.vo2max_through !== undefined && !errors.some((e) => e.retryable || authRefused(e)) && runEnds - Date.now() > 1_000) {
+    const stage = beginStage("fitness", FITNESS_BUDGET_MS);
+    const patch: StatusPatch = {};
+    /** One question: what was said, or why nothing was. */
+    const ask = async <T>(name: "vo2max" | "threshold", get: () => Promise<unknown>, parse: (b: unknown) => T | null): Promise<T | null> => {
+      try {
+        const said = parse(await get());
+        fitness[name] = said === null ? "unreadable" : "read";
+        return said;
+      } catch (e) {
+        if (!(e instanceof GarminError)) throw e;
+        fitness[name] = e.retryable ? "later" : "refused";
+        return null;
+      }
+    };
+    /** Storing it is ours: reported, and tried again tomorrow. */
+    const keep = async (name: "vo2max" | "threshold", write: () => Promise<void>): Promise<boolean> => {
+      try {
+        await write();
+        return true;
+      } catch (e) {
+        fitness[name] = "not_saved";
+        if (!(e instanceof GarminError)) {
+          try {
+            await deps.capture?.(e, { stage: name, user_id: opts.userId });
+          } catch {
+            // reporting is best effort; the result says it was not saved
+          }
+        }
+        return false;
+      }
+    };
+    const wait = (o: FitnessOutcome | "proposed" | undefined) =>
+      later(o === "later" || o === "not_saved" ? DAY_MS : FITNESS_WEEK_MS);
+    try {
+      const through = progress.vo2max_through;
+      if (due(progress.vo2max_ask_after) && (opts.since || through === null || through < today || newRunDay !== null)) {
+        const first = addDays(today, -FITNESS_FIRST_DAYS);
+        let from = through === null ? first : addDays(through, -STAGE_OVERLAP_DAYS);
+        // A GMT day can be one ahead of the athlete's.
+        if (newRunDay !== null) from = minDay(from, addDays(newRunDay, -1));
+        if (opts.since) from = minDay(from, isoDate(opts.since));
+        from = maxDay(from, floorDay);
+        // More than one request: where it starts is kept first, so a run that stops goes on from there.
+        if (from < first) await bookkeep("vo2max_through", { vo2max_through: from });
+        while (from <= today) {
+          const to = minDay(addDays(from, VO2MAX_RANGE_DAYS - 1), today), start = from;
+          const said = await ask("vo2max", () => client.vo2MaxRange(start, to), parseVo2Max);
+          const rows = said?.filter((r) => r.day >= start && r.day <= to);
+          if (!rows || (rows.length && !await keep("vo2max", () => t.upsertVo2Max(rows)))) break;
+          fitness.vo2max_days = (fitness.vo2max_days ?? 0) + rows.length;
+          patch.vo2max_through = to;
+          from = addDays(to, 1);
+          if (from <= today) await bookkeep("vo2max_through", { vo2max_through: to });
+        }
+        if (fitness.vo2max !== "read") patch.vo2max_ask_after = wait(fitness.vo2max);
+        else if (progress.vo2max_ask_after) patch.vo2max_ask_after = null;
+      }
+      // Turned away just now: one question less.
+      if (due(progress.threshold_ask_after) && fitness.vo2max !== "later") {
+        const bpm = (await ask("threshold", () => client.heartRateZones(), parseThreshold))?.bpm ?? null;
+        if (bpm !== null) {
+          await keep("threshold", async () => {
+            if (await t.proposeThreshold(bpm)) fitness.threshold = "proposed";
+          });
+        }
+        patch.threshold_ask_after = wait(fitness.threshold);
+      }
+    } finally {
+      stage.end();
+    }
+    if (Object.keys(patch).length > 0) await bookkeep("fitness", patch);
+  }
+
   const summary = {
     activities: acts,
     wellness_days: wellnessDays,
     weights_inserted: weights,
     ...(weightsSkipped ? { weights_skipped: weightsSkipped } : {}),
+    ...(Object.keys(fitness).length > 0 ? { fitness } : {}),
   };
   // The outcome, carrying every field a failed write left behind (the
   // repair). A run with a failed bookkeeping write is never stamped a

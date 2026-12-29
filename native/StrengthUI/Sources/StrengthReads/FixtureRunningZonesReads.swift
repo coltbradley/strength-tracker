@@ -5,7 +5,7 @@
 import Foundation
 
 extension FixtureReads: RunningZonesReads {
-    public func runningZones() async -> Cached<RunningZones>? { wrap(Self.zones) }
+    public func runningZones() async -> Cached<RunningZones>? { wrap(FixtureZones.shared.now) }
 
     public static let zones = RunningZones(
         zones: AthleteZones(
@@ -32,6 +32,9 @@ extension FixtureReads: RunningZonesReads {
             ZoneProposal(id: "z-3", anchor: "aet_hr", method: "hr_drift", confidence: "medium", value: 149, dPrimeM: nil, wPrimeJ: nil,
                          powerSource: nil, measuredOn: "2026-12-05", note: nil, proposedBy: "engine", proposedAt: "2026-12-06T04:10:00+00:00",
                          currentValue: nil, currentMeasuredOn: nil),
-        ]
+        ],
+        timeline: zoneTimeline,
+        opinions: ThresholdOpinions(ours: .init(value: 168, method: "tt_30min", measuredOn: "2026-08-30", inUse: true),
+                                    watch: .init(value: 174, measuredOn: "2026-12-07", id: "z-w", inUse: false, waiting: true), agree: false)
     )
 }
