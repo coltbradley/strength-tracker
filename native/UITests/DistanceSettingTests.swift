@@ -49,7 +49,7 @@ final class DistanceSettingTests: XCTestCase {
         tapWhenReady(app.buttons["Endurance"])
         let day = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Ski day' AND label CONTAINS '7,480 ft'")).firstMatch
         reach(day, in: app)
-        day.tap()
+        day.tapAtRest()
         let top = says("39 mph", app)
         reach(top, in: app)
         XCTAssertFalse(says("km/h", app).exists)
@@ -61,7 +61,7 @@ final class DistanceSettingTests: XCTestCase {
         tapWhenReady(app.buttons["Endurance"])
         let run = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Long trail run'")).firstMatch
         reach(run, in: app)
-        run.tap()
+        run.tapAtRest()
     }
 
     private func says(_ words: String, _ app: XCUIApplication) -> XCUIElement {

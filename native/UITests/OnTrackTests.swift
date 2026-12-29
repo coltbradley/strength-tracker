@@ -17,7 +17,7 @@ final class OnTrackTests: XCTestCase {
         tapWhenReady(app.buttons["tab-trends"])
         let season = app.buttons["open-season"]
         reach(season, in: app)
-        season.tap()
+        season.tapAtRest()
         // One line on this page; the card is the race's.
         let link = app.buttons["open-on-track"]
         XCTAssertTrue(link.waitForExistence(timeout: 8))
@@ -25,7 +25,7 @@ final class OnTrackTests: XCTestCase {
         XCTAssertFalse(app.staticTexts["on-track-headline"].exists)
         shot(app, "on-track-season", "line")
         reach(link, in: app)
-        link.tap()
+        link.tapAtRest()
         XCTAssertTrue(app.staticTexts["on-track-headline"].waitForExistence(timeout: 8))
         shot(app, "on-track-season", "plan")
         app.terminate()
@@ -54,18 +54,18 @@ final class OnTrackTests: XCTestCase {
         reach(compare, in: app)
         XCTAssertGreaterThanOrEqual(compare.frame.height, 44 - 0.001)
         shot(app, "on-track-card-end", name)
-        compare.tap()
+        compare.tapAtRest()
         tapWhenReady(app.buttons["My own 6 weeks before"].firstMatch)
         let own = expectation(for: NSPredicate(format: "NOT (label CONTAINS 'your last build')"), evaluatedWith: headline)
         wait(for: [own], timeout: 8)
-        compare.tap()
+        compare.tapAtRest()
         tapWhenReady(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Old Mill 50'")).firstMatch)
         let build = expectation(for: NSPredicate(format: "label CONTAINS 'your last build'"), evaluatedWith: headline)
         wait(for: [build], timeout: 8)
 
         let open = app.buttons["on-track-open-race"]
         reach(open, in: app)
-        open.tap()
+        open.tapAtRest()
         XCTAssertTrue(app.navigationBars["Race"].waitForExistence(timeout: 8))
         XCTAssertTrue(app.staticTexts["Pine Ridge 50"].firstMatch.waitForExistence(timeout: 8), "the race has no page")
         shot(app, "on-track-race", name)

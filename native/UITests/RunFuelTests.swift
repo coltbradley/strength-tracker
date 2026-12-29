@@ -49,7 +49,7 @@ final class RunFuelTests: XCTestCase {
         let run = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Long trail run'")).firstMatch
         _ = run.waitForExistence(timeout: 8)
         reach(run, in: app)
-        run.tap()
+        run.tapAtRest()
         let enter = app.buttons["fuel-enter"]
         reach(enter, in: app)
         // Clear of the part switch, which lies over the top of the page.

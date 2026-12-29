@@ -25,7 +25,7 @@ final class PlanImportTests: XCTestCase {
             guard !e.isHittable else { break }
             app.swipeUp()
         }
-        e.tap()
+        e.tapAtRest()
     }
 
     func walk(_ mode: XCUIDevice.Appearance) throws {
