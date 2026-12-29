@@ -10960,3 +10960,9 @@ page: Program has them, and there they can be opened.
   middle width or more.
 - **On a ski day the dot is 1.6 times as large,** because the camera has to stand further back from a day that covers a mountain in seconds. In
   golden hour a lift is a light blue: the dark one was lost on the trees.
+
+## 2026-12-29: The iPhone app's screen tests run in four parts (feat/build21)
+
+All 88 no longer fit one machine: it was cut off at 110 minutes twice, with 35 and 22 of them done, so most screens were only ever tested on the
+owner's laptop. `swift.yml` now gives a quarter to each of four machines. `native/scripts/ui-test-part.sh` reads the tests from the sources and
+fails if it lists another number than are written, so none is left out unseen. Which changes start the workflow, its pins and its rights are as they were.
