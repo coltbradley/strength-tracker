@@ -60,7 +60,10 @@ final class RoutePictureTests: XCTestCase {
     func testPictureLineOnlyDark() {
         let app = open("dark", map: false)
         let here = app.buttons["picture-here"].firstMatch
-        for _ in 0..<4 where !here.isHittable { app.swipeUp(velocity: .slow) }
+        // While the page slides in, whether it can be pressed has no answer.
+        XCTAssertTrue(app.buttons["Overview"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["Endurance"].waitForNonExistence(timeout: 5))
+        for _ in 0..<4 where !(here.exists && here.isHittable) { app.swipeUp(velocity: .slow) }
         XCTAssertTrue(here.waitForExistence(timeout: 8), "no picture without a map: \(app.debugDescription)")
         here.tapAtRest()
         XCTAssertTrue(app.descendants(matching: .any)["route-picture"].firstMatch.waitForExistence(timeout: 8))
