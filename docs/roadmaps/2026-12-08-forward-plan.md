@@ -128,9 +128,9 @@ remediation release" project. None blocks the lanes below.
    frames need approval), **ST-48** (Garmin connection), **ST-31** (check-in
    asks), **ST-32** (injury instruments), **ST-131** (after the owner's review).
 3. **ST-53** The Garmin calendar as a plan source, after ST-48.
-4. Two branches hold unmerged work with no PR. Finish them or drop them:
-   `feat/resort-maps` (`docs/superpowers/plans/2026-12-27-resort-maps.md`) and
-   `feat/map-trail-facts` (trail surface and difficulty in map packs).
+4. Review the remaining map branch `feat/map-trail-facts` for trail surface
+   and difficulty in map packs. The phone already paints resort maps. The
+   [resort plan](../superpowers/plans/2026-12-27-resort-maps.md) links to the archived prototype.
 5. Later: **ST-105** (Mac FIT import over USB).
 
 ### Lane D: foundations, small items to interleave

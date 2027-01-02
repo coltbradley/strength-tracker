@@ -1,6 +1,6 @@
 ---
 status: active
-branch: feat/build-17 (first tests: feat/resort-maps)
+branch: feat/build-17 (archive notes: docs/archive-resort-maps)
 ---
 
 # The resort's own trail map
@@ -28,7 +28,7 @@ best for them (owner, 2026-12-27).
 
 The owner asked for the look of a classic resort map, the resort's picture only where it is
 good, hills that hide what is behind them, stylised rather than real, and air that fades the
-distance. `scripts/resort-map/` draws that from heights, lifts and runs in about 15 seconds a
+distance. The archived Python prototype draws that from heights, lifts and runs in about 15 seconds a
 picture. A track lands on its run because both use one projection; no matching is needed, and
 it works for any resort with mapped runs.
 
@@ -56,6 +56,6 @@ The phone paints any resort itself from the map it already fetches (docs/decisio
 5. [ ] "You are here".
 6. [ ] The resort's own picture as a second choice, only where the match is good.
 
-The Python painter and the marks for matching Northstar's own picture stay on
-`feat/resort-maps`. The resort's picture is not in this public repository. Tracks stay
+The [Python painter and Northstar reference points](https://github.com/coltbradley/strength-tracker/tree/archive/feat/resort-maps/scripts/resort-map)
+are preserved in the tag `archive/feat/resort-maps`. The resort's picture is not in this public repository. Tracks stay
 owner-only (ST-178).
